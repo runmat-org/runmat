@@ -10,7 +10,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 
     summary: "Return class names for values in MATLAB and RunMat.",
 
-    description: "`class(x)` returns the class name for value `x` as a string scalar. Use it for diagnostics, branching, and display logic with MATLAB- and RunMat-compatible class labels.",
+    description: "`class(x)` returns the class name for value `x` as a 1-by-N character row, as in MATLAB. Use it for diagnostics, branching, and display logic with MATLAB- and RunMat-compatible class labels.",
 
     keywords: &[
 "class",
@@ -29,12 +29,12 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
  heading: "Behavior",
  paragraphs: &[
-"Real or complex double-precision inputs (including empty numeric arrays) report `\"double\"`. Integer scalars or tensors report their narrow class such as `\"int16\"` or `\"uint8\"`.",
- "Logical scalars and arrays report `\"logical\"`. Character arrays return `\"char\"`, while string scalars or arrays return `\"string\"`.",
- "Cell arrays, structs, and user-defined `classdef` objects report `\"cell\"`, `\"struct\"`, or the class name that defined the object.",
- "Function handles and anonymous closures both report `\"function_handle\"`. Listeners return `\"event.listener\"`.",
- "Explicit user-visible `gpuArray` values report `\"gpuArray\"` without gathering data. Internal automatic residency remains transparent and reports the underlying host class from coherent metadata.",
- "Handle objects, including deleted handles, return the class name that introduced the handle. Metadata-only values such as `classref(\"Point\")` report `\"meta.class\"`."]
+"Real or complex double-precision inputs (including empty numeric arrays) report `'double'`. Integer scalars or tensors report their narrow class such as `'int16'` or `'uint8'`.",
+ "Logical scalars and arrays report `'logical'`. Character arrays return `'char'`, while string scalars or arrays return `'string'`.",
+ "Cell arrays, structs, and user-defined `classdef` objects report `'cell'`, `'struct'`, or the class name that defined the object.",
+ "Function handles and anonymous closures both report `'function_handle'`. Listeners return `'event.listener'`.",
+ "Explicit user-visible `gpuArray` values report `'gpuArray'` without gathering data. Internal automatic residency remains transparent and reports the underlying host class from coherent metadata.",
+ "Handle objects, including deleted handles, return the class name that introduced the handle. Metadata-only values such as `classref(\"Point\")` report `'meta.class'`."]
  }
 ,
 
@@ -50,11 +50,11 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
  heading: "Legacy examples and displayed results",
  paragraphs: &[
-"Check the class of a numeric scalar\nc = class(42)\nExpected display: c = \"double\"",
- "Inspect the class of a string array\nnames = [\"Ada\", \"Grace\", \"Edsger\"];\nclass_name = class(names)\nExpected display: class_name = \"string\"",
- "Determine whether a cell array stays typed as a cell\ncells = {1, \"two\", 3};\ncell_class = class(cells)\nExpected display: cell_class = \"cell\"",
- "Detect the class of gpuArray data without gathering\nG = gpuArray(rand(4));\ng_class = class(G)\nExpected display: g_class = \"gpuArray\"",
- "Report the class name of a custom object\nP = classref(\"Point\").origin();\npoint_class = class(P)\nExpected display: point_class = \"Point\""]
+"Check the class of a numeric scalar\nc = class(42)\nExpected display: c = 'double'",
+ "Inspect the class of a string array\nnames = [\"Ada\", \"Grace\", \"Edsger\"];\nclass_name = class(names)\nExpected display: class_name = 'string'",
+ "Determine whether a cell array stays typed as a cell\ncells = {1, \"two\", 3};\ncell_class = class(cells)\nExpected display: cell_class = 'cell'",
+ "Detect the class of gpuArray data without gathering\nG = gpuArray(rand(4));\ng_class = class(G)\nExpected display: g_class = 'gpuArray'",
+ "Report the class name of a custom object\nP = classref(\"Point\").origin();\npoint_class = class(P)\nExpected display: point_class = 'Point'"]
  }
 ,
 
@@ -82,35 +82,35 @@ BuiltinExample {
     faqs: &[
 BuiltinDocumentationFaq {
  question: "Does `class` return a string or a character array?",
- answer: "RunMat currently returns a string scalar. This preserves the existing runtime carrier; character-row parity with MATLAB remains a separate compatibility issue. Convert the result with `char(class(...))` when a character row is needed." }
+ answer: "`class` returns a 1-by-N character row, as in MATLAB. `[class(1) '|']` is a 1-by-7 char row, and `class(class(x))` is `'char'`. Use `string(class(x))` when a string scalar is needed." }
 ,
  BuiltinDocumentationFaq {
  question: "How do I check whether a value is numeric?",
- answer: "Use `isa(x, \"numeric\")` to handle floats, complex numbers, and integers. `class` reports the concrete class (`\"double\"`, `\"int32\"`, and so on)." }
+ answer: "Use `isa(x, \"numeric\")` to handle floats, complex numbers, and integers. `class` reports the concrete class (`'double'`, `'int32'`, and so on)." }
 ,
  BuiltinDocumentationFaq {
  question: "Will `class` gather gpuArray inputs?",
- answer: "No. RunMat inspects metadata without copying the buffer. Explicit gpuArray values return `\"gpuArray\"`; internally auto-resident values return their underlying host class." }
+ answer: "No. RunMat inspects metadata without copying the buffer. Explicit gpuArray values return `'gpuArray'`; internally auto-resident values return their underlying host class." }
 ,
  BuiltinDocumentationFaq {
  question: "What does `class` return for handle objects?",
- answer: "`class` returns the object’s defining class name (for example `\"MyHandleClass\"`). Use `isa(h, \"handle\")` to test for handle semantics." }
+ answer: "`class` returns the object’s defining class name (for example `'MyHandleClass'`). Use `isa(h, \"handle\")` to test for handle semantics." }
 ,
  BuiltinDocumentationFaq {
  question: "What happens if I pass a struct or cell array?",
- answer: "Structs return `\"struct\"` and cell arrays return `\"cell\"`, matching MATLAB." }
+ answer: "Structs return `'struct'` and cell arrays return `'cell'`, matching MATLAB." }
 ,
  BuiltinDocumentationFaq {
  question: "What is the class of function handles?",
- answer: "Both named function handles and anonymous closures report `\"function_handle\"`." }
+ answer: "Both named function handles and anonymous closures report `'function_handle'`." }
 ,
  BuiltinDocumentationFaq {
  question: "Can I distinguish string and char arrays?",
- answer: "Yes. `class(\"hello\")` yields `\"string\"` while `class('hello')` yields `\"char\"`." }
+ answer: "Yes. `class(\"hello\")` yields `'string'` while `class('hello')` yields `'char'`." }
 ,
  BuiltinDocumentationFaq {
  question: "What about metadata objects such as `classref`?",
- answer: "Calling `class(classref(\"Point\"))` returns `\"meta.class\"`. Use the returned meta-class object to inspect properties or superclasses." }
+ answer: "Calling `class(classref(\"Point\"))` returns `'meta.class'`. Use the returned meta-class object to inspect properties or superclasses." }
 ]
 ,
 

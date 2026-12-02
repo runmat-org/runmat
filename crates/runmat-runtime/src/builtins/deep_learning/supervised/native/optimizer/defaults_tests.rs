@@ -89,7 +89,7 @@ fn recurrent_step_oracle<T: Real>() {
     ))
     .unwrap();
     let layers = vec![input, layer];
-    let plan = FactorPlan::admit(&layers, "test").unwrap();
+    let plan = FactorPlan::admit(&layers, None, "test").unwrap();
     let key = parameters::view_layers(&layers, "test")
         .unwrap()
         .into_iter()

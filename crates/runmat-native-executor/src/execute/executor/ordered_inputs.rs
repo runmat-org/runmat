@@ -50,7 +50,9 @@ impl NativeExecutor {
     /// product from the exact canonical MIR it was lowered from. Functions
     /// with ordered inputs then bind callers by original position. Such a
     /// product keeps the ordered entry contract: rooted entry only, and no
-    /// OSR or deoptimization transfer. Named-only products are unchanged.
+    /// OSR entry or caller workspace. A deoptimizing ordered frame transfers
+    /// by MIR local: ignored positions own no local, and the frame carries
+    /// the original supplied count. Named-only products are unchanged.
     pub fn admit_ordered_inputs(
         mut self,
         canonical_mir: &runmat_mir::MirAssembly,
@@ -74,7 +76,6 @@ impl NativeExecutor {
     pub(super) fn require_ordered_rooted_entry(
         &self,
         runtime: &RuntimeContext,
-        deoptimization: &DeoptimizationPolicy,
         osr: bool,
         workspace: bool,
     ) -> NativeExecutorResult<()> {
@@ -83,13 +84,9 @@ impl NativeExecutor {
                 "ordered native inputs do not belong to the selected program revision".into(),
             ));
         }
-        // The deoptimization target may name the interpreter: an ordered
-        // frame refuses every transfer at the exit itself, so the request
-        // fails closed rather than resuming a frame with different slots.
-        if osr || workspace || deoptimization.inject.is_some() {
+        if osr || workspace {
             return Err(NativeExecutorError::Executable(
-                "ordered native entry does not admit workspace, OSR or interpreter transfers"
-                    .into(),
+                "ordered native entry does not admit a caller workspace or OSR entry".into(),
             ));
         }
         // The ordered direct ABI retains an extra shared argument owner.

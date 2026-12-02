@@ -54,12 +54,41 @@ impl RootRegistry {
             .then_some(self.revision)
             .ok_or(RootAdmissionError::RevisionExhausted)
     }
-    pub(super) fn validate_plan(&self, revision: u64) -> Result<(), RootAdmissionError> {
+    /// A plan made at `revision` still publishes when the registry has not
+    /// changed since, or when it changed but the planned table still holds
+    /// every new handle: the current table without growth when the plan has
+    /// no replacement (`replacement_capacity` None), else the replacement.
+    /// Roots added or released on other threads between plan and publish
+    /// then do not fail this admission.
+    pub(super) fn validate_plan(
+        &self,
+        revision: u64,
+        handles: &[GcHandle],
+        replacement_capacity: Option<usize>,
+    ) -> Result<(), RootAdmissionError> {
         if self.exhausted {
             return Err(RootAdmissionError::RevisionExhausted);
         }
         if self.revision != revision {
-            return Err(RootAdmissionError::StalePlan);
+            let new_handles = handles
+                .iter()
+                .filter(|handle| {
+                    self.map
+                        .as_ref()
+                        .is_none_or(|map| !map.contains_key(*handle))
+                })
+                .count();
+            let needed = self
+                .len()
+                .checked_add(new_handles)
+                .ok_or(RootAdmissionError::CountOverflow)?;
+            let fits = match replacement_capacity {
+                Some(capacity) => needed <= capacity,
+                None => self.map.is_some() && needed <= self.capacity(),
+            };
+            if !fits {
+                return Err(RootAdmissionError::StalePlan);
+            }
         }
         self.revision
             .checked_add(1)
@@ -139,7 +168,7 @@ impl RootRegistry {
         &mut self,
         handles: &[GcHandle],
     ) -> Result<Option<RootMap<GcHandle, usize>>, RootAdmissionError> {
-        self.validate_plan(self.plan_revision()?)?;
+        self.validate_plan(self.plan_revision()?, handles, None)?;
         let mut target = self.len();
         for handle in handles {
             self.validate_increment(*handle)?;

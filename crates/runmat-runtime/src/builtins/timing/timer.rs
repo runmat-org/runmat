@@ -57,6 +57,24 @@ use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 #[cfg(all(test, not(target_arch = "wasm32")))]
 static TIMER_TEST_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 
+/// Timer tests hold timer handles in plain values (no GC roots), so they also hold the GC test
+/// guard: no guarded test collects while a timer test runs. Like every process-wide test
+/// fixture, it takes the GC test lock before its own lock (the GC lock is re-entrant, so the
+/// guard taken afterwards nests in it). A poisoned timer lock (an earlier timer test panicked)
+/// is recovered because each test resets the timer state it uses.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+fn timer_test_lock() -> (
+    runmat_gc::GcTestLock,
+    std::sync::MutexGuard<'static, ()>,
+    runmat_gc::GcTestGuard,
+) {
+    let gc_lock = runmat_gc::gc_test_lock();
+    let lock = TIMER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    (gc_lock, lock, runmat_gc::gc_test_guard())
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 

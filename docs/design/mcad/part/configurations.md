@@ -7,9 +7,6 @@ keywords: [configurations, product family, design table, part number, suppress f
 A configuration is a named version of a part: different input values, features left out, a feature's own parameters changed, and its own part number. One file then describes a whole product family, and the BOM, title blocks and STEP exports carry each configuration's own identity.
 
 ```part
-runmat 0.7
-std 1
-
 part bracket {
     input width : length = 80 mm
     input depth : length = 50 mm
@@ -26,7 +23,7 @@ part bracket {
 
     output bracket = { body = feature.body.body, part_number = "BR-100" }
 
-    configuration long = { width = 120 mm, part_number = "BR-120", description = "Long bracket" }
+    configuration long = { inputs = { width = 120 mm }, part_number = "BR-120", description = "Long bracket" }
     configuration plain = { suppress = [feature.round], part_number = "BR-100-P" }
     configuration thick = { features = { body = { distance = 12 mm } }, part_number = "BR-100-T" }
 }
@@ -36,7 +33,7 @@ part bracket {
 
 | Field | Sets |
 |---|---|
-| `<input> = <value>` | An input's value: `width = 120 mm`. |
+| `inputs = { <input> = <value>, … }` | Inputs' values: `inputs = { width = 120 mm }`. An input written beside the other fields is an error that shows this form. |
 | `suppress = [feature.<name>, …]` | Features left out of the history in this configuration. |
 | `features = { <feature> = { <parameter> = <value> } }` | A feature's own parameters: `features = { body = { distance = 12 mm } }`. |
 | `features = { <feature> = { suppressed = false } }` | Brings back a feature the part writes with `suppressed = true`, so a member of the family can add a feature the default leaves out. |
@@ -48,7 +45,7 @@ A configuration that names an input, a feature or a parameter the part does not 
 
 ## Using a configuration
 
-- **In an assembly**, an occurrence selects one: `configuration = { select = named, name = long }`, or sets inputs directly with `configuration = { select = inputs, values = { width = 120 mm } }`. See [Occurrences and mates](/docs/mcad/assembly/mates).
+- **In an assembly**, an occurrence selects one: `configuration = named(name = long)`, or sets inputs directly with `inputs = { width = 120 mm }`, the record a configuration uses. See [Occurrences and mates](/docs/mcad/assembly/mates).
 - **In the editor**, activating a configuration recompiles the part in it, and edits made while it is active can apply to all configurations, to this one, or to ones you pick. The Outline marks features suppressed or set in the active configuration.
 - **From the command line**, `runmat design export bracket.part --format step --configuration long` exports one configuration, and `--all-configurations` exports each in turn.
 - **In a drawing**, title blocks read the configuration's part number and description.

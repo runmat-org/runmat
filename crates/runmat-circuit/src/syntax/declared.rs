@@ -52,6 +52,7 @@ fn insert<T>(
 ) {
     match declarations.entry(name) {
         Entry::Occupied(entry) => reader.diagnostics.push(diagnostic(
+            "circuit.declaration.duplicate",
             span,
             format!("{kind} `{}` is declared twice", entry.key()),
         )),

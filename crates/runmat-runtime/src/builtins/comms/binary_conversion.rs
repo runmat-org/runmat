@@ -567,7 +567,10 @@ async fn decimal_items_from_value(
         )),
         other => Err(conversion_error(
             builtin,
-            format!("{builtin}: D must be numeric, logical, or char, got {other:?}"),
+            format!(
+                "{builtin}: D must be numeric, logical, or char, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -806,7 +809,10 @@ fn text_items_from_value(value: Value, builtin: &'static str) -> BuiltinResult<P
         Value::Cell(cell) => text_items_from_cell(cell, builtin),
         other => Err(conversion_error(
             builtin,
-            format!("{builtin}: input must be text, got {other:?}"),
+            format!(
+                "{builtin}: input must be text, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1034,7 +1040,8 @@ async fn digit_matrix_from_value(
             Err(bi2de_error("bi2de: B must contain real digits"))
         }
         other => Err(bi2de_error(format!(
-            "{builtin}: B must be a numeric or logical matrix, got {other:?}"
+            "{builtin}: B must be a numeric or logical matrix, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -1131,7 +1138,8 @@ async fn decimal_vector_from_value(value: Value) -> BuiltinResult<(Vec<u128>, Nu
             "de2bi: D must contain real nonnegative integers",
         )),
         other => Err(de2bi_error(format!(
-            "de2bi: D must be numeric or logical, got {other:?}"
+            "de2bi: D must be numeric or logical, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

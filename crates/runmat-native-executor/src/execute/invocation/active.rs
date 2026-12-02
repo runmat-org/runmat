@@ -50,7 +50,8 @@ impl ActiveInvocation {
             state,
             entrypoint,
             argument_refs,
-            results: vec![NativeValueRef::NULL; requested_outputs as usize],
+            // At nargout 0 the callee may return its optional first output.
+            results: vec![NativeValueRef::NULL; requested_outputs.max(1) as usize],
             requested_outputs,
             resume,
             resume_pending: false,
@@ -250,11 +251,6 @@ impl ActiveInvocation {
                     });
                 }
                 NativeExitKind::DEOPTIMIZED => {
-                    if self.state.transient_ordered_product {
-                        return Err(NativeExecutorError::Executable(
-                            "ordered native execution cannot transfer to a different frame".into(),
-                        ));
-                    }
                     self.resume_pending = true;
                     self.deoptimization_target = Some(exit.deoptimization.target);
                     return Ok(NativeInvocationStep::Deoptimized {

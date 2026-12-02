@@ -50,6 +50,11 @@ pub(super) const ENTITIES: &[Operation] = &[
             req("height", Length, "The character height."),
             opt("font", Choice, "The font.").default("single_line"),
             opt("stroke", Length, "The stroke width of a single-line font."),
+            opt(
+                "along",
+                Reference,
+                "A curve of this sketch the baseline follows, from its point nearest `at`.",
+            ),
         ],
     ),
     entity(
@@ -91,10 +96,20 @@ pub(super) const ENTITIES: &[Operation] = &[
     ),
     entity(
         "spline",
-        "An interpolating cubic through points in order: `start`, `p1` … and `end`.",
+        "A curve shaped by points in order (`start`, `p1` … and `end`): the interpolating cubic through them, a control polygon's B-spline (`degree`) or a conic (`rho`).",
         &[
             req("points", Record, "The points, in order."),
             opt("closed", Flag, "Run back to the first point."),
+            opt(
+                "degree",
+                Count,
+                "The points are a control polygon: the B-spline of this degree. One less than the number of points makes one Bezier span.",
+            ),
+            opt(
+                "rho",
+                Number,
+                "Three points (start, shoulder, end) make a conic: 0.5 a parabola, less an elliptical arc, more a hyperbolic arc.",
+            ),
             CONSTRUCTION,
         ],
     ),

@@ -21,6 +21,7 @@ impl PortableSnapshot {
                 words
             }
             random::RandomState::Lcg(state) => vec![*state as u32, (*state >> 32) as u32],
+            random::RandomState::Engine(engine) => engine.words(),
         };
         Self {
             algorithm: snapshot.algorithm(),

@@ -7,6 +7,11 @@ use std::collections::HashSet;
 pub(in crate::builtins::deep_learning) enum StateRole {
     HiddenState,
     CellState,
+    /// Batch normalization running statistics. Their one copy is the
+    /// layer's TrainedMean/TrainedVariance property; the public State table
+    /// projects them and `net.State = ...` writes them back.
+    TrainedMean,
+    TrainedVariance,
 }
 
 impl StateRole {
@@ -14,13 +19,21 @@ impl StateRole {
         match self {
             Self::HiddenState => "HiddenState",
             Self::CellState => "CellState",
+            Self::TrainedMean => "TrainedMean",
+            Self::TrainedVariance => "TrainedVariance",
         }
+    }
+
+    pub(in crate::builtins::deep_learning) fn is_statistic(self) -> bool {
+        matches!(self, Self::TrainedMean | Self::TrainedVariance)
     }
 
     pub(in crate::builtins::deep_learning) fn parse(name: &str) -> Option<Self> {
         match name {
             "HiddenState" => Some(Self::HiddenState),
             "CellState" => Some(Self::CellState),
+            "TrainedMean" => Some(Self::TrainedMean),
+            "TrainedVariance" => Some(Self::TrainedVariance),
             _ => None,
         }
     }
@@ -70,6 +83,9 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
                     | DeepLearningLayerKind::GroupedConvolution2D
                     | DeepLearningLayerKind::OnnxFlatten
                     | DeepLearningLayerKind::KerasFlattenCStyle
+                    | DeepLearningLayerKind::Flatten
+                    | DeepLearningLayerKind::BatchNormalization
+                    | DeepLearningLayerKind::Prelu
                     | DeepLearningLayerKind::MaxPooling2D
                     | DeepLearningLayerKind::AveragePooling2D
                     | DeepLearningLayerKind::Addition
@@ -140,6 +156,65 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
     Ok(keys)
 }
 
+/// Batch normalization statistic rows, owned by the layer properties. The
+/// channel count is NumChannels, or the length of a set TrainedMean, or 0
+/// (unknown) before initialization.
+pub(super) fn statistic_keys(
+    layers: &[Value],
+    function: &'static str,
+) -> BuiltinResult<Vec<StateKey>> {
+    let names = layer_names(layers, function)?;
+    let mut keys = Vec::new();
+    for (layer_index, (layer, name)) in layers.iter().zip(names).enumerate() {
+        let Value::Object(layer) = layer else {
+            continue;
+        };
+        if DeepLearningLayerKind::from_identity(layer.class_name())
+            != Some(DeepLearningLayerKind::BatchNormalization)
+        {
+            continue;
+        }
+        let declared = match layer.properties().get("NumChannels") {
+            Some(Value::Num(value)) if *value >= 1.0 && value.fract() == 0.0 => *value as usize,
+            _ => 0,
+        };
+        let channels = if declared > 0 {
+            declared
+        } else {
+            match layer.properties().get(StateRole::TrainedMean.name()) {
+                Some(value) => {
+                    super::super::parameters::numeric_payload_shape(value, "TrainedMean", function)?
+                        .iter()
+                        .product()
+                }
+                None => 0,
+            }
+        };
+        for role in [StateRole::TrainedMean, StateRole::TrainedVariance] {
+            keys.push(StateKey {
+                layer_index,
+                layer_name: name.clone(),
+                role,
+                channels,
+            });
+        }
+    }
+    Ok(keys)
+}
+
+/// Every row of the public State table, in layer order: the stored recurrent
+/// rows and the batch normalization statistic rows.
+pub(super) fn public_keys(
+    layers: &[Value],
+    function: &'static str,
+) -> BuiltinResult<Vec<StateKey>> {
+    let mut keys = keys(layers, function)?;
+    keys.extend(statistic_keys(layers, function)?);
+    // Stable: the roles of one layer keep their documented order.
+    keys.sort_by_key(|key| key.layer_index);
+    Ok(keys)
+}
+
 pub(super) fn validate_value(
     value: &Value,
     key: &StateKey,
@@ -147,6 +222,21 @@ pub(super) fn validate_value(
 ) -> BuiltinResult<()> {
     let shape = super::super::parameters::numeric_payload_shape(value, key.role.name(), function)?;
     if shape.contains(&0) {
+        return Ok(());
+    }
+    if key.role.is_statistic() {
+        let count: usize = shape.iter().product();
+        if key.channels != 0 && count != key.channels {
+            return Err(deep_learning_error(
+                function,
+                format!(
+                    "{function}: {} of layer '{}' must have one value per channel ({})",
+                    key.role.name(),
+                    key.layer_name,
+                    key.channels
+                ),
+            ));
+        }
         return Ok(());
     }
     let valid = match shape {

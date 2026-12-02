@@ -60,7 +60,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Scope and execution",
 
             paragraphs: &[
-                "Native changes affect the current process and child processes launched afterward, not the parent shell. Browser changes affect the runtime instance's in-memory environment. A batch is fully decoded and validated before any mutation, so an invalid later element cannot leave an earlier update applied.",
+                "Native changes affect the current process and child processes launched afterward, not the parent shell. Browser changes affect the runtime instance's in-memory environment. Credentials for remote locations (for example `AWS_ACCESS_KEY_ID` or `MW_WASB_SAS_TOKEN`, see Work with Remote Data) are read from the session environment on each file call, so a value set with `setenv` applies to the next `readtable('s3://...')` or other remote file call, and `unsetenv` removes it. A batch is fully decoded and validated before any mutation, so an invalid later element cannot leave an earlier update applied.",
 
                 "The documented forms do not return a value. RunMat mode can additionally return a numeric status and diagnostic message. Environment mutation is host-owned and never gathers numeric values merely to reinterpret them as names.",
 

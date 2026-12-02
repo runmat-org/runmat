@@ -138,7 +138,10 @@ pub(super) fn preflight_host_arguments(
             other => {
                 return Err(print_error_with_detail(
                     &PRINT_ERROR_INVALID_INPUT,
-                    format!("expected string option or filename, got {other:?}"),
+                    format!(
+                        "expected string option or filename, got {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                 ));
             }
         };
@@ -292,7 +295,10 @@ fn string_arg(value: &Value) -> BuiltinResult<String> {
         )),
         other => Err(print_error_with_detail(
             &PRINT_ERROR_INVALID_INPUT,
-            format!("expected string option or filename, got {other:?}"),
+            format!(
+                "expected string option or filename, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

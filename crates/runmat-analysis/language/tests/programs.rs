@@ -43,8 +43,8 @@ study load_study {
 }
 "#;
     let host = TestHost::default().with_module(
-        "project/library.fea",
-        "material library_material {\nmass_density = 1 kg/m^3\n}\n",
+        "project/library.module",
+        "material library_material = {\n    mass_density = 1 kg/m^3\n}\n",
         2,
     );
     let program = FeaCompiler::new(&host).check(CheckRequest {
@@ -155,6 +155,8 @@ fn model_header_region_parameters_are_required_and_strongly_typed() {
 #[test]
 fn declaration_calls_require_every_typed_model_input() {
     let valid = r#"
+import { steel } from "./materials.module"
+
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -173,9 +175,6 @@ mesh part on geometry.part {
         maximum_deviation = 0.01 m
     }
 }
-material steel {
-    mass_density = 7850 kg/m^3
-}
 model bracket(region body : region<solid>) {
     input body_material : material
 }
@@ -192,7 +191,11 @@ study solve {
     }
 }
 "#;
-    let host = TestHost::default();
+    let host = TestHost::default().with_module(
+        "project/materials.module",
+        "material steel = {\n    mass_density = 7850 kg/m^3\n}\n",
+        3,
+    );
     let program = FeaCompiler::new(&host).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),
@@ -217,17 +220,17 @@ study solve {
 
 #[test]
 fn material_capabilities_lower_with_canonical_si_values() {
-    let source = r#"
-material steel {
-    name = "Structural steel"
+    let materials = r#"/// Structural steel
+material steel = {
     mass_density = 7850 kg/m^3
-    elastic {
+    elastic = {
         youngs_modulus = 200 GPa
         poisson_ratio = 0.3
     }
 }
 "#;
-    let host = TestHost::default();
+    let source = "import { steel } from \"./materials.module\"\n";
+    let host = TestHost::default().with_module("project/materials.module", materials, 2);
     let program = FeaCompiler::new(&host).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),
@@ -235,7 +238,9 @@ material steel {
         },
     });
     assert!(program.is_valid(), "{:#?}", program.diagnostics);
-    let material = program.materials.values().next().unwrap();
+    let ((module, _), material) = program.materials.iter().next().unwrap();
+    assert_eq!(module.as_str(), "project/materials.module");
+    assert_eq!(material.material_id, "steel");
     assert_eq!(
         material
             .mass_density_kg_per_m3
@@ -253,16 +258,16 @@ material steel {
 //   constraints, interfaces and signals lowering are not covered here.
 #[test]
 fn material_lowering_rejects_unknown_members_instead_of_dropping_them() {
-    let source = r#"
-material steel {
+    let materials = r#"material steel = {
     mass_density = 7850 kg/m^3
-    mechanical.linear_elastic {
+    mechanical = {
         youngs_modulus = 200 GPa
         poisson_ratio = 0.3
     }
 }
 "#;
-    let host = TestHost::default();
+    let source = "import { steel } from \"./materials.module\"\n";
+    let host = TestHost::default().with_module("project/materials.module", materials, 2);
     let program = FeaCompiler::new(&host).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),
@@ -270,10 +275,18 @@ material steel {
         },
     });
     assert!(!program.is_valid());
-    assert!(program
+    let unknown = program
+        .bound
+        .graph
         .diagnostics
         .iter()
-        .any(|diagnostic| diagnostic.code == "fea.semantic.material_member"));
+        .find(|diagnostic| diagnostic.code == "lang.module.material.unknown_field")
+        .expect("the module reader names the unknown field");
+    assert_eq!(
+        unknown.location.as_ref().unwrap().path.as_str(),
+        "project/materials.module"
+    );
+    assert!(unknown.message.contains("has no field `mechanical`"));
     assert!(program.materials.is_empty());
 }
 
@@ -327,13 +340,14 @@ mesh bracket_mesh on geometry.bracket_geometry {
 #[test]
 fn mesh_request_rejects_invalid_physical_settings_and_wrong_target_namespace() {
     let source = r#"
+import { steel } from "./materials.module"
+
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
         result = feature.body
     }
 }
-material steel { mass_density = 1 kg/m^3 }
 mesh wrong_target on material.steel {
     tetrahedra {
         order = linear
@@ -348,7 +362,12 @@ mesh incomplete on geometry.part {
     }
 }
 "#;
-    let program = FeaCompiler::new(&TestHost::default()).check(CheckRequest {
+    let host = TestHost::default().with_module(
+        "project/materials.module",
+        "material steel = { mass_density = 1 kg/m^3 }\n",
+        2,
+    );
+    let program = FeaCompiler::new(&host).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),
             root: source_module("project/main.fea", source, 1),
@@ -372,17 +391,16 @@ mesh incomplete on geometry.part {
 
 #[test]
 fn material_lowering_rejects_empty_and_dimensionally_wrong_capabilities() {
-    let source = r#"
-material empty {
-}
-material invalid {
-    elastic {
+    let materials = r#"material empty = {}
+material invalid = {
+    elastic = {
         youngs_modulus = 200 m
         poisson_ratio = 0.3
     }
 }
 "#;
-    let host = TestHost::default();
+    let source = "import { empty, invalid } from \"./materials.module\"\n";
+    let host = TestHost::default().with_module("project/materials.module", materials, 2);
     let program = FeaCompiler::new(&host).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),
@@ -390,11 +408,10 @@ material invalid {
         },
     });
     assert!(!program.is_valid());
-    assert!(program.diagnostics.iter().any(|diagnostic| {
-        diagnostic.code == "fea.semantic.material"
+    assert!(program.bound.graph.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == "lang.module.material.invalid"
             && diagnostic.message
-                == "youngs modulus needs a unit of force per area such as Pa; m measures length"
-            && diagnostic.label.as_deref() == Some("expected Pa")
+                == "`elastic.youngs_modulus` is Young's modulus; `m` measures something else"
     }));
     assert!(program.materials.is_empty());
 }
@@ -666,12 +683,12 @@ geometry relieved from geometry.bracket {
 #[test]
 fn generated_geometry_freezes_function_provenance_and_typed_arguments() {
     let source = r#"
-import function makeBracket from "./makeBracket.m"
+import { makeBracket } from "./makeBracket.m"
 
 geometry bracket {
     input width : length = 80 mm
     input depth : length = 20 mm
-    generated by function.makeBracket {
+    generated by makeBracket {
         arguments {
             depth = input.depth
             width = input.width

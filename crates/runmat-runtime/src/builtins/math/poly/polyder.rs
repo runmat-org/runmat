@@ -351,7 +351,8 @@ async fn parse_polynomial(context: &str, label: &str, value: Value) -> BuiltinRe
         Value::Complex(re, im) => (vec![Complex64::new(re, im)], Orientation::Scalar),
         other => {
             return Err(polyder_error(format!(
-                "{context}: expected {label} to be a numeric vector, got {other:?}"
+                "{context}: expected {label} to be a numeric vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )));
         }
     };

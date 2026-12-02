@@ -16,6 +16,7 @@ enum Mode {
     PendingDownload,
     ErrorDownload,
     RejectLogicalView,
+    UnsupportedReduce,
     #[cfg(feature = "wgpu")]
     ExportNone,
     #[cfg(feature = "wgpu")]
@@ -82,6 +83,13 @@ impl AccelProvider for Provider {
         Box::pin(async move {
             match mode {
                 Mode::Alias(handle) => Ok(handle),
+                Mode::UnsupportedReduce => {
+                    Err(runmat_accelerate_api::ProviderExecutionError::from(
+                        runmat_accelerate_api::unsupported_provider_operation(
+                            "native F64 buffer on an F32 device",
+                        ),
+                    ))
+                }
                 Mode::RejectLogicalView => {
                     let output = self.inner.reduce_min(input).await?;
                     assert!(input
@@ -145,6 +153,35 @@ fn upload(provider: &Provider) -> GpuTensorHandle {
             shape: &[1, 2],
         })
         .unwrap()
+}
+
+#[test]
+fn bounds_come_from_gathered_values_when_the_provider_has_no_reduction_kernel() {
+    let _lock = crate::builtins::common::test_support::accel_test_lock();
+    let provider = provider(Mode::UnsupportedReduce);
+    let _current = ThreadProviderGuard::set(Some(provider));
+    let input = provider
+        .upload(&HostTensorView {
+            data: &[3.0, f64::NAN, -5.25, 2.0],
+            shape: &[1, 4],
+        })
+        .unwrap();
+    let bounds = block_on(super::super::numeric_bounds_protecting(
+        &input,
+        &[&input],
+        "bar",
+    ))
+    .expect("bounds from gathered values");
+    assert_eq!((bounds.min, bounds.max), (-5.25, 3.0));
+    // The input stays live and unchanged.
+    assert_eq!(
+        block_on(provider.inner.download(&input))
+            .unwrap()
+            .data
+            .len(),
+        4
+    );
+    input.release().unwrap();
 }
 
 #[test]

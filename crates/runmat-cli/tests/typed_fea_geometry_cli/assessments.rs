@@ -43,6 +43,11 @@ fn authored_transient_and_frequency_assessments_reopen_without_re_solving_the_nu
             include_str!("../fixtures/verify_peak.m"),
         )
         .unwrap();
+        fs::write(
+            project.path().join("src/materials.module"),
+            include_str!("../fixtures/materials.module"),
+        )
+        .unwrap();
         let source_path = project.path().join("src/main.fea");
         fs::write(&source_path, source).unwrap();
         let checked = invoke(

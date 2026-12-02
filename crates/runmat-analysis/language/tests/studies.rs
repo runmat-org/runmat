@@ -259,9 +259,7 @@ study response {{
 fn study_preserves_the_defining_module_of_imported_declarations() {
     let library = format!("{PART_AND_MESH}\nmodel structure {{\n}}\n");
     let source = r#"
-import geometry part from "./library.fea"
-import mesh part from "./library.fea"
-import model structure from "./library.fea"
+import { part, structure } from "./library.fea"
 
 study response {
     geometry = geometry.part
@@ -467,6 +465,22 @@ study response {{
     assert_eq!(
         sequence.steps[1].modal_static_correction(),
         runmat_analysis_core::ModalStaticCorrection::None
+    );
+
+    let off = check(&study("", "static_correction = off"));
+    assert!(off.is_valid(), "{:#?}", off.diagnostics);
+    assert_eq!(
+        off.studies.values().next().unwrap().sequence.steps[1].modal_static_correction(),
+        runmat_analysis_core::ModalStaticCorrection::None
+    );
+    let old = check(&study("", "static_correction = none"));
+    assert!(!old.is_valid());
+    assert!(
+        old.diagnostics.iter().any(|diagnostic| diagnostic
+            .message
+            .contains("writes `static_correction = off` in place of `static_correction = none`")),
+        "{:#?}",
+        old.diagnostics
     );
 
     for (modal, harmonic) in [

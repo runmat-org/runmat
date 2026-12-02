@@ -3129,7 +3129,7 @@ fn supervised_two_outputs_include_typed_loss_history() {
     let Value::Tensor(loss_history) = &info.fields["TrainingLoss"] else {
         panic!("expected typed loss history")
     };
-    assert_eq!(loss_history.shape(), &[2, 1]);
+    assert_eq!(loss_history.shape(), &[1, 2]);
     assert_eq!(loss_history.numeric_dtype(), NumericDType::F64);
     assert!(loss_history
         .materialize_f64()

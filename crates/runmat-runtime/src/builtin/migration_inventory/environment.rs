@@ -1,10 +1,12 @@
 use super::schema::{BuildConfiguration, CrateFeatureInventory};
 
 const KNOWN_RUNTIME_FEATURES: &[&str] = &[
+    "app-ui",
     "blas-lapack",
     "blas-only",
     "gui",
     "interaction-test-hooks",
+    "menu-qualification",
     "occt-native",
     "occt-wasm-host",
     "plot-core",
@@ -15,6 +17,7 @@ const KNOWN_RUNTIME_FEATURES: &[&str] = &[
 
 pub(super) fn build_configuration() -> BuildConfiguration {
     let enabled_features = [
+        (cfg!(feature = "app-ui"), "app-ui"),
         (cfg!(feature = "blas-lapack"), "blas-lapack"),
         (cfg!(feature = "blas-only"), "blas-only"),
         (cfg!(feature = "gui"), "gui"),
@@ -22,6 +25,7 @@ pub(super) fn build_configuration() -> BuildConfiguration {
             cfg!(feature = "interaction-test-hooks"),
             "interaction-test-hooks",
         ),
+        (cfg!(feature = "menu-qualification"), "menu-qualification"),
         (cfg!(feature = "occt-native"), "occt-native"),
         (cfg!(feature = "occt-wasm-host"), "occt-wasm-host"),
         (cfg!(feature = "plot-core"), "plot-core"),

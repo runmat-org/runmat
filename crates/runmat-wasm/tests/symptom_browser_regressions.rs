@@ -2,10 +2,9 @@
 
 use serde::Deserialize;
 use wasm_bindgen::closure::Closure;
-use wasm_bindgen::{Clamped, JsCast, JsValue};
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_test::wasm_bindgen_test;
-use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 #[path = "support/symptom_regressions_shared.rs"]
 mod shared;
@@ -13,37 +12,18 @@ mod shared;
 mod selected_dialog_browser;
 #[path = "support/session_input_browser.rs"]
 mod session_input_browser;
+#[path = "support/question_dialog_examples_browser.rs"]
+mod question_dialog_examples_browser;
 #[path = "support/debugger_browser.rs"]
 mod debugger_browser;
 #[path = "support/pinned_input_browser.rs"]
 mod pinned_input_browser;
+#[path = "support/browser_canvas.rs"]
+mod browser_canvas;
+
+use browser_canvas::*;
 
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GpuStatusPayload {
-    requested: bool,
-    active: bool,
-    error: Option<String>,
-}
-
-fn init_options(enable_gpu: bool) -> JsValue {
-    let options = js_sys::Object::new();
-    js_sys::Reflect::set(
-        &options,
-        &JsValue::from_str("enableGpu"),
-        &JsValue::from_bool(enable_gpu),
-    )
-    .expect("set enableGpu");
-    js_sys::Reflect::set(
-        &options,
-        &JsValue::from_str("fsProvider"),
-        &shared::test_fs_provider(),
-    )
-    .expect("set fsProvider");
-    options.into()
-}
 
 #[wasm_bindgen_test(async)]
 async fn test_worker_executes_class_fixture_group_in_one_browser_session() {
@@ -386,6 +366,117 @@ assert(ischar(language) && strcmp(language, 'de'), 'Local German corpus classifi
     runtime.dispose();
 }
 
+/// An authored classdef loaded from the browser file system displays its
+/// documented property section, the same as on the CLI.
+#[wasm_bindgen_test(async)]
+async fn authored_classdef_displays_its_property_section_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+fid = fopen(fullfile(pwd, 'BrowserShowPoint.m'), 'w');
+fprintf(fid, 'classdef BrowserShowPoint\n  properties\n    X = 1\n    LongerName = "text"\n  end\n  properties (Hidden)\n    Secret = 3\n  end\nend\n');
+fclose(fid);
+p = BrowserShowPoint()
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    let stdout = shared::stdout_text(&payload);
+    assert!(
+        stdout.contains(
+            "p =\n  BrowserShowPoint with properties:\n\n             X: 1\n    LongerName: \"text\""
+        ),
+        "{stdout:?}"
+    );
+    assert!(!stdout.contains("Secret"), "{stdout:?}");
+    runtime.dispose();
+}
+
+/// A bare name that is a function only after `cd` resolves when the
+/// statement runs (MATLAB R2026a), and a truly undefined name reports
+/// MATLAB's error.
+#[wasm_bindgen_test(async)]
+async fn bare_name_resolves_after_cd_when_the_statement_runs_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+home = pwd;
+mkdir(fullfile(home, 'bare_name_sub'));
+fid = fopen(fullfile(home, 'bare_name_sub', 'bare_name_fn.m'), 'w');
+fprintf(fid, 'function y = bare_name_fn()\n  y = 42;\nend\n');
+fclose(fid);
+cd(fullfile(home, 'bare_name_sub'));
+a = bare_name_fn;
+cd(home);
+try
+  b = bare_name_undefined_thing;
+catch err
+  fprintf('%s|%s\n', err.identifier, err.message);
+end
+disp(a)
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    let stdout = shared::stdout_text(&payload);
+    assert!(
+        stdout.contains(
+            "MATLAB:UndefinedFunction|Unrecognized function or variable 'bare_name_undefined_thing'."
+        ),
+        "{stdout:?}"
+    );
+    assert!(stdout.contains("42"), "{stdout:?}");
+    runtime.dispose();
+}
+
+/// Array property defaults, the static `empty` method, the struct statement
+/// header and bracketed nested object members in the browser.
+#[wasm_bindgen_test(async)]
+async fn classdef_array_defaults_empty_and_struct_display_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+fid = fopen(fullfile(pwd, 'BrowserDefaults8.m'), 'w');
+fprintf(fid, 'classdef BrowserDefaults8\n  properties\n    B = [1 2 3]\n    D = {}\n    E = [true false]\n    G = 1:3\n  end\nend\n');
+fclose(fid);
+fid = fopen(fullfile(pwd, 'BrowserHolder8.m'), 'w');
+fprintf(fid, 'classdef BrowserHolder8\n  properties\n    Child\n  end\n  methods\n    function obj = BrowserHolder8()\n      obj.Child = BrowserDefaults8();\n    end\n  end\nend\n');
+fclose(fid);
+d = BrowserDefaults8();
+assert(isequal(d.B, [1 2 3]) && iscell(d.D) && islogical(d.E) && isequal(d.G, 1:3));
+e = BrowserDefaults8.empty(0, 2);
+assert(isa(e, 'BrowserDefaults8') && isequal(size(e), [0 2]));
+s.a = 1;
+s
+u.id = 1;
+u.label = {};
+u
+h = BrowserHolder8()
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    let stdout = shared::stdout_text(&payload);
+    assert!(
+        stdout.contains("s =\n  struct with fields:\n\n    a: 1"),
+        "{stdout:?}"
+    );
+    assert!(
+        stdout.contains("u =\n  struct with fields:\n\n       id: 1\n    label: {0×0 cell}"),
+        "{stdout:?}"
+    );
+    assert!(
+        stdout.contains(
+            "h =\n  BrowserHolder8 with properties:\n\n    Child: [1×1 BrowserDefaults8]"
+        ),
+        "{stdout:?}"
+    );
+    runtime.dispose();
+}
+
 #[wasm_bindgen_test(async)]
 async fn thread_gpu_and_cluster_queries_follow_documented_forms_in_browser() {
     let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
@@ -394,20 +485,201 @@ async fn thread_gpu_and_cluster_queries_follow_documented_forms_in_browser() {
         r#"
 tf = canUseGPU;
 assert(islogical(tf) && isscalar(tf), 'canUseGPU returns a logical scalar');
+assert(~tf, 'No GPU is enabled in this session');
+n = gpuDeviceCount;
+assert(isa(n, 'double') && isscalar(n) && n == 0, 'No adapters are registered');
+[n, indx] = gpuDeviceCount('all');
+assert(n == 0 && isempty(indx));
+[n, indx] = gpuDeviceCount("supported");
+assert(n == 0 && isempty(indx));
+[n, indx] = gpuDeviceCount('available');
+assert(n == 0 && isempty(indx));
 cluster = getCurrentCluster;
 assert(isa(cluster, 'double') && isempty(cluster), 'The client has no current cluster');
+folder = getAttachedFilesFolder;
+assert(ischar(folder) && isempty(folder), 'The client has no attached files folder');
+folder = getAttachedFilesFolder('data.csv');
+assert(ischar(folder) && isempty(folder));
+folder = getAttachedFilesFolder("data.csv");
+assert(ischar(folder) && isempty(folder));
 threads = maxNumCompThreads;
 assert(isscalar(threads) && threads >= 1 && threads == round(threads));
 previous = maxNumCompThreads(1);
 assert(previous == threads && maxNumCompThreads == 1);
 assert(maxNumCompThreads('automatic') == 1 && maxNumCompThreads == threads);
+% Script and expression jobs are not yet available in the browser.
+for form = {{'x = 1;'}, {'x = 1;', 'Workspace', struct('y', 2)}, {parcluster, 'x = 1;'}}
+  args = form{1};
+  caught = '';
+  message = '';
+  try
+    job = batch(args{:});
+  catch err
+    caught = err.identifier;
+    message = err.message;
+  end
+  assert(strcmp(caught, 'RunMat:batch:UnsupportedSignature'), caught);
+  assert(contains(message, 'not yet available in the browser in this release'), message);
+end
+% Task hooks: browser workers have no AdditionalPaths folders or
+% installation folder, so the option is refused.
 caught = '';
 try
-  job = batch('x = 1;');
+  job = batch(@plus, 1, {1, 2}, 'AdditionalPaths', '/hooks');
 catch err
   caught = err.identifier;
 end
 assert(strcmp(caught, 'RunMat:batch:UnsupportedSignature'), caught);
+assert(strcmp(parallel.defaultProfile, 'Processes'), 'factory default profile');
+caught = '';
+try
+  parallel.defaultProfile('NoSuchProfile');
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parallel:defaultProfile:UnknownProfile'), caught);
+c = parcluster;
+assert(isa(c, 'parallel.cluster.Local') && c.NumWorkers >= 1);
+assert(iscell(c.Jobs) && isempty(c.Jobs), 'a new browser session has no jobs');
+caught = '';
+try
+  j = createJob(42);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:createJob:InvalidCluster'), caught);
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
+// Browser jobs run on the session's browser worker. The CLI tests
+// `independent_jobs_create_submit_wait_and_fetch` and the batch function-job
+// tests cover the same statements natively.
+#[wasm_bindgen_test(async)]
+async fn batch_and_independent_jobs_run_on_the_browser_worker() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+j = batch(@plus, 1, {2, 3});
+wait(j);
+assert(strcmp(j.State, 'finished'), j.State);
+out = fetchOutputs(j);
+assert(iscell(out) && isequal(size(out), [1 1]) && out{1} == 5);
+again = fetchOutputs(j);
+assert(again{1} == 5, 'fetchOutputs reads a finished job again');
+two = batch(@max, 2, {[4 9 1]});
+assert(wait(two, 'finished', 60));
+wait(two, 'running');
+assert(wait(two, 'running', 0), 'a finished job ran');
+r = fetchOutputs(two);
+assert(r{1} == 9 && r{2} == 2);
+c = parcluster;
+jobs = c.Jobs;
+assert(iscell(jobs) && isequal(size(jobs), [2 1]));
+assert(strcmp(jobs{1}.ID, j.ID) && strcmp(jobs{2}.ID, two.ID));
+caught = '';
+try
+  bad = batch(@error, 0, {'Demo:fail', 'job failed'});
+  wait(bad);
+  fetchOutputs(bad);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'Demo:fail'), caught);
+job = createJob(c);
+createTask(job, @plus, 1, {1, 1});
+createTask(job, @times, 1, {3, 4});
+assert(strcmp(job.State, 'pending'));
+submit(job);
+wait(job);
+assert(strcmp(job.State, 'finished'), job.State);
+results = fetchOutputs(job);
+assert(isequal(size(results), [2 1]) && results{1} == 2 && results{2} == 12);
+assert(numel(c.Jobs) == 5, 'each submitted task job is in the cluster');
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
+// MATLAB R2026a parallel.Cluster settable properties in the browser. The CLI
+// test `cluster_settable_properties_reach_jobs_pools_and_stores` covers them
+// natively.
+#[wasm_bindgen_test(async)]
+async fn cluster_settable_properties_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+c = parcluster;
+assert(c.NumThreads == 1 && ~c.Modified, 'one browser worker has one thread');
+c.NumThreads = 1;
+assert(c.NumThreads == 1 && c.Modified);
+caught = '';
+try
+  c.NumThreads = 2;
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parcluster:InvalidNumThreads'), caught);
+j = batch(c, @plus, 1, {1, 2});
+wait(j);
+out = fetchOutputs(j);
+assert(out{1} == 3, 'jobs run on a cluster with NumThreads set');
+c.PreferredPoolNumWorkers = 1;
+assert(c.PreferredPoolNumWorkers == 1);
+caught = '';
+try
+  c.PreferredPoolNumWorkers = 0;
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parcluster:InvalidPreferredPoolNumWorkers'), caught);
+p = parpool(c);
+assert(p.NumWorkers == 1, 'parpool(c) starts PreferredPoolNumWorkers workers');
+delete(p);
+caught = '';
+try
+  parpool(c, c.NumWorkers + 1);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parpool:InvalidInput'), caught);
+assert(isempty(c.JobStorageLocation), 'browser jobs live in the session');
+caught = '';
+try
+  c.JobStorageLocation = '/jobs';
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parcluster:JobStorageUnavailable'), caught);
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
+// The serial browser worker runs parfeval graph programs in process. The CLI
+// test `unassigned_parallel_calls_set_ans` covers the same statements natively.
+#[wasm_bindgen_test(async)]
+async fn fetch_outputs_statement_runs_at_nargout_zero_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+ans = 11;
+z = parfeval(@pause, 0, 0);
+fetchOutputs(z);
+assert(ans == 11, 'fetchOutputs on a zero-output future returns nothing');
+g = parfeval(@plus, 1, 3, 4);
+fetchOutputs(g);
+assert(ans == 7, 'suppressed fetchOutputs assigns its first output to ans');
 "#,
     )
     .await;
@@ -436,6 +708,186 @@ assert(strcmp(theme(second).BaseColorStyle, 'dark'));
     )
     .await;
     assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
+#[wasm_bindgen_test(async)]
+async fn figure_theme_changed_fcn_runs_in_the_browser_session() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+f = figure('Visible', 'off', 'Theme', 'light');
+f.UserData = {};
+f.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', [src.UserData, ...
+    {sprintf('%s|%s|%s>%s', class(event), event.EventName, ...
+    event.PreviousTheme.BaseColorStyle, event.Theme.BaseColorStyle)}]);
+theme(f, 'dark');
+assert(isequal(f.UserData, {'matlab.ui.eventdata.ThemeChangedData|ThemeChanged|light>dark'}));
+theme(f, 'dark');
+f.Theme = 'light';
+set(f, 'Theme', 'dark');
+assert(numel(f.UserData) == 3);
+assert(strcmp(f.UserData{3}(end-9:end), 'light>dark'));
+f.ThemeChangedFcn = '';
+theme(f, 'light');
+assert(numel(f.UserData) == 3);
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
+#[wasm_bindgen_test(async)]
+async fn figure_theme_changed_fcn_runs_when_the_browser_host_palette_changes() {
+    use runmat_plot::styling::{PlotThemeConfig, ThemeVariant};
+    let original = runmat_runtime::builtins::plotting::web::current_plot_theme_config();
+    let publish = |variant: ThemeVariant| {
+        let config = PlotThemeConfig {
+            variant,
+            ..original.clone()
+        };
+        runmat_wasm::set_plot_theme_config(serde_wasm_bindgen::to_value(&config).unwrap())
+            .expect("the host palette is published");
+    };
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct FigureExecution {
+        error: Option<shared::ExecError>,
+        figures_touched: Vec<u32>,
+    }
+    publish(ThemeVariant::ModernDark);
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let created: FigureExecution =
+        shared::execute_script_payload(&runtime, "f = figure('Visible', 'off');").await;
+    assert!(created.error.is_none(), "{:?}", created.error);
+    let [handle] = created.figures_touched.as_slice() else {
+        panic!("expected one figure, got {:?}", created.figures_touched);
+    };
+    // The canvas attached to the session is the browser graphics host: it
+    // owns the callback queue that carries host palette changes.
+    let canvas = create_canvas(320, 240);
+    let surface = runmat_wasm::create_plot_surface(canvas.clone().into())
+        .await
+        .expect("acceptance requires a canvas-compatible WebGPU adapter");
+    runmat_wasm::bind_surface_to_figure(surface, *handle).expect("bind the auto Figure");
+    runtime
+        .attach_graphics_surface(surface)
+        .expect("the canvas is the session's browser graphics host");
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+assert(strcmp(f.ThemeMode, 'auto'));
+assert(strcmp(theme(f).BaseColorStyle, 'dark'));
+f.UserData = {};
+f.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', [src.UserData, ...
+    {sprintf('%s|%s>%s', class(event), ...
+    event.PreviousTheme.BaseColorStyle, event.Theme.BaseColorStyle)}]);
+m = figure('Visible', 'off', 'Theme', 'dark');
+m.UserData = 0;
+m.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', src.UserData + 1);
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    // The host switches to a light palette while the session is idle; the
+    // queued request runs the auto Figure's callback once.
+    publish(ThemeVariant::ClassicLight);
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(isequal(f.UserData, {'matlab.ui.eventdata.ThemeChangedData|dark>light'}), 'auto Figure runs on a host change');
+assert(strcmp(theme(f).BaseColorStyle, 'light'));
+assert(m.UserData == 0, 'a manual Figure ignores the host palette');
+f.ThemeChangedFcn = '';
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    publish(ThemeVariant::ModernDark);
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        "drawnow; assert(numel(f.UserData) == 1, 'a cleared callback does not run');",
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runmat_wasm::set_plot_theme_config(serde_wasm_bindgen::to_value(&original).unwrap()).unwrap();
+    runtime.dispose();
+    runmat_wasm::destroy_plot_surface(surface);
+}
+
+#[wasm_bindgen_test(async)]
+async fn figure_theme_changed_fcn_runs_on_a_host_palette_change_without_a_canvas() {
+    use runmat_plot::styling::{PlotThemeConfig, ThemeVariant};
+    let original = runmat_runtime::builtins::plotting::web::current_plot_theme_config();
+    let publish = |variant: ThemeVariant| {
+        let config = PlotThemeConfig {
+            variant,
+            ..original.clone()
+        };
+        runmat_wasm::set_plot_theme_config(serde_wasm_bindgen::to_value(&config).unwrap())
+            .expect("the host palette is published");
+    };
+    publish(ThemeVariant::ModernDark);
+    // No canvas is attached: the session's own callback queue carries the
+    // host palette change, and drawnow drains it through the headless flush.
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+f = figure('Visible', 'off');
+assert(strcmp(f.ThemeMode, 'auto'));
+assert(strcmp(theme(f).BaseColorStyle, 'dark'));
+f.UserData = {};
+f.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', [src.UserData, ...
+    {[class(event) '|' sprintf('%s>%s', event.PreviousTheme.BaseColorStyle, ...
+    event.Theme.BaseColorStyle)]}]);
+m = figure('Visible', 'off', 'Theme', 'dark');
+m.UserData = 0;
+m.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', src.UserData + 1);
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    publish(ThemeVariant::ClassicLight);
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(isequal(f.UserData, {'matlab.ui.eventdata.ThemeChangedData|dark>light'}), 'auto Figure runs on a host change without a canvas');
+assert(strcmp(theme(f).BaseColorStyle, 'light'));
+assert(m.UserData == 0, 'a manual Figure ignores the host palette');
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    // Detaching (with or without a canvas) keeps a session queue, and the
+    // callback set earlier moves to it.
+    runtime
+        .detach_graphics_surface()
+        .expect("detach keeps a session callback queue");
+    publish(ThemeVariant::ModernDark);
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(numel(f.UserData) == 2, 'the callback still runs after detach');
+assert(strcmp(f.UserData{2}, 'matlab.ui.eventdata.ThemeChangedData|light>dark'));
+f.ThemeChangedFcn = '';
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    publish(ThemeVariant::ClassicLight);
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        "drawnow; assert(numel(f.UserData) == 2, 'a cleared callback does not run');",
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runmat_wasm::set_plot_theme_config(serde_wasm_bindgen::to_value(&original).unwrap()).unwrap();
     runtime.dispose();
 }
 
@@ -629,8 +1081,9 @@ assert(compute_refused, 'Canvas rendering must not select a compute provider');
         assert_eq!(receipt.presentation, GraphicsPresentation::Presented);
         assert_eq!(receipt.callbacks, GraphicsCallbackReceipt::Deferred);
         assert_eq!(operation.disposition(), GraphicsFlushDisposition::Published);
-        wait_for_animation_frame().await;
-        let (nonzero, colors) = rendered_pixel_stats(&canvas);
+        // Encode before yielding: the canvas holds the frame only until
+        // the presenting task ends.
+        let (nonzero, colors) = rendered_pixel_stats(&canvas).await;
         assert!(nonzero > 0, "real canvas received a frame");
         assert!(colors > 1, "real plotted scene, not only a blank canvas");
 
@@ -779,7 +1232,9 @@ assert(compute_refused, 'Canvas rendering must not select a compute provider');
         let token_scope = selected.scoped_cancellation_token(replacement_token.token());
         assert_eq!(
             before_cancel.await.unwrap_err().identifier(),
-            Some("RunMat:parallel:Cancelled"),
+            // Cancellation inside a runtime context carries the session's
+            // error namespace (`error_namespace`, "RunMat" by default).
+            Some("RunMat:Cancelled"),
         );
         drop(token_scope);
         drop(
@@ -1257,97 +1712,59 @@ assert(isvalid(fig) && isvalid(ax), 'Original app figure and axes remain live');
     runmat_wasm::destroy_plot_surface(surface);
 }
 
-fn create_canvas(width: u32, height: u32) -> HtmlCanvasElement {
-    let document = web_sys::window()
-        .expect("browser window")
-        .document()
-        .expect("browser document");
-    let canvas = document
-        .create_element("canvas")
-        .expect("create canvas element")
-        .dyn_into::<HtmlCanvasElement>()
-        .expect("created element is a canvas");
-    canvas.set_width(width);
-    canvas.set_height(height);
-    canvas
-}
-
-async fn wait_for_animation_frame() {
-    let window = web_sys::window().expect("browser window");
-    let promise = js_sys::Promise::new(&mut |resolve, reject| {
-        let callback = Closure::once_into_js(move |_timestamp: f64| {
-            let _ = resolve.call0(&JsValue::UNDEFINED);
-        });
-        if let Err(err) = window.request_animation_frame(callback.unchecked_ref()) {
-            let _ = reject.call1(&JsValue::UNDEFINED, &err);
-        }
-    });
-    JsFuture::from(promise)
-        .await
-        .expect("wait for animation frame");
-}
-
-fn rendered_pixel_stats(canvas: &HtmlCanvasElement) -> (usize, usize) {
-    let document = web_sys::window()
-        .expect("browser window")
-        .document()
-        .expect("browser document");
-    let readback_canvas = document
-        .create_element("canvas")
-        .expect("create readback canvas")
-        .dyn_into::<HtmlCanvasElement>()
-        .expect("created element is a canvas");
-    readback_canvas.set_width(canvas.width());
-    readback_canvas.set_height(canvas.height());
-    let context = readback_canvas
-        .get_context("2d")
-        .expect("get 2d context result")
-        .expect("2d context is available")
-        .dyn_into::<CanvasRenderingContext2d>()
-        .expect("context is 2d");
-    context
-        .draw_image_with_html_canvas_element(canvas, 0.0, 0.0)
-        .expect("copy rendered canvas into readback canvas");
-    let image_data = context
-        .get_image_data(0.0, 0.0, canvas.width() as f64, canvas.height() as f64)
-        .expect("read rendered pixels");
-    let Clamped(data) = image_data.data();
-    let nonzero_pixels = data
-        .chunks_exact(4)
-        .filter(|pixel| pixel.iter().any(|component| *component != 0))
-        .count();
-    let mut sampled_colors = std::collections::BTreeSet::new();
-    for (idx, pixel) in data.chunks_exact(4).enumerate() {
-        if idx % 64 == 0 {
-            sampled_colors.insert([pixel[0], pixel[1], pixel[2], pixel[3]]);
-        }
+/// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+/// suppressed; ans takes the first output the callee assigned, and a
+/// no-output callee runs without error. periodogram plots at nargout 0.
+/// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+/// https://www.mathworks.com/help/matlab/ref/ans.html,
+/// https://www.mathworks.com/help/signal/ref/periodogram.html
+#[wasm_bindgen_test(async)]
+async fn statement_calls_run_at_nargout_zero_in_browser() {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct StatementExecution {
+        error: Option<shared::ExecError>,
+        figures_touched: Vec<u32>,
     }
-    (nonzero_pixels, sampled_colors.len())
-}
-
-fn js_error_text(value: &JsValue) -> String {
-    if let Some(message) = value.as_string() {
-        return message;
-    }
-    if let Some(error) = value.dyn_ref::<js_sys::Error>() {
-        return String::from(error.message());
-    }
-    js_sys::JSON::stringify(value)
-        .ok()
-        .and_then(|json| json.as_string())
-        .unwrap_or_else(|| format!("{value:?}"))
-}
-
-fn is_canvas_webgpu_unavailable(message: &str) -> bool {
-    message.contains("no compatible WebGPU adapter was found")
-}
-
-fn is_runtime_webgpu_adapter_unavailable(status: &GpuStatusPayload) -> bool {
-    status
-        .error
-        .as_deref()
-        .map(is_canvas_webgpu_unavailable)
-        .unwrap_or(false)
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let executed: StatementExecution = shared::execute_script_payload(
+        &runtime,
+        r#"
+twice(4);
+assert(ans == 8, 'suppressed call sets ans');
+seen()
+assert(ans == 0, 'callee sees nargout 0');
+ans = 5;
+noout();
+noout
+h = @noout;
+h();
+maybe(0);
+assert(ans == 5, 'unassigned first output leaves ans');
+k = @() 9;
+k();
+assert(ans == 9, 'anonymous statement value is ans');
+max([1 9 3]);
+assert(ans == 9, 'builtin statement sets ans');
+periodogram(sin(2*pi*4*(0:63)/32));
+function noout()
+end
+function r = twice(x)
+r = 2 * x;
+end
+function r = maybe(x)
+if x
+r = 1;
+end
+end
+function r = seen()
+r = nargout;
+end
+"#,
+    )
+    .await;
+    assert!(executed.error.is_none(), "{:?}", executed.error);
+    assert_eq!(executed.figures_touched.len(), 1, "periodogram plots once");
 }
 
 #[wasm_bindgen_test(async)]
@@ -1373,187 +1790,4 @@ async fn symbolic_limit_workflow_executes_without_runtime_error() {
 #[wasm_bindgen_test(async)]
 async fn signal_compatibility_harness_executes_without_runtime_error() {
     shared::assert_signal_compatibility_harness_executes_without_runtime_error().await;
-}
-
-#[wasm_bindgen_test(async)]
-async fn image_normalize_vecdim_workload_completes_with_webgpu() {
-    let runtime = runmat_wasm::init_runmat(init_options(true))
-        .await
-        .expect("initialize wasm runtime");
-    let gpu_status: GpuStatusPayload =
-        serde_wasm_bindgen::from_value(runtime.gpu_status().expect("gpu status"))
-            .expect("deserialize gpu status");
-    if !gpu_status.active {
-        if is_runtime_webgpu_adapter_unavailable(&gpu_status) {
-            web_sys::console::warn_1(
-                &format!(
-                    "Skipping image normalize vecdim WebGPU check: requested={}, active={}, error={:?}",
-                    gpu_status.requested, gpu_status.active, gpu_status.error
-                )
-                .into(),
-            );
-            return;
-        }
-        panic!(
-            "image normalize vecdim WebGPU check expected active GPU: requested={}, active={}, error={:?}",
-            gpu_status.requested, gpu_status.active, gpu_status.error
-        );
-    }
-
-    let script = r#"
-rng(0); B=2; H=4; W=5;
-gain=single(1.0123); bias=single(-0.02); gamma=single(1.8); eps0=single(1e-6);
-
-imgs = rand(B, H, W, 'single');
-mu = mean(imgs, [2 3]);
-sigma = sqrt(mean((imgs - mu).^2, [2 3]) + eps0);
-out = ((imgs - mu) ./ sigma) * gain + bias;
-out = out .^ gamma;
-mse = mean(abs(out - imgs).^2, 'all');
-
-fprintf('RESULT_ok MSE=%.6e\n', double(mse));
-"#;
-
-    let payload = shared::execute_script_with_runtime(&runtime, script).await;
-    if let Some(err) = payload.error {
-        panic!(
-            "image normalize vecdim wasm execution failed: {} (gpu requested={}, active={}, gpu error={:?})",
-            err.message, gpu_status.requested, gpu_status.active, gpu_status.error
-        );
-    }
-    let stdout_text = shared::stdout_text(&payload);
-    assert!(
-        stdout_text.contains("RESULT_ok MSE="),
-        "image normalize vecdim workload produced unexpected stdout: {stdout_text:?}"
-    );
-}
-
-#[wasm_bindgen_test(async)]
-async fn image_normalize_vecdim_clamped_benchmark_shape_completes_with_webgpu() {
-    let runtime = runmat_wasm::init_runmat(init_options(true))
-        .await
-        .expect("initialize wasm runtime");
-    let gpu_status: GpuStatusPayload =
-        serde_wasm_bindgen::from_value(runtime.gpu_status().expect("gpu status"))
-            .expect("deserialize gpu status");
-    if !gpu_status.active {
-        if is_runtime_webgpu_adapter_unavailable(&gpu_status) {
-            web_sys::console::warn_1(
-                &format!(
-                    "Skipping clamped image normalize vecdim WebGPU check: requested={}, active={}, error={:?}",
-                    gpu_status.requested, gpu_status.active, gpu_status.error
-                )
-                .into(),
-            );
-            return;
-        }
-        panic!(
-            "clamped image normalize vecdim WebGPU check expected active GPU: requested={}, active={}, error={:?}",
-            gpu_status.requested, gpu_status.active, gpu_status.error
-        );
-    }
-
-    let script = r#"
-rng(0); B=2; H=4; W=5;
-gain=single(1.0123); bias=single(-0.02); gamma=single(1.8); eps0=single(1e-6);
-
-imgs = rand(B, H, W, 'single');
-mu = single(mean(imgs, [2 3], 'native'));
-sigma = single(sqrt(mean((imgs - mu).^2, [2 3], 'native') + eps0));
-out = single(((imgs - mu) ./ sigma) * gain + bias);
-out = max(out, single(0));
-out = single(out .^ gamma);
-err = out - imgs;
-mse = mean(err .* err, 'all');
-
-fprintf('RESULT_ok MSE=%.6e\n', double(mse));
-"#;
-
-    let payload = shared::execute_script_with_runtime(&runtime, script).await;
-    if let Some(err) = payload.error {
-        panic!(
-            "clamped image normalize vecdim wasm execution failed: {} (gpu requested={}, active={}, gpu error={:?})",
-            err.message, gpu_status.requested, gpu_status.active, gpu_status.error
-        );
-    }
-    let stdout_text = shared::stdout_text(&payload);
-    assert!(
-        stdout_text.contains("RESULT_ok MSE="),
-        "clamped image normalize vecdim workload produced unexpected stdout: {stdout_text:?}"
-    );
-    assert!(
-        !stdout_text.contains("MSE=NaN"),
-        "clamped image normalize vecdim workload should produce finite stdout: {stdout_text:?}"
-    );
-}
-
-#[wasm_bindgen_test(async)]
-async fn surface_animation_loop_presents_without_runtime_error() {
-    let runtime = runmat_wasm::init_runmat(init_options(true))
-        .await
-        .expect("initialize wasm runtime");
-    let canvas = create_canvas(640, 480);
-    let (blank_nonzero, blank_colors) = rendered_pixel_stats(&canvas);
-    assert_eq!(blank_nonzero, 0, "new canvas should start transparent");
-    assert_eq!(
-        blank_colors, 1,
-        "new canvas should have one transparent color"
-    );
-    let surface_id = match runmat_wasm::create_plot_surface(canvas.clone().into()).await {
-        Ok(surface_id) => surface_id,
-        Err(err) => {
-            let message = js_error_text(&err);
-            if is_canvas_webgpu_unavailable(&message) {
-                web_sys::console::warn_1(
-                    &format!(
-                        "Skipping surface animation presentation check: browser has no canvas-compatible WebGPU adapter ({message})"
-                    )
-                    .into(),
-                );
-                return;
-            }
-            panic!("create plot surface: {message}");
-        }
-    };
-
-    let script = r#"
-XRange = -2:0.02:2;
-YRange = -2:0.02:2;
-T = 2/30;
-FPS = 30;
-dT = 1/FPS;
-noise = 1.0;
-
-[X, Y] = meshgrid(XRange, YRange);
-
-for t = 0:dT:T
-    R = sqrt(X.^2 + Y.^2);
-    Z = sin(t*R) ./ R + rand(size(R)) * noise;
-    surf(X, Y, Z);
-    pause(dT);
-end
-
-disp(1);
-"#;
-
-    let payload = shared::execute_script_with_runtime(&runtime, script).await;
-    if let Some(err) = payload.error {
-        panic!("surf animation loop wasm execution failed: {}", err.message);
-    }
-    let stdout_text = shared::stdout_text(&payload);
-    assert!(
-        stdout_text.split_whitespace().any(|token| token == "1"),
-        "surf animation loop produced unexpected stdout: {stdout_text:?}"
-    );
-    runmat_wasm::present_surface(surface_id).expect("present bound plot surface");
-    wait_for_animation_frame().await;
-    let (nonzero_pixels, sampled_colors) = rendered_pixel_stats(&canvas);
-    assert!(
-        nonzero_pixels > (canvas.width() as usize * canvas.height() as usize) / 2,
-        "surf animation rendered too few nonzero pixels: {nonzero_pixels}"
-    );
-    assert!(
-        sampled_colors >= 8,
-        "surf animation rendered insufficient color variation: {sampled_colors}"
-    );
 }

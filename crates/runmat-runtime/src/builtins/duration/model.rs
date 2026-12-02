@@ -325,7 +325,10 @@ pub(crate) fn duration_tensor_from_duration_value(value: &Value) -> BuiltinResul
                 }),
                 Some(other) => Err(duration_error(
                     DurationErrorKind::InvalidObject,
-                    format!("duration: invalid internal day storage {other:?}"),
+                    format!(
+                        "duration: invalid internal day storage {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                 )),
                 None => Err(duration_error(
                     DurationErrorKind::InvalidObject,

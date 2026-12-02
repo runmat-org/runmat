@@ -19,6 +19,7 @@ fn matlab_mode_rejects_the_excludes_extension() {
 
 #[test]
 fn all_integer_classes_are_exact_and_mode_gated() {
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let directory = tempdir().expect("directory");
     let codes: Vec<u32> = directory
         .path()
@@ -90,7 +91,7 @@ fn matlab_mode_rejects_resident_numeric_before_provider_lookup() {
 
 #[test]
 fn resident_numeric_root_uses_its_exact_provider_and_retains_the_source() {
-    let _lock = runmat_filesystem::provider_override_lock();
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     crate::builtins::common::test_support::with_test_provider(|provider| {
         let directory = tempdir().expect("directory");
         let path_text = directory.path().to_string_lossy();

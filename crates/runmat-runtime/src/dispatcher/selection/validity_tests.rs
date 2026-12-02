@@ -128,6 +128,7 @@ fn validity_query_uses_selected_binding_for_execution_and_observation() {
         );
         let _catalog = crate::user_functions::install_source_function_catalog(Some(
             std::sync::Arc::new(vec![crate::user_functions::SourceFunctionInfo {
+                source_text: None,
                 source_id: runmat_types::SourceId(1),
                 name: "value_validity_body".into(),
                 function: binding.function,

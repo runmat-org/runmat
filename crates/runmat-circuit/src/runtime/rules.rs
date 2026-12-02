@@ -170,6 +170,7 @@ pub fn rule_check(
         let (mut rules, errors) = BoardRules::for_board(&board);
         for e in errors {
             diagnostics.push(Diagnostic::error(
+                "circuit.board.rules",
                 &layout.path,
                 Some(&layout.text),
                 0,

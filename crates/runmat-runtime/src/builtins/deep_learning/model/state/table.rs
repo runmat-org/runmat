@@ -113,6 +113,20 @@ pub(super) fn validate_canonical(
     stored: &Value,
     function: &'static str,
 ) -> BuiltinResult<()> {
+    validate_rows(&schema::keys(layers, function)?, stored, function)
+}
+
+/// A published State table: the stored recurrent rows and the batch
+/// normalization statistic rows, in layer order.
+pub(super) fn validate_public(
+    layers: &[Value],
+    published: &Value,
+    function: &'static str,
+) -> BuiltinResult<()> {
+    validate_rows(&schema::public_keys(layers, function)?, published, function)
+}
+
+fn validate_rows(keys: &[StateKey], stored: &Value, function: &'static str) -> BuiltinResult<()> {
     let Value::Object(table) = stored else {
         return Err(deep_learning_error(
             function,
@@ -123,7 +137,6 @@ pub(super) fn validate_canonical(
     let names = super::super::table_rows::text(table, "State", "Layer", function)?;
     let roles = super::super::table_rows::text(table, "State", "Parameter", function)?;
     let values = super::super::table_rows::values(table, "State", function)?;
-    let keys = schema::keys(layers, function)?;
     if names.len() != keys.len() || roles.len() != keys.len() || values.data().len() != keys.len() {
         return Err(deep_learning_error(
             function,
@@ -139,6 +152,9 @@ pub(super) fn validate_canonical(
             ));
         }
         schema::validate_value(&values.data()[row], key, function)?;
+        if key.role.is_statistic() {
+            continue;
+        }
         if let Some(current) = schema::batch_size(&values.data()[row], function)? {
             if batch.is_some_and(|prior| prior != current) {
                 return Err(deep_learning_error(
@@ -170,11 +186,18 @@ pub(super) fn all_filled(
     Ok(true)
 }
 
+/// A `net.State = T` replacement, admitted as a whole: the stored recurrent
+/// table and the batch normalization statistics, which go to their layers.
+pub(super) struct Replacement {
+    pub(super) stored: Value,
+    pub(super) statistics: Vec<(StateKey, Value)>,
+}
+
 pub(super) fn validated_replacement(
     layers: &[Value],
     replacement: Value,
     function: &'static str,
-) -> BuiltinResult<Value> {
+) -> BuiltinResult<Replacement> {
     let Value::Object(input) = replacement else {
         return Err(deep_learning_error(
             function,
@@ -185,7 +208,7 @@ pub(super) fn validated_replacement(
     let names = super::super::table_rows::text(&input, "State", "Layer", function)?;
     let roles = super::super::table_rows::text(&input, "State", "Parameter", function)?;
     let values = super::super::table_rows::values(&input, "State", function)?;
-    let keys = schema::keys(layers, function)?;
+    let keys = schema::public_keys(layers, function)?;
     if names.len() != keys.len() || roles.len() != keys.len() || values.data().len() != keys.len() {
         return Err(deep_learning_error(
             function,
@@ -207,9 +230,11 @@ pub(super) fn validated_replacement(
             ));
         }
     }
+    let mut stored_keys = Vec::with_capacity(keys.len());
     let mut ordered = Vec::with_capacity(keys.len());
+    let mut statistics = Vec::new();
     let mut batch = None;
-    for key in &keys {
+    for key in keys {
         let row = supplied
             .get(&(key.layer_name.as_str(), key.role))
             .copied()
@@ -220,7 +245,11 @@ pub(super) fn validated_replacement(
                 )
             })?;
         let value = &values.data()[row];
-        schema::validate_value(value, key, function)?;
+        schema::validate_value(value, &key, function)?;
+        if key.role.is_statistic() {
+            statistics.push((key, value.clone()));
+            continue;
+        }
         if let Some(current) = schema::batch_size(value, function)? {
             if batch.is_some_and(|prior| prior != current) {
                 return Err(deep_learning_error(
@@ -231,6 +260,10 @@ pub(super) fn validated_replacement(
             batch = Some(current);
         }
         ordered.push(super::super::parameters::public_value(Some(value))?);
+        stored_keys.push(key);
     }
-    table(&keys, ordered, function)
+    Ok(Replacement {
+        stored: table(&stored_keys, ordered, function)?,
+        statistics,
+    })
 }

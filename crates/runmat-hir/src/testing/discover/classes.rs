@@ -62,7 +62,9 @@ pub(super) fn discover(
         let mut class_tags = Vec::new();
         let mut methods =
             BTreeMap::<String, (&SemanticTestSource<'_>, &MethodDeclaration, &HirFunction)>::new();
-        let mut fixture_methods = Vec::new();
+        // Keyed by method name: a subclass method overrides an inherited
+        // fixture of the same name, so the fixture runs once.
+        let mut fixture_methods = BTreeMap::new();
         let mut properties =
             BTreeMap::<String, (&SemanticTestSource<'_>, ClassPropertyInput)>::new();
         let mut materialized_fixtures = Vec::new();
@@ -101,17 +103,20 @@ pub(super) fn discover(
                 let Some(function) = function_by_id(ancestor_source, method.function) else {
                     continue;
                 };
-                methods.insert(
-                    method.name.0.to_ascii_lowercase(),
-                    (ancestor_source, method, function),
-                );
+                let key = method.name.0.to_ascii_lowercase();
+                methods.insert(key.clone(), (ancestor_source, method, function));
                 if fixtures::is_fixture(method) {
-                    fixture_methods.push((
-                        ancestor_source,
-                        ancestor_record.name.as_str(),
-                        method,
-                        function,
-                    ));
+                    fixture_methods.insert(
+                        key,
+                        (
+                            ancestor_source,
+                            ancestor_record.name.as_str(),
+                            method,
+                            function,
+                        ),
+                    );
+                } else {
+                    fixture_methods.remove(&key);
                 }
             }
         }
@@ -132,7 +137,7 @@ pub(super) fn discover(
         }
 
         let mut fixtures = fixture_methods
-            .into_iter()
+            .into_values()
             .filter_map(|(method_source, declaring_class, method, function)| {
                 fixtures::descriptor(
                     method_source,

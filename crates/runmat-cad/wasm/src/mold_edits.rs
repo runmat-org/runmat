@@ -139,7 +139,7 @@ mod tests {
     use crate::runtime::{compile_json, Files};
     use serde_json::{json, Value};
 
-    const BOSS: &str = "runmat 0.7\nstd 1\n\npart boss {\n    sketch s1 on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 8 mm)\n    feature mid = plane.offset(base = origin.xy, distance = 4 mm)\n}\n";
+    const BOSS: &str = "part boss {\n    sketch s1 on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 8 mm)\n    feature mid = plane.offset(base = origin.xy, distance = 4 mm)\n}\n";
 
     #[test]
     fn core_cavity_takes_the_part_and_parting_plane_from_the_canvas() {

@@ -11,7 +11,10 @@ fn validate_array_shape(shape: &[usize], len: usize, plan: &IndexPlan) -> Result
 fn invalid_real_rhs(rhs: &Value) -> RuntimeError {
     mex(
         "InvalidSliceAssignmentRhs",
-        format!("slice assign: unsupported RHS type {rhs:?}"),
+        format!(
+            "slice assign: unsupported RHS type {__vt_rhs}",
+            __vt_rhs = crate::value_text!(rhs)
+        ),
     )
 }
 

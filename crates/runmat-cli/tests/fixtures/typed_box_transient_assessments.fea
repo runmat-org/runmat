@@ -1,4 +1,5 @@
-import function verify_peak from "./verify_peak.m"
+import { verify_peak } from "./verify_peak.m"
+import { steel } from "./materials.module"
 geometry bracket {
     file = "./geometry/box.brep"
     units = m
@@ -22,14 +23,6 @@ mesh bracket on geometry.bracket {
         order = linear
         target_size = 0.75 m
         maximum_deviation = 0.05 m
-    }
-}
-
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 
@@ -79,7 +72,7 @@ study structural_transient {
     }
     assessment custom_deflection {
         value = output.peak
-        function = function.verify_peak
+        function = verify_peak
         parameters = [1 mm]
         evidence = authored_samples
     }

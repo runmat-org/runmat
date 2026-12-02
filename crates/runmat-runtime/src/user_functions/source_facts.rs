@@ -404,6 +404,8 @@ pub struct SourceFunctionInfo {
     /// Opaque identity of the actual executable definition, not just its
     /// name or session-local number.
     pub definition_owners: Option<DefinitionOwnerGraph>,
+    /// Normalized source text of an anonymous function (`@(x)x+1`).
+    pub source_text: Option<String>,
 }
 
 pub fn source_function_for(function: usize) -> Option<SourceFunctionInfo> {

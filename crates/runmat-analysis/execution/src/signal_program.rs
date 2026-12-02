@@ -805,6 +805,7 @@ pub fn build_generator_task_submission(
     let task_id = generator_task_id(admitted.materialization_digest(), chunk.plan.identity);
     Ok(TaskSubmission {
         request: TaskRequest {
+            controls: Default::default(),
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
             id: task_id,

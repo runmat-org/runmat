@@ -64,7 +64,7 @@ pub fn study_checks(
     let mass = if assembly {
         assembly_mass(path, text, files, configuration)?
     } else {
-        part_mass(path, text, configuration)?
+        part_mass(path, text, files, configuration)?
     };
     let mut checks = Vec::new();
     for part in mass.parts.iter().filter(|p| p.mass.is_none()) {
@@ -155,7 +155,7 @@ mod tests {
     use super::*;
 
     fn block(material: &str) -> String {
-        format!("runmat 0.7\nstd 1\n\npart block {{\n    sketch s1 on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = [10 mm, 0 mm], end = [10 mm, 10 mm])\n        l3 = line(start = [10 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = {{ body = feature.body.body{material} }}\n}}\n")
+        format!("import {{ aluminum }} from \"./materials.module\"\n\npart block {{\n    sketch s1 on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = [10 mm, 0 mm], end = [10 mm, 10 mm])\n        l3 = line(start = [10 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = {{ body = feature.body.body{material} }}\n}}\n")
     }
 
     #[test]
@@ -180,14 +180,21 @@ mod tests {
         let ready = study_checks(
             "/p/block.part",
             &block(", material = \"material.aluminum\""),
-            &Files::new(),
+            &crate::test_materials::files(),
             None,
             None,
         )
         .unwrap();
         assert!(ready.ready(), "{:?}", ready.checks);
         assert!(ready.fit.is_none());
-        let missing = study_checks("/p/block.part", &block(""), &Files::new(), None, None).unwrap();
+        let missing = study_checks(
+            "/p/block.part",
+            &block(""),
+            &crate::test_materials::files(),
+            None,
+            None,
+        )
+        .unwrap();
         assert!(!missing.ready());
         assert_eq!(missing.checks[0].check, "mass");
         assert!(

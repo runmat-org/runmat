@@ -75,7 +75,10 @@ impl SampleInput {
                     other => Err(sample_error_with_detail(
                         builtin,
                         &SAMPLE_ERROR_INVALID_INPUT,
-                        format!("gathered GPU value produced {other:?}"),
+                        format!(
+                            "gathered GPU value produced {__vt_other}",
+                            __vt_other = crate::value_text!(other)
+                        ),
                     )),
                 }
             }
@@ -107,7 +110,10 @@ impl SampleInput {
             other => Err(sample_error_with_detail(
                 builtin,
                 &SAMPLE_ERROR_INVALID_INPUT,
-                format!("received {other:?}"),
+                format!(
+                    "received {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }

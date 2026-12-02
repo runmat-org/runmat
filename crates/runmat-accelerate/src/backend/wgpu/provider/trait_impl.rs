@@ -1119,13 +1119,22 @@ impl AccelProvider for WgpuProvider {
         self.capability_snapshot
             .get()
             .expect("provider capability snapshot initialized at construction")
+            .snapshot()
             .clone()
     }
 
     fn capability_snapshot_ref(
         &self,
     ) -> Option<&runmat_accelerate_api::ProviderCapabilitySnapshot> {
-        self.capability_snapshot.get()
+        self.capability_snapshot
+            .get()
+            .map(runmat_accelerate_api::RetainedProviderCapability::snapshot)
+    }
+
+    fn capability_snapshot_digest(&self) -> Option<runmat_execution::Digest> {
+        self.capability_snapshot
+            .get()
+            .map(runmat_accelerate_api::RetainedProviderCapability::digest)
     }
 
     fn execution_accelerator_device(

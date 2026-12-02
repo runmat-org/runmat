@@ -123,6 +123,8 @@ pub(super) fn sheet_metal_commands() -> Vec<CommandDescriptor> {
                 pick("line", "Sketch line", &[K::SketchEntity, K::Sketch]),
                 offset("offset", "Offset", 5.0),
                 angle("angle", "Angle", 90.0),
+                // The jog keeps this face where it is and moves the rest, as a sketched bend.
+                pick("fixed", "Fixed face", &[K::Face]),
             ],
         ),
         sm(
@@ -290,6 +292,9 @@ pub(super) fn sheet_metal_commands() -> Vec<CommandDescriptor> {
         )
         .desc("Show the flat pattern with bend lines, for drawings and DXF.")
         .kw(&["flatten", "blank", "dxf"])
+        .inputs(vec![pick("fixed_face", "Fixed face", &[K::Face])
+            .optional()
+            .help("The face that stays still; with none, the base flange's flat")])
         .when(sheet_metal())
         .edit(add_feature_variant(
             "sheet_metal",

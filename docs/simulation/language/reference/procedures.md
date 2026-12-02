@@ -70,7 +70,7 @@ Each family's [physics reference](../../physics/index.md) states its weak form, 
 | `structural transient` | `start_time`, `end_time`, `time_step` | `primary` |
 | `structural modal_transient` | `basis`, `start_time`, `end_time`, `time_step` | `primary` |
 | `structural harmonic` | `frequencies` | `primary` |
-| `structural modal_harmonic` | `basis`, `frequencies`; optional `static_correction = applied_loads` or `none` (default) | `primary` |
+| `structural modal_harmonic` | `basis`, `frequencies`; optional `static_correction = applied_loads` or `off` (default) | `primary` |
 | `structural prestressed_modal` | `prestress`, `modes`; optional `residual_vectors` and `solver` | `modal_basis` |
 | `structural buckling` | `prestress`, `modes` | buckling modes |
 | `structural prestressed_harmonic` | `prestress`, `frequencies`; optional `basis` (modal reduction instead of a direct solve) and, with `basis`, `static_correction` | `primary` |

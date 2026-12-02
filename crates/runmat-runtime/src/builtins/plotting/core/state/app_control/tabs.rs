@@ -141,6 +141,42 @@ pub(super) fn read(
     }
 }
 
+/// A tab's Position, InnerPosition and OuterPosition, and a tab group's
+/// InnerPosition, in the control's Units (R2026a Tab and TabGroup pages).
+/// A tab's normalized position is relative to its group's body. `None` for
+/// other properties and for pixel Units (read by [`read`]).
+pub(super) fn read_in_units(
+    selection: &GraphicsPropertySelection,
+    frame: &AppControlFrame,
+    units: super::classic::Units,
+    parent_size: [f64; 2],
+    property: &str,
+    name: &'static str,
+) -> BuiltinResult<Option<Value>> {
+    let property = property.to_ascii_lowercase();
+    let applies = match frame.kind {
+        AppControlKind::Tab => {
+            matches!(
+                property.as_str(),
+                "position" | "innerposition" | "outerposition"
+            )
+        }
+        AppControlKind::TabGroup { .. } => property == "innerposition",
+        _ => false,
+    };
+    if !applies || units == super::classic::Units::Pixels {
+        return Ok(None);
+    }
+    let rect: [f64; 4] =
+        super::language::numeric_row(&read(selection, frame, &property, name)?, name)?;
+    let reference = if frame.kind == AppControlKind::Tab {
+        [rect[2], rect[3]]
+    } else {
+        parent_size
+    };
+    position(units.pixels_in_units(rect, reference), name).map(Some)
+}
+
 fn position(value: [f64; 4], name: &'static str) -> BuiltinResult<Value> {
     Tensor::new(value.to_vec(), vec![1, 4])
         .map(Value::Tensor)

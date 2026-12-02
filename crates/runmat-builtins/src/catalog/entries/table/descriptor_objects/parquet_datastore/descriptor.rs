@@ -108,7 +108,7 @@ pub const PARQUET_DATASTORE_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinEr
 pub const PARQUET_DATASTORE_LOCATION_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.PARQUET_DATASTORE.LOCATION",
     identifier: Some("RunMat:parquetDatastore:Location"),
-    when: "The location is not a supported nonempty text specification or a native FileSet.",
+    when: "The location is not a supported nonempty text specification or a FileSet.",
     message:
         "use nonempty text paths, a cell array of character vectors, or a fresh selected FileSet",
 };

@@ -61,8 +61,8 @@ pub(super) async fn repmat_builtin(
         )
     {
         return Err(repmat_unsupported(format!(
-            "repmat: unsupported input type {:?}",
-            value
+            "repmat: unsupported input of class {}",
+            crate::builtins::introspection::class_identity::describe_value(&value)
         )));
     }
 
@@ -163,11 +163,65 @@ pub(super) async fn repmat_builtin(
             .map(Value::StructArray)
             .map_err(|error| struct_ops::remap(error, |message| repmat_internal(message))),
         Value::GpuTensor(handle) => Ok(repmat_gpu_tensor(handle, &raw_reps).await?),
+        Value::ObjectArray(array) => repmat_object_array(&array, &raw_reps),
+        object @ (Value::Object(_) | Value::HandleObject(_)) => repmat_object(object, &raw_reps),
         other => Err(repmat_unsupported(format!(
-            "repmat: unsupported input type {:?}",
-            other
+            "repmat: unsupported input of class {}",
+            crate::builtins::introspection::class_identity::describe_value(&other)
         ))),
     }
+}
+
+/// Tile an object array: each output element is the source element at the
+/// tiled position. Value objects are copied; handle objects repeat the same
+/// handle, so the copies refer to one object.
+fn repmat_object_array(
+    array: &runmat_value::ObjectArray,
+    reps: &[usize],
+) -> crate::BuiltinResult<Value> {
+    let positions: Vec<usize> = (0..array.len()).collect();
+    let (indices, shape) = repmat_column_major(&positions, array.shape(), reps, "repmat")?;
+    if let ([index], [1, 1]) = (indices.as_slice(), shape.as_slice()) {
+        if let Some(element) = array.get_linear(*index) {
+            return Ok(element.clone());
+        }
+    }
+    let context = crate::context::legacy::active();
+    crate::execution::object_array::select(array, indices.into_iter(), &shape, context.as_ref())
+        .map(|output| output.with_owned(|value| value))
+}
+
+/// Tile one object of a user class into an object array of that class.
+fn repmat_object(object: Value, reps: &[usize]) -> crate::BuiltinResult<Value> {
+    let (class, owner) = match &object {
+        Value::Object(instance) => (instance.class_name().clone(), instance.class_name_owner()),
+        Value::HandleObject(handle) => {
+            (handle.class_name.as_identity().clone(), &handle.class_name)
+        }
+        _ => unreachable!("repmat_object takes an object"),
+    };
+    if crate::class_registry::is_registered_builtin_class(&class) {
+        return Err(repmat_unsupported(format!(
+            "repmat: objects of class {class} cannot be replicated"
+        )));
+    }
+    let (copies, shape) = repmat_column_major(&[()], &[1, 1], reps, "repmat")?;
+    if shape == [1, 1] {
+        return Ok(object);
+    }
+    let context = crate::context::legacy::active();
+    let mut output = crate::execution::object_array::ObjectArrayConstruction::new(
+        context.as_ref(),
+        crate::execution::object_array::Class::Owner(owner),
+        copies.len(),
+        &shape,
+        std::iter::empty(),
+        false,
+    )?;
+    for _ in copies {
+        output.push(object.clone())?;
+    }
+    output.finish_value()
 }
 
 async fn parse_replication_factors(
@@ -490,7 +544,8 @@ async fn repmat_gpu_tensor(handle: GpuTensorHandle, reps: &[usize]) -> crate::Bu
         Value::ComplexTensor(value) => Value::ComplexTensor(repmat_complex_tensor(&value, reps)?),
         other => {
             return Err(repmat_internal(format!(
-                "repmat: unexpected downloaded input {other:?}"
+                "repmat: unexpected downloaded input of class {}",
+                crate::builtins::introspection::class_identity::describe_value(&other)
             )))
         }
     };

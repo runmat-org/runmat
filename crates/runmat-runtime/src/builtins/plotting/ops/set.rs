@@ -2,7 +2,6 @@
 use runmat_builtins::SET_DESCRIPTOR;
 use runmat_builtins::{BuiltinErrorDescriptor, SET_ERROR_INTERNAL, SET_ERROR_INVALID_ARGUMENT};
 use runmat_macros::runtime_builtin;
-#[cfg(test)]
 use runmat_value::Value;
 
 use super::properties::resolve_plot_handle;
@@ -79,6 +78,17 @@ async fn set_builtin_with_runtime(
             &SET_ERROR_INVALID_ARGUMENT,
             "expected a plotting handle followed by property/value pairs",
         ));
+    }
+    if let Some(handles) = super::op_common::handles::numeric_handle_vector(&args[0]) {
+        // set(H, ...) on an array of handles sets the same values on each one.
+        let rest: Vec<Value> = args.iter().skip(1).cloned().collect();
+        for handle in handles {
+            let mut call = vec![Value::Num(handle)];
+            call.extend(rest.iter().cloned());
+            let arguments = crate::call::BuiltinArguments::from_borrowed(&call, runtime)?;
+            Box::pin(set_builtin_with_runtime(runtime, arguments)).await?;
+        }
+        return Ok("ok".to_string());
     }
     if let Some(()) = super::zoom::set_zoom_object_properties_in_context(
         runtime,

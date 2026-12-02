@@ -28,6 +28,19 @@ pub(super) fn empty_parameter(value: &Value) -> bool {
     }
 }
 
+/// MATLAB sizes ignore trailing singleton dimensions: a 3-by-3 filter is a
+/// 3-by-3-by-1-by-1 convolution weight (`size` of either is `[3 3]`).
+fn matches_dimensions(shape: &[usize], dimensions: &[Option<usize>]) -> bool {
+    let rank = shape.len().max(dimensions.len());
+    (0..rank).all(|axis| {
+        let actual = shape.get(axis).copied().unwrap_or(1);
+        match dimensions.get(axis) {
+            Some(expected) => actual > 0 && expected.is_none_or(|size| actual == size),
+            None => actual == 1,
+        }
+    })
+}
+
 pub(super) fn validate_parameter(
     value: &Value,
     expected: &ParameterShape,
@@ -55,11 +68,9 @@ pub(super) fn validate_parameter(
             }
             _ => false,
         },
-        ParameterShape::Dimensions(dimensions) => {
-            shape.len() == dimensions.len()
-                && shape.iter().zip(dimensions).all(|(actual, expected)| {
-                    *actual > 0 && expected.is_none_or(|size| *actual == size)
-                })
+        ParameterShape::Dimensions(dimensions) => matches_dimensions(shape, dimensions),
+        ParameterShape::ScalarOr(dimensions) => {
+            shape.iter().all(|&size| size == 1) || matches_dimensions(shape, dimensions)
         }
         ParameterShape::Elements(expected) => {
             shape

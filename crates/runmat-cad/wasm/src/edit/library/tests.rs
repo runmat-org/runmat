@@ -3,42 +3,39 @@ use crate::runtime::Files;
 use serde_json::{json, Value};
 
 /// A block with a frame layout above it and an L-shaped sketch to save as a profile.
-const FRAME: &str = "runmat 0.7\nstd 1\n\npart frame {\n    sketch base on origin.xy {\n        b1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        b2 = line(start = [100 mm, 0 mm], end = [100 mm, 60 mm])\n        b3 = line(start = [100 mm, 60 mm], end = [0 mm, 60 mm])\n        b4 = line(start = [0 mm, 60 mm], end = [0 mm, 0 mm])\n    }\n    feature block = extrude(profile = sketch.base, distance = 10 mm)\n    sketch layout on origin.zx {\n        bottom = line(start = [0 mm, 200 mm], end = [400 mm, 200 mm])\n        right = line(start = [400 mm, 200 mm], end = [400 mm, 500 mm])\n    }\n    sketch ell on origin.xy {\n        e1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        e2 = line(start = [40 mm, 0 mm], end = [40 mm, 5 mm])\n        e3 = line(start = [40 mm, 5 mm], end = [5 mm, 5 mm])\n        e4 = line(start = [5 mm, 5 mm], end = [5 mm, 40 mm])\n        e5 = line(start = [5 mm, 40 mm], end = [0 mm, 40 mm])\n        e6 = line(start = [0 mm, 40 mm], end = [0 mm, 0 mm])\n    }\n}\n";
+const FRAME: &str = "part frame {\n    sketch base on origin.xy {\n        b1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        b2 = line(start = [100 mm, 0 mm], end = [100 mm, 60 mm])\n        b3 = line(start = [100 mm, 60 mm], end = [0 mm, 60 mm])\n        b4 = line(start = [0 mm, 60 mm], end = [0 mm, 0 mm])\n    }\n    feature block = extrude(profile = sketch.base, distance = 10 mm)\n    sketch layout on origin.zx {\n        bottom = line(start = [0 mm, 200 mm], end = [400 mm, 200 mm])\n        right = line(start = [400 mm, 200 mm], end = [400 mm, 500 mm])\n    }\n    sketch ell on origin.xy {\n        e1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        e2 = line(start = [40 mm, 0 mm], end = [40 mm, 5 mm])\n        e3 = line(start = [40 mm, 5 mm], end = [5 mm, 5 mm])\n        e4 = line(start = [5 mm, 5 mm], end = [5 mm, 40 mm])\n        e5 = line(start = [5 mm, 40 mm], end = [0 mm, 40 mm])\n        e6 = line(start = [0 mm, 40 mm], end = [0 mm, 0 mm])\n    }\n}\n";
 
-const FIXTURES: &str = r#"runmat 0.7
-std 1
-
-part fixtures {
+const FIXTURES: &str = r#"part fixtures {
     feature_def slot = {
         params = [
             { name = width, kind = length, default = 6 mm },
             { name = length, kind = length, default = 20 mm },
-            { name = depth, kind = length, default = 3 mm }
-        ],
+            { name = depth, kind = length, default = 3 mm },
+        ]
         features = [
             {
-                id = s,
+                id = s
                 kind = {
-                    feature = sketch,
-                    plane = origin.xy,
+                    feature = sketch
+                    plane = origin.xy
                     entities = [
                         { id = a, geometry = { entity = line, start = { point = coords, x = 10 mm, y = 10 mm }, end = { point = coords, x = input.length, y = 10 mm } } },
                         { id = b, geometry = { entity = line, start = { point = coords, x = input.length, y = 10 mm }, end = { point = coords, x = input.length, y = input.width } } },
                         { id = c, geometry = { entity = line, start = { point = coords, x = input.length, y = input.width }, end = { point = coords, x = 10 mm, y = input.width } } },
-                        { id = d, geometry = { entity = line, start = { point = coords, x = 10 mm, y = input.width }, end = { point = coords, x = 10 mm, y = 10 mm } } }
+                        { id = d, geometry = { entity = line, start = { point = coords, x = 10 mm, y = input.width }, end = { point = coords, x = 10 mm, y = 10 mm } } },
                     ]
                 }
             },
             {
-                id = cut,
+                id = cut
                 kind = { feature = extrude, profile = sketch.s, extent = blind(distance = input.depth), reverse = true, mode = cut }
-            }
+            },
         ]
     }
 }
 "#;
 
-const PIN: &str = "runmat 0.7\nstd 1\n\npart pin {\n    input d : length = 6 mm\n    sketch s on origin.xy {\n        c = circle(center = [150 mm, 30 mm], radius = input.d)\n    }\n    feature body = extrude(profile = sketch.s, distance = 20 mm)\n}\n";
+const PIN: &str = "part pin {\n    input d : length = 6 mm\n    sketch s on origin.xy {\n        c = circle(center = [150 mm, 30 mm], radius = input.d)\n    }\n    feature body = extrude(profile = sketch.s, distance = 20 mm)\n}\n";
 
 fn run(text: &str, files: &Files, command: &str, values: Value) -> Value {
     let request = json!({ "command": command, "values": values });
@@ -101,7 +98,7 @@ fn cut_list(text: &str, files: &Files) -> Value {
 
 #[test]
 fn a_standard_size_places_members_with_its_table_section() {
-    let files = Files::new();
+    let files = crate::test_materials::files();
     let out = run(
         FRAME,
         &files,
@@ -141,7 +138,7 @@ fn a_standard_size_places_members_with_its_table_section() {
 
 #[test]
 fn a_saved_sketch_profile_is_copied_in_and_its_region_is_the_section() {
-    let mut files = Files::new();
+    let mut files = crate::test_materials::files();
     let out = run(
         FRAME,
         &files,
@@ -199,7 +196,7 @@ fn a_saved_sketch_profile_is_copied_in_and_its_region_is_the_section() {
 
 #[test]
 fn a_library_feature_lands_on_the_picked_face_with_its_inputs() {
-    let mut files = Files::new();
+    let mut files = crate::test_materials::files();
     files.insert("/p/library/fixtures.part".into(), FIXTURES.into());
     let out = run(
         FRAME,
@@ -249,7 +246,7 @@ fn a_library_feature_lands_on_the_picked_face_with_its_inputs() {
 
 #[test]
 fn a_library_part_inserts_as_a_body() {
-    let mut files = Files::new();
+    let mut files = crate::test_materials::files();
     files.insert("/p/library/pin.part".into(), PIN.into());
     let out = run(
         FRAME,
@@ -275,10 +272,53 @@ fn a_library_part_inserts_as_a_body() {
     );
     assert_eq!(out["ok"], false);
     // A library file that isn't in the project is reported by the compile.
-    let c = compiled(&text, &Files::new());
+    let c = compiled(&text, &crate::test_materials::files());
     let all = c.to_string();
     assert!(
         all.contains("library/pin.part isn't in the project"),
         "{all}"
+    );
+}
+
+#[test]
+fn members_in_a_standard_size_reopen_in_the_profile_library_and_change_in_place() {
+    let files = crate::test_materials::files();
+    let text = own(&run(
+        FRAME,
+        &files,
+        "weldment.profile-library",
+        json!({ "profile": "IPE 200", "segments": ["sketch:layout"], "corner": "butt1" }),
+    ));
+    let form = crate::feature_form::feature_form("/p/frame.part", &text, "members1")
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(form.command, "weldment.profile-library");
+    assert_eq!(form.values["action"], json!("place"));
+    assert_eq!(form.values["profile"], json!("IPE 200"));
+    assert_eq!(form.values["corner"], json!("butt1"));
+    assert_eq!(
+        form.values["segments"],
+        json!(["sketch.layout.bottom", "sketch.layout.right"])
+    );
+    // Confirm with a heavier size changes members1 where it is: no second feature.
+    let mut values = form.values.clone();
+    values.insert("profile".into(), json!("HEA 200"));
+    let request = json!({ "command": "weldment.profile-library", "values": values, "replace": "feature:members1" });
+    let out: Value = serde_json::from_str(&edit_json(
+        "/p/frame.part",
+        &text,
+        &files,
+        &request.to_string(),
+    ))
+    .unwrap();
+    let changed = own(&out);
+    assert!(changed.contains("designation = \"HEA 200\""), "{changed}");
+    assert!(!changed.contains("IPE 200"), "{changed}");
+    assert!(!changed.contains("members2"), "{changed}");
+    assert!(
+        out["summary"]
+            .as_str()
+            .unwrap()
+            .starts_with("Changed members1"),
+        "{out}"
     );
 }

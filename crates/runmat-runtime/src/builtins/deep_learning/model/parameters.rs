@@ -24,7 +24,9 @@ pub(in crate::builtins::deep_learning) use view::{view, view_layers, view_layers
 pub(in crate::builtins) use projection::project;
 pub(super) use projection::public_value;
 pub(in crate::builtins) use update::apply;
-pub(in crate::builtins::deep_learning) use update::{apply_updates, ParameterUpdate};
+pub(in crate::builtins::deep_learning) use update::{
+    apply_batch_statistics, apply_updates, ParameterUpdate,
+};
 pub(in crate::builtins) use view::validate_matching_networks;
 
 pub(in crate::builtins::deep_learning) fn validate_initialized_parameter(

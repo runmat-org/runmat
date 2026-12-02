@@ -36,6 +36,8 @@ pub(in crate::builtins::deep_learning) fn requires_host_control(
         | O::OffsetL2Factor
         | O::HasStateInputs
         | O::HasStateOutputs
+        | O::MeanDecay
+        | O::VarianceDecay
         | O::SplitComplexInputs => true,
         O::Name
         | O::Description
@@ -67,7 +69,9 @@ pub(in crate::builtins::deep_learning) fn requires_host_control(
         | O::Offset
         | O::Classes
         | O::ClassWeights
-        | O::ResponseNames => false,
+        | O::ResponseNames
+        | O::TrainedMean
+        | O::TrainedVariance => false,
     }
 }
 
@@ -158,6 +162,15 @@ pub(in crate::builtins::deep_learning) fn validate(
             }
         }
         O::Epsilon => finite_scalar_or_deferred(value, function, label, Some(0.0), true)?,
+        // batchNormalizationLayer: decay values are numeric scalars in (0, 1].
+        O::MeanDecay | O::VarianceDecay => {
+            finite_scalar_or_deferred(value, function, label, Some(0.0), true)?;
+            if !matches!(value, Value::GpuTensor(_))
+                && numeric_scalar(value, function, label)? > 1.0
+            {
+                return Err(invalid_value(function, label));
+            }
+        }
         O::WeightLearnRateFactor
         | O::WeightL2Factor
         | O::BiasLearnRateFactor
@@ -226,7 +239,9 @@ pub(in crate::builtins::deep_learning) fn validate(
         | O::Offset
         | O::Classes
         | O::ClassWeights
-        | O::ResponseNames => {}
+        | O::ResponseNames
+        | O::TrainedMean
+        | O::TrainedVariance => {}
     }
     Ok(())
 }

@@ -299,15 +299,23 @@ fn calls_for(files: &[StagedFile], before: &Files) -> (Vec<ProjectCall>, Vec<Pro
     (keep, undo)
 }
 
-/// The feature and dimension diff of a part between two texts; a new part (`before` is `None`)
-/// adds every feature and input.
-fn part_diff(path: &str, before: Option<&str>, after: &str) -> ChangeDiff {
-    let compile = |t: &str| runmat_cad_wasm::runtime::regenerate_part(path, t).ok();
-    let Some(b) = compile(after) else {
+/// The feature and dimension diff of a part between two texts, each compiled in its own
+/// workspace (`before_files`, `after_files`), so an imported module's change shows; a new part
+/// (`before` is `None`) adds every feature and input.
+fn part_diff(
+    path: &str,
+    (before_files, after_files): (&Files, &Files),
+    before: Option<&str>,
+    after: &str,
+) -> ChangeDiff {
+    let compile = |t: &str, files: &Files| {
+        runmat_cad_wasm::runtime::regenerate_part_in_files(path, t, files).ok()
+    };
+    let Some(b) = compile(after, after_files) else {
         return ChangeDiff::default();
     };
     let a = match before {
-        Some(t) => match compile(t) {
+        Some(t) => match compile(t, before_files) {
             Some(a) => Some(a),
             None => return ChangeDiff::default(),
         },
@@ -564,7 +572,7 @@ pub fn stage(
     }
     let diff = match crate::DesignKind::of(primary) {
         Some(DesignKind::Part) => match (files.get(primary), after.get(primary)) {
-            (a, Some(b)) => part_diff(primary, a.map(String::as_str), b),
+            (a, Some(b)) => part_diff(primary, (files, &after), a.map(String::as_str), b),
             _ => ChangeDiff::default(),
         },
         Some(DesignKind::Assembly) => assembly_diff(files, &after, primary),
@@ -674,7 +682,7 @@ pub fn propose(input: &ProposeEditInput, files: &Files) -> Result<StagedChange, 
             let values = input.values.clone().unwrap_or_default();
             let selection = input.selection.clone().unwrap_or_default();
             // The command registry runs it, as the Desktop and the CLI do.
-            let request = crate::commands::RunRequest { command: command.clone(), values, selection };
+            let request = crate::commands::RunRequest { command: command.clone(), values, selection, replace: None };
             let answer = crate::commands::run(&input.path, text, files, &request);
             if answer["ok"] != true {
                 return Err(ToolError::new("edit_failed", answer["message"].as_str().unwrap_or("the command failed").to_owned()));
@@ -787,10 +795,10 @@ mod tests {
             old: old.into(),
             new: new.into(),
         };
-        let file = "circuit fc {\n    sheet pwr {\n        component U3 = { part = \"LDO-3V3-SOT23\" }\n        component C18 = { part = \"C0402-1U\" }\n        component C19 = { part = \"C0402-1U\" }\n    }\n}\n";
-        let old = "        component U3 = { part = \"LDO-3V3\" }\n        component C18 = { part = \"C0402-1UF\" }\n";
+        let file = "circuit fc {\n    sheet pwr {\n        component U3 : \"LDO-3V3-SOT23\"\n        component C18 : \"C0402-1U\"\n        component C19 : \"C0402-1U\"\n    }\n}\n";
+        let old = "        component U3 : \"LDO-3V3\"\n        component C18 : \"C0402-1UF\"\n";
         let message = replaced(file, &[r(old, "x")]).unwrap_err().message;
-        assert!(message.contains("lines 3-4 are nearest and read exactly:\n        component U3 = { part = \"LDO-3V3-SOT23\" }\n        component C18 = { part = \"C0402-1U\" }\ncopy `old` from them"), "{message}");
+        assert!(message.contains("lines 3-4 are nearest and read exactly:\n        component U3 : \"LDO-3V3-SOT23\"\n        component C18 : \"C0402-1U\"\ncopy `old` from them"), "{message}");
         // Nothing in common: the plain advice.
         assert!(replaced("a\n", &[r("zzz", "b")])
             .unwrap_err()

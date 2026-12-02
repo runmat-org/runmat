@@ -216,9 +216,6 @@ fn build_scatter_plot(
             "scatter: X and Y inputs must share the same length",
         ));
     }
-    if x.is_empty() {
-        return Err(scatter_err("scatter: inputs cannot be empty"));
-    }
 
     ensure_host_marker_metadata(style, x.len())?;
 
@@ -253,9 +250,6 @@ fn build_scatter_plot_numeric(
         return Err(scatter_err(
             "scatter: X and Y inputs must share the same length",
         ));
-    }
-    if x.is_empty() {
-        return Err(scatter_err("scatter: inputs cannot be empty"));
     }
 
     ensure_host_marker_metadata(style, x.len())?;

@@ -172,10 +172,12 @@ fn inspect_files(input: &InspectInput, files: &Files) -> Result<InspectOutput, T
         },
     };
     match kind {
-        DesignKind::Part => part(&mut s, &input.path, text)?,
+        DesignKind::Part => part(&mut s, &input.path, text, files)?,
         DesignKind::Assembly => assembly(&mut s, &input.path, text, files)?,
         DesignKind::Drawing => drawing(&mut s, &input.path, text, files),
-        DesignKind::Circuit | DesignKind::Layout => circuit(&mut s, &input.path, text, files)?,
+        DesignKind::Circuit | DesignKind::Layout | DesignKind::Module => {
+            circuit(&mut s, &input.path, text, files)?
+        }
     }
     Ok(s.out)
 }
@@ -254,16 +256,18 @@ fn mass_value(m: &runmat_cad::evaluate::MassProperties, density: f64) -> Value {
     })
 }
 
-fn part(s: &mut Sections, path: &str, text: &str) -> Result<(), ToolError> {
-    let part = runmat_cad_wasm::runtime::regenerate_part(path, text).map_err(|d| {
-        ToolError::new(
-            "not_compiled",
-            format!(
-                "{path} has syntax errors (design.check lists them): {}",
-                d.first().map(|d| d.message.as_str()).unwrap_or("")
-            ),
-        )
-    })?;
+fn part(s: &mut Sections, path: &str, text: &str, files: &Files) -> Result<(), ToolError> {
+    // In the workspace's files, so the part's materials read their densities from its modules.
+    let part =
+        runmat_cad_wasm::runtime::regenerate_part_in_files(path, text, files).map_err(|d| {
+            ToolError::new(
+                "not_compiled",
+                format!(
+                    "{path} has syntax errors (design.check lists them): {}",
+                    d.first().map(|d| d.message.as_str()).unwrap_or("")
+                ),
+            )
+        })?;
     let mut faces = Vec::new();
     for body in &part.display.bodies {
         for face in &body.faces {
@@ -372,7 +376,9 @@ fn part(s: &mut Sections, path: &str, text: &str) -> Result<(), ToolError> {
                 .parts
                 .first()
                 .ok_or_else(|| "it has no output".to_owned())
-                .and_then(runmat_cad::model::materials::part_density)
+                .and_then(|o| {
+                    runmat_cad::model::materials::part_density(o, &part.document.material_densities)
+                })
                 .map(|(d, source)| (d, Some(source))),
         };
         let handles: Vec<_> = part.result.state.bodies.iter().map(|b| &b.handle).collect();
@@ -549,7 +555,8 @@ fn assembly(s: &mut Sections, path: &str, text: &str, files: &Files) -> Result<(
                 .entry(at.clone())
                 .or_insert_with(|| {
                     let t = files.get(&at)?;
-                    let p = runmat_cad_wasm::runtime::regenerate_part(&at, t).ok()?;
+                    let p =
+                        runmat_cad_wasm::runtime::regenerate_part_in_files(&at, t, files).ok()?;
                     let handles: Vec<_> = p.result.state.bodies.iter().map(|b| &b.handle).collect();
                     match p
                         .kernel

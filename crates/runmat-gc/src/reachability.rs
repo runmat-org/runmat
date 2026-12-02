@@ -57,14 +57,50 @@ pub fn gc_with_registered_root_reachability<R>(
     excluded_temporary: &[RootId],
     decide: impl FnOnce(Option<RegisteredRootReachability>) -> R,
 ) -> R {
-    let _admission = crate::ROOT_ADMISSION.read();
-    decide(snapshot(targets, source_registrations, excluded_temporary))
+    // A thread that holds the GC test lock shares the heap with tests on
+    // other threads; it waits for them to go quiet and retries an incomplete
+    // census until the test collection deadline, as its collections do.
+    // Without the test lock the first census is final.
+    #[cfg(not(target_arch = "wasm32"))]
+    let deadline =
+        crate::gc_test_lock_held().then(|| std::time::Instant::now() + crate::TEST_COLLECTION_WAIT);
+    let mut decide = Some(decide);
+    loop {
+        crate::safepoint::poll(Vec::new);
+        #[cfg(not(target_arch = "wasm32"))]
+        if deadline.is_some_and(|deadline| std::time::Instant::now() < deadline)
+            && crate::other_threads_block_collection()
+        {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            continue;
+        }
+        let world = crate::safepoint::stop_the_world(crate::StopKind::Explicit);
+        let admission = crate::ROOT_ADMISSION.read();
+        let foreign_roots = world.as_ref().and_then(|world| world.foreign_roots.clone());
+        let census = foreign_roots.and_then(|foreign| {
+            snapshot(targets, source_registrations, excluded_temporary, foreign)
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        if census.is_none() && deadline.is_some_and(|deadline| std::time::Instant::now() < deadline)
+        {
+            drop(admission);
+            drop(world);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            continue;
+        }
+        let decide = decide.take().expect("reachability decides once");
+        let decision = decide(census);
+        drop(admission);
+        drop(world);
+        return decision;
+    }
 }
 
 fn snapshot(
     targets: &[GcHandle],
     sources: &[RootId],
     temporary: &[RootId],
+    foreign_roots: Vec<GcHandle>,
 ) -> Option<RegisteredRootReachability> {
     use std::sync::atomic::Ordering;
 
@@ -80,12 +116,13 @@ fn snapshot(
     }
     let mut excluded = sources.to_vec();
     excluded.extend_from_slice(temporary);
-    let mut starts = vec![crate::external_roots()];
+    let mut starts = vec![crate::external_roots()?];
+    starts[0].extend(foreign_roots);
     starts[0].extend(crate::GC.root_ptrs.try_lock()?.keys().copied());
     if starts[0].len() > MAX_TRACED_EDGES {
         return None;
     }
-    crate::gc_visit_retained_values(&excluded, &mut |value| {
+    crate::visit_current_thread_retained_values(&excluded, &mut |value| {
         starts[0].extend(crate::gc_handles_in_value(value));
         (starts[0].len() <= MAX_TRACED_EDGES).then_some(())
     })?;

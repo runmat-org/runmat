@@ -215,18 +215,21 @@ pub(super) fn sum(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInf
     if request.arguments.is_empty() || request.arguments.len() > 2 {
         diagnostics.push(argument_error(
             "RM-DL-SUM-ARITY",
-            "dlarray.sum accepts the input and optional 'all' selector",
+            "dlarray.sum accepts the input and an optional dimension or 'all' selector",
             0,
         ));
     }
     if let Some(selector) = request.arguments.get(1) {
         if !matches!(
             &selector.kind,
-            ValueKindFact::String | ValueKindFact::Character | ValueKindFact::Unknown
+            ValueKindFact::String
+                | ValueKindFact::Character
+                | ValueKindFact::Numeric(_)
+                | ValueKindFact::Unknown
         ) {
             diagnostics.push(argument_error(
                 "RM-DL-SUM-SELECTOR",
-                "dlarray.sum accepts only the optional 'all' selector",
+                "dlarray.sum accepts an optional dimension or 'all' selector",
                 1,
             ));
         }
@@ -237,7 +240,7 @@ pub(super) fn sum(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInf
         {
             diagnostics.push(argument_error(
                 "RM-DL-SUM-SELECTOR",
-                "dlarray.sum accepts only the optional 'all' selector",
+                "dlarray.sum accepts an optional dimension or 'all' selector",
                 1,
             ));
         }
@@ -271,13 +274,79 @@ pub(super) fn sum(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInf
                 } else {
                     data.clone()
                 };
-                result_data.shape = ShapeFact::Scalar;
+                // sum(X,'all') is scalar; sum(X) and sum(X,dim) keep the
+                // other dimensions.
+                let all = request
+                    .literals
+                    .literal_string_at(1)
+                    .is_some_and(|literal| literal.eq_ignore_ascii_case("all"));
+                result_data.shape = if all {
+                    ShapeFact::Scalar
+                } else if request.arguments.len() == 1 {
+                    // sum(X) reduces the first non-singleton dimension.
+                    match data.shape.known_dims() {
+                        Some(dims) if dims.iter().all(Option::is_some) => {
+                            let mut dims = dims;
+                            if let Some(first) = dims.iter_mut().find(|dim| **dim != Some(1)) {
+                                *first = Some(1);
+                            }
+                            if dims.iter().all(|dim| *dim == Some(1)) {
+                                ShapeFact::Scalar
+                            } else {
+                                ShapeFact::from(dims)
+                            }
+                        }
+                        _ if data.shape == ShapeFact::Scalar => ShapeFact::Scalar,
+                        _ => ShapeFact::Unknown,
+                    }
+                } else {
+                    ShapeFact::Unknown
+                };
                 let owner = request.arguments.first().and_then(|fact| match &fact.kind {
                     ValueKindFact::Object(object) => Some(object),
                     _ => None,
                 });
                 wrapped(result_data, owner)
             },
+        );
+    finish_fixed(entry, request, result, diagnostics)
+}
+
+fn admit_one_argument(
+    request: &CallRequest,
+    name: &str,
+    diagnostics: &mut Vec<runmat_types::InferenceDiagnostic>,
+) {
+    if request.arguments.len() != 1 {
+        diagnostics.push(argument_error(
+            "RM-DL-METHOD-ARITY",
+            format!("{name} accepts exactly one dlarray"),
+            0,
+        ));
+    }
+}
+
+pub(super) fn dims(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    admit_one_argument(request, "dims", &mut diagnostics);
+    let result = ValueFact::proven(
+        ValueKindFact::Character,
+        ShapeFact::Unknown,
+        StorageFact::Dense,
+    );
+    finish_fixed(entry, request, result, diagnostics)
+}
+
+pub(super) fn extractdata(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    admit_one_argument(request, "extractdata", &mut diagnostics);
+    let result = request
+        .arguments
+        .first()
+        .and_then(operand_data)
+        .map_or_else(
+            || ValueFact::unknown(DynamicReason::RuntimeValue),
+            |(data, _)| data.clone(),
         );
     finish_fixed(entry, request, result, diagnostics)
 }

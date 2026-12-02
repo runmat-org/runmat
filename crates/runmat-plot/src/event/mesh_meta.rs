@@ -76,6 +76,7 @@ impl From<AxesMetadata> for SerializedAxesMetadata {
             presentation: value.presentation,
             next_plot: value.next_plot,
             y_direction: value.y_direction,
+            ruler: value.ruler,
             axes_kind: value.axes_kind.into(),
             overlay_parent: value.overlay_parent,
             app_grid_placement: value.app_grid_placement,
@@ -100,6 +101,7 @@ impl From<AxesMetadata> for SerializedAxesMetadata {
             y_tick_format: value.y_tick_format,
             x_tick_label_rotation: value.x_tick_label_rotation,
             y_tick_label_rotation: value.y_tick_label_rotation,
+            tick_label_interpreter: value.tick_label_interpreter,
             x_limits: value.x_limits.map(|(a, b)| [a, b]),
             y_limits: value.y_limits.map(|(a, b)| [a, b]),
             z_limits: value.z_limits.map(|(a, b)| [a, b]),
@@ -133,6 +135,7 @@ impl From<AxesMetadata> for SerializedAxesMetadata {
             y_label_style: value.y_label_style.into(),
             z_label_style: value.z_label_style.into(),
             legend_style: value.legend_style.into(),
+            legend_order: value.legend_order,
             world_text_annotations: value
                 .world_text_annotations
                 .into_iter()
@@ -152,6 +155,7 @@ impl From<SerializedAxesMetadata> for AxesMetadata {
                     .then_some(crate::plots::figure::AxesNextPlot::ReplaceChildren)
             }),
             y_direction: value.y_direction,
+            ruler: value.ruler,
             axes_kind: value.axes_kind.into(),
             overlay_parent: value.overlay_parent,
             app_grid_placement: value.app_grid_placement,
@@ -172,6 +176,7 @@ impl From<SerializedAxesMetadata> for AxesMetadata {
             y_tick_format: value.y_tick_format,
             x_tick_label_rotation: value.x_tick_label_rotation,
             y_tick_label_rotation: value.y_tick_label_rotation,
+            tick_label_interpreter: value.tick_label_interpreter,
             x_limits: value.x_limits.map(|[a, b]| (a, b)),
             y_limits: value.y_limits.map(|[a, b]| (a, b)),
             z_limits: value.z_limits.map(|[a, b]| (a, b)),
@@ -209,6 +214,7 @@ impl From<SerializedAxesMetadata> for AxesMetadata {
             y_label_style: value.y_label_style.into(),
             z_label_style: value.z_label_style.into(),
             legend_style: value.legend_style.into(),
+            legend_order: value.legend_order,
             world_text_annotations: value
                 .world_text_annotations
                 .into_iter()

@@ -334,7 +334,8 @@ fn parse_options(
 fn observation_count(value: &Value) -> BuiltinResult<usize> {
     positive_integer(value, "n").map_err(|_| {
         invalid_argument(format!(
-            "crossvalind: observation count must be a positive scalar, got {value:?}"
+            "crossvalind: observation count must be a positive scalar, got {__vt_value}",
+            __vt_value = crate::value_text!(value)
         ))
     })
 }
@@ -523,7 +524,8 @@ fn classes_from_value(value: &Value, n: usize) -> BuiltinResult<Vec<Option<Parti
         Value::Bool(flag) => vec![Some(PartitionLabel::Logical(*flag))],
         other => {
             return Err(invalid_argument(format!(
-                "crossvalind: Classes must be a vector, got {other:?}"
+                "crossvalind: Classes must be a vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -640,7 +642,8 @@ fn scalar_number(value: &Value, label: &str) -> BuiltinResult<f64> {
             Ok(if array.data[0] == 0 { 0.0 } else { 1.0 })
         }
         other => Err(invalid_argument(format!(
-            "crossvalind: {label} must be a numeric scalar, got {other:?}"
+            "crossvalind: {label} must be a numeric scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -662,7 +665,8 @@ fn scalar_text<'a>(value: &'a Value, label: &str) -> BuiltinResult<std::borrow::
             .map(std::borrow::Cow::Owned)
             .map_err(|error| invalid_utf16(label, error)),
         other => Err(invalid_argument(format!(
-            "crossvalind: {label} must be a text scalar, got {other:?}"
+            "crossvalind: {label} must be a text scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

@@ -181,7 +181,10 @@ fn parse_marker(value: &Value) -> BuiltinResult<Value> {
         }
         other => {
             return Err(scatterplot_error(
-                format!("scatterplot: marker must be a LineSpec string, got {other:?}"),
+                format!(
+                    "scatterplot: marker must be a LineSpec string, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 &SCATTERPLOT_ERROR_INVALID_ARGUMENT,
             ));
         }
@@ -346,7 +349,10 @@ fn complex_samples(value: Value) -> BuiltinResult<Vec<(f64, f64)>> {
             .map(|v| (if v != 0 { 1.0 } else { 0.0 }, 0.0))
             .collect()),
         other => Err(scatterplot_error(
-            format!("scatterplot: expected numeric or complex samples, got {other:?}"),
+            format!(
+                "scatterplot: expected numeric or complex samples, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             &SCATTERPLOT_ERROR_INVALID_ARGUMENT,
         )),
     }
@@ -386,7 +392,10 @@ fn parse_numeric_scalar(value: &Value, name: &str) -> BuiltinResult<f64> {
             Ok(tensor_utils::tensor_value_f64(tensor, 0))
         }
         other => Err(scatterplot_error(
-            format!("scatterplot: {name} must be a numeric scalar, got {other:?}"),
+            format!(
+                "scatterplot: {name} must be a numeric scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             &SCATTERPLOT_ERROR_INVALID_ARGUMENT,
         )),
     }

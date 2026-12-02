@@ -30,8 +30,13 @@ pub(super) fn physical_facts(
     let capability = shared_capability
         .or(owned_capability.as_ref())
         .expect("one capability snapshot route is selected");
-    let provider_digest =
-        Digest::sha256_serialized(capability).expect("provider capability snapshot must serialize");
+    // A retained snapshot carries the digest computed when the provider set
+    // it; only a provider without one pays for hashing its owned copy here.
+    let provider_digest = match shared_capability.and(provider.capability_snapshot_digest()) {
+        Some(digest) => digest,
+        None => Digest::sha256_serialized(capability)
+            .expect("provider capability snapshot must serialize"),
+    };
     let provider_resources = provider.placement_resources();
     let host_resources = runtime
         .and_then(|runtime| runtime.service_ports().parallel())

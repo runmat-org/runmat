@@ -205,7 +205,7 @@ impl fmt::Display for StringArray {
     }
 }
 
-fn write_string_element(f: &mut dyn fmt::Write, value: &StringElement) -> fmt::Result {
+pub(crate) fn write_string_element(f: &mut dyn fmt::Write, value: &StringElement) -> fmt::Result {
     let Some(text) = value.as_str() else {
         return f.write_str("<missing>");
     };

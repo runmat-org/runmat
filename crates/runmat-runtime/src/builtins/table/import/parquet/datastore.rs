@@ -171,7 +171,6 @@ impl DatastoreProjectionOptions {
         Ok(properties)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::builtins::table) fn from_descriptor(
         descriptor: &ObjectInstance,
     ) -> BuiltinResult<Self> {
@@ -195,7 +194,6 @@ impl DatastoreProjectionOptions {
         Ok(options)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::builtins::table) fn output_class(&self) -> runmat_types::StaticClassIdentity {
         match self.output.unwrap_or_default() {
             ParquetOutputType::Table => TABLE_CLASS,
@@ -204,12 +202,10 @@ impl DatastoreProjectionOptions {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::builtins::table) fn has_row_filter(&self) -> bool {
         self.row_filter.is_some()
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::builtins::table) fn naming_rule(&self) -> ParquetVariableNamingRule {
         self.naming.unwrap_or_default()
     }

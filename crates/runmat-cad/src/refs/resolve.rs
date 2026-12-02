@@ -397,7 +397,7 @@ impl<'a> Resolver<'a> {
         let mut class = ResolutionClass::Exact;
         let mut notes = Vec::new();
         for r in references {
-            let o = self.resolve(r, kind, Cardinality::AtLeastOne);
+            let o = self.resolve(r, kind, Cardinality::OneOrMore);
             match &o {
                 ResolveOutcome::Resolved(res) => {
                     set.extend(res.entities());

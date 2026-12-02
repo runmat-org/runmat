@@ -495,6 +495,11 @@ pub(super) fn read_children(
         let owner = runtime.local_identity();
         let parent = HierarchyControl::at(state, owner, slot, name)?;
         if !parent.frame.kind.accepts_children() {
+            // A uicontrol has a Children property, and it is always empty.
+            if parent.entry.class == runmat_types::standard::UI_CONTROL {
+                work.check()?;
+                return Ok(Value::Tensor(Tensor::zeros(vec![0, 0])));
+            }
             return Err(failure(name, "control has no Children property"));
         }
         if parent.frame.grid.is_some() {
@@ -915,6 +920,12 @@ pub(in super::super) fn publish_retained_graphics_handles(
     Ok(publish_handles(Some(runtime), work, selection, handles, name)?.with_owned(|value| value))
 }
 
+pub(super) fn empty_handles(name: &'static str) -> BuiltinResult<Value> {
+    let empty = ObjectArray::empty(runmat_types::standard::GRAPHICS_PLACEHOLDER, vec![0, 0])
+        .map_err(|message| plotting_error(name, message))?;
+    Ok(Value::ObjectArray(empty))
+}
+
 fn publish_handles(
     runtime: Option<&RuntimeContext>,
     work: &CoordinateWork<'_>,
@@ -938,9 +949,7 @@ fn resolve_handles(
     work.check()?;
     let _scope = runtime.map(RuntimeContext::enter);
     let value = if handles.is_empty() {
-        let empty = ObjectArray::empty(runmat_types::standard::GRAPHICS_PLACEHOLDER, vec![0, 0])
-            .map_err(|message| plotting_error(name, message))?;
-        RootedValue::in_optional_context(Value::ObjectArray(empty), runtime)?
+        RootedValue::in_optional_context(empty_handles(name)?, runtime)?
     } else {
         let mut values = Vec::with_capacity(handles.len());
         for handle in handles {

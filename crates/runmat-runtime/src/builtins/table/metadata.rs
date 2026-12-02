@@ -60,7 +60,6 @@ pub(crate) fn table_summary_properties(
 
 /// The table ABI owns one public `Properties` member. Variables, row labels
 /// and the internal compatibility slots are not independent object properties.
-#[cfg(test)]
 pub(crate) fn scalar_display_property(
     value: &runmat_value::Value,
 ) -> crate::BuiltinResult<Option<(&'static str, &runmat_value::Value)>> {

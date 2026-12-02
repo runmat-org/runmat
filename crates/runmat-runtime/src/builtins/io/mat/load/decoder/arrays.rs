@@ -425,6 +425,9 @@ fn parse_fields(
                 error,
             )
         })?;
+    // Level-5 files store struct and object fields element-major: every field
+    // of element 1, then every field of element 2. The codec node is
+    // field-major (field f, element e at f * count + e), so reorder here.
     for _ in 0..value_count {
         let elem = read_tagged(cursor, false, endian)?
             .ok_or_else(|| load_error("load: struct field missing matrix payload"))?;
@@ -432,10 +435,28 @@ fn parse_fields(
             return Err(load_error("load: struct fields must be matrices"));
         }
         let parsed = parse_matrix(&elem.data, endian)?;
-        field_values.push(parsed.array);
+        field_values.push(Some(parsed.array));
+    }
+    let mut field_major = Vec::new();
+    field_major
+        .try_reserve_exact(value_count)
+        .map_err(|error| {
+            super::super::load_error_with_source(
+                &runmat_builtins::LOAD_ERROR_IO,
+                "load: struct field storage cannot be allocated",
+                error,
+            )
+        })?;
+    for field in 0..field_count {
+        for element in 0..element_count {
+            let value = field_values[element * field_count + field]
+                .take()
+                .ok_or_else(|| load_error("load: struct field order is inconsistent"))?;
+            field_major.push(value);
+        }
     }
 
-    Ok((field_names, field_values))
+    Ok((field_names, field_major))
 }
 
 fn shape_elements(dims: &[usize]) -> BuiltinResult<usize> {

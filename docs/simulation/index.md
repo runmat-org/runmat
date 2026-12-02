@@ -36,6 +36,8 @@ RunMat solves finite-element studies from CAD: stress and deflection in a bracke
 This study clamps one end of a 1 m steel cantilever, applies a 1,000 N downward load to the other end and solves for displacement and stress on quadratic tetrahedra:
 
 ```fea source=cantilever-static.fea
+import { steel } from "./cantilever-static.materials.module"
+
 geometry beam {
     file = "./geometry/cantilever.step"
     units = mm
@@ -49,14 +51,6 @@ mesh beam on geometry.beam {
         order = quadratic
         target_size = 0.15 m
         maximum_deviation = 0.001 m
-    }
-}
-
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 
@@ -83,6 +77,18 @@ study cantilever_static {
         value = output.tip_deflection
         maximum = 0.5 mm
         evidence = authored_samples
+    }
+}
+```
+
+The study imports its steel from `cantilever-static.materials.module`, beside it:
+
+```module file=cantilever-static.materials.module
+material steel = {
+    mass_density = 7850 kg/m^3
+    elastic = {
+        youngs_modulus = 200 GPa
+        poisson_ratio = 0.3
     }
 }
 ```

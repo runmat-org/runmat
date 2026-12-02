@@ -57,7 +57,8 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
         plan.require_adjoint()?;
     }
     if plan.is_host_dag() {
-        let result = execute_prepared_host(plan, request.input, false, request.runtime).await?;
+        let result =
+            execute_prepared_host(plan, request.input, active_tape, request.runtime).await?;
         return present_host_result(result, output_axes, request.runtime, None, function);
     }
     if hidden_inputs
@@ -422,7 +423,28 @@ pub(in crate::builtins::deep_learning) async fn host_classification_scores(
     shape: [usize; 2],
 ) -> BuiltinResult<Tensor> {
     const FUNCTION: &str = "classify";
+    use crate::builtins::deep_learning::model::custom_layers;
     use runmat_builtins::DeepLearningAxisLabel::{Batch, Channel};
+    if custom_layers::has_custom_layers(network) {
+        let formatted =
+            custom_layers::formatted_input(runtime, network, input.clone(), FUNCTION).await?;
+        let output = custom_layers::execute(
+            runtime,
+            network,
+            formatted,
+            custom_layers::Pass::Predict,
+            FUNCTION,
+        )
+        .await?;
+        let scores = custom_layers::observation_rows(runtime, &output, FUNCTION).await?;
+        if scores.shape() != shape {
+            return Err(deep_learning_error(
+                FUNCTION,
+                "classify: output size differs from the declared classes",
+            ));
+        }
+        return Ok(scores);
+    }
     let plan = HostNetworkPlan::admit_with_ports(network, input, &[], FUNCTION)?;
     let axes = layout::target_axes(
         plan.output_axes(),

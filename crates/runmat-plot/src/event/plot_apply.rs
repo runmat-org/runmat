@@ -109,6 +109,7 @@ impl ScenePlot {
                 labels,
                 values,
                 histogram_bin_edges,
+                bar_positions,
                 polar_histogram,
                 polar_histogram_display_style,
                 color_rgba,
@@ -129,6 +130,9 @@ impl ScenePlot {
                     .with_group(group_index as usize, group_count as usize);
                 if let Some(edges) = histogram_bin_edges {
                     bar.set_histogram_bin_edges(edges);
+                }
+                if let Some(positions) = bar_positions {
+                    bar.set_positions(positions);
                 }
                 if polar_histogram {
                     bar.set_polar_histogram(true);
@@ -489,6 +493,7 @@ impl ScenePlot {
                 instances: _,
                 lod_pixels: _,
                 owner_node_ids: _,
+                pick_last: _,
                 packed,
                 visible,
             } => {

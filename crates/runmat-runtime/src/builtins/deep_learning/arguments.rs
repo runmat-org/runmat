@@ -22,7 +22,10 @@ pub(in crate::builtins) fn scalar_text(
         }
         other => Err(deep_learning_error(
             function,
-            format!("{function}: expected text scalar, got {other:?}"),
+            format!(
+                "{function}: expected text scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -43,7 +46,10 @@ pub(in crate::builtins) fn numeric_scalar(
         }
         other => Err(deep_learning_error(
             function,
-            format!("{function}: {label} must be a finite numeric scalar, got {other:?}"),
+            format!(
+                "{function}: {label} must be a finite numeric scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -82,7 +88,10 @@ pub(in crate::builtins) fn logical_scalar(
         other => {
             return Err(deep_learning_error(
                 function,
-                format!("{function}: {label} must be logical scalar true or false, got {other:?}"),
+                format!(
+                    "{function}: {label} must be logical scalar true or false, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };
@@ -236,7 +245,10 @@ pub(in crate::builtins) fn numeric_vector(
         }
         other => Err(deep_learning_error(
             function,
-            format!("{function}: {label} must be numeric, got {other:?}"),
+            format!(
+                "{function}: {label} must be numeric, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -252,7 +264,10 @@ pub(in crate::builtins) fn numeric_values(
         Value::Tensor(t) => Ok(crate::builtins::common::tensor::tensor_values_f64(t)),
         other => Err(deep_learning_error(
             function,
-            format!("{function}: {label} must be numeric, got {other:?}"),
+            format!(
+                "{function}: {label} must be numeric, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

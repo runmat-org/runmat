@@ -24,7 +24,7 @@ use runmat_accelerate_api::{
 use runmat_builtins::BuiltinErrorDescriptor;
 use runmat_macros::runtime_builtin;
 use runmat_value::{
-    CharArray, ComplexStorage, ComplexTensor, IntValue, IntegerStorage, LogicalArray,
+    CellArray, CharArray, ComplexStorage, ComplexTensor, IntValue, IntegerStorage, LogicalArray,
     NumericStorage, StringArray, StringElement, Tensor, Utf16CodeUnit, Value,
 };
 
@@ -448,6 +448,7 @@ fn unique_host(value: Value, opts: &UniqueOptions) -> crate::BuiltinResult<Uniqu
             unique_complex_from_tensor(tensor, opts)
         }
         Value::CharArray(array) => unique_char_array(array, opts),
+        Value::Cell(cell) => unique_cellstr(cell, opts),
         Value::StringArray(array) => unique_string_array(array, opts),
         Value::String(s) => {
             let array = StringArray::from_elements_unbounded(vec![s], vec![1, 1]).map_err(|e| unique_internal_error(format!("unique: {e}")))?;
@@ -456,9 +457,7 @@ fn unique_host(value: Value, opts: &UniqueOptions) -> crate::BuiltinResult<Uniqu
         other => Err(unique_error_with(
             &UNIQUE_ERROR_UNSUPPORTED_INPUT_TYPE,
             format!(
-                "unique: unsupported input type {:?}; expected numeric, logical, char, string, or complex values",
-                other
-            ),
+                "unique: unsupported input type {}; expected numeric, logical, char, string, or complex values", crate::value_text!(other)),
         )),
     }
 }
@@ -1369,6 +1368,41 @@ fn unique_char_rows(
     ))
 }
 
+/// `unique` of a cell array of character vectors: the elements are ordered and
+/// compared as text (unique.html). `C` is a cell array holding the first (or
+/// last) occurrence of each distinct text, a row when the input is a row vector
+/// and a column otherwise; `ia` and `ic` are columns.
+fn unique_cellstr(cell: CellArray, opts: &UniqueOptions) -> crate::BuiltinResult<UniqueEvaluation> {
+    if opts.rows {
+        return Err(unique_error_with(
+            &UNIQUE_ERROR_INVALID_ARGUMENT,
+            "unique: the 'rows' option does not support cell array inputs",
+        ));
+    }
+    let Some(strings) = super::support::cellstr_as_strings(&cell) else {
+        return Err(unique_error_with(
+            &UNIQUE_ERROR_UNSUPPORTED_INPUT_TYPE,
+            "unique: a cell array input must contain only character vectors",
+        ));
+    };
+    let evaluation = unique_string_elements(strings, opts)?;
+    let values = cell.to_column_major();
+    let picked = evaluation
+        .ia
+        .materialize_f64()
+        .iter()
+        .map(|&position| values[position as usize - 1].clone())
+        .collect::<Vec<_>>();
+    let shape = unique_element_values_shape(cell.shape(), picked.len());
+    let picked = CellArray::from_column_major(picked, shape)
+        .map_err(|e| unique_internal_error(format!("unique: {e}")))?;
+    Ok(UniqueEvaluation::new(
+        Value::Cell(picked),
+        evaluation.ia,
+        evaluation.ic,
+    ))
+}
+
 fn unique_string_array(
     array: StringArray,
     opts: &UniqueOptions,
@@ -1790,7 +1824,8 @@ impl UniqueEvaluation {
             }
             other => {
                 return Err(unique_internal_error(format!(
-                    "unique: cannot restore logical values from {other:?}"
+                    "unique: cannot restore logical values from {__vt_other}",
+                    __vt_other = crate::value_text!(other)
                 )));
             }
         };

@@ -1517,6 +1517,7 @@ async fn build_histogram_gpu_chart_async(
             values_buffer: values_buffer.into(),
             row_count: bin_count_u32,
             scalar: ScalarType::F32,
+            positions: None,
         };
         let bar_params = BarGpuParams {
             color: style.face_rgba(),

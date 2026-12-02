@@ -19,6 +19,7 @@ use super::op_common::surface_inputs::{
     axis_sources_to_host, parse_surface_call_args_matlab_xy, surface_axis_sources_from_xy_values,
     AxisSource,
 };
+use super::op_common::{apply_axes_target, split_leading_axes_arguments};
 use super::plotting_error;
 use super::state::{render_active_plot, PlotRenderOptions};
 use super::style::{parse_surface_style_args, SurfaceStyleDefaults};
@@ -121,8 +122,11 @@ async fn mesh_impl(
     args: crate::call::BuiltinArguments,
     work: &super::coordinate_admission::CoordinateWork<'_>,
 ) -> crate::BuiltinResult<f64> {
+    let (axes_target, args) =
+        split_leading_axes_arguments(args, BUILTIN_NAME).map_err(map_mesh_invalid_argument)?;
     let (x, y, z, rest) =
         parse_surface_call_args_matlab_xy(args, BUILTIN_NAME).map_err(map_mesh_invalid_argument)?;
+    apply_axes_target(axes_target, BUILTIN_NAME).map_err(map_mesh_invalid_argument)?;
     let source_x = numeric_plot_data_from_value(&x, BUILTIN_NAME)
         .await
         .map_err(map_mesh_invalid_argument)?;

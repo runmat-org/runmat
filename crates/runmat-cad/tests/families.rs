@@ -1355,6 +1355,8 @@ fn teardrop_and_rolled_hems_roll_past_a_half_turn() {
 
 fn frame_doc(corner: CornerTreatment) -> PartDocument {
     let mut d = PartDocument::new("frame.part");
+    // S235 as the project's `materials.module` declares it, read with the part's imports.
+    d.material_densities.insert("S235".into(), Ok(7850.0));
     let mut s = Sketch {
         plane: PlaneRef::origin_xy(),
         entities: Vec::new(),
@@ -1389,6 +1391,7 @@ fn frame_doc(corner: CornerTreatment) -> PartDocument {
                 material: Some("S235".into()),
                 corner,
                 rotation: ValueExpr::deg(0.0),
+                profile_import: None,
             }],
         }),
     ));
@@ -2056,7 +2059,10 @@ fn solid_lofts_run_to_a_tilted_section() {
     d.features.push(Feature::new(
         "body",
         FeatureKind::Loft(Loft {
-            profiles: vec![ProfileRef::sketch("s0"), ProfileRef::sketch("s1")],
+            profiles: vec![
+                ProfileRef::sketch("s0").into(),
+                ProfileRef::sketch("s1").into(),
+            ],
             guides: Vec::new(),
             mode: BodyMode::New,
         }),
@@ -2312,6 +2318,7 @@ fn threads_embosses_ribs_curves_connectors_and_library_features() {
                 }),
             ),
         ],
+        import: None,
     });
     d2.features.push(Feature::new(
         "boss1",

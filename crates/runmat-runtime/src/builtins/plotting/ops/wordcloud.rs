@@ -384,7 +384,7 @@ fn parse_single_data(value: &Value) -> BuiltinResult<WordCloudData> {
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) | Value::Cell(_) => {
             documents_counts(text_documents(value)?)
         }
-        other => Err(wordcloud_error(format!("unsupported input {other:?}"))),
+        other => Err(wordcloud_error(format!("unsupported input {__vt_other}", __vt_other = crate::value_text!(other)))),
     }
 }
 
@@ -1258,7 +1258,8 @@ fn numeric_vector(value: &Value, name: &str) -> BuiltinResult<Vec<f64>> {
         Value::Int(value) => Ok(vec![value.to_f64()]),
         Value::Tensor(tensor) => Ok(tensor_utils::tensor_values_f64(tensor)),
         other => Err(wordcloud_error(format!(
-            "{name} must be numeric, got {other:?}"
+            "{name} must be numeric, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -1305,7 +1306,8 @@ fn words_from_word_vector(value: &Value) -> BuiltinResult<Vec<String>> {
             .map(|item| text_scalar(item, "word cell"))
             .collect(),
         other => Err(wordcloud_error(format!(
-            "expected word vector, got {other:?}"
+            "expected word vector, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

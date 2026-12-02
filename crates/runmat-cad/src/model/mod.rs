@@ -42,27 +42,9 @@ pub use sketch::*;
 pub use surface::SurfaceFeature;
 pub use weldment::WeldmentFeature;
 
-/// The language and std version header (`runmat 0.7` / `std 1`). Old versions compile forever.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VersionHeader {
-    pub language: String,
-    pub std: String,
-}
-
-impl Default for VersionHeader {
-    fn default() -> Self {
-        Self {
-            language: "0.7".into(),
-            std: "1".into(),
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PartDocument {
     pub path: FilePath,
-    #[serde(default)]
-    pub header: VersionHeader,
     #[serde(default)]
     pub inputs: Vec<InputDecl>,
     #[serde(default)]
@@ -107,13 +89,26 @@ pub struct PartDocument {
     /// The gauge and bend table every sheet body follows ([`sheet_metal::tables`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sheet_metal: Option<sheet_metal::tables::SheetMetalDefaults>,
+    /// The `mass_density` of each material the file imports from a `.module`, by name, or why
+    /// it has none ([`materials::part_density`]). Read from the modules at parse time and
+    /// never written: the import lines are the source.
+    #[serde(default, skip_serializing)]
+    pub material_densities: materials::Declared,
+    /// The `color` and `section_lining` of each material the file imports
+    /// ([`crate::appearance::MaterialLook`]), read with the densities.
+    #[serde(default, skip_serializing)]
+    pub material_looks: crate::appearance::Looks,
+    /// The gauge tables, bend tables and bend rules the file imports from modules, by local
+    /// name, for its `sheet_metal = { … }` ([`sheet_metal::tables::gauge_table`]). Read with the
+    /// densities and never written.
+    #[serde(default, skip_serializing)]
+    pub sheet_metal_imports: sheet_metal::tables::Imports,
 }
 
 impl PartDocument {
     pub fn new(path: &str) -> Self {
         Self {
             path: FilePath::new(path),
-            header: VersionHeader::default(),
             inputs: Vec::new(),
             lets: Vec::new(),
             features: Vec::new(),
@@ -131,6 +126,9 @@ impl PartDocument {
             feature_defs: Vec::new(),
             settings: None,
             sheet_metal: None,
+            material_densities: Default::default(),
+            material_looks: Default::default(),
+            sheet_metal_imports: Default::default(),
         }
     }
 

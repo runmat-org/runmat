@@ -37,6 +37,29 @@ impl ApplicationSettingsDirectory {
     }
 }
 
+/// Installation-scoped settings location: one document beside the running
+/// RunMat executable, shared by every user of that installation. It holds
+/// `InstallationValue` layers. Discovery does not create or write anything;
+/// writes fail when the installation directory is not writable.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InstallationSettingsLocation(PathBuf);
+
+impl InstallationSettingsLocation {
+    pub fn discover() -> Option<Self> {
+        let executable = std::env::current_exe().ok()?;
+        Self::from_absolute_directory(executable.parent()?.to_path_buf())
+    }
+
+    /// Explicit host/test override; relative directories are rejected.
+    pub fn from_absolute_directory(directory: PathBuf) -> Option<Self> {
+        directory.is_absolute().then_some(Self(directory))
+    }
+
+    pub fn settings_file(&self) -> PathBuf {
+        self.0.join("runmat-installation-settings-v1.json")
+    }
+}
+
 /// Walk up from the provided directory looking for the first project config file.
 pub(crate) fn discover_project_config_path_from(start: &Path) -> Option<PathBuf> {
     let mut current = if start.is_dir() {

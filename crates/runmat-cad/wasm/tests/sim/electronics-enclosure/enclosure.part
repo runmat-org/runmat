@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // A sealed die-cast aluminum electronics enclosure, 120 x 80 x 40 mm with 2.5 mm walls, and
 // the 100 x 60 x 1.6 mm FR-4 board it carries on four 6 mm bosses 8 mm above the floor. The
 // air is the sealed volume inside, less the board and the bosses: it shares its faces with
@@ -8,6 +5,9 @@ std 1
 // Hand check, 5 W on the board: the outer wall's 0.035 m^2 at about 8 W/m^2/K (natural
 // convection and radiation) gives 18 K case over room; the still inside air adds about as
 // much again between the board and the inner wall.
+
+import { aluminum_a380, fr4 } from "./materials.module"
+
 part enclosure {
     input length : length = 120 mm
     input width : length = 80 mm
@@ -64,7 +64,11 @@ part enclosure {
     // less the air and the board, which leaves the walls with the bosses standing on the floor.
     feature boss_cut = boolean.subtract(target = feature.cavity.body, tools = [feature.bosses.body])
     feature air = boolean.subtract(target = feature.cavity.body, tools = [feature.board.body], keep_tools = true)
-    feature shell = boolean.subtract(target = feature.case.body, tools = [feature.cavity.body, feature.board.body], keep_tools = true)
+    feature shell = boolean.subtract(
+        target = feature.case.body,
+        tools = [feature.cavity.body, feature.board.body],
+        keep_tools = true,
+    )
 
     region inner_wall : face = {
         select = [
@@ -73,10 +77,10 @@ part enclosure {
             feature.cavity.face.side(cavity_s.front),
             feature.cavity.face.side(cavity_s.right),
             feature.cavity.face.side(cavity_s.back),
-            feature.cavity.face.side(cavity_s.left)
-        ],
-        expect = at_least_one,
-        body = feature.case.body,
+            feature.cavity.face.side(cavity_s.left),
+        ]
+        expect = one_or_more
+        body = feature.case.body
         label = "Inner wall"
     }
     region outer_wall : face = {
@@ -86,13 +90,19 @@ part enclosure {
             feature.case.face.side(outer_s.front),
             feature.case.face.side(outer_s.right),
             feature.case.face.side(outer_s.back),
-            feature.case.face.side(outer_s.left)
-        ],
-        expect = at_least_one,
+            feature.case.face.side(outer_s.left),
+        ]
+        expect = one_or_more
         label = "Outer wall"
     }
 
-    output enclosure = { body = feature.case.body, label = "Enclosure", part_number = "EN-1208", material = "aluminum_a380", color = "#B9BFC766" }
-    output board = { body = feature.board.body, label = "Board", material = "fr4", color = "#2F6B3A" }
-    output air = { body = feature.cavity.body, label = "Air", color = "#CFE3F533" }
+    output enclosure = {
+        body = feature.case.body
+        part_number = "EN-1208"
+        material = aluminum_a380
+        color = "#B9BFC766"
+        label = Enclosure
+    }
+    output board = { body = feature.board.body, material = fr4, color = "#2F6B3A", label = Board }
+    output air = { body = feature.cavity.body, color = "#CFE3F533", label = Air }
 }

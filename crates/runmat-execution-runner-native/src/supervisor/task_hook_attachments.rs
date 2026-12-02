@@ -406,7 +406,7 @@ impl ExplicitGraphTaskHooks {
             .iter()
             .any(|entry| attachment_hook_role(entry.name()).is_some())
         {
-            return Err("Script jobs do not admit executable task-hook attachments".into());
+            return Err("pool attachments do not admit task-hook files".into());
         }
         Ok(())
     }
@@ -475,7 +475,6 @@ impl ExplicitGraphTaskHooks {
         script: bool,
     ) -> Result<Rc<CapturedWorkerAttachments>, String> {
         let intent = if script {
-            self.require_data_only()?;
             AttachmentStagingIntent::Script
         } else {
             AttachmentStagingIntent::Graph
@@ -585,9 +584,13 @@ impl ExplicitGraphTaskHooks {
             folder_hook_names,
             script_paths,
         });
-        if matches!(intent, AttachmentStagingIntent::Graph) {
+        if matches!(
+            intent,
+            AttachmentStagingIntent::Graph | AttachmentStagingIntent::Script
+        ) {
             // Validation proves the complete listed/direct-child tier. No
-            // deeper directory or staged path is searched at invocation.
+            // deeper directory or staged path is searched at invocation. A
+            // Script keeps its read grant (script_paths) on the same root.
             CapturedWorkerAttachments::from_certified_graph_hook_inventory(
                 invocation, root, sources,
             )

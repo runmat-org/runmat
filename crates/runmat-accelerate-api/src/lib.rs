@@ -33,8 +33,8 @@ mod provider_registry;
 pub use device_control::{
     current_device_allocation_scope, device_control_provider_is_authorized,
     register_device_allocation_scope_resolver, validate_device_allocation_scope,
-    DeviceAllocationAdmission, DeviceAllocationScope, ProviderDeviceControl,
-    ProviderGpuDeviceFacts, StaleDeviceAllocationScope,
+    DeviceAllocationAdmission, DeviceAllocationScope, GpuCachePolicy, ProviderDeviceControl,
+    ProviderGpuAdapterFacts, ProviderGpuDeviceFacts, StaleDeviceAllocationScope,
 };
 pub mod random;
 pub mod stochastic_evolution;
@@ -2573,6 +2573,13 @@ pub trait AccelProvider: AcceleratorThreadBound {
     /// retained by the provider. Dynamic providers may return `None`; callers
     /// then use the owned snapshot and must account for that request-local copy.
     fn capability_snapshot_ref(&self) -> Option<&ProviderCapabilitySnapshot> {
+        None
+    }
+
+    /// Digest of the snapshot that `capability_snapshot_ref` borrows, kept
+    /// with it by `RetainedProviderCapability`. Providers without a retained
+    /// snapshot return `None`, and callers hash the owned snapshot.
+    fn capability_snapshot_digest(&self) -> Option<runmat_execution::Digest> {
         None
     }
 

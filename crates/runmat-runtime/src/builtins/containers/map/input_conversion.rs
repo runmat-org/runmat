@@ -85,7 +85,10 @@ pub(super) async fn flatten_keys(
             builtin,
         )),
         other => Err(map_error(
-            format!("containers.Map: unsupported key container {other:?}"),
+            format!(
+                "containers.Map: unsupported key container {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             builtin,
         )),
     }

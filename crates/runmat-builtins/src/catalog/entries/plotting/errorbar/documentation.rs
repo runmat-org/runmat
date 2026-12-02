@@ -51,8 +51,10 @@ BuiltinDocumentationSection { heading: "Runtime contract and boundaries", paragr
     "Coordinate parsing, native source storage, series expansion, style validation ",
     "and graphics state use the existing plotting owners. Numeric handle aliases are ",
     "resolved at Runtime, so static inference does not guess that a scalar ",
-    "coordinate denotes axes. The line, bar, barh and area constructors may return a ",
-    "row of handles; the other identities return the first created handle. More than ",
+    "coordinate denotes axes. The plot, plot3, line, semilogx, semilogy, loglog and ",
+    "stairs constructors return one handle per created line, as an n-by-1 column in ",
+    "creation order; bar, barh and area return a row of handles; the other identities ",
+    "return the first created handle. More than ",
     "one language output is rejected before chart work.",
 ), concat!(
     "Single and double source data use their native storage where the chart has ",

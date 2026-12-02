@@ -1,6 +1,6 @@
 use super::super::{
-    native::AuthoredPortfolioState, DynamicPropertyDef, NativeObjectPayload, ObjectInstance,
-    ObjectPayload, PortfolioCovarianceCertificate, SelectedObjectClassFacts, SharedObjectPayload,
+    DynamicPropertyDef, NativeObjectPayload, ObjectInstance, ObjectPayload,
+    SelectedObjectClassFacts, SharedObjectPayload,
 };
 use crate::SharedClassIdentity;
 use crate::{
@@ -555,34 +555,6 @@ impl ExactObjectBuilder {
     }
     pub fn try_set_graphics_receiver(&mut self, value: super::super::GraphicsReceiverRef) -> bool {
         self.try_set_native(NativeObjectPayload::GraphicsReceiver(value))
-    }
-    pub fn try_set_authored_portfolio(&mut self) -> bool {
-        self.can_install_authored_portfolio()
-            && self.try_set_native(NativeObjectPayload::AuthoredPortfolio(
-                AuthoredPortfolioState::default(),
-            ))
-    }
-
-    pub fn try_set_certified_portfolio(
-        &mut self,
-        certificate: &PortfolioCovarianceCertificate,
-        permit: &dyn ExactHostAllocationPermit,
-    ) -> Result<bool, ExactHostNumericAllocationError> {
-        if !self.can_install_authored_portfolio() {
-            return Ok(false);
-        }
-        certificate.try_admit(permit)?;
-        Ok(self.try_set_native(NativeObjectPayload::AuthoredPortfolio(
-            AuthoredPortfolioState(Some(certificate.clone())),
-        )))
-    }
-
-    fn can_install_authored_portfolio(&self) -> bool {
-        self.class_name
-            .as_identity()
-            .is(runmat_types::standard::PORTFOLIO)
-            && self.selected_class.is_none()
-            && self.native_payload.is_none()
     }
     pub fn try_set_numeric_factor_data(
         &mut self,

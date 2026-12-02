@@ -200,7 +200,8 @@ fn admissible_shape(value: &Value) -> BuiltinResult<&[usize]> {
         Value::GpuTensor(handle) => Ok(handle.shape()),
         Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::Complex(_, _) => Ok(&[1, 1]),
         other => Err(corrcoef_internal_error(format!(
-            "corrcoef: unsupported input type {other:?}; expected numeric or logical values"
+            "corrcoef: unsupported input type {__vt_other}; expected numeric or logical values",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

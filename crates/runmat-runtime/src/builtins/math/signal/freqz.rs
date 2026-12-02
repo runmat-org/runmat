@@ -138,9 +138,7 @@ async fn evaluate_with_cooperation(
     if rest.len() > 2 {
         return Err(freqz_error(&FREQZ_ERROR_ARG_COUNT));
     }
-    let plot_requested = matches!(crate::output_count::current_output_count(), Some(0))
-        || (crate::output_context::requested_output_count() == Some(0)
-            && crate::output_count::current_output_count().is_none());
+    let plot_requested = crate::output_count::no_outputs_requested();
     #[cfg(not(feature = "plot-core"))]
     if plot_requested {
         return Err(crate::plotting_hooks::unavailable_presentation());

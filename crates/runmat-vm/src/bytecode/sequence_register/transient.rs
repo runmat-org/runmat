@@ -9,18 +9,35 @@ pub(super) fn validate(instructions: &[Instr]) -> Result<(), String> {
             identity,
             fallback_policy,
             workspace_name,
+            requested_outputs,
             ..
         } = instruction
         {
-            let exact_name = matches!(
-                identity,
-                runmat_types::CallableIdentity::DynamicName(name)
-                    if runmat_builtins::builtin_method_may_have_no_statement_output(&name.0)
-                        && workspace_name.as_deref().is_none_or(|workspace| workspace == name.0)
-            );
-            if !exact_name
-                || *fallback_policy != runmat_types::CallableFallbackPolicy::RuntimeNameResolution
-            {
+            let exact_name = match requested_outputs {
+                // A named statement call at nargout = 0.
+                0 => {
+                    workspace_name.is_none()
+                        && matches!(
+                            identity,
+                            runmat_types::CallableIdentity::Builtin(_)
+                                | runmat_types::CallableIdentity::DynamicName(_)
+                                | runmat_types::CallableIdentity::BoundFunction(_)
+                                | runmat_types::CallableIdentity::ExternalFunction { .. }
+                                | runmat_types::CallableIdentity::ExternalName(_)
+                        )
+                }
+                1 => {
+                    matches!(
+                        identity,
+                        runmat_types::CallableIdentity::DynamicName(name)
+                            if runmat_builtins::builtin_method_may_have_no_statement_output(&name.0)
+                                && workspace_name.as_deref().is_none_or(|workspace| workspace == name.0)
+                    ) && *fallback_policy
+                        == runmat_types::CallableFallbackPolicy::RuntimeNameResolution
+                }
+                _ => false,
+            };
+            if !exact_name {
                 return Err(format!(
                     "automatic statement has an invalid callable identity at instruction {pc}"
                 ));
@@ -103,6 +120,10 @@ fn is_producer(instruction: &Instr) -> bool {
             | Instr::CaptureCallOutputSequence
             | Instr::CaptureScalarSequence
             | Instr::CallAutomaticStatement { .. }
+            | Instr::FetchOutputs {
+                automatic_statement: true,
+                ..
+            }
     )
 }
 
@@ -121,6 +142,10 @@ fn is_automatic_producer(instruction: &Instr) -> bool {
     matches!(
         instruction,
         Instr::CallAutomaticStatement { .. }
+            | Instr::FetchOutputs {
+                automatic_statement: true,
+                ..
+            }
             | Instr::ReadSubscriptPath {
                 context: runmat_types::ObjectIndexingContext::AutomaticStatement,
                 to_sequence_register: true,

@@ -73,6 +73,7 @@ impl NativePathGrant {
 pub struct CapturedNativePath {
     provider: Arc<dyn FsProvider>,
     grant: NativePathGrant,
+    staged: Option<staged::StagedNativeCopy>,
 }
 
 impl CapturedNativePath {
@@ -102,6 +103,22 @@ impl CapturedNativePath {
     pub fn process_revocation(&self) -> NativeProcessRevocation<'_> {
         self.grant.authority.process_revocation()
     }
+
+    /// The remote location this path is a local copy of, if any.
+    pub fn remote_location(&self) -> Option<&Path> {
+        self.staged.as_ref().map(staged::StagedNativeCopy::location)
+    }
+
+    /// Complete a use of the path. For a remote location opened read-write,
+    /// this uploads the local copy; dropping the owner without `finish`
+    /// publishes nothing. For a local path it checks the grant.
+    pub fn finish(self) -> io::Result<()> {
+        self.check_current()?;
+        match &self.staged {
+            Some(staged) => staged.publish(),
+            None => Ok(()),
+        }
+    }
 }
 
 /// Capture the installed provider and effective CWD as one invocation owner.
@@ -110,9 +127,18 @@ pub fn capture_native_path(
     requested: impl AsRef<Path>,
     intent: NativePathIntent,
 ) -> io::Result<Option<CapturedNativePath>> {
+    let requested = requested.as_ref();
+    if let Some(routed) = crate::remote_location::route(requested) {
+        let (provider, location) = routed?;
+        let (grant, staged) = staged::stage(Arc::clone(&provider), location, intent)?;
+        return Ok(Some(CapturedNativePath {
+            provider,
+            grant,
+            staged: Some(staged),
+        }));
+    }
     let (provider, cwd) = current_provider_with_current_dir()?;
     let namespace = provider.path_namespace();
-    let requested = requested.as_ref();
     let absolute = if namespace.is_absolute(requested) {
         requested.to_path_buf()
     } else {
@@ -151,12 +177,19 @@ fn issue_native_path(
             "provider issued native path for a different access intent",
         ));
     }
-    let captured = CapturedNativePath { provider, grant };
+    let captured = CapturedNativePath {
+        provider,
+        grant,
+        staged: None,
+    };
     // An issuer may revoke after constructing its grant but before returning
     // from acquire_native_path. Never publish that already-stale authority.
     captured.check_current()?;
     Ok(Some(captured))
 }
+
+#[path = "native_path/staged.rs"]
+mod staged;
 
 #[cfg(test)]
 #[path = "native_path/tests.rs"]

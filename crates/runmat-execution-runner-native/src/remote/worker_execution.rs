@@ -630,6 +630,7 @@ mod tests {
             driver_fence: 1,
             resource_assignment: Default::default(),
             task: TaskRequest {
+                controls: Default::default(),
                 schema_version: runmat_execution::task::TASK_REQUEST_SCHEMA_VERSION,
                 console: None,
                 environment: runmat_execution::EnvironmentSnapshot::default(),

@@ -50,8 +50,8 @@ pub use graph_request::{
     prepare_graph_request_with_selected_foreign_ports_recording,
     prepare_graph_request_with_worker_admission_recording, GraphFailureSourceRecorder,
     PreparedSelectedGraph, RestoredSelectedGraph, SelectedGraphCleanupContexts,
-    SelectedGraphForeignPorts, SelectedGraphTaskHooks, SelectedScriptWorkerAdmission,
-    SelectedWorkerPluginGraph,
+    SelectedGraphForeignPorts, SelectedGraphPrimaryStaticTarget, SelectedGraphPrimaryUnit,
+    SelectedGraphTaskHooks, SelectedScriptWorkerAdmission, SelectedWorkerPluginGraph,
 };
 pub use region_sources::encode_portable_region_sources_v1;
 pub use unit_admission::{
@@ -219,6 +219,7 @@ pub async fn execute_deferred_program_in_context(
         runmat_execution_artifact::ProgramTarget::portable("vm-parallel-region-v1"),
     )?;
     let request = ProgramExecutionRequest {
+        controls: Default::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
         recipe,
         artifact,
@@ -517,6 +518,14 @@ async fn execute_program_request_in_context(
             runmat_runtime::execution::RuntimeExecutionService::new(),
         ))
     });
+    // A cluster job or pool task starts with the cluster's `NumThreads`.
+    if let Some(limit) = request
+        .controls
+        .num_threads
+        .and_then(runmat_runtime::context::NumericalThreadLimit::new)
+    {
+        runtime.start_with_computational_threads(limit);
+    }
     let _assignment = runtime.enter_execution_assignment(request.assignment.clone());
     let _job = runtime.enter_execution_job(request.job_id);
     match request_future::prepare(request, runtime, bundle) {
@@ -1232,6 +1241,7 @@ mod tests {
         };
         let artifact = ProgramArtifact::materialize(&recipe, form, executable_bytes).unwrap();
         ProgramExecutionRequest {
+            controls: Default::default(),
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe,
             artifact,
@@ -1271,6 +1281,7 @@ mod tests {
             ProgramArtifact::materialize(&recipe, ExecutableForm::ExecutableUnitV4, bytes.to_vec())
                 .unwrap();
         ProgramExecutionRequest {
+            controls: Default::default(),
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe,
             artifact,
@@ -1366,6 +1377,7 @@ mod tests {
         .unwrap();
         let response =
             futures::executor::block_on(execute_program_request(ProgramExecutionRequest {
+                controls: Default::default(),
                 schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,
@@ -1523,6 +1535,7 @@ mod tests {
         .unwrap();
         let response =
             futures::executor::block_on(execute_program_request(ProgramExecutionRequest {
+                controls: Default::default(),
                 schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,

@@ -1133,6 +1133,8 @@ mod tests {
 
     #[test]
     fn imshow_decodes_filename_input_without_rotating() {
+        // Provider lock first, then the plot fixture's global test state.
+        let _filesystem_lock = runmat_filesystem::provider_override_lock();
         let _guard = reset();
         let mut path = std::env::temp_dir();
         path.push(format!("runmat_imshow_{}.png", std::process::id()));
@@ -1168,7 +1170,6 @@ mod tests {
         assert_eq!(grid[2][1], glam::Vec4::new(1.0, 1.0, 0.0, 1.0));
 
         // A provider replacement after capture cannot redirect the decoder.
-        let _filesystem_lock = runmat_filesystem::provider_override_lock();
         let captured = filesystem::ImageFile::capture(&path.to_string_lossy()).unwrap();
         let replacement =
             std::sync::Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir("/"));

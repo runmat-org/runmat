@@ -126,11 +126,47 @@ pub fn check(input: &CheckInput, files: &Files) -> Result<CheckOutput, ToolError
         },
     };
     match kind {
-        DesignKind::Part => check_part(&input.path, text, &mut out),
+        DesignKind::Part => check_part(&input.path, text, files, &mut out),
         DesignKind::Assembly => check_assembly(&input.path, text, files, &mut out),
         DesignKind::Drawing => check_drawing(&input.path, text, files, &mut out),
         DesignKind::Circuit | DesignKind::Layout => {
             check_circuit(&input.path, text, files, &mut out)
+        }
+        DesignKind::Module => {
+            check_circuit(&input.path, text, files, &mut out);
+            let locator = Locator::new(text);
+            let errors = crate::module::diagnostics(&input.path, text, files)
+                .into_iter()
+                .map(|d| ("error", d));
+            let warnings = crate::module::warnings(text)
+                .into_iter()
+                .map(|d| ("warning", d));
+            for (severity, d) in errors.chain(warnings) {
+                out.diagnostics.push(DesignDiagnostic {
+                    id: None,
+                    severity: severity.into(),
+                    code: Some(d.stable_code().to_string()),
+                    message: d.message.clone(),
+                    cause: "root".into(),
+                    root: None,
+                    subject: None,
+                    failed_features: Vec::new(),
+                    range: Some(locator.range_utf16(&input.path, d.span.start, d.span.end)),
+                    repairs: Vec::new(),
+                });
+            }
+            let module = runmat_language::shared::read_module(text);
+            for kind in runmat_language::shared::SharedKind::ALL {
+                let n = module
+                    .declarations
+                    .iter()
+                    .filter(|d| d.kind == *kind)
+                    .count();
+                if n > 0 {
+                    out.counts
+                        .insert(format!("{} declarations", kind.word()), n);
+                }
+            }
         }
     }
     out.errors = out
@@ -174,7 +210,7 @@ pub(crate) fn runtime_diagnostic(
     DesignDiagnostic {
         id: None,
         severity: d.severity.clone(),
-        code: None,
+        code: Some(d.code.clone()),
         message: d.message.clone(),
         cause: "root".into(),
         root: None,
@@ -288,14 +324,15 @@ pub(crate) fn display_value(si: f64, kind: &str) -> String {
     }
 }
 
-fn check_part(path: &str, text: &str, out: &mut CheckOutput) {
-    let files = Files::new();
-    let part = match runmat_cad_wasm::runtime::regenerate_part(path, text) {
+fn check_part(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
+    // In the workspace's files, so imported module materials, constants and profiles resolve
+    // as the Desktop resolves them.
+    let part = match runmat_cad_wasm::runtime::regenerate_part_in_files(path, text, files) {
         Ok(p) => p,
         Err(diagnostics) => {
             out.diagnostics = diagnostics
                 .iter()
-                .map(|d| runtime_diagnostic(d, &files, text))
+                .map(|d| runtime_diagnostic(d, &Files::new(), text))
                 .collect();
             return;
         }
@@ -402,7 +439,7 @@ fn check_drawing(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
         out.diagnostics.push(DesignDiagnostic {
             id: None,
             severity: "error".into(),
-            code: None,
+            code: Some(d.stable_code().to_string()),
             message: d.message.clone(),
             cause: "root".into(),
             root: None,
@@ -423,10 +460,11 @@ fn check_drawing(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
     ) {
         Ok((found, _)) => {
             for f in found {
-                // The item's declaration: `view side =`, `annotation height =`, `sheet "1" =`.
+                // The item's declaration: `view side =`, `annotation height =`, `sheet s1 {`.
                 let declared = f.item.split_once(':').and_then(|(kind, name)| {
                     let quoted = format!("{kind} \"{name}\" =");
                     text.find(&format!("{kind} {name} ="))
+                        .or_else(|| text.find(&format!("{kind} {name} {{")))
                         .or_else(|| text.find(&quoted))
                 });
                 let range = declared.map(|start| {
@@ -453,7 +491,7 @@ fn check_drawing(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
         Err(e) => out.diagnostics.push(DesignDiagnostic {
             id: None,
             severity: "error".into(),
-            code: None,
+            code: Some("cad.drawing.check_failed".into()),
             message: format!("the drawing check didn't run: {e}"),
             cause: "root".into(),
             root: None,
@@ -485,7 +523,7 @@ fn check_circuit(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
         out.diagnostics.push(DesignDiagnostic {
             id: None,
             severity: d.severity.clone(),
-            code: None,
+            code: d.code.clone(),
             message: d.message.clone(),
             cause: "root".into(),
             root: None,

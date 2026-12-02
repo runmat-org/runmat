@@ -58,6 +58,7 @@ impl SelectedScriptWorkspaceCapture {
             environment: self.controls.environment,
             console: self.controls.console,
             current_folder: self.controls.current_folder,
+            pool: self.controls.pool,
         })
     }
 
@@ -101,6 +102,9 @@ fn materialize_invocation(
             environment: invocation.environment,
             console: invocation.console,
             current_folder: invocation.current_folder,
+            pool: invocation.pool,
+            num_threads: None,
+            task_hooks: Vec::new(),
         }),
     )
     .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
@@ -206,6 +210,9 @@ fn finish_script_capture(
             .host()
             .and_then(|host| host.console_limits()),
         current_folder: None,
+        pool: None,
+        num_threads: None,
+        task_hooks: Vec::new(),
     };
     controls
         .validate()

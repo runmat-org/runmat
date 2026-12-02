@@ -1,4 +1,5 @@
-//! `drawnow` through the selected host graphics presentation authority.
+//! `drawnow` through the selected host graphics presentation authority, or
+//! the headless presenter when the session has no host.
 
 use runmat_builtins::{
     DrawNowControl, DRAWNOW_ERROR_TOO_MANY_OUTPUTS, DRAWNOW_STATUS_OUTPUT_EXTENSION,
@@ -73,18 +74,14 @@ async fn drawnow_in_context(
     }
 
     let control = parse_controls(arguments.view())?;
-    let runtime = runtime.ok_or_else(|| {
-        crate::context::RuntimeCapabilityError::new(
-            crate::context::RuntimeCapability::GraphicsPresentation,
-            "drawnow",
-        )
-        .into_runtime_error()
-    })?;
-    let service = runtime
-        .service_ports()
-        .require_graphics_presentation("drawnow")
-        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
-        .clone();
+    // A call with no runtime context has no host and no figure state to
+    // flush; it completes as a headless flush does.
+    let Some(runtime) = runtime else {
+        return Ok(drawnow_result(requested_outputs));
+    };
+    // Without a presentation host the services select the headless
+    // presenter, so drawnow completes without a display (MATLAB -batch).
+    let service = runtime.service_ports().graphics_flush_presentation();
     let request = request_for(control);
     let mut cooperation = runtime.cpu_cooperation();
     cooperation
@@ -152,14 +149,45 @@ async fn drawnow_in_context(
             disposition,
         ));
     }
+    Ok(drawnow_result(requested_outputs))
+}
+
+fn drawnow_result(requested_outputs: Option<usize>) -> Value {
     if requested_outputs == Some(0) {
-        Ok(Value::output_list(Vec::new()))
+        Value::output_list(Vec::new())
     } else {
         // The historical direct Rust entrypoint returned a boolean. Public
         // MATLAB-compatible calls request zero outputs; one is a gated RunMat
         // status extension, including a rate-limited host completion.
-        Ok(Value::Bool(true))
+        Value::Bool(true)
     }
+}
+
+/// Present the current scenes without running queued callbacks, so a
+/// property read can observe the host's acknowledged frame.
+pub(crate) async fn present_without_callbacks(
+    runtime: &RuntimeContext,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let service = runtime
+        .service_ports()
+        .require_graphics_presentation(name)
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
+        .clone();
+    let request = request_for(DrawNowControl::NoCallbacks);
+    crate::context::await_graphics_completion(
+        runtime,
+        service.prepare_flush_in_context(runtime, request)?,
+        cancelled_flush,
+        || {
+            drawnow_error(
+                &runmat_builtins::DRAWNOW_ERROR_PRESENTATION,
+                "host completion returned no receipt",
+            )
+        },
+    )
+    .await
+    .map(|_| ())
 }
 
 fn request_for(control: DrawNowControl) -> GraphicsFlushRequest {

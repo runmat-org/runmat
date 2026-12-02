@@ -123,7 +123,7 @@ pub(super) fn labels_from_value(value: Value, name: &str) -> BuiltinResult<Label
             })
         }
         other => Err(invalid(format!(
-            "perfcurve: {name} must be numeric, logical, string, character, categorical, or cellstr labels; got {other:?}"
+            "perfcurve: {name} must be numeric, logical, string, character, categorical, or cellstr labels; got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -420,7 +420,8 @@ pub(super) fn scalar_text(value: &Value, name: &str) -> BuiltinResult<String> {
         Value::Int(value) => Ok(value.decimal_string()),
         Value::Bool(value) => Ok(value.to_string()),
         other => Err(invalid(format!(
-            "perfcurve: {name} must be text scalar; got {other:?}"
+            "perfcurve: {name} must be text scalar; got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

@@ -5,6 +5,9 @@ use runmat_execution_artifact::{AdmittedGraphUnitBundle, ArchiveAdmittedCaptured
 
 #[path = "restored/retention.rs"]
 mod retention;
+#[path = "restored/primary.rs"]
+mod primary;
+pub use primary::{SelectedGraphPrimaryStaticTarget, SelectedGraphPrimaryUnit};
 use runmat_runtime::call::descriptor::{CallableDescriptor, CallableTarget};
 use runmat_runtime::call::BuiltinArguments;
 use runmat_runtime::context::RuntimeContext;
@@ -89,6 +92,10 @@ impl SelectedWorkerPluginGraph {
 }
 
 impl RestoredSelectedGraph {
+    pub(super) fn from_code(code: Rc<selected::RetainedSelectedGraph>) -> Self {
+        Self { code }
+    }
+
     pub fn registry_for_descriptor(
         &self,
         selected: &CallableDescriptor,

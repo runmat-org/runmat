@@ -197,7 +197,7 @@ impl RunMatSession {
                 runmat_runtime::analysis::physical_source_path(&source_root, &request.logical_path)
                     .map_err(|error| error.to_string())?;
             if design_source::is_design_geometry(request.logical_path.as_str()) {
-                // An evaluation failure is reported at the geometry's `file =` by the check.
+                // An evaluation failure is reported at the geometry's `design =` by the check.
                 match design_source::read_design_geometry_async(&physical_path).await {
                     Ok(bytes) => prepared.add_geometry(request.logical_path, bytes)?,
                     Err(error) => prepared.add_geometry_failure(request.logical_path, error),
@@ -376,7 +376,12 @@ fn source_identity(
         .to_path_buf();
     let logical_path =
         LogicalSourcePath::new(file_name.to_owned()).map_err(|error| error.to_string())?;
-    Ok((source_root, requested_path.to_path_buf(), logical_path))
+    // The runtime rebuilds this file's path from its root and logical path. Use
+    // that one spelling here too, so `study.fea` and `./study.fea` name the same
+    // checked source when a preview revision is compared with the run.
+    let physical_path = runmat_runtime::analysis::physical_source_path(&source_root, &logical_path)
+        .map_err(|diagnostic| diagnostic.message)?;
+    Ok((source_root, physical_path, logical_path))
 }
 
 async fn project_manifest(

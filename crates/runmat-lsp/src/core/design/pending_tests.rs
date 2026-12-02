@@ -1,11 +1,12 @@
 use super::super::{design_dependencies, DesignDocumentAnalysis, DesignFiles, DesignValues};
 use super::PENDING_CODE;
 use lsp_types::{DiagnosticSeverity, Url};
-use runmat_design_syntax::Dialect;
+use runmat_language::Dialect;
 
-const PART: &str = "runmat 0.7\nstd 1\n\npart battery {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 8 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
-const TOP: &str = "runmat 0.7\nstd 1\n\nassembly drone {\n    use part battery from \"./mechanical/body\" as battery\n}\n";
-const CIRCUIT: &str = "runmat 0.7\nstd 1\n\nuse sheet buck from \"../power\" as reg\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
+const PART: &str = "part battery {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 8 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
+const TOP: &str =
+    "import { battery } from \"./mechanical/body\"\n\nassembly drone {\n    instance battery : battery\n}\n";
+const CIRCUIT: &str = "import { buck as reg } from \"../power\"\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
 
 fn analyze(
     path: &str,
@@ -45,7 +46,7 @@ fn an_assembly_resolves_a_subfolder_import_from_the_supplied_folder_files() {
 }
 
 #[test]
-fn a_folder_still_loading_says_so_on_its_use_line_and_holds_the_compile_problems() {
+fn a_folder_still_loading_says_so_on_its_import_line_and_holds_the_compile_problems() {
     let a = analyze(
         "/d/drone.assembly",
         TOP,
@@ -59,7 +60,7 @@ fn a_folder_still_loading_says_so_on_its_use_line_and_holds_the_compile_problems
         d[0].message,
         "`./mechanical/body` isn't loaded yet; this line is checked again when it arrives"
     );
-    assert_eq!(d[0].range.start.line, 4);
+    assert_eq!(d[0].range.start.line, 0);
     assert!(matches!(&d[0].code, Some(lsp_types::NumberOrString::String(c)) if c == PENDING_CODE));
     // Without the pending list, the same files report the folder missing.
     let missing = messages(&analyze("/d/drone.assembly", TOP, &DesignFiles::new(), &[]));
@@ -112,7 +113,7 @@ fn a_circuit_import_still_loading_says_so_on_its_use_line() {
 
 #[test]
 fn syntax_errors_stay_while_files_load() {
-    let broken = TOP.replace("as battery", "as battery (");
+    let broken = TOP.replace("instance battery : battery", "instance battery : battery (");
     let m = messages(&analyze(
         "/d/drone.assembly",
         &broken,
@@ -131,7 +132,7 @@ fn an_assembly_resolves_a_circuit_imported_from_a_subfolder() {
         ))
         .unwrap()
     };
-    let top = "runmat 0.7\nstd 1\n\nassembly drone {\n    use circuit io from \"./electrical/io\" as board {\n        placement = { placement = offset, offset = { translation = [25 mm, 0 mm, 10 mm] } }\n    }\n}\n";
+    let top = "import { io } from \"./electrical/io\"\n\nassembly drone {\n    instance board : io = {\n        placement = offset(translation = [25 mm, 0 mm, 10 mm])\n    }\n}\n";
     let mut files = DesignFiles::new();
     for f in ["io.circuit", "io.circuit.lock", "io.circuit.layout"] {
         files.insert(format!("/d/electrical/io/{f}"), io(f));
@@ -164,6 +165,7 @@ fn a_note_about_a_whole_declaration_marks_its_first_line() {
         message: "1 item(s) of `/d/drone.assembly` have no lock entry".into(),
     }];
     let d = b.diagnostics();
-    assert_eq!((d[0].range.start.line, d[0].range.end.line), (3, 3));
+    // The imports take lines 0 and 1; the declaration starts on line 2.
+    assert_eq!((d[0].range.start.line, d[0].range.end.line), (2, 2));
     assert_eq!(d[0].range.end.character as usize, "assembly drone {".len());
 }

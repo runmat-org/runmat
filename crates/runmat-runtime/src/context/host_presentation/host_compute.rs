@@ -109,7 +109,7 @@ pub(crate) fn select_host_computed_result(
     if let Some(upload) = upload.as_ref() {
         candidates.push((*upload.candidate).clone());
     }
-    let provider_digest = Digest::sha256_serialized(&provider.capability_snapshot())
+    let provider_digest = runmat_accelerate_api::provider_capability_digest(provider)
         .expect("provider capability serializes");
     let Some(revision) =
         service.whole_work_revision(runtime.program_revision().cloned(), provider_digest)

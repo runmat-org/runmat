@@ -10,6 +10,11 @@ use std::borrow::Cow;
 
 pub const MAX_APP_CONTROL_TEXT_BYTES: usize = 4_096;
 pub const MAX_APP_CONTROLS_PER_FIGURE: usize = 64;
+/// Largest resolved control coordinate in pixels. R2026a accepts any finite
+/// Position, including normalized values far outside [0 1] (for example pixel
+/// numbers left in normalized Units); 2^24 keeps every coordinate exact in the
+/// painter's f32 space.
+pub const MAX_APP_CONTROL_COORDINATE: f64 = 16_777_216.0;
 pub const MAX_APP_GRID_CHILDREN: usize =
     MAX_APP_CONTROLS_PER_FIGURE + super::figure::UiTablePresentation::MAX_COMPONENTS;
 pub const MAX_APP_LABEL_FONT_NAME_BYTES: usize = 1_024;
@@ -81,6 +86,18 @@ pub enum AppControlKind {
     CheckBox {
         value: bool,
     },
+    // The classic radio presenter is selected-only until it is qualified.
+    #[serde(skip)]
+    RadioButton {
+        value: bool,
+    },
+    // Classic uicontrol styles whose state lives in `AppControlFrame::choice`.
+    #[serde(skip)]
+    Slider,
+    #[serde(skip)]
+    ListBox,
+    #[serde(skip)]
+    PopupMenu,
     // Live selected staging only. No replay or browser wire representation
     // exists until the native and browser editor presenters are enabled.
     #[serde(skip)]
@@ -167,6 +184,46 @@ impl AppVerticalAlignment {
     }
 }
 
+/// Button IconAlignment (R2026a Button properties page). Left, right, top
+/// and bottom place the icon next to the text; the margins place it at the
+/// button edge; center places it behind the text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AppIconAlignment {
+    #[default]
+    Left,
+    Right,
+    Center,
+    LeftMargin,
+    RightMargin,
+    Top,
+    Bottom,
+}
+
+impl AppIconAlignment {
+    pub const ALL: [Self; 7] = [
+        Self::Left,
+        Self::Right,
+        Self::Center,
+        Self::LeftMargin,
+        Self::RightMargin,
+        Self::Top,
+        Self::Bottom,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Center => "center",
+            Self::LeftMargin => "leftmargin",
+            Self::RightMargin => "rightmargin",
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AppFontWeight {
@@ -192,6 +249,9 @@ pub struct AppLabelTextStyle {
     pub font_weight: AppFontWeight,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_name: Option<String>,
+    /// Text Interpreter (uilabel, uibutton, uicheckbox, uiradiobutton); `None` is the default, 'none'.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interpreter: Option<super::text_markup::TextInterpreter>,
 }
 
 impl AppLabelTextStyle {
@@ -229,7 +289,15 @@ pub struct AppControlFrame {
     pub text: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tooltip: String,
+    /// Edit-field Placeholder. Hosts paint it, muted, while `text` is empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub placeholder: String,
+    /// FontSize in points. Hosts paint this size only when `font_size_set`;
+    /// otherwise they paint their own default control text size.
     pub points: f64,
+    /// The user assigned FontSize.
+    #[serde(default, skip_serializing_if = "super::app_grid::is_false")]
+    pub font_size_set: bool,
     pub font_color: Option<[f64; 3]>,
     pub background_color: Option<[f64; 3]>,
     /// Resolve the authored Grid's default fill from the Figure palette.
@@ -237,17 +305,291 @@ pub struct AppControlFrame {
     #[serde(default, skip_serializing_if = "super::app_grid::is_false")]
     pub grid_background_from_theme: bool,
     pub alignment: AppTextAlignment,
+    /// Slider, list box and pop-up menu state. Present exactly for those
+    /// classic styles, which are selected-only.
+    #[serde(skip)]
+    pub choice: Option<AppChoiceState>,
+    /// Button Icon: a predefined status icon or prepared pixels. The
+    /// Runtime owner resolves files and arrays; hosts paint pixels only.
+    #[serde(skip)]
+    pub icon: Option<super::figure::UiTableIcon>,
+    #[serde(skip)]
+    pub icon_alignment: AppIconAlignment,
+    /// Classic uicontrol pointer and key routing and selection highlight.
+    #[serde(skip)]
+    pub classic_input: AppClassicInput,
     #[serde(default, skip_serializing_if = "AppLabelTextStyle::is_default")]
     pub label_text_style: AppLabelTextStyle,
+    /// Panel and button group border (BorderType, BorderWidth, BorderColor,
+    /// HighlightColor). Other controls keep the default.
+    #[serde(default, skip_serializing_if = "AppPanelBorder::is_default")]
+    pub panel_border: AppPanelBorder,
+    /// Panel Clipping 'off': children paint outside the panel's content box
+    /// (clipped to the Figure only).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub children_unclipped: bool,
+    /// Units 'normalized': Position as fractions of the parent's content
+    /// box. Hosts resolve it against the parent they paint, so the control
+    /// follows window and parent resizes; `position` holds the pixel
+    /// rectangle at the parent size the Runtime last knew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normalized_position: Option<[f64; 4]>,
+    /// Panel Scrollable 'on': the host scrolls the panel's content when its
+    /// children extend past the content box.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scrollable: bool,
+    /// Edit field Editable 'off': the text can be selected and copied but
+    /// not changed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
     pub wrap: bool,
     pub visible: bool,
     pub enabled: bool,
+}
+
+/// R2026a Panel BorderType.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AppBorderType {
+    /// A solid line in BorderColor (the default).
+    #[default]
+    Line,
+    None,
+    EtchedIn,
+    EtchedOut,
+    BeveledIn,
+    BeveledOut,
+}
+
+impl AppBorderType {
+    pub const NAMES: [(&'static str, Self); 6] = [
+        ("line", Self::Line),
+        ("none", Self::None),
+        ("etchedin", Self::EtchedIn),
+        ("etchedout", Self::EtchedOut),
+        ("beveledin", Self::BeveledIn),
+        ("beveledout", Self::BeveledOut),
+    ];
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::NAMES
+            .iter()
+            .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name.trim()))
+            .map(|(_, border)| *border)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        Self::NAMES
+            .iter()
+            .find(|(_, border)| *border == self)
+            .map(|(name, _)| *name)
+            .expect("every border type is named")
+    }
+}
+
+/// Largest BorderWidth in pixels a host paints.
+pub const MAX_APP_PANEL_BORDER_WIDTH: f64 = 64.0;
+
+/// A panel's border. `color` (BorderColor) paints 'line' borders and the
+/// shadow side of etched and beveled ones; `highlight` (HighlightColor)
+/// paints their lit side. `None` colors take the theme border color.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppPanelBorder {
+    pub border_type: AppBorderType,
+    pub width: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highlight: Option<[f64; 3]>,
+}
+
+impl Default for AppPanelBorder {
+    fn default() -> Self {
+        Self {
+            border_type: AppBorderType::Line,
+            width: 1.0,
+            color: None,
+            highlight: None,
+        }
+    }
+}
+
+impl AppPanelBorder {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn is_valid(&self) -> bool {
+        let unit = |color: &Option<[f64; 3]>| {
+            color.is_none_or(|rgb| rgb.iter().all(|c| c.is_finite() && (0.0..=1.0).contains(c)))
+        };
+        self.width.is_finite()
+            && (0.0..=MAX_APP_PANEL_BORDER_WIDTH).contains(&self.width)
+            && unit(&self.color)
+            && unit(&self.highlight)
+    }
+}
+
+/// What a classic uicontrol asks its host to report beyond the Callback.
+/// The Runtime owner sets the flags from ButtonDownFcn, KeyPressFcn,
+/// KeyReleaseFcn, HitTest, Selected and SelectionHighlight.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AppClassicInput {
+    /// Report a right-button press, or a left-button press while the
+    /// control is disabled (ButtonDownFcn).
+    pub button_down: bool,
+    /// Report key presses while the control has keyboard focus.
+    pub key_press: bool,
+    /// Report key releases while the control has keyboard focus.
+    pub key_release: bool,
+    /// Report the presented size of a panel or button group when it first
+    /// shows and when it changes (SizeChangedFcn or ResizeFcn).
+    pub size_changed: bool,
+    /// HitTest 'off' or PickableParts 'none': pointer presses never select
+    /// this control.
+    pub hit_test_off: bool,
+    /// PickableParts 'all': an invisible control still reports ButtonDown
+    /// for presses over its position.
+    pub pick_invisible: bool,
+    /// Enable 'inactive': the control paints as enabled and takes no
+    /// pointer or key input; a left press reports ButtonDown.
+    pub inactive: bool,
+    /// Selected and SelectionHighlight are both 'on': paint the selection
+    /// outline.
+    pub highlighted: bool,
 }
 
 fn bounded_grid_order<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Vec<GraphicsGridChild>, D::Error> {
     super::figure::bounded_sequence::<_, _, MAX_APP_GRID_CHILDREN>(deserializer)
+}
+
+/// Most items a classic list box or pop-up menu presents.
+pub const MAX_APP_CHOICE_ITEMS: usize = 4_096;
+
+/// Control text size, in egui points, when FontSize was not assigned: the
+/// documented default FontSize (12) of every app component, so MATLAB's
+/// default component widths fit their default text. Colors and styling keep
+/// the Desktop look; an assigned FontSize overrides this.
+pub const DEFAULT_APP_CONTROL_TEXT_POINTS: f32 = 12.0;
+
+/// The documented default uicontrol SliderStep `[minor major]`.
+pub const DEFAULT_APP_SLIDER_STEP: [f64; 2] = [0.01, 0.1];
+
+/// State of a classic slider, list box or pop-up menu. The Runtime owner
+/// writes it; hosts paint it and turn gestures into an
+/// [`runmat_value::GraphicsAppControlChoice`] without changing it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AppChoiceState {
+    Slider {
+        value: f64,
+        min: f64,
+        max: f64,
+        /// SliderStep: minor and major steps as fractions of Max - Min.
+        step: [f64; 2],
+    },
+    List {
+        items: Vec<String>,
+        /// Zero-based selected items, in the order the language set them.
+        selected: Vec<u32>,
+        /// Zero-based ListboxTop.
+        top: u32,
+        /// Max - Min > 1: the list box admits several selected items.
+        multiselect: bool,
+    },
+}
+
+impl AppChoiceState {
+    pub fn defaults(kind: AppControlKind) -> Option<Self> {
+        match kind {
+            AppControlKind::Slider => Some(Self::Slider {
+                value: 0.0,
+                min: 0.0,
+                max: 1.0,
+                step: DEFAULT_APP_SLIDER_STEP,
+            }),
+            AppControlKind::ListBox | AppControlKind::PopupMenu => Some(Self::List {
+                items: Vec::new(),
+                selected: vec![0],
+                top: 0,
+                multiselect: false,
+            }),
+            _ => None,
+        }
+    }
+
+    fn fits(&self, kind: AppControlKind) -> bool {
+        match self {
+            Self::Slider {
+                value,
+                min,
+                max,
+                step,
+            } => {
+                kind == AppControlKind::Slider
+                    && value.is_finite()
+                    && min.is_finite()
+                    && max.is_finite()
+                    && step.iter().all(|step| step.is_finite() && *step > 1e-6)
+                    && step[0] <= step[1]
+            }
+            Self::List {
+                items, selected, ..
+            } => {
+                matches!(kind, AppControlKind::ListBox | AppControlKind::PopupMenu)
+                    && items.len() <= MAX_APP_CHOICE_ITEMS
+                    && selected.len() <= MAX_APP_CHOICE_ITEMS
+                    && items
+                        .iter()
+                        .try_fold(0usize, |bytes, item| bytes.checked_add(item.len()))
+                        .is_some_and(|bytes| bytes <= MAX_APP_CONTROL_TEXT_BYTES)
+            }
+        }
+    }
+
+    /// The R2026a uicontrol renders a slider only with Min < Max and Min <=
+    /// Value <= Max, a list box only with every Value index in range (and
+    /// one index unless Max - Min > 1), and a pop-up menu only with a
+    /// nonempty String and one Value index in range. Otherwise the control
+    /// is not drawn until its properties are consistent again.
+    pub fn renderable(&self, kind: AppControlKind) -> bool {
+        match self {
+            Self::Slider {
+                value, min, max, ..
+            } => min < max && (*min..=*max).contains(value),
+            Self::List {
+                items,
+                selected,
+                multiselect,
+                ..
+            } => {
+                let in_range = selected.iter().all(|&index| (index as usize) < items.len());
+                match kind {
+                    AppControlKind::PopupMenu => {
+                        !items.is_empty() && selected.len() == 1 && in_range
+                    }
+                    _ => in_range && (*multiselect || selected.len() == 1),
+                }
+            }
+        }
+    }
+
+    fn retained_bytes(&self) -> Option<usize> {
+        match self {
+            Self::Slider { .. } => Some(0),
+            Self::List {
+                items, selected, ..
+            } => items
+                .iter()
+                .try_fold(
+                    crate::plots::clone_budget::vec::<String>(items.capacity())?,
+                    |bytes, item| bytes.checked_add(item.capacity()),
+                )?
+                .checked_add(crate::plots::clone_budget::vec::<u32>(selected.capacity())?),
+        }
+    }
 }
 
 impl AppControlFrame {
@@ -272,7 +614,7 @@ impl AppControlFrame {
                 "State Button",
                 AppTextAlignment::Center,
             ),
-            AppControlKind::CheckBox { .. } => (
+            AppControlKind::CheckBox { .. } | AppControlKind::RadioButton { .. } => (
                 [100.0, 100.0, 84.0, 22.0],
                 "Check Box",
                 AppTextAlignment::Left,
@@ -282,6 +624,9 @@ impl AppControlFrame {
             }
             AppControlKind::NumericEditField => {
                 ([100.0, 100.0, 100.0, 22.0], "0", AppTextAlignment::Right)
+            }
+            AppControlKind::Slider | AppControlKind::ListBox | AppControlKind::PopupMenu => {
+                ([20.0, 20.0, 60.0, 20.0], "", AppTextAlignment::Left)
             }
         };
         Self {
@@ -295,16 +640,52 @@ impl AppControlFrame {
             position,
             text: text.into(),
             tooltip: String::new(),
+            placeholder: String::new(),
             points: 12.0,
+            font_size_set: false,
             font_color: None,
             background_color: None,
             grid_background_from_theme: false,
             alignment,
+            choice: AppChoiceState::defaults(kind),
+            icon: None,
+            icon_alignment: AppIconAlignment::default(),
+            classic_input: AppClassicInput::default(),
             label_text_style: AppLabelTextStyle::default(),
+            panel_border: AppPanelBorder::default(),
+            children_unclipped: false,
+            normalized_position: None,
+            scrollable: false,
+            read_only: false,
             wrap: false,
             visible: true,
             enabled: true,
         }
+    }
+
+    /// A panel's content insets in pixels, `[left, top, right, bottom]`:
+    /// the border (BorderWidth, doubled for etched borders) plus the title
+    /// band when Title is not empty. Hosts place children in this box and the
+    /// runtime reports it as InnerPosition.
+    pub fn panel_content_insets(&self) -> [f64; 4] {
+        let border = match self.panel_border.border_type {
+            AppBorderType::None => 0.0,
+            AppBorderType::EtchedIn | AppBorderType::EtchedOut => 2.0 * self.panel_border.width,
+            _ => self.panel_border.width,
+        };
+        // The Desktop's 3-pixel content gutter inside a 1-pixel border.
+        let inset = 3.0 + border;
+        let title = if self.text.is_empty() {
+            0.0
+        } else {
+            let points = if self.font_size_set {
+                self.points
+            } else {
+                f64::from(DEFAULT_APP_CONTROL_TEXT_POINTS)
+            };
+            points + 8.0
+        };
+        [inset, inset + title, inset, inset]
     }
 
     pub fn is_valid(&self) -> bool {
@@ -324,27 +705,43 @@ impl AppControlFrame {
                 .iter()
                 .enumerate()
                 .all(|(i, child)| !self.grid_child_order[..i].contains(child))
-            && (self.kind.has_styled_text() || self.label_text_style.is_default())
+            && (self.kind.has_text_style() || self.label_text_style.is_default())
+            && self.panel_border.is_valid()
+            && (self.kind.has_panel_body() || self.panel_border.is_default())
+            && (self.kind.takes_interpreter() || self.label_text_style.interpreter.is_none())
             && self
                 .label_text_style
                 .font_name
                 .as_deref()
                 .is_none_or(valid_app_label_font_name)
-            && self
-                .position
-                .iter()
-                .all(|coordinate| coordinate.is_finite() && coordinate.abs() <= 65_536.0)
+            && self.position.iter().all(|coordinate| {
+                coordinate.is_finite() && coordinate.abs() <= MAX_APP_CONTROL_COORDINATE
+            })
             && self.position[2] > 0.0
             && self.position[3] > 0.0
+            && self.normalized_position.is_none_or(|rect| {
+                rect.iter()
+                    .all(|value| value.is_finite() && value.abs() <= MAX_APP_CONTROL_COORDINATE)
+                    && rect[2] >= 0.0
+                    && rect[3] >= 0.0
+            })
+            && (!self.scrollable || self.kind.scrolls())
+            && (!self.read_only || self.kind.is_edit_field())
             && self.points.is_finite()
             && 0.0 < self.points
             && self.points <= 512.0
             && self.text.len() <= MAX_APP_CONTROL_TEXT_BYTES
+            && self.placeholder.len() <= MAX_APP_CONTROL_TEXT_BYTES
+            && (self.placeholder.is_empty() || self.kind.is_edit_field())
             && (self.editor_input == AppEditorInputMode::SingleLine
                 || self.kind == AppControlKind::TextEditField)
             && (!self.kind.is_edit_field() || self.editor_input.accepts_text(&self.text))
             && self.tooltip.len() <= MAX_APP_CONTROL_TEXT_BYTES
-            && (self.kind.has_styled_text() || self.tooltip.is_empty())
+            && match (&self.choice, self.kind) {
+                (Some(choice), kind) => choice.fits(kind),
+                (None, kind) => !kind.has_choice(),
+            }
+            && (self.kind.has_text_style() || self.tooltip.is_empty())
             && [self.font_color, self.background_color]
                 .iter()
                 .flatten()
@@ -368,6 +765,12 @@ impl AppControlFrame {
             .unwrap_or_else(|| palette().map(|channel| f64::from(channel) / 255.0))
     }
 
+    /// Whether pointer and key gestures reach the control. A disabled or
+    /// inactive control takes no input; an inactive one paints as enabled.
+    pub fn takes_input(&self) -> bool {
+        self.enabled && !self.classic_input.inactive
+    }
+
     pub fn retained_payload_bytes(&self) -> Option<usize> {
         self.text
             .capacity()
@@ -384,7 +787,12 @@ impl AppControlFrame {
             .checked_add(match &self.grid {
                 Some(grid) => grid.retained_bytes()?,
                 None => 0,
-            })
+            })?
+            .checked_add(
+                self.choice
+                    .as_ref()
+                    .map_or(Some(0), AppChoiceState::retained_bytes)?,
+            )
     }
 }
 
@@ -461,7 +869,15 @@ impl AppControlKind {
     }
 
     pub fn is_pressable(self) -> bool {
-        self.is_button() || matches!(self, Self::CheckBox { .. })
+        self.is_button()
+            || self.has_choice()
+            || matches!(self, Self::CheckBox { .. } | Self::RadioButton { .. })
+    }
+
+    /// Classic slider, list box and pop-up menu: their Value lives in
+    /// [`AppChoiceState`], not in the kind.
+    pub fn has_choice(self) -> bool {
+        matches!(self, Self::Slider | Self::ListBox | Self::PopupMenu)
     }
 
     pub fn is_button(self) -> bool {
@@ -470,7 +886,9 @@ impl AppControlKind {
 
     pub fn value(self) -> Option<bool> {
         match self {
-            Self::StateButton { value } | Self::CheckBox { value } => Some(value),
+            Self::StateButton { value }
+            | Self::CheckBox { value }
+            | Self::RadioButton { value } => Some(value),
             _ => None,
         }
     }
@@ -480,17 +898,44 @@ impl AppControlKind {
         match self {
             Self::StateButton { .. } => Some(Self::StateButton { value }),
             Self::CheckBox { .. } => Some(Self::CheckBox { value }),
+            Self::RadioButton { .. } => Some(Self::RadioButton { value }),
             _ => None,
         }
     }
 
+    /// R2026a Label, Button, StateButton, CheckBox and RadioButton take an
+    /// `Interpreter` ('none', 'tex', 'latex' or 'html') for their text.
+    pub fn takes_interpreter(self) -> bool {
+        self.is_button()
+            || matches!(
+                self,
+                Self::Label | Self::CheckBox { .. } | Self::RadioButton { .. }
+            )
+    }
+
     pub fn has_styled_text(self) -> bool {
-        self.is_button() || matches!(self, Self::Label | Self::CheckBox { .. })
+        self.is_button()
+            || matches!(
+                self,
+                Self::Label | Self::CheckBox { .. } | Self::RadioButton { .. }
+            )
+            || self.has_choice()
+    }
+
+    /// Controls whose text takes FontName, FontWeight, FontAngle and a
+    /// Tooltip: the styled-text controls, the edit fields, and panel and
+    /// button group titles.
+    pub fn has_text_style(self) -> bool {
+        self.has_styled_text() || self.is_edit_field() || self.has_panel_body()
     }
 
     /// These controls expose InnerPosition as an alias of Position.
     pub fn has_matching_inner_position(self) -> bool {
-        self.is_button() || self == Self::Label
+        self.is_button()
+            || matches!(
+                self,
+                Self::Label | Self::CheckBox { .. } | Self::RadioButton { .. }
+            )
     }
 
     /// Keeping an ordinary Figure in its original plotting mode does not
@@ -500,6 +945,7 @@ impl AppControlKind {
             || matches!(
                 self,
                 Self::Label
+                    | Self::Panel
                     | Self::ButtonGroup
                     | Self::GridLayout
                     | Self::TabGroup { .. }
@@ -536,6 +982,12 @@ impl AppControlKind {
                     None | Some(Self::Panel | Self::Tab | Self::GridLayout)
                 )
             }
+            Self::RadioButton { .. } | Self::Slider | Self::ListBox | Self::PopupMenu => {
+                matches!(
+                    parent,
+                    None | Some(Self::Panel | Self::Tab | Self::ButtonGroup)
+                )
+            }
         }
     }
 
@@ -544,6 +996,16 @@ impl AppControlKind {
             Self::TabGroup { selected_slot, .. } => selected_slot,
             _ => None,
         }
+    }
+
+    /// Containers without text style that still keep UserData.
+    /// Tab groups and tabs have a Tooltip but no text style.
+    pub fn has_tooltip_only(self) -> bool {
+        matches!(self, Self::TabGroup { .. } | Self::Tab)
+    }
+
+    pub fn keeps_container_user_data(self) -> bool {
+        matches!(self, Self::GridLayout | Self::TabGroup { .. } | Self::Tab)
     }
 
     pub fn has_tab_header(self) -> bool {
@@ -556,6 +1018,17 @@ impl AppControlKind {
 
     pub fn has_panel_body(self) -> bool {
         matches!(self, Self::Panel | Self::ButtonGroup)
+    }
+
+    /// Containers with Scrollable: panels, button groups and tabs.
+    pub fn scrolls(self) -> bool {
+        self.has_panel_body() || self == Self::Tab
+    }
+
+    /// Containers with Units, AutoResizeChildren, ButtonDownFcn and
+    /// SizeChangedFcn (R2026a Panel, ButtonGroup, TabGroup and Tab pages).
+    pub fn has_container_callbacks(self) -> bool {
+        self.has_panel_body() || matches!(self, Self::TabGroup { .. } | Self::Tab)
     }
 }
 
@@ -595,6 +1068,14 @@ pub(super) fn valid_tree(frames: &[AppControlFrame]) -> bool {
         slots[frame.slot as usize] = Some(frame);
     }
     frames.iter().all(|group| {
+        if group.kind == AppControlKind::ButtonGroup {
+            let mut members = direct_radios(frames, group.slot).peekable();
+            return members.peek().is_none()
+                || members
+                    .filter(|frame| frame.kind.value() == Some(true))
+                    .count()
+                    == 1;
+        }
         let AppControlKind::TabGroup { selected_slot, .. } = group.kind else {
             return true;
         };
@@ -603,6 +1084,32 @@ pub(super) fn valid_tree(frames: &[AppControlFrame]) -> bool {
             None => tabs.next().is_none(),
             Some(slot) => tabs.any(|tab| tab.slot == slot),
         }
+    })
+}
+
+/// Radio membership is an immediate ButtonGroup edge. Ordinary child
+/// controls and radios in nested containers do not participate.
+pub fn direct_radios(
+    frames: &[AppControlFrame],
+    group: u32,
+) -> impl Iterator<Item = &AppControlFrame> {
+    frames.iter().filter(move |frame| {
+        frame.parent_slot == Some(group) && matches!(frame.kind, AppControlKind::RadioButton { .. })
+    })
+}
+
+pub fn classic_radio_parent(
+    frames: &[AppControlFrame],
+    kind: AppControlKind,
+    parent: Option<u32>,
+) -> Option<u32> {
+    if !matches!(kind, AppControlKind::RadioButton { .. }) {
+        return None;
+    }
+    parent.filter(|slot| {
+        frames
+            .iter()
+            .any(|frame| frame.slot == *slot && frame.kind == AppControlKind::ButtonGroup)
     })
 }
 

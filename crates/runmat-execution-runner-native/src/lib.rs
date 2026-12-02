@@ -12,7 +12,6 @@ pub(crate) mod console_retention;
 mod fea_delegation;
 pub mod fea_proxy;
 pub use accelerator_placement::active_provider_resource;
-pub use machine_capacity::publication_staging_bytes;
 mod analysis_acoustic;
 mod analysis_acoustic_response;
 mod analysis_electrical;
@@ -314,7 +313,7 @@ pub use typed_fea::{
     CompletedAuthoredElectricalStudy, CompletedAuthoredFluidStudy, CompletedAuthoredMagneticStudy,
     CompletedAuthoredMaxwellStudy, CompletedAuthoredNonlinearSolidStudy,
     CompletedAuthoredThermalStudy, CompletedFeaStudyResult, CompletedLineParametersStudy,
-    CompletedLocalFeaCase, FamilyResultImportLimits, LocalFeaExecution, LocalFeaExecutionOptions,
-    LocalFeaMeshObserver, LocalFeaProgressObserver, LocalSweepCase,
+    CompletedLocalFeaCase, FamilyResultImportLimits, FeaExecutionError, LocalFeaExecution,
+    LocalFeaExecutionOptions, LocalFeaMeshObserver, LocalFeaProgressObserver, LocalSweepCase,
 };
 pub use worker::{run_parquet_worker_stdio, run_worker_stdio};

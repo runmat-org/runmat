@@ -18,7 +18,7 @@ use runmat_cad::ids::{FilePath, PublishName, RevisionId};
 use runmat_cad::model::{PartDocument, PublishEntry, PublishTarget};
 use runmat_cad::refs::XrefContext;
 use runmat_cad::syntax::edit::{edit_part, EditFailure, SourceChange};
-use runmat_design_syntax::edit::TextEdit;
+use runmat_language::edit::TextEdit;
 use runmat_types::Span;
 use serde_json::{json, Value};
 
@@ -213,6 +213,7 @@ pub fn pin_occurrence(
     };
     let printed =
         runmat_cad::syntax::print_assembly(&document, &parsed.uses).map_err(EditFailure::Print)?;
+    let printed = runmat_language::comments::keep_comments(old, &printed);
     Ok(SourceChange {
         edits: vec![TextEdit::replace(
             Span {
@@ -316,7 +317,7 @@ mod tests {
         Site::of(subject)
     }
 
-    const CONSUMER: &str = "runmat 0.7\nstd 1\n\npart rib {\n    input width : length = part.skeleton.width\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = [input.width, 0 mm], end = [input.width, 10 mm])\n        l3 = line(start = [input.width, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 5 mm)\n    output rib = { body = feature.body.body }\n}\n";
+    const CONSUMER: &str = "part rib {\n    input width : length = part.skeleton.width\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = [input.width, 0 mm], end = [input.width, 10 mm])\n        l3 = line(start = [input.width, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 5 mm)\n    output rib = { body = feature.body.body }\n}\n";
 
     #[test]
     fn a_live_reference_pins_to_the_release_and_a_pin_moves_to_the_newer_one() {
@@ -390,7 +391,7 @@ mod tests {
 
     #[test]
     fn a_missing_publish_is_added_to_the_other_file() {
-        let skeleton = "runmat 0.7\nstd 1\n\npart skeleton {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    region mount : face = { select = [feature.body.face.end], expect = exactly_one }\n    output skeleton = { body = feature.body.body }\n}\n";
+        let skeleton = "part skeleton {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    region mount : face = { select = [feature.body.face.end], expect = exactly_one }\n    output skeleton = { body = feature.body.body }\n}\n";
         let files: Files = [(
             "/p/interfaces/skeleton.part".to_string(),
             skeleton.to_string(),
@@ -409,7 +410,7 @@ mod tests {
             edits[0]
                 .2
                 .source
-                .contains("publish mount = region(region = mount)"),
+                .contains("export mount = region(region = mount)"),
             "{}",
             edits[0].2.source
         );

@@ -45,7 +45,10 @@ async fn call_bound_method_retained(
             return Err(crate::runtime_descriptor_error_with_detail(
                 "__runmat_call_bound_method__",
                 &CALL_BOUND_METHOD_ERRORS[0],
-                format!("expected scope string, got {other:?}"),
+                format!(
+                    "expected scope string, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

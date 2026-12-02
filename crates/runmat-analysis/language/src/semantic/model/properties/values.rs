@@ -3,7 +3,7 @@ use crate::{
     CheckedExpression, CheckedExpressionKind, CheckedFeaDeclaration, CheckedFeaStatement,
     CheckedFeaStatementKind, FeaDiagnostic, FeaType, PhysicalDimension,
 };
-use runmat_design_syntax::FeaAssignmentRelation;
+use runmat_language::FeaAssignmentRelation;
 use std::collections::BTreeSet;
 
 pub(in crate::semantic::model) fn sole_kind_block<'a>(
@@ -362,8 +362,8 @@ pub(in crate::semantic::model) fn scalar(value: &CheckedExpression) -> Option<f6
         CheckedExpressionKind::Unary { operator, operand } => {
             let value = scalar(operand)?;
             Some(match operator {
-                runmat_design_syntax::FeaUnaryOperator::Positive => value,
-                runmat_design_syntax::FeaUnaryOperator::Negative => -value,
+                runmat_language::FeaUnaryOperator::Positive => value,
+                runmat_language::FeaUnaryOperator::Negative => -value,
             })
         }
         _ => None,

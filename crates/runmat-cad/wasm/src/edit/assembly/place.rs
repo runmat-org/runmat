@@ -5,7 +5,7 @@ use super::frames::{cross, dot, edge_frame, face_frame, to_world, unit, V3};
 use super::mate::{field, quantity};
 use super::{model, parse_pick, Compiled, Entity};
 use crate::features::picks_of;
-use crate::runtime::{regenerate_part, resolve_path, Files};
+use crate::runtime::{regenerate_part_in_files, resolve_path, Files};
 use runmat_cad::assembly::model::{
     AssemblyDocument, DefinitionRef, Occurrence, OccurrenceLayout, OccurrencePattern, OffsetExpr,
     Placement, RotationExpr,
@@ -82,7 +82,7 @@ fn stem(file: &str) -> String {
 /// The definition's width along X in millimetres, when the file is at hand and regenerates.
 fn width_mm(document: &AssemblyDocument, files: &Files, file: &str) -> Option<f64> {
     let path = resolve_path(&document.path.0, file, files);
-    let part = regenerate_part(&path, files.get(&path)?).ok()?;
+    let part = regenerate_part_in_files(&path, files.get(&path)?, files).ok()?;
     let bounds = serde_json::to_value(&part.display).ok()?["bounds"].clone();
     let (min, max) = (bounds["min"][0].as_f64()?, bounds["max"][0].as_f64()?);
     Some((max - min) * 1000.0)
@@ -102,7 +102,14 @@ pub(super) fn insert(
         return Err(model("name the file to insert"));
     }
     // The definition's identity is its workspace path; the text names it by symbol.
-    let file = resolve_path(&document.path.0, &file, files);
+    let named = file;
+    let file = resolve_path(&document.path.0, &named, files);
+    // A file the project doesn't have would print an import nothing resolves.
+    if !files.contains_key(&file) {
+        return Err(model(format!(
+            "`{named}` isn't in the project: name a .part, .assembly or .circuit file of its folders"
+        )));
+    }
     let definition = match text(values, "source", "part") {
         _ if file.ends_with(".assembly") => DefinitionRef::assembly(&file),
         _ if file.ends_with(".circuit") => DefinitionRef::circuit(&file),

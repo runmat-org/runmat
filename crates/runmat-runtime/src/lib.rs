@@ -24,6 +24,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 pub mod aggregate;
+pub mod value_text;
 pub mod analysis;
 pub mod builtin;
 pub mod dispatcher;
@@ -66,6 +67,7 @@ pub mod plotting_hooks;
 pub mod replay;
 pub mod runtime_error;
 pub mod sequence;
+pub mod scalar_double;
 pub mod unary_arithmetic;
 pub mod user_functions;
 pub mod warning_store;
@@ -845,7 +847,11 @@ pub(crate) async fn rethrow_builtin(e: Value) -> crate::BuiltinResult<Value> {
     match e {
         Value::MException(me) => Err(runtime_error::error_from_exception(me)),
         Value::String(s) => Err(build_runtime_error(s.display().to_string()).build()),
-        other => Err(build_runtime_error(format!("RunMat:error: {other:?}")).build()),
+        other => Err(build_runtime_error(format!(
+            "RunMat:error: {__vt_other}",
+            __vt_other = crate::value_text!(other)
+        ))
+        .build()),
     }
 }
 
@@ -868,7 +874,7 @@ pub(crate) async fn new_handle_object_builtin(class_name: String) -> crate::Buil
 pub(crate) async fn isvalid_builtin(v: Value) -> crate::BuiltinResult<Value> {
     match v {
         Value::HandleObject(h) => Ok(Value::Bool(crate::is_handle_valid(&h))),
-        Value::Listener(l) => Ok(Value::Bool(l.valid && l.enabled)),
+        Value::Listener(l) => Ok(Value::Bool(listener_is_valid(&l))),
         _ => Ok(Value::Bool(false)),
     }
 }
@@ -877,7 +883,8 @@ mod event_runtime;
 #[cfg(test)]
 use event_runtime::reset_event_registry_for_test;
 pub(crate) use event_runtime::{
-    addlistener_builtin, invalidate_listener_registration, notify_builtin, EventRegistry,
+    addlistener_builtin, invalidate_listener_registration, listener_is_valid, notify_builtin,
+    EventRegistry,
 };
 
 pub(crate) fn canonicalize_callback_handle_for_semantic_resolution(
@@ -1824,6 +1831,22 @@ pub async fn test_register_classes() {
     let _ = register_test_classes_builtin().await;
 }
 
+/// Emit a warning through the session warning policy (`warning off ID`
+/// applies) on behalf of a host-owned command such as `buildtool`.
+#[doc(hidden)]
+pub fn emit_command_warning(
+    command: &str,
+    identifier: &str,
+    message: &str,
+) -> Result<(), RuntimeError> {
+    warnings::emit(warnings::WarningRequest {
+        builtin: command,
+        identifier,
+        message,
+        show_identifier: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2270,7 +2293,7 @@ mod tests {
     #[test]
     fn feval_accepts_documented_plain_string_function_name() {
         let value = block_on(feval_builtin(
-            Value::String("sin".to_string().into()),
+            Value::CharArray(runmat_value::CharArray::new_row("sin")),
             vec![Value::Num(0.0)],
         ))
         .expect("plain string function name should resolve");
@@ -2449,7 +2472,7 @@ mod tests {
         let _resolver_guard = crate::user_functions::install_semantic_function_resolver(None)
             .expect("call-port scope");
         let value = crate::builtins::introspection::function_handle_text::dispatch_str2func(
-            Value::String("Point.origin".to_string().into()),
+            Value::CharArray(runmat_value::CharArray::new_row("Point.origin")),
         )
         .expect("str2func should succeed");
         assert_eq!(value, Value::ExternalFunctionHandle("Point.origin".into()));
@@ -2850,14 +2873,14 @@ mod tests {
                 Value::FunctionHandle("sin".into())
             )
             .expect("func2str"),
-            Value::String("sin".to_string().into())
+            Value::CharArray(runmat_value::CharArray::new_row("sin"))
         );
         assert_eq!(
             crate::builtins::introspection::function_handle_text::dispatch_func2str(
                 Value::ExternalFunctionHandle("Point.origin".into())
             )
             .expect("func2str"),
-            Value::String("Point.origin".to_string().into())
+            Value::CharArray(runmat_value::CharArray::new_row("Point.origin"))
         );
         assert_eq!(
             crate::builtins::introspection::function_handle_text::dispatch_func2str(
@@ -2872,7 +2895,7 @@ mod tests {
                 ))
             )
             .expect("func2str"),
-            Value::String("local_fn".to_string().into())
+            Value::CharArray(runmat_value::CharArray::new_row("local_fn"))
         );
         assert_eq!(
             crate::builtins::introspection::function_handle_text::dispatch_func2str(
@@ -2888,7 +2911,7 @@ mod tests {
                 ))
             )
             .expect("func2str"),
-            Value::String("captured_fn".to_string().into())
+            Value::CharArray(runmat_value::CharArray::new_row("captured_fn"))
         );
     }
 
@@ -4235,6 +4258,35 @@ mod tests {
             assert!(listener.valid);
             assert!(runmat_gc::gc_clone_value(&listener.callback).is_ok());
             assert!(runmat_gc::gc_clone_value(&listener.target).is_ok());
+        });
+    }
+
+    #[test]
+    fn deleting_a_listener_invalidates_every_copy_of_its_value() {
+        listener_gc_test(|| {
+            let target = block_on(new_handle_object_builtin("EventTarget".to_string()))
+                .expect("handle target");
+            let listener = block_on(addlistener_builtin(
+                target,
+                "Changed".to_string(),
+                Value::CharArray(runmat_value::CharArray::new_row("disp")),
+            ))
+            .expect("listener registered");
+            let Value::Listener(copy) = listener.clone() else {
+                panic!("registered listener")
+            };
+            assert_eq!(
+                block_on(isvalid_builtin(listener.clone())).unwrap(),
+                Value::Bool(true)
+            );
+            // `delete(l)` invalidates the registration; the workspace copy keeps its flag.
+            invalidate_listener_registration(copy.id);
+            assert!(copy.valid);
+            assert!(!listener_is_valid(&copy));
+            assert_eq!(
+                block_on(isvalid_builtin(listener)).unwrap(),
+                Value::Bool(false)
+            );
         });
     }
 

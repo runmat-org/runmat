@@ -15,12 +15,19 @@ pub type VmResult<T> = Result<T, RuntimeError>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IndexedStorePlanMode<'a> {
     Bounded,
-    /// Assignment that may grow the base. `rhs_shape` is the right-hand side's
-    /// shape: it sizes a `:` subscript on a dimension of extent 0, as in
-    /// `x = []; x(:,1) = [1;2;3]`.
-    Grow {
+    Grow,
+    /// A growing store that knows its right-hand side's shape. A `:`
+    /// selector over a dimension of extent 0 then takes its length from the
+    /// right-hand side, so `z = []; z(end+1,:) = [1 2]` makes `z` 1-by-2.
+    GrowFrom {
         rhs_shape: &'a [usize],
     },
+}
+
+impl IndexedStorePlanMode<'_> {
+    fn grows(self) -> bool {
+        !matches!(self, Self::Bounded)
+    }
 }
 
 /// Executor-neutral selector and plan admission for indexed stores.
@@ -82,7 +89,7 @@ async fn build_indexed_store_plan_with_context(
             end_mask,
             numeric,
             base_shape,
-            matches!(mode, IndexedStorePlanMode::Grow { .. }),
+            mode.grows(),
         ))
         .await??;
     let plan = match mode {
@@ -93,7 +100,10 @@ async fn build_indexed_store_plan_with_context(
             base_shape,
             LinearShapePolicy::Read,
         )?,
-        IndexedStorePlanMode::Grow { rhs_shape } => build_assignment_plan_with_context(
+        IndexedStorePlanMode::Grow => {
+            build_assignment_plan_with_context(context, &selectors, dims, base_shape, None)?
+        }
+        IndexedStorePlanMode::GrowFrom { rhs_shape } => build_assignment_plan_with_context(
             context,
             &selectors,
             dims,
@@ -161,7 +171,7 @@ fn build_indexed_store_plan_host_with_context(
         end_mask,
         numeric,
         base_shape,
-        matches!(mode, IndexedStorePlanMode::Grow { .. }),
+        mode.grows(),
     )?
     else {
         return Ok(None);
@@ -174,7 +184,10 @@ fn build_indexed_store_plan_host_with_context(
             base_shape,
             LinearShapePolicy::Read,
         )?,
-        IndexedStorePlanMode::Grow { rhs_shape } => build_assignment_plan_with_context(
+        IndexedStorePlanMode::Grow => {
+            build_assignment_plan_with_context(context, &selectors, dims, base_shape, None)?
+        }
+        IndexedStorePlanMode::GrowFrom { rhs_shape } => build_assignment_plan_with_context(
             context,
             &selectors,
             dims,
@@ -837,42 +850,38 @@ fn selector_max(selector: Option<&SliceSelector>, extent: usize) -> VmResult<usi
         None => Ok(0),
     }
 }
-/// Extent of a `:` subscript on a dimension of extent 0 during growth
-/// assignment. MATLAB sizes it from the right-hand side: with one such colon,
-/// the RHS element count divided by the other selections' counts; with a
-/// scalar RHS, 1; with several, the RHS extent in that dimension.
-fn empty_colon_extent(
+/// Lengths for `:` selectors over a dimension of extent 0. MATLAB fills such
+/// a colon from the right-hand side: its non-singleton dimensions are taken
+/// in order by every selected dimension whose length is not 1, and a colon
+/// left without one (including every colon for a scalar right-hand side)
+/// selects one element.
+fn empty_colon_lengths(
     selectors: &[SliceSelector],
-    dims: usize,
     effective: &[usize],
+    dims: usize,
     rhs_shape: &[usize],
-    dimension: usize,
-) -> usize {
-    let is_empty_colon =
-        |d: usize| matches!(selectors.get(d), Some(SliceSelector::Colon)) && effective[d] == 0;
-    let rhs_len = rhs_shape.iter().product::<usize>();
-    if rhs_len == 1 {
-        return 1;
+) -> Vec<Option<usize>> {
+    let open = |dimension: usize| {
+        matches!(selectors.get(dimension), Some(SliceSelector::Colon)) && effective[dimension] == 0
+    };
+    let mut lengths = vec![None; dims];
+    if !(0..dims).any(open) {
+        return lengths;
     }
-    let unknown = (0..dims).filter(|d| is_empty_colon(*d)).count();
-    if unknown == 1 {
-        let known = (0..dims)
-            .filter(|d| *d != dimension)
-            .map(|d| match selectors.get(d) {
-                Some(SliceSelector::Colon) => effective[d],
-                Some(SliceSelector::Scalar(_)) => 1,
-                Some(
-                    SliceSelector::Indices(values) | SliceSelector::LinearIndices { values, .. },
-                ) => values.len(),
-                None => 0,
-            })
-            .try_fold(1usize, |total, count| total.checked_mul(count));
-        if let Some(known) = known.filter(|known| *known > 0 && rhs_len % known == 0) {
-            return rhs_len / known;
+    let mut rhs = rhs_shape.iter().copied().filter(|&extent| extent != 1);
+    for (dimension, length) in lengths.iter_mut().enumerate() {
+        if open(dimension) {
+            *length = Some(rhs.next().unwrap_or(1));
+            continue;
         }
-        return 0;
+        let selected = selectors
+            .get(dimension)
+            .map_or(0, |selector| selector.selection_len(effective[dimension]));
+        if selected != 1 {
+            rhs.next();
+        }
     }
-    rhs_shape.get(dimension).copied().unwrap_or(1)
+    lengths
 }
 
 fn build_assignment_plan_with_context(
@@ -897,14 +906,15 @@ fn build_assignment_plan_with_context(
         owner.check()?;
         return Ok(plan);
     }
+    let colon_lengths = rhs_shape.map_or_else(
+        || vec![None; dims],
+        |rhs| empty_colon_lengths(selectors, &effective, dims, rhs),
+    );
     let target_shape = admission::shape(context, dims, |dimension| {
-        let extent = match (selectors.get(dimension), rhs_shape) {
-            (Some(SliceSelector::Colon), Some(rhs_shape)) if effective[dimension] == 0 => {
-                empty_colon_extent(selectors, dims, &effective, rhs_shape, dimension)
-            }
-            _ => effective[dimension],
-        };
-        Ok(selector_max(selectors.get(dimension), extent)?.max(extent))
+        if let Some(length) = colon_lengths[dimension] {
+            return Ok(length);
+        }
+        Ok(selector_max(selectors.get(dimension), effective[dimension])?.max(effective[dimension]))
     })?;
     // Missing internal selectors historically denote an empty dimension.
     // Only that case needs a metadata owner; normal source selectors borrow
@@ -1576,7 +1586,7 @@ mod tests {
                 0,
                 &numeric,
                 base,
-                IndexedStorePlanMode::Grow { rhs_shape: rhs },
+                IndexedStorePlanMode::GrowFrom { rhs_shape: rhs },
             ))
         };
         // y = []; y(:,1) = [1;2;3]

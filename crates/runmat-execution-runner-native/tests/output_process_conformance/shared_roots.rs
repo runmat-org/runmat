@@ -106,6 +106,7 @@ pub(super) async fn witness() {
     }
     let task = TaskSubmission {
         request: TaskRequest {
+            controls: Default::default(),
             schema_version: TASK_REQUEST_SCHEMA_VERSION,
             console: controls.console,
             environment: controls.environment,

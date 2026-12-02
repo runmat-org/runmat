@@ -10,6 +10,8 @@ use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 pub(crate) mod convolution;
 mod cooperation;
 mod iir_boundary;
+#[cfg(feature = "plot-core")]
+pub(crate) mod spectrum_axes;
 pub(super) mod output_precision;
 mod waveform_boundary;
 mod waveform_control;
@@ -158,7 +160,10 @@ fn host_value_to_complex_vector(
         other => Err(signal_error(
             builtin,
             None,
-            format!("{builtin}: invalid {label}: received {other:?}"),
+            format!(
+                "{builtin}: invalid {label}: received {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

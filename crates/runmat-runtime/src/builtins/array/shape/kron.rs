@@ -746,8 +746,8 @@ fn value_into_kron_input(value: Value) -> crate::BuiltinResult<KronInput> {
         Value::CharArray(chars) => char_array_to_tensor(&chars).map(KronInput::Real),
         other => Err(kron_error_with_message(
             format!(
-                "kron: unsupported input type {:?}; expected numeric, logical, or complex values",
-                other
+                "kron: unsupported input type {}; expected numeric, logical, or complex values",
+                crate::value_text!(other)
             ),
             &KRON_ERROR_UNSUPPORTED_INPUT,
         )),

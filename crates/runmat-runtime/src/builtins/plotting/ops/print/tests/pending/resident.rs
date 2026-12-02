@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn resident_handle_selects_scene_after_pending_gather_then_retains_it_through_export() {
-    let _fs = fs::provider_override_lock();
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _accelerator = crate::builtins::common::test_support::accel_test_lock();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();
@@ -92,7 +92,7 @@ fn resident_handle_selects_scene_after_pending_gather_then_retains_it_through_ex
 
 #[test]
 fn wide_resident_integer_handle_uses_one_authenticated_download() {
-    let _fs = fs::provider_override_lock();
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _accelerator = crate::builtins::common::test_support::accel_test_lock();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();
@@ -171,7 +171,7 @@ fn wide_resident_integer_handle_uses_one_authenticated_download() {
 
 #[test]
 fn cancelled_pending_resident_gather_has_no_stage_or_download_replay() {
-    let _fs = fs::provider_override_lock();
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _accelerator = crate::builtins::common::test_support::accel_test_lock();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();

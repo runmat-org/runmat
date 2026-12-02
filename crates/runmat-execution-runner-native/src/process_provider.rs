@@ -289,6 +289,7 @@ fn prepare_program(
         resources: request.resource_assignment.clone(),
     };
     let worker_request = runmat_execution_artifact::ProgramExecutionRequest {
+        controls: request.task.controls,
         console: request.task.console,
         environment: request.task.environment.clone(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

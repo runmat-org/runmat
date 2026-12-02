@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) async fn dlupdate_struct_array(
     runtime: Option<&crate::context::RuntimeContext>,
-    function: &Value,
+    function: &LeafUpdate<'_>,
     reference: &StructArray,
     values: &[Value],
     requested_outputs: usize,
@@ -24,7 +24,7 @@ pub(super) async fn dlupdate_struct_array(
             )),
             other => Err(deep_learning_error(
                 "dlupdate",
-                format!("dlupdate: expected matching structure-array tree, got {other:?}"),
+                format!("dlupdate: expected matching structure-array tree, got {__vt_other}", __vt_other = crate::value_text!(other)),
             )),
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
@@ -94,7 +94,7 @@ pub(super) async fn dlupdate_struct_array(
 
 pub(super) async fn dlupdate_struct(
     runtime: Option<&crate::context::RuntimeContext>,
-    function: &Value,
+    function: &LeafUpdate<'_>,
     reference: &StructValue,
     values: &[Value],
     requested_outputs: usize,
@@ -120,7 +120,7 @@ pub(super) async fn dlupdate_struct(
             }
             other => Err(deep_learning_error(
                 "dlupdate",
-                format!("dlupdate: expected matching struct tree, got {other:?}"),
+                format!("dlupdate: expected matching struct tree, got {__vt_other}", __vt_other = crate::value_text!(other)),
             )),
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
@@ -195,7 +195,7 @@ pub(super) async fn dlupdate_struct(
 
 pub(super) async fn dlupdate_cell(
     runtime: Option<&crate::context::RuntimeContext>,
-    function: &Value,
+    function: &LeafUpdate<'_>,
     reference: &CellArray,
     values: &[Value],
     requested_outputs: usize,
@@ -211,7 +211,10 @@ pub(super) async fn dlupdate_cell(
             )),
             other => Err(deep_learning_error(
                 "dlupdate",
-                format!("dlupdate: expected matching cell tree, got {other:?}"),
+                format!(
+                    "dlupdate: expected matching cell tree, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         })
         .collect::<BuiltinResult<Vec<_>>>()?;

@@ -17,6 +17,12 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         ],
     },
     BuiltinDocumentationSection {
+        heading: "Remote locations",
+        paragraphs: &[
+            "`delete` removes files at a remote location given by its full URL: `s3://bucket/path`, `wasbs://container@account/path`, `gs://bucket/path`, `hdfs:///path` or `hdfs://host:port/path`, and `runmat-server://org/project/path` for a RunMat server project. Wildcards in the last path components select the matching objects, for example `delete('s3://bucket/tmp/*.csv')`. Credentials come from the environment variables listed in Work with Remote Data (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_DEFAULT_REGION`; `MW_WASB_SAS_TOKEN` or `MW_WASB_SECRET_KEY`; the Hadoop installation variables), plus `GOOGLE_APPLICATION_CREDENTIALS` for `gs://` and `RUNMAT_SERVER_URL` and `RUNMAT_API_KEY` for `runmat-server://`. A value set with `setenv` applies to the next file call. Remote locations are not yet available in the browser.",
+        ],
+    },
+    BuiltinDocumentationSection {
         heading: "Execution",
         paragraphs: &[
             "Filesystem mutation and handle callbacks are host effects. Filename inputs must contain host text; resident numeric values are rejected without downloading them. Handle properties and listener callbacks are not filename inputs: deletion retains their existing payloads and residency. There is no acceleration kernel or fusion route for deletion itself.",

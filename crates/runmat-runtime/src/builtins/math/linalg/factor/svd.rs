@@ -275,7 +275,8 @@ async fn value_to_numeric_matrix(value: Value) -> BuiltinResult<NumericMatrix> {
             tensor_to_matrix(&tensor).map(NumericMatrix::Real)
         }
         other => Err(svd_invalid_input(format!(
-            "svd: unsupported input type {other:?}; expected numeric or logical values"
+            "svd: unsupported input type {__vt_other}; expected numeric or logical values",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -352,7 +353,7 @@ fn parse_options(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<S
             continue;
         }
         return Err(svd_invalid_argument(format!(
-            "svd: expected option strings ('econ','vector','matrix') or the numeric value 0, got {arg:?}"
+            "svd: expected option strings ('econ','vector','matrix') or the numeric value 0, got {__vt_arg}", __vt_arg = crate::value_text!(arg)
         )));
     }
     Ok(opts)

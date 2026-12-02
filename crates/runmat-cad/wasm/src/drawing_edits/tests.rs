@@ -8,7 +8,7 @@ const BRACKET: &str = include_str!("../../../tests/corpus/documents/bracket.part
 const PART: &str = "/p/bracket.part";
 const PATH: &str = "/p/bracket.drawing";
 
-const EMPTY: &str = "runmat 0.7\nstd 1\n\ndrawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n}\n";
+const EMPTY: &str = "drawing bracket {\n    format a3 = { size = iso(name = A3), title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n    }\n}\n";
 
 struct Bench {
     files: Files,
@@ -153,7 +153,7 @@ fn a_drawing_is_built_by_hand_from_an_empty_sheet() {
         b.text
     );
     assert!(
-        b.text.contains("scale = [4, 1]") && b.text.contains("radius = 6 mm"),
+        b.text.contains("scale = 4/1") && b.text.contains("radius = 6 mm"),
         "{}",
         b.text
     );
@@ -277,7 +277,7 @@ fn a_drawing_is_built_by_hand_from_an_empty_sheet() {
         "datum A = { on = feature.body.face.side(s1.l1) }",
         "tolerance position1",
         "modifier = mmc",
-        "datum = A,",
+        "datum = A",
         "ra = 0.0008 mm",
         "size size1",
         "location distance1",
@@ -486,7 +486,7 @@ fn items_move_align_relabel_and_delete_with_what_is_drawn_from_them() {
         &["table:revisions"],
     );
     assert_eq!(b.document().tables[0].at, Some([0.0, 0.0]));
-    assert!(b.text.contains("at = [0, 0]"), "{}", b.text);
+    assert!(b.text.contains("at = [0, 0] mm"), "{}", b.text);
     let placed = b.compiled()["projection"]["data"]["layouts"]
         .as_object()
         .unwrap()
@@ -583,12 +583,40 @@ fn sheet_picks_parse_as_the_desktop_names_them() {
     assert!(parse_pick("not a reference (").is_err());
 }
 
+/// A balloon takes the component an assembly view's edge pick names (`edge:<view>|occurrence:<path>`,
+/// as view_picks.rs writes it): the pick isn't a part reference, so it must not be read as one.
+#[test]
+fn a_balloon_takes_the_component_an_assembly_view_pick_names() {
+    assert_eq!(
+        parse_pick("edge:iso|occurrence:b").unwrap(),
+        SheetPick::Occurrence {
+            view: Some("iso".into()),
+            path: "b".into()
+        }
+    );
+    let rig = "import { bracket } from \"./bracket.part\"\n\nassembly rig {\n    instance a : bracket\n    instance b : bracket = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
+    let mut b = Bench::new();
+    b.files.insert("/p/rig.assembly".to_owned(), rig.to_owned());
+    b.text = "import { rig } from \"./rig.assembly\"\n\ndrawing bracket {\n    format a3 = { size = iso(name = A3), title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/5\n        projection = third_angle\n\n        view iso = standard(orientation = isometric, model = rig, at = [150, 150] mm, display = visible_lines)\n\n        table parts = bom(view = iso)\n    }\n}\n".to_owned();
+    let said = b.run(
+        "drawing.balloon",
+        json!({ "attach": ["edge:iso|occurrence:b"], "at": ["point:200,200"] }),
+        &[],
+    );
+    assert!(said.starts_with("Added balloon"), "{said}");
+    assert!(
+        b.text.contains("balloon(") && b.text.contains("occurrence = [{ name = b }]"),
+        "{}",
+        b.text
+    );
+}
+
 /// Standard 3 view on an empty sheet: the views land where the layout keeps them, so the new
 /// sheet has no findings (the starter's spacing once left two "view moved" notes on Sheet 1).
 #[test]
 fn standard_three_view_leaves_no_layout_findings() {
     // The Desktop's UI flows draw this 80 x 50 x 10 mm plate.
-    const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch sketch1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature extrude1 = extrude(profile = sketch.sketch1, distance = 10 mm)\n}\n";
+    const PLATE: &str = "part plate {\n    sketch sketch1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature extrude1 = extrude(profile = sketch.sketch1, distance = 10 mm)\n}\n";
     for (model, scale, projection) in [
         ("plate.part", "1:2", "third"),
         ("bracket.part", "1:2", "third"),
@@ -616,7 +644,7 @@ fn standard_three_view_leaves_no_layout_findings() {
             "{model} {scale}: right's scale"
         );
         let out = b.compiled();
-        let sheet = &out["projection"]["data"]["layouts"]["1"];
+        let sheet = &out["projection"]["data"]["layouts"]["s1"];
         assert_eq!(
             sheet["findings"],
             json!([]),
@@ -624,4 +652,133 @@ fn standard_three_view_leaves_no_layout_findings() {
             b.text
         );
     }
+}
+
+/// A projected view placed by a click looks the way it lies from its parent, whatever the
+/// Direction field held: left of the front view is a left view, below it a bottom view. A
+/// Limit tolerance writes its deviations as Bilateral does.
+#[test]
+fn a_placed_projected_view_looks_the_way_it_lies_from_its_parent() {
+    use runmat_cad::drawing::{ProjectDirection, ViewKind};
+    let mut b = Bench::new();
+    b.run(
+        "drawing.standard-3",
+        json!({ "model": "bracket.part", "projection": "third" }),
+        &[],
+    );
+    let f = b.document().view("front").unwrap().at;
+    let at = |dx: f64, dy: f64| json!([format!("point:{},{}", f[0] + dx, f[1] + dy)]);
+    b.run(
+        "drawing.projected",
+        json!({ "parent": ["view:front"], "direction": "up", "at": at(-120.0, 5.0) }),
+        &[],
+    );
+    b.run(
+        "drawing.projected",
+        json!({ "parent": ["view:front"], "direction": "right", "at": at(4.0, -90.0) }),
+        &[],
+    );
+    let d = b.document();
+    let directions: Vec<ProjectDirection> = d
+        .views
+        .iter()
+        .filter_map(|v| match &v.kind {
+            ViewKind::Projected { from, direction } if from == "front" => Some(*direction),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        directions.contains(&ProjectDirection::Left)
+            && directions.contains(&ProjectDirection::Down),
+        "{directions:?}\n{}",
+        b.text
+    );
+    b.run(
+        "drawing.smart-dimension",
+        json!({ "items": [edge("front", LEFT), edge("front", RIGHT)], "tolerance": "limit", "plus": 0.2, "minus": 0.1 }),
+        &[],
+    );
+}
+
+#[test]
+fn edit_reopens_an_annotation_or_a_table_and_confirm_changes_it_in_place() {
+    let mut b = Bench::new();
+    b.run(
+        "drawing.standard-3",
+        json!({ "model": "bracket.part", "projection": "third" }),
+        &[],
+    );
+    b.run(
+        "drawing.note",
+        json!({ "text": "ribbon", "attach": [edge("front", TOP)] }),
+        &[],
+    );
+    b.run(
+        "drawing.center-mark",
+        json!({ "edges": [edge("front", HOLE)] }),
+        &[],
+    );
+    let id = b
+        .document()
+        .annotations
+        .iter()
+        .find(|a| matches!(a.kind, runmat_cad::drawing::AnnotationKind::Note { .. }))
+        .unwrap()
+        .id
+        .clone();
+    let form = reopen::item_form(PATH, &b.text, &b.files, &format!("annotation:{id}")).unwrap();
+    assert_eq!(form.command, "drawing.note");
+    assert_eq!(form.values["text"], json!("ribbon"));
+    // Confirm with a new text: the note changes where it is, and no annotation is added.
+    let before = b.document().annotations.len();
+    let mut values = form.values.clone();
+    values.insert("text".into(), json!("changed"));
+    let (edits, _) = reopen::replace(
+        PATH,
+        &b.text,
+        &b.files,
+        &form.command,
+        &values,
+        &[],
+        &format!("annotation:{id}"),
+    )
+    .unwrap()
+    .unwrap();
+    let text = edits.into_iter().next().unwrap().2.source;
+    let after = Drawing::open(PATH, &text, &b.files).unwrap().document;
+    assert_eq!(after.annotations.len(), before, "{text}");
+    let note = after
+        .annotations
+        .iter()
+        .find(|a| a.id == id)
+        .expect("the id stays");
+    assert!(
+        matches!(&note.kind, runmat_cad::drawing::AnnotationKind::Note { text, .. } if text == "changed")
+    );
+    // A table reopens the same way.
+    let mut b = Bench::new();
+    b.run(
+        "drawing.standard-3",
+        json!({ "model": "bracket.part", "projection": "third" }),
+        &[],
+    );
+    b.run("table.cut-list", json!({ "view": ["view:front"] }), &[]);
+    let table = b.document().tables[0].name.clone();
+    let form = reopen::item_form(PATH, &b.text, &b.files, &format!("table:{table}")).unwrap();
+    assert_eq!(form.command, "table.cut-list");
+    let (edits, _) = reopen::replace(
+        PATH,
+        &b.text,
+        &b.files,
+        &form.command,
+        &form.values,
+        &[],
+        &format!("table:{table}"),
+    )
+    .unwrap()
+    .unwrap();
+    let text = edits.into_iter().next().unwrap().2.source;
+    let after = Drawing::open(PATH, &text, &b.files).unwrap().document;
+    assert_eq!(after.tables.len(), 1);
+    assert_eq!(after.tables[0].name, table);
 }

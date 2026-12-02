@@ -36,6 +36,7 @@ fn new_study(
     physics: &str,
 ) -> Result<runtime::EditOutput, runtime::EditError> {
     let request = EditRequest {
+        replace: None,
         command: "study.new".into(),
         values: json!({ "physics": physics, "name": "study.fea" })
             .as_object()
@@ -147,7 +148,7 @@ fn a_warpage_study_cools_a_layered_shell_from_reflow_and_checks_bow_and_twist() 
     let (path, text) = created(&files, FC, "warpage");
     assert_eq!(path, "/p/flight_controller/flight_controller_warpage.fea");
     for line in [
-        "    pcb = \"./flight_controller.circuit.layout\"\n    body = board\n    components = none\n",
+        "    pcb = \"./flight_controller.circuit.layout\"\n    body = board\n    components = []\n",
         "    triangles {\n",
         "    thermomechanical { reference_temperature = 518.15 K }\n",
         "    assign stackup from geometry.flight_controller { treatment = layered }\n",

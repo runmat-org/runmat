@@ -292,7 +292,10 @@ fn text_scalar(value: &Value) -> BuiltinResult<String> {
         }
         other => Err(statset_error(
             &STATSET_ERROR_INVALID_OPTION,
-            format!("option names must be text scalars, got {other:?}"),
+            format!(
+                "option names must be text scalars, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

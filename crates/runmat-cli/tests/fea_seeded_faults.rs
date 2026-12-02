@@ -134,6 +134,11 @@ fn seeded_setup_faults_are_rejected_before_meshing() {
             project.path().join("geometry/cantilever.step"),
         )
         .unwrap();
+        fs::copy(
+            repository.join("docs/simulation/examples/cantilever-static.materials.module"),
+            project.path().join("cantilever-static.materials.module"),
+        )
+        .unwrap();
         fs::write(
             project.path().join("cantilever.fea"),
             base.replacen(fault.from, fault.to, 1),

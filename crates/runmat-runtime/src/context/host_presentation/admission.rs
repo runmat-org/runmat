@@ -149,7 +149,7 @@ pub(crate) fn select_prepared_host_upload(
     };
     let Some(revision) = service.whole_work_revision(
         runtime.program_revision().cloned(),
-        Digest::sha256_serialized(&provider.capability_snapshot())
+        runmat_accelerate_api::provider_capability_digest(provider)
             .expect("typed provider snapshot serializes"),
     ) else {
         return Ok(None);

@@ -156,7 +156,8 @@ pub(super) fn payload_to_args(
             Ok(values.into())
         }
         other => Err(invalid(format!(
-            "indexing payload must be a cell array, got {other:?}"
+            "indexing payload must be a cell array, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

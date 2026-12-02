@@ -312,11 +312,13 @@ where
                     state.figure.set_axes_next_plot(axes_index, Some(mode));
                 }
                 None => {
-                    // Preserve the established unconfigured regular-axes
-                    // path; an explicit NextPlot uses the policies above.
+                    // The default NextPlot 'replace': remove the children and
+                    // reset every axes property except Position and Units, as
+                    // R2026a newplot does (`cla` alone keeps the properties).
                     retirement.arm();
                     clear_axes::clear_registered_axes(&mut reg, handle, &[axes_index]);
                     let state = get_state_mut(&mut reg, handle);
+                    clear_axes::reset_axes_state(state, axes_index);
                     state.figure.reset_axes_text(axes_index);
                     state.figure.set_axes_kind(axes_index, AxesKind::Cartesian);
                     state.figure.set_axes_limits(axes_index, None, None);

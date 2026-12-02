@@ -194,6 +194,41 @@ transaction. See the
 [R2026a constructor](https://jp.mathworks.com/help/matlab/ref/uilabel.html)
 and [R2026a Label properties](https://jp.mathworks.com/help/matlab/ref/matlab.ui.control.label.html).
 
+### Classic radio controls
+
+The selected classic fixture can create a standalone
+`uicontrol(parent,"Style","radiobutton")` in an admitted Figure, Panel,
+or Tab. It retains the `UIControl` class, the authored type and shape of
+`String`, and numeric `Value` endpoints `Min` and `Max`. A cell or
+categorical label displays its first element. The shared control painter
+draws the radio mark and submits only clipped, enabled clicks. Runtime
+switches the numeric endpoint, runs the retained classic `Callback`
+with the control receiver (empty event data for function handles), and
+waits for the successor frame. Setting `Value` directly does not run
+the callback. Use `Callback` to read or change the action. This classic
+control does not expose the modern `ValueChangedFcn` alias.
+
+The selected fixture also supports programmatic selection of direct
+classic radio children of a ButtonGroup. The first member starts at its
+own `Max`. Set another member's `Value` to its `Max` or set the group's
+`SelectedObject` to that live member. One Figure update selects the new
+member, restores the previous member's own `Min`, and notifies both
+members' property waiters. This operation does not fire a callback. An
+empty group returns the empty graphics placeholder for `SelectedObject`.
+
+Grouped controls do not accept `Value` or `Callback` in the constructor
+for this fixture. They reject clearing the selected member through
+`Value`, assigning empty `SelectedObject`, moving classic controls
+between parents, and deleting the selected member directly. You can
+remove an unselected member or delete the whole group. Check the pinned
+MATLAB release for clear and deletion behavior before extending these
+forms. The group paints its selection but does not accept gestures yet.
+User input needs a group-specific role on the existing callback queue so
+`SelectionChangedFcn` receives the group and the exact old and new
+members. Stock constructor and Figure replay admission stay closed. See the
+[R2026a constructor](https://www.mathworks.com/help/releases/R2026a/matlab/ref/uicontrol.html)
+and [UIControl properties](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.ui.control.uicontrol-properties.html).
+
 `detachGraphicsSurface()` retires the exact service/queue. Publishing the detached
 service snapshot requires the unbounded host policy; retirement still happens
 if that later replacement is refused. Normal Core shutdown/drop, Wasm disposal

@@ -505,7 +505,6 @@ async fn execute_host_selected_graph_request(
         .is_some_and(|inventory| {
             attached_task_hooks.is_some()
                 || pool_attachments.is_some()
-                || script_grant.is_some()
                 || !inventory.is_certified_empty_graph_hook_inventory_for(
                     request.assignment.as_ref(),
                     request.job_id,
@@ -565,9 +564,9 @@ async fn execute_host_selected_graph_request(
         });
     }
     let materializes_attachments = attached_task_hooks.is_some() || pool_attachments.is_some();
-    let has_graph_hook_inventory = (attached_task_hooks.is_some()
-        || empty_attachment_inventory.is_some())
-        && script_grant.is_none();
+    let pool_attachments_absent = pool_attachments.is_none();
+    let has_graph_hook_inventory =
+        attached_task_hooks.is_some() || empty_attachment_inventory.is_some();
     if shared_hook_roots.is_some() && (!has_graph_hook_inventory || pool_attachments.is_some()) {
         return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
             message: "shared hook directories lack the original Graph attachment decision".into(),
@@ -670,6 +669,31 @@ async fn execute_host_selected_graph_request(
     } else {
         empty_attachment_inventory
     };
+    // Hooks the client found in AdditionalPaths or the installation folder
+    // join the certified attached inventory; one runs only on its miss.
+    let search_path_hooks = admitted
+        .request()
+        .invocation_controls
+        .as_ref()
+        .map(|controls| controls.task_hooks.as_slice())
+        .unwrap_or_default();
+    let attachments = if search_path_hooks.is_empty() {
+        attachments
+    } else {
+        match attachments
+            .as_deref()
+            .filter(|_| pool_attachments_absent)
+            .ok_or_else(|| "task hooks need the durable job's attached hook inventory".to_string())
+            .and_then(|receipt| receipt.with_search_path_task_hooks(search_path_hooks))
+        {
+            Ok(receipt) => Some(Rc::new(receipt)),
+            Err(message) => {
+                return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
+                    message: format!("worker rejected the job's task hooks: {message}"),
+                })
+            }
+        }
+    };
     // All bundle objects are authenticated before any foreign adapter is
     // constructed or installed. The child's typed path views never delete
     // parent-owned attempt bytes before verified process-tree retirement.
@@ -725,7 +749,18 @@ async fn execute_host_selected_graph_request(
             });
         }
     }
-    if (materializes_attachments || shared_hook_roots.is_some()) && script_grant.is_none() {
+    // A hook compiles on this session's compiler, so the session takes the
+    // program's language mode whenever any hook can run: AttachedFiles,
+    // shared roots, or hooks the client found in AdditionalPaths or the
+    // installation folder.
+    let has_search_path_hooks = admitted
+        .request()
+        .invocation_controls
+        .as_ref()
+        .is_some_and(|controls| !controls.task_hooks.is_empty());
+    if (materializes_attachments || shared_hook_roots.is_some() || has_search_path_hooks)
+        && script_grant.is_none()
+    {
         use runmat_execution::LanguageCompatibilityMode;
         let mode = admitted
             .request()
@@ -743,6 +778,33 @@ async fn execute_host_selected_graph_request(
     } else {
         session.install_host_service(Rc::new(runmat_runtime::context::NonCapturingPortableHost));
     }
+    // A batch job with `Pool` opens its own process pool on this worker; the
+    // job's parfor, spmd and parfeval run there.
+    let job_pool = admitted
+        .request()
+        .invocation_controls
+        .as_ref()
+        .and_then(|controls| controls.pool);
+    let job_pool_service = match job_pool {
+        Some(_) => match crate::NativeExecutionConfig::for_current_executable()
+            .map_err(|error| error.to_string())
+            .and_then(|config| {
+                crate::NativeExecutionService::new(config).map_err(|error| error.to_string())
+            }) {
+            Ok(service) => {
+                let service = Rc::new(service);
+                session.install_execution_services(service.clone());
+                Some(service)
+            }
+            Err(message) => {
+                let _ = session.close_gracefully().await;
+                return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
+                    message: format!("the job's worker could not start its pool: {message}"),
+                });
+            }
+        },
+        None => None,
+    };
     // A local worker process reads secrets from its parent session's store.
     if let Some(vault) = crate::worker::secret::current() {
         session.install_secret_vault(vault);
@@ -755,6 +817,20 @@ async fn execute_host_selected_graph_request(
     } else {
         runtime
     };
+    if let (Some([minimum, maximum]), Some(service)) = (job_pool, &job_pool_service) {
+        use runmat_runtime::execution::RuntimeExecutionServices;
+        let opened = {
+            let _scope = runtime.enter();
+            service.ensure_pool_range(None, minimum, maximum, None)
+        };
+        if let Err(error) = opened {
+            let _ = session.close_gracefully().await;
+            return GraphHostExecution::Completed(runmat_vm::runtime_failure_response(
+                error.into_runtime_error_in_context(Some(&runtime)),
+                &runtime,
+            ));
+        }
+    }
     let (attachments_scope, script_attachments) = if script_grant.is_some() {
         (None, attachments)
     } else {
@@ -823,7 +899,7 @@ async fn execute_host_selected_graph_request(
             &recorder,
         )
     };
-    let (prepared, cleanup) = match prepared_result {
+    let (mut prepared, cleanup) = match prepared_result {
         Ok(prepared) => prepared,
         Err(response) => {
             let _ = session.close_gracefully().await;
@@ -831,13 +907,21 @@ async fn execute_host_selected_graph_request(
         }
     };
     let mut install_error = None;
+    // The job's own regions and futures are captured from the job's code,
+    // imported into this worker session.
+    if job_pool.is_some() {
+        match session.admitted_graph_program(&runtime, &prepared.selected_code()) {
+            Ok(program) => prepared.install_selected_graph_program(program),
+            Err(error) => install_error = Some(error),
+        }
+    }
     for (index, ((unit, project), host)) in selected
         .iter()
         .zip(&materialized)
         .zip(&unit_hosts)
         .enumerate()
     {
-        let (Some(project), Some(host)) = (project, host) else {
+        let (Some(project), Some(host), None) = (project, host, &install_error) else {
             continue;
         };
         let result = cleanup
@@ -1586,6 +1670,7 @@ mod tests {
         )
         .unwrap();
         let response = execute_host_program_request(ProgramExecutionRequest {
+            controls: Default::default(),
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe,
             artifact,
@@ -1768,6 +1853,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
         let artifact = bundle.manifest.artifacts.first().cloned().unwrap();
         let response = execute_host_program_request_with_validated_bundle(
             ProgramExecutionRequest {
+                controls: Default::default(),
                 schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,
@@ -2068,6 +2154,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
         let artifact = bundle.manifest.artifacts.first().cloned().unwrap();
         let response = execute_host_program_request_with_validated_bundle(
             ProgramExecutionRequest {
+                controls: Default::default(),
                 schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,

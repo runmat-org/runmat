@@ -111,7 +111,7 @@ impl BrowserExecutionHost {
                 js_error(error)
             }
         };
-        let function = required_method(&self.target, "launch").map_err(&launch_error)?;
+        let function = required_method(&self.target, "launch").map_err(launch_error)?;
         let serializer =
             serde_wasm_bindgen::Serializer::new().serialize_large_number_types_as_bigints(true);
         let payload = LaunchRequest {
@@ -130,10 +130,10 @@ impl BrowserExecutionHost {
         })?;
         let result = function
             .call1(&self.target, &payload)
-            .map_err(&launch_error)?;
+            .map_err(launch_error)?;
         let resolved = JsFuture::from(Promise::resolve(&result))
             .await
-            .map_err(&launch_error)?;
+            .map_err(launch_error)?;
         if let Some(request) = owned_request {
             owned_response::preflight(&resolved, request)?;
         }

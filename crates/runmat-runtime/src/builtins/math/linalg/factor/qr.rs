@@ -622,7 +622,8 @@ async fn extract_matrix(value: Value) -> BuiltinResult<ColMajorMatrix> {
             Err(qr_invalid_input("qr: expected a numeric matrix"))
         }
         other => Err(qr_invalid_input(format!(
-            "qr: unsupported input type {other:?}"
+            "qr: unsupported input type {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

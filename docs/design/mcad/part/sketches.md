@@ -7,9 +7,6 @@ keywords: [sketch, 2D sketch, constraints, parametric sketch, coincident, tangen
 A sketch is 2D geometry on a plane or a planar face, solved from its constraints. Features use a sketch's closed loops as profiles (`profile = sketch.outline`), its open chains as paths, and its points as positions.
 
 ```part
-runmat 0.7
-std 1
-
 part link {
     input length : length = 60 mm
     input radius : length = 8 mm
@@ -20,7 +17,7 @@ part link {
         top = line(start = right.end, end = [0 mm, 8 mm])
         left = arc(center = [0 mm, 0 mm], start = top.end, end = bottom.start)
         hole = circle(center = left.center, radius = 3 mm)
-        axis = line(start = left.center, end = right.center, construction)
+        axis = line(start = left.center, end = right.center, construction = true)
         constrain fix(axis.start)
         constrain horizontal(axis)
         constrain length(axis) = input.length
@@ -86,6 +83,8 @@ sketch inset on feature.body.face.end {
 | Arc | `a1 = arc(center = [0 mm, 0 mm], start = [10 mm, 0 mm], end = [0 mm, 10 mm])` |
 | Circle | `c1 = circle(center = [40 mm, 25 mm], radius = 5 mm)` |
 | Spline | `lobe = spline(points = [[10 mm, 0 mm], [0 mm, 10 mm], [-10 mm, 0 mm]], closed)` |
+| Control-point spline | `wave = spline(points = [[0 mm, 0 mm], [10 mm, 20 mm], [30 mm, 20 mm], [40 mm, 0 mm]], degree = 3)` |
+| Parabola or conic | `cn1 = spline(points = [[28 mm, 4 mm], [12 mm, 10 mm], [28 mm, 16 mm]], rho = 0.5)` |
 | Ellipse | `e1 = ellipse(center = [0 mm, 0 mm], major = 20 mm, minor = 8 mm, angle = 30 deg)` |
 | Elliptical arc | `e2 = ellipse(center = [0 mm, 0 mm], major = 20 mm, minor = 8 mm, start = [20 mm, 0 mm], end = [-20 mm, 0 mm])` |
 | Text | `t1 = text(text = "RUNMAT", at = [5 mm, 5 mm], height = 6 mm, font = single_line, stroke = 1 mm)` |
@@ -94,12 +93,13 @@ sketch inset on feature.body.face.end {
 - A point is `[x, y]` with a unit on each coordinate, or `[x, y] mm` with one unit after the list.
 - **Shared points.** Writing another entity's point (`start = bottom.end`) makes the two the same point, so the loop stays closed as the solver moves it. Entity points are `start`, `end` and `center`; a point entity's position is `p1.at`.
 - **Construction geometry.** `construction` after an entity's arguments makes it a reference for constraints only; it never becomes part of a profile.
+- **Splines.** Without `degree` or `rho`, a spline runs through every point. With `degree`, the points are a control polygon: the curve starts at the first point and ends at the last, tangent to the polygon there, and bends toward the points between. A degree one less than the number of points makes one Bezier span (the Style spline tool writes this form); `closed` with `degree` makes the periodic curve of the polygon. With `rho`, three points (start, shoulder, end) make a conic from start to end, tangent there to the lines toward the shoulder: `rho = 0.5` is a parabola, a smaller value an elliptical arc and a larger one a hyperbolic arc. The Ellipse tool's Parabola and Conic types write this form, with the vertex at the picked center.
 - **Ellipses.** `major` and `minor` are the semi-axes, and `angle` turns the major axis counter-clockwise from the sketch's x axis (0 when left out). With `start` and `end`, the ellipse is the arc that runs counter-clockwise from `start` to `end`; both points lie on the ellipse. A closed ellipse is a profile on its own, and an elliptical arc closes a loop with other curves. Features cut and extrude it as an exact ellipse.
 - Sketch points are read elsewhere as `sketch.<sketch>.<entity>.<point>`, such as a hole at `sketch.marks.p1.at`.
 
 ### Text
 
-Text places lettering that features extrude (embossed) or cut (engraved). `at` is the left end of the first line's baseline, `height` is the capital height, and `angle` turns the baseline counter-clockwise (0 when left out). `\n` in the string starts a line below the first.
+Text places lettering that features extrude (embossed) or cut (engraved). `at` is the left end of the first line's baseline, `height` is the capital height, and `angle` turns the baseline counter-clockwise (0 when left out). `\n` in the string starts a line below the first. `along = c1` sets the text along the sketch curve `c1` instead: it starts at the curve point nearest `at`, runs in the curve's direction with the letters standing on its left, and `angle` is not used.
 
 `font` names the typeface. `single_line` is the default and the only font today: each glyph is drawn as pen strokes, and the profile is the outline of those strokes drawn with a round pen `stroke` wide. When `stroke` is left out, it is 0.15 of the height. The outline is exact lines and arcs, so a letter with a counter, such as `A` or `B`, cuts with its island left standing. Lowercase letters are small capitals, and a character outside the font draws as an empty box.
 

@@ -27,6 +27,7 @@ use runmat_cad::sketch_solver::ConstraintSketchSolver;
 use runmat_cad::syntax::{parse_assembly_in, parse_part};
 use runmat_cad::units::Units;
 use runmat_cad::value::NoDynamicValues;
+use runmat_language::semantic::workspace_path::normalize;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,6 +44,8 @@ pub struct Diagnostic {
     /// `error`, `warning` or `info`.
     pub severity: String,
     pub message: String,
+    /// The stable diagnostic code (`cad.*`, `lang.*`), as the docs list them.
+    pub code: String,
 }
 
 fn utf16(text: &str, at: usize) -> usize {
@@ -56,11 +59,12 @@ fn utf16(text: &str, at: usize) -> usize {
 fn syntax_diagnostics(
     path: &str,
     text: &str,
-    diagnostics: &[runmat_design_syntax::FeaSyntaxDiagnostic],
+    diagnostics: &[runmat_language::FeaSyntaxDiagnostic],
 ) -> Vec<Diagnostic> {
     diagnostics
         .iter()
         .map(|d| Diagnostic {
+            code: d.stable_code().to_string(),
             path: path.to_owned(),
             start: utf16(text, d.span.start),
             end: utf16(text, d.span.end),
@@ -83,25 +87,6 @@ pub fn error_json(path: &str, message: &str) -> String {
 
 fn folder(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(d, _)| d)
-}
-
-fn normalize(path: &str) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    for seg in path.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                out.pop();
-            }
-            s => out.push(s),
-        }
-    }
-    let joined = out.join("/");
-    if path.starts_with('/') {
-        format!("/{joined}")
-    } else {
-        joined
-    }
 }
 
 /// The workspace path a reference written in `from` names: absolute as written, else against
@@ -199,6 +184,8 @@ pub fn dependencies(path: &str, text: &str) -> Vec<String> {
         ] {
             out.push(format!("{}/", resolve_path(path, folder, &Files::new())));
         }
+        // The modules it imports materials, constants and profiles from.
+        out.extend(module_imports(path, text));
         // The gauge and bend tables its sheet metal reads.
         if let Some(defaults) = &doc.sheet_metal {
             out.extend(
@@ -322,7 +309,63 @@ pub fn regenerate_part_in(
     configuration: Option<&str>,
     tessellation: &TessellationOptions,
 ) -> Result<RegeneratedPart, Vec<Diagnostic>> {
-    let parsed = parse_part(path, text);
+    // Read in the host's files when there is a host, so imported modules (materials and their
+    // densities, constants, profiles) resolve.
+    let parsed = match values_host::host_files() {
+        Some(files) => parse_part_in_files(path, text, &files),
+        None => parse_part(path, text),
+    };
+    regenerate_parsed(path, text, parsed, configuration, tessellation)
+}
+
+/// [`regenerate_part`] with `files` as the workspace: the part's imports from modules
+/// (materials and their densities, constants, profiles) resolve in them.
+pub fn regenerate_part_in_files(
+    path: &str,
+    text: &str,
+    files: &Files,
+) -> Result<RegeneratedPart, Vec<Diagnostic>> {
+    regenerate_part_configured_in_files(path, text, files, None)
+}
+
+/// [`regenerate_part_in_files`] in the named configuration `configuration` (the default when
+/// `None`).
+pub fn regenerate_part_configured_in_files(
+    path: &str,
+    text: &str,
+    files: &Files,
+    configuration: Option<&str>,
+) -> Result<RegeneratedPart, Vec<Diagnostic>> {
+    let parsed = parse_part_in_files(path, text, files);
+    regenerate_parsed(
+        path,
+        text,
+        parsed,
+        configuration,
+        &TessellationOptions::default(),
+    )
+}
+
+pub(crate) fn parse_part_in_files(
+    path: &str,
+    text: &str,
+    files: &Files,
+) -> runmat_cad::syntax::Parsed<PartDocument> {
+    runmat_cad::syntax::grammar_parse_in(
+        &runmat_cad::syntax::PART,
+        path,
+        text,
+        &module_scope(path, text, files),
+    )
+}
+
+fn regenerate_parsed(
+    path: &str,
+    text: &str,
+    parsed: runmat_cad::syntax::Parsed<PartDocument>,
+    configuration: Option<&str>,
+    tessellation: &TessellationOptions,
+) -> Result<RegeneratedPart, Vec<Diagnostic>> {
     let Some(document) = parsed.document else {
         return Err(syntax_diagnostics(path, text, &parsed.diagnostics));
     };
@@ -386,6 +429,7 @@ pub fn regenerate_part_in(
     display.appearance = Some(runmat_cad::appearance::part_appearance(
         material.map(|m| m.0.as_str()),
         output.and_then(|p| p.color.as_deref()),
+        &document.material_looks,
     ));
     runmat_cad::appearance::color_output_bodies(&document, &result, &mut display);
     // 3D annotations placed on this rebuild's geometry, and their Outline rows.
@@ -456,7 +500,32 @@ pub fn compile_part_in(
     text: &str,
     configuration: Option<&str>,
 ) -> Result<CompiledPart, Vec<Diagnostic>> {
-    let part = regenerate_part_in(path, text, configuration, &TessellationOptions::default())?;
+    compiled_part(
+        path,
+        regenerate_part_in(path, text, configuration, &TessellationOptions::default())?,
+    )
+}
+
+/// [`compile_part_in`] with `files` as the workspace when the thread has no host to lend its
+/// own: the part's module imports (materials, constants, profiles) resolve either way.
+pub fn compile_part_in_files(
+    path: &str,
+    text: &str,
+    files: &Files,
+    configuration: Option<&str>,
+) -> Result<CompiledPart, Vec<Diagnostic>> {
+    compiled_part(
+        path,
+        match values_host::host_files() {
+            Some(_) => {
+                regenerate_part_in(path, text, configuration, &TessellationOptions::default())?
+            }
+            None => regenerate_part_configured_in_files(path, text, files, configuration)?,
+        },
+    )
+}
+
+fn compiled_part(path: &str, part: RegeneratedPart) -> Result<CompiledPart, Vec<Diagnostic>> {
     // What each feature reference resolves to on this kernel, for the Source view's reference
     // hovers (the editor's language server forwards them; `setDesignEntities`).
     let facts = runmat_cad::index::reference_facts(&part.document, &part.result);
@@ -480,6 +549,7 @@ pub fn regen_diagnostics(path: &str, part: &RegeneratedPart) -> Vec<Diagnostic> 
         .diagnostics
         .iter()
         .map(|d| Diagnostic {
+            code: d.code.to_string(),
             path: path.to_owned(),
             start: d.span.as_ref().map_or(0, |s| s.start as usize),
             end: d.span.as_ref().map_or(0, |s| s.end as usize),
@@ -564,15 +634,18 @@ struct FailedPart {
     message: String,
 }
 
-/// The part file `key` at `text` regenerated for an assembly (kept by `cache_key`): its
+/// The part file `key` at `text` regenerated for an assembly in the workspace `files` (kept by
+/// `cache_key`, which holds the texts of the modules it imports: [`assembly_part_key`]): its
 /// document, display with coarser levels, published datums and diagnostics.
 fn assembly_part_entry(
     key: &str,
     text: &str,
+    files: &Files,
     cache_key: String,
 ) -> Result<std::rc::Rc<part_cache::AssemblyPart>, Vec<Diagnostic>> {
     part_cache::assembly_part(cache_key, || {
-        regenerate_part_with(key, text, &ASSEMBLY_TESSELLATION).map(|part| {
+        let parsed = parse_part_in_files(key, text, files);
+        regenerate_parsed(key, text, parsed, None, &ASSEMBLY_TESSELLATION).map(|part| {
             let diagnostics = regen_diagnostics(key, &part);
             let publishes = published_datums(&part);
             // Coarser tessellations for the canvas's level of detail.
@@ -592,6 +665,46 @@ fn assembly_part_entry(
             (entry, part.dynamic)
         })
     })
+}
+
+/// The cache key of part `path` at `text` regenerated for an assembly: its text, and the text
+/// of every module it imports ([`module_closure`]), so an edit to a material's color or density
+/// regenerates the parts that import it.
+pub(crate) fn assembly_part_key(path: &str, text: &str, files: &Files) -> String {
+    let mut key = part_cache::assembly_key(path, text, &ASSEMBLY_TESSELLATION);
+    for (module, module_text) in module_closure(path, text, files) {
+        key.push('\0');
+        key.push_str(&module);
+        key.push('\0');
+        key.push_str(module_text);
+    }
+    key
+}
+
+/// The `.module` files `path` imports, in turn (a module's own imports too), with their texts
+/// among `files`, by path.
+pub fn module_closure<'a>(path: &str, text: &str, files: &'a Files) -> Vec<(String, &'a str)> {
+    let mut out: BTreeMap<String, &'a str> = BTreeMap::new();
+    let mut queue = module_imports(path, text);
+    while let Some(module) = queue.pop() {
+        if out.contains_key(&module) {
+            continue;
+        }
+        let Some(module_text) = files.get(&module) else {
+            continue;
+        };
+        queue.extend(module_imports(&module, module_text));
+        out.insert(module, module_text.as_str());
+    }
+    out.into_iter().collect()
+}
+
+/// The `.module` files `path` imports by path.
+fn module_imports(path: &str, text: &str) -> Vec<String> {
+    runmat_cad::modules::dependencies(path, text)
+        .into_iter()
+        .filter(|d| d.ends_with(".module"))
+        .collect()
 }
 
 /// Resolves the assembly `path` from its text; syntax errors are the `Err` diagnostics.
@@ -619,6 +732,7 @@ pub fn resolve_assembly_in(
     if let Some(c) = configuration {
         if !top.configurations.iter().any(|k| k.name.as_str() == c) {
             return Err(vec![Diagnostic {
+                code: "cad.asm.unknown_configuration".into(),
                 path: path.to_owned(),
                 start: 0,
                 end: 0,
@@ -719,6 +833,7 @@ pub fn resolve_assembly_in(
                         source.add_assembly(sub);
                     }
                     None => problems.push(Diagnostic {
+                        code: "cad.xref.publisher_broken".into(),
                         path: file.clone(),
                         start: 0,
                         end: 0,
@@ -727,19 +842,20 @@ pub fn resolve_assembly_in(
                     }),
                 },
                 _ => {
-                    let cache_key = part_cache::assembly_key(&key, text, &ASSEMBLY_TESSELLATION);
+                    let cache_key = assembly_part_key(&key, text, files);
                     digests.insert(key.clone(), part_cache::digest(&cache_key));
                     // A probe leaves a part the cache doesn't hold for its caller to find.
                     if part_cache::skip(&cache_key) {
                         continue;
                     }
-                    match assembly_part_entry(&key, text, cache_key) {
+                    match assembly_part_entry(&key, text, files, cache_key) {
                         Ok(part) => {
                             // A part that regenerates with errors (a feature the kernel refused)
                             // says so on the assembly, at the assembly's top.
                             for d in &part.diagnostics {
                                 if d.severity == "error" {
                                     problems.push(Diagnostic {
+                                        code: "cad.xref.publisher_broken".into(),
                                         path: path.to_owned(),
                                         start: 0,
                                         end: 0,
@@ -787,6 +903,7 @@ pub fn resolve_assembly_in(
     // Two designs of one kind and name in a folder, and folders that use each other.
     for problem in scope.problems() {
         problems.push(Diagnostic {
+            code: "cad.import.conflict".into(),
             path: path.to_owned(),
             start: 0,
             end: 0,
@@ -825,6 +942,7 @@ pub fn resolve_assembly_in(
         }
         if !found {
             problems.push(Diagnostic {
+                code: "cad.xref.publisher_broken".into(),
                 path: path.to_owned(),
                 start: 0,
                 end: 0,
@@ -837,6 +955,7 @@ pub fn resolve_assembly_in(
     // not expand) is shown on the assembly, not dropped.
     for d in &resolved.diagnostics.diagnostics {
         problems.push(Diagnostic {
+            code: d.code.to_string(),
             path: path.to_owned(),
             start: 0,
             end: 0,
@@ -956,6 +1075,7 @@ fn compile_assembly_with(
         crate::representation::assembly_displays(&resolved, &documents, files, &mut operated);
     let mut problems = problems;
     problems.extend(represented.into_iter().map(|(name, why)| Diagnostic {
+        code: "cad.asm.representation_unavailable".into(),
         path: path.to_owned(),
         start: 0,
         end: 0,
@@ -967,6 +1087,7 @@ fn compile_assembly_with(
         let word = format!("operation {name}");
         let at = text.find(&word).unwrap_or(0);
         Diagnostic {
+            code: "cad.asm.operation_failed".into(),
             path: path.to_owned(),
             start: utf16(text, at),
             end: utf16(text, at + if at == 0 { 0 } else { word.len() }),
@@ -1102,7 +1223,7 @@ pub fn compile_json_known(
             Err(diagnostics) => json!({ "diagnostics": diagnostics }),
         }
     } else {
-        match compile_part_in(path, text, configuration) {
+        match compile_part_in_files(path, text, files, configuration) {
             Ok(mut part) => {
                 crate::repairs::label_candidates(&mut part.projection["index"]["diagnostics"]);
                 // What the part's library panels search: standard sizes and the project's
@@ -1153,7 +1274,7 @@ mod tests {
     fn syntax_errors_are_diagnostics_at_utf16_offsets() {
         let out: Value = serde_json::from_str(&compile_json(
             "/p/x.part",
-            "runmat 0.7\nstd 1\n\npart x {\n  feature ±\n}\n",
+            "part x {\n  feature ±\n}\n",
             &Files::new(),
         ))
         .unwrap();
@@ -1165,7 +1286,7 @@ mod tests {
 
     #[test]
     fn an_assembly_draws_its_parts_from_their_text() {
-        let assembly = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part bracket as a\n    use part bracket as b {\n        placement = { placement = offset, offset = { translation = [100 mm, 0 mm, 0 mm] } }\n    }\n}\n";
+        let assembly = "import { bracket } from \".\"\n\nassembly rig {\n    instance a : bracket\n    instance b : bracket = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
         // The parts are named in the assembly's folder: the host lists `/p/` and reads them, and
         // the release store beside them, which pinned revisions are read from.
         assert_eq!(
@@ -1190,10 +1311,10 @@ mod tests {
     /// entry): a sub-assembly configured by input, two levels deep, in this folder and another.
     #[test]
     fn nested_assemblies_resolve_through_the_files_map() {
-        let block = "runmat 0.7\nstd 1\n\npart block {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = l1.end, end = [20 mm, 10 mm])\n        l3 = line(start = l2.end, end = [0 mm, 10 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature box = extrude(profile = sketch.s, distance = 5 mm)\n    output block = { body = feature.box.body }\n}\n";
-        let unit = "runmat 0.7\nstd 1\n\nassembly unit {\n    input gap : length = 10 mm\n    use part block from \"../lib\" as a\n    use part block from \"../lib\" as b {\n        placement = { placement = offset, offset = { translation = [input.gap, 0 mm, 0 mm] } }\n    }\n}\n";
-        let station = "runmat 0.7\nstd 1\n\nassembly station {\n    use assembly unit as u {\n        configuration = { select = inputs, values = { gap = 50 mm } }\n    }\n}\n";
-        let top = "runmat 0.7\nstd 1\n\nassembly rig {\n    use assembly station from \"./sub\" as left\n    use assembly station from \"./sub\" as right {\n        placement = { placement = offset, offset = { translation = [0 mm, 200 mm, 0 mm] } }\n    }\n    use assembly unit from \"./sub\" as loose\n}\n";
+        let block = "part block {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = l1.end, end = [20 mm, 10 mm])\n        l3 = line(start = l2.end, end = [0 mm, 10 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature box = extrude(profile = sketch.s, distance = 5 mm)\n    output block = { body = feature.box.body }\n}\n";
+        let unit = "import { block } from \"../lib\"\n\nassembly unit {\n    input gap : length = 10 mm\n    instance a : block\n    instance b : block = {\n        placement = offset(translation = [input.gap, 0 mm, 0 mm])\n    }\n}\n";
+        let station = "import { unit } from \".\"\n\nassembly station {\n    instance u : unit = {\n        inputs = { gap = 50 mm }\n    }\n}\n";
+        let top = "import { station, unit } from \"./sub\"\n\nassembly rig {\n    instance left : station\n    instance right : station = {\n        placement = offset(translation = [0 mm, 200 mm, 0 mm])\n    }\n    instance loose : unit\n}\n";
         let files: Files = [
             ("/p/lib/block.part".to_owned(), block.to_owned()),
             ("/p/sub/unit.assembly".to_owned(), unit.to_owned()),

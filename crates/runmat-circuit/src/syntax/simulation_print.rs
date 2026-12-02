@@ -10,7 +10,7 @@ use crate::simulation::{
     SourceKind,
 };
 use crate::units::RegistryUnits;
-use runmat_design_syntax::json::format_f64;
+use runmat_language::json::format_f64;
 use runmat_rules::parse_quantity;
 
 const PREFIXES: &[(&str, f64)] = &[
@@ -47,11 +47,31 @@ pub fn qty(v: f64, unit: &str) -> String {
         "%" => mantissa(v, 0.01, "%").unwrap_or_else(|| format_f64(v)),
         _ if v == 0.0 || !v.is_finite() => format!("{} {unit}", format_f64(v)),
         _ => {
+            // The prefix that puts the number in 1..1000 first, then its neighbors: the shortest
+            // text that reads back exactly wins, so `0.7 us` doesn't print as
+            // `699.9999999999999 ns`.
             let a = v.abs();
-            PREFIXES
+            let in_range = |s: f64| a >= s * (1.0 - 1e-12) && a < s * 1000.0;
+            let near = |s: f64| a >= s * 1e-3 * (1.0 - 1e-12) && a < s * 1e6;
+            // The in-range prefix wins unless its text is over three characters longer.
+            let mut candidates: Vec<(usize, String)> = PREFIXES
                 .iter()
-                .filter(|(_, s)| a >= *s * (1.0 - 1e-12) && a < *s * 1000.0)
-                .find_map(|(p, s)| mantissa(v, *s, &format!("{p}{unit}")))
+                .filter(|(_, s)| near(*s))
+                .filter_map(|(p, s)| {
+                    let text = mantissa(v, *s, &format!("{p}{unit}"))?;
+                    let rank = if in_range(*s) {
+                        text.len().saturating_sub(3)
+                    } else {
+                        text.len()
+                    };
+                    Some((rank, text))
+                })
+                .collect();
+            candidates.sort_by_key(|(rank, _)| *rank);
+            candidates
+                .into_iter()
+                .next()
+                .map(|(_, text)| text)
                 .unwrap_or_else(|| format!("{} {unit}", format_f64(v)))
         }
     }
@@ -88,15 +108,10 @@ pub fn as_written(v: f64, unit: &str) -> f64 {
         .unwrap_or(v)
 }
 
+/// A net as a reference: `net.OUT`, `net."+5V"`.
 pub fn net_ref(n: &str) -> String {
-    let t = format!("net.{n}");
-    if n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        && n.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-    {
-        t
-    } else {
-        quote(&t)
-    }
+    crate::syntax::forms::endpoint_reference(&crate::ir::Endpoint::Net(n.to_string()))
+        .unwrap_or_else(|| format!("net.{}", quote(n)))
 }
 
 fn pins(p: &[String]) -> String {
@@ -115,17 +130,21 @@ fn level_unit(s: &SimSource) -> &'static str {
 
 pub fn source_line(k: &str, s: &SimSource) -> String {
     let u = level_unit(s);
+    // A default prints when the source wrote it (`dc = 0 V`).
+    let wrote = |k: &str| s.written.defaults.contains(k);
     let mut e: Vec<(String, String)> = vec![("p".into(), net_ref(&s.p))];
-    if s.n != "GND" {
+    if s.n != "GND" || wrote("n") {
         e.push(("n".into(), net_ref(&s.n)));
     }
     if s.kind == SourceKind::Current {
         e.push(("current".into(), "true".into()));
+    } else if wrote("current") {
+        e.push(("current".into(), "false".into()));
     }
-    if s.dc != 0.0 {
+    if s.dc != 0.0 || wrote("dc") {
         e.push(("dc".into(), qty(s.dc, u)));
     }
-    if s.ac != 0.0 {
+    if s.ac != 0.0 || wrote("ac") {
         e.push(("ac".into(), qty(s.ac, u)));
     }
     match &s.wave {
@@ -151,6 +170,13 @@ pub fn source_line(k: &str, s: &SimSource) -> String {
             if period.is_finite() {
                 p.push(("period".into(), qty(*period, "s")));
             }
+            wave_as_written(&mut p, s.written.order("pulse"), |k| match k {
+                "from" => *from != 0.0,
+                "delay" => *delay != 0.0,
+                "rise" => *rise != 0.0,
+                "fall" => fall != rise,
+                _ => true,
+            });
             e.push(("pulse".into(), record(&p)));
         }
         Some(SimWave::Sin {
@@ -159,15 +185,18 @@ pub fn source_line(k: &str, s: &SimSource) -> String {
             freq,
             delay,
         }) => {
-            e.push((
-                "sin".into(),
-                record(&[
-                    ("offset".into(), qty(*offset, u)),
-                    ("amplitude".into(), qty(*amplitude, u)),
-                    ("freq".into(), qty(*freq, "Hz")),
-                    ("delay".into(), qty(*delay, "s")),
-                ]),
-            ));
+            let mut p = vec![
+                ("offset".into(), qty(*offset, u)),
+                ("amplitude".into(), qty(*amplitude, u)),
+                ("freq".into(), qty(*freq, "Hz")),
+                ("delay".into(), qty(*delay, "s")),
+            ];
+            wave_as_written(&mut p, s.written.order("sin"), |k| match k {
+                "offset" => *offset != 0.0,
+                "delay" => *delay != 0.0,
+                _ => true,
+            });
+            e.push(("sin".into(), record(&p)));
         }
         Some(SimWave::Pwl(pts)) => {
             let items: Vec<String> = pts
@@ -178,7 +207,23 @@ pub fn source_line(k: &str, s: &SimSource) -> String {
         }
         None => {}
     }
+    crate::ir::in_written_order(&mut e, s.written.order(SimSource::WRITTEN));
     format!("source {} = {}", name(k), record(&e))
+}
+
+/// A wave record as its source wrote it (`order`, the fields written): the written fields in
+/// their order, and any other only when `differs` from its default. A record built in code (no
+/// order) prints every field.
+fn wave_as_written(
+    fields: &mut Vec<(String, String)>,
+    order: &[String],
+    differs: impl Fn(&str) -> bool,
+) {
+    if order.is_empty() {
+        return;
+    }
+    fields.retain(|(k, _)| order.contains(k) || differs(k));
+    crate::ir::in_written_order(fields, order);
 }
 
 /// The unit of an op-amp macromodel parameter.
@@ -210,7 +255,7 @@ pub fn model_line(k: &str, m: &SimModel) -> String {
             ("pins".into(), pins(p)),
         ],
     };
-    format!("model {} = {}", name(k), record(&e))
+    format!("{} {} = {}", super::words::MODEL, name(k), record(&e))
 }
 
 pub fn tolerance_line(k: &str, t: &SimTolerance) -> String {
@@ -321,15 +366,24 @@ pub fn analysis_line(sim: &SimulationDef, k: &str, a: &SimAnalysis) -> String {
             )
         }
     };
-    format!("analysis {} = {body}", name(k))
+    match body.split_once(' ') {
+        Some((kind, settings)) => format!("analysis {} : {kind} = {settings}", name(k)),
+        None => format!("analysis {} : {body}", name(k)),
+    }
 }
 
-/// A probe as a section writes it: `net.X`, or a pin quoted as the `connect` lists write them
-/// (`"RS.1"`, `"U.IN+"`).
+/// A probe as a section writes it: a reference to a net or a pin, with the segments that
+/// are not names quoted as `connect` writes them (`net."+5V"`, `RS."1"`, `U."IN+"`).
 pub fn probe_ref(p: &SimProbe) -> String {
     match p {
         SimProbe::Net(n) => net_ref(n),
-        SimProbe::Pin { .. } => quote(&p.name()),
+        SimProbe::Pin { component, pin } => {
+            crate::syntax::forms::endpoint_reference(&crate::ir::Endpoint::Pin {
+                component: component.clone(),
+                pin: pin.clone(),
+            })
+            .unwrap_or_else(|| quote(&p.name()))
+        }
     }
 }
 
@@ -418,9 +472,11 @@ pub fn lines(sim: &SimulationDef) -> Vec<String> {
 /// The section's text.
 pub fn print(sim: &SimulationDef) -> String {
     let mut out = format!("{} {} {{\n", super::simulation::WORD, name(&sim.name));
+    let indent = runmat_language::json::INDENT;
     for l in lines(sim) {
-        out.push_str(runmat_design_syntax::json::INDENT);
-        out.push_str(&l);
+        // A record over several lines indents each of its lines with the section.
+        out.push_str(indent);
+        out.push_str(&l.replace('\n', &format!("\n{indent}")));
         out.push('\n');
     }
     out.push('}');
@@ -432,6 +488,16 @@ mod tests {
     use super::{as_written, qty};
     use crate::units::RegistryUnits;
     use runmat_rules::parse_quantity;
+
+    #[test]
+    fn a_value_prints_as_its_shortest_exact_text() {
+        for written in [
+            "0.7 us", "0.9 us", "1 us", "500 ns", "20.83 us", "10 ms", "1.5 us", "300 ms",
+        ] {
+            let v = parse_quantity(written, &RegistryUnits).unwrap().value;
+            assert_eq!(qty(v, "s"), written);
+        }
+    }
 
     #[test]
     fn quantities_print_with_a_prefix_and_read_back_exactly() {

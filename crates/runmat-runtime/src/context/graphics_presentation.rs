@@ -7,6 +7,9 @@
 use crate::RuntimeError;
 use std::future::Future;
 use std::pin::Pin;
+#[path = "graphics_presentation/headless.rs"]
+mod headless;
+pub(crate) use headless::headless_graphics_presentation;
 #[cfg(feature = "plot-core")]
 #[path = "graphics_presentation/completion.rs"]
 mod completion;
@@ -342,6 +345,18 @@ pub trait RuntimeGraphicsPresentationService {
         _scene: &runmat_value::GraphicsSceneLease,
         _slot: u32,
     ) -> Result<Option<runmat_plot::plots::app_geometry::AppControlGeometry>, RuntimeError> {
+        Ok(None)
+    }
+
+    /// The presented Figure viewport size after the host's window resizes.
+    /// Providers without a completed frame or window return none.
+    #[cfg(feature = "plot-core")]
+    fn presented_figure_size(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _figure: &runmat_value::GraphicsReceiverRef,
+        _scene: &runmat_value::GraphicsSceneLease,
+    ) -> Result<Option<[f64; 2]>, RuntimeError> {
         Ok(None)
     }
 

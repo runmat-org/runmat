@@ -75,7 +75,10 @@ async fn gather(context: OutputPrototypeContext, value: &Value) -> BuiltinResult
         | Value::ComplexTensor(_) => Ok(value.clone()),
         _ => Err(context.described_error(
             context.invalid_argument,
-            format!("unsupported prototype for 'like' ({value:?})"),
+            format!(
+                "unsupported prototype for 'like' ({__vt_value})",
+                __vt_value = crate::value_text!(value)
+            ),
         )),
     }
 }

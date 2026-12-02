@@ -777,7 +777,8 @@ fn root_children_value() -> Value {
 }
 
 fn root_screen_size_value() -> Value {
-    tensor_from_vec(vec![1.0, 1.0, 1920.0, 1080.0])
+    let [width, height] = super::state::screen_size_pixels();
+    tensor_from_vec(vec![1.0, 1.0, width, height])
 }
 
 fn empty_handle_value() -> Value {
@@ -1312,6 +1313,7 @@ fn canonical_property_name(name: &str) -> Cow<'_, str> {
         "xticklabelrotation" => Cow::Borrowed("xticklabelrotation"),
         "yticklabelrotation" => Cow::Borrowed("yticklabelrotation"),
         "ticklabelrotation" => Cow::Borrowed("ticklabelrotation"),
+        "ticklabelinterpreter" => Cow::Borrowed("ticklabelinterpreter"),
         "hiddenlineremoval" => Cow::Borrowed("hiddenlineremoval"),
         "xscale" => Cow::Borrowed("xscale"),
         "yscale" => Cow::Borrowed("yscale"),
@@ -2010,6 +2012,17 @@ fn apply_axes_property_with_runtime(
             .map_err(|err| map_figure_error(builtin, err))?;
             Ok(())
         }
+        "ticklabelinterpreter" => {
+            let interpreter = tick_label_interpreter_from_value(value, builtin)?;
+            super::state::set_tick_label_interpreter_for_axes_for_property(
+                authority,
+                handle,
+                axes_index,
+                Some(interpreter),
+            )
+            .map_err(|err| map_figure_error(builtin, err))?;
+            Ok(())
+        }
         "xticklabelrotation" => {
             let angle = tick_angle_from_value(value, builtin, "XTickLabelRotation")?;
             let meta =
@@ -2077,6 +2090,29 @@ fn apply_axes_property_with_runtime(
             )
             .map_err(|err| map_figure_error(builtin, err))
         }
+        "color" | "xcolor" | "ycolor" | "xdir" | "tickdir" | "linewidth" | "positionconstraint" => {
+            let edit = axes_stored::ruler_edit(key, value, text_input, builtin)?;
+            super::state::set_ruler_style_for_axes_for_property(authority, handle, axes_index, edit)
+                .map_err(|err| map_figure_error(builtin, err))
+        }
+        "colororder" => {
+            let colors = crate::builtins::plotting::colororder::parse_color_order(value)?;
+            super::state::set_color_order_for_axes_for_property(
+                authority, handle, axes_index, &colors,
+            )
+            .map_err(|err| map_figure_error(builtin, err))
+        }
+        "toolbar" | "interactions" => Err(plotting_error(
+            builtin,
+            format!(
+                "{builtin}: setting axes {} is not yet in this release",
+                if key == "toolbar" {
+                    "Toolbar"
+                } else {
+                    "Interactions"
+                }
+            ),
+        )),
         "yaxislocation" => {
             let location = axes_stored::y_axis_location(text_input, builtin)?;
             super::state::set_y_axis_location_for_axes_for_property(
@@ -2908,6 +2944,26 @@ fn get_world_text_property(
             if let Some(font_size) = annotation.style.font_size {
                 st.insert("FontSize", Value::Num(font_size as f64));
             }
+            st.insert(
+                "HorizontalAlignment",
+                Value::string(
+                    annotation
+                        .style
+                        .horizontal_alignment
+                        .clone()
+                        .unwrap_or_else(|| "left".to_string()),
+                ),
+            );
+            st.insert(
+                "VerticalAlignment",
+                Value::string(
+                    annotation
+                        .style
+                        .vertical_alignment
+                        .clone()
+                        .unwrap_or_else(|| "middle".to_string()),
+                ),
+            );
             st.insert("Visible", Value::Bool(annotation.style.visible));
             Ok(Value::Struct(st.finish()))
         }
@@ -2940,6 +2996,20 @@ fn get_world_text_property(
             annotation.style.font_size.unwrap_or_default() as f64
         )),
         Some("visible") => Ok(Value::Bool(annotation.style.visible)),
+        // R2026a Text properties: HorizontalAlignment defaults to 'left' and
+        // VerticalAlignment to 'middle'.
+        Some("horizontalalignment") => Ok(Value::string(
+            annotation
+                .style
+                .horizontal_alignment
+                .unwrap_or_else(|| "left".to_string()),
+        )),
+        Some("verticalalignment") => Ok(Value::string(
+            annotation
+                .style
+                .vertical_alignment
+                .unwrap_or_else(|| "middle".to_string()),
+        )),
         Some(other) => Err(plotting_error(
             builtin,
             format!("{builtin}: unsupported text property `{other}`"),
@@ -3370,6 +3440,10 @@ fn get_stairs_property(
             st.insert("YData", y_data.clone());
             st.insert("Color", rgb_triplet_value(stairs.color));
             st.insert("LineWidth", Value::Num(stairs.line_width as f64));
+            st.insert(
+                "LineStyle",
+                Value::String(line_style_name(stairs.line_style).into()),
+            );
             if let Some(label) = stairs.label.clone() {
                 st.insert("DisplayName", Value::string(label));
             }
@@ -3385,6 +3459,7 @@ fn get_stairs_property(
         Some("ydata") => Ok(y_data),
         Some("color") => Ok(rgb_triplet_value(stairs.color)),
         Some("linewidth") => Ok(Value::Num(stairs.line_width as f64)),
+        Some("linestyle") => Ok(Value::String(line_style_name(stairs.line_style).into())),
         Some("displayname") => Ok(Value::string(stairs.label.clone().unwrap_or_default())),
         Some(other) => Err(plotting_error(
             builtin,
@@ -6009,6 +6084,11 @@ fn apply_stairs_property(
                             stairs.line_width = v as f32;
                         }
                     }
+                    "linestyle" => {
+                        if let Some(name) = text_input.text() {
+                            stairs.set_line_style(parse_line_style_name_for_props(&name));
+                        }
+                    }
                     "displayname" => {
                         stairs.label = text_input.text();
                     }
@@ -7598,6 +7678,19 @@ fn tick_format_from_value(
     Ok(runmat_plot::core::plot_renderer::plot_utils::canonical_tick_label_format(&format))
 }
 
+/// Axes `TickLabelInterpreter`: 'tex' (default), 'latex' or 'none'.
+pub(super) fn tick_label_interpreter_from_value(
+    value: &Value,
+    builtin: &'static str,
+) -> BuiltinResult<String> {
+    text_alignment(
+        &ValidatedStyleValue::new(value, builtin)?,
+        builtin,
+        "TickLabelInterpreter",
+        &["tex", "latex", "none"],
+    )
+}
+
 fn tick_angle_from_value(
     value: &Value,
     builtin: &'static str,
@@ -7742,7 +7835,7 @@ fn parse_tick_label_values(
         Value::Tensor(tensor) if tensor::tensor_element_len(tensor) == 0 => Ok(Vec::new()),
         other => Err(plotting_error(
             builtin,
-            format!("{builtin}: tick labels must be a string array or cell array of text, got {other:?}"),
+            format!("{builtin}: tick labels must be a string array or cell array of text, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }
@@ -7947,10 +8040,15 @@ pub(crate) fn handle_scalar(value: &Value, builtin: &'static str) -> BuiltinResu
     }
 }
 
+/// Legend `String`: a 1-by-n cell array of character vectors, as MATLAB reads it.
 fn legend_labels_value(labels: Vec<String>) -> Value {
     let count = labels.len();
-    Value::StringArray(
-        StringArray::new(labels, vec![1, count]).expect("legend label shape matches data"),
+    let cells = labels
+        .iter()
+        .map(|label| Value::CharArray(runmat_value::CharArray::new_row(label)))
+        .collect();
+    Value::Cell(
+        runmat_value::CellArray::new(cells, 1, count).expect("legend label shape matches data"),
     )
 }
 
@@ -8046,7 +8144,10 @@ pub(crate) fn label_strings_from_value(
         Value::Num(v) => Ok(vec![v.to_string()]),
         other => Err(plotting_error(
             builtin,
-            format!("{builtin}: unsupported {label_context} value {other:?}"),
+            format!(
+                "{builtin}: unsupported {label_context} value {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

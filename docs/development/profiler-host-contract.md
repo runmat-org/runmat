@@ -1,11 +1,53 @@
 # Add session-owned language profiling
 
-`profile` needs actual function and source-line observations from the selected
-execution route. `profsave` needs the resulting snapshot and the selected
-filesystem. Neither builtin is implemented by this design checkpoint. No
-MATLAB controls, empty success results, timing estimates or generated
-registrations are added. The Rust embedding controls below operate the collector
-without publishing a MATLAB-compatible result.
+`profile` publishes function and source-line observations from the selected
+execution route. `profsave` writes the resulting report through the selected
+filesystem. The sections below record how the collector was built. The
+"Language surface (0.7.3)" section describes the published behavior and
+replaces earlier statements in this file that `info`, `viewer`, the
+processor/real/cpu timers or browser clocks are unavailable.
+
+## Language surface (0.7.3)
+
+The pinned references are the R2026a
+[profile](https://www.mathworks.com/help/releases/R2026a/matlab/ref/profile.html)
+and [profsave](https://www.mathworks.com/help/releases/R2026a/matlab/ref/profsave.html)
+pages.
+
+- `p = profile('info')` stops collection and returns FunctionTable,
+  FunctionHistory, ClockPrecision, ClockSpeed, Name and Overhead
+  (`context/profiler/full_report.rs`). Every row carries the twelve documented
+  fields. Empty tables, relations and line lists keep their field names
+  (0-by-1 structure arrays, 0-by-3 ExecutedLines). Events of code without a
+  FunctionTable row (the command-line request) are left out of
+  FunctionHistory. With `-nohistory` FunctionHistory is 2-by-0.
+- ExecutedLines counts line visits: a new visit starts when execution moves
+  to another line or jumps back to the same line (a loop). Line time is the
+  sum of completed instruction intervals on that line, including calls made
+  from it.
+- PartialData is true for a row whose definition was replaced while profiling
+  (a later row has the same CompleteName) and for a row that was running when
+  collection stopped on a fault.
+- ClockPrecision is the timer's resolution: `clock_getres` on Linux and macOS,
+  the performance-counter period on Windows, and the smallest observed step
+  of `performance.now()` in the browser. ClockSpeed is the Linux CPUFreq
+  estimate, otherwise 0. Name is `RunMat`; Overhead is 0 ("reserved for
+  future use").
+- Timers: performance and processor read the monotonic counter, real reads
+  the adjustable system time, cpu reads process CPU time (`getrusage` or
+  `GetProcessTimes`). The browser has no process CPU time, so `-timer cpu`
+  fails there with an unavailable-clock error.
+- `profile viewer` stops collection and presents one generated HTML document
+  (summary plus a section per function, linked by anchors) to the selected
+  application viewer. A host without a viewer raises
+  `RunMat:Profiler:ViewerUnavailable`.
+- `profsave` writes `file0.html` (summary) and `fileK.html` (FunctionTable row
+  K), function pages first and the summary last. Native files use atomic
+  replacement; browser and memory providers write each page in one call.
+- The R2026a page documents no `-memory`, `-callmemory` or `-detail` option,
+  so none is accepted.
+- `profile` and `profsave` are registered in the browser build; browser
+  sessions use the same standard control budget as native root sessions.
 
 ## Select physical observation time
 

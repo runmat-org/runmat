@@ -35,7 +35,7 @@ impl EdgeCase {
 }
 
 fn edge_to_first_block(state: &mut HostState, arguments: Vec<NativeEdgeArgument>) -> NativeEdge {
-    state.function.blocks[0].parameters = arguments
+    std::rc::Rc::make_mut(&mut state.function).blocks[0].parameters = arguments
         .iter()
         .enumerate()
         .map(|(slot, _)| NativeBlockParameter {

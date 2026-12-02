@@ -87,7 +87,7 @@ fn design(path: &str, text: &str, files: &DesignFiles) -> DesignDocumentAnalysis
 fn check_part(case: &Case) {
     let path = "/p/plate.part";
     let text = format!(
-        "runmat 0.7\nstd 1\n\npart plate {{\n    sketch s1 on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 10 mm])\n        l3 = line(start = [20 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }}\n    feature body = extrude(profile = sketch.s1, distance = {})\n}}\n",
+        "part plate {{\n    sketch s1 on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 10 mm])\n        l3 = line(start = [20 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }}\n    feature body = extrude(profile = sketch.s1, distance = {})\n}}\n",
         case.value
     );
     let uri = Url::parse(&format!("file://{path}")).unwrap();
@@ -125,7 +125,7 @@ fn check_part(case: &Case) {
 fn check_layout(case: &Case) {
     let path = "/p/io.circuit.layout";
     let text = LAYOUT.replacen(
-        "clearance = 0.15",
+        "clearance = 0.15 mm",
         &format!("clearance = {}", case.value),
         1,
     );
@@ -162,19 +162,8 @@ fn check_fea(field: &str, subject: &str, case: &Case, code_prefix: &str) {
     } else {
         "0.1 m"
     };
-    let modulus = if field == "youngs_modulus" {
-        case.value
-    } else {
-        "200 GPa"
-    };
     let source = format!(
-        r#"material steel {{
-    elastic {{
-        youngs_modulus = {modulus}
-        poisson_ratio = 0.3
-    }}
-}}
-geometry part {{
+        r#"geometry part {{
     construct {{
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
         result = feature.body
@@ -227,15 +216,16 @@ fn a_wrong_unit_reads_the_same_in_every_language() {
 }
 
 #[test]
-fn a_length_for_a_force_per_area_reads_the_same_in_part_and_fea() {
+fn a_length_for_a_force_per_area_reads_as_a_unit_error_in_a_part() {
     let case = Case {
         value: "200 mm",
         expected: "Pa",
     };
-    check_fea("youngs_modulus", "youngs modulus", &case, "fea.");
+    // A material's properties live in a `.module` from 0.7.4, where the module reader checks
+    // their units; a study has no force-per-area field written this way.
     // A .part property of kind pressure takes the same message.
     let path = "/p/plate.part";
-    let text = "runmat 0.7\nstd 1\n\npart plate {\n    input load : pressure = 200 mm\n}\n";
+    let text = "part plate {\n    input load : pressure = 200 mm\n}\n";
     let uri = Url::parse(&format!("file://{path}")).unwrap();
     let analysis = design(path, text, &DesignFiles::new());
     let message = expected_message("load", &case);

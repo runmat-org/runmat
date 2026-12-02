@@ -40,7 +40,7 @@ Evidence kind: SemanticRealization. Criterion: The `.fea` compiler and RunMat co
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[lib]::operations::tests::read_only_catalog_resolves_without_runtime_bindings` (crates/runmat-analysis/language/src/operations/mod.rs:106) - The read-only catalog resolves without runtime bindings. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[lib]::operations::tests::read_only_catalog_resolves_without_runtime_bindings` (crates/runmat-analysis/language/src/operations/mod.rs:45) - The read-only catalog resolves without runtime bindings. |
 
 ## closed_query_surface
 

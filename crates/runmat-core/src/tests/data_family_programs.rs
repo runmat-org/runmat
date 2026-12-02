@@ -1565,3 +1565,80 @@ for i = 1:numel(f)
     msg = [msg sprintf('%s', f{i}) ' | '];
 end
 assert(isempty(f), msg);"#;
+
+/// Round 31 forms: sort, unique and issorted of cell arrays of character
+/// vectors agree on one text order (UTF-16 code order, uppercase before
+/// lowercase) and on shapes, index outputs and errors.
+pub(crate) const ROUND_THIRTY_ONE_FORMS: &str = r#"f = {};
+c = {'pear'; 'Apple'; 'fig'; 'apple'; 'Apple'};
+[B, I] = sort(c);
+if ~isequal(B, {'Apple'; 'Apple'; 'apple'; 'fig'; 'pear'}) || ~isequal(I, [2; 5; 4; 3; 1]), f{end+1} = 'sort cellstr column ties are stable'; end
+[B, I] = sort(c, 'descend');
+if ~isequal(B, {'pear'; 'fig'; 'apple'; 'Apple'; 'Apple'}) || ~isequal(I, [1; 3; 4; 2; 5]), f{end+1} = 'sort cellstr descend ties are stable'; end
+r = {'b', 'B', 'a', 'A', ''};
+[B, I] = sort(r);
+if ~isequal(B, {'', 'A', 'B', 'a', 'b'}) || ~isequal(I, [5 4 2 3 1]) || ~isequal(size(B), [1 5]) || ~isequal(size(I), [1 5]), f{end+1} = 'sort cellstr row orientation'; end
+M = {'b', 'a'; 'd', 'c'; 'a', 'z'};
+[B, I] = sort(M, 1, 'descend');
+if ~isequal(B, {'d', 'z'; 'b', 'c'; 'a', 'a'}) || ~isequal(I, [2 3; 1 2; 3 1]), f{end+1} = 'sort cellstr matrix dim 1 descend'; end
+if ~isequal(sort(M, 2), {'a', 'b'; 'c', 'd'; 'a', 'z'}), f{end+1} = 'sort cellstr matrix dim 2'; end
+if ~isequal(sort(M, 3), M), f{end+1} = 'sort cellstr dim beyond ndims'; end
+if ~isequal(sort({}), {}) || ~isequal(size(sort(cell(0, 3))), [0 3]), f{end+1} = 'sort empty cell'; end
+if ~isequal(sort({'abc', 'ab', 'abd'}), {'ab', 'abc', 'abd'}), f{end+1} = 'sort cellstr prefix order'; end
+try
+    sort({'a', 1});
+    f{end+1} = 'sort mixed cell accepted';
+catch
+end
+try
+    sort({'a', {'b'}});
+    f{end+1} = 'sort nested cell accepted';
+catch
+end
+try
+    sort({"a", 'b'});
+    f{end+1} = 'sort cell with string element accepted';
+catch
+end
+s = ["pear" "Apple" "fig" "apple"; "kiwi" "Kiwi" "date" "Date"];
+[B, I] = sort(s, 2);
+if ~isequal(B, ["Apple" "apple" "fig" "pear"; "Date" "Kiwi" "date" "kiwi"]) || ~isequal(I, [2 4 3 1; 4 2 3 1]), f{end+1} = 'sort string matrix dim 2'; end
+[u, ia, ic] = unique(c);
+if ~isequal(u, {'Apple'; 'apple'; 'fig'; 'pear'}) || ~isequal(ia, [2; 4; 3; 1]) || ~isequal(ic, [4; 1; 3; 2; 1]), f{end+1} = ['unique cellstr column ' mat2str(ia')]; end
+[u, ia, ic] = unique(c, 'last');
+if ~isequal(ia, [5; 4; 3; 1]) || ~isequal(ic, [4; 1; 3; 2; 1]), f{end+1} = 'unique cellstr last'; end
+[u, ia, ic] = unique(c, 'stable');
+if ~isequal(u, {'pear'; 'Apple'; 'fig'; 'apple'}) || ~isequal(ia, [1; 2; 3; 4]) || ~isequal(ic, [1; 2; 3; 4; 2]), f{end+1} = 'unique cellstr stable'; end
+u = unique(r);
+if ~isequal(u, sort(r)) || ~isequal(size(u), [1 5]), f{end+1} = 'unique cellstr row stays a row and matches sort'; end
+u = unique({'b', 'a', 'b'; 'a', 'c', 'c'});
+if ~isequal(u, {'a'; 'b'; 'c'}), f{end+1} = 'unique cellstr matrix is a column'; end
+if ~isequal(unique(sort(c)), unique(c)), f{end+1} = 'unique and sort agree on cellstr'; end
+u = unique({'a', '', 'a', ''});
+if ~isequal(u, {'', 'a'}), f{end+1} = 'unique cellstr with empty'; end
+if ~isequal(size(unique({})), [0 1]), f{end+1} = 'unique empty cell'; end
+try
+    unique({'a', 1});
+    f{end+1} = 'unique mixed cell accepted';
+catch
+end
+try
+    unique({'a'; 'b'}, 'rows');
+    f{end+1} = 'unique cellstr rows accepted';
+catch
+end
+if ~issorted(sort(c)) || issorted(c), f{end+1} = 'issorted cellstr'; end
+if ~issorted(sort(c, 'descend'), 'descend') || issorted(sort(c, 'descend')), f{end+1} = 'issorted cellstr descend'; end
+if ~issorted({'A', 'B', 'a'}) || issorted({'a', 'B'}), f{end+1} = 'issorted cellstr is case-sensitive code order'; end
+if ~issorted({'a', 'a', 'b'}) || issorted({'a', 'a', 'b'}, 'strictascend'), f{end+1} = 'issorted cellstr strict'; end
+if ~issorted({'a', 'b'; 'c', 'd'}, 1) || issorted({'b', 'a'; 'c', 'd'}, 2) ~= false, f{end+1} = 'issorted cellstr dim'; end
+try
+    issorted({'a', 1});
+    f{end+1} = 'issorted mixed cell accepted';
+catch
+end
+msg = '';
+for i = 1:numel(f)
+    msg = [msg sprintf('%s', f{i}) ' | '];
+end
+assert(isempty(f), msg);"#;

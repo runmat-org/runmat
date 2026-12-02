@@ -72,7 +72,10 @@ pub(super) async fn convert_to_gpu(
         }
         other => Err(double_error_with_detail(
             &DOUBLE_ERROR_INVALID_INPUT,
-            format!("unsupported result type for GPU output via 'like' ({other:?})"),
+            format!(
+                "unsupported result type for GPU output via 'like' ({__vt_other})",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

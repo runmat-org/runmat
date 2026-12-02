@@ -17,6 +17,8 @@ use runmat_types::standard::UI_STYLE;
 mod icon_array;
 #[path = "ui_style/icon_file.rs"]
 mod icon_file;
+#[path = "ui_style/icon_svg.rs"]
+mod icon_svg;
 use icon_array::IconArray;
 use icon_file::IconFile;
 
@@ -78,6 +80,61 @@ struct UiStyleFields<'a> {
     interpreter: Option<Interpreter>,
     icon: Option<StyleIcon<'a>>,
     icon_alignment: Option<UiTableIconAlignment>,
+}
+
+/// Icon: '' for none, a predefined status name, an image file name, or an
+/// m-by-n or m-by-n-by-3 image array.
+fn parse_icon<'a>(
+    value: &'a Value,
+    work: &CoordinateWork<'_>,
+) -> BuiltinResult<Option<StyleIcon<'a>>> {
+    Ok(match value {
+        Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
+            let name = text("Icon", value)?;
+            if name.is_empty() {
+                None
+            } else if let Some((_, status)) = [
+                ("question", UiTableIcon::Question),
+                ("info", UiTableIcon::Info),
+                ("success", UiTableIcon::Success),
+                ("warning", UiTableIcon::Warning),
+                ("error", UiTableIcon::Error),
+                ("none", UiTableIcon::Hidden),
+            ]
+            .into_iter()
+            .find(|(status_name, _)| name.eq_ignore_ascii_case(status_name))
+            {
+                Some(StyleIcon::Status(status))
+            } else {
+                Some(StyleIcon::File(IconFile::parse(name)?))
+            }
+        }
+        _ => {
+            let image = IconArray::parse(value, work)?;
+            image.validate(work)?;
+            Some(StyleIcon::Image(image))
+        }
+    })
+}
+
+/// The shared Icon ingress for components outside tables (uibutton Icon).
+/// Parses and prepares an Icon value the same way `uistyle` does: files are
+/// read through the selected filesystem and decoded to bounded pixels.
+/// Returns `None` for ''.
+pub(crate) async fn prepare_icon(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    value: &Value,
+) -> BuiltinResult<Option<UiTableIcon>> {
+    match parse_icon(value, work)? {
+        None => Ok(None),
+        Some(StyleIcon::Status(icon)) => Ok(Some(icon)),
+        Some(StyleIcon::Image(image)) => image.prepare(work).map(Some),
+        Some(StyleIcon::File(file)) => file
+            .prepare(runtime, work, &|| work.check())
+            .await
+            .map(Some),
+    }
 }
 
 impl<'a> UiStyleFields<'a> {
@@ -149,35 +206,7 @@ impl<'a> UiStyleFields<'a> {
                         ],
                     )?
                 }
-                Some("Icon") => {
-                    style.icon = match value {
-                        Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
-                            let name = text("Icon", value)?;
-                            if name.is_empty() {
-                                None
-                            } else if let Some((_, status)) = [
-                                ("question", UiTableIcon::Question),
-                                ("info", UiTableIcon::Info),
-                                ("success", UiTableIcon::Success),
-                                ("warning", UiTableIcon::Warning),
-                                ("error", UiTableIcon::Error),
-                                ("none", UiTableIcon::Hidden),
-                            ]
-                            .into_iter()
-                            .find(|(status_name, _)| name.eq_ignore_ascii_case(status_name))
-                            {
-                                Some(StyleIcon::Status(status))
-                            } else {
-                                Some(StyleIcon::File(IconFile::parse(name)?))
-                            }
-                        }
-                        _ => {
-                            let image = IconArray::parse(value, work)?;
-                            image.validate(work)?;
-                            Some(StyleIcon::Image(image))
-                        }
-                    };
-                }
+                Some("Icon") => style.icon = parse_icon(value, work)?,
                 Some("IconAlignment") => {
                     style.icon_alignment = one_of(
                         "IconAlignment",

@@ -677,8 +677,18 @@ impl GraphicsCallbackIngress {
                         }) && gesture.context_interaction() == *interaction
                             && matches_menu_slot(context)
                     }
+                    GraphicsCallbackRolePayload::Action { axes, .. }
+                        if event.kind == GraphicsCallbackKind::AxesButtonDown =>
+                    {
+                        matches!(
+                            axes.kind(),
+                            GraphicsReceiverKind::Axes { index, .. }
+                                if gesture.axes_press() == Some(index)
+                        )
+                    }
                     _ => {
                         event.kind.is_app_control()
+                            && gesture.axes_press().is_none()
                             && gesture.menu_revision().is_none()
                             && gesture.context_attachment().is_none()
                             && gesture.programmatic_context().is_none()
@@ -1249,6 +1259,15 @@ impl RuntimeGraphicsCallbackQueue {
                 if kind.is_app_control()
                     && crate::builtins::plotting::state::app_control::owns_action(
                         selected, receiver, kind,
+                    ) =>
+            {
+                figure
+            }
+            #[cfg(feature = "plot-core")]
+            GraphicsReceiverKind::Axes { figure, .. }
+                if kind == GraphicsCallbackKind::AxesButtonDown
+                    && crate::builtins::plotting::state::axes_language::owned_by(
+                        selected, receiver,
                     ) =>
             {
                 figure
@@ -1874,6 +1893,12 @@ impl RuntimeGraphicsCallbackQueue {
                     GraphicsCallbackKind::AppButtonPushed
                         | GraphicsCallbackKind::AppButtonValueChanged
                         | GraphicsCallbackKind::AppTabSelectionChanged
+                        | GraphicsCallbackKind::AppControlButtonDown
+                        | GraphicsCallbackKind::AppControlKeyPress
+                        | GraphicsCallbackKind::AppControlKeyRelease
+                        | GraphicsCallbackKind::AppPanelSizeChanged
+                        | GraphicsCallbackKind::AppPanelResize
+                        | GraphicsCallbackKind::AxesButtonDown
                 ));
         let mutation = receiver
             .as_ref()
@@ -2066,6 +2091,13 @@ impl RuntimeGraphicsCallbackQueue {
                             | GraphicsCallbackKind::AppButtonPushed
                             | GraphicsCallbackKind::AppButtonValueChanged
                             | GraphicsCallbackKind::AppTabSelectionChanged
+                            | GraphicsCallbackKind::AppControlButtonDown
+                            | GraphicsCallbackKind::AppControlKeyPress
+                            | GraphicsCallbackKind::AppControlKeyRelease
+                            | GraphicsCallbackKind::AppPanelSizeChanged
+                            | GraphicsCallbackKind::AppPanelResize
+                            | GraphicsCallbackKind::AxesButtonDown
+                            | GraphicsCallbackKind::FigureThemeChanged
                             | GraphicsCallbackKind::MenuSelected
                             | GraphicsCallbackKind::ContextMenuOpening
                             | GraphicsCallbackKind::NativeFigureClose,

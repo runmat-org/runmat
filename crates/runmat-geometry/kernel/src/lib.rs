@@ -12,6 +12,7 @@
 //! feature `occt-native`) implements it on exact B-rep. No kernel type crosses these traits.
 
 pub mod analysis;
+pub mod control;
 pub mod display;
 pub mod frame;
 pub mod history;

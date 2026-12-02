@@ -1243,6 +1243,32 @@ fn capture_workspace_target_for_owner(
     ))
 }
 
+/// Synchronize the selected VM frame with its delegate after an effect wrote
+/// that workspace through another service. `assignin('base', ...)` publishes
+/// through the canonical base projection, not through the base VM frame, and
+/// the VM's own dynamic-workspace route has no post-call checkpoint. Without
+/// this, the base frame's interpreter would read the previous value until some
+/// later builtin's checkpoint reconciled it. No VM frame (a native host) means
+/// nothing mirrors the workspace, so there is nothing to synchronize.
+pub(crate) fn synchronize_workspace_target_in_context(
+    context: &runmat_runtime::context::RuntimeContext,
+    target: WorkspaceTarget,
+) -> Result<(), runmat_runtime::RuntimeError> {
+    let owner = WorkspaceOwner::Runtime(context.local_identity());
+    let Some(frame) = target_frame_id(owner, target) else {
+        return Ok(());
+    };
+    // Never call the service while holding the workspace stack borrow.
+    let service = with_frame_by_id(owner, frame, |frame| {
+        frame.service.as_ref().and_then(std::rc::Weak::upgrade)
+    })
+    .flatten();
+    match service {
+        Some(service) => service.ensure_effect_authority_with_context(context),
+        None => Ok(()),
+    }
+}
+
 /// A context-bound lookup must not treat an unrelated ambient VM frame as the
 /// selected workspace target. Native execution normally has no VM frame.
 pub(crate) fn has_workspace_target_in_context(
@@ -1387,21 +1413,19 @@ fn compiler_workspace_slot_matches(index: usize, name: &str) -> bool {
     .unwrap_or(false)
 }
 
-pub(crate) fn admit_workspace_slot_lease(
+fn admit_workspace_slot_lease_in(
+    context: &runmat_runtime::context::RuntimeContext,
     index: usize,
     name: &str,
     value: runmat_runtime::workspace::WorkspaceSlotReadLease,
 ) -> Result<(), runmat_runtime::RuntimeError> {
-    let context = runmat_runtime::context::legacy::active().ok_or_else(|| {
-        workspace_unavailable("retained workspace write has no active runtime context")
-    })?;
     if let Some(service) = context.service_ports().workspace() {
-        return service.assign_executor_slot_lease_with_context(&context, index, name, value);
+        return service.assign_executor_slot_lease_with_context(context, index, name, value);
     }
     let frame = target_frame_id(current_owner(), WorkspaceTarget::Current)
         .ok_or_else(|| workspace_unavailable("workspace frame unavailable"))?;
     let prepared = prepare_workspace_frame_assignment_lease_at_slot(
-        frame, &context, index, name, value, false,
+        frame, context, index, name, value, false,
     )?;
     prepared.checkpoint_before_publication()?;
     prepared.commit();
@@ -1428,7 +1452,7 @@ pub(crate) fn commit_workspace_slot_value(
         })?;
         let retained =
             runmat_runtime::workspace::WorkspaceSlotReadLease::prepare_owned(value, &context)?;
-        admit_workspace_slot_lease(index, name, retained)?;
+        admit_workspace_slot_lease_in(&context, index, name, retained)?;
         return Ok(());
     }
     match compiler_name {

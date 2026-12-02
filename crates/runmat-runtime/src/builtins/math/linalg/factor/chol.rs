@@ -499,7 +499,8 @@ fn reupload_factor(
         }
         other => {
             return Err(chol_internal_error(format!(
-                "chol: cannot restore GPU factor of type {other:?}"
+                "chol: cannot restore GPU factor of type {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     }?;
@@ -657,8 +658,8 @@ async fn extract_matrix(value: Value) -> BuiltinResult<RowMajorMatrix> {
             RowMajorMatrix::from_tensor(&tensor, "chol")
         }
         other => Err(chol_invalid_input(format!(
-            "chol: unsupported input type {:?}; expected numeric or logical values",
-            other
+            "chol: unsupported input type {}; expected numeric or logical values",
+            crate::value_text!(other)
         ))),
     }
 }

@@ -101,7 +101,10 @@ pub(super) fn labels_from_value(name: EncodingBuiltin, value: Value) -> BuiltinR
         }
         other => Err(invalid(
             name,
-            format!("{name}: unsupported label input {other:?}"),
+            format!(
+                "{name}: unsupported label input {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -443,13 +446,19 @@ pub(super) fn scalar_text(
             array.data()[0].as_str().map(str::to_owned).ok_or_else(|| {
                 invalid(
                     builtin,
-                    format!("{context}: expected string scalar, got {value:?}"),
+                    format!(
+                        "{context}: expected string scalar, got {__vt_value}",
+                        __vt_value = crate::value_text!(value)
+                    ),
                 )
             })
         }
         other => Err(invalid(
             builtin,
-            format!("{context}: expected string scalar, got {other:?}"),
+            format!(
+                "{context}: expected string scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

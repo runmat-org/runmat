@@ -180,6 +180,24 @@ pub(crate) fn set_y_direction_for_axes_for_property(
     Ok(())
 }
 
+/// Axes Color, XColor, YColor, LineWidth, TickDir, XDir and PositionConstraint.
+pub(crate) fn set_ruler_style_for_axes_for_property(
+    property: &PropertyMutationTarget,
+    handle: FigureHandle,
+    axes_index: usize,
+    edit: impl FnOnce(&mut runmat_plot::plots::figure::AxesRulerStyle),
+) -> Result<(), FigureError> {
+    let figure = {
+        let mut reg = property.registry(PropertyLocation::Axes(handle, axes_index))?;
+        let state = existing_axes_state_mut(&mut reg, handle, axes_index)?;
+        state.figure.update_axes_ruler_style(axes_index, edit);
+        state.revision = state.revision.wrapping_add(1);
+        state.figure.clone()
+    };
+    property.notify(handle, &figure, FigureEventKind::Updated)?;
+    Ok(())
+}
+
 /// Freeze currently represented display limits; later appended data cannot
 /// expand them. Link groups continue to use the existing shared limit owner.
 pub fn lock_axes_limits(handle: FigureHandle, axes_index: usize) -> Result<(), FigureError> {

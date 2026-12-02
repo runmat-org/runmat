@@ -152,7 +152,9 @@ pub fn set_assembly_inputs(
     for (name, value) in set {
         find(&mut document.inputs, name)?.default = literal(name, value)?;
     }
-    print_assembly(&document, &parsed.uses).map_err(|e| RunInputError::Invalid(e.to_string()))
+    print_assembly(&document, &parsed.uses)
+        .map(|printed| runmat_language::comments::keep_comments(source, &printed))
+        .map_err(|e| RunInputError::Invalid(e.to_string()))
 }
 
 #[cfg(test)]

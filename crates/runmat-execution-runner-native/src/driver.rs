@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 #[cfg(test)]
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use runmat_execution::identity::ArtifactId;
@@ -114,6 +114,10 @@ pub(crate) struct LocalDriver {
     // The scheduler lock fences final admission and advances this epoch
     // together with pool retirement, even for detached preparation.
     pool_work_epoch: AtomicU64,
+    /// Computational threads each pool task's worker starts with (MATLAB
+    /// cluster `NumThreads` of the cluster that opened the pool); 0 keeps
+    /// the worker's automatic selection.
+    pool_num_threads: AtomicU32,
     artifacts: ArtifactStore,
     objects: FilesystemObjectStore,
     checkpoints: CheckpointStore,
@@ -192,6 +196,7 @@ impl LocalDriver {
             pool_id,
             driver: Mutex::new(driver),
             pool_work_epoch: AtomicU64::new(1),
+            pool_num_threads: AtomicU32::new(0),
             artifacts,
             objects,
             checkpoints,
@@ -234,6 +239,16 @@ impl LocalDriver {
 
     pub(crate) fn pool_work_epoch(&self) -> u64 {
         self.pool_work_epoch.load(Ordering::Acquire)
+    }
+
+    /// Record the `NumThreads` of the cluster that opened the pool.
+    pub(crate) fn set_pool_num_threads(&self, threads: Option<u32>) {
+        self.pool_num_threads
+            .store(threads.unwrap_or(0), Ordering::Release);
+    }
+
+    fn pool_num_threads(&self) -> Option<u32> {
+        Some(self.pool_num_threads.load(Ordering::Acquire)).filter(|&threads| threads > 0)
     }
 
     pub(crate) const fn max_workers(&self) -> u32 {
@@ -465,6 +480,9 @@ impl LocalDriver {
         let scratch_bytes =
             crate::process_output::RawOutputBudget::local_scratch_bytes(1024 * 1024, console)?;
         let request = TaskRequest {
+            controls: runmat_execution::ProgramInvocationControls {
+                num_threads: self.pool_num_threads(),
+            },
             id: task_id,
             scope_id: self.scope_id,
             pool_id: self.pool_id,
@@ -639,6 +657,25 @@ impl LocalDriver {
         attachments: Option<&crate::pool_attachments::PoolAttachmentSnapshot>,
     ) -> NativeExecutionResult<(TaskSubmission, Arc<TaskCompletion>)> {
         self.ensure_no_graph_quarantine()?;
+        let mut graph = graph;
+        // A pool task's worker starts with the pool cluster's `NumThreads`,
+        // carried by the same invocation controls a batch job uses.
+        if let (Some(threads), None) = (self.pool_num_threads(), &graph.task) {
+            let request = &mut graph.request;
+            if request
+                .invocation_controls
+                .as_ref()
+                .is_none_or(|controls| controls.num_threads.is_none())
+            {
+                request
+                    .invocation_controls
+                    .get_or_insert_with(Default::default)
+                    .num_threads = Some(threads);
+                request.schema_version = request
+                    .schema_version
+                    .max(runmat_execution::value::GRAPH_REQUEST_SCHEMA_V14);
+            }
+        }
         let secret_relay = graph.secret_relay.clone();
         let admitted = graph
             .request
@@ -764,6 +801,7 @@ impl LocalDriver {
         } else {
             TaskSubmission {
                 request: TaskRequest {
+                    controls: Default::default(),
                     id: graph.task_id,
                     scope_id: self.scope_id,
                     pool_id: self.pool_id,

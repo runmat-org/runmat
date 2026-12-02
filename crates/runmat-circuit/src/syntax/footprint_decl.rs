@@ -6,13 +6,13 @@
 //! footprint gps_module_lcc18 = {
 //!     description = "18-pad LCC GPS module, 10.1 x 9.7 mm",
 //!     pads = [
-//!         { number = "1", shape = rect, size = [0.8, 1.5], at = [-4.05, -3.81], layers = smd },
-//!         { number = "19", shape = circle, size = [1.6, 1.6], at = [0, 0], drill = 1.0, layers = through }
+//!         { number = "1", shape = rect, size = [0.8, 1.5] mm, at = [-4.05, -3.81] mm, layers = smd },
+//!         { number = "19", shape = circle, size = [1.6, 1.6] mm, at = [0, 0] mm, drill = 1.0 mm, layers = through }
 //!     ],
-//!     courtyard = rect([-5.3, -5.1], [5.3, 5.1]),
-//!     silk = [line([-5.05, -4.85], [5.05, -4.85]), circle([-5.6, -4.6], 0.15)],
-//!     fab = [rect([-5.05, -4.85], [5.05, 4.85])],
-//!     body = { height = 2.4, material = "material.mold_compound_epoxy", model = "gps_module.step" }
+//!     courtyard = rect([-5.3, -5.1] mm, [5.3, 5.1] mm),
+//!     silk = [line([-5.05, -4.85] mm, [5.05, -4.85] mm), circle([-5.6, -4.6] mm, 0.15 mm)],
+//!     fab = [rect([-5.05, -4.85] mm, [5.05, 4.85] mm)],
+//!     body = { height = 2.4 mm, material = "material.mold_compound_epoxy", model = "gps_module.step" }
 //! }
 //! ```
 //!
@@ -26,7 +26,10 @@
 //! circle, or lines and arcs that join end to end.
 
 use super::printer::{list, record, PrintError};
-use super::values::{angle, boolean, len, mm_text, num, point, pt_text, text, val, Fields, Val, V};
+use super::values::{
+    angle, boolean, deg_text, len, len_text, mm_text, num, pair_text, point, pt_text, text, val,
+    Fields, Val, V,
+};
 use super::*;
 use crate::geom::poly::{rect_ring, Ring};
 use crate::geom::{mm, Coord, Point, Rect};
@@ -62,6 +65,7 @@ pub(crate) fn drawn(expr: &Expr) -> Read<Drawn> {
                 Some(Expr::Reference(r)) => r.segments().join("."),
                 _ => {
                     return Err(diagnostic(
+                        "circuit.footprint.invalid",
                         span,
                         "a drawing is `line`, `rect`, `circle`, `arc`, `polygon` or `text`",
                     ))
@@ -74,9 +78,13 @@ pub(crate) fn drawn(expr: &Expr) -> Read<Drawn> {
                     ast::Argument::Positional(e) => args.push(val(&e)?),
                     ast::Argument::Named(n) => {
                         let key = n.name().map(|n| n.text()).unwrap_or_default();
-                        let value = n
-                            .value()
-                            .ok_or_else(|| diagnostic(span, format!("`{key}` needs a value")))?;
+                        let value = n.value().ok_or_else(|| {
+                            diagnostic(
+                                "circuit.footprint.invalid",
+                                span,
+                                format!("`{key}` needs a value"),
+                            )
+                        })?;
                         named.push((key, val(&value)?));
                     }
                 }
@@ -114,6 +122,7 @@ fn calls(d: Drawn) -> Read<Vec<DrawingCall>> {
             Ok(out)
         }
         Drawn::Plain(v) => Err(diagnostic(
+            "circuit.footprint.invalid",
             v.span,
             "expected a drawing: `line`, `rect`, `circle`, `arc`, `polygon` or `text`",
         )),
@@ -132,6 +141,7 @@ pub(crate) fn graphic(
     for (k, v) in named {
         if !["width", "fill", "size", "angle"].contains(&k.as_str()) {
             return Err(diagnostic(
+                "circuit.footprint.invalid",
                 v.span,
                 format!("`{name}` has no `{k}`; it takes width, fill, size and angle"),
             ));
@@ -146,13 +156,21 @@ pub(crate) fn graphic(
         if args.len() == n {
             Ok(())
         } else {
-            Err(diagnostic(span, format!("`{name}` is `{form}`")))
+            Err(diagnostic(
+                "circuit.footprint.invalid",
+                span,
+                format!("`{name}` is `{form}`"),
+            ))
         }
     };
     Ok(match name {
         "line" => {
             if args.len() < 2 {
-                return Err(diagnostic(span, "`line` is `line([x, y], [x, y], …)`"));
+                return Err(diagnostic(
+                    "circuit.footprint.invalid",
+                    span,
+                    "`line` is `line([x, y], [x, y], …)`",
+                ));
             }
             Graphic::Line {
                 points: args.iter().map(point).collect::<Read<_>>()?,
@@ -160,7 +178,7 @@ pub(crate) fn graphic(
             }
         }
         "rect" => {
-            arity(2, "rect([x, y], [x, y])")?;
+            arity(2, "rect([x, y] mm, [x, y] mm)")?;
             Graphic::Rect {
                 a: point(&args[0])?,
                 b: point(&args[1])?,
@@ -169,7 +187,7 @@ pub(crate) fn graphic(
             }
         }
         "circle" => {
-            arity(2, "circle([x, y], radius)")?;
+            arity(2, "circle([x, y] mm, <radius> mm)")?;
             Graphic::Circle {
                 center: point(&args[0])?,
                 radius: len(&args[1])?,
@@ -187,7 +205,7 @@ pub(crate) fn graphic(
             }
         }
         "polygon" => {
-            arity(1, "polygon([[x, y], …])")?;
+            arity(1, "polygon([[x, y], …] mm)")?;
             Graphic::Polygon {
                 points: super::values::ring(&args[0])?,
                 width,
@@ -195,7 +213,7 @@ pub(crate) fn graphic(
             }
         }
         "text" => {
-            arity(2, "text([x, y], \"words\", size = 1)")?;
+            arity(2, "text([x, y] mm, \"words\", size = 1 mm)")?;
             Graphic::Text {
                 at: point(&args[0])?,
                 text: text(&args[1])?,
@@ -205,6 +223,7 @@ pub(crate) fn graphic(
         }
         other => {
             return Err(diagnostic(
+                "circuit.footprint.invalid",
                 span,
                 format!("`{other}` is not a drawing; use line, rect, circle, arc, polygon or text"),
             ))
@@ -217,7 +236,7 @@ pub(crate) fn graphic_text(g: &Graphic, default_width: f64) -> String {
     let mut named = Vec::new();
     let width = |w: Coord, named: &mut Vec<String>| {
         if w != mm(default_width) {
-            named.push(format!("width = {}", mm_text(w)));
+            named.push(format!("width = {}", len_text(w)));
         }
     };
     let fill = |f: bool, named: &mut Vec<String>| {
@@ -251,7 +270,7 @@ pub(crate) fn graphic_text(g: &Graphic, default_width: f64) -> String {
         } => {
             width(*w, &mut named);
             fill(*f, &mut named);
-            ("circle", vec![pt_text(*center), mm_text(*radius)])
+            ("circle", vec![pt_text(*center), len_text(*radius)])
         }
         Graphic::Arc {
             start,
@@ -278,10 +297,10 @@ pub(crate) fn graphic_text(g: &Graphic, default_width: f64) -> String {
             angle,
         } => {
             if *size != mm(1.0) {
-                named.push(format!("size = {}", mm_text(*size)));
+                named.push(format!("size = {}", len_text(*size)));
             }
             if *angle != 0.0 {
-                named.push(format!("angle = {}", format_f64(*angle)));
+                named.push(format!("angle = {}", deg_text(*angle)));
             }
             ("text", vec![pt_text(*at), quote(text)])
         }
@@ -298,7 +317,7 @@ pub(crate) fn graphics_text(gs: &[Graphic], default_width: f64) -> String {
     if inline.len() <= 84 {
         return inline;
     }
-    format!("[\n{INDENT}{}\n]", items.join(&format!(",\n{INDENT}")))
+    format!("[\n{INDENT}{},\n]", items.join(&format!(",\n{INDENT}")))
 }
 
 /// Pad layer words: the pad kind and its copper span.
@@ -323,7 +342,11 @@ fn size_of(v: &Val) -> Read<(Coord, Coord)> {
             let d = len(v)?;
             Ok((d, d))
         }
-        _ => Err(diagnostic(v.span, "a size is `[width, height]`")),
+        _ => Err(diagnostic(
+            "circuit.footprint.invalid",
+            v.span,
+            "a size is `[width, height]`",
+        )),
     }
 }
 
@@ -335,12 +358,13 @@ fn pad_of(v: &Val, footprint: &str) -> Read<PadDef> {
         .iter()
         .find(|(w, _)| *w == layers)
         .map(|(_, k)| *k)
-        .ok_or_else(|| diagnostic(v.span, format!("footprint `{footprint}`: pad `{number}` has layers `{layers}`; a pad is `smd`, `through`, `hole` or `edge`")))?;
+        .ok_or_else(|| diagnostic("circuit.footprint.invalid", v.span, format!("footprint `{footprint}`: pad `{number}` has layers `{layers}`; a pad is `smd`, `through`, `hole` or `edge`")))?;
     let shape_word = f.opt("shape", text)?.unwrap_or_else(|| "rect".into());
     let size = f.opt("size", size_of)?;
     let need_size = |what: &str| {
         size.ok_or_else(|| {
             diagnostic(
+                "circuit.footprint.invalid",
                 v.span,
                 format!(
                     "footprint `{footprint}`: pad `{number}` is {what} and needs `size = [w, h]`"
@@ -374,7 +398,7 @@ fn pad_of(v: &Val, footprint: &str) -> Read<PadDef> {
                     .iter()
                     .find(|(w, _)| *w == c)
                     .map(|(_, b)| *b)
-                    .ok_or_else(|| diagnostic(v.span, format!("`{c}` is not a corner; use top_left, top_right, bottom_left or bottom_right")))?;
+                    .ok_or_else(|| diagnostic("circuit.footprint.invalid", v.span, format!("`{c}` is not a corner; use top_left, top_right, bottom_left or bottom_right")))?;
             }
             PadShape::Chamfered { w, h, chamfer: f.need("chamfer").and_then(len)?, corners }
         }
@@ -383,12 +407,21 @@ fn pad_of(v: &Val, footprint: &str) -> Read<PadDef> {
             holes: f.opt("holes", super::values::rings)?.unwrap_or_default(),
         },
         other => {
-            return Err(diagnostic(v.span, format!("footprint `{footprint}`: pad `{number}` has shape `{other}`; a pad is rect, roundrect, circle, oval, trapezoid, chamfered or custom")))
+            return Err(diagnostic("circuit.footprint.invalid", v.span, format!("footprint `{footprint}`: pad `{number}` has shape `{other}`; a pad is rect, roundrect, circle, oval, trapezoid, chamfered or custom")))
         }
     };
     let at = f.or("at", Point::ORIGIN, point)?;
-    // `drill = none` writes a through pad with no hole, as an imported board can hold.
-    let no_drill = matches!(f.get("drill"), Some(d) if matches!(&d.v, V::Word(w) if w == "none"));
+    // `drill = no_hole` writes a through pad with no hole, as an imported board can hold.
+    if let Some(d) = f.get("drill") {
+        if matches!(&d.v, V::Word(w) if w == "none") {
+            return Err(diagnostic("circuit.form.replaced", 
+                d.span,
+                format!("footprint `{footprint}`: pad `{number}` writes `drill = no_hole` in place of `drill = none`"),
+            ));
+        }
+    }
+    let no_drill =
+        matches!(f.get("drill"), Some(d) if matches!(&d.v, V::Word(w) if w == "no_hole"));
     let drill = match f.get("drill") {
         None => None,
         Some(_) if no_drill => None,
@@ -412,10 +445,10 @@ fn pad_of(v: &Val, footprint: &str) -> Read<PadDef> {
     };
     match kind {
         PadKind::Tht | PadKind::Npth if drill.is_none() && !no_drill => {
-            return Err(diagnostic(v.span, format!("footprint `{footprint}`: pad `{number}` goes through the board and needs a `drill`")))
+            return Err(diagnostic("circuit.footprint.invalid", v.span, format!("footprint `{footprint}`: pad `{number}` goes through the board and needs a `drill`")))
         }
         PadKind::Smd | PadKind::Connector if drill.is_some() => {
-            return Err(diagnostic(v.span, format!("footprint `{footprint}`: pad `{number}` is `{layers}` and takes no `drill`; use `layers = through`")))
+            return Err(diagnostic("circuit.footprint.invalid", v.span, format!("footprint `{footprint}`: pad `{number}` is `{layers}` and takes no `drill`; use `layers = through`")))
         }
         _ => {}
     }
@@ -433,6 +466,7 @@ fn pad_of(v: &Val, footprint: &str) -> Read<PadDef> {
         Some("all") => CopperSpan::All,
         Some(other) => {
             return Err(diagnostic(
+                "circuit.footprint.invalid",
                 v.span,
                 format!("`side = {other}`: a pad's side is `front`, `back` or `all`"),
             ))
@@ -467,7 +501,7 @@ fn default_copper(kind: PadKind) -> CopperSpan {
 fn pad_text(p: &PadDef) -> String {
     let mut r: Vec<(String, String)> = vec![("number".into(), quote(&p.name))];
     let mut put = |k: &str, v: String| r.push((k.into(), v));
-    let size = |w: Coord, h: Coord| format!("[{}, {}]", mm_text(w), mm_text(h));
+    let size = pair_text;
     match &p.shape {
         PadShape::Rect { w, h } => {
             put("shape", "rect".into());
@@ -491,7 +525,7 @@ fn pad_text(p: &PadDef) -> String {
         PadShape::Trapezoid { w, h, delta } => {
             put("shape", "trapezoid".into());
             put("size", size(*w, *h));
-            put("delta", mm_text(*delta));
+            put("delta", len_text(*delta));
         }
         PadShape::Chamfered {
             w,
@@ -501,7 +535,7 @@ fn pad_text(p: &PadDef) -> String {
         } => {
             put("shape", "chamfered".into());
             put("size", size(*w, *h));
-            put("chamfer", mm_text(*chamfer));
+            put("chamfer", len_text(*chamfer));
             let words: Vec<String> = CORNERS
                 .iter()
                 .filter(|(_, b)| corners & b != 0)
@@ -519,7 +553,7 @@ fn pad_text(p: &PadDef) -> String {
     }
     put("at", pt_text(p.at));
     if p.rotation != 0.0 {
-        put("rotation", format_f64(p.rotation));
+        put("rotation", deg_text(p.rotation));
     }
     let layers = LAYERS
         .iter()
@@ -528,17 +562,17 @@ fn pad_text(p: &PadDef) -> String {
         .unwrap_or("smd");
     put("layers", layers.into());
     if p.drill.is_none() && matches!(p.kind, PadKind::Tht | PadKind::Npth) {
-        put("drill", "none".into());
+        put("drill", "no_hole".into());
     }
     if let Some(d) = &p.drill {
         match d.slot {
-            None => put("drill", mm_text(d.diameter)),
+            None => put("drill", len_text(d.diameter)),
             Some(s) => put(
                 "drill",
                 format!(
                     "{{ diameter = {}, slot = {} }}",
-                    mm_text(d.diameter),
-                    mm_text(s)
+                    len_text(d.diameter),
+                    len_text(s)
                 ),
             ),
         }
@@ -563,10 +597,10 @@ fn pad_text(p: &PadDef) -> String {
         put("paste", p.paste.to_string());
     }
     if let Some(m) = p.mask_margin {
-        put("mask_expand", mm_text(m));
+        put("mask_expand", len_text(m));
     }
     if let Some(m) = p.paste_margin {
-        put("paste_expand", mm_text(m));
+        put("paste_expand", len_text(m));
     }
     if p.thermal_pad {
         put("thermal", "true".into());
@@ -665,6 +699,7 @@ fn courtyard_of(d: Drawn, footprint: &str) -> Read<Vec<Ring>> {
             } => segments.push(arc_points(start, mid, end)),
             Graphic::Text { .. } => {
                 return Err(diagnostic(
+                    "circuit.footprint.invalid",
                     span,
                     format!("footprint `{footprint}`: a courtyard is an outline, not text"),
                 ))
@@ -672,7 +707,7 @@ fn courtyard_of(d: Drawn, footprint: &str) -> Read<Vec<Ring>> {
         }
     }
     let joined = chain(segments).map_err(|p| {
-        diagnostic(at, format!("footprint `{footprint}`: the courtyard is not closed; its outline ends at [{}, {}]", mm_text(p.x), mm_text(p.y)))
+        diagnostic("circuit.footprint.invalid", at, format!("footprint `{footprint}`: the courtyard is not closed; its outline ends at [{}, {}]", mm_text(p.x), mm_text(p.y)))
     })?;
     rings.extend(joined);
     Ok(rings)
@@ -736,7 +771,11 @@ fn triple(v: &Val) -> Read<(f64, f64, f64)> {
         V::List(items) if items.len() == 3 => {
             Ok((num(&items[0])?, num(&items[1])?, num(&items[2])?))
         }
-        _ => Err(diagnostic(v.span, "expected `[x, y, z]`")),
+        _ => Err(diagnostic(
+            "circuit.footprint.invalid",
+            v.span,
+            "expected `[x, y, z]`",
+        )),
     }
 }
 
@@ -754,6 +793,7 @@ pub(super) fn read(name: String, expr: Option<Expr>, span: Span) -> Read<Package
     let package = read_fields(name, record_of(expr, span)?)?;
     if package.pads.is_empty() {
         return Err(diagnostic(
+            "circuit.footprint.invalid",
             span,
             format!("footprint `{}` needs its `pads`", package.name),
         ));
@@ -792,7 +832,7 @@ pub(crate) fn read_fields(name: String, fields: Vec<(String, Expr)>) -> Read<Pac
             "fab" => fab = layer(drawn(&value)?, FAB_WIDTH)?,
             "body" => body_val = Some(val(&value)?),
             other => {
-                return Err(diagnostic(
+                return Err(diagnostic("circuit.footprint.invalid", 
                     value.span(),
                     format!("a footprint has no `{other}`; it takes description, pads, courtyard, silk, fab, body, uuid and smd"),
                 ))
@@ -815,6 +855,7 @@ pub(crate) fn read_fields(name: String, fields: Vec<(String, Expr)>) -> Read<Pac
             });
         } else if f.get("size").is_some() || f.get("material").is_some() {
             return Err(diagnostic(
+                "circuit.footprint.invalid",
                 v.span,
                 format!(
                     "footprint `{name}`: a body with a `size` or `material` needs its `height`"
@@ -837,8 +878,13 @@ pub(crate) fn read_fields(name: String, fields: Vec<(String, Expr)>) -> Read<Pac
         None => uuid("package", &name),
         Some(v) => {
             let t = text(&v)?;
-            crate::ids::Uuid::parse(&t)
-                .ok_or_else(|| diagnostic(v.span, format!("`{t}` is not a UUID")))?
+            crate::ids::Uuid::parse(&t).ok_or_else(|| {
+                diagnostic(
+                    "circuit.footprint.invalid",
+                    v.span,
+                    format!("`{t}` is not a UUID"),
+                )
+            })?
         }
     };
     Ok(Package {
@@ -891,7 +937,7 @@ pub(crate) fn entries(package: &Package) -> Vec<(String, String)> {
     if !pads.is_empty() {
         entries.push((
             "pads".into(),
-            format!("[\n{INDENT}{}\n]", pads.join(&format!(",\n{INDENT}"))),
+            format!("[\n{INDENT}{},\n]", pads.join(&format!(",\n{INDENT}"))),
         ));
     }
     if !package.courtyard.is_empty() {
@@ -906,14 +952,18 @@ pub(crate) fn entries(package: &Package) -> Vec<(String, String)> {
     let mut body: Vec<(String, String)> = Vec::new();
     if let Some(b) = &package.body {
         if (b.width, b.length) != derived_size(&package.fab, &package.courtyard, &package.pads) {
-            body.push((
-                "size".into(),
-                format!("[{}, {}]", mm_text(b.width), mm_text(b.length)),
-            ));
+            body.push(("size".into(), pair_text(b.width, b.length)));
         }
-        body.push(("height".into(), mm_text(b.height)));
+        body.push(("height".into(), len_text(b.height)));
         if let Some(m) = &b.material {
-            body.push(("material".into(), quote(m)));
+            // A library material is a reference (`material.pa66_gf30`), never a string.
+            let reference = m.strip_prefix("material.").is_some_and(|rest| {
+                !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            });
+            body.push((
+                "material".into(),
+                if reference { m.clone() } else { quote(m) },
+            ));
         }
     }
     if let Some(m) = &package.model {

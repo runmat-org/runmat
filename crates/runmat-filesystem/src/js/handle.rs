@@ -142,6 +142,23 @@ impl FileHandle for JsFileHandle {
     async fn flush_async(&mut self) -> io::Result<()> {
         JsFileState::write_back_async(self.inner.clone()).await
     }
+
+    /// The handle holds the file contents it opened (plus its own writes),
+    /// so its length is exact for every read through this handle. Bounded
+    /// readers such as the deep-learning model importers check it before
+    /// reading.
+    async fn metadata_async(&self) -> io::Result<crate::FsMetadata> {
+        let state = self
+            .inner
+            .try_borrow()
+            .map_err(|error| io::Error::new(ErrorKind::WouldBlock, error))?;
+        Ok(crate::FsMetadata::new(
+            crate::FsFileType::File,
+            state.buffer.len() as u64,
+            None,
+            !state.can_write,
+        ))
+    }
 }
 
 impl Drop for JsFileHandle {

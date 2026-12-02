@@ -126,6 +126,16 @@ fn project_with(temp: &TempDir, name: &str, source: &str) -> PathBuf {
             .unwrap();
         }
     }
+    // The materials each example imports from its `.module`.
+    for entry in fs::read_dir(repository().join("docs/simulation/examples")).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "module")
+        {
+            fs::copy(&path, project.join(path.file_name().unwrap())).unwrap();
+        }
+    }
     fs::write(project.join(name), source).unwrap();
     project
 }

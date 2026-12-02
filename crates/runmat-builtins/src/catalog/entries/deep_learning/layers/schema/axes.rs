@@ -36,6 +36,16 @@ impl DeepLearningAxisLabel {
         }
     }
 
+    const fn canonical_rank(self) -> u8 {
+        match self {
+            Self::Spatial => 0,
+            Self::Channel => 1,
+            Self::Batch => 2,
+            Self::Time => 3,
+            Self::Unspecified => 4,
+        }
+    }
+
     const fn unique(self) -> bool {
         matches!(self, Self::Channel | Self::Batch | Self::Time)
     }
@@ -236,6 +246,15 @@ impl DeepLearningAxisLayout {
             .ok_or(DeepLearningAxisError::MissingAxis(kind.label()))
     }
 
+    /// The documented dlarray storage order: spatial, channel, batch, time,
+    /// then unspecified axes, with repeated S and U labels kept in their
+    /// original relative order. `dlarray(X,"CTB")` stores X as "CBT".
+    pub fn canonical(&self) -> Self {
+        let mut axes = self.axes.clone();
+        axes.sort_by_key(|axis| axis.canonical_rank());
+        Self { axes }
+    }
+
     /// Maps each target physical axis to its source physical axis. Repeated
     /// spatial/unspecified labels are paired by occurrence, not conflated.
     pub fn permutation_to(
@@ -286,6 +305,22 @@ impl DeepLearningAxisPermutation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn canonical_order_is_spatial_channel_batch_time_unspecified() {
+        let layout = DeepLearningAxisLayout::parse("UCTSBS", 6).unwrap();
+        assert_eq!(layout.canonical().labels(), "SSCBTU");
+        let permutation = layout.canonical().permutation_to(&layout).unwrap();
+        assert_eq!(permutation.inverse().target_to_source().len(), 6);
+        let from_ctb = DeepLearningAxisLayout::parse("CTB", 3).unwrap();
+        assert_eq!(
+            from_ctb
+                .permutation_to(&from_ctb.canonical())
+                .unwrap()
+                .target_to_source(),
+            &[0, 2, 1]
+        );
+    }
 
     #[test]
     fn explicit_and_default_axes_are_distinct() {

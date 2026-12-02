@@ -149,7 +149,13 @@ fn validate_statistic(
     } else {
         size.channels
     };
-    let valid_shape = match shape {
+    // Trailing singleton dimensions do not change the array's size.
+    let end = shape
+        .iter()
+        .rposition(|&extent| extent != 1)
+        .map_or(0, |last| last + 1)
+        .max(2.min(shape.len()));
+    let valid_shape = match &shape[..end] {
         [h, w] => (*h == 1 && *w == 1) || (channels == 1 && *h == size.height && *w == size.width),
         [h, w, c] => {
             (*h == 1 && *w == 1 && (*c == 1 || *c == channels))

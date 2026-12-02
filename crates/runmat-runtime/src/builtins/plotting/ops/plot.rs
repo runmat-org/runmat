@@ -10,7 +10,7 @@ use runmat_value::{Tensor, Value};
 
 #[path = "plot/matrix_series.rs"]
 mod matrix_series;
-use matrix_series::split_matrix_series;
+pub(crate) use matrix_series::split_matrix_series;
 
 use super::common::numeric_plot_data_pair;
 use super::op_common::line_inputs::NumericInput;
@@ -66,8 +66,35 @@ fn map_plot_internal(err: RuntimeError) -> RuntimeError {
 pub async fn plot_builtin_registered(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
-) -> crate::BuiltinResult<f64> {
-    plot_builtin_with_runtime(runtime.as_ref(), args).await
+) -> crate::BuiltinResult<Value> {
+    plot_handles_with_runtime(runtime.as_ref(), args)
+        .await
+        .map(line_handles_value)
+}
+
+/// Handles for the lines one plotting call created, as MATLAB returns them: a scalar for one
+/// line, an n-by-1 column in creation order for several (one per column of a matrix argument
+/// and per data group of `plot(x1,y1,x2,y2,...)`).
+pub(crate) fn line_handles_value(handles: Vec<f64>) -> Value {
+    match handles.len() {
+        0 => Value::Num(f64::NAN),
+        1 => Value::Num(handles[0]),
+        len => Value::Tensor(Tensor::new(handles, vec![len, 1]).expect("line handle column")),
+    }
+}
+
+/// The first handle of a [`line_handles_value`] result (tests that keep one handle).
+#[cfg(test)]
+pub(crate) fn first_line_handle(value: &Value) -> f64 {
+    match value {
+        Value::Num(handle) => *handle,
+        Value::Tensor(tensor) => tensor
+            .materialize_f64()
+            .first()
+            .copied()
+            .unwrap_or(f64::NAN),
+        _ => f64::NAN,
+    }
 }
 
 pub async fn plot_builtin(args: Vec<Value>) -> crate::BuiltinResult<f64> {
@@ -75,15 +102,57 @@ pub async fn plot_builtin(args: Vec<Value>) -> crate::BuiltinResult<f64> {
     plot_builtin_with_runtime(None, args).await
 }
 
+/// `plot` keeping only the first line's handle, for callers that need one handle.
 pub(super) async fn plot_builtin_with_runtime(
     runtime: Option<&crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<f64> {
+    let handles = plot_handles_with_runtime(runtime, args).await?;
+    Ok(handles.first().copied().unwrap_or(f64::NAN))
+}
+
+/// `plot`, returning the handle of every line it created, in creation order.
+pub(super) async fn plot_handles_with_runtime(
+    runtime: Option<&crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Vec<f64>> {
     crate::output_count::validate_fixed_outputs(
         &PLOT_DESCRIPTOR,
         &runmat_builtins::PLOT_ERROR_TOO_MANY_OUTPUTS,
         BUILTIN_NAME,
     )?;
+    if let Some(results) = args
+        .first()
+        .filter(|value| crate::builtins::stats::ml::lime::is_lime_object(value))
+    {
+        return crate::builtins::stats::ml::lime::plot_lime(runtime, None, results)
+            .await
+            .map(|handle| vec![handle]);
+    }
+    if args.len() == 2
+        && args
+            .get(1)
+            .is_some_and(crate::builtins::stats::ml::lime::is_lime_object)
+    {
+        let axes = args.first().cloned();
+        return crate::builtins::stats::ml::lime::plot_lime(runtime, axes, &args[1])
+            .await
+            .map(|handle| vec![handle]);
+    }
+    // R2026a plot(lgraph) and plot(net) draw the network architecture.
+    if args.len() == 1
+        && args
+            .first()
+            .is_some_and(crate::builtins::deep_learning::graph::is_plottable_layer_graph)
+    {
+        let graph = args.first().expect("one argument").clone();
+        // Boxed: the layer-graph drawing calls plot for its lines.
+        return Box::pin(crate::builtins::deep_learning::graph::plot_layer_graph(
+            &graph,
+        ))
+        .await
+        .map(|handle| vec![handle]);
+    }
     let cancellation = runtime.map(crate::context::RuntimeContext::cancellation);
     let check_geometry = || {
         if let (Some(runtime), Some(original)) = (runtime, cancellation.as_ref()) {
@@ -223,15 +292,13 @@ pub(super) async fn plot_builtin_with_runtime(
     );
     check_geometry()?;
     let mut plots_opt = Some(plots);
-    let plot_index_out = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let plot_index_out = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let plot_index_slot = std::rc::Rc::clone(&plot_index_out);
     let render_result = target.render(runtime, BUILTIN_NAME, opts, move |figure, axes_index| {
         let plots = plots_opt.take().expect("plot series consumed exactly once");
-        for (idx, plot) in plots.into_iter().enumerate() {
+        for plot in plots {
             let plot_index = figure.add_line_plot_on_axes(plot, axes_index);
-            if idx == 0 {
-                *plot_index_slot.borrow_mut() = Some((axes_index, plot_index));
-            }
+            plot_index_slot.borrow_mut().push((axes_index, plot_index));
         }
         if !hold_enabled {
             // Rendering cleared the axes and reset the color order; resume it after these series.
@@ -242,19 +309,22 @@ pub(super) async fn plot_builtin_with_runtime(
         }
         Ok(())
     });
-    let Some((axes_index, plot_index)) = *plot_index_out.borrow() else {
-        return render_result.map(|_| f64::NAN);
-    };
-    let handle = target
-        .register_line(axes_index, plot_index)
+    let created = plot_index_out.borrow().clone();
+    if created.is_empty() {
+        return render_result.map(|_| Vec::new());
+    }
+    let handles = created
+        .into_iter()
+        .map(|(axes_index, plot_index)| target.register_line(axes_index, plot_index))
+        .collect::<Result<Vec<_>, _>>()
         .map_err(|source| super::properties::map_figure_error(BUILTIN_NAME, source))?;
     if let Err(err) = render_result {
         if crate::builtins::plotting::state::presentation_unavailable(&err) {
-            return Ok(handle);
+            return Ok(handles);
         }
         return Err(map_plot_internal(err));
     }
-    Ok(handle)
+    Ok(handles)
 }
 
 pub(super) fn build_line_plot(
@@ -365,7 +435,7 @@ fn parse_series_specs(
             (first_val, y_val, y_arg_index)
         };
 
-        let pairs = split_matrix_series(x_val, y_val, shorthand_plot_y, runtime)?;
+        let pairs = split_matrix_series(BUILTIN_NAME, x_val, y_val, shorthand_plot_y, runtime)?;
 
         let mut style_tokens = Vec::new();
         loop {
@@ -538,6 +608,10 @@ impl PlotSeriesInput {
 }
 
 #[cfg(test)]
+#[path = "plot/handle_tests.rs"]
+mod handle_tests;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     fn parse_series_specs(
@@ -562,7 +636,7 @@ pub(crate) mod tests {
     use runmat_plot::plots::PlotElement;
     use runmat_value::IntegerStorage;
 
-    fn setup_plot_tests() -> PlotTestLockGuard {
+    pub(super) fn setup_plot_tests() -> PlotTestLockGuard {
         let guard = lock_plot_registry();
         ensure_plot_test_env();
         reset_hold_state_for_run();

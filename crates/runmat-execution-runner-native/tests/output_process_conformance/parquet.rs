@@ -40,6 +40,7 @@ pub(super) async fn witness() {
     );
     let pool = execution
         .ensure_pool(PoolRequest {
+            num_threads: None,
             backend: Some(runmat_execution::PoolBackend::LocalProcesses),
             workers: Some(2),
         })
@@ -393,6 +394,7 @@ pub(super) async fn witness() {
             // entire scheduler scope. An old read must not join the new pool.
             execution
                 .ensure_pool(PoolRequest {
+                    num_threads: None,
                     backend: Some(runmat_execution::PoolBackend::LocalProcesses),
                     workers: Some(1),
                 })
@@ -408,6 +410,7 @@ pub(super) async fn witness() {
     // have settled. It receives the same exact inputs, not a partial result.
     let replacement = execution
         .ensure_pool(PoolRequest {
+            num_threads: None,
             backend: Some(runmat_execution::PoolBackend::LocalProcesses),
             workers: Some(2),
         })

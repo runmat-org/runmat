@@ -62,7 +62,7 @@ pub const UIGRIDLAYOUT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry 
         sections: &[
             BuiltinDocumentationSection {
                 heading: "Properties",
-                paragraphs: &["Supported properties: `RowHeight`, `ColumnWidth` (fixed pixels, `'fit'` or weighted `'1x'` sizes), `Padding`, `RowSpacing`, `ColumnSpacing`, `Scrollable`, `BackgroundColor`, `Visible`, `Tag`, `UserData`, `HandleVisibility`, `Layout`, `Interruptible`, `CreateFcn` and `DeleteFcn`. The default grid is 2-by-2 with `'1x'` rows and columns.", "Example:\n\n```matlab\nfig = uifigure;\ng = uigridlayout(fig, [2 2], 'RowHeight', {30, '1x'});\nlbl = uilabel(g, 'Text', 'Title');\nlbl.Layout.Column = [1 2];\nax = uiaxes(g);\nax.Layout.Row = 2;\nax.Layout.Column = [1 2];\n```"],
+                paragraphs: &["Supported properties: `RowHeight`, `ColumnWidth` (fixed pixels, `'fit'` or weighted `'1x'` sizes), `Padding`, `RowSpacing`, `ColumnSpacing`, `Scrollable`, `BackgroundColor`, `Visible`, `Layout`, `Parent`, `Children`, `HandleVisibility`, `BusyAction`, `Interruptible`, `BeingDeleted`, `CreateFcn`, `DeleteFcn`, `Type`, `Tag` and `UserData`. These are the R2026a GridLayout properties. The default grid is 2-by-2 with `'1x'` rows and columns.", "Example:\n\n```matlab\nfig = uifigure;\ng = uigridlayout(fig, [2 2], 'RowHeight', {30, '1x'});\nlbl = uilabel(g, 'Text', 'Title');\nlbl.Layout.Column = [1 2];\nax = uiaxes(g);\nax.Layout.Row = 2;\nax.Layout.Column = [1 2];\n```"],
             },
             HOST_SECTION,
         ],

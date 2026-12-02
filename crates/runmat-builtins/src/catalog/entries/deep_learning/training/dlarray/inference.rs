@@ -3,8 +3,8 @@ use crate::{
     BuiltinCatalogEntry,
 };
 use runmat_types::{
-    CallInference, CallRequest, NumericClass, ObjectFact, ResidencyFact, StorageFact, ValueFact,
-    ValueKindFact,
+    CallInference, CallRequest, NumericClass, ObjectFact, ResidencyFact, ShapeFact, StorageFact,
+    ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 
@@ -54,11 +54,17 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    let data = request
+    let mut data = request
         .arguments
         .first()
         .cloned()
         .unwrap_or_else(|| ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue));
+    // A format reorders the data into S, C, B, T, U order, adds singleton
+    // dimensions for extra labels and turns a labelled vector into a column,
+    // so the stored geometry depends on the label text.
+    if request.arguments.len() > 1 {
+        data.shape = ShapeFact::Unknown;
+    }
     let mut result = ValueFact::proven(
         ValueKindFact::Object(ObjectFact {
             class: None,

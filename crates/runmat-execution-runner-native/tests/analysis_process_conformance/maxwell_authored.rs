@@ -19,7 +19,20 @@ const FREQUENCY: f64 = 159154.94309189534;
 const SIGMA: f64 = 3.0;
 const MU: f64 = 4e-7 * std::f64::consts::PI;
 const EPSILON: f64 = 4.0 * 8.8541878128e-12;
+const MATERIALS: &str = r#"material conductor = {
+    electrical = {
+        reference_temperature = 293.15 K
+        conductivity = 3 A/V/m
+        resistive_heating_coefficient = 0 K^-1
+        relative_permittivity = 4
+        relative_permeability = 1
+    }
+}
+"#;
+
 const SOURCE: &str = r#"
+import { conductor } from "./materials.module"
+
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -32,15 +45,6 @@ mesh volume on geometry.part {
     tetrahedra { order = ORDER
         target_size = 0.5 m
         maximum_deviation = 0.02 m }
-}
-material conductor {
-    electrical {
-        reference_temperature = 293.15 K
-        conductivity = 3 A/V/m
-        resistive_heating_coefficient = 0 K^-1
-        relative_permittivity = 4
-        relative_permeability = 1
-    }
 }
 model field {
     electromagnetic { equation = harmonic_maxwell
@@ -89,6 +93,7 @@ pub(super) async fn run() {
     ] {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("maxwell.fea");
+        std::fs::write(directory.path().join("materials.module"), MATERIALS).unwrap();
         std::fs::write(&path, SOURCE.replace("ORDER", name)).unwrap();
         let mut session = runmat_core::RunMatSession::with_options(false, false).unwrap();
         let checked = session.load_and_check_fea_source_path(&path).await.unwrap();

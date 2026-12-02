@@ -52,7 +52,7 @@ pub(crate) fn dispatch_str2func(value: Value) -> crate::BuiltinResult<Value> {
             return Err(crate::runtime_descriptor_error_with_detail(
                 "str2func",
                 &STR2FUNC_ERROR_NAME_TYPE_INVALID,
-                format!("got {other:?}"),
+                format!("got {__vt_other}", __vt_other = crate::value_text!(other)),
             ))
         }
     }
@@ -81,26 +81,30 @@ pub fn str2func_builtin_registered(value: Value) -> crate::BuiltinResult<Value> 
     dispatch_str2func(value)
 }
 
-pub(crate) fn dispatch_func2str(value: Value) -> crate::BuiltinResult<Value> {
+/// The text func2str returns for a function handle: the name of a named,
+/// external, method or bound handle, or the normalized `@(args)body` text of
+/// an anonymous function.
+pub(crate) fn function_handle_text(value: &Value) -> crate::BuiltinResult<String> {
     match value {
         Value::FunctionHandle(name)
         | Value::ExternalFunctionHandle(name)
-        | Value::MethodFunctionHandle(name) => Ok(Value::String(
-            runmat_value::StringElement::Text(name.into_text_owner()),
-        )),
-        Value::BoundFunctionHandle(handle) => Ok(Value::String(runmat_value::StringElement::Text(
-            handle.name.clone(),
-        ))),
-        Value::Closure(closure) => Ok(Value::String(runmat_value::StringElement::Text(
-            closure.function_name.clone(),
-        ))),
-        Value::ScopedFunctionHandle(_) => Ok(Value::from("<invocation-scoped callable>")),
+        | Value::MethodFunctionHandle(name) => Ok(name.name().to_owned()),
+        Value::BoundFunctionHandle(handle) => Ok(handle.name.as_str().to_owned()),
+        Value::Closure(closure) => Ok(closure.display_text().to_owned()),
+        Value::ScopedFunctionHandle(_) => Ok("<invocation-scoped callable>".to_owned()),
         other => Err(crate::runtime_descriptor_error_with_detail(
             "func2str",
             &FUNC2STR_ERROR_HANDLE_TYPE_INVALID,
-            format!("got {other:?}"),
+            format!("got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
+}
+
+/// MATLAB's func2str returns a character vector
+/// (https://www.mathworks.com/help/matlab/ref/func2str.html), not a string scalar.
+pub(crate) fn dispatch_func2str(value: Value) -> crate::BuiltinResult<Value> {
+    let text = function_handle_text(&value)?;
+    Ok(Value::CharArray(runmat_value::CharArray::new_row(&text)))
 }
 
 #[runmat_macros::runtime_builtin(
@@ -135,26 +139,27 @@ mod tests {
     }
 
     #[test]
-    fn func2str_returns_existing_name_owner_without_resolving() {
-        for value in [
-            Value::function_handle("unresolved_text_target".into()),
-            Value::external_function_handle("pkg.unresolved_target".into()),
-            Value::method_function_handle("Class.method".into()),
+    fn func2str_returns_a_char_row_of_the_handle_name_without_resolving() {
+        for (value, expected) in [
+            (
+                Value::function_handle("unresolved_text_target".into()),
+                "unresolved_text_target",
+            ),
+            (
+                Value::external_function_handle("pkg.unresolved_target".into()),
+                "pkg.unresolved_target",
+            ),
+            (
+                Value::method_function_handle("Class.method".into()),
+                "Class.method",
+            ),
         ] {
-            let (expected, backing) = match &value {
-                Value::FunctionHandle(name)
-                | Value::ExternalFunctionHandle(name)
-                | Value::MethodFunctionHandle(name) => {
-                    (name.name().to_owned(), name.name().as_ptr())
-                }
-                _ => unreachable!(),
-            };
             let result = dispatch_func2str(value).unwrap();
-            let Value::String(runmat_value::StringElement::Text(text)) = result else {
-                panic!("string scalar expected")
+            let Value::CharArray(chars) = result else {
+                panic!("char row expected, got {result:?}")
             };
-            assert_eq!(text.as_str(), expected);
-            assert_eq!(text.as_str().as_ptr(), backing);
+            assert_eq!(chars.rows, 1);
+            assert_eq!(chars.row_string().as_deref(), Some(expected));
         }
     }
 

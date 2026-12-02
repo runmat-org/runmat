@@ -1,0 +1,5 @@
+material aluminum_6061 = { mass_density = 2700 kg/m^3, color = "#c7ccd4" }
+
+material brass_cw614n = { mass_density = 8500 kg/m^3, color = "#ccad66" }
+
+material epoxy_cast = { mass_density = 1850 kg/m^3, color = "#29292b" }

@@ -48,6 +48,11 @@ pub(super) fn consumed(requirement: &LayerOptionRequirement) -> bool {
         | GateActivationFunction
         | ResetGateMode
         | Epsilon => true,
+        // Moving-statistic decay applies to training; inference reads the
+        // trained statistics.
+        MeanDecay | VarianceDecay | TrainedMean | TrainedVariance => {
+            requirement.kind == K::BatchNormalization
+        }
         OperationDimension => matches!(requirement.kind, K::LayerNormalization),
         HasStateInputs | HasStateOutputs => requirement.kind == K::Gru,
         SplitComplexInputs => requirement.kind == K::ImageInput,

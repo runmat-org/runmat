@@ -1,6 +1,6 @@
 //! Conserved simplex geometry, ordering, affine steps and convergence.
 use super::*;
-pub(in crate::builtins::math::optim) fn geometry(policy: Policy, n: usize) -> BuiltinResult<usize> {
+pub(crate) fn geometry(policy: Policy, n: usize) -> BuiltinResult<usize> {
     let count = n
         .checked_add(1)
         .ok_or_else(|| policy.invalid("simplex geometry overflow"))?;

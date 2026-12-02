@@ -9,7 +9,14 @@ pub(super) fn field_name_type() -> crate::RuntimeError {
 
 pub(super) fn cell_element(value: &runmat_value::Value) -> crate::RuntimeError {
     let error = &runmat_builtins::ISFIELD_ERROR_CELL_ELEMENT_TYPE;
-    build(format!("{} (got {value:?})", error.message), error)
+    build(
+        format!(
+            "{} (got {__vt_value})",
+            error.message,
+            __vt_value = crate::value_text!(value)
+        ),
+        error,
+    )
 }
 
 pub(super) fn internal(message: impl Into<String>) -> crate::RuntimeError {

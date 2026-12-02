@@ -99,7 +99,8 @@ pub(in crate::builtins::table) fn table_public_properties(
     match stored_table_properties(object) {
         Some(Value::Struct(st)) => Ok(st.clone()),
         Some(other) => Err(invalid_variable(format!(
-            "table: invalid Properties storage {other:?}"
+            "table: invalid Properties storage {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
         None => Ok(default_properties(
             table_variable_names_from_object(object)?,

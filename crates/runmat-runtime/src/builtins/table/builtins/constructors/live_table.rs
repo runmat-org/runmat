@@ -192,7 +192,7 @@ fn preview(
     cell: impl Fn(usize, usize) -> BuiltinResult<UiTablePreviewText>,
 ) -> BuiltinResult<Preview> {
     let mut rows = Vec::new();
-    for row in 0..height.min(Preview::MAX_ROWS) {
+    for row in 0..height.min(Preview::MAX_DATA_ROWS) {
         let mut values = Vec::new();
         for col in 0..labels.len() {
             values.push(cell(row, col)?);
@@ -298,7 +298,9 @@ fn live_table_projection_keeps_exact_integers_and_caps_padding_and_geometry() {
         (display.total_rows(), display.total_columns()),
         (HEIGHT, WIDTH)
     );
-    assert_eq!(display.rows().len(), Preview::MAX_ROWS);
+    // Every row is carried; the host paints a scrolled window of them.
+    assert_eq!(display.rows().len(), HEIGHT);
+    assert_eq!(display.rows()[HEIGHT - 1][0], "0");
     assert_eq!(display.columns().len(), Preview::MAX_COLUMNS);
     assert_eq!(display.rows()[2][1], u64::MAX.to_string());
     assert!(project(1, [0.0, 0.0, f64::MAX, 180.0], &data).is_err());

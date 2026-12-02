@@ -56,7 +56,8 @@ pub(in crate::builtins::stats::summary::normalize) async fn value_to_input(
                 .collect(),
         }),
         other => Err(normalize_error(format!(
-            "normalize: unsupported input type {other:?}"
+            "normalize: unsupported input type {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

@@ -81,8 +81,13 @@ impl VerifiedStagedScriptGrant {
             .with_identifier("RunMat:GraphScriptWorkerAuthority")
             .build()
         };
+        // A certified empty hook inventory has no staged root and stands for
+        // "no attachments"; a staged receipt must match the attached digest.
+        let staged = attachments
+            .as_ref()
+            .is_some_and(|attachments| attachments.has_staged_root());
         if digest(admitted.request()).map_err(|_| invalid())? != self.assigned_graph_digest
-            || attachments.is_some() != self.attachment_digest.is_some()
+            || staged != self.attachment_digest.is_some()
         {
             return Err(invalid());
         }
@@ -129,10 +134,7 @@ fn script_attachment_digest(
     attachments: Option<&crate::supervisor::ExplicitGraphTaskHooks>,
 ) -> NativeExecutionResult<Option<Digest>> {
     attachments
-        .map(|attachment| {
-            attachment.require_data_only()?;
-            attachment.capture_identity()
-        })
+        .map(|attachment| attachment.capture_identity())
         .transpose()
         .map_err(NativeExecutionError::Protocol)
 }

@@ -244,7 +244,8 @@ pub(super) fn custom_partition(value: Value) -> BuiltinResult<PartitionSpec> {
         }
         other => {
             return Err(invalid_argument(format!(
-                "cvpartition: CustomPartition test sets must be logical, got {other:?}"
+                "cvpartition: CustomPartition test sets must be logical, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };

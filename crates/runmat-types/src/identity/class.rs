@@ -88,6 +88,14 @@ impl ClassIdentity {
         self == &expected
     }
 
+    /// Standard framework classes whose ordinary methods the host implements
+    /// as builtins (`matlab.unittest.TestCase` and
+    /// `matlab.unittest.plugins.Parallelizable`'s `storeIn`/`retrieveFrom`).
+    /// The runtime registry and selected receiver declarations both use this.
+    pub fn is_selected_framework_method_base(&self) -> bool {
+        self.is(standard::UNIT_TEST_CASE) || self.is(standard::UNIT_TEST_PARALLELIZABLE)
+    }
+
     /// Compatibility comparison for public class-query designators. Registry
     /// identities themselves retain their original case and source spelling.
     pub fn eq_ignore_ascii_case(&self, other: &ClassIdentity) -> bool {
@@ -317,6 +325,9 @@ pub mod standard {
     pub const CLASSIFICATION_LINEAR: StaticClassIdentity =
         StaticClassIdentity::new("ClassificationLinear");
     pub const CVPARTITION: StaticClassIdentity = StaticClassIdentity::new("cvpartition");
+    pub const LIME: StaticClassIdentity = StaticClassIdentity::new("lime");
+    pub const REGRESSION_LINEAR: StaticClassIdentity = StaticClassIdentity::new("RegressionLinear");
+    pub const REGRESSION_TREE: StaticClassIdentity = StaticClassIdentity::new("RegressionTree");
     pub const PROBABILITY_DISTRIBUTION: StaticClassIdentity =
         StaticClassIdentity::new("ProbabilityDistribution");
     pub const CALENDAR_DURATION: StaticClassIdentity = StaticClassIdentity::new("calendarDuration");
@@ -442,6 +453,16 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.plugins.TestRunnerPlugin");
     pub const UNIT_TEST_PARALLELIZABLE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.Parallelizable");
+    /// The base class of custom datastores.
+    pub const IO_DATASTORE: StaticClassIdentity = StaticClassIdentity::new("matlab.io.Datastore");
+    /// The mixin that gives a custom datastore subset, partition and shuffle.
+    pub const IO_DATASTORE_SUBSETTABLE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.io.datastore.Subsettable");
+    /// The base class of custom deep learning layers.
+    pub const NNET_LAYER: StaticClassIdentity = StaticClassIdentity::new("nnet.layer.Layer");
+    /// The mixin of custom layers that receive formatted dlarray inputs.
+    pub const NNET_FORMATTABLE: StaticClassIdentity =
+        StaticClassIdentity::new("nnet.layer.Formattable");
     pub const UNIT_TEST_XML_PLUGIN: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.XMLPlugin");
     pub const UNIT_TEST_RECORDING_PLUGIN: StaticClassIdentity =

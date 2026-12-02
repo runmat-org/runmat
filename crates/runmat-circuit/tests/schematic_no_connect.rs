@@ -6,16 +6,13 @@ use runmat_circuit::runtime::{self, CompileOptions, Files};
 
 const PATH: &str = "/p/reg.circuit";
 
-const CIRCUIT: &str = r#"runmat 0.7
-std 1
-
-circuit reg {
+const CIRCUIT: &str = r#"circuit reg {
     root = main
 
     sheet main {
-        component U1 = { part = "LDO-3V3-SOT23" }
-        component C1 = { part = "C0603-1U-50V" }
-        connect = [U1.VIN, "C1.1"]
+        component U1 : "LDO-3V3-SOT23"
+        component C1 : "C0603-1U-50V"
+        connect [U1.VIN, C1."1"]
         no_erc = [U1.GND]
     }
 }

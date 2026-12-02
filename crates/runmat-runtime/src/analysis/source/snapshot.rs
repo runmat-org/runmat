@@ -141,7 +141,7 @@ pub struct PreparedFeaSourceSnapshot {
     geometry: BTreeMap<LogicalSourcePath, Vec<u8>>,
     /// Geometry sources the host could not produce (a part that does not regenerate or a file
     /// it could not read), with the host's reason, reported by the check at the geometry's
-    /// `file =`.
+    /// `file =` or `design =`.
     geometry_failures: BTreeMap<LogicalSourcePath, SourceDiagnostic>,
 }
 

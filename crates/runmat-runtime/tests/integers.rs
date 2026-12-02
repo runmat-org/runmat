@@ -213,10 +213,10 @@ fn prod_native_preserves_integer_storage_while_default_is_double() {
 fn integer_class_and_string() {
     let i = Value::Int(IntValue::U16(42));
     let cls = runmat_runtime::call_builtin("class", [i.clone()].as_slice()).unwrap();
-    if let Value::String(s) = cls.value() {
-        assert_eq!(s, "uint16");
+    if let Value::CharArray(chars) = cls.value() {
+        assert_eq!(chars.row_string().as_deref(), Some("uint16"));
     } else {
-        panic!();
+        panic!("class must return a char row");
     }
     let s = runmat_runtime::call_builtin("string", [i].as_slice()).unwrap();
     if let Value::StringArray(sa) = s.value() {

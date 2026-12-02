@@ -612,9 +612,11 @@ pub async fn gather_tensor_async(
             Tensor::new(data, la.shape.clone())
                 .map_err(|e| build_runtime_error(format!("gather: {e}")).build())
         }
-        other => {
-            Err(build_runtime_error(format!("gather: unexpected value kind {other:?}")).build())
-        }
+        other => Err(build_runtime_error(format!(
+            "gather: unexpected value kind {__vt_other}",
+            __vt_other = crate::value_text!(other)
+        ))
+        .build()),
     }
 }
 
@@ -882,7 +884,8 @@ pub async fn download_native_values_async(
         .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
         .build()),
         other => Err(build_runtime_error(format!(
-            "native download: unexpected provider value {other:?}"
+            "native download: unexpected provider value {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))
         .with_identifier("RunMat:gpu:ProviderPayloadMismatch")
         .with_gpu_gather_retry(crate::GpuGatherRetry::Never)

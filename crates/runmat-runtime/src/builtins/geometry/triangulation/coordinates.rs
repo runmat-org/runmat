@@ -125,7 +125,8 @@ pub(super) fn numeric_tensor(value: &Value, builtin: &'static str) -> BuiltinRes
                 .map_err(invalid)
         }
         other => Err(invalid(format!(
-            "{builtin}: expected numeric input, got {other:?}"
+            "{builtin}: expected numeric input, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

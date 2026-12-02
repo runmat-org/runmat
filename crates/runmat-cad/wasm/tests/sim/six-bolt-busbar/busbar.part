@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // A six-bolt EV module busbar in Cu-ETP copper (C11000): a 200 x 30 x 2 mm strap with R5 corners
 // that collects six cells on M8 terminal bolts at a 27 mm pitch and hands their current to the
 // module's output cable on one M10 bolt at its far end.
@@ -9,6 +6,9 @@ std 1
 // loses about 3.4 W, which still air (10 W/m^2/K over its 12,400 mm^2) carries off at about
 // 31 K over ambient: about 56 degC at 25 degC, under the 85 degC limit.
 // Change `thickness`, `width` or the bolt pitch and re-run the study.
+
+import { copper_c11000 } from "./materials.module"
+
 part busbar {
     input length : length = 200 mm
     input width : length = 30 mm
@@ -39,21 +39,21 @@ part busbar {
     feature cell_bolts = hole(
         face = feature.strap.face.end,
         at = {
-            c1 = point(input.first_bolt, let.mid, input.thickness),
-            c2 = point(input.first_bolt + input.pitch, let.mid, input.thickness),
-            c3 = point(input.first_bolt + input.pitch * 2, let.mid, input.thickness),
-            c4 = point(input.first_bolt + input.pitch * 3, let.mid, input.thickness),
-            c5 = point(input.first_bolt + input.pitch * 4, let.mid, input.thickness),
+            c1 = point(input.first_bolt, let.mid, input.thickness)
+            c2 = point(input.first_bolt + input.pitch, let.mid, input.thickness)
+            c3 = point(input.first_bolt + input.pitch * 2, let.mid, input.thickness)
+            c4 = point(input.first_bolt + input.pitch * 3, let.mid, input.thickness)
+            c5 = point(input.first_bolt + input.pitch * 4, let.mid, input.thickness)
             c6 = point(input.first_bolt + input.pitch * 5, let.mid, input.thickness)
         },
         diameter = input.cell_hole,
-        through_all
+        through_all = true,
     )
     feature output_bolt = hole(
         face = feature.strap.face.end,
         at = { out = point(input.length - input.output_inset, let.mid, input.thickness) },
         diameter = input.output_hole,
-        through_all
+        through_all = true,
     )
 
     region cell_bolt_1 : face = { select = [feature.cell_bolts.face.wall(c1)], expect = exactly_one, label = "Cell bolt 1" }
@@ -62,7 +62,11 @@ part busbar {
     region cell_bolt_4 : face = { select = [feature.cell_bolts.face.wall(c4)], expect = exactly_one, label = "Cell bolt 4" }
     region cell_bolt_5 : face = { select = [feature.cell_bolts.face.wall(c5)], expect = exactly_one, label = "Cell bolt 5" }
     region cell_bolt_6 : face = { select = [feature.cell_bolts.face.wall(c6)], expect = exactly_one, label = "Cell bolt 6" }
-    region output_bolt : face = { select = [feature.output_bolt.face.wall(out)], expect = exactly_one, label = "Output bolt" }
+    region output_bolt : face = {
+        select = [feature.output_bolt.face.wall(out)]
+        expect = exactly_one
+        label = "Output bolt"
+    }
     region exterior : face = {
         select = [
             feature.strap.face.start,
@@ -74,11 +78,17 @@ part busbar {
             feature.strap.face.side(strap_s.top),
             feature.strap.face.side(strap_s.corner_tl),
             feature.strap.face.side(strap_s.left),
-            feature.strap.face.side(strap_s.corner_bl)
-        ],
-        expect = at_least_one,
-        label = "Exterior"
+            feature.strap.face.side(strap_s.corner_bl),
+        ]
+        expect = one_or_more
+        label = Exterior
     }
 
-    output busbar = { body = feature.strap.body, label = "Busbar", part_number = "BB-0604", material = "copper_c11000", color = "#C8794A" }
+    output busbar = {
+        body = feature.strap.body
+        part_number = "BB-0604"
+        material = copper_c11000
+        color = "#C8794A"
+        label = Busbar
+    }
 }

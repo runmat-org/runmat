@@ -66,6 +66,20 @@ pub(super) fn project(
         });
     }
 
+    for meta in &mut axes_metadata {
+        meta.legend_order = meta
+            .legend_order
+            .iter()
+            .filter_map(|plot| {
+                remap
+                    .plots
+                    .iter()
+                    .find(|entry| entry.source == *plot)
+                    .map(|entry| entry.destination)
+            })
+            .collect();
+    }
+
     if axes_metadata.is_empty() {
         axes_metadata.push(Figure::initial_axes_metadata(source.kind()));
         axes_grid_cells.push(None);
@@ -95,6 +109,7 @@ pub(super) fn project(
         number_title: source.number_title,
         visible: source.visible,
         position: source.position,
+        position_explicit: source.position_explicit,
         title: None,
         sg_title: plan
             .include_super_title
@@ -182,6 +197,7 @@ fn project_axes_metadata(
         retired: source.retired,
         colormap_length: source.colormap_length,
         y_direction: source.y_direction,
+        ruler: source.ruler.clone(),
         presentation: source.presentation,
         next_plot: source.next_plot,
         axes_kind: source.axes_kind,
@@ -216,6 +232,7 @@ fn project_axes_metadata(
         y_tick_format: source.y_tick_format.clone(),
         x_tick_label_rotation: source.x_tick_label_rotation,
         y_tick_label_rotation: source.y_tick_label_rotation,
+        tick_label_interpreter: source.tick_label_interpreter.clone(),
         x_limits: source.x_limits,
         y_limits: source.y_limits,
         z_limits: source.z_limits,
@@ -270,6 +287,12 @@ fn project_axes_metadata(
             source.legend_style.clone()
         } else {
             Default::default()
+        },
+        // Source plot indices here; remapped once the projected plot list exists.
+        legend_order: if selected(FigureDecoration::Legend) {
+            source.legend_order.clone()
+        } else {
+            Vec::new()
         },
         world_text_annotations: annotations,
     };

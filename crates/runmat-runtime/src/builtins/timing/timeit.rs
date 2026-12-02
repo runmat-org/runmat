@@ -16,9 +16,9 @@ use runmat_builtins::{
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
+pub mod bench;
 mod measurement;
-#[cfg(not(target_arch = "wasm32"))]
-mod profiling;
+pub(crate) mod profiling;
 use measurement::{collect_samples, compute_median, determine_loop_count};
 
 const TARGET_BATCH_SECONDS: f64 = 0.005;
@@ -321,7 +321,10 @@ fn prepare_callable(
             num_outputs,
         }),
         other => Err(timeit_error_with_message(
-            format!("timeit: first argument must be a function handle, got {other:?}"),
+            format!(
+                "timeit: first argument must be a function handle, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             &TIMEIT_ERROR_FIRST_ARG_KIND,
         )),
     }

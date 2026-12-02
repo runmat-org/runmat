@@ -64,7 +64,6 @@ impl<'a> SelectedHandleMutation<'a> {
 
     /// Check a read-only consumer of the same rooted generation. Release the
     /// value guard before the caller performs any console or host effect.
-    #[cfg(test)]
     pub(crate) fn check_current(&self) -> Result<(), HandleMutationError> {
         self.check_invocation()?;
         let target =

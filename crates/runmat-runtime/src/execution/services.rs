@@ -30,6 +30,10 @@ pub enum DeferredInvocation {
         context: runmat_execution::ProgramInvocationContext,
         arguments: Vec<Value>,
         requested_outputs: usize,
+        /// The selected body whose code contains a parallel region: the root
+        /// of the executing frame's static definition graph. `None` for a
+        /// region in the primary program and for every other callable.
+        region_owner: Option<Box<runmat_value::BoundFunctionBinding>>,
     },
 }
 
@@ -191,6 +195,19 @@ pub struct DurableJobOptions {
     /// Absolute folder a local job starts in (MATLAB `CurrentFolder`).
     /// `None` keeps the worker process folder.
     pub current_folder: Option<String>,
+    /// `[min max]` workers of the pool the job's worker opens (MATLAB
+    /// `Pool`). `None` runs the job on one worker.
+    pub pool: Option<[u32; 2]>,
+    /// Computational threads each job worker starts with (MATLAB cluster
+    /// `NumThreads`). `None` keeps the worker's automatic selection.
+    pub num_threads: Option<u32>,
+    /// Job store of the cluster that submits the job (MATLAB
+    /// `JobStorageLocation`). `None` uses the host's default store.
+    pub job_storage_location: Option<std::path::PathBuf>,
+    /// `taskStartup.m` and `taskFinish.m` from the job's `AdditionalPaths`
+    /// or the installation's `toolbox/parallel/user` folder. The worker runs
+    /// one only when `AttachedFiles` has none.
+    pub task_hooks: Vec<runmat_execution::SearchPathTaskHook>,
 }
 
 /// Historical states require evidence from the issuing scheduler, not ordering
@@ -228,19 +245,16 @@ pub enum TaskRetention {
 }
 
 pub trait RuntimeExecutionServices {
-    #[cfg(not(target_arch = "wasm32"))]
     fn selected_parquet_pool(&self) -> Result<PoolSnapshot, ExecutionServiceError> {
         Err(ExecutionServiceError::Infrastructure(
             "the selected execution adapter has no bounded local Parquet workers".into(),
         ))
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn check_selected_parquet_pool(&self, pool: &PoolHandle) -> Result<(), ExecutionServiceError> {
         self.inspect_pool(pool).map(|_| ())
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn execute_selected_parquet_wave<'a>(
         &'a self,
         _pool: &PoolHandle,
@@ -306,9 +320,11 @@ pub trait RuntimeExecutionServices {
         backend: Option<PoolBackend>,
         minimum: u32,
         maximum: u32,
+        num_threads: Option<u32>,
     ) -> Result<PoolSnapshot, ExecutionServiceError> {
         if minimum > 0 && minimum == maximum {
             return self.ensure_pool(PoolRequest {
+                num_threads,
                 backend,
                 workers: Some(minimum),
             });
@@ -551,6 +567,19 @@ pub trait RuntimeExecutionServices {
     /// without a local scheduler report none.
     fn local_cluster_capacity(&self) -> Option<LocalClusterCapacity> {
         None
+    }
+    /// Jobs in the local cluster's job store that this service can inspect
+    /// and fetch, oldest first (MATLAB `cluster.Jobs`). Native services list
+    /// the supervisor's jobs, including jobs other sessions submitted.
+    /// `store` selects a cluster's `JobStorageLocation`; `None` lists the
+    /// host's default store.
+    fn list_local_jobs(
+        &self,
+        _store: Option<&std::path::Path>,
+    ) -> Result<Vec<JobHandle>, ExecutionServiceError> {
+        Err(ExecutionServiceError::Failed(
+            "this execution backend has no local job store to list".into(),
+        ))
     }
     fn inspect_job(
         &self,
@@ -900,6 +929,7 @@ impl RuntimeExecutionServices for RuntimeExecutionService {
         backend: Option<PoolBackend>,
         minimum: u32,
         maximum: u32,
+        num_threads: Option<u32>,
     ) -> Result<PoolSnapshot, ExecutionServiceError> {
         if minimum != 1 || maximum < minimum {
             return Err(ExecutionServiceError::Failed(
@@ -907,6 +937,7 @@ impl RuntimeExecutionServices for RuntimeExecutionService {
             ));
         }
         self.ensure_pool(PoolRequest {
+            num_threads,
             backend,
             workers: Some(1),
         })
@@ -1274,15 +1305,17 @@ mod tests {
     fn serial_pool_ranges_reject_before_changing_pool_state() {
         let service = RuntimeExecutionService::new();
         for (minimum, maximum) in [(2, 4), (0, 1), (4, 1)] {
-            assert!(service.ensure_pool_range(None, minimum, maximum).is_err());
+            assert!(service
+                .ensure_pool_range(None, minimum, maximum, None)
+                .is_err());
             assert!(service.current_pool().unwrap().is_none());
         }
-        let first = service.ensure_pool_range(None, 1, 4).unwrap();
+        let first = service.ensure_pool_range(None, 1, 4, None).unwrap();
         assert_eq!(first.workers, 1);
-        assert!(service.ensure_pool_range(None, 2, 4).is_err());
+        assert!(service.ensure_pool_range(None, 2, 4, None).is_err());
         assert_eq!(service.current_pool().unwrap().unwrap(), first);
         assert!(service
-            .ensure_pool_range(Some(PoolBackend::LocalProcesses), 1, 4)
+            .ensure_pool_range(Some(PoolBackend::LocalProcesses), 1, 4, None)
             .is_err());
         assert_eq!(service.current_pool().unwrap().unwrap(), first);
     }

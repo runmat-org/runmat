@@ -431,6 +431,7 @@ mod tests {
         .unwrap();
         ReservedProgramExecutionRequest::new(
             ProgramExecutionRequest {
+                controls: Default::default(),
                 schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,

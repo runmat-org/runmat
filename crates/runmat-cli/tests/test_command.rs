@@ -249,13 +249,120 @@ end
     std::fs::remove_file(&consumed).unwrap();
     let language_listing = run_language("buildtool -tasks -buildFile '..'\n");
     assert!(language_listing.status.success(), "{language_listing:#?}");
+    // Names are padded to one column, as MATLAB lists them.
     assert!(String::from_utf8_lossy(&language_listing.stdout)
-        .contains("make - Produce the fixture marker."));
+        .lines()
+        .any(|line| line.starts_with("make ") && line.ends_with(" - Produce the fixture marker.")));
     assert!(!marker.exists() && !consumed.exists());
     let language_default = run_language("buildtool -buildFile '..'\n");
     assert!(language_default.status.success(), "{language_default:#?}");
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
     std::fs::remove_file(&marker).unwrap();
+    // Bare `buildtool` runs the default tasks with no words; it requests no
+    // output, so `ans` keeps its value whether or not the statement is
+    // suppressed.
+    for bare in [
+        "cd('..');\nans = 17;\nbuildtool;\nassert(ans == 17);\n",
+        "cd('..');\nbuildtool\n",
+    ] {
+        let bare_default = run_language(bare);
+        assert!(bare_default.status.success(), "{bare_default:#?}");
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
+        std::fs::remove_file(&marker).unwrap();
+    }
+    // The function form with literal text arguments is the same command.
+    let function_form = run_language(
+        "buildtool(\"consume\",'-buildFile','..',\"-skip\",\"prepare\",'-skip','guard');\n",
+    );
+    assert!(function_form.status.success(), "{function_form:#?}");
+    assert!(!marker.exists());
+    assert_eq!(std::fs::read_to_string(&consumed).unwrap(), "consumer ran");
+    std::fs::remove_file(&consumed).unwrap();
+    // Function-form arguments may be variables.
+    let variable_form = run_language(
+        "task = \"consume\"; skip = 'prepare';\nbuildtool(task,'-buildFile','..',\"-skip\",skip,'-skip','guard');\n",
+    );
+    assert!(variable_form.status.success(), "{variable_form:#?}");
+    assert!(!marker.exists());
+    assert_eq!(std::fs::read_to_string(&consumed).unwrap(), "consumer ran");
+    std::fs::remove_file(&consumed).unwrap();
+    // Task arguments in command syntax reach the named task only.
+    let arguments_path = project.join("arguments.txt");
+    let _ = std::fs::remove_file(&arguments_path);
+    let task_arguments = run_language("buildtool argTwo('abc') -buildFile '..'\n");
+    assert!(task_arguments.status.success(), "{task_arguments:#?}");
+    assert_eq!(
+        std::fs::read_to_string(&arguments_path).unwrap(),
+        "prerequisite two:abc "
+    );
+    std::fs::remove_file(&arguments_path).unwrap();
+    // Build output: per-task lines at the default verbosity, then a summary.
+    let output = run_language("buildtool -buildFile '..'\n");
+    assert!(output.status.success(), "{output:#?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for line in [
+        "** Starting prepare",
+        "** Finished prepare",
+        "** Starting make",
+        "** Finished make",
+        "Build Successful:",
+        "    2 Tasks: 0 Failed, 0 Skipped",
+        "sec total build time",
+    ] {
+        assert!(stdout.contains(line), "missing {line:?} in {stdout}");
+    }
+    std::fs::remove_file(&marker).unwrap();
+    let terse = run_language("buildtool make -buildFile '..' -verbosity Terse\n");
+    assert!(terse.status.success(), "{terse:#?}");
+    let stdout = String::from_utf8_lossy(&terse.stdout);
+    assert!(stdout.contains("Build Successful:") && !stdout.contains("** Starting"));
+    std::fs::remove_file(&marker).unwrap();
+    let silent = run_language("buildtool make -buildFile '..' -verbosity none\n");
+    assert!(silent.status.success(), "{silent:#?}");
+    assert!(!String::from_utf8_lossy(&silent.stdout).contains("Build"));
+    std::fs::remove_file(&marker).unwrap();
+    // -parallel and -ui run the build and warn about the missing owners.
+    let flagged = run_language("buildtool make -buildFile '..' -parallel -ui\n");
+    assert!(flagged.status.success(), "{flagged:#?}");
+    let all = format!(
+        "{}{}",
+        String::from_utf8_lossy(&flagged.stdout),
+        String::from_utf8_lossy(&flagged.stderr)
+    );
+    assert!(
+        all.contains("Test Browser") && all.contains("serially"),
+        "{all}"
+    );
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
+    std::fs::remove_file(&marker).unwrap();
+    // -init writes a starter buildfile.m once.
+    let fresh = workspace.path().join("fresh");
+    std::fs::create_dir_all(&fresh).unwrap();
+    let fresh_dir = fresh.display().to_string().replace('\'', "''");
+    let init = run_language(&format!("cd('{fresh_dir}');\nbuildtool -init\n"));
+    assert!(init.status.success(), "{init:#?}");
+    let starter = std::fs::read_to_string(fresh.join("buildfile.m")).unwrap();
+    assert!(
+        starter.contains("plan(\"check\") = CodeIssuesTask;"),
+        "{starter}"
+    );
+    let again = run_language(&format!("cd('{fresh_dir}');\nbuildtool -init\n"));
+    assert!(!again.status.success(), "{again:#?}");
+    // `matlab.buildtool.Task` without parentheses constructs a default Task.
+    let bare_class = run_language(
+        "t = matlab.buildtool.Task;\nassert(isa(t,'matlab.buildtool.Task'));\nassert(t.Name == \"\");\n",
+    );
+    assert!(bare_class.status.success(), "{bare_class:#?}");
+    // Task names: letters, digits, `_`, `-` and `.`; no leading dash.
+    let task_names = run_language(
+        "plan = buildplan;\nplan(\"b-1.x_y\") = matlab.buildtool.Task;\ncaught = '';\ntry\n    plan(\"-bad\") = matlab.buildtool.Task;\ncatch e\n    caught = e.identifier;\nend\nassert(strcmp(caught,'RunMat:buildplan:InvalidTaskName'));\nassert(numel(plan.Tasks) == 1);\n",
+    );
+    assert!(task_names.status.success(), "{task_names:#?}");
+    let listing_all = run_language("buildtool -tasks all -buildFile '..'\n");
+    assert!(listing_all.status.success(), "{listing_all:#?}");
+    assert!(String::from_utf8_lossy(&listing_all.stdout)
+        .lines()
+        .any(|line| line.starts_with("make ") && line.ends_with(" - Produce the fixture marker.")));
     let language_failure = run_language("buildtool fail -buildFile '..'\n");
     assert!(!language_failure.status.success(), "{language_failure:#?}");
     assert!(String::from_utf8_lossy(&language_failure.stderr).contains("fixture task failure"));
@@ -396,7 +503,7 @@ assert(strcmp(fileread('../marker.txt'),'prepare prepare '));
     );
     std::fs::write(&buildfile, buildfile_source).unwrap();
     assert!(methods.status.success(), "{methods:#?}");
-    assert!(String::from_utf8_lossy(&methods.stdout).contains("Running task 'consume'."));
+    assert!(String::from_utf8_lossy(&methods.stdout).contains("** Starting consume"));
     assert!(String::from_utf8_lossy(&methods.stderr).contains("fixture task failure"));
     assert_eq!(
         std::fs::read_to_string(&marker).unwrap(),

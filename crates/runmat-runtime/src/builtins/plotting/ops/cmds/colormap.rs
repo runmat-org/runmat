@@ -1,7 +1,7 @@
 use super::error::cmd_error_with_message;
 use crate::builtins::plotting::colormap_arrays::{colormap_tensor, parse_rgb_colormap_tensor};
 use crate::builtins::plotting::op_common::cmd_parsing::as_lower_str;
-use crate::builtins::plotting::properties::{resolve_plot_handle, PlotHandle};
+use crate::builtins::plotting::properties::PlotHandle;
 use crate::builtins::plotting::state::{
     axes_metadata_snapshot, colormap_length_for_axes, current_axes_state, current_colormap_length,
     current_figure_handle, figure_colormap_snapshot, set_colormap_for_axes_with_length,
@@ -39,7 +39,11 @@ pub fn colormap_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinRe
         };
     }
     if args.len() == 1 && !typed_integer(&args[0]) {
-        if let Ok(target) = resolve_plot_handle(&args[0], "colormap") {
+        if let Ok(target) =
+            crate::builtins::plotting::op_common::axes_target::resolve_axes_or_figure(
+                &args[0], "colormap",
+            )
+        {
             return query(target);
         }
     }
@@ -49,7 +53,9 @@ pub fn colormap_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinRe
                 "target must be a figure or axes graphics handle, not a typed integer",
             ));
         }
-        let target = resolve_plot_handle(&args[0], "colormap")?;
+        let target = crate::builtins::plotting::op_common::axes_target::resolve_axes_or_figure(
+            &args[0], "colormap",
+        )?;
         require_palette_target(&target)?;
         Some(target)
     } else {

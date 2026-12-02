@@ -24,6 +24,8 @@ mod native_path_intent;
 mod provider_path;
 mod captured_read;
 mod resource;
+#[cfg(not(target_arch = "wasm32"))]
+mod local_job_attachments;
 mod selected_provider;
 mod source_overlay;
 mod staged_output;
@@ -34,6 +36,7 @@ pub use file_lock::ExclusiveFileLock;
 mod publication;
 pub use publication::{AtomicCreateResult, AtomicReplaceOutcome, PublicationDurability};
 pub mod remote;
+pub mod remote_location;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod sandbox;
 #[cfg(target_arch = "wasm32")]
@@ -50,6 +53,8 @@ pub use dialog::*;
 pub use invocation::{
     register_invocation_filesystem_resolver, InvocationFilesystem, InvocationFilesystemSelection,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use local_job_attachments::LocalJobAttachmentFilesystem;
 pub use mapped_backing::{
     capture_mapped_backing, capture_mapped_backing_on, CapturedMappedBacking, FsMappedBacking,
     FsMappedWriteDisposition, FsMappedWriteFailure, FsMappedWriteOutcome,
@@ -67,7 +72,8 @@ pub use native_path::{
 pub use native_path_intent::NativePathIntent;
 pub use provider_path::{
     capture_provider_file_url, capture_provider_for_paths, capture_provider_path,
-    is_portable_relative, normalize_virtual_path, CapturedProviderPaths, FsPathNamespace,
+    is_portable_relative, logical_path_string, normalize_virtual_path, provider_for_captured_path,
+    CapturedProviderPaths, FsPathNamespace,
 };
 use provider_path::{capture_provider_many, capture_provider_pair};
 pub use remote::{RemoteFsConfig, RemoteFsProvider};
@@ -686,6 +692,16 @@ pub trait FsProvider: Send + Sync + 'static {
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
     /// Read an immutable version through the provider's normal authorization.
     /// Never fall back to a live head when the version is unavailable.
+    /// The version id and size that pin a file's current content as an
+    /// immutable run input. `read_version` and `read_version_range` given
+    /// that id read exactly that content later, or fail when it changed.
+    /// Remote-location backends implement it; others refuse.
+    async fn input_version(&self, _path: &Path) -> io::Result<(String, u64)> {
+        Err(io::Error::new(
+            ErrorKind::Unsupported,
+            "this storage cannot pin file versions",
+        ))
+    }
     async fn read_version(
         &self,
         _path: &Path,
@@ -1122,6 +1138,16 @@ fn provider_state_lock() -> &'static RwLock<ProviderState> {
     })
 }
 
+static PROVIDER_OVERRIDE_LOCK_ORDER: OnceCell<fn() -> Option<&'static str>> = OnceCell::new();
+
+/// Install a lock-order check for [`provider_override_lock`]. Test fixtures
+/// whose locks must be taken after the provider lock register a function
+/// that names such a lock when the current thread holds it. The first
+/// registration wins; later ones are ignored.
+pub fn set_provider_override_lock_order_check(check: fn() -> Option<&'static str>) {
+    let _ = PROVIDER_OVERRIDE_LOCK_ORDER.set(check);
+}
+
 thread_local! {
     static PROVIDER_OVERRIDE_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -1144,11 +1170,19 @@ impl Drop for ProviderOverrideGuard {
 ///
 /// Re-entrant on one thread, so a test helper that takes the lock can run
 /// inside a test that already holds it. Test lock order: this lock first, then
-/// any GC or runtime test-state lock; taking it after one of those can
-/// deadlock against a test that takes them in the documented order.
+/// any GC or runtime test-state lock. The outermost acquisition panics when a
+/// registered lock-order check reports that the current thread already holds
+/// one of those later locks; taking the locks in the other order could
+/// deadlock against a thread that takes them in order.
 pub fn provider_override_lock() -> ProviderOverrideGuard {
     let outermost = PROVIDER_OVERRIDE_DEPTH.with(|depth| depth.get() == 0);
     let guard = outermost.then(|| {
+        if let Some(held) = PROVIDER_OVERRIDE_LOCK_ORDER.get().and_then(|check| check()) {
+            panic!(
+                "the filesystem provider lock was requested while this thread holds {held}; \
+                 take the provider lock first"
+            );
+        }
         PROVIDER_OVERRIDE_LOCK
             .get_or_init(|| Mutex::new(()))
             .lock()
@@ -1646,16 +1680,26 @@ pub async fn data_upload_chunk_async(
 
 /// Copy a file from `from` to `to`, truncating the destination when it exists.
 /// Returns the number of bytes written, matching `std::fs::copy`.
+/// Either side may be a remote location; each side uses its own provider.
 pub fn copy_file(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
-    let (provider, from, to) = capture_provider_pair(from.as_ref(), to.as_ref())?;
+    let (source, from, target, to) = if remote_location::is_remote_location(from.as_ref())
+        || remote_location::is_remote_location(to.as_ref())
+    {
+        let (source, from) = capture_provider_path(from.as_ref())?;
+        let (target, to) = capture_provider_path(to.as_ref())?;
+        (source, from, target, to)
+    } else {
+        let (provider, from, to) = capture_provider_pair(from.as_ref(), to.as_ref())?;
+        (Arc::clone(&provider), from, provider, to)
+    };
     let mut reader = OpenOptions::new()
         .read(true)
-        .open_on(provider.as_ref(), &from)?;
+        .open_on(source.as_ref(), &from)?;
     let mut writer = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
-        .open_on(provider.as_ref(), &to)?;
+        .open_on(target.as_ref(), &to)?;
     io::copy(&mut reader, &mut writer)
 }
 
@@ -1690,7 +1734,7 @@ pub fn copy_file_on(provider: &dyn FsProvider, from: &Path, to: &Path) -> io::Re
 
 #[path = "copy_stream.rs"]
 mod copy_stream;
-pub use copy_stream::{copy_file_on_async, FsCopyCheckpoint, FsCopyError};
+pub use copy_stream::{copy_file_between_async, copy_file_on_async, FsCopyCheckpoint, FsCopyError};
 
 #[cfg(test)]
 #[path = "copy_tests.rs"]

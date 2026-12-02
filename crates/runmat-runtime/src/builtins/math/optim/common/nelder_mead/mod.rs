@@ -4,9 +4,9 @@ use crate::{BuiltinResult, RuntimeError};
 mod model;
 mod geometry;
 mod iteration;
-pub(in crate::builtins::math::optim) use geometry::geometry;
-pub(in crate::builtins::math::optim) use iteration::minimize;
-pub(in crate::builtins::math::optim) use model::{
+pub(crate) use geometry::geometry;
+pub(crate) use iteration::minimize;
+pub(crate) use model::{
     Controls, Events, Initial, Measurement, Oracle, OracleStop, Outcome, Point, Policy, Procedure,
     Reason,
 };

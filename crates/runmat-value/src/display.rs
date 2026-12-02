@@ -335,8 +335,8 @@ impl fmt::Display for Value {
             Value::Complex(re, im) => write_complex_number(f, *re, *im, get_display_format()),
             Value::Bool(b) => write!(f, "{}", if *b { 1 } else { 0 }),
             Value::LogicalArray(la) => write!(f, "{la}"),
-            Value::String(StringElement::Text(text)) => write!(f, "'{text}'"),
-            Value::String(StringElement::Missing) => write!(f, "<missing>"),
+            // A string scalar displays with double quotes, as in MATLAB.
+            Value::String(element) => crate::array::format::write_string_element(f, element),
             Value::StringArray(sa) => write!(f, "{sa}"),
             Value::CharArray(ca) => write!(f, "{ca}"),
             Value::Tensor(m) => write!(f, "{m}"),
@@ -406,12 +406,15 @@ impl fmt::Display for Value {
             }
             Value::BoundFunctionHandle(handle) => write!(f, "@{}", handle.name),
             Value::ScopedFunctionHandle(_) => write!(f, "@<invocation-scoped callable>"),
-            Value::Closure(c) => write!(
-                f,
-                "<closure {} captures={}>",
-                c.function_name,
-                c.captures.len()
-            ),
+            Value::Closure(c) => match c.source_text() {
+                Some(text) => write!(f, "{text}"),
+                None => write!(
+                    f,
+                    "<closure {} captures={}>",
+                    c.function_name,
+                    c.captures.len()
+                ),
+            },
             Value::ClassRef(name) => write!(f, "<class {name}>"),
             Value::MException(e) => write!(
                 f,

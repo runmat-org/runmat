@@ -12,6 +12,9 @@ pub(super) fn inherit_caller_settings(
     if let Some(preferences) = ports.preferences() {
         child = child.with_preferences(preferences.clone());
     }
+    if let Some(installation) = ports.installation_settings() {
+        child = child.with_installation_settings(installation.clone());
+    }
     if let Some(user_path) = ports.user_path() {
         child = child.with_user_path(user_path.clone());
     }

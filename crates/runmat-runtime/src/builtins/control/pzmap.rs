@@ -201,7 +201,10 @@ impl PoleZeroMap {
             }
             other => {
                 return Err(pzmap_error(
-                    format!("pzmap: expected a tf or ss object, got {other:?}"),
+                    format!(
+                        "pzmap: expected a tf or ss object, got {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                     &PZMAP_ERROR_INVALID_MODEL,
                 ));
             }
@@ -541,6 +544,7 @@ mod tests {
     #[cfg(feature = "plot-core")]
     #[test]
     fn statement_form_plots_without_error() {
+        let _plot = crate::builtins::plotting::lock_plot_test_context();
         let sys = tf(vec![1.0, 2.0], vec![1.0, 3.0, 4.0]);
         let _guard = crate::output_count::push_output_count(Some(0)).expect("output-count scope");
         let result = run_pzmap(sys, Vec::new()).expect("pzmap");
@@ -550,6 +554,7 @@ mod tests {
     #[cfg(feature = "plot-core")]
     #[test]
     fn statement_form_accepts_multiple_systems() {
+        let _plot = crate::builtins::plotting::lock_plot_test_context();
         let first = tf(vec![1.0], vec![1.0, 1.0]);
         let second = tf(vec![1.0, 2.0], vec![1.0, 3.0, 4.0]);
         let _guard = crate::output_count::push_output_count(Some(0)).expect("output-count scope");
@@ -560,6 +565,7 @@ mod tests {
     #[cfg(feature = "plot-core")]
     #[test]
     fn statement_form_accepts_styles_per_system() {
+        let _plot = crate::builtins::plotting::lock_plot_test_context();
         let _ = crate::builtins::plotting::clear_figure(None);
         let first = tf(vec![1.0, 2.0], vec![1.0, 3.0]);
         let second = tf(vec![1.0, 4.0], vec![1.0, 5.0]);
@@ -575,6 +581,7 @@ mod tests {
     #[cfg(feature = "plot-core")]
     #[test]
     fn marker_series_pair_poles_and_zeros_with_same_color() {
+        let _plot = crate::builtins::plotting::lock_plot_test_context();
         let eval = PoleZeroMap {
             poles: vec![Complex64::new(-1.0, 0.0)],
             zeros: vec![Complex64::new(-2.0, 0.0)],
@@ -598,6 +605,7 @@ mod tests {
     #[cfg(feature = "plot-core")]
     #[test]
     fn statement_form_rejects_invalid_style_tokens() {
+        let _plot = crate::builtins::plotting::lock_plot_test_context();
         let sys = tf(vec![1.0], vec![1.0, 1.0]);
         let _guard = crate::output_count::push_output_count(Some(0)).expect("output-count scope");
         let err = run_pzmap(sys, vec![Value::from("foo")]).expect_err("invalid style");

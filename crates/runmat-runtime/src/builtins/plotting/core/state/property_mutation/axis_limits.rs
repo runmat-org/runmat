@@ -139,6 +139,26 @@ pub(crate) fn set_axis_tick_angles_for_axes_for_property(
     Ok(())
 }
 
+pub(crate) fn set_tick_label_interpreter_for_axes_for_property(
+    property: &PropertyMutationTarget,
+
+    handle: FigureHandle,
+    axes_index: usize,
+    interpreter: Option<String>,
+) -> Result<(), FigureError> {
+    let figure_clone = {
+        let mut reg = property.registry(PropertyLocation::Axes(handle, axes_index))?;
+        let state = existing_axes_state_mut(&mut reg, handle, axes_index)?;
+        state
+            .figure
+            .set_axes_tick_label_interpreter(axes_index, interpreter);
+        state.revision = state.revision.wrapping_add(1);
+        state.figure.clone()
+    };
+    property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
+    Ok(())
+}
+
 pub(crate) fn set_axis_z_limits_preserving_selection_for_property(
     property: &PropertyMutationTarget,
 

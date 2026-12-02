@@ -96,7 +96,9 @@ impl CapturedXmlPath {
             Self::Exact(path) => Ok(path),
             Self::AwaitingFilename(owner) => {
                 let path = value_to_path(filename, operation.name(), "filename")?;
-                Ok(owner.resolve(path))
+                owner
+                    .resolve(path)
+                    .map_err(|error| xml_io_error(operation, error))
             }
         }
     }

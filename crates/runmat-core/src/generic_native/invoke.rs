@@ -685,6 +685,7 @@ pub(crate) async fn invoke(
                 .source_id
                 .and_then(|source| source.resolve_in(&runtime))
                 .map(|source_id| user_functions::SourceFunctionInfo {
+                    source_text: function.source_text.clone(),
                     source_id,
                     name: function.display_name.clone(),
                     function: function.function.0,
@@ -797,7 +798,10 @@ fn normalize_outputs(
     outputs: Vec<Value>,
     requested_outputs: usize,
 ) -> Result<ValueSequence, runmat_runtime::RuntimeError> {
-    if outputs.len() != requested_outputs {
+    // At nargout 0 (a call statement) the callee returns its first output
+    // only when it assigned one (MATLAB R2026a nargout Tips).
+    let optional_first = requested_outputs == 0 && outputs.len() == 1;
+    if outputs.len() != requested_outputs && !optional_first {
         return Err(super::error::stage(
             "NativeOutputArity",
             format!(
@@ -806,7 +810,7 @@ fn normalize_outputs(
             ),
         ));
     }
-    Ok(if requested_outputs == 1 {
+    Ok(if requested_outputs == 1 || optional_first {
         ValueSequence::single(
             outputs
                 .into_iter()

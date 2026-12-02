@@ -96,6 +96,18 @@ pub fn zoom_builtin(
             }
         }
         (1, Some(single), _) => {
+            // zoom(fig) toggles the Figure's mode; h = zoom(fig) returns its
+            // zoom object.
+            if let Some(ZoomTarget::Figure(figure)) = lease_zoom_target(single)? {
+                if requested_outputs() == 0 {
+                    set_zoom_mode_for_figure(figure, ZoomModeCommand::Toggle)
+                        .map_err(|err| invalid(err.to_string()))?;
+                    return Ok(status());
+                }
+                let snapshot =
+                    zoom_state_snapshot(figure, None).map_err(|err| invalid(err.to_string()))?;
+                return zoom_object_from_snapshot(runtime.as_ref(), snapshot);
+            }
             if let Some(option) = super::style::value_as_string(single).map_err(|source| {
                 crate::builtins::plotting::plotting_error_with_source(
                     "zoom",
@@ -121,8 +133,8 @@ pub fn zoom_builtin(
                 .map_err(|err| invalid(err.to_string()))?;
             Ok(status())
         }
-        (2, Some(target), Some(command)) => {
-            let target = resolve_zoom_target(target)?;
+        (2, Some(target_value), Some(command)) => {
+            let target = resolve_zoom_target(target_value)?;
             if let Some(option) = super::style::value_as_string(command).map_err(|source| {
                 crate::builtins::plotting::plotting_error_with_source(
                     "zoom",
@@ -131,6 +143,7 @@ pub fn zoom_builtin(
                 )
             })? {
                 apply_option_to_target(target, &option)?;
+                stage_selected_target(runtime.as_ref(), target_value)?;
                 return Ok(status());
             }
             let factor = numeric_scalar(command)
@@ -156,7 +169,49 @@ enum ZoomTarget {
     Axes(FigureHandle, usize),
 }
 
+/// A uifigure or UIAxes object carries an exact receiver lease: select it
+/// through that lease. None for numeric handles, which keep the legacy route.
+fn lease_zoom_target(value: &Value) -> BuiltinResult<Option<ZoomTarget>> {
+    let Some(selected) =
+        crate::builtins::plotting::properties::select_graphics_property(value, BUILTIN_NAME)?
+    else {
+        return Ok(None);
+    };
+    match selected.receiver().kind() {
+        runmat_value::GraphicsReceiverKind::Figure { figure } => {
+            Ok(Some(ZoomTarget::Figure(FigureHandle::from(figure))))
+        }
+        runmat_value::GraphicsReceiverKind::Axes { figure, index } => {
+            Ok(Some(ZoomTarget::Axes(FigureHandle::from(figure), index)))
+        }
+        _ => Err(invalid("target must be a figure or axes handle")),
+    }
+}
+
+/// A selected presenter (a bound uifigure) shows the mode change on its
+/// next flush, like any other property change of that Figure.
+fn stage_selected_target(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+) -> BuiltinResult<()> {
+    let Some(runtime) = runtime else {
+        return Ok(());
+    };
+    let Some(selected) =
+        crate::builtins::plotting::properties::select_graphics_property(value, BUILTIN_NAME)?
+    else {
+        return Ok(());
+    };
+    if let Some(service) = runtime.service_ports().graphics_presentation() {
+        service.stage_scene(selected.figure_receiver().clone())?;
+    }
+    Ok(())
+}
+
 fn resolve_zoom_target(value: &Value) -> BuiltinResult<ZoomTarget> {
+    if let Some(target) = lease_zoom_target(value)? {
+        return Ok(target);
+    }
     match resolve_plot_handle(value, BUILTIN_NAME).map_err(|err| invalid(err.message))? {
         PlotHandle::Figure(handle) => Ok(ZoomTarget::Figure(handle)),
         PlotHandle::Axes(handle, axes) => Ok(ZoomTarget::Axes(handle, axes)),

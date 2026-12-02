@@ -12,10 +12,9 @@ mod legacy_index;
 pub use class_declarations::{
     standard_class_array_shape, standard_class_declaration, standard_class_is_subclass,
     CALENDAR_DAYS_PROPERTY, CALENDAR_MONTHS_PROPERTY, DATETIME_SERIAL_PROPERTY,
-    DLARRAY_DATA_PROPERTY, DURATION_DAYS_PROPERTY,
+    DLARRAY_DATA_PROPERTY, DURATION_DAYS_PROPERTY, NNET_LAYER_PROPERTIES,
 };
 #[doc(hidden)]
-pub use class_declarations::{PortfolioCall, PortfolioProperty};
 pub use class_declarations::{
     BILSTM_LAYER_CLASS, CLASSIFICATION_OUTPUT_LAYER_CLASS, CONVOLUTION_1D_LAYER_CLASS,
     DROPOUT_LAYER_CLASS, ELU_LAYER_CLASS, FEATURE_INPUT_LAYER_CLASS, FULLY_CONNECTED_LAYER_CLASS,

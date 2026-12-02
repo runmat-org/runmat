@@ -336,7 +336,11 @@ async fn real_coordinate_data_from_value(
         }
         other => Err(error_with_detail(
             &ERROR_INVALID_INPUT,
-            format!("{} must be numeric, got {other:?}", operand.label()),
+            format!(
+                "{} must be numeric, got {__vt_other}",
+                operand.label(),
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -391,7 +395,11 @@ async fn numeric_data_from_value(
         }
         other => Err(error_with_detail(
             &ERROR_INVALID_INPUT,
-            format!("{} must be numeric, got {other:?}", operand.label()),
+            format!(
+                "{} must be numeric, got {__vt_other}",
+                operand.label(),
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

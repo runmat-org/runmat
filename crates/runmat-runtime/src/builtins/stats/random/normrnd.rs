@@ -201,7 +201,10 @@ async fn scalar_f64(value: &Value) -> crate::BuiltinResult<f64> {
     scalar.ok_or_else(|| {
         normrnd_error_with(
             &NORMRND_ERROR_INVALID_ARGUMENT,
-            format!("normrnd: expected scalar parameter, got {value:?}"),
+            format!(
+                "normrnd: expected scalar parameter, got {__vt_value}",
+                __vt_value = crate::value_text!(value)
+            ),
         )
     })
 }
@@ -234,7 +237,10 @@ async fn parse_shape_args(
             None => {
                 return Err(normrnd_error_with(
                     &NORMRND_ERROR_INVALID_ARGUMENT,
-                    format!("normrnd: invalid size argument: {arg:?}"),
+                    format!(
+                        "normrnd: invalid size argument: {__vt_arg}",
+                        __vt_arg = crate::value_text!(arg)
+                    ),
                 ))
             }
         }

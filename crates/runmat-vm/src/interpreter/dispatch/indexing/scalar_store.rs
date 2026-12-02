@@ -222,7 +222,7 @@ pub(super) async fn dispatch(
                     let mode = if delete {
                         IndexedStorePlanMode::Bounded
                     } else {
-                        IndexedStorePlanMode::Grow {
+                        IndexedStorePlanMode::GrowFrom {
                             rhs_shape: rhs_dims
                                 .as_ref()
                                 .map_or(&[1, 1], |dimensions| dimensions.as_slice()),

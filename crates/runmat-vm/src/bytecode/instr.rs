@@ -211,11 +211,41 @@ pub enum PropertyDefaultLiteral {
     Bool(bool),
     String(String),
     CharRow(String),
+    /// A 2-D array of scalar literals of one class, stored row-major.
+    Matrix {
+        rows: usize,
+        cols: usize,
+        elements: Vec<PropertyDefaultLiteral>,
+    },
+    /// A 2-D cell array of literals, stored row-major.
+    Cell {
+        rows: usize,
+        cols: usize,
+        elements: Vec<PropertyDefaultLiteral>,
+    },
 }
 
 impl PartialEq for PropertyDefaultLiteral {
     fn eq(&self, other: &Self) -> bool {
         match self {
+            Self::Matrix {
+                rows,
+                cols,
+                elements,
+            } => matches!(
+                other,
+                Self::Matrix { rows: r, cols: c, elements: e }
+                    if rows == r && cols == c && elements == e
+            ),
+            Self::Cell {
+                rows,
+                cols,
+                elements,
+            } => matches!(
+                other,
+                Self::Cell { rows: r, cols: c, elements: e }
+                    if rows == r && cols == c && elements == e
+            ),
             Self::Num(value) => {
                 matches!(other, Self::Num(other) if value.to_bits() == other.to_bits())
             }
@@ -321,6 +351,46 @@ pub enum AuthoredFreeCallOutputs {
     FromSlot(usize),
 }
 
+/// Frame slots a planned range loop reads and writes. `start`, `step` and
+/// `stop` hold the operands; the plan replaces `stop` with colon's planned
+/// last element and writes the element count and the next index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RangeLoopSlots {
+    pub start: usize,
+    pub step: usize,
+    pub stop: usize,
+    pub count: usize,
+    pub index: usize,
+    pub binding: usize,
+    pub entered: usize,
+}
+
+impl RangeLoopSlots {
+    pub fn all(&self) -> [usize; 7] {
+        [
+            self.start,
+            self.step,
+            self.stop,
+            self.count,
+            self.index,
+            self.binding,
+            self.entered,
+        ]
+    }
+
+    pub fn map(self, mut remap: impl FnMut(usize) -> usize) -> Self {
+        Self {
+            start: remap(self.start),
+            step: remap(self.step),
+            stop: remap(self.stop),
+            count: remap(self.count),
+            index: remap(self.index),
+            binding: remap(self.binding),
+            entered: remap(self.entered),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Instr {
     // Constant and variable loads.
@@ -385,6 +455,23 @@ pub enum Instr {
         scale: StochasticSourceOperand,
         randn_args: Vec<StochasticSourceOperand>,
         fallback_pc: usize,
+    },
+
+    // `for` over a range. The plan reads the start, step and stop slots once;
+    // real double scalars take the colon element rule, so the binding equals
+    // the matching column of `start:step:stop` bit for bit. Other operands
+    // (and a range colon rejects) jump to the cursor loop at `generic_pc`.
+    PlanRangeLoop {
+        slots: RangeLoopSlots,
+        generic_pc: usize,
+    },
+    // Bind the next planned element and fall through to the body jump, or
+    // jump to `exit_pc` when the plan is exhausted. A loop the plan sent to
+    // the cursor path jumps to its increment at `generic_pc`.
+    NextRangeLoop {
+        slots: RangeLoopSlots,
+        generic_pc: usize,
+        exit_pc: usize,
     },
 
     // Array construction and direct indexing.
@@ -662,7 +749,7 @@ pub enum Instr {
     CreateSemanticFutureExpandMultiOutput(FunctionId, Vec<ArgumentSpec>, usize),
     // Resolve the pool/no-pool overload and schedule a MATLAB-facing invocation.
     ScheduleFeval {
-        arg_count: usize,
+        args: Vec<ArgumentSpec>,
         on_all: bool,
     },
     // Explicit async spawn boundary.
@@ -672,19 +759,23 @@ pub enum Instr {
     // Explicit await boundary.
     Await,
     // Retrieve and combine outputs from a scalar or array of parallel futures.
+    // A statement call (`automatic_statement`) runs at nargout = 0 and stages
+    // the first output, when the futures produced one, for ans.
     FetchOutputs {
-        arg_count: usize,
+        args: Vec<ArgumentSpec>,
         requested_outputs: usize,
+        #[serde(default)]
+        automatic_statement: bool,
     },
     // Atomically retrieve the next completed unread task in completion order.
     FetchNext {
-        has_timeout: bool,
+        args: Vec<ArgumentSpec>,
         requested_outputs: usize,
     },
     // Resolve or create the active execution pool from MATLAB-facing arguments.
-    EnsurePool(usize),
+    EnsurePool(Vec<ArgumentSpec>),
     // Return the active pool, optionally creating it, from MATLAB-facing arguments.
-    CurrentPool(usize),
+    CurrentPool(Vec<ArgumentSpec>),
     // Execute one compiler-bound parallel loop region. The iterable and optional
     // worker limit are evaluated exactly once before this instruction.
     ExecuteParfor {
@@ -754,6 +845,10 @@ pub enum Instr {
         bare_identifier: bool,
         arg_count: usize,
         out_count: usize,
+        /// The unsuppressed statement's echo bit (`MirCall::statement_echo`):
+        /// a bare name that resolves to a workspace variable displays it.
+        #[serde(default)]
+        statement_echo: bool,
     },
     CallWorkspaceFirstMultiUsingOutputSlot {
         name: String,
@@ -865,7 +960,12 @@ pub enum Instr {
     },
     /// Submit a durable function job through the active execution service.
     SubmitBatch {
-        arg_count: usize,
+        args: Vec<ArgumentSpec>,
+    },
+    /// `submit(job)`: capture each task of a job that `createJob` returned
+    /// and submit it as a durable job through the active execution service.
+    SubmitJob {
+        args: Vec<ArgumentSpec>,
     },
     /// An unqualified source call whose optional scalar completion goes to
     /// the statement sequence register, never directly to an ordinary Value.
@@ -874,9 +974,20 @@ pub enum Instr {
         fallback_policy: runmat_types::CallableFallbackPolicy,
         workspace_name: Option<String>,
         specs: Vec<runmat_runtime::call::arguments::ArgumentSpec>,
+        /// Zero for a statement call `f()` / `f();`, which calls the callee
+        /// with nargout = 0 and keeps the first output it produces there.
+        /// One for a dynamic name that may reach a no-output method.
+        requested_outputs: usize,
+        /// A call of a nested function carries the same caller slots the
+        /// ordinary call passes as its shared lexical captures
+        /// (`CallSemanticNestedFunctionMulti`); None for every other callee.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        capture_slots: Option<Vec<usize>>,
     },
     PublishAutomaticStatement {
         ans_slot: usize,
+        /// False for a suppressed statement: assign ans, display nothing.
+        display: bool,
     },
     CallAuthoredFree {
         target: AuthoredFreeCallTarget,
@@ -884,6 +995,12 @@ pub enum Instr {
         specs: Vec<runmat_runtime::call::arguments::ArgumentSpec>,
         layout: runmat_types::AuthoredCallLayout,
         outputs: AuthoredFreeCallOutputs,
+    },
+    // `wait` with its MATLAB-facing arguments: futures are driven by this
+    // executor; any other receiver takes the ordinary `wait` call.
+    WaitFutures {
+        args: Vec<ArgumentSpec>,
+        requested_outputs: usize,
     },
 }
 
@@ -1155,16 +1272,29 @@ impl Instr {
             Instr::CallFevalMulti(argc, out_count) => effect(argc + 1, *out_count),
             Instr::CallFevalMultiUsingOutputSlot(argc, _) => effect(argc + 1, 0),
             Instr::CreateSemanticFuture(_, arg_count, _) => effect(*arg_count, 1),
-            Instr::ScheduleFeval { arg_count, .. } => effect(*arg_count, 1),
-            Instr::SubmitBatch { arg_count } => effect(*arg_count, 1),
+            Instr::ScheduleFeval { args, .. }
+            | Instr::SubmitBatch { args }
+            | Instr::SubmitJob { args }
+            | Instr::EnsurePool(args)
+            | Instr::CurrentPool(args) => {
+                effect(args.iter().map(ArgumentSpec::stack_operand_count).sum(), 1)
+            }
             Instr::FetchNext {
-                has_timeout,
+                args,
                 requested_outputs,
-            } => effect(if *has_timeout { 2 } else { 1 }, *requested_outputs),
-            Instr::FetchOutputs {
-                arg_count,
+            }
+            | Instr::WaitFutures {
+                args,
                 requested_outputs,
-            } => effect(*arg_count, *requested_outputs),
+            }
+            | Instr::FetchOutputs {
+                args,
+                requested_outputs,
+                ..
+            } => effect(
+                args.iter().map(ArgumentSpec::stack_operand_count).sum(),
+                *requested_outputs,
+            ),
             Instr::CreateMatrix(rows, cols) | Instr::CreateCell2D(rows, cols) => {
                 effect(rows * cols, 1)
             }
@@ -1288,7 +1418,6 @@ impl Instr {
             Instr::Spawn => effect(1, 1),
             Instr::SpawnOn => effect(2, 1),
             Instr::Await => effect(1, 1),
-            Instr::EnsurePool(arg_count) | Instr::CurrentPool(arg_count) => effect(*arg_count, 1),
             Instr::ExecuteParfor {
                 has_maximum_workers,
                 ..
@@ -1315,7 +1444,9 @@ impl Instr {
             Instr::EmitStackTop { .. } => effect(1, 1),
             Instr::EmitVar { .. }
             | Instr::EmitLocalScriptSecretMask
-            | Instr::StochasticEvolution { .. } => effect(0, 0),
+            | Instr::StochasticEvolution { .. }
+            | Instr::PlanRangeLoop { .. }
+            | Instr::NextRangeLoop { .. } => effect(0, 0),
         }
     }
 }

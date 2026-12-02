@@ -191,6 +191,16 @@ pub(crate) async fn set_properties_async_with_runtime(
     args: crate::call::FunctionArgumentView<'_>,
     builtin: &'static str,
 ) -> BuiltinResult<()> {
+    if let PlotHandle::Figure(figure) = handle {
+        let previous = figure_plan::args_edit_theme(args)
+            .then(|| super::super::state::figure_palette(figure))
+            .flatten();
+        set_properties_with_runtime(runtime, handle, args, builtin)?;
+        if let (Some(previous), Some(runtime)) = (previous, runtime) {
+            super::super::state::run_theme_changed(runtime, figure, previous, builtin).await?;
+        }
+        return Ok(());
+    }
     let PlotHandle::PlotChild(id, state) = &handle else {
         return set_properties_with_runtime(runtime, handle, args, builtin);
     };

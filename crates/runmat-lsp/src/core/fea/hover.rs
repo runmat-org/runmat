@@ -1,5 +1,6 @@
 use lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 use runmat_analysis_language::{CheckedFeaStatement, CheckedFeaStatementKind, FeaType};
+use runmat_language::semantic::FeaSymbolKind;
 use runmat_lexer::fea::{FeaKeyword, FeaToken, FeaTokenKind};
 use runmat_parser::fea::{
     FeaBlock, FeaExpression, FeaExpressionKind, FeaModuleItem, FeaStatement, FeaStatementKind,
@@ -7,7 +8,7 @@ use runmat_parser::fea::{
 };
 use runmat_types::Span;
 
-use super::{span_range, symbol_kind_name, token_at, FeaDocumentAnalysis};
+use super::{span_range, symbol_kind_name, symbol_label, token_at, FeaDocumentAnalysis};
 
 impl FeaDocumentAnalysis {
     pub fn hover(&self, source: &str, position: &Position) -> Option<Hover> {
@@ -42,10 +43,26 @@ impl FeaDocumentAnalysis {
             } else {
                 format!("Defined in `{}`.", module.as_str())
             };
+            if symbol.kind == FeaSymbolKind::Function {
+                return format!(
+                    "**{}**\n\nImported RunMat function. {origin}",
+                    symbol_label(&symbol)
+                );
+            }
+            if symbol.kind == FeaSymbolKind::Design {
+                return format!(
+                    "**{}**\n\nRunMat MCAD {} imported from `{}`. A geometry reads it with `design = <name>`.",
+                    symbol_label(&symbol),
+                    design_kind_word(module.as_str()),
+                    module.as_str(),
+                );
+            }
+            if let Some(markdown) = self.module_material_hover(&module, &symbol.name) {
+                return markdown;
+            }
             return format!(
-                "**{}.{}**\n\nTyped {} declaration. {origin}",
-                symbol_kind_name(symbol.kind),
-                symbol.name,
+                "**{}**\n\nTyped {} declaration. {origin}",
+                symbol_label(&symbol),
                 symbol_kind_name(symbol.kind),
             );
         }
@@ -79,6 +96,46 @@ impl FeaDocumentAnalysis {
         format!(
             "**`{lexeme}`**\n\nFEA identifier. Names are resolved and type-checked within their declaration scope."
         )
+    }
+
+    /// A material imported from a `.module`: its doc comment, its properties with `extends`
+    /// applied, and the module that declares it.
+    fn module_material_hover(
+        &self,
+        module: &runmat_language::semantic::LogicalSourcePath,
+        name: &str,
+    ) -> Option<String> {
+        if !self.program.bound.graph.shared.contains_key(module) {
+            return None;
+        }
+        let files = self.program.bound.graph.shared_files();
+        let material = runmat_language::shared::resolve::material(&files, module.as_str(), name);
+        let mut out = format!("**material.{name}**\n\n");
+        match material {
+            Ok(material) => {
+                if let Some(doc) = &material.doc {
+                    out.push_str(doc);
+                    out.push_str("\n\n");
+                }
+                let lines = material.summary_lines();
+                if !lines.is_empty() {
+                    out.push_str(&lines.join("\n"));
+                    out.push_str("\n\n");
+                }
+                if material.chain.len() > 1 {
+                    out.push_str(&format!(
+                        "Extends `{}`. ",
+                        material.chain[1..].join("` → `")
+                    ));
+                }
+            }
+            Err(message) => {
+                out.push_str(&message);
+                out.push_str("\n\n");
+            }
+        }
+        out.push_str(&format!("Declared in `{}`.", module.as_str()));
+        Some(out)
     }
 
     fn assignment_value_type_at(&self, offset: usize) -> Option<&FeaType> {
@@ -176,12 +233,30 @@ fn block_has_assignment_name(block: &FeaBlock, span: Span) -> bool {
 fn declared_name_role(syntax: &FeaSyntaxModule, span: Span) -> Option<String> {
     for item in &syntax.items {
         match item {
-            FeaModuleItem::Import(import) if import.name.span == span => {
-                return Some(format!(
-                    "Imported {} symbol from `{}`.",
-                    super::import_kind_name(import.kind),
-                    import.source
-                ));
+            FeaModuleItem::Import(import)
+                if import.names.iter().any(|imported| {
+                    imported.name.span == span || imported.local().span == span
+                }) =>
+            {
+                return Some(if import.imports_functions() {
+                    format!("RunMat function imported from `{}`.", import.source)
+                } else if import.imports_designs() {
+                    format!(
+                        "RunMat MCAD {} imported from `{}`. A geometry reads it with `design = <name>`.",
+                        design_kind_word(&import.source),
+                        import.source
+                    )
+                } else if import.imports_modules() {
+                    format!(
+                        "Material imported from `{}`. A model reads it as `material.<name>`.",
+                        import.source
+                    )
+                } else {
+                    format!(
+                        "Every top-level declaration of this name in `{}`, each in its own namespace.",
+                        import.source
+                    )
+                });
             }
             FeaModuleItem::Declaration(declaration) if declaration.name.span == span => {
                 return Some(format!(
@@ -394,9 +469,18 @@ fn expression_quantity_at(expression: &FeaExpression, offset: usize) -> Option<S
     }
 }
 
+/// `part` or `assembly`, by the design file's extension.
+fn design_kind_word(path: &str) -> &'static str {
+    if path.ends_with(".assembly") {
+        "assembly"
+    } else {
+        "part"
+    }
+}
+
 fn keyword_markdown(keyword: FeaKeyword) -> String {
     let (syntax, description) = match keyword {
-        FeaKeyword::Import => ("import", "Imports a typed declaration from another `.fea` or `.m` module."),
+        FeaKeyword::Import => ("import", "Imports names from another file: `import { bracket } from \"./bracket.fea\"` brings in every top-level declaration named `bracket`, and a `.m` path brings in RunMat functions."),
         FeaKeyword::From => ("from", "Names the source file for an import."),
         FeaKeyword::Over => ("over", "Declares the independent domain of a signal, such as time or frequency."),
         FeaKeyword::Geometry => ("geometry", "Declares CAD loaded from a file or constructed parametrically, together with named regions."),
@@ -406,7 +490,7 @@ fn keyword_markdown(keyword: FeaKeyword) -> String {
         FeaKeyword::Study => ("study", "Declares an executable analysis by binding geometry, mesh, model, procedures, outputs, and optional execution policy."),
         FeaKeyword::Sweep => ("sweep", "Declares a typed parameter study over one or more axes."),
         FeaKeyword::Execution => ("execution", "Declares optional local, GPU, parallel, or distributed placement policy without changing the physical model."),
-        FeaKeyword::Function => ("function", "Identifies a RunMat `.m` function imported into the study."),
+        FeaKeyword::Function => ("function", "Reserved word. A study names an imported RunMat function by its bare name, without a `function.` prefix."),
         FeaKeyword::Region => ("region", "Names a typed set of geometry entities selected from CAD topology."),
         FeaKeyword::Input => ("input", "Declares a typed configurable input, optionally with a default or bounds."),
         FeaKeyword::Let => ("let", "Binds an immutable local value."),

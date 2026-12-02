@@ -122,8 +122,8 @@ const CLUSTER_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDesc
         name: "profile",
         ty: BuiltinParamType::StringScalar,
         arity: BuiltinParamArity::Optional,
-        default: Some("'Processes'"),
-        description: "Processes or local, or an explicit remote cluster name in the authenticated project; omission selects Processes.",
+        default: Some("parallel.defaultProfile"),
+        description: "Processes or local, a profile saved with saveAsProfile, or an explicit remote cluster name in the authenticated project; omission selects the default profile.",
     }],
     outputs: OUTPUTS,
 }];
@@ -132,7 +132,7 @@ const WAIT_JOB: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Scalar durable batch job to wait for.",
+    description: "Scalar batch job, or a parallel.Future scalar or array, to wait for.",
 };
 const WAIT_STATE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "state", ty: BuiltinParamType::StringScalar, arity: BuiltinParamArity::Required, default: None,
@@ -228,12 +228,12 @@ parallel_entry!(
     ]
 );
 parallel_entry!(
-    WAIT_CATALOG_ENTRY,
+    WAIT_BASE_ENTRY,
     "wait",
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_wait)),
     documentation::for_entry(
         "wait",
-        "Wait for a scalar batch job to reach a terminal state."
+        "Wait for a batch job or parallel futures to reach a state."
     ),
     WAIT_DESCRIPTOR,
     BuiltinContractMaturity::Incomplete,
@@ -243,8 +243,16 @@ parallel_entry!(
         EffectKind::Clock,
         EffectKind::MaySuspend,
         EffectKind::MayThrow
-    ]
+    ],
+    BuiltinSemanticKind::ExecutorIntrinsic(crate::BuiltinExecutorIntrinsic::Parallel(
+        crate::ParallelExecutorIntrinsic::Wait
+    ))
 );
+// `wait(job)` and `wait(F)` have no output, so a statement never sets ans.
+pub const WAIT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    suppress_auto_output: true,
+    ..WAIT_BASE_ENTRY
+};
 
 #[cfg(test)]
 mod tests {

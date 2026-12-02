@@ -48,7 +48,10 @@ impl CellTable {
             other => {
                 return Err(writecell_error_with(
                     &WRITECELL_ERROR_DATA,
-                    format!("writecell: input must be a cell array, got {other:?}"),
+                    format!(
+                        "writecell: input must be a cell array, got {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                 ));
             }
         };
@@ -124,7 +127,10 @@ pub(super) fn cell_value_from_value(value: Value) -> BuiltinResult<CellValue> {
         )),
         other => Err(writecell_error_with(
             &WRITECELL_ERROR_DATA,
-            format!("writecell: unsupported cell value {other:?}"),
+            format!(
+                "writecell: unsupported cell value {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

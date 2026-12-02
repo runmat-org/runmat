@@ -318,8 +318,8 @@ fn classify_operand(value: Value) -> BuiltinResult<PlusOperand> {
         other => Err(plus_error_with_detail(
             &PLUS_ERROR_INVALID_INPUT,
             format!(
-                "unsupported operand type {:?}; expected numeric or logical data",
-                other
+                "unsupported operand type {}; expected numeric or logical data",
+                crate::value_text!(other)
             ),
         )),
     }

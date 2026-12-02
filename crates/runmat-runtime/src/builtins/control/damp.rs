@@ -115,7 +115,10 @@ impl DampingEval {
             )),
             other => Err(damp_error(
                 &DAMP_ERROR_INVALID_MODEL,
-                format!("damp: expected a tf or ss object, got {other:?}"),
+                format!(
+                    "damp: expected a tf or ss object, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }

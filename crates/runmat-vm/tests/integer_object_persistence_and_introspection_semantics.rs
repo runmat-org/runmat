@@ -16,9 +16,8 @@ fn compiled_object_restoration_and_field_reordering_preserve_wide_integers() {
         .iter()
         .any(|value| matches!(value, Value::Int(IntValue::U64(9_007_199_254_740_993)))));
     assert!(values.iter().any(|value| value == &Value::Num(3.0)));
-    assert!(values
-        .iter()
-        .any(|value| value == &Value::String("uint64".into())));
+    assert!(values.iter().any(|value| value
+        == &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("uint64"))));
     assert!(values.iter().any(|value| {
         matches!(value, Value::Tensor(tensor) if tensor.numeric_value_at(0) == Some(NumericScalar::F64(2.0)) && tensor.numeric_value_at(1) == Some(NumericScalar::F64(1.0)))
     }));

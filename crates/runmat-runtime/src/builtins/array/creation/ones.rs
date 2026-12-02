@@ -280,7 +280,8 @@ impl ParsedOnes {
                 continue;
             }
             return Err(builtin_error(format!(
-                "ones: unsupported dimension or option {arg:?}"
+                "ones: unsupported dimension or option {__vt_arg}",
+                __vt_arg = crate::value_text!(arg)
             )));
         }
 

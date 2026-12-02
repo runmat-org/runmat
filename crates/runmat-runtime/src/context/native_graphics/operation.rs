@@ -126,11 +126,13 @@ impl Flush {
         let mut config = self.owner.window_config.clone();
         let figure = &scene.snapshot.figure;
         // The title bar follows Name and NumberTitle. App content is laid out
-        // in Figure pixels, so an app window opens at the Figure's size.
+        // in Figure pixels, so an app window opens at the Figure's size; a
+        // plot figure does too once the program has set its Position.
         config.title = figure.window_title(Some(handle));
         if figure.kind() == runmat_plot::plots::figure::FigureKind::Ui
             || !figure.app_control_frames().is_empty()
             || figure.app_menu_bar().is_some()
+            || figure.position_explicit
         {
             let [_, _, width, height] = figure.position;
             if width.is_finite() && height.is_finite() && width >= 1.0 && height >= 1.0 {
@@ -187,6 +189,7 @@ impl Flush {
                         Some(NativeAppEditorBinding {
                             receiver,
                             committed,
+                            face: frame.text.clone(),
                             placeholder,
                             submit: std::sync::Arc::new(move |event| {
                                 use runmat_value::{

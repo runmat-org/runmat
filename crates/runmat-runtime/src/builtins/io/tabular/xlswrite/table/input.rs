@@ -32,7 +32,10 @@ impl XlsTable {
             )),
             other => Err(xlswrite_error_with(
                 &XLSWRITE_ERROR_DATA,
-                format!("xlswrite: unsupported data value {other:?}"),
+                format!(
+                    "xlswrite: unsupported data value {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }
@@ -371,7 +374,10 @@ async fn cell_value_from_scalar(
         )),
         other => Err(xlswrite_error_with(
             &XLSWRITE_ERROR_DATA,
-            format!("xlswrite: unsupported cell value {other:?}"),
+            format!(
+                "xlswrite: unsupported cell value {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

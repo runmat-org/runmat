@@ -46,6 +46,145 @@ const ANALYZE_NETWORK_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSign
     outputs: &ANALYSIS,
 }];
 
+const REPLACE_INPUTS: [BuiltinParamDescriptor; 3] = [
+    BuiltinParamDescriptor {
+        name: "lgraph",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Layer graph that holds the layer to replace.",
+    },
+    BuiltinParamDescriptor {
+        name: "layerName",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Name of the layer to replace, as a character vector or string scalar.",
+    },
+    BuiltinParamDescriptor {
+        name: "larray",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Replacement layer or Layer array, connected in order.",
+    },
+];
+const REPLACE_LAYER_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
+    label: "newgraph = replaceLayer(lgraph,layerName,larray)",
+    inputs: &REPLACE_INPUTS,
+    outputs: &GRAPH,
+}];
+
+const ADD_INPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "lgraph",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Layer graph or dlnetwork to add the layers to.",
+    },
+    BuiltinParamDescriptor {
+        name: "larray",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Layer or Layer array, connected to each other in order.",
+    },
+];
+const ADD_LAYERS_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
+    label: "newgraph = addLayers(lgraph,larray)",
+    inputs: &ADD_INPUTS,
+    outputs: &GRAPH,
+}];
+const CONNECT_INPUTS: [BuiltinParamDescriptor; 3] = [
+    BuiltinParamDescriptor {
+        name: "lgraph",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Layer graph or dlnetwork to connect.",
+    },
+    BuiltinParamDescriptor {
+        name: "s",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Source layer name, or layerName/outputName.",
+    },
+    BuiltinParamDescriptor {
+        name: "d",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Destination layer name, or layerName/inputName.",
+    },
+];
+const CONNECT_LAYERS_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
+    label: "newgraph = connectLayers(lgraph,s,d)",
+    inputs: &CONNECT_INPUTS,
+    outputs: &GRAPH,
+}];
+const INITIALIZE_INPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "net",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "dlnetwork to initialize.",
+    },
+    BuiltinParamDescriptor {
+        name: "X1,...,XN",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Example dlarray inputs, one per network input.",
+    },
+];
+const INITIALIZE_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "netUpdated",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Initialized dlnetwork.",
+}];
+const INITIALIZE_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+    BuiltinSignatureDescriptor {
+        label: "netUpdated = initialize(net)",
+        inputs: &INITIALIZE_INPUTS_NET,
+        outputs: &INITIALIZE_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "netUpdated = initialize(net,X1,...,XN)",
+        inputs: &INITIALIZE_INPUTS,
+        outputs: &INITIALIZE_OUTPUT,
+    },
+];
+const INITIALIZE_INPUTS_NET: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "net",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "dlnetwork to initialize.",
+}];
+pub const INITIALIZE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &INITIALIZE_SIGNATURES,
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &GRAPH_ERRORS,
+};
+pub const ADD_LAYERS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &ADD_LAYERS_SIGNATURES,
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &GRAPH_ERRORS,
+};
+pub const CONNECT_LAYERS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &CONNECT_LAYERS_SIGNATURES,
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &GRAPH_ERRORS,
+};
+
 pub const GRAPH_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DEEP_LEARNING.INVALID_INPUT",
     identifier: Some("RunMat:deepLearning:InvalidInput"),
@@ -56,6 +195,12 @@ const GRAPH_ERRORS: [BuiltinErrorDescriptor; 1] = [GRAPH_INVALID_INPUT];
 
 pub const LAYER_GRAPH_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &LAYER_GRAPH_SIGNATURES,
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &GRAPH_ERRORS,
+};
+pub const REPLACE_LAYER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &REPLACE_LAYER_SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &GRAPH_ERRORS,

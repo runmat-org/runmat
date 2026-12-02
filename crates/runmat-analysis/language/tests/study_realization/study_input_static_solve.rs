@@ -17,6 +17,8 @@ use runmat_meshing_core::{fixtures, CanonicalMeshingContract, ElementOrder, Stab
 use runmat_types::PhysicalDimension;
 
 const SOURCE: &str = r#"
+import { steel } from "./materials.module"
+
 geometry part {
     file = "./part.step"
     units = m
@@ -38,13 +40,6 @@ mesh part on geometry.part {
         order = linear
         target_size = 0.5 m
         maximum_deviation = 0.01 m
-    }
-}
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 model loaded {
@@ -81,25 +76,27 @@ fn close(actual: f64, expected: f64, scale: f64) {
 #[test]
 fn two_authored_force_inputs_compile_to_distinct_physical_static_solutions() {
     let (document, topology, _) = runmat_geometry_fixtures::exact_tetrahedron();
-    let host = TestHost::default().with_geometry_inspection(
-        "project/part.step",
-        GeometryInspection {
-            preview_extent_m: None,
-            preview_measure: None,
-            unit_evidence: Default::default(),
-            shared_faces: Default::default(),
-            content_digest: SourceDigest(*document.source.content_digest.bytes()),
-            topology_digest: SourceDigest([19; 32]),
-            capabilities: vec![
-                GeometryInspectionCapability::Topology,
-                GeometryInspectionCapability::PersistentIds,
-                GeometryInspectionCapability::AuthoredNames,
-            ],
-            exchange: None,
-            resolved_units: None,
-            authored_names: Default::default(),
-        },
-    );
+    let host = TestHost::default()
+        .with_materials(super::support::STEEL)
+        .with_geometry_inspection(
+            "project/part.step",
+            GeometryInspection {
+                preview_extent_m: None,
+                preview_measure: None,
+                unit_evidence: Default::default(),
+                shared_faces: Default::default(),
+                content_digest: SourceDigest(*document.source.content_digest.bytes()),
+                topology_digest: SourceDigest([19; 32]),
+                capabilities: vec![
+                    GeometryInspectionCapability::Topology,
+                    GeometryInspectionCapability::PersistentIds,
+                    GeometryInspectionCapability::AuthoredNames,
+                ],
+                exchange: None,
+                resolved_units: None,
+                authored_names: Default::default(),
+            },
+        );
     let source = SOURCE
         .replace(
             "BODY_ID",

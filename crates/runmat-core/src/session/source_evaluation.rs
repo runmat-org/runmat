@@ -170,7 +170,23 @@ impl RuntimeSourceEvaluationAuthority for CapturedSourceEvaluationAuthority {
             let runtime = runtime
                 .without_selected_graph_program()
                 .with_language_policy(policy);
-            let runtime = if matches!(
+            // A bench recipe gets a fresh workspace of its own, discarded
+            // when the evaluation ends.
+            let private_workspace = matches!(
+                request.purpose(),
+                runmat_runtime::context::SessionSourcePurpose::Benchmark
+            )
+            .then(runmat_runtime::workspace::BaseWorkspaceOwner::new);
+            let runtime = if let Some(private) = &private_workspace {
+                let services = runtime
+                    .service_ports()
+                    .clone()
+                    .without_base_workspace()
+                    .with_base_workspace(Rc::new(
+                        runmat_runtime::workspace::BaseWorkspaceService::new(private.clone()),
+                    ));
+                runtime.with_service_ports(services)
+            } else if matches!(
                 request.purpose(),
                 runmat_runtime::context::SessionSourcePurpose::WorkspaceCallback
             ) {
@@ -220,8 +236,9 @@ impl RuntimeSourceEvaluationAuthority for CapturedSourceEvaluationAuthority {
                 port: admission,
             };
             match request.purpose() {
-                runmat_runtime::context::SessionSourcePurpose::WorkspaceCallback => {
-                    runtime
+                runmat_runtime::context::SessionSourcePurpose::WorkspaceCallback
+                | runmat_runtime::context::SessionSourcePurpose::Benchmark => {
+                    let result = runtime
                         .clone()
                         .scope(
                             runmat_vm::evaluate_session_source_with_dynamic_admission_in_context(
@@ -234,7 +251,13 @@ impl RuntimeSourceEvaluationAuthority for CapturedSourceEvaluationAuthority {
                                 Some(selected),
                             ),
                         )
-                        .await
+                        .await;
+                    if let Some(private) = private_workspace {
+                        // Release the recipe's arrays now rather than with the
+                        // last clone of the evaluation context.
+                        let _ = private.close();
+                    }
+                    result
                 }
                 runmat_runtime::context::SessionSourcePurpose::NumericText(method) => {
                     runtime

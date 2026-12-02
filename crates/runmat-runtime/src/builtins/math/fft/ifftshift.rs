@@ -353,7 +353,8 @@ async fn ifftshift_gpu_fallback(handle: GpuTensorHandle, dims: &[usize]) -> Buil
         Value::LogicalArray(array) => Value::LogicalArray(ifftshift_logical(array, dims)?),
         other => {
             return Err(ifftshift_terminal_error(format!(
-                "unexpected downloaded value {other:?}"
+                "unexpected downloaded value {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )));
         }
     };

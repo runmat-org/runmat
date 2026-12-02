@@ -150,6 +150,8 @@ async fn tstat_builtin(nu: Value) -> BuiltinResult<Value> {
 fn moments(nu: f64) -> (f64, f64) {
     let mean = if nu > 1.0 { 0.0 } else { f64::NAN };
     // MATLAB reports undefined variance as NaN, including 1 < nu <= 2.
+    // nu = Inf takes the limit of the documented formula: nu/(nu-2) =
+    // 1/(1-2/nu) -> 1, the standard normal variance (Inf/Inf would be NaN).
     let variance = if nu == f64::INFINITY {
         1.0
     } else if nu > 2.0 {

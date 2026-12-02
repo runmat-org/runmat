@@ -71,7 +71,7 @@ impl FusionPlacementObserver {
         ]
         .into_iter()
         .map(|(key, value)| PlacementAttribute {
-            key: key.to_string(),
+            key: key.into(),
             value,
         })
         .collect::<Vec<_>>();
@@ -101,7 +101,7 @@ impl FusionPlacementObserver {
         ]
         .into_iter()
         .map(|(key, value)| PlacementAttribute {
-            key: key.to_string(),
+            key: key.into(),
             value,
         })
         .collect::<Vec<_>>();
@@ -150,7 +150,7 @@ impl FusionPlacementObserver {
                 .into_iter()
                 .filter_map(|(key, value)| {
                     value.map(|value| PlacementAttribute {
-                        key: key.to_string(),
+                        key: key.into(),
                         value,
                     })
                 })
@@ -194,7 +194,7 @@ impl FusionPlacementObserver {
             None,
             &estimated_ns
                 .map(|value| PlacementAttribute {
-                    key: "estimated_total_ns".to_string(),
+                    key: "estimated_total_ns".into(),
                     value,
                 })
                 .into_iter()
@@ -461,7 +461,7 @@ impl FusionPlacementObserver {
         kind: PlacementEventKind,
         started: Instant,
         bytes: Option<u64>,
-        reason: Option<&str>,
+        reason: Option<&'static str>,
     ) {
         self.event(
             kind,
@@ -477,7 +477,7 @@ impl FusionPlacementObserver {
         &self,
         kind: PlacementEventKind,
         variant: Option<PlacementVariant>,
-        reason: Option<&str>,
+        reason: Option<&'static str>,
         duration_ns: Option<u64>,
         bytes: Option<u64>,
         attributes: &[PlacementAttribute],

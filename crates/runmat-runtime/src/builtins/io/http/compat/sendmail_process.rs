@@ -148,6 +148,10 @@ mod tests {
 
     #[test]
     fn command_uses_one_installed_owned_input_call_and_preserves_exit() {
+        // The call captures the working directory through the filesystem
+        // provider before it checks the process port; hold the provider lock
+        // so another test cannot swap the provider or directory meanwhile.
+        let _provider_lock = runmat_filesystem::provider_override_lock();
         let _serial = runmat_filesystem::provider_override_lock();
         let _native =
             runmat_filesystem::replace_provider(Arc::new(runmat_filesystem::NativeFsProvider));
@@ -182,6 +186,10 @@ mod tests {
 
     #[test]
     fn unpolled_command_and_missing_service_have_no_process_effect() {
+        // The call captures the working directory through the filesystem
+        // provider before it checks the process port; hold the provider lock
+        // so another test cannot swap the provider or directory meanwhile.
+        let _provider_lock = runmat_filesystem::provider_override_lock();
         let calls = Rc::new(Cell::new(0));
         let runtime = context(calls.clone(), true);
         drop(run(

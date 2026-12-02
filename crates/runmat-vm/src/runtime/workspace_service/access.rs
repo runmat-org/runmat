@@ -17,27 +17,60 @@ impl VmWorkspaceService {
             ));
         }
         if let Some(delegate) = self.delegate() {
+            let publishes = self.should_publish();
+            if publishes && self.delegate_unchanged_since_own_write(delegate.as_ref(), context) {
+                return Ok(());
+            }
             match context {
                 Some(context) => delegate.ensure_effect_authority_with_context(context)?,
                 None => delegate.ensure_effect_authority()?,
             }
-            if self.should_publish() {
+            if publishes {
                 let revision = match context {
                     Some(context) => delegate.workspace_revision_with_context(context)?,
                     None => delegate.workspace_revision()?,
                 };
-                if revision.is_some() && revision == self.delegate_revision.get() {
-                    return Ok(());
+                if revision.is_none() || revision != self.delegate_revision.get() {
+                    let canonical = match context {
+                        Some(context) => delegate.try_snapshot_with_context(context)?,
+                        None => delegate.try_snapshot()?,
+                    };
+                    reconcile_workspace_frame_with_context(self.frame, context, canonical)?;
+                    self.delegate_revision.set(revision);
                 }
-                let canonical = match context {
-                    Some(context) => delegate.try_snapshot_with_context(context)?,
-                    None => delegate.try_snapshot()?,
-                };
-                reconcile_workspace_frame_with_context(self.frame, context, canonical)?;
-                self.delegate_revision.set(revision);
+                self.delegate_stamp
+                    .set(Self::delegate_stamp_now(delegate.as_ref(), context));
             }
         }
         Ok(())
+    }
+
+    /// Whether the delegate still carries the stamp this frame recorded, so
+    /// the last change to the workspace was this frame's own write (or the
+    /// frame's last full checkpoint). Callbacks, `assignin`, `evalin`, the
+    /// debugger and worker publications all advance the stamp, which sends the
+    /// checkpoint down its full synchronize-and-reconcile path.
+    fn delegate_unchanged_since_own_write(
+        &self,
+        delegate: &dyn RuntimeWorkspaceService,
+        context: Option<&RuntimeContext>,
+    ) -> bool {
+        let Some(recorded) = self.delegate_stamp.get() else {
+            return false;
+        };
+        Self::delegate_stamp_now(delegate, context) == Some(recorded)
+    }
+
+    pub(super) fn delegate_stamp_now(
+        delegate: &dyn RuntimeWorkspaceService,
+        context: Option<&RuntimeContext>,
+    ) -> Option<runmat_runtime::workspace::WorkspaceEffectStamp> {
+        context.and_then(|context| {
+            delegate
+                .workspace_effect_stamp_with_context(context)
+                .ok()
+                .flatten()
+        })
     }
 
     pub(super) fn lookup_in_context(

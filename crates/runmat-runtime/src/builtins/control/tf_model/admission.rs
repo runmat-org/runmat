@@ -284,7 +284,10 @@ fn preflight_ss_delay(value: &Value, name: &str, builtin: &'static str) -> Built
             return Err(control_error(
                 builtin,
                 unsupported_model_identifier(builtin),
-                format!("{builtin}: ss {name} must be a finite numeric delay, got {other:?}"),
+                format!(
+                    "{builtin}: ss {name} must be a finite numeric delay, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -340,7 +343,10 @@ fn preflight_ss_matrix_value(
             return Err(control_error(
                 builtin,
                 unsupported_model_identifier(builtin),
-                format!("{builtin}: ss {name} must be a finite numeric matrix, got {other:?}"),
+                format!(
+                    "{builtin}: ss {name} must be a finite numeric matrix, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };

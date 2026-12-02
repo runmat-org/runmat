@@ -32,6 +32,7 @@ fn compile(path: &str, files: &Files) -> CircuitIndex {
 
 fn request(command: &str, values: Value) -> EditRequest {
     EditRequest {
+        replace: None,
         command: command.into(),
         values: values.as_object().cloned().unwrap_or_default(),
         selection: Vec::new(),

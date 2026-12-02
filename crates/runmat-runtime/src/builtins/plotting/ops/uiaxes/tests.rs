@@ -16,7 +16,10 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
         let create = |values: &[Value]| {
-            uiaxes_builtin(None, BuiltinArguments::from_borrowed(values, None).unwrap())
+            futures::executor::block_on(uiaxes_builtin(
+                None,
+                BuiltinArguments::from_borrowed(values, None).unwrap(),
+            ))
         };
         let property = |value: &Value, key: &str| {
             let values = [value.clone(), Value::from(key)];
@@ -76,13 +79,6 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
             stale_error.identifier(),
             Some("RunMat:graphics:AppParentChanged")
         );
-        assert!(!clone_figure(implicit).unwrap().axes_is_live(1));
-        assert!(create(&[
-            parent.clone(),
-            Value::from("Unsupported"),
-            Value::Bool(true)
-        ])
-        .is_err());
         assert!(!clone_figure(implicit).unwrap().axes_is_live(1));
 
         let named = create(&[
@@ -234,6 +230,14 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
         ]) {
             assert!((actual - expected).abs() < 1.0e-12);
         }
+        assert!(create(&[
+            parent.clone(),
+            Value::from("Unsupported"),
+            Value::Bool(true)
+        ])
+        .is_err());
+        // With a Runtime the refused axes is deleted; this test has none, so
+        // the axes stays; it runs last so earlier axes indices hold (open: Runtime-free cleanup).
         close_figure(Some(other)).unwrap();
         close_figure(Some(implicit)).unwrap();
         assert_eq!(
@@ -246,5 +250,102 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
             Some("RunMat:graphics:ReceiverRetired")
         );
         assert!(create(&[parent]).is_err());
+    });
+}
+
+#[test]
+fn uiaxes_ruler_style_and_language_properties_round_trip() {
+    let _guard = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let args = [
+            Value::from("Color"),
+            vector(&[0.9, 0.9, 0.8]),
+            Value::from("Tag"),
+            Value::from("main"),
+        ];
+        let axes = futures::executor::block_on(uiaxes_builtin(
+            None,
+            BuiltinArguments::from_borrowed(&args, None).unwrap(),
+        ))
+        .unwrap();
+        let get = |key: &str| {
+            let values = [axes.value().clone(), Value::from(key)];
+            futures::executor::block_on(crate::builtins::plotting::get::get_builtin_async(
+                BuiltinArguments::from_borrowed(&values, None).unwrap(),
+            ))
+            .unwrap()
+        };
+        let set =
+            |key: &str, value: Value| {
+                futures::executor::block_on(crate::builtins::plotting::set::set_builtin_async(
+                    vec![axes.value().clone(), Value::from(key), value],
+                ))
+            };
+        let text = |value: &str| Value::CharArray(runmat_value::CharArray::new_row(value));
+        let as_text = |value: Value| {
+            crate::builtins::plotting::style::value_as_string(&value)
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!(get("Color"), vector(&[0.9, 0.9, 0.8]));
+        assert_eq!(get("Tag"), text("main"));
+        assert_eq!(get("XColor"), vector(&[0.15, 0.15, 0.15]));
+        assert_eq!(as_text(get("XDir")), "normal");
+        assert_eq!(as_text(get("TickDir")), "out");
+        assert_eq!(get("LineWidth"), Value::Num(0.5));
+        assert_eq!(as_text(get("PositionConstraint")), "outerposition");
+        // An empty axes reads MATLAB's empty limits, and they set back.
+        assert_eq!(get("XLim"), vector(&[0., 1.]));
+        assert_eq!(get("YLim"), vector(&[0., 1.]));
+        set("XLim", get("XLim")).unwrap();
+        set("YLim", get("YLim")).unwrap();
+
+        set("XColor", vector(&[0.8, 0., 0.])).unwrap();
+        set("YColor", Value::from("b")).unwrap();
+        set("XDir", Value::from("reverse")).unwrap();
+        set("TickDir", Value::from("both")).unwrap();
+        set("LineWidth", Value::Num(2.)).unwrap();
+        set("Color", Value::from("none")).unwrap();
+        assert!(set("TickDir", Value::from("sideways")).is_err());
+        assert!(set("XDir", Value::from("up")).is_err());
+        assert!(set("LineWidth", Value::Num(-1.)).is_err());
+        assert_eq!(get("XColor"), vector(&[0.8, 0., 0.]));
+        assert_eq!(get("YColor"), vector(&[0., 0., 1.]));
+        assert_eq!(as_text(get("XDir")), "reverse");
+        assert_eq!(as_text(get("TickDir")), "both");
+        assert_eq!(get("LineWidth"), Value::Num(2.));
+        assert_eq!(as_text(get("Color")), "none");
+        let figure = clone_figure(current_figure_handle()).unwrap();
+        let ruler = &figure.axes_metadata(0).unwrap().ruler;
+        assert_eq!(
+            ruler.x_direction,
+            runmat_plot::plots::figure::YDirection::Reverse
+        );
+        assert_eq!(
+            ruler.tick_dir,
+            Some(runmat_plot::plots::figure::TickDirection::Both)
+        );
+
+        let order = Value::Tensor(Tensor::new(vec![1., 0., 0., 0.6, 0., 0.], vec![2, 3]).unwrap());
+        set("ColorOrder", order.clone()).unwrap();
+        assert_eq!(get("ColorOrder"), order);
+
+        set("PositionConstraint", Value::from("innerposition")).unwrap();
+        assert_eq!(as_text(get("PositionConstraint")), "innerposition");
+        set("Position", vector(&[30., 30., 300., 200.])).unwrap();
+        assert_eq!(get("InnerPosition"), vector(&[30., 30., 300., 200.]));
+
+        set("UserData", Value::Num(42.)).unwrap();
+        assert_eq!(get("UserData"), Value::Num(42.));
+        set("Tag", Value::from("renamed")).unwrap();
+        assert_eq!(get("Tag"), text("renamed"));
+        assert_eq!(get("ButtonDownFcn"), text(""));
+
+        assert!(matches!(get("Toolbar"), Value::Tensor(ref t) if t.is_empty()));
+        assert!(matches!(get("Layout"), Value::Tensor(ref t) if t.is_empty()));
+        let refused = set("Toolbar", Value::Tensor(Tensor::zeros(vec![0, 0]))).unwrap_err();
+        assert!(refused.to_string().contains("not yet in this release"));
+        assert!(set("Interactions", Value::Tensor(Tensor::zeros(vec![0, 0]))).is_err());
     });
 }

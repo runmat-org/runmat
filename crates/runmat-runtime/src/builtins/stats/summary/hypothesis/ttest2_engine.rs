@@ -156,7 +156,8 @@ pub(super) fn scalar_text<'a>(value: &'a Value, context: &str) -> BuiltinResult<
             .ok_or_else(|| invalid_argument(format!("ttest2: {context} must be nonmissing text"))),
         Value::Cell(cell) if cell.data().len() == 1 => scalar_text(&cell.data()[0], context),
         other => Err(invalid_argument(format!(
-            "ttest2: {context} must be a string scalar, got {other:?}"
+            "ttest2: {context} must be a string scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

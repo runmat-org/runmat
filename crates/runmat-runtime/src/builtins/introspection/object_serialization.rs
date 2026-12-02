@@ -360,13 +360,6 @@ pub(crate) async fn prepare_mat_preflighted_element<'a>(
         if object.deferred_tall().is_some() {
             return Err(mat_deferred::refuse());
         }
-        if object.is_authored_portfolio() {
-            return Err(serialization_error(
-                SAVEOBJ_METHOD.display_name(),
-                &SERIALIZATION_ERROR_ARGUMENT,
-                "authored Portfolio values require a typed MAT serializer",
-            ));
-        }
         if object.half_array().is_some() {
             return Err(serialization_error(
                 SAVEOBJ_METHOD.display_name(),
@@ -1150,7 +1143,10 @@ fn object_properties_payload(value: &Value) -> crate::BuiltinResult<StructValue>
         other => Err(serialization_error(
             SAVEOBJ_METHOD.display_name(),
             &SERIALIZATION_ERROR_ARGUMENT,
-            format!("expected object, got {other:?}"),
+            format!(
+                "expected object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1201,7 +1197,10 @@ pub async fn saveobj_builtin(value: Value) -> crate::BuiltinResult<RootedValue> 
         other => Err(serialization_error(
             SAVEOBJ_METHOD.display_name(),
             &SERIALIZATION_ERROR_ARGUMENT,
-            format!("expected object, got {other:?}"),
+            format!(
+                "expected object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

@@ -201,3 +201,53 @@ fn compiled_graph_calls_reject_invalid_arity_and_cycles_with_owning_errors() {
         execute_source(source).expect_err("fixed-arity graph binding");
     }
 }
+
+#[test]
+fn compiled_nearest_documented_forms_order_and_errors() {
+    execute_source(
+        r#"
+        G = graph([1 1 2 3 1], [2 3 4 4 1], [2 5 1 1 7]);
+        [ids, d] = nearest(G, 1, 3);
+        assert(isequal(ids, [2;4]) && isequal(d, [2;3]));
+        [ids, d] = nearest(G, 1, Inf);
+        assert(isequal(ids, [2;4;3]) && isequal(d, [2;3;4]));
+        ids = nearest(G, 1, 1, 'Method', 'unweighted');
+        assert(isequal(ids, [2;3]));
+        [ids, d] = nearest(G, 1, 4, Method="positive");
+        assert(isequal(ids, [2;4;3]) && isequal(d, [2;3;4]));
+        e = nearest(G, 1, 0);
+        assert(isempty(e) && isequal(size(e), [0 1]));
+        assert(isempty(nearest(G, 1, -1)));
+        H = digraph([1 2 4], [2 3 3], [1 1 1], {'a', 'b', 'c', 'x'});
+        out = nearest(H, 'a', 1);
+        assert(iscell(out) && isequal(out, {'b'}));
+        [inn, din] = nearest(H, "c", Inf, 'Direction', 'incoming');
+        assert(isequal(inn, {'b'; 'x'; 'a'}) && isequal(din, [1;1;2]));
+        [outn, dout] = nearest(H, 1, Inf, 'Direction', 'outgoing', 'Method', 'auto');
+        assert(isequal(outn, [2;3]) && isequal(dout, [1;2]));
+        M = digraph([1 1 2], [2 3 3], [4 1 -2]);
+        [mi, md] = nearest(M, 1, Inf);
+        assert(isequal(mi, [3;2]) && isequal(md, [1;4]));
+        [mi, md] = nearest(M, 1, 2, 'Method', 'mixed');
+        assert(isequal(mi, 3) && isequal(md, 1));
+        bad = {@() nearest(G, 1, 2, 'Direction', 'incoming'), ...
+               @() nearest(G, 1, 2, 'Method', 'mixed'), ...
+               @() nearest(M, 1, 2, 'Method', 'positive'), ...
+               @() nearest(G, 1, 2, 'Bogus', 1), ...
+               @() nearest(G, 1, NaN), ...
+               @() nearest(G, 1, [1 2]), ...
+               @() nearest(G, 9, 1), ...
+               @() nearest(digraph([1 2], [2 1], [-1 -1]), 1, 2)};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                bad{k}();
+            catch err
+                threw = strcmp(err.identifier, 'RunMat:graph:InvalidArgument');
+            end
+            assert(threw, sprintf('case %d', k));
+        end
+        "#,
+    )
+    .expect("compiled nearest documented forms");
+}

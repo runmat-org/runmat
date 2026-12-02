@@ -4,6 +4,7 @@ use std::sync::{Mutex, OnceLock};
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 mod distributions;
+mod generators;
 pub(crate) mod gpu;
 pub(crate) mod gpu_effect;
 pub(crate) mod gpu_execution;
@@ -21,6 +22,7 @@ pub(crate) use distributions::{
     fill_exponential_array, generate_binomial, generate_exponential, generate_gamma_shape_scale,
     generate_normal_scaled, generate_student_t, generate_weibull,
 };
+pub(crate) use generators::EngineKind;
 pub(crate) use normal::{
     fill_normal, fill_normal_cooperative, generate_normal, generate_normal_cooperative,
 };
@@ -52,7 +54,12 @@ fn random_error(label: &str, message: impl Into<String>) -> RuntimeError {
     build_runtime_error(message).with_builtin(label).build()
 }
 
-static RNG_STATE: OnceLock<Mutex<RuntimeRng>> = OnceLock::new();
+thread_local! {
+    /// The context-free stream. Each thread owns one, so executions without a
+    /// RuntimeContext (and tests) never draw from or reseed another thread's
+    /// stream. Sessions keep theirs in their RuntimeContext state.
+    static FALLBACK_RNG: std::cell::RefCell<RuntimeRng> = std::cell::RefCell::new(RuntimeRng::new());
+}
 const LEGACY_TOKEN_BASE: u64 = (1_u64 << 52) + 0x5eed;
 const LEGACY_TOKEN_CAPACITY: usize = 1024;
 
@@ -88,10 +95,6 @@ impl LegacyTokenState {
 
 static LEGACY_TOKENS: OnceLock<Mutex<LegacyTokenState>> = OnceLock::new();
 
-fn fallback_rng_state() -> &'static Mutex<RuntimeRng> {
-    RNG_STATE.get_or_init(|| Mutex::new(RuntimeRng::new()))
-}
-
 fn with_rng_state_in<T>(
     context: Option<&crate::context::RuntimeContext>,
     label: &str,
@@ -105,10 +108,12 @@ fn with_rng_state_in<T>(
         })?;
         return Ok(operation(&mut state));
     }
-    let mut state = fallback_rng_state()
-        .lock()
-        .map_err(|_| random_error(label, format!("{label}: failed to acquire RNG lock")))?;
-    Ok(operation(&mut state))
+    FALLBACK_RNG.with(|state| {
+        let mut state = state.try_borrow_mut().map_err(|_| {
+            random_error(label, format!("{label}: random stream is already in use"))
+        })?;
+        Ok(operation(&mut state))
+    })
 }
 
 fn with_rng_state_mut<T>(
@@ -446,6 +451,7 @@ pub(crate) fn next_uniform_state(state: &mut RandomState) -> f64 {
             let bits = word >> RNG_SHIFT;
             (bits as f64) * RNG_SCALE
         }
+        RandomState::Engine(engine) => engine.next_f64(),
     }
 }
 
@@ -459,6 +465,9 @@ fn next_u64_state(state: &mut RandomState) -> u64 {
         }
         RandomState::MtSeed(_) => panic!("MT draw requires admitted materialization"),
         RandomState::Lcg(value) => next_lcg_word(value),
+        RandomState::Engine(engine) => {
+            (u64::from(engine.next_u32()) << 32) | u64::from(engine.next_u32())
+        }
     }
 }
 
@@ -469,20 +478,11 @@ fn next_lcg_word(state: &mut u64) -> u64 {
     *state
 }
 
+/// Reset this thread's context-free stream. Legacy state tokens are unique
+/// across threads and stay valid.
 #[cfg(test)]
 pub(crate) fn reset_rng() {
-    if let Some(mutex) = RNG_STATE.get() {
-        if let Ok(mut guard) = mutex.lock() {
-            *guard = RuntimeRng::from(default_snapshot());
-        }
-    } else {
-        let _ = RNG_STATE.set(Mutex::new(RuntimeRng::new()));
-    }
-    if let Some(mutex) = LEGACY_TOKENS.get() {
-        if let Ok(mut guard) = mutex.lock() {
-            *guard = LegacyTokenState::new();
-        }
-    }
+    FALLBACK_RNG.with(|state| *state.borrow_mut() = RuntimeRng::from(default_snapshot()));
 }
 
 #[cfg(test)]

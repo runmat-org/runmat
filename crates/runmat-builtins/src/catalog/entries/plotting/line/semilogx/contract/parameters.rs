@@ -2,10 +2,11 @@ use crate::*;
 
 pub(super) const SEMILOGX_OUTPUT_HANDLE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "h",
-    ty: BuiltinParamType::NumericScalar,
+    ty: BuiltinParamType::NumericArray,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Line handle.",
+    description:
+        "Line handle; an n-by-1 column with one handle per created line, in creation order.",
 }];
 
 pub(super) const SEMILOGX_INPUTS_Y: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {

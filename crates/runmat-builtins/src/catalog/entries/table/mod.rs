@@ -25,6 +25,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(analytics::ENTRIES.iter().copied());
     values.extend(conversion::ENTRIES.iter().copied());
     values.extend(descriptor_objects::ENTRIES.iter().copied());
+    values.extend(descriptor_objects::DATASTORE_ENTRIES.iter().copied());
     values.extend(indexing::ENTRIES.iter().copied());
     values.extend(predicates::ENTRIES.iter().copied());
     values.extend(selectors::ENTRIES.iter().copied());

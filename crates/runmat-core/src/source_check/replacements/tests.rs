@@ -5,6 +5,7 @@ use std::{ops::Range, sync::Arc};
 
 #[test]
 fn source_edits_check_original_bytes_and_commit_as_one_file() {
+    crate::source_check::admit_test_run_memory();
     let path = PathBuf::from("/study/values.m");
     let original = "x = 'é', y = 2\n";
     let memory = MemoryFsProvider::new();
@@ -76,6 +77,7 @@ fn source_edits_check_original_bytes_and_commit_as_one_file() {
 
 #[test]
 fn selected_local_source_fix_recovers_only_its_exact_receipt() {
+    crate::source_check::admit_test_run_memory();
     use runmat_filesystem::workspace::WorkspacePublicationReceipt;
     use runmat_filesystem::{DirEntry, FileHandle, FsMetadata, FsPathNamespace, OpenFlags};
     use std::sync::Mutex;
@@ -266,6 +268,31 @@ fn selected_local_source_fix_recovers_only_its_exact_receipt() {
         assert!(host.original.lock().unwrap().is_some());
         assert_eq!(base.read_project_path(path).unwrap(), b"x = 1;\n");
     }
+}
+
+/// A native workspace keeps its publication journal out of every capture; a
+/// fix to a file outside it publishes.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn native_source_fix_publishes_beside_the_workspace_journal() {
+    crate::source_check::admit_test_run_memory();
+    let temp = tempfile::tempdir().unwrap();
+    let live = temp.path().join("values.m");
+    std::fs::write(&live, b"x = 1\n").unwrap();
+    let provider: Arc<dyn FsProvider> =
+        Arc::new(runmat_filesystem::SandboxFsProvider::new(temp.path().to_owned()).unwrap());
+    let path = PathBuf::from("/values.m");
+    let request = AnalyzerSourceEdits {
+        path: path.clone(),
+        source_revision: Digest::sha256(b"x = 1\n"),
+        edits: vec![AnalyzerReplacement {
+            range: 5..5,
+            text: ";".into(),
+        }],
+    };
+    futures::executor::block_on(apply_on(&provider, path, request, || Ok(()), || Ok(())))
+        .expect("the fix publishes");
+    assert_eq!(std::fs::read(live).unwrap(), b"x = 1;\n");
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -505,6 +532,7 @@ mod streamed {
 
     #[test]
     fn selected_source_fix_downloads_only_the_pinned_file_and_recovers_exact_finish() {
+        crate::source_check::admit_test_run_memory();
         let temp = tempfile::tempdir().unwrap();
         std::fs::create_dir(temp.path().join("study")).unwrap();
         let live = temp.path().join("study/values.m");

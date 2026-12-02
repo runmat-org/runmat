@@ -9,7 +9,7 @@ use runmat_cad::syntax::parse_part;
 use serde_json::{json, Value};
 
 const PATH: &str = "/p/plate.part";
-const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    input width : length = 80 mm\n\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = [input.width, 0 mm], end = [input.width, 50 mm])\n        l3 = line(start = [input.width, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature h = hole(\n        face = feature.body.face.end,\n        at = { a = point(60 mm, 20 mm, 10 mm) },\n        diameter = 8 mm,\n        through_all\n    )\n}\n";
+const PLATE: &str = "part plate {\n    input width : length = 80 mm\n\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = [input.width, 0 mm], end = [input.width, 50 mm])\n        l3 = line(start = [input.width, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature h = hole(\n        face = feature.body.face.end,\n        at = { a = point(60 mm, 20 mm, 10 mm) },\n        diameter = 8 mm,\n        through_all = true,\n    )\n}\n";
 
 const TOP: &str = "feature.body.face.end";
 const BOTTOM: &str = "feature.body.face.start";
@@ -241,6 +241,55 @@ fn an_annotation_edits_in_place_moves_and_deletes_with_its_pmi() {
         json!({ "command": "annotate.gdt", "values": { "characteristic": "position", "tolerance": 0.1, "targets": [HOLE] } }),
     );
     assert!(pos.unwrap_err().contains("datum"));
+}
+
+#[test]
+fn edit_reopens_an_annotation_in_its_command_and_confirm_changes_it_in_place() {
+    let mut t = run(
+        PLATE,
+        json!({ "command": "annotate.datum", "values": { "label": "A", "target": [BOTTOM] } }),
+    );
+    t = run(
+        &t,
+        json!({ "command": "annotate.gdt", "values": { "characteristic": "perpendicularity", "tolerance": 0.05, "datums": "A", "targets": [HOLE] } }),
+    );
+    t = run(
+        &t,
+        json!({ "command": "annotate.note", "values": { "text": "Break sharp edges", "anchor": [NEAR] } }),
+    );
+    let form = crate::feature_form::feature_form(PATH, &t, "annotation:gdt1").unwrap();
+    assert_eq!(form.command, "annotate.gdt");
+    let mut values = form.values.clone();
+    values.insert("tolerance".into(), json!(0.02));
+    t = run(
+        &t,
+        json!({ "command": form.command, "values": values, "replace": "annotation:gdt1" }),
+    );
+    let d = document(&t);
+    assert_eq!(d.pmi.annotations.len(), 3, "{t}");
+    assert_eq!(d.pmi.annotations[1].id, "gdt1", "{t}");
+    assert_eq!(d.pmi.tolerances.len(), 1, "{t}");
+    assert_eq!(
+        runmat_cad::units::length_mm(&d.pmi.tolerances[0].tolerance),
+        Some(0.02)
+    );
+    // The note's text changes; it keeps its id and place.
+    let note = d.pmi.annotations[2].id.clone();
+    let form = crate::feature_form::feature_form(PATH, &t, &format!("annotation:{note}")).unwrap();
+    assert_eq!(form.command, "annotate.note");
+    let mut values = form.values.clone();
+    values.insert("text".into(), json!("Break all edges"));
+    let after = run(
+        &t,
+        json!({ "command": form.command, "values": values, "replace": format!("annotation:{note}") }),
+    );
+    let a = document(&after);
+    assert_eq!(a.pmi.annotations.len(), 3, "{after}");
+    assert_eq!(a.pmi.annotations[2].id, note, "{after}");
+    assert!(
+        after.contains("Break all edges") && !after.contains("Break sharp edges"),
+        "{after}"
+    );
 }
 
 #[test]

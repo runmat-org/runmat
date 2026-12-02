@@ -262,7 +262,10 @@ pub(super) fn value_into_real_tensor(value: Value) -> BuiltinResult<Tensor> {
         }
         other => Err(pol2cart_error(
             &ERROR_INVALID_INPUT,
-            format!("expected real single or double input, got {other:?}"),
+            format!(
+                "expected real single or double input, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

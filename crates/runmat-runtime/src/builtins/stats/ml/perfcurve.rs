@@ -450,7 +450,8 @@ fn score_vector(value: Value) -> BuiltinResult<Vec<f64>> {
         Value::Num(value) => Ok(vec![value]),
         Value::Int(value) => Ok(vec![value.to_f64()]),
         other => Err(invalid(format!(
-            "perfcurve: scores must be a numeric vector; got {other:?}"
+            "perfcurve: scores must be a numeric vector; got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -464,7 +465,8 @@ fn numeric_vector(value: &Value, name: &str) -> BuiltinResult<Vec<f64>> {
         Value::Num(value) => Ok(vec![*value]),
         Value::Int(value) => Ok(vec![value.to_f64()]),
         other => Err(invalid(format!(
-            "perfcurve: {name} must be a numeric vector; got {other:?}"
+            "perfcurve: {name} must be a numeric vector; got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

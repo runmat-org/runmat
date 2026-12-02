@@ -131,7 +131,8 @@ pub(super) fn normalize_matrix(value: Value) -> BuiltinResult<(Value, bool)> {
             false,
         )),
         other => Err(invalid(format!(
-            "decomposition: coefficient matrix must be numeric, got {other:?}"
+            "decomposition: coefficient matrix must be numeric, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

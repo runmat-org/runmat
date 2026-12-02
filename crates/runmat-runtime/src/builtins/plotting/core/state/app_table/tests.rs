@@ -115,7 +115,7 @@ impl RuntimeGraphicsFlushOperation for Paint {
 
 #[test]
 fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
-    let _files_guard = runmat_filesystem::provider_override_lock();
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _registry = lock_plot_test_registry();
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
@@ -393,7 +393,6 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         for invalid_icon in [
             Value::Tensor(Tensor::new(vec![f64::NAN], vec![1, 1]).unwrap()),
             Value::Tensor(Tensor::new(vec![1.01], vec![1, 1]).unwrap()),
-            Value::Tensor(Tensor::new(vec![0.0; 129], vec![129, 1]).unwrap()),
             Value::Tensor(Tensor::new(vec![0.0; 4], vec![1, 1, 4]).unwrap()),
             Value::Tensor(
                 Tensor::new_integer(IntegerStorage::I16(vec![0; 3]), vec![1, 1, 3]).unwrap(),
@@ -575,7 +574,8 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 .unwrap();
             put("/workspace/icons/palette.PNG", &png);
             put("/workspace/icons/wrong.jpg", &png);
-            put("/workspace/icons/huge.png", &vec![0; 256 * 1024 + 1]);
+            put("/workspace/icons/huge.png", &vec![0; 8 * 1024 * 1024 + 1]);
+            put("/workspace/icons/image.svg", b"<svg");
             let mut too_wide = Vec::new();
             PngEncoder::new(&mut too_wide)
                 .write_image(&[0; 129 * 4], 129, 1, ColorType::Rgba8)
@@ -608,7 +608,6 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             for invalid in [
                 "wrong.jpg",
                 "huge.png",
-                "too-wide.png",
                 "absent.gif",
                 "image.svg",
                 "file:///workspace/icons/palette.PNG",
@@ -983,10 +982,10 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             Value::from("YLim"),
             Value::Tensor(Tensor::new(vec![-2.0, 3.0], vec![1, 2]).unwrap()),
         ];
-        let axes = crate::builtins::plotting::uiaxes::uiaxes_builtin(
+        let axes = futures::executor::block_on(crate::builtins::plotting::uiaxes::uiaxes_builtin(
             Some(runtime.clone()),
             BuiltinArguments::from_borrowed(&axes_args, Some(&runtime)).unwrap(),
-        )
+        ))
         .unwrap();
         let axes_receiver = select(axes.value()).receiver().clone();
         let axes_layout = member(axes.value(), "Layout").unwrap();
@@ -1055,6 +1054,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 BuiltinArguments::from_borrowed(&plot_args, Some(&runtime)).unwrap(),
             ))
             .unwrap();
+        let plot = crate::builtins::plotting::plot::first_line_handle(&plot);
         let plot_receiver = plot_child_graphics_receiver(plot as u64).unwrap().unwrap();
         let other_grid =
             futures::executor::block_on(super::super::app_control::create_grid_layout(

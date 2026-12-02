@@ -9,7 +9,7 @@ Evidence kind: ExecutionEquivalence. Criterion: Complete modal analysis on physi
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
 | linear_structural_dynamics | mesh_independent | numerical_kernel | OPEN |  |
-| linear_structural_dynamics | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::tests::physical_compressive_preload_buckling_has_exact_residual_and_inverse_load_scaling` (crates/runmat-analysis/fea/src/tests.rs:2134) - Single-tetrahedron preload buckling with exact residual and inverse load scaling. |
+| linear_structural_dynamics | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::tests::physical_compressive_preload_buckling_has_exact_residual_and_inverse_load_scaling` (crates/runmat-analysis/fea/src/tests.rs:2131) - Single-tetrahedron preload buckling with exact residual and inverse load scaling. |
 | linear_structural_dynamics | tet10 | numerical_kernel | OPEN |  |
 | linear_structural_dynamics | beam | numerical_kernel | OPEN |  |
 | linear_structural_dynamics | shell | numerical_kernel | OPEN |  |

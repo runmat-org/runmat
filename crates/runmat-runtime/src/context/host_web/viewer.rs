@@ -42,6 +42,14 @@ impl GeneratedWebViewerReport {
         }
     }
 
+    /// `profile viewer`: the Profiler report rendered by Runtime.
+    pub(crate) fn profile_summary(html: String) -> Self {
+        Self {
+            title: "Profile Summary".to_owned(),
+            html,
+        }
+    }
+
     pub fn title(&self) -> &str {
         &self.title
     }
@@ -510,6 +518,9 @@ mod tests {
 
     #[test]
     fn web_viewer_publication_preserves_precommit_state_and_explicit_acknowledgement() {
+        // The GC heap is process-wide; hold it so a parallel test's reset
+        // cannot invalidate this test's handles.
+        let _gc = runmat_gc::gc_test_guard();
         use crate::execution::RootedValueSequence;
 
         let tab = Rc::new(Tab::default());
@@ -622,6 +633,9 @@ mod tests {
 
     #[test]
     fn web_viewer_closes_only_the_selected_tab_and_retires_pending_close() {
+        // The GC heap is process-wide; hold it so a parallel test's reset
+        // cannot invalidate this test's handles.
+        let _gc = runmat_gc::gc_test_guard();
         let tab = Rc::new(Tab::default());
         let issued = WebViewerTab::new(tab.clone());
         let host = Rc::new(Host::new(issued.clone()));

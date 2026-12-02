@@ -168,7 +168,8 @@ impl MacdInput {
                 })
             }
             other => Err(macd_invalid(format!(
-                "macd: expected M-by-4 matrix, table, or timetable, got {other:?}"
+                "macd: expected M-by-4 matrix, table, or timetable, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             ))),
         }
     }

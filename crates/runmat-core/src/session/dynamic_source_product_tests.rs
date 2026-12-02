@@ -65,7 +65,9 @@ end
             .manifest
             .revisions
             .bytecode_schema,
-        31,
+        // The class names its direct superclasses, which only the
+        // DirectSuperclasses wire (bytecode 34, registry 26) carries.
+        runmat_vm::InstructionWireRevision::DirectSuperclasses.bytecode_schema(),
         "dynamic class constructor retains the staged compact code"
     );
     assert_eq!(
@@ -75,7 +77,7 @@ end
             .manifest
             .revisions
             .function_registry_schema,
-        23
+        runmat_vm::InstructionWireRevision::DirectSuperclasses.function_registry_schema()
     );
 }
 

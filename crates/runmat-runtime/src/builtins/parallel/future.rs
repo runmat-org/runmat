@@ -38,6 +38,11 @@ async fn parfeval_on_all_builtin(
     builtin_path = "crate::builtins::parallel::future"
 )]
 async fn fetch_outputs_builtin(_future: Value) -> crate::BuiltinResult<Value> {
+    if crate::parallel::cluster::job_group::is_job(&_future) {
+        let context =
+            crate::context::legacy::active().ok_or_else(|| lowering_error("fetchOutputs"))?;
+        return crate::parallel::cluster::job_group::fetch(&context, &_future).await;
+    }
     if matches!(_future, Value::Job(_)) {
         let context =
             crate::context::legacy::active().ok_or_else(|| lowering_error("fetchOutputs"))?;
@@ -78,7 +83,14 @@ async fn wait_builtin(
             "only wait(job,state,timeout) returns one logical output",
         ));
     }
+    let job_group = crate::parallel::cluster::job_group::is_job(&job);
     if options.is_empty() {
+        if job_group {
+            crate::parallel::cluster::job_group::wait(&context, &job, None, None).await?;
+            return crate::aggregate::structure::operations::empty_numeric_in_context(Some(
+                &context,
+            ));
+        }
         return crate::parallel::cluster::wait(&context, job).await;
     }
     let state = options.first().expect("state option");
@@ -141,6 +153,9 @@ async fn wait_builtin(
         })
         .transpose()?;
     let finished = match historical {
+        _ if job_group => {
+            crate::parallel::cluster::job_group::wait(&context, &job, historical, timeout).await?
+        }
         Some(state) => {
             crate::parallel::cluster::wait_historical(&context, &job, state, timeout).await?
         }

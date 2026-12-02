@@ -1,4 +1,5 @@
 mod contract;
+mod details;
 mod documentation;
 mod formatted_text;
 mod inference;
@@ -9,6 +10,7 @@ use crate::*;
 use runmat_types::{EffectKind, ExecutionStackRequirement};
 
 pub use contract::*;
+pub use details::DETAILS_CATALOG_ENTRY;
 pub use formatted_text::FORMATTED_DISPLAY_TEXT_CATALOG_ENTRY;
 
 pub const DISP_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
@@ -59,4 +61,8 @@ pub const DISP_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
 };
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
-    &[&DISP_CATALOG_ENTRY, &FORMATTED_DISPLAY_TEXT_CATALOG_ENTRY];
+    &[
+    &DISP_CATALOG_ENTRY,
+    &FORMATTED_DISPLAY_TEXT_CATALOG_ENTRY,
+    &DETAILS_CATALOG_ENTRY,
+];

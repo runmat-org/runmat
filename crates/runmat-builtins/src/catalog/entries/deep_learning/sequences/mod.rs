@@ -9,6 +9,7 @@ mod inference;
 mod minibatch_queue;
 mod options;
 mod pad_inference_options;
+mod progress_monitor;
 #[cfg(test)]
 mod tests;
 
@@ -19,6 +20,7 @@ pub use contract::{
 };
 pub use minibatch_queue::MINIBATCHQUEUE_CLASS;
 pub use options::{PadBooleanKeyword, PadDirection, PadLengthKeyword, PadOptionKey};
+pub use progress_monitor::TRAINING_PROGRESS_MONITOR_CLASS;
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &COMBVEC_CATALOG_ENTRY,
@@ -29,6 +31,20 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &minibatch_queue::RESET,
     &minibatch_queue::SHUFFLE,
     &minibatch_queue::PARTITION,
+    &progress_monitor::MONITOR_ENTRY,
+    &progress_monitor::RECORD_METRICS,
+    &progress_monitor::UPDATE_INFO,
+    &progress_monitor::GROUP_SUB_PLOT,
+    &progress_monitor::MONITOR_YSCALE,
+    &progress_monitor::EXPORT_PLOT,
+    &progress_monitor::SET_METRICS,
+    &progress_monitor::SET_INFO,
+    &progress_monitor::SET_VISIBLE,
+    &progress_monitor::SET_PROGRESS,
+    &progress_monitor::SET_STATUS,
+    &progress_monitor::SET_XLABEL,
+    &progress_monitor::STOP_CALLBACK,
+    &progress_monitor::DIGIT_TRAIN,
 ];
 
 pub const COMBVEC_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {

@@ -56,6 +56,8 @@ pub(in crate::builtins::deep_learning) struct HostNetworkPlan<'a> {
     pub(super) precision: NumericDType,
     pub(super) input_payload_kind: InputPayloadKind,
     pub(super) image_normalization: Option<FixedImageNormalization<'a>>,
+    /// Trained (mean, variance) of each batch normalization layer, by index.
+    pub(super) batch_statistics: Vec<(usize, &'a Value, &'a Value)>,
     pub(super) function: &'static str,
 }
 
@@ -74,8 +76,61 @@ fn fail(function: &'static str, detail: impl std::fmt::Display) -> crate::Runtim
     deep_learning_error(function, format!("{function}: {detail}"))
 }
 
+/// Each batch normalization step reads the layer's TrainedMean and
+/// TrainedVariance, which hold one value per input channel.
+fn batch_statistics<'a>(
+    layers: &'a [Value],
+    steps: &[StepDescriptor],
+    function: &'static str,
+) -> BuiltinResult<Vec<(usize, &'a Value, &'a Value)>> {
+    let mut rows = Vec::new();
+    for step in steps
+        .iter()
+        .filter(|step| step.kind == K::BatchNormalization)
+    {
+        let Value::Object(layer) = &layers[step.index] else {
+            unreachable!("admitted layer")
+        };
+        let channels = step
+            .input_axes
+            .axis_size(DeepLearningAxisLabel::Channel)
+            .unwrap_or(0);
+        let mut pair = [None, None];
+        for (slot, name) in pair.iter_mut().zip(["TrainedMean", "TrainedVariance"]) {
+            let value = layer.properties().get(name).ok_or_else(|| {
+                fail(
+                    function,
+                    format!("batch normalization layer is missing {name}"),
+                )
+            })?;
+            let shape = crate::builtins::deep_learning::model::parameters::numeric_payload_shape(
+                value, name, function,
+            )?;
+            if shape.iter().product::<usize>() != channels {
+                return Err(fail(
+                    function,
+                    format!(
+                        "{name} of layer {} must have one value per input channel ({channels})",
+                        step.index + 1
+                    ),
+                ));
+            }
+            *slot = Some(value);
+        }
+        let [Some(mean), Some(variance)] = pair else {
+            unreachable!("both statistics admitted")
+        };
+        rows.push((step.index, mean, variance));
+    }
+    Ok(rows)
+}
+
 fn host_inference_only(kind: K) -> bool {
-    kind.is_spatial_convolution() || kind.is_spatial_pool() || kind.is_image_flatten()
+    kind.is_spatial_convolution()
+        || kind.is_spatial_pool()
+        || kind.is_image_flatten()
+        || kind == K::BatchNormalization
+        || kind == K::Prelu
 }
 
 impl<'a> HostNetworkPlan<'a> {
@@ -105,19 +160,10 @@ impl<'a> HostNetworkPlan<'a> {
             .any(|step| matches!(step.controls, Controls::Dropout { training: true, .. }))
     }
 
+    /// Every host step has a reverse pass: chains and DAGs, 2-D convolution,
+    /// pooling, image flatten, batch normalization (mini-batch statistics)
+    /// and PReLU.
     pub(in crate::builtins::deep_learning) fn require_adjoint(&self) -> BuiltinResult<()> {
-        if self.is_host_dag() {
-            return Err(crate::builtins::deep_learning::unsupported_error(
-                self.function,
-                "host DAG inference does not support differentiation",
-            ));
-        }
-        if self.steps.iter().any(|step| host_inference_only(step.kind)) {
-            return Err(crate::builtins::deep_learning::unsupported_error(
-                self.function,
-                "2-D convolution, pooling, and image flatten do not yet support network differentiation",
-            ));
-        }
         Ok(())
     }
 
@@ -260,6 +306,7 @@ impl<'a> HostNetworkPlan<'a> {
             false,
             function,
         )?;
+        let batch_statistics = batch_statistics(layers, &steps, function)?;
         Ok(Self {
             network,
             input,
@@ -273,6 +320,7 @@ impl<'a> HostNetworkPlan<'a> {
             precision,
             input_payload_kind,
             image_normalization,
+            batch_statistics,
             function,
         })
     }
@@ -335,9 +383,23 @@ fn admit_uninitialized_geometry(
     invocation: UninitializedInput,
     function: &'static str,
 ) -> BuiltinResult<TrainingGeometry> {
-    let layers = layers_from_network_ref(source, function)?;
+    // Training admits branched graphs through the host DAG route; example
+    // initialization stays chain-only.
+    let training = matches!(invocation, UninitializedInput::Training { .. });
+    let layers = if training {
+        crate::builtins::deep_learning::model::training_layers_from_network_ref(source, function)?.0
+    } else {
+        layers_from_network_ref(source, function)?
+    };
     validate_sequential_topology(layers, function)?;
-    let topology = Topology::admit(layers, topology::connections_value(source), function)?;
+    let (topology, dag) = if training {
+        Topology::for_inference(layers, topology::connections_value(source), function)?
+    } else {
+        (
+            Topology::admit(layers, topology::connections_value(source), function)?,
+            None,
+        )
+    };
     let ports = ports::from_layers(layers, function)?
         .with_topology(&topology)
         .hidden_inputs()
@@ -362,8 +424,12 @@ fn admit_uninitialized_geometry(
         Value::Object(object) if is_deep_learning_network_object(object) => Some(object),
         _ => None,
     };
-    let mut shapes =
-        resources::ResourceShapes::before_initialization(layers, canonical_network, function)?;
+    let mut shapes = resources::ResourceShapes::before_initialization(
+        layers,
+        dag.as_ref(),
+        canonical_network,
+        function,
+    )?;
     let hidden_inputs = ports
         .into_iter()
         .zip(hidden_examples.iter().copied())
@@ -375,18 +441,10 @@ fn admit_uninitialized_geometry(
         first_kind,
         input,
         &mut shapes,
-        (&topology, None),
+        (&topology, dag.as_ref()),
         function,
     )?;
     validate_hidden_batches(&steps, &batches, function)?;
-    if matches!(invocation, UninitializedInput::Training { .. })
-        && steps.iter().any(|step| host_inference_only(step.kind))
-    {
-        return Err(crate::builtins::deep_learning::unsupported_error(
-            function,
-            "2-D convolution, pooling, and image flatten do not yet support training",
-        ));
-    }
     if matches!(invocation, UninitializedInput::Training { .. })
         && input_payload_kind == InputPayloadKind::Complex
         && !steps
@@ -605,14 +663,46 @@ fn admit_layers(
         if let Some(dag) = dag.filter(|_| index != 0) {
             let inputs = &dag.inputs[index];
             let source_axes = &steps[inputs[0]].output_axes;
-            if inputs
-                .iter()
-                .skip(1)
-                .any(|&source| &steps[source].output_axes != source_axes)
-            {
-                return Err(fail(function, "addition input axes must match exactly"));
+            if kind == K::DepthConcatenation {
+                // Inputs share every axis but the channel; the output
+                // channel extent is their sum.
+                let channel = source_axes
+                    .layout()
+                    .index(runmat_builtins::DeepLearningAxisLabel::Channel)
+                    .ok_or_else(|| fail(function, "depth concatenation requires a channel axis"))?;
+                let mut channels = 0usize;
+                for &source in inputs {
+                    let candidate = &steps[source].output_axes;
+                    let same_frame = candidate.layout() == source_axes.layout()
+                        && candidate
+                            .shape()
+                            .iter()
+                            .zip(source_axes.shape())
+                            .enumerate()
+                            .all(|(axis, (a, b))| axis == channel || a == b);
+                    if !same_frame {
+                        return Err(fail(
+                            function,
+                            "depth concatenation inputs must agree on every non-channel axis",
+                        ));
+                    }
+                    channels = channels
+                        .checked_add(candidate.shape()[channel])
+                        .ok_or_else(|| fail(function, "depth concatenation channels overflow"))?;
+                }
+                axes = source_axes
+                    .with_channel_extent(channels)
+                    .map_err(|error| fail(function, format!("{error:?}")))?;
+            } else {
+                if inputs
+                    .iter()
+                    .skip(1)
+                    .any(|&source| &steps[source].output_axes != source_axes)
+                {
+                    return Err(fail(function, "addition input axes must match exactly"));
+                }
+                axes = source_axes.clone();
             }
-            axes = source_axes.clone();
         }
         if resident && host_inference_only(kind) {
             return Err(crate::builtins::deep_learning::unsupported_error(

@@ -456,7 +456,10 @@ fn value_into_string_array(value: Value) -> crate::BuiltinResult<StringArray> {
         Value::CharArray(chars) => char_array_to_string_array(chars),
         other => Err(setxor_error_with(
             &SETXOR_ERROR_UNSUPPORTED_INPUT_TYPE,
-            format!("setxor: cannot convert {other:?} to string array"),
+            format!(
+                "setxor: cannot convert {__vt_other} to string array",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

@@ -57,6 +57,13 @@ impl<'a> ImageStatistic<'a> {
         let input_geometry = [height_axis, width_axis, channel_axis];
         let [height, width, channels] = input_geometry.map(|(extent, _)| extent);
         let dimension = D::parse(dimension, function)?;
+        // Trailing singleton dimensions beyond the third do not change the size.
+        let rank = shape
+            .iter()
+            .rposition(|&extent| extent != 1)
+            .map_or(0, |last| last + 1)
+            .max(3.min(shape.len()));
+        let shape = &shape[..rank];
         let stat_strides = match shape {
             [1, 1] | [1, 1, 1] => [0, 0, 0],
             [1, 1, c] if *c == channels && matches!(dimension, D::Auto | D::Channel) => [0, 0, 1],

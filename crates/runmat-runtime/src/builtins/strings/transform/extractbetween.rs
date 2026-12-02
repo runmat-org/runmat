@@ -772,8 +772,9 @@ impl BoundaryArg {
             }
             other => Err(extract_between_error_with_message(
                 format!(
-                    "{}: unsupported argument {other:?}",
-                    EXTRACT_BETWEEN_ERROR_BOUNDARY_TYPE.message
+                    "{}: unsupported argument {__vt_other}",
+                    EXTRACT_BETWEEN_ERROR_BOUNDARY_TYPE.message,
+                    __vt_other = crate::value_text!(other)
                 ),
                 &EXTRACT_BETWEEN_ERROR_BOUNDARY_TYPE,
             )),

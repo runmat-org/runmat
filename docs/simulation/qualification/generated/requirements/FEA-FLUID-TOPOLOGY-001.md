@@ -38,7 +38,7 @@ Evidence kind: RejectionInvariant. Criterion: Admit supported tetrahedral order/
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| incompressible_laminar_steady | canonical_tetrahedra | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::topology::finite_volume::tests::rejects_nonmanifold_missing_boundary_inversion_curvature_and_mutated_record` (crates/runmat-analysis/fea/src/topology/finite_volume/tests.rs:206) - Selected malformed source cases only, not complete quality-envelope convergence.<br>`runmat-analysis-fea[lib]::topology::finite_volume::tests::flat_study_cells_close_within_the_rounding_bound_and_keep_face_errors_detectable` (crates/runmat-analysis/fea/src/topology/finite_volume/tests.rs:475) - The flattest cells of three study meshes at their study offsets; the closure check admits them and still resolves a reversed face (V/2) by more than four orders... |
+| incompressible_laminar_steady | canonical_tetrahedra | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::topology::finite_volume::tests::rejects_nonmanifold_missing_boundary_inversion_curvature_and_mutated_record` (crates/runmat-analysis/fea/src/topology/finite_volume/tests.rs:241) - Selected malformed source cases only, not complete quality-envelope convergence.<br>`runmat-analysis-fea[lib]::topology::finite_volume::tests::flat_study_cells_close_within_the_rounding_bound_and_keep_face_errors_detectable` (crates/runmat-analysis/fea/src/topology/finite_volume/tests.rs:510) - The flattest cells of three study meshes at their study offsets; the closure check admits them and still resolves a reversed face (V/2) by more than four orders... |
 | incompressible_laminar_transient | canonical_tetrahedra | numerical_kernel | OPEN |  |
 | incompressible_laminar_steady | canonical_tetrahedra | native_process | OPEN |  |
 | incompressible_laminar_transient | canonical_tetrahedra | native_process | OPEN |  |
@@ -53,7 +53,7 @@ Evidence kind: ResourceAdmission. Criterion: Count construction inventory and ch
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| incompressible_laminar_steady | canonical_tetrahedra | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::topology::finite_volume::tests::exact_admission_bounds_succeed_and_each_one_below_rejects` (crates/runmat-analysis/fea/src/topology/finite_volume/tests.rs:253) - Exact finite-volume construction counts and one-below limits; requested bytes are not RSS. |
+| incompressible_laminar_steady | canonical_tetrahedra | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::topology::finite_volume::tests::exact_admission_bounds_succeed_and_each_one_below_rejects` (crates/runmat-analysis/fea/src/topology/finite_volume/tests.rs:288) - Exact finite-volume construction counts and one-below limits; requested bytes are not RSS. |
 | incompressible_laminar_transient | canonical_tetrahedra | numerical_kernel | OPEN |  |
 | incompressible_laminar_steady | canonical_tetrahedra | native_process | OPEN |  |
 | incompressible_laminar_transient | canonical_tetrahedra | native_process | OPEN |  |

@@ -843,6 +843,7 @@ fn readmatrix_like_logical_proto() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn readmatrix_like_gpu_proto() {
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
     let _fs_lock = runmat_filesystem::provider_override_lock();
     test_support::with_test_provider(|provider| {
@@ -882,6 +883,7 @@ fn readmatrix_like_gpu_proto() {
 
 #[test]
 fn readmatrix_integer_gpu_like_preserves_wide_storage_and_exact_owner() {
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
     let _fs_lock = runmat_filesystem::provider_override_lock();
     test_support::with_test_provider(|provider| {

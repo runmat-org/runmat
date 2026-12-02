@@ -943,6 +943,17 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         })
     }
 
+    fn presented_figure_size(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> Result<Option<[f64; 2]>, RuntimeError> {
+        self.read_presented_window(runtime, receiver, scene, |port| {
+            port.presented_figure_size(receiver, scene)
+        })
+    }
+
     fn presented_table_position(
         &self,
         runtime: &super::RuntimeContext,

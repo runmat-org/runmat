@@ -294,7 +294,7 @@ pub(in crate::execute) fn begin_switch_equality(
         let equality = runtime
             .scope(runmat_runtime::call_builtin_async_in_context(
                 &runtime,
-                "eq",
+                runmat_runtime::builtins::introspection::switch_case_matches::SWITCH_CASE_MATCHES_BUILTIN_NAME,
                 &[discriminant.value().clone(), case.value().clone()],
             ))
             .await?;

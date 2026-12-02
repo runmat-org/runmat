@@ -406,7 +406,10 @@ fn matrix_value(value: &Value, name: &str) -> ConversionResult<DMatrix<Complex64
         Value::Bool(b) => scalar_matrix(if *b { 1.0 } else { 0.0 }, 0.0, name),
         Value::Complex(re, im) => scalar_matrix(*re, *im, name),
         other => Err(conversion_error(
-            format!("ss {name} must be a finite numeric matrix, got {other:?}"),
+            format!(
+                "ss {name} must be a finite numeric matrix, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             ConversionErrorKind::InvalidModel,
         )),
     }
@@ -484,7 +487,10 @@ fn numeric_values(value: &Value, name: &str) -> ConversionResult<Vec<Complex64>>
             .collect(),
         other => {
             return Err(conversion_error(
-                format!("ss {name} must be numeric, got {other:?}"),
+                format!(
+                    "ss {name} must be numeric, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 ConversionErrorKind::InvalidModel,
             ));
         }

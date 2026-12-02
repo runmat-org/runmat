@@ -15,7 +15,7 @@ use runmat_cad::syntax::edit::{self, ConfigurationScope, ValueEdit};
 use runmat_cad::syntax::projection::model_projection;
 use runmat_cad::syntax::{parse_part, print_assembly, print_drawing, print_part};
 use runmat_cad::value::{value_expr_examples, InputDecl, LetDecl, ValueExpr};
-use runmat_design_syntax::Dialect;
+use runmat_language::Dialect;
 use std::collections::BTreeMap;
 
 fn bracket() -> PartDocument {
@@ -85,7 +85,7 @@ fn bracket() -> PartDocument {
         "top",
         TopoKind::Face,
         vec![Reference::end_cap("body")],
-        Cardinality::AtLeastOne,
+        Cardinality::OneOrMore,
     ));
     d.regions.push(region(
         "cut_wall",
@@ -134,12 +134,14 @@ fn rich() -> PartDocument {
         d.lets.push(LetDecl {
             name: runmat_cad::ids::LetName::new(format!("v{index}")),
             kind: None,
+            import: None,
             value,
         });
     }
     d.lets.push(LetDecl {
         name: "half".into(),
         kind: Some(runmat_cad::units::QuantityKindId::new("length")),
+        import: None,
         value: ValueExpr::binary(
             runmat_cad::value::BinaryOp::Mul,
             mm(-2.5),
@@ -168,16 +170,36 @@ fn rich() -> PartDocument {
     d
 }
 
+/// The project materials the test parts name, imported from its `materials.module`.
+fn materials() -> Vec<UseDecl> {
+    ["aluminum", "steel"]
+        .into_iter()
+        .map(|name| UseDecl {
+            symbol: Some((String::new(), name.into())),
+            from: "./materials.module".into(),
+            alias: None,
+            revision: None,
+        })
+        .collect()
+}
+
+/// The file's imports. An import names a design without its kind, so the kind is empty.
 fn uses() -> Vec<UseDecl> {
     vec![
         UseDecl {
-            symbol: Some(("material".into(), "aluminum".into())),
-            from: "./materials".into(),
+            symbol: Some((String::new(), "aluminum".into())),
+            from: "./materials.module".into(),
             alias: None,
             revision: None,
         },
         UseDecl {
-            symbol: Some(("part".into(), "skeleton".into())),
+            symbol: Some((String::new(), "steel".into())),
+            from: "./materials.module".into(),
+            alias: None,
+            revision: None,
+        },
+        UseDecl {
+            symbol: Some((String::new(), "skeleton".into())),
             from: "//wing/skeleton".into(),
             alias: Some("sk".into()),
             revision: Some("R3".into()),
@@ -199,7 +221,7 @@ fn drawing() -> DrawingDocument {
     };
     let view = |name: &str, kind: ViewKind| View {
         name: name.into(),
-        sheet: "1".into(),
+        sheet: "s1".into(),
         model: model.clone(),
         kind,
         at: [100.0, 100.0],
@@ -213,7 +235,6 @@ fn drawing() -> DrawingDocument {
     };
     DrawingDocument {
         path: FilePath::new("rig.drawing"),
-        header: Default::default(),
         formats: vec![SheetFormat {
             standard: Default::default(),
             units: Default::default(),
@@ -243,7 +264,7 @@ fn drawing() -> DrawingDocument {
             ],
         }],
         sheets: vec![Sheet {
-            name: "1".into(),
+            name: "s1".into(),
             format: "a3".into(),
             scale: (1, 2),
             projection: Projection::ThirdAngle,
@@ -343,7 +364,7 @@ fn drawing() -> DrawingDocument {
         ],
         tables: vec![DrawingTable {
             name: "bom".into(),
-            sheet: "1".into(),
+            sheet: "s1".into(),
             kind: TableKind::Bom {
                 view: "front".into(),
                 include_fasteners: true,
@@ -374,11 +395,13 @@ fn round_trip_part(document: &PartDocument, uses: &[UseDecl]) -> String {
 
 #[test]
 fn parts_round_trip_through_text() {
-    round_trip_part(&block(), &[]);
-    round_trip_part(&bracket(), &[]);
+    round_trip_part(&block(), &materials());
+    round_trip_part(&bracket(), &materials());
     let text = round_trip_part(&rich(), &uses());
     assert!(
-        text.starts_with("runmat 0.7\nstd 1\n\nuse material aluminum from \"./materials\"\n"),
+        text.starts_with("import {")
+            && text.contains("aluminum")
+            && text.contains("from \"./materials.module\""),
         "{text}"
     );
     assert!(text.contains("\npart bracket {\n"), "{text}");
@@ -399,13 +422,13 @@ fn parts_round_trip_through_text() {
         "{text}"
     );
     assert!(
-        text.contains("    feature body = extrude(profile = sketch.s1, distance = input.thickness, suppressed)\n"),
+        text.contains("    feature body = extrude(profile = sketch.s1, distance = input.thickness, suppressed = true)\n"),
         "{text}"
     );
     assert!(text.contains("    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n"), "{text}");
     assert!(
         text.contains(
-            "    feature cut = extrude(profile = sketch.s_cut, through_all, mode = cut)\n"
+            "    feature cut = extrude(profile = sketch.s_cut, through_all = true, mode = cut)\n"
         ),
         "{text}"
     );
@@ -426,7 +449,7 @@ fn parts_round_trip_through_text() {
     );
     assert!(text.contains("    closed = true\n"), "{text}");
     assert!(
-        text.contains("    publish top = region(region = top)\n"),
+        text.contains("    export top = region(region = top)\n"),
         "{text}"
     );
 }
@@ -438,6 +461,7 @@ fn every_value_form_reads_back_from_its_text() {
         d.lets.push(LetDecl {
             name: "x".into(),
             kind: None,
+            import: None,
             value: value.clone(),
         });
         let pinned = ValueExpr::published(
@@ -450,9 +474,10 @@ fn every_value_form_reads_back_from_its_text() {
         d.lets.push(LetDecl {
             name: "y".into(),
             kind: None,
+            import: None,
             value: ValueExpr::binary(runmat_cad::value::BinaryOp::Add, pinned, value),
         });
-        round_trip_part(&d, &[]);
+        round_trip_part(&d, &materials());
     }
 }
 
@@ -501,7 +526,7 @@ fn hand_written_values_take_their_source_forms() {
 
 #[test]
 fn every_site_points_at_its_text() {
-    let text = print_part(&rich(), &[]).unwrap();
+    let text = print_part(&rich(), &materials()).unwrap();
     let parsed = parse_part("bracket.part", &text);
     let at = |key: &str| {
         let span = parsed
@@ -517,7 +542,7 @@ fn every_site_points_at_its_text() {
     assert_eq!(at("input.plate#maximum"), "input.thickness");
     assert!(at("region.top").starts_with("region top : face = {"));
     assert_eq!(at("publish.top#region"), "top");
-    assert!(at("material[0]").starts_with("material = {"));
+    assert!(at("material[0]").starts_with("assign material."));
     assert!(at("link[0]").starts_with("link verifies"));
     assert_eq!(at("closed"), "closed = true");
     assert!(at("document").starts_with("part bracket {"));
@@ -579,7 +604,7 @@ fn a_table_placed_at_the_origin_round_trips_and_an_unplaced_one_prints_no_at() {
             .lines()
             .find(|l| l.trim_start().starts_with("table "))
             .unwrap();
-        assert_eq!(line.contains("at = [0, 0]"), at.is_some(), "{line}");
+        assert_eq!(line.contains("at = [0, 0] mm"), at.is_some(), "{line}");
     }
 }
 
@@ -594,16 +619,19 @@ fn drawings_round_trip_through_text() {
         parsed.diagnostics
     );
     assert_eq!(parsed.document, Some(document), "{text}");
-    assert!(text.contains("\ndrawing rig {\n"), "{text}");
+    // The model's design comes in through an import at the head of the file.
     assert!(
-        text.contains("    sheet 1") || text.contains("    sheet "),
+        text.starts_with("import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n"),
         "{text}"
     );
+    // The sheet is a block holding its views; they don't name it.
+    assert!(text.contains("    sheet s1 {\n"), "{text}");
+    assert!(!text.contains("sheet = "), "{text}");
 }
 
 #[test]
 fn the_model_projection_is_versioned() {
-    let text = print_part(&block(), &[]).unwrap();
+    let text = print_part(&block(), &materials()).unwrap();
     let parsed = parse_part("bracket.part", &text);
     let projection = model_projection(Dialect::Part, "bracket.part", &parsed);
     assert_eq!(projection["format"], "runmat.design-model");
@@ -641,7 +669,7 @@ fn plate() -> PartDocument {
 
 /// The plate as a person might keep it: printed, then commented.
 fn source() -> String {
-    let text = print_part(&plate(), &[]).unwrap();
+    let text = print_part(&plate(), &materials()).unwrap();
     let text = text
         .replacen(
             "part plate {\n",
@@ -722,7 +750,7 @@ fn a_value_edit_sets_the_default_or_a_configuration_override() {
     assert!(
         change
             .source
-            .contains("configuration long = { width = 90 mm }"),
+            .contains("configuration long = { inputs = { width = 90 mm } }"),
         "{}",
         change.source
     );
@@ -790,7 +818,7 @@ fn adding_removing_and_moving_features_keep_comments() {
 
     let change = edit::suppress_feature(&source, "plate.part", "round", true).unwrap();
     assert!(
-        change.source.contains("radius = 2 mm, suppressed)"),
+        change.source.contains("radius = 2 mm, suppressed = true)"),
         "{}",
         change.source
     );
@@ -840,7 +868,7 @@ fn adding_a_publish_and_removing_it_restores_the_source() {
     assert!(
         change
             .source
-            .contains("    publish face = region(region = top)\n"),
+            .contains("    export face = region(region = top)\n"),
         "{}",
         change.source
     );
@@ -858,11 +886,11 @@ fn a_section_view_keeps_its_title_offset_and_sides_through_text() {
     let document: DrawingDocument = serde_json::from_value(serde_json::json!({
         "path": "plans.drawing",
         "formats": [{ "name": "d", "size": { "size": "ansi", "name": "D" }, "title_block": [], "units": "ft_in" }],
-        "sheets": [{ "name": "1", "format": "d", "scale": [1, 48], "projection": "third_angle" }],
+        "sheets": [{ "name": "s1", "format": "d", "scale": [1, 48], "projection": "third_angle" }],
         "views": [
-            { "name": "key", "sheet": "1", "model": { "file": "house.part" }, "at": [80.0, 400.0], "display": "visible_lines",
+            { "name": "key", "sheet": "s1", "model": { "file": "house.part" }, "at": [80.0, 400.0], "display": "visible_lines",
               "kind": { "view": "standard", "orientation": "front" }, "title": "KEY" },
-            { "name": "first", "sheet": "1", "model": { "file": "house.part" }, "at": [300.0, 300.0], "display": "visible_lines",
+            { "name": "first", "sheet": "s1", "model": { "file": "house.part" }, "at": [300.0, 300.0], "display": "visible_lines",
               "kind": { "view": "section", "from": "key", "plane": { "on": "datum", "datum": { "datum": "origin_plane", "plane": "xy" } }, "label": "A",
                         "offset": { "form": "quantity", "value": 4.0, "unit": "ft" }, "keep_other_side": true },
               "title": "FIRST FLOOR PLAN" }
@@ -887,15 +915,21 @@ fn a_section_view_keeps_its_title_offset_and_sides_through_text() {
 
 #[test]
 fn assembly_view_annotations_name_their_occurrences_through_text() {
-    let text = r#"runmat 0.7
-std 1
+    let text = r#"import { house } from "./house.assembly"
 
 drawing plans {
-    format d = { size = { size = ansi, name = D }, title_block = [], units = ft_in }
-    sheet "1" = { format = d, scale = [1, 48], projection = third_angle }
-    view plan = standard(orientation = top, sheet = "1", model = { assembly = house }, at = [300, 300], display = visible_lines)
+    format d = { size = ansi(name = D), title_block = [], units = ft_in }
+
+    sheet s1 {
+        format = d
+        scale = 1/48
+        projection = third_angle
+
+        view plan = standard(orientation = top, model = house, at = [300, 300] mm, display = visible_lines)
+    }
+
     annotation overall = dimension(style = linear, references = [feature.body.face.side(s.e0), feature.body.face.side(s.e2)], occurrences = [[{ name = framing }, { name = wall_1 }], [{ name = framing }, { name = wall_5 }]], view = plan)
-    annotation slab = level(label = "T.O. SLAB", on = feature.body.face.end, occurrence = [{ name = slab }], view = plan, at = [40, 200])
+    annotation slab = level(label = "T.O. SLAB", on = feature.body.face.end, occurrence = [{ name = slab }], view = plan, at = [40, 200] mm)
     annotation floor2 = level(label = "2ND FLOOR", datum = second_floor, occurrence = [{ name = skeleton }], view = plan)
     annotation grids_ew = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_2], labels = ["1", "2"], view = plan)
     annotation swing_1 = door_swing(door = [{ name = interior }, { name = door_1 }], hinge = end, swing = negative, view = plan)

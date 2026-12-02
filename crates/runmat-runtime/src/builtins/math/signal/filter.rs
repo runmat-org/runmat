@@ -81,7 +81,10 @@ async fn parse_dimension_arg(value: &Value) -> BuiltinResult<usize> {
         .ok_or_else(|| {
             filter_error_with_detail(
                 &FILTER_ERROR_INVALID_DIMENSION,
-                format!("received {value:?}"),
+                format!(
+                    "received {__vt_value}",
+                    __vt_value = crate::value_text!(value)
+                ),
             )
         })
 }

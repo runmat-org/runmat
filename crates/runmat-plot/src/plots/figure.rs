@@ -24,6 +24,11 @@ mod y_direction;
 #[path = "figure/geometry_source.rs"]
 mod geometry_source;
 pub use y_direction::YDirection;
+#[path = "figure/ruler_style.rs"]
+mod ruler_style;
+pub use ruler_style::{
+    AxesRulerStyle, TickDirection, DEFAULT_AXES_LINE_WIDTH, DEFAULT_RULER_COLOR,
+};
 #[path = "figure/dimensionality.rs"]
 mod dimensionality;
 #[path = "figure/axes_geometry.rs"]
@@ -93,6 +98,9 @@ pub struct Figure {
     pub number_title: bool,
     pub visible: bool,
     pub position: [f64; 4],
+    /// Position was set by the program (not the constructor default). A
+    /// native window for a plot figure then opens at that size.
+    pub position_explicit: bool,
     pub title: Option<String>,
     pub sg_title: Option<String>,
     pub x_label: Option<String>,
@@ -254,6 +262,8 @@ pub struct AxesMetadata {
     pub retired: bool,
     pub colormap_length: usize,
     pub y_direction: YDirection,
+    /// Background, ruler colors and width, tick direction, XDir, PositionConstraint.
+    pub ruler: AxesRulerStyle,
     pub presentation: AxesPresentation,
     /// Absent on unconfigured ordinary axes; UI axes set their own default.
     pub next_plot: Option<AxesNextPlot>,
@@ -278,6 +288,9 @@ pub struct AxesMetadata {
     pub y_tick_format: Option<String>,
     pub x_tick_label_rotation: Option<f64>,
     pub y_tick_label_rotation: Option<f64>,
+    /// Axes `TickLabelInterpreter` ("tex", "latex", "none"); `None` is the
+    /// default 'tex'.
+    pub tick_label_interpreter: Option<String>,
     pub x_limits: Option<(f64, f64)>,
     pub y_limits: Option<(f64, f64)>,
     pub z_limits: Option<(f64, f64)>,
@@ -309,6 +322,9 @@ pub struct AxesMetadata {
     pub y_label_style: TextStyle,
     pub z_label_style: TextStyle,
     pub legend_style: LegendStyle,
+    /// Legend entry order as figure plot indices, set by `legend(subset, labels)`.
+    /// Empty means plot order. Plot removal remaps it.
+    pub legend_order: Vec<usize>,
     pub world_text_annotations: Vec<TextAnnotation>,
 }
 
@@ -488,6 +504,9 @@ pub struct LegendMarker {
     pub edge_color: Vec4,
     pub filled: bool,
 }
+
+/// Radius (in pie units) of the point each slice label hangs from.
+pub const PIE_LABEL_RADIUS: f32 = 1.1;
 
 #[derive(Debug, Clone)]
 pub struct PieLabelEntry {
@@ -717,6 +736,7 @@ impl Figure {
             number_title: kind == FigureKind::Plot,
             visible: true,
             position: [0.0, 0.0, 560.0, 420.0],
+            position_explicit: false,
             title: None,
             sg_title: None,
             x_label: None,
@@ -1383,6 +1403,10 @@ impl Figure {
             return (x, y);
         }
         let mut lines_only = false;
+        // Bar charts round only their value axis to ticks; the category
+        // axis keeps its half-bar padding.
+        let mut vertical_bars = false;
+        let mut horizontal_bars = false;
         for (plot, idx) in self.plots().zip(self.plot_axes_indices().iter().copied()) {
             if idx != axes_index {
                 continue;
@@ -1393,11 +1417,15 @@ impl Figure {
                 | PlotElement::Stairs(_)
                 | PlotElement::Stem(_)
                 | PlotElement::ErrorBar(_) => lines_only = true,
+                PlotElement::Bar(bar) => match bar.orientation {
+                    crate::plots::bar::Orientation::Horizontal => horizontal_bars = true,
+                    _ => vertical_bars = true,
+                },
                 PlotElement::ReferenceLine(_) => {}
                 _ => return (x, y),
             }
         }
-        if !lines_only {
+        if !lines_only && !vertical_bars && !horizontal_bars {
             return (x, y);
         }
         let axis = |(lo, hi): (f64, f64), explicit: Option<(f64, f64)>, log: bool, method| {
@@ -1409,9 +1437,19 @@ impl Figure {
                 resolve_axis_bounds(lo, hi, None, method)
             }
         };
+        let round_x = !vertical_bars || horizontal_bars;
+        let round_y = !horizontal_bars || vertical_bars;
         (
-            axis(x, meta.x_limits, meta.x_log, meta.x_limit_method),
-            axis(y, meta.y_limits, meta.y_log, meta.y_limit_method),
+            if round_x {
+                axis(x, meta.x_limits, meta.x_log, meta.x_limit_method)
+            } else {
+                x
+            },
+            if round_y {
+                axis(y, meta.y_limits, meta.y_log, meta.y_limit_method)
+            } else {
+                y
+            },
         )
     }
 
@@ -1550,6 +1588,7 @@ impl Figure {
 
     pub fn set_position(&mut self, position: [f64; 4]) {
         self.position = position;
+        self.position_explicit = true;
         self.dirty = true;
     }
 
@@ -1857,6 +1896,32 @@ impl Figure {
         self.dirty = true;
     }
 
+    /// Set the axes `TickLabelInterpreter` (`None` restores the 'tex' default).
+    pub fn set_axes_tick_label_interpreter(
+        &mut self,
+        axes_index: usize,
+        interpreter: Option<String>,
+    ) {
+        self.ensure_axes_metadata_capacity(axes_index + 1);
+        if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
+            meta.tick_label_interpreter = interpreter;
+        }
+        self.dirty = true;
+    }
+
+    /// The interpreter for an axes' tick labels (TickLabelInterpreter, 'tex'
+    /// by default).
+    pub fn tick_label_interpreter_for_axes(
+        &self,
+        axes_index: usize,
+    ) -> crate::plots::text_markup::TextInterpreter {
+        crate::plots::text_markup::TextInterpreter::for_plot_text(
+            self.axes_metadata
+                .get(axes_index)
+                .and_then(|meta| meta.tick_label_interpreter.as_deref()),
+        )
+    }
+
     pub fn set_axes_ticks(
         &mut self,
         axes_index: usize,
@@ -1864,6 +1929,20 @@ impl Figure {
         y_ticks: Option<Vec<f64>>,
     ) {
         self.set_axes_tick_values(axes_index, x_ticks.map(Into::into), y_ticks.map(Into::into));
+    }
+
+    /// Set one axis's tick values (X when `x_axis`, else Y), leaving the other axis as is.
+    pub fn set_axes_single_axis_ticks(&mut self, axes_index: usize, x_axis: bool, ticks: Vec<f64>) {
+        self.ensure_axes_metadata_capacity(axes_index + 1);
+        if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
+            let slot = if x_axis {
+                &mut meta.x_ticks
+            } else {
+                &mut meta.y_ticks
+            };
+            *slot = Some(ticks.into());
+        }
+        self.dirty = true;
     }
 
     pub fn set_axes_tick_values(
@@ -2730,6 +2809,11 @@ impl Figure {
         }
         self.plots.remove(index);
         let axes = self.plot_axes_indices.remove(index);
+        self.remap_legend_orders(|plot| match plot.cmp(&index) {
+            std::cmp::Ordering::Less => Some(plot),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(plot - 1),
+        });
         self.refresh_prepared_axes_geometry(axes);
         self.geometry_source = None;
         self.dirty = true;
@@ -2740,6 +2824,7 @@ impl Figure {
     pub fn clear(&mut self) {
         self.plots.clear();
         self.plot_axes_indices.clear();
+        self.remap_legend_orders(|_| None);
         self.prepare_geometry_for_cleared_figure();
         self.geometry_source = None;
         self.dirty = true;
@@ -2753,6 +2838,11 @@ impl Figure {
             if ax == axes_index {
                 self.plots.remove(i);
                 self.plot_axes_indices.remove(i);
+                self.remap_legend_orders(|plot| match plot.cmp(&i) {
+                    std::cmp::Ordering::Less => Some(plot),
+                    std::cmp::Ordering::Equal => None,
+                    std::cmp::Ordering::Greater => Some(plot - 1),
+                });
                 self.geometry_source = None;
             } else {
                 i += 1;
@@ -2856,6 +2946,17 @@ impl Figure {
         let mut retained = mapping.plots.iter();
         self.plot_axes_indices
             .retain(|_| retained.next().is_some_and(Option::is_some));
+        let remap = &mapping.plots;
+        for meta in &mut self.axes_metadata {
+            meta.legend_order
+                .retain_mut(|plot| match remap.get(*plot).copied().flatten() {
+                    Some(destination) => {
+                        *plot = destination;
+                        true
+                    }
+                    None => false,
+                });
+        }
         if next != mapping.plots.len() {
             self.geometry_source = None;
             for &axes in targets {
@@ -3332,11 +3433,55 @@ impl Figure {
         )
     }
 
+    /// Figure plot indices in legend order for one axes: the `legend(subset, labels)`
+    /// order first, then every other plot in plot order.
+    pub fn legend_plot_order_for_axes(&self, axes_index: usize) -> Vec<usize> {
+        let order = self
+            .axes_metadata
+            .get(axes_index)
+            .map(|meta| meta.legend_order.as_slice())
+            .unwrap_or(&[]);
+        let mut plots: Vec<usize> = order
+            .iter()
+            .copied()
+            .filter(|plot| *plot < self.plots.len())
+            .collect();
+        plots.extend((0..self.plots.len()).filter(|plot| !order.contains(plot)));
+        plots
+    }
+
+    /// Figure plot indices in legend order across every axes: each axes' plots keep their
+    /// slots in the plot list and take that axes' legend order within them.
+    fn legend_plot_order(&self) -> Vec<usize> {
+        let axes_of = |plot: usize| *self.plot_axes_indices.get(plot).unwrap_or(&0);
+        let mut per_axes: HashMap<usize, std::vec::IntoIter<usize>> = HashMap::new();
+        (0..self.plots.len())
+            .map(|plot| {
+                let axes = axes_of(plot);
+                per_axes
+                    .entry(axes)
+                    .or_insert_with(|| {
+                        self.legend_plot_order_for_axes(axes)
+                            .into_iter()
+                            .filter(|candidate| axes_of(*candidate) == axes)
+                            .collect::<Vec<_>>()
+                            .into_iter()
+                    })
+                    .next()
+                    .unwrap_or(plot)
+            })
+            .collect()
+    }
+
     /// Get legend entries for all labeled plots
     pub fn legend_entries(&self) -> Vec<LegendEntry> {
         let mut entries = Vec::new();
 
-        for plot in &self.plots {
+        for plot in self
+            .legend_plot_order()
+            .into_iter()
+            .map(|plot| &self.plots[plot])
+        {
             if plot.is_hidden_from_legend() {
                 continue;
             }
@@ -3357,7 +3502,8 @@ impl Figure {
 
     pub fn legend_entries_for_axes(&self, axes_index: usize) -> Vec<LegendEntry> {
         let mut entries = Vec::new();
-        for (plot_idx, plot) in self.plots.iter().enumerate() {
+        for plot_idx in self.legend_plot_order_for_axes(axes_index) {
+            let plot = &self.plots[plot_idx];
             let plot_axes = *self.plot_axes_indices.get(plot_idx).unwrap_or(&0);
             if plot_axes != axes_index {
                 continue;
@@ -3399,6 +3545,8 @@ impl Figure {
         entries
     }
 
+    /// Pie labels sit at `PIE_LABEL_RADIUS` along each slice's middle angle;
+    /// the overlay anchors them on their outward side (MATLAB pie text).
     pub fn pie_labels_for_axes(&self, axes_index: usize) -> Vec<PieLabelEntry> {
         let mut out = Vec::new();
         for (plot_idx, plot) in self.plots.iter().enumerate() {
@@ -3411,8 +3559,8 @@ impl Figure {
                     out.push(PieLabelEntry {
                         label: slice.label,
                         position: glam::Vec2::new(
-                            slice.mid_angle.cos() * 1.15 + slice.offset.x,
-                            slice.mid_angle.sin() * 1.15 + slice.offset.y,
+                            slice.mid_angle.cos() * PIE_LABEL_RADIUS + slice.offset.x,
+                            slice.mid_angle.sin() * PIE_LABEL_RADIUS + slice.offset.y,
                         ),
                     });
                 }
@@ -3559,6 +3707,9 @@ impl Figure {
     }
 
     pub fn set_labels_for_axes(&mut self, axes_index: usize, labels: &[String]) {
+        if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
+            meta.legend_order.clear();
+        }
         let mut idx = 0usize;
         for (plot_idx, plot) in self.plots.iter_mut().enumerate() {
             let plot_axes = *self.plot_axes_indices.get(plot_idx).unwrap_or(&0);
@@ -3570,7 +3721,12 @@ impl Figure {
                 continue;
             }
             if idx >= labels.len() {
-                break;
+                // MATLAB: with fewer labels than objects the legend lists the first N
+                // objects only, so later objects already in the axes leave the legend.
+                if !matches!(plot, PlotElement::Pie(_)) {
+                    plot.set_label(None);
+                }
+                continue;
             }
             match plot {
                 PlotElement::Pie(pie) => {
@@ -3591,6 +3747,56 @@ impl Figure {
             }
         }
         self.dirty = true;
+    }
+
+    /// `legend(subset, labels)`: label the plots at `subset` (figure plot
+    /// indices) in order. Every other plot in the axes leaves the legend,
+    /// as in MATLAB.
+    pub fn set_labels_for_axes_subset(
+        &mut self,
+        axes_index: usize,
+        subset: &[usize],
+        labels: &[String],
+    ) {
+        for (plot_idx, plot) in self.plots.iter_mut().enumerate() {
+            if *self.plot_axes_indices.get(plot_idx).unwrap_or(&0) != axes_index {
+                continue;
+            }
+            let label = subset
+                .iter()
+                .position(|&index| index == plot_idx)
+                .and_then(|position| labels.get(position))
+                .cloned();
+            match plot {
+                PlotElement::Pie(pie) => pie.set_legend_labels(label.into_iter().collect()),
+                _ => plot.set_label(label),
+            }
+        }
+        // MATLAB lists the entries in subset order.
+        self.ensure_axes_metadata_capacity(axes_index + 1);
+        let in_axes = |plot: &usize| self.plot_axes_indices.get(*plot) == Some(&axes_index);
+        let mut order: Vec<usize> = Vec::with_capacity(subset.len());
+        for plot in subset.iter().copied().filter(in_axes) {
+            if !order.contains(&plot) {
+                order.push(plot);
+            }
+        }
+        self.axes_metadata[axes_index].legend_order = order;
+        self.dirty = true;
+    }
+
+    /// Applies `remap` (old plot index to new, or `None` when removed) to every axes'
+    /// legend order.
+    fn remap_legend_orders(&mut self, remap: impl Fn(usize) -> Option<usize>) {
+        for meta in &mut self.axes_metadata {
+            meta.legend_order.retain_mut(|plot| match remap(*plot) {
+                Some(destination) => {
+                    *plot = destination;
+                    true
+                }
+                None => false,
+            });
+        }
     }
 
     /// Get figure statistics
@@ -3624,7 +3830,7 @@ impl Figure {
     pub fn categorical_axis_labels(&self) -> Option<(bool, Vec<String>)> {
         for plot in &self.plots {
             if let PlotElement::Bar(b) = plot {
-                if b.histogram_bin_edges().is_some() {
+                if b.histogram_bin_edges().is_some() || b.positions().is_some() {
                     continue;
                 }
                 let is_x = matches!(b.orientation, crate::plots::bar::Orientation::Vertical);
@@ -3644,7 +3850,7 @@ impl Figure {
                 continue;
             }
             if let PlotElement::Bar(b) = plot {
-                if b.histogram_bin_edges().is_some() {
+                if b.histogram_bin_edges().is_some() || b.positions().is_some() {
                     continue;
                 }
                 let is_x = matches!(b.orientation, crate::plots::bar::Orientation::Vertical);
@@ -4613,6 +4819,66 @@ mod tests {
             .map(|e| e.label)
             .collect();
         assert_eq!(labels, vec!["first".to_string(), "second".to_string()]);
+    }
+
+    #[test]
+    fn fewer_labels_than_objects_lists_the_first_objects_only() {
+        let mut figure = Figure::new();
+        for (k, label) in ["a", "b", "c", "fit"].iter().enumerate() {
+            figure.add_line_plot(
+                LinePlot::new(vec![0.0, 1.0], vec![k as f64, 1.0])
+                    .unwrap()
+                    .with_label(*label),
+            );
+        }
+        figure.set_labels(&["Al".into(), "Ti".into(), "Steel".into()]);
+        let labels: Vec<String> = figure
+            .legend_entries()
+            .into_iter()
+            .map(|e| e.label)
+            .collect();
+        assert_eq!(labels, vec!["Al", "Ti", "Steel"]);
+        // An object plotted after the legend call joins it (AutoUpdate).
+        figure.add_line_plot(
+            LinePlot::new(vec![0.0, 1.0], vec![5.0, 1.0])
+                .unwrap()
+                .with_label("later"),
+        );
+        assert_eq!(figure.legend_entries().len(), 4);
+    }
+
+    #[test]
+    fn subset_labels_name_only_the_listed_objects() {
+        let mut figure = Figure::new();
+        for k in 0..4 {
+            figure.add_line_plot(LinePlot::new(vec![0.0, 1.0], vec![k as f64, 1.0]).unwrap());
+        }
+        figure.set_labels_for_axes_subset(0, &[2, 0], &["third".into(), "first".into()]);
+        let labels = |figure: &Figure| -> Vec<String> {
+            figure
+                .legend_entries()
+                .into_iter()
+                .map(|e| e.label)
+                .collect()
+        };
+        // MATLAB lists the entries in subset order.
+        assert_eq!(labels(&figure), vec!["third", "first"]);
+        let per_axes: Vec<String> = figure
+            .legend_entries_for_axes(0)
+            .into_iter()
+            .map(|e| e.label)
+            .collect();
+        assert_eq!(per_axes, vec!["third", "first"]);
+        // Removing a plot before both keeps the order on the shifted indices.
+        figure.remove_plot(1).unwrap();
+        assert_eq!(labels(&figure), vec!["third", "first"]);
+        assert_eq!(figure.axes_metadata(0).unwrap().legend_order, vec![1, 0]);
+        // Removing a listed plot drops it from the order.
+        figure.remove_plot(1).unwrap();
+        assert_eq!(labels(&figure), vec!["first"]);
+        // Labelling every object returns to plot order.
+        figure.set_labels_for_axes(0, &["a".into(), "b".into()]);
+        assert_eq!(labels(&figure), vec!["a", "b"]);
     }
 
     #[test]

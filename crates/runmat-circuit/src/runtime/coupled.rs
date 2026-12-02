@@ -73,8 +73,10 @@ pub(super) fn diff_pair(project: &Project, request: &EditRequest) -> Result<Edit
         // Empty fields: the pair's width and gap on this layer from its rules (a class's
         // impedance target solves them per layer).
         let (rule_w, rule_s) = crate::board_rules::BoardRules::for_board(board).0.pair_on(board, p, layer);
-        let width = width.or(rule_w).unwrap_or(mm(0.12));
-        let gap = gap.or(rule_s).unwrap_or(mm(0.15));
+        // With no rule, 0.12 mm and 0.15 mm, raised to the board's fabrication minimums so the
+        // pair passes its own DRC.
+        let width = width.or(rule_w).unwrap_or(mm(0.12).max(board.limits.min_track));
+        let gap = gap.or(rule_s).unwrap_or(mm(0.15).max(board.limits.min_clearance));
         let r = crate::pair::route_pair(board, p, n, layer, width, gap)?;
         summary = format!(
             "Routed {name} on {} at {:.3} mm width, {:.3} mm gap: {} {:.3} mm, {} {:.3} mm, skew {:.3} mm",

@@ -32,8 +32,8 @@ use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use runmat_design_syntax::m_calls::strip_comment_and_strings;
-pub use runmat_design_syntax::m_calls::{effect_of, parameters_of};
+use runmat_language::m_calls::strip_comment_and_strings;
+pub use runmat_language::m_calls::{effect_of, parameters_of};
 
 /// Runs one `.m` function on SI double arguments.
 pub trait MRunner {

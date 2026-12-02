@@ -110,7 +110,10 @@ fn expect_graph_object<'a>(
         }
         other => Err(graph_error(
             name,
-            format!("{name}: expected graph or digraph object, got {other:?}"),
+            format!(
+                "{name}: expected graph or digraph object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

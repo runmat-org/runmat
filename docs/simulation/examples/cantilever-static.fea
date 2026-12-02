@@ -1,5 +1,7 @@
 // Engineering physics belongs in the importing study.
 
+import { steel } from "./cantilever-static.materials.module"
+
 geometry beam {
     file = "./geometry/cantilever.step"
     units = mm
@@ -13,14 +15,6 @@ mesh beam on geometry.beam {
         order = quadratic
         target_size = 0.15 m
         maximum_deviation = 0.001 m
-    }
-}
-
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 

@@ -10,6 +10,8 @@ pub mod desktop_portal;
 pub mod environment;
 pub mod error;
 pub mod ipc;
+#[cfg(target_os = "linux")]
+pub mod openblas_idle;
 #[cfg(target_os = "macos")]
 pub mod launch_services;
 #[cfg(all(

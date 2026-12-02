@@ -28,6 +28,7 @@ impl GpuCrossentropyOptions {
         let mut parsed = ParsedLossOptions::from_view(
             args.range(option_start..)
                 .expect("crossentropy option suffix"),
+            "crossentropy",
         )?;
         let mode = parsed
             .remove(OptionKey::ClassificationMode)
@@ -37,14 +38,15 @@ impl GpuCrossentropyOptions {
             .unwrap_or(ClassificationMode::SingleLabel);
         let reduction = parsed
             .remove(OptionKey::Reduction)
-            .map(|value| parse_reduction(&value))
+            .map(|value| parse_reduction(&value, "crossentropy"))
             .transpose()?
             .unwrap_or(CrossentropyReduction::Sum);
         let data_format = parsed
             .remove(OptionKey::DataFormat)
             .map(|value| scalar_text(&value, "crossentropy"))
             .transpose()?;
-        let data_format = parse_loss_format(data_format.as_deref(), shape, "DataFormat")?;
+        let data_format =
+            parse_loss_format(data_format.as_deref(), shape, "DataFormat", "crossentropy")?;
         let weights_format = parsed
             .remove(OptionKey::WeightsFormat)
             .map(|value| scalar_text(&value, "crossentropy"))
@@ -73,7 +75,7 @@ impl GpuCrossentropyOptions {
         };
         let normalization = parsed
             .remove(OptionKey::NormalizationFactor)
-            .map(|value| NormalizationFactor::parse(&value))
+            .map(|value| NormalizationFactor::parse(&value, "crossentropy"))
             .transpose()?
             .unwrap_or_else(|| {
                 if data_format.is_some() {

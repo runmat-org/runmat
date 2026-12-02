@@ -299,7 +299,10 @@ impl ParsedArgs {
                 }),
                 other => Err(lsq_error_with_detail(
                     &LSQCURVEFIT_ERROR_INVALID_ARGUMENT,
-                    format!("single optional argument must be options struct, got {other:?}"),
+                    format!(
+                        "single optional argument must be options struct, got {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                 )),
             },
             2 | 3 => {
@@ -312,7 +315,10 @@ impl ParsedArgs {
                     Some(other) => {
                         return Err(lsq_error_with_detail(
                             &LSQCURVEFIT_ERROR_INVALID_ARGUMENT,
-                            format!("options must be a struct, got {other:?}"),
+                            format!(
+                                "options must be a struct, got {__vt_other}",
+                                __vt_other = crate::value_text!(other)
+                            ),
                         ))
                     }
                 };
@@ -541,7 +547,10 @@ async fn real_array_with_cooperation(
         }
         other => Err(lsq_error_with_detail(
             &LSQCURVEFIT_ERROR_INVALID_INPUT,
-            format!("{label} must be real numeric, got {other:?}"),
+            format!(
+                "{label} must be real numeric, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -638,7 +647,10 @@ async fn bound_vector_with_cooperation(
         other => {
             return Err(lsq_error_with_detail(
                 &LSQCURVEFIT_ERROR_INVALID_ARGUMENT,
-                format!("{label} must be real numeric or empty, got {other:?}"),
+                format!(
+                    "{label} must be real numeric or empty, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

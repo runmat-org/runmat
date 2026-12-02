@@ -137,6 +137,7 @@ async fn gpu_device_builtin(
     // IDs. Register only after successful selection, never during inspection;
     // otherwise the provider registry's fallback would change canUseGPU.
     unsafe { runmat_accelerate_api::register_device_provider(provider) };
+    object::record_access(&runtime, provider);
     object::create(&runtime, provider, index)
 }
 
@@ -320,7 +321,44 @@ macro_rules! property_binding {
     };
 }
 property_binding!(device_name, "__runmat_gpudevice_name", Name);
+
+#[runtime_builtin(
+    name = "__runmat_gpudevice_set_cache_policy",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::acceleration::gpu::gpudevice"
+)]
+async fn device_set_cache_policy(
+    runtime: Option<RuntimeContext>,
+    device: Value,
+    value: Value,
+) -> BuiltinResult<Value> {
+    let runtime =
+        runtime.ok_or_else(|| lifecycle("GPUDevice property requires its session context"))?;
+    object::set_cache_policy(&runtime, device, &value)
+}
 property_binding!(device_index, "__runmat_gpudevice_index", Index);
+property_binding!(device_uuid, "__runmat_gpudevice_uuid", Uuid);
+property_binding!(
+    device_selected,
+    "__runmat_gpudevice_selected",
+    DeviceSelected
+);
+property_binding!(
+    device_available,
+    "__runmat_gpudevice_available",
+    DeviceAvailable
+);
+property_binding!(
+    device_supported,
+    "__runmat_gpudevice_supported",
+    DeviceSupported
+);
+property_binding!(
+    device_last_accessed,
+    "__runmat_gpudevice_last_accessed",
+    LastAccessed
+);
 property_binding!(
     device_total_memory,
     "__runmat_gpudevice_total_memory",
@@ -332,19 +370,84 @@ property_binding!(
     AvailableMemory
 );
 property_binding!(
+    device_cache_policy,
+    "__runmat_gpudevice_cache_policy",
+    CachePolicy
+);
+property_binding!(
+    device_graphics_driver_version,
+    "__runmat_gpudevice_graphics_driver_version",
+    GraphicsDriverVersion
+);
+property_binding!(
+    device_driver_model,
+    "__runmat_gpudevice_driver_model",
+    DriverModel
+);
+property_binding!(
+    device_compute_mode,
+    "__runmat_gpudevice_compute_mode",
+    ComputeMode
+);
+property_binding!(
+    device_kernel_execution_timeout,
+    "__runmat_gpudevice_kernel_execution_timeout",
+    KernelExecutionTimeout
+);
+property_binding!(
+    device_compute_capability,
+    "__runmat_gpudevice_compute_capability",
+    ComputeCapability
+);
+property_binding!(
     device_supports_double,
     "__runmat_gpudevice_supports_double",
     SupportsDouble
 );
 property_binding!(
-    device_available,
-    "__runmat_gpudevice_available",
-    DeviceAvailable
+    device_multiprocessor_count,
+    "__runmat_gpudevice_multiprocessor_count",
+    MultiprocessorCount
 );
 property_binding!(
-    device_selected,
-    "__runmat_gpudevice_selected",
-    DeviceSelected
+    device_clock_rate_khz,
+    "__runmat_gpudevice_clock_rate_khz",
+    ClockRateKHz
+);
+property_binding!(
+    device_single_double_ratio,
+    "__runmat_gpudevice_single_double_ratio",
+    SingleDoubleRatio
+);
+property_binding!(
+    device_max_threads_per_block,
+    "__runmat_gpudevice_max_threads_per_block",
+    MaxThreadsPerBlock
+);
+property_binding!(
+    device_max_shmem_per_block,
+    "__runmat_gpudevice_max_shmem_per_block",
+    MaxShmemPerBlock
+);
+property_binding!(
+    device_max_thread_block_size,
+    "__runmat_gpudevice_max_thread_block_size",
+    MaxThreadBlockSize
+);
+property_binding!(
+    device_max_grid_size,
+    "__runmat_gpudevice_max_grid_size",
+    MaxGridSize
+);
+property_binding!(
+    device_simd_width,
+    "__runmat_gpudevice_simd_width",
+    SIMDWidth
+);
+property_binding!(
+    device_toolkit_version,
+    "__runmat_gpudevice_toolkit_version",
+    ToolkitVersion
 );
 
 #[runtime_builtin(
@@ -358,6 +461,7 @@ async fn reset_device(runtime: Option<RuntimeContext>, device: Value) -> Builtin
         runtime.ok_or_else(|| lifecycle("GPUDevice reset requires its session context"))?;
     let (provider, _) = object::identity(&runtime, &device)?;
     runtime.reset_gpu_device(provider, false).await?;
+    object::record_access(&runtime, provider);
     Ok(Value::Num(0.0))
 }
 #[runtime_builtin(
@@ -419,6 +523,7 @@ async fn wait_device(runtime: Option<RuntimeContext>, device: Value) -> BuiltinR
         })
         .await
         .map_err(|cause| cause.into_runtime_error_in_context(Some(&runtime)))??;
+    object::record_access(&runtime, provider);
     Ok(Value::Num(0.0))
 }
 

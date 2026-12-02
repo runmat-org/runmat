@@ -622,8 +622,8 @@ async fn materialize_input(value: Value) -> crate::BuiltinResult<(DataStorage, b
         }
         other => Err(find_error_with_message(
             format!(
-                "find: unsupported input type {:?}; expected numeric, logical, or char data",
-                other
+                "find: unsupported input type {}; expected numeric, logical, or char data",
+                crate::value_text!(other)
             ),
             &FIND_ERROR_INVALID_INPUT,
         )),

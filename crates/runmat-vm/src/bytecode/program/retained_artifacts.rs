@@ -205,6 +205,7 @@ pub fn prepare_retained_callable_units(
             .resolve_in(destination_runtime)
             .ok_or(RetainedCallableStageError::MissingRuntimeSource)?;
         origin_facts.push(SourceFunctionInfo {
+            source_text: body.source_text.clone(),
             source_id,
             name: body.display_name.clone(),
             function: destination_id.0,

@@ -15,8 +15,8 @@ simulation filter {
     source VS = { p = net.SENSE, ac = 1 V, pulse = { from = 0 V, to = 1 V, delay = 1 ms, rise = 1 us, fall = 1 us, width = 20 ms, period = 40 ms } }
     tolerance resistors = { match = "R*", value = 1 % }
     tolerance capacitors = { match = "C*", value = 10 % }
-    analysis step = tran { stop = 10 ms, step = 10 us }
-    analysis response = ac { from = 1 Hz, to = 100 kHz, points = 50 }
+    analysis step : tran = { stop = 10 ms, step = 10 us }
+    analysis response : ac = { from = 1 Hz, to = 100 kHz, points = 50 }
     probe = [net.SENSE, net.ADC]
     measure corner = { of = response, bandwidth = net.ADC, spec = { min = 140 Hz, max = 180 Hz } }
     measure rise = { of = step, rise_time = net.ADC, from = 1 ms, to = 10 ms, spec = { max = 3 ms } }
@@ -37,7 +37,7 @@ simulation filter {
 | `measure <name> = { of, <kind> = <net or pin>, from, to, spec }` | a number from an analysis, with limits |
 | `option <name> = <value>` | a simulator option |
 
-A net in a source, probe or measure is `net.X` (its voltage); `"R1.2"` is the current into that pin.
+A source, probe or measure names a net or a pin by reference. `net.X` is the net's voltage, and `R1."2"` is the current into pin 2 of R1. A segment that is not a name is quoted, as in `connect`: `net."+5V"`, `U1."IN+"`. Text such as `"R1.2"` is an error that shows the reference to write.
 
 ## Analyses
 

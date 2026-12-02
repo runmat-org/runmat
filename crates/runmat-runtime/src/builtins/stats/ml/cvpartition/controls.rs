@@ -89,7 +89,8 @@ pub(super) fn scalar_number(value: &Value, label: &str) -> BuiltinResult<f64> {
         }
         other => {
             return Err(invalid_argument(format!(
-                "cvpartition: {label} must be a numeric scalar, got {other:?}"
+                "cvpartition: {label} must be a numeric scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -169,7 +170,8 @@ pub(super) fn scalar_text<'a>(value: &'a Value, label: &str) -> BuiltinResult<Co
             ))
         }
         other => Err(invalid_argument(format!(
-            "cvpartition: {label} must be a string scalar, got {other:?}"
+            "cvpartition: {label} must be a string scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

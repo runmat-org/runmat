@@ -1,4 +1,5 @@
-//! Programmatic scroll on one live, measured selected GridLayout viewport.
+//! Programmatic scroll on one live, measured selected GridLayout or
+//! scrollable panel viewport.
 
 use super::*;
 use crate::builtins::plotting::properties::select_graphics_property;
@@ -128,10 +129,12 @@ fn selected_grid(
         && control_current(state, owner, slot, receiver)
         && state.figure.app_control_frames().iter().any(|frame| {
             frame.slot == slot
-                && frame
+                && (frame
                     .grid
                     .as_ref()
                     .is_some_and(|grid| !requires_scrolling || grid.scrollable)
+                    // A panel or tab scrolls only with Scrollable 'on'.
+                    || (frame.scrollable && frame.kind.scrolls()))
         })
 }
 

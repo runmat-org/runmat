@@ -13,6 +13,7 @@ fn exact_origin_resolves_relocated_id_not_reused_numeric_id() {
     };
     let catalog = Arc::new(vec![
         SourceFunctionInfo {
+            source_text: None,
             source_id: SourceId(1),
             name: "original".into(),
             function: 77,
@@ -22,6 +23,7 @@ fn exact_origin_resolves_relocated_id_not_reused_numeric_id() {
             definition_owners: None,
         },
         SourceFunctionInfo {
+            source_text: None,
             source_id: SourceId(2),
             name: "unrelated".into(),
             function: 3,
@@ -57,6 +59,7 @@ fn exact_origin_binding_owns_the_selected_definition_graph() {
     let helper = Arc::new(runmat_value::FunctionDefinitionOwner::default());
     let entry = runtime.enter();
     let catalog = install_source_function_catalog(Some(Arc::new(vec![SourceFunctionInfo {
+        source_text: None,
         source_id: SourceId(7),
         name: "imported".into(),
         function: 41,
@@ -130,6 +133,7 @@ fn selected_execution_facts_resolve_only_their_exact_origins() {
         function: runmat_types::ProgramFunctionId(1),
     };
     let published = SourceFunctionInfo {
+        source_text: None,
         source_id: SourceId(2),
         name: "same_id".into(),
         function: 9,
@@ -144,6 +148,7 @@ fn selected_execution_facts_resolve_only_their_exact_origins() {
     };
     let old_owner = Arc::new(runmat_value::FunctionDefinitionOwner::default());
     let old = SourceFunctionInfo {
+        source_text: None,
         source_id: SourceId(1),
         name: "same_id".into(),
         function: 9,
@@ -188,6 +193,7 @@ fn selected_old_definition_issues_old_owner_under_one_runtime() {
     let old_owner = Arc::new(runmat_value::FunctionDefinitionOwner::default());
     let new_owner = Arc::new(runmat_value::FunctionDefinitionOwner::default());
     let old = SourceFunctionInfo {
+        source_text: None,
         source_id: SourceId(1),
         name: "reused".into(),
         function: 9,
@@ -197,6 +203,7 @@ fn selected_old_definition_issues_old_owner_under_one_runtime() {
         definition_owners: Some(Arc::new(vec![(9, Arc::clone(&old_owner))])),
     };
     let published = SourceFunctionInfo {
+        source_text: None,
         source_id: SourceId(2),
         name: "reused".into(),
         function: 9,

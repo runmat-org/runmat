@@ -57,7 +57,7 @@ pub(super) const UIFIGURE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEnt
             BuiltinDocumentationSection {
                 heading: "Set initial properties",
                 paragraphs: &[
-                    "Set `Name`, `Tag`, `Visible`, `Position`, `Color`, `NumberTitle`, `Theme`, or `ThemeMode` when creating the figure.",
+                    "Set `Name`, `Tag`, `Visible`, `Position`, `Color`, `NumberTitle`, `Theme`, `ThemeMode`, or `ThemeChangedFcn` when creating the figure.",
                     "`Position` is `[left bottom width height]`. Width and height must be positive. If a property is invalid, the call leaves the current figure unchanged.",
                 ],
             },

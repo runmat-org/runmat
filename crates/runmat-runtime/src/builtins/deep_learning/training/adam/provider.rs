@@ -48,6 +48,14 @@ impl AdamUpdateGpuEval {
         })
     }
 
+    pub(super) fn into_values(self) -> [Value; 3] {
+        [
+            Value::GpuTensor(self.parameters),
+            Value::GpuTensor(self.average_grad),
+            Value::GpuTensor(self.average_sq_grad),
+        ]
+    }
+
     pub(super) fn output(self) -> BuiltinResult<Value> {
         let count = crate::output_count::current_output_count();
         let requested = count.unwrap_or(1);
@@ -360,7 +368,7 @@ fn gpu_optimizer_state<'a>(
         Value::Tensor(_) | Value::Num(_) | Value::Int(_) => Ok(GpuOptimizerState::HostFallback),
         other => Err(deep_learning_error(
             "adamupdate",
-            format!("adamupdate: {label} must be a gpuArray or empty numeric array for resident gpuArray updates, got {other:?}"),
+            format!("adamupdate: {label} must be a gpuArray or empty numeric array for resident gpuArray updates, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }

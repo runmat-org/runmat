@@ -89,7 +89,10 @@ pub(super) fn value_to_mu_tensor(value: Value) -> BuiltinResult<Tensor> {
         other => {
             return Err(exprnd_error_with(
                 &EXPRND_ERROR_INVALID_ARGUMENT,
-                format!("exprnd: expected real single or double mu, got {other:?}"),
+                format!(
+                    "exprnd: expected real single or double mu, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -160,7 +163,10 @@ pub(super) fn dimensions_from_host_value(value: &Value) -> BuiltinResult<Vec<usi
         }
         other => Err(exprnd_error_with(
             &EXPRND_ERROR_INVALID_ARGUMENT,
-            format!("exprnd: invalid size argument: {other:?}"),
+            format!(
+                "exprnd: invalid size argument: {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

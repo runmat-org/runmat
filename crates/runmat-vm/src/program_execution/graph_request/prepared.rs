@@ -220,6 +220,15 @@ pub(super) fn prepare(
                 .and_then(|controls| controls.console),
         )
         .map_err(|error| failure(format!("worker rejected captured Graph console: {error}")))?;
+    // A cluster job starts with the cluster's `NumThreads`.
+    if let Some(limit) = request
+        .invocation_controls
+        .as_ref()
+        .and_then(|controls| controls.num_threads)
+        .and_then(runmat_runtime::context::NumericalThreadLimit::new)
+    {
+        runtime.start_with_computational_threads(limit);
+    }
     let _assignment = runtime.enter_execution_assignment(request.assignment.clone());
     let _job = runtime.enter_execution_job(request.job_id);
     let selected = SelectedWorkerGraph::admit(
@@ -250,6 +259,38 @@ pub(super) fn prepare(
         },
         contexts,
     ))
+}
+
+impl PreparedSelectedGraph {
+    /// The admitted code of this request, without consuming it. A job worker
+    /// imports it into its session to issue the job's own selected program.
+    pub fn selected_code(&self) -> RestoredSelectedGraph {
+        RestoredSelectedGraph::from_code(self.selected.code())
+    }
+
+    /// Run every unit with `program` as its selected graph authority, so the
+    /// job's parfor, spmd and parfeval submit regions from this exact code.
+    /// The units keep the static sites sealed from the same admission.
+    pub fn install_selected_graph_program(
+        &mut self,
+        program: runmat_runtime::execution::DeferredGraphProgram,
+    ) {
+        // Each unit also runs as its own admitted program revision, which
+        // the job's spmd blocks name when they encode their region.
+        let revisions = self
+            .selected
+            .units
+            .iter()
+            .map(|unit| unit.revision().clone())
+            .collect::<Vec<_>>();
+        for (runtime, revision) in self.selected.unit_runtimes.iter_mut().zip(revisions) {
+            *runtime = runtime
+                .clone()
+                .with_admitted_graph_program(program.clone())
+                .with_program_revision(Some(revision));
+        }
+        self.runtime = self.runtime.clone().with_admitted_graph_program(program);
+    }
 }
 
 pub async fn execute_prepared_graph_request(
@@ -293,8 +334,7 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
     let selected = std::rc::Rc::new(selected);
     let request = admitted.request();
     if task_hooks.is_some()
-        && (script_host.is_some()
-            || request.job_id.is_none()
+        && (request.job_id.is_none()
             || !request.assignment.as_ref().is_some_and(|assignment| {
                 assignment.backend == runmat_execution::PoolBackend::LocalProcesses
             }))
@@ -328,10 +368,15 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
         ),
         Err(error) => return failure(format!("worker rejected graph input: {error}")),
     };
+    // A Script job's attached hook inventory belongs to its isolated Script
+    // worker Runtime; a Function job's belongs to the selected Runtime.
+    let hook_runtime = script_host
+        .as_ref()
+        .map_or_else(|| selected_runtime.clone(), |host| host.runtime.clone());
     if let Err(error) = invoke_task_hook(
         &mut task_hooks,
         WorkerTaskHook::Startup,
-        &selected_runtime,
+        &hook_runtime,
         &job,
     )
     .await
@@ -366,8 +411,19 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
     };
     drop(active_runtime);
     if let Some(host) = script_host {
+        // Finish runs only after the Script succeeds, as for a Function job,
+        // and inside the Script host: its Runtime holds the attached hook
+        // inventory until the host retires.
+        let task_hooks = &mut task_hooks;
+        let job = &job;
+        let finish_runtime = hook_runtime.clone();
         return host
-            .execute(&admitted, &selected, &selected_runtime, values)
+            .execute(&admitted, &selected, &selected_runtime, values, move || {
+                drop(_selected_bound_invoker);
+                async move {
+                    invoke_task_hook(task_hooks, WorkerTaskHook::Finish, &finish_runtime, job).await
+                }
+            })
             .await;
     }
     let prepared_scope = match selected_runtime.prepare_poll_scope() {

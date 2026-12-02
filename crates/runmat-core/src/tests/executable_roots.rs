@@ -41,26 +41,43 @@ fn repeated_local_selection_keeps_original_definition_and_nested_handle_authorit
                 .unwrap();
             let runtime = &selected_runtime;
             let functions = unit.runtime_bytecode(runtime).unwrap().function_registry();
+            // A local function is visible only inside its own file (MATLAB
+            // function precedence), so a caller outside outerCapture.m cannot
+            // select `plain` by name.
+            assert!(functions.resolve_name("plain").is_none());
+            let outside = crate::callable_selection::select(
+                runtime,
+                &functions,
+                RootedValue::in_context(Value::String("plain".into()), runtime).unwrap(),
+            )
+            .unwrap();
+            assert!(
+                !matches!(
+                    outside.selected_target(),
+                    CallableTarget::Bound(_) | CallableTarget::BoundLexical { .. }
+                ),
+                "a local function name must not select its definition from outside its file"
+            );
             let plain = crate::callable_selection::select(
                 runtime,
                 &functions,
-                RootedValue::in_context(Value::FunctionHandle("plain".into()), runtime).unwrap(),
+                RootedValue::in_context(Value::FunctionHandle("outerCapture".into()), runtime)
+                    .unwrap(),
             )
             .unwrap();
             let CallableTarget::Bound(original) = plain.selected_target() else {
                 panic!(
-                    "ordinary named function must retain its exact definition: target={:?}, published={:?}, bound={:?}",
+                    "ordinary named function must retain its exact definition: target={:?}, published={:?}",
                     plain.selected_target(),
-                    functions.resolve_name("plain"),
-                    functions.resolve_name("plain").and_then(|function| functions.exact_bound_binding(function))
+                    functions.resolve_name("outerCapture"),
                 );
             };
-            let function = functions.resolve_name("plain").unwrap();
+            let function = functions.resolve_name("outerCapture").unwrap();
             assert_eq!(*original, functions.exact_bound_binding(function).unwrap());
             let text = crate::callable_selection::select(
                 runtime,
                 &functions,
-                RootedValue::in_context(Value::String("plain".into()), runtime).unwrap(),
+                RootedValue::in_context(Value::String("outerCapture".into()), runtime).unwrap(),
             )
             .unwrap();
             assert_eq!(plain.selected_target(), text.selected_target());
@@ -108,8 +125,8 @@ fn repeated_local_selection_keeps_original_definition_and_nested_handle_authorit
                 .compile_executable_unit(
                     ExecutableSource::new(
                         "local-selection@2",
-                        "plain.m",
-                        "function y = plain(x)\ny = x + 100;\nend\nfunction y = abs(x)\ny = x + 200;\nend\n",
+                        "outerCapture.m",
+                        "function y = outerCapture(x)\ny = x + 100;\nend\nfunction y = abs(x)\ny = x + 200;\nend\n",
                     ),
                     None,
                 )
@@ -126,7 +143,7 @@ fn repeated_local_selection_keeps_original_definition_and_nested_handle_authorit
                 &replacement_runtime,
                 &replacement_functions,
                 RootedValue::in_context(
-                    Value::FunctionHandle("plain".into()),
+                    Value::FunctionHandle("outerCapture".into()),
                     &replacement_runtime,
                 )
                 .unwrap(),
@@ -139,9 +156,11 @@ fn repeated_local_selection_keeps_original_definition_and_nested_handle_authorit
                 RootedValue::in_context(Value::String("abs".into()), &replacement_runtime).unwrap(),
             )
             .unwrap();
+            // The replacement's local `abs` is private to its file; outside
+            // callers still select the builtin.
             assert!(matches!(
                 changed_builtin.selected_target(),
-                CallableTarget::Bound(_)
+                CallableTarget::RetainedBuiltin(_)
             ));
             assert!(matches!(
                 builtin.selected_target(),

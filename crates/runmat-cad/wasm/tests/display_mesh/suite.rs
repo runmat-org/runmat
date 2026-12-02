@@ -12,7 +12,19 @@ use std::f64::consts::PI;
 const MM: f64 = 1e-3;
 
 fn compile(path: &str, text: &str) -> PartDisplay {
-    let out = super::entry(path, text);
+    displayed(super::entry(path, text))
+}
+
+/// The materials the color tests import: each declares its display color and section lining.
+const MATERIALS: &str = "material copper_c11000 = { mass_density = 8940 kg/m^3, color = \"#c78047\" }\nmaterial fiberglass_batt = { mass_density = 12 kg/m^3, color = \"#edcc80\", section_lining = insulation }\nmaterial stucco_finish_coat = { mass_density = 1860 kg/m^3, color = \"#e6e0d1\", section_lining = gypsum }\n";
+
+/// [`compile`] beside [`MATERIALS`] in `/p/materials.module`.
+fn compile_with_materials(path: &str, text: &str) -> PartDisplay {
+    let files = serde_json::json!({ "/p/materials.module": MATERIALS }).to_string();
+    displayed(super::entry_in(path, text, &files))
+}
+
+fn displayed(out: String) -> PartDisplay {
     let v: serde_json::Value = serde_json::from_str(&out).expect("json");
     let diags = v["diagnostics"].as_array().cloned().unwrap_or_default();
     let errors: Vec<_> = diags.iter().filter(|d| d["severity"] == "error").collect();
@@ -183,10 +195,7 @@ fn names(f: &FaceDisplay) -> String {
     f.names.join(" ")
 }
 
-const PLATE_WITH_HOLE: &str = r#"runmat 0.7
-std 1
-
-part plate {
+const PLATE_WITH_HOLE: &str = r#"part plate {
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])
@@ -198,7 +207,7 @@ part plate {
         face = feature.body.face.end,
         at = { a = point(60 mm, 10 mm, 10 mm) },
         diameter = 4 mm,
-        through_all
+        through_all = true,
     )
 }
 "#;
@@ -274,10 +283,7 @@ fn a_through_hole_is_a_round_watertight_cylinder() {
     }
 }
 
-const BENT_PLATE: &str = r#"runmat 0.7
-std 1
-
-part plate_sm {
+const BENT_PLATE: &str = r#"part plate_sm {
     sketch s_plate on origin.xy {
         e1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         e2 = line(start = [80 mm, 0 mm], end = [80 mm, 40 mm])
@@ -286,7 +292,7 @@ part plate_sm {
     }
     feature base = sheet_metal.base_flange(
         profile = sketch.s_plate,
-        rules = { thickness = 2 mm, bend_radius = 3 mm, rule = k_factor(k = 0.44) }
+        rules = { thickness = 2 mm, bend_radius = 3 mm, rule = k_factor(k = 0.44) },
     )
     sketch s_line on origin.xy {
         bl = line(start = [50 mm, -5 mm], end = [50 mm, 45 mm])
@@ -295,7 +301,7 @@ part plate_sm {
         face = feature.base.face.sheet(plate, ordinal = 1),
         line = [s_line, bl],
         angle = 90 deg,
-        fixed = positive
+        fixed = positive,
     )
 }
 "#;
@@ -405,10 +411,7 @@ fn a_bend_is_smooth_round_and_watertight() {
     }
 }
 
-const FILLETED_PLATE: &str = r#"runmat 0.7
-std 1
-
-part plate {
+const FILLETED_PLATE: &str = r#"part plate {
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])
@@ -418,7 +421,7 @@ part plate {
     feature body = extrude(profile = sketch.s1, distance = 10 mm)
     feature round = fillet(
         edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)],
-        radius = 1.5 mm
+        radius = 1.5 mm,
     )
 }
 "#;
@@ -461,10 +464,7 @@ fn a_fillet_is_a_round_watertight_quarter_cylinder() {
     assert_smooth(&p, &n, fillet);
 }
 
-const BRACKET: &str = r#"runmat 0.7
-std 1
-
-part bracket {
+const BRACKET: &str = r#"part bracket {
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])
@@ -478,16 +478,16 @@ part bracket {
         c3 = line(start = [40 mm, 30 mm], end = [20 mm, 30 mm])
         c4 = line(start = [20 mm, 30 mm], end = [20 mm, 20 mm])
     }
-    feature cut = extrude(profile = sketch.s_cut, through_all, mode = cut)
+    feature cut = extrude(profile = sketch.s_cut, through_all = true, mode = cut)
     feature h = hole(
         face = feature.body.face.end,
         at = { a = point(60 mm, 10 mm, 10 mm) },
         diameter = 4 mm,
-        through_all
+        through_all = true,
     )
     feature round = fillet(
         edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)],
-        radius = 1.5 mm
+        radius = 1.5 mm,
     )
 }
 "#;
@@ -512,10 +512,7 @@ fn the_showcase_bracket_is_watertight_with_its_cut_hole_and_fillet() {
 /// A spline through seven points of a 20 mm half circle closed by its diameter, extruded
 /// 10 mm; and an airfoil (a spline from the trailing edge round the nose and back, closed by a
 /// line) lofted between two planes.
-const SPLINE_PARTS: &str = r#"runmat 0.7
-std 1
-
-part splines {
+const SPLINE_PARTS: &str = r#"part splines {
     sketch s on origin.xy {
         c = spline(points = [[20 mm, 0 mm], [17.3205 mm, 10 mm], [10 mm, 17.3205 mm], [0 mm, 20 mm], [-10 mm, 17.3205 mm], [-17.3205 mm, 10 mm], [-20 mm, 0 mm]])
         l = line(start = c.end, end = c.start)
@@ -525,21 +522,15 @@ part splines {
 "#;
 
 /// A closed spline through twelve points of a 20 mm circle: one curve, one loop, extruded 10 mm.
-const CLOSED_SPLINE: &str = r#"runmat 0.7
-std 1
-
-part disc {
+const CLOSED_SPLINE: &str = r#"part disc {
     sketch s on origin.xy {
-        c = spline(points = [[20 mm, 0 mm], [17.3205 mm, 10 mm], [10 mm, 17.3205 mm], [0 mm, 20 mm], [-10 mm, 17.3205 mm], [-17.3205 mm, 10 mm], [-20 mm, 0 mm], [-17.3205 mm, -10 mm], [-10 mm, -17.3205 mm], [0 mm, -20 mm], [10 mm, -17.3205 mm], [17.3205 mm, -10 mm]], closed)
+        c = spline(points = [[20 mm, 0 mm], [17.3205 mm, 10 mm], [10 mm, 17.3205 mm], [0 mm, 20 mm], [-10 mm, 17.3205 mm], [-17.3205 mm, 10 mm], [-20 mm, 0 mm], [-17.3205 mm, -10 mm], [-10 mm, -17.3205 mm], [0 mm, -20 mm], [10 mm, -17.3205 mm], [17.3205 mm, -10 mm]], closed = true)
     }
     feature disc = extrude(profile = sketch.s, distance = 10 mm)
 }
 "#;
 
-const AIRFOIL_LOFT: &str = r#"runmat 0.7
-std 1
-
-part wing {
+const AIRFOIL_LOFT: &str = r#"part wing {
     feature tip = plane.offset(base = origin.xy, distance = 100 mm)
     sketch root on origin.xy {
         c1 = spline(points = [[100 mm, 0.2 mm], [70 mm, 3.6 mm], [40 mm, 5.9 mm], [15 mm, 5.4 mm], [3 mm, 3 mm], [0 mm, 0 mm], [3 mm, -3 mm], [15 mm, -5.4 mm], [40 mm, -5.9 mm], [70 mm, -3.6 mm], [100 mm, -0.2 mm]])
@@ -646,8 +637,7 @@ fn spline_profiles_extrude_and_loft_into_watertight_smooth_solids() {
 
 /// Two blocks side by side, each its own output: a solid with a material and an air body with
 /// a translucent color.
-const TWO_OUTPUTS: &str = r##"runmat 0.7
-std 1
+const TWO_OUTPUTS: &str = r##"import { copper_c11000 } from "./materials.module"
 
 part pair {
     sketch a_s on origin.xy {
@@ -671,14 +661,15 @@ part pair {
 
 #[test]
 fn each_output_body_draws_in_its_own_color() {
-    let d = compile("/p/pair.part", TWO_OUTPUTS);
+    let d = compile_with_materials("/p/pair.part", TWO_OUTPUTS);
     assert_eq!(d.bodies.len(), 2);
     let colors: Vec<[f32; 4]> = d
         .bodies
         .iter()
         .map(|b| b.color.expect("body color"))
         .collect();
-    let copper = runmat_cad::appearance::material_appearance(Some("copper_c11000")).1;
+    // The solid draws in its material's declared color.
+    let copper = runmat_cad::appearance::parse_srgb_hex("#c78047").unwrap();
     let air = runmat_cad::appearance::parse_srgb_hex("#CFE3F540").unwrap();
     assert!(colors.contains(&copper), "{colors:?}");
     assert!(colors.contains(&air), "{colors:?}");
@@ -687,8 +678,7 @@ fn each_output_body_draws_in_its_own_color() {
 /// One output and a `material` statement naming a feature that makes three bodies (three loops
 /// in one sketch): each of the three draws in the statement's material, the output body in the
 /// part's own appearance.
-const BODY_MATERIALS: &str = r##"runmat 0.7
-std 1
+const BODY_MATERIALS: &str = r##"import { fiberglass_batt, stucco_finish_coat } from "./materials.module"
 
 part wall {
     sketch skin_s on origin.xy {
@@ -713,16 +703,16 @@ part wall {
         c4 = line(start = [80 mm, 30 mm], end = [80 mm, 20 mm])
     }
     feature fill = extrude(profile = sketch.fill_s, distance = 5 mm, mode = new)
-    output skin = { body = feature.skin.body, material = "material.stucco_finish_coat" }
-    material = { body = feature.fill.body, material = "material.fiberglass_batt" }
+    output skin = { body = feature.skin.body, material = material.stucco_finish_coat }
+    assign material.fiberglass_batt to feature.fill.body
 }
 "##;
 
 #[test]
 fn a_material_statement_colors_every_body_it_names() {
-    let d = compile("/p/wall.part", BODY_MATERIALS);
+    let d = compile_with_materials("/p/wall.part", BODY_MATERIALS);
     assert_eq!(d.bodies.len(), 4);
-    let batt = runmat_cad::appearance::material_appearance(Some("material.fiberglass_batt")).1;
+    let batt = runmat_cad::appearance::parse_srgb_hex("#edcc80").unwrap();
     let colored: Vec<_> = d.bodies.iter().filter(|b| b.color == Some(batt)).collect();
     assert_eq!(
         colored.len(),
@@ -732,8 +722,20 @@ fn a_material_statement_colors_every_body_it_names() {
     );
     assert_eq!(
         d.appearance,
-        Some(runmat_cad::appearance::material_appearance(Some("material.stucco_finish_coat")).1)
+        runmat_cad::appearance::parse_srgb_hex("#e6e0d1")
     );
+    // Each body carries its material's declared section lining for section views.
+    use runmat_cad::model::materials::SectionSymbol;
+    let linings: Vec<_> = d.bodies.iter().map(|b| b.section).collect();
+    assert_eq!(
+        linings
+            .iter()
+            .filter(|s| **s == SectionSymbol::Insulation)
+            .count(),
+        3,
+        "{linings:?}"
+    );
+    assert!(linings.contains(&SectionSymbol::Gypsum), "{linings:?}");
 }
 
 /// A part's display carries its origin planes by the Outline's ids, with the language's frames,
@@ -741,8 +743,8 @@ fn a_material_statement_colors_every_body_it_names() {
 #[test]
 fn the_display_publishes_the_origin_planes() {
     for (path, text) in [
-        ("/empty.part", "runmat 0.7\nstd 1\npart empty {\n}\n"),
-        ("/plate.part", "runmat 0.7\nstd 1\npart plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = l1.end, end = [40 mm, 20 mm])\n        l3 = line(start = l2.end, end = [0 mm, 20 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 5 mm)\n}\n"),
+        ("/empty.part", "part empty {\n}\n"),
+        ("/plate.part", "part plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = l1.end, end = [40 mm, 20 mm])\n        l3 = line(start = l2.end, end = [0 mm, 20 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 5 mm)\n}\n"),
     ] {
         let d = compile(path, text);
         let planes: Vec<_> = d

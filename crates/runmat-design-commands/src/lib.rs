@@ -203,6 +203,27 @@ pub enum SelectKind {
     Layer,
     /// A design rule (clearance, width, via…), in the circuit's Rules folder.
     Rule,
+    /// A circuit board's outline, its row at the top of the board's Outline folders.
+    BoardOutline,
+    /// An analysis of a circuit's `simulation` section (`analysis step : tran = …`).
+    Analysis,
+    /// A probed net or pin of a circuit's `simulation` section (`probe = [net.OUT]`).
+    Probe,
+    /// A dimension drawn on a circuit board's mechanical layer.
+    Dimension,
+    /// A schematic pin's No-ERC mark (`no_erc = [R4.1]`).
+    NoErc,
+    /// A schematic pin's power port: the pin on a global rail (`connect [net.GND, R1."2"]`).
+    PowerPort,
+    /// A schematic directive: a differential pair, a blanket, a net's class or parameters.
+    Directive,
+    /// A sheet's bus (`bus D = [D0, D1]`).
+    Bus,
+    /// A sheet's harness of an interface (`harness USB : usb2`).
+    Harness,
+    /// A net's label: the name its sheet writes in the net's `connect` statements
+    /// (`connect [net.FBK, R1."1"]`).
+    NetLabel,
 }
 
 impl SelectKind {
@@ -264,6 +285,16 @@ impl SelectKind {
             Room => "room",
             Layer => "layer",
             Rule => "rule",
+            BoardOutline => "board outline",
+            Analysis => "analysis",
+            Probe => "probe",
+            Dimension => "dimension",
+            NoErc => "No-ERC mark",
+            PowerPort => "power port",
+            Directive => "directive",
+            Bus => "bus",
+            Harness => "harness",
+            NetLabel => "net label",
         }
     }
 }
@@ -294,6 +325,8 @@ pub enum Suggest {
     Profiles,
     /// Library features and parts in the project's `library/` folder.
     Library,
+    /// The board's copper layers, top to bottom (`F.Cu`, `In1.Cu`, …).
+    Layers,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -319,6 +352,9 @@ pub enum FieldKind {
         max: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         step: Option<f64>,
+        /// The value must be more than `min` (a radius or a width can't be zero).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        positive: bool,
     },
     /// A whole number (instance counts, sides).
     Count {
@@ -359,6 +395,10 @@ pub enum FieldKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         suggest: Option<Suggest>,
     },
+    /// A catalog part, chosen with the Library search inline: parts from libraries opened beside
+    /// the circuit and from the part vendors the person checked. The value is the part's record
+    /// (`mpn`, `manufacturer`, `package`, pins, parameters), as a search hit carries it.
+    Part,
     /// Several values of one kind (hole positions, variable fillet radii, table rows).
     List {
         item: Box<FieldKind>,

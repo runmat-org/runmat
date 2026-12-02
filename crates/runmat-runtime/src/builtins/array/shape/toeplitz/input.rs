@@ -70,7 +70,10 @@ impl InputVector {
             }
             other => Err(error_with_detail(
                 &ERROR_INVALID_INPUT,
-                format!("unsupported input {other:?}"),
+                format!(
+                    "unsupported input {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }

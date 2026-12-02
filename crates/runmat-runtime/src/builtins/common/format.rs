@@ -732,7 +732,8 @@ fn value_to_isize(value: &Value) -> BuiltinResult<isize> {
         }
         Value::Bool(b) => Ok(if *b { 1 } else { 0 }),
         other => Err(format_error(format!(
-            "sprintf: width/precision specifier expects numeric value, got {other:?}"
+            "sprintf: width/precision specifier expects numeric value, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -764,7 +765,8 @@ fn value_to_i128(value: &Value) -> BuiltinResult<i128> {
         }
         Value::Bool(b) => Ok(if *b { 1 } else { 0 }),
         other => Err(format_error(format!(
-            "sprintf: expected numeric argument, got {other:?}"
+            "sprintf: expected numeric argument, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -807,7 +809,8 @@ fn value_to_u128(value: &Value) -> BuiltinResult<u128> {
         }
         Value::Bool(b) => Ok(if *b { 1 } else { 0 }),
         other => Err(format_error(format!(
-            "sprintf: expected non-negative numeric value, got {other:?}"
+            "sprintf: expected non-negative numeric value, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -818,7 +821,8 @@ fn value_to_f64(value: &Value) -> BuiltinResult<f64> {
         Value::Int(i) => Ok(i.to_f64()),
         Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
         other => Err(format_error(format!(
-            "sprintf: expected numeric value, got {other:?}"
+            "sprintf: expected numeric value, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -851,7 +855,8 @@ fn value_to_string(value: &Value) -> BuiltinResult<String> {
         Value::Bool(b) => Ok(if *b { "true" } else { "false" }.to_string()),
         Value::Complex(re, im) => Ok(complex_to_string(*re, *im)),
         other => Err(format_error(format!(
-            "sprintf: expected text or scalar value for %s conversion, got {other:?}"
+            "sprintf: expected text or scalar value for %s conversion, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -894,7 +899,8 @@ fn value_to_char(value: &Value) -> BuiltinResult<char> {
                 .ok_or_else(|| format_error("sprintf: numeric value outside valid character range"))
         }
         other => Err(format_error(format!(
-            "sprintf: %c conversion expects character data, got {other:?}"
+            "sprintf: %c conversion expects character data, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

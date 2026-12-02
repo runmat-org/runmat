@@ -187,7 +187,7 @@ pub(crate) async fn invoke_object_retained(
         return Err(runtime_descriptor_error_with_detail(
             "feval",
             &FEVAL_ERROR_FUNCTION_VALUE_UNSUPPORTED,
-            format!("{receiver:?}"),
+            crate::value_text!(receiver),
         ));
     }
     // Protocol construction consumes projections; retain the original physical

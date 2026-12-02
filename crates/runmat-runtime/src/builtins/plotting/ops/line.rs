@@ -96,7 +96,7 @@ async fn line_impl(
             return Err(plotting_error(BUILTIN_NAME, err.to_string()));
         }
     }
-    Ok(handles_value(handles))
+    Ok(super::plot::line_handles_value(handles))
 }
 
 pub(super) struct ParsedLineCall {

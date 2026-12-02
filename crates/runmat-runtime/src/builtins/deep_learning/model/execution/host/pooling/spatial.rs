@@ -12,7 +12,10 @@ use crate::builtins::deep_learning::{
 };
 use crate::BuiltinResult;
 
-use super::super::{numeric::Real, spatial::ImageAxes};
+use super::super::{
+    numeric::Real,
+    spatial::{same_padding, ImageAxes},
+};
 
 const CAFFE_WINDOW: &str = "ceil-clipped";
 const LEGACY_EXCLUDE_PADDING: &str = "full-exclude-padding";
@@ -98,7 +101,10 @@ pub(in crate::builtins::deep_learning) enum Reduction {
 pub(in crate::builtins::deep_learning) struct Spec {
     pub kernel: [usize; 2],
     pub stride: [usize; 2],
+    /// Top, bottom, left, right. Ignored while `same` is set.
     pub pad: [usize; 4],
+    /// `PaddingMode` `'same'`: `resolve` computes `pad` from the input size.
+    pub same: bool,
     pub reduction: Reduction,
     pub policy: WindowPolicy,
 }
@@ -131,6 +137,7 @@ impl Spec {
             kernel,
             stride,
             pad: [h, h, w, w],
+            same: false,
             reduction: if average {
                 Reduction::Average
             } else {
@@ -156,10 +163,10 @@ impl Spec {
                 .try_into()
                 .map_err(|_| err("2-D pooling expects height and width geometry"))
         };
-        if layer.property("Padding").is_some()
-            || !scalar_text(required("PaddingMode")?, function)?.eq_ignore_ascii_case("manual")
-        {
-            return Err(err("2-D pooling supports only explicit padding"));
+        let mode = scalar_text(required("PaddingMode")?, function)?;
+        let same = mode.eq_ignore_ascii_case("same");
+        if layer.property("Padding").is_some() || !(same || mode.eq_ignore_ascii_case("manual")) {
+            return Err(err("2-D pooling supports only 'same' or explicit padding"));
         }
         if layer
             .property("HasUnpoolingOutputs")
@@ -207,12 +214,37 @@ impl Spec {
                 extent(*left)?,
                 extent(*right)?,
             ],
+            same,
             reduction,
             policy,
         })
     }
 
+    /// Fix `'same'` padding for an input of `input` (height, width). A
+    /// manual spec is returned unchanged.
+    pub fn resolve(self, input: [usize; 2]) -> Result<Self, Error> {
+        if !self.same {
+            return Ok(self);
+        }
+        let axis = |n: usize| {
+            same_padding(input[n], self.kernel[n], self.stride[n])
+                .ok_or(Error::Invalid("pooling kernel and stride must be positive"))
+        };
+        let (top, bottom) = axis(0)?;
+        let (left, right) = axis(1)?;
+        Ok(Self {
+            pad: [top, bottom, left, right],
+            same: false,
+            ..self
+        })
+    }
+
     pub fn output_spatial(self, input: [usize; 2]) -> Result<[usize; 2], Error> {
+        let spec = self.resolve(input)?;
+        spec.output_spatial_resolved(input)
+    }
+
+    fn output_spatial_resolved(self, input: [usize; 2]) -> Result<[usize; 2], Error> {
         if self.policy == WindowPolicy::FullExcludePadding && self.reduction != Reduction::Average {
             return Err(Error::Invalid(
                 "excluding padding is an average pooling policy",
@@ -327,6 +359,7 @@ pub(in crate::builtins::deep_learning) fn forward(
         ));
     }
     let image = ImageAxes::from_plan(axes).expect("admitted image geometry");
+    let spec = spec.resolve(image.spatial)?;
     let shape = output.shape().to_vec();
     let tensor = if let Some(values) = input.as_f32_slice() {
         Tensor::from_f32(pool(values, image, &output, spec)?, shape)

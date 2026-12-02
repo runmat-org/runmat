@@ -26,3 +26,24 @@ test("complete blocks must check, pending blocks must fail, fragments are counte
     }
     finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test("a module block is written beside the blocks after it", () => {
+    const root = mkdtempSync(join(tmpdir(), "snippets-"));
+    try {
+        const docs = join(root, "docs/simulation");
+        mkdirSync(join(docs, "examples"), { recursive: true });
+        writeFileSync(join(docs, "page.md"), [
+            "# Page", "```fea", "needs steel", "```",
+            "```module file=steel.module", "material steel = {}", "```",
+            "```fea", "needs steel", "```", "",
+        ].join("\n"));
+        // A stand-in CLI: `check <file>` passes when steel.module sits beside the file.
+        const cli = join(root, "runmat");
+        writeFileSync(cli, "#!/bin/sh\n[ \"$1\" = check ] && [ -f \"$(dirname \"$2\")/steel.module\" ] || { echo error; exit 1; }\n");
+        chmodSync(cli, 0o755);
+        const report = checkSnippets({ source: root, runmat: cli });
+        assert.deepEqual(report.results.map(result => result.verdict), ["fails", "clean"]);
+        assert.equal(report.snippets, 2);
+    }
+    finally { rmSync(root, { recursive: true, force: true }); }
+});

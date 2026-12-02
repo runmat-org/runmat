@@ -769,7 +769,6 @@ mod tests {
             ));
         }
         assert_eq!(ledger.snapshot().free_bytes(), free);
-        #[cfg(not(target_arch = "wasm32"))]
         {
             use crate::builtins::table::builtins::{parquetinfo_builtin, parquetread_builtin};
             use crate::call::BuiltinArguments;

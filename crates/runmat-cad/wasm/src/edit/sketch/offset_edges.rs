@@ -130,6 +130,7 @@ pub(super) fn in_part(
     };
     let mut summary = String::new();
     let result = edit_part(text, path, |document| {
+        super::use_edges::only_earlier(document, sketch_id, converted.iter().map(|(p, _)| p))?;
         let sketch = super::sketch_mut(document, sketch_id)?;
         summary = offset(values, sketch, sketch_id, curves.clone(), converted.clone())?;
         Ok(())

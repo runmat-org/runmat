@@ -50,7 +50,8 @@ pub(super) async fn datetime_indexing(
         Value::Tensor(tensor) => tensor,
         other => {
             return Err(datetime_error(format!(
-                "datetime.subsref: unexpected indexing result {other:?}"
+                "datetime.subsref: unexpected indexing result {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };

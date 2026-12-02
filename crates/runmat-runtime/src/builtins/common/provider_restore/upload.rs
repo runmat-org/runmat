@@ -111,7 +111,8 @@ pub(crate) fn upload_value_protected(
         ),
         other => {
             return Err(build_runtime_error(format!(
-                "{builtin}: cannot restore unsupported result {other:?} to provider"
+                "{builtin}: cannot restore unsupported result {__vt_other} to provider",
+                __vt_other = crate::value_text!(other)
             ))
             .with_builtin(builtin)
             .build())

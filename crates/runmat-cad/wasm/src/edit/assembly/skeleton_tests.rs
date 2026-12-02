@@ -30,7 +30,7 @@ fn a_skeleton_is_a_new_reference_part_left_out_of_the_parts_list() {
     );
     let text = out["files"][0]["text"].as_str().unwrap().to_owned();
     assert!(
-        text.contains("use part layout as layout {") && text.contains("reference = true"),
+        text.contains("instance layout : layout = {") && text.contains("reference = true"),
         "{text}"
     );
     // An existing part placed as the skeleton: plate, as plate2 (plate is taken).
@@ -38,7 +38,7 @@ fn a_skeleton_is_a_new_reference_part_left_out_of_the_parts_list() {
     assert_eq!(out["ok"], true, "{out}");
     assert_eq!(out["files"].as_array().unwrap().len(), 1, "{out}");
     let text = out["files"][0]["text"].as_str().unwrap().to_owned();
-    assert!(text.contains("use part plate as plate2 {"), "{text}");
+    assert!(text.contains("instance plate2 : plate = {"), "{text}");
     let c = compile(&text);
     let row = c.index["occurrences"]
         .as_array()

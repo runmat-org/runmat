@@ -84,7 +84,7 @@ pub(super) fn parse_uniform_output(value: Value) -> BuiltinResult<bool> {
             }
         }
         value => Err(error::uniform(format!(
-            "cellfun: UniformOutput must be a logical scalar or double scalar 0 or 1, got {value:?}"
+            "cellfun: UniformOutput must be a logical scalar or double scalar 0 or 1, got {__vt_value}", __vt_value = crate::value_text!(value)
         ))),
     }
 }

@@ -3,6 +3,7 @@ use super::*;
 mod analytics;
 mod categorical_indexing;
 mod constructors;
+pub(crate) mod datastores;
 mod dictionary_methods;
 pub(crate) mod conversions;
 mod indexing;

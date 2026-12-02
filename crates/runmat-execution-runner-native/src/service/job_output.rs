@@ -59,7 +59,7 @@ impl OriginalOutputSource for DurableJobBridge {
 
 pub(super) fn wait<'a>(
     record: std::rc::Rc<super::DurableJobReceipt>,
-    bridge: &'a DurableJobBridge,
+    bridge: DurableJobBridge,
     handle: SharedJobHandle,
     runtime: &'a RuntimeContext,
 ) -> Result<
@@ -68,6 +68,7 @@ pub(super) fn wait<'a>(
 > {
     record.authority.check_context(runtime)?;
     runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
+        let bridge = &bridge;
         loop {
             record.authority.check_context(runtime)?;
             let progress = match record.output.try_borrow_mut() {

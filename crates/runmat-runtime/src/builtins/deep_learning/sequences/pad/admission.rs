@@ -222,7 +222,10 @@ impl SequenceInput {
             other => {
                 return Err(deep_learning_error(
                     "padsequences",
-                    format!("padsequences: sequences must contain numeric arrays, got {other:?}"),
+                    format!(
+                        "padsequences: sequences must contain numeric arrays, got {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                 ));
             }
         };

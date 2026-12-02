@@ -52,7 +52,10 @@ fn extract_payload(data: &Value) -> BuiltinResult<Payload> {
         )),
         other => Err(filewrite_error_with_detail(
             &FILEWRITE_ERROR_INVALID_DATA,
-            format!("unsupported data type {other:?}; expected text or uint8-compatible array"),
+            format!(
+                "unsupported data type {__vt_other}; expected text or uint8-compatible array",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

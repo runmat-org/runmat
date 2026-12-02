@@ -145,7 +145,8 @@ pub(in crate::builtins::table) fn into_dictionary_object(
     match value {
         Value::Object(object) if object.is_class(DICTIONARY_CLASS) => Ok(object),
         other => Err(invalid_argument(format!(
-            "{context}: expected dictionary, got {other:?}"
+            "{context}: expected dictionary, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -157,7 +158,8 @@ pub(in crate::builtins::table) fn dictionary_cells<'a>(
     match object.properties().get(field) {
         Some(Value::Cell(cell)) => Ok(cell),
         Some(other) => Err(invalid_variable(format!(
-            "dictionary: {field} storage must be a cell array, got {other:?}"
+            "dictionary: {field} storage must be a cell array, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
         None => Err(invalid_variable(format!(
             "dictionary: missing {field} storage"

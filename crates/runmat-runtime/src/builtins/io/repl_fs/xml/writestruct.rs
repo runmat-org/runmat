@@ -155,21 +155,6 @@ async fn writestruct_builtin(
     }
     let path = value_to_path(&args[1], OPERATION.name(), "filename")
         .map_err(|err| xml_error_with_source(OPERATION, XmlDiagnosticKind::InvalidArgument, err))?;
-    if path
-        .to_str()
-        .and_then(|text| text.split_once("://"))
-        .is_some_and(|(scheme, _)| {
-            ["s3", "wasb", "wasbs", "hdfs"]
-                .iter()
-                .any(|known| scheme.eq_ignore_ascii_case(known))
-        })
-    {
-        return Err(xml_error(
-            OPERATION,
-            XmlDiagnosticKind::InvalidArgument,
-            "writestruct: use a path in the selected filesystem; direct cloud URLs are not supported",
-        ));
-    }
     let options = Options::parse(&args, &path)?;
     let destination = XmlFsPath::capture(path).map_err(|err| xml_io_error(OPERATION, err))?;
     let mut cooperation = XmlCooperation::new(runtime.as_ref(), OPERATION);
@@ -555,17 +540,14 @@ mod tests {
             Some("RunMat:writestruct:ProjectionFailed")
         );
         assert_eq!(read("items.xml"), before);
-        for uri in [
-            "s3://bucket/a.xml",
-            "wasb://bucket/a.json",
-            "hdfs://store/a.xml",
-        ] {
-            let error = write(uri, vec![]).unwrap_err();
-            assert_eq!(
-                error.identifier(),
-                Some("RunMat:writestruct:InvalidArgument")
-            );
-        }
+        // Remote locations route through the filesystem layer; a malformed
+        // one fails there and names the documented form.
+        let error = write("wasbs://container-only/a.json", vec![]).unwrap_err();
+        assert!(
+            error.message().contains("wasbs://container@account/path"),
+            "{}",
+            error.message()
+        );
     }
 
     struct ManagedParallel(crate::context::host_effect::ManagedHostEffectLedger);

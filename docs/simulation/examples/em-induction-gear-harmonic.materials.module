@@ -1,0 +1,32 @@
+material steel_4140 = {
+    mass_density = 7850 kg/m^3
+    electrical = {
+        reference_temperature = 293.15 K
+        conductivity = 4.6e6 A/V/m
+        resistive_heating_coefficient = 0 K^-1
+        relative_permittivity = 1
+        relative_permeability = 100
+    }
+}
+
+material copper = {
+    mass_density = 8960 kg/m^3
+    electrical = {
+        reference_temperature = 293.15 K
+        conductivity = 5.8e7 A/V/m
+        resistive_heating_coefficient = 0 K^-1
+        relative_permittivity = 1
+        relative_permeability = 1
+    }
+}
+
+material air = {
+    mass_density = 1.2 kg/m^3
+    electrical = {
+        reference_temperature = 293.15 K
+        conductivity = 0 A/V/m
+        resistive_heating_coefficient = 0 K^-1
+        relative_permittivity = 1
+        relative_permeability = 1
+    }
+}

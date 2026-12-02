@@ -180,28 +180,58 @@ impl RootedValueLease {
             HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
         };
 
-        let plan = PreparedRootPlan::for_traced(source).map_err(|error| {
+        let gc_error = |error: runmat_gc::RootAdmissionError| {
             RootedValueAdmissionError::Gc(runmat_gc::GcError::RootRegistrationFailed(
                 error.to_string(),
             ))
-        })?;
+        };
+        // A root added or released on another thread between planning and
+        // publication stales the plan; re-plan a bounded number of times.
+        let mut attempt = 1;
+        let mut plan = PreparedRootPlan::for_traced(source).map_err(gc_error)?;
         let quote = plan.quote();
         let raw = u64::try_from(quote.raw_retained_bytes)
             .map_err(|_| RootedValueAdmissionError::Host(HostAllocationError::Overflow))?;
         let retained = HostAllocationPlan::retained_exact_output_bytes(raw, quote.retained_claims)?;
-        if let Some(receipt) =
+        if let Some(mut receipt) =
             HostAllocationReceipt::admit(Some(runtime), HostAllocationPlan::new(0, retained)?)?
         {
-            let permit = receipt.output_permit(runtime)?;
-            let roots = plan.prepare(source, &permit).map_err(|error| {
-                RootedValueAdmissionError::Gc(runmat_gc::GcError::RootRegistrationFailed(
-                    error.to_string(),
-                ))
-            })?;
-            receipt.checkpoint(runtime)?;
-            Ok(Self {
-                _roots: RootedValueHandles::from_prepared(roots),
-            })
+            loop {
+                let permit = receipt.output_permit(runtime)?;
+                match plan.prepare(source, &permit) {
+                    Ok(roots) => {
+                        receipt.checkpoint(runtime)?;
+                        return Ok(Self {
+                            _roots: RootedValueHandles::from_prepared(roots),
+                        });
+                    }
+                    Err(runmat_gc::RootAdmissionError::StalePlan)
+                        if attempt < roots::ROOT_PLAN_ATTEMPTS =>
+                    {
+                        receipt.checkpoint(runtime)?;
+                        drop(permit);
+                        drop(receipt);
+                        attempt += 1;
+                        plan = PreparedRootPlan::for_traced(source).map_err(gc_error)?;
+                        let quote = plan.quote();
+                        let raw = u64::try_from(quote.raw_retained_bytes).map_err(|_| {
+                            RootedValueAdmissionError::Host(HostAllocationError::Overflow)
+                        })?;
+                        let retained = HostAllocationPlan::retained_exact_output_bytes(
+                            raw,
+                            quote.retained_claims,
+                        )?;
+                        receipt = HostAllocationReceipt::admit(
+                            Some(runtime),
+                            HostAllocationPlan::new(0, retained)?,
+                        )?
+                        .ok_or(RootedValueAdmissionError::Host(
+                            HostAllocationError::StaleAuthority,
+                        ))?;
+                    }
+                    Err(error) => return Err(gc_error(error)),
+                }
+            }
         } else {
             let roots =
                 runmat_gc::PreparedRootLease::for_traced_unbounded(source).map_err(|error| {
@@ -1036,6 +1066,16 @@ impl RootedResult<ValueSequence> {
             .next()
             .expect("checked single result");
         Ok(RootedResult { value, _roots })
+    }
+
+    /// The first result of a call made with no requested outputs, if the
+    /// callee returned one. A statement `f();` assigns it to ans.
+    pub fn into_optional_first(mut self) -> Result<Option<RootedValue>, crate::RuntimeError> {
+        if self.value.is_empty() {
+            return Ok(None);
+        }
+        self.value.truncate(1);
+        self.try_into_single().map(Some)
     }
 
     /// Transfer the existing root forest and physical sequence owner into the

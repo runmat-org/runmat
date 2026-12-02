@@ -107,7 +107,11 @@ fn matrix_and_reduction_facts_keep_single_without_overclaiming_unknowns() {
         output_data(&reduced).numeric().unwrap().class,
         NumericClass::Single
     );
-    assert_eq!(output_data(&reduced).shape, ShapeFact::Scalar);
+    // sum(X) of a 2-by-3 dlarray reduces the first dimension: 1-by-3.
+    assert_eq!(
+        output_data(&reduced).shape,
+        ShapeFact::from(vec![Some(1), Some(3)])
+    );
     let unknown = ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue);
     let uncertain = infer(
         &DLARRAY_PLUS_CATALOG_ENTRY,

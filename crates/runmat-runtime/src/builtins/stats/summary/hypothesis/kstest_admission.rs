@@ -40,7 +40,7 @@ pub(super) fn validate_kstest_cdf_role(value: &Value) -> BuiltinResult<()> {
         }
         Value::Cell(cell) if cell.data().len() == 1 => validate_kstest_cdf_role(&cell.data()[0]),
         other => Err(kstest_invalid_argument(format!(
-            "kstest: CDF must be a two-column numeric matrix or normcdf handle; probability distribution objects are not supported yet, got {other:?}"
+            "kstest: CDF must be a two-column numeric matrix or normcdf handle; probability distribution objects are not supported yet, got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -179,7 +179,8 @@ pub(super) fn kstest_scalar_text<'a>(
         }
         Value::Cell(cell) if cell.data().len() == 1 => kstest_scalar_text(&cell.data()[0], context),
         other => Err(kstest_invalid_argument(format!(
-            "kstest: {context} must be a string scalar, got {other:?}"
+            "kstest: {context} must be a string scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

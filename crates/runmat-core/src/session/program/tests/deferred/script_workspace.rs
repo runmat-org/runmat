@@ -251,6 +251,9 @@ async fn script_workspace_role_refuses_old_schemas_function_products_and_worker_
                 .unwrap(),
                 console: None,
                 current_folder: None,
+                pool: None,
+                num_threads: None,
+                task_hooks: Vec::new(),
             });
         }
         assert!(old
@@ -452,6 +455,9 @@ async fn script_worker_console_subgrant_requires_original_live_owner_and_limits(
         environment: Default::default(),
         console: Some(limits),
         current_folder: None,
+        pool: None,
+        num_threads: None,
+        task_hooks: Vec::new(),
     });
     let (admitted, bundles) = request
         .into_validated()

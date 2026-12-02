@@ -112,14 +112,14 @@ impl PlotRenderer {
                 config.width,
                 config.height
             );
-            let (ndc_y_min, ndc_y_max) = self.overlay_y_direction_for_axes(0).ndc_endpoints();
+            let (ndc_min, ndc_max) = self.direct_ndc_endpoints_for_axes(0);
             self.wgpu_renderer.update_direct_uniforms(
                 emission,
                 DirectUniforms::new(
                     [x_min as f32, y_min as f32],
                     [x_max as f32, y_max as f32],
-                    [-1.0, ndc_y_min],
-                    [1.0, ndc_y_max],
+                    ndc_min,
+                    ndc_max,
                     [config.width as f32, config.height as f32],
                     [0, 0],
                 ),

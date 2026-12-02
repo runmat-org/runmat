@@ -241,8 +241,8 @@ fn repelem_host_value(
             "repelem: resident input reached the host replication boundary",
         )),
         other => Err(repelem_unsupported(format!(
-            "repelem: unsupported input type {:?}",
-            other
+            "repelem: unsupported input type {}",
+            crate::value_text!(other)
         ))),
     }
 }

@@ -136,6 +136,9 @@ fn run_unzip(args: Vec<Value>, outputs: Option<usize>) -> BuiltinResult<Value> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn run_unzip_http(args: Vec<Value>) -> BuiltinResult<Value> {
+    // Extraction writes through the process filesystem provider; hold its
+    // lock so a test that swaps the provider cannot redirect the writes.
+    let _provider_lock = runmat_filesystem::provider_override_lock();
     let driver = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

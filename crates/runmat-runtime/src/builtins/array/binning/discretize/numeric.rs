@@ -27,7 +27,8 @@ pub(super) fn values(value: &Value, context: &str) -> BuiltinResult<Vec<NumericS
             context,
         ),
         other => Err(error::invalid(format!(
-            "discretize: {context} must be real numeric or logical, got {other:?}"
+            "discretize: {context} must be real numeric or logical, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

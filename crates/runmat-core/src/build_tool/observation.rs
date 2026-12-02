@@ -1,6 +1,7 @@
 //! Observations from one completed serial run of an admitted BuildFile.
 
 use crate::RunError;
+use runmat_runtime::console::{record_console_line, ConsoleStream};
 use runmat_runtime::{
     context::{
         BuildTaskResultState, BuildTaskResultView, RuntimeBuildTaskArgumentGroup,
@@ -10,7 +11,113 @@ use runmat_runtime::{
     source_context::SelectedProgramSourceOwner,
     BuiltinResult,
 };
+use runmat_types::verbosity::Verbosity;
 use std::{ops::AsyncFnMut, time::Duration};
+
+/// Command-window build output: `** Starting`/`** Finished` lines per task
+/// at `Concise` and above, and the closing summary at `Terse` and above.
+struct BuildOutput {
+    verbosity: Verbosity,
+    total: usize,
+    failed: usize,
+    skipped: usize,
+}
+
+impl BuildOutput {
+    fn new(verbosity: Verbosity, total: usize) -> Self {
+        Self {
+            verbosity,
+            total,
+            failed: 0,
+            skipped: 0,
+        }
+    }
+
+    fn line(&self, at_least: Verbosity, text: String) -> Result<(), RunError> {
+        if self.verbosity >= at_least {
+            record_console_line(ConsoleStream::Stdout, text)?;
+        }
+        Ok(())
+    }
+
+    fn starting(&self, task: &str) -> Result<(), RunError> {
+        self.line(Verbosity::Concise, format!("** Starting {task}"))
+    }
+
+    fn finished(&mut self, task: &str, error: Option<&RunError>) -> Result<(), RunError> {
+        match error {
+            None => self.line(Verbosity::Concise, format!("** Finished {task}"))?,
+            Some(error) => {
+                self.failed += 1;
+                if self.verbosity >= Verbosity::Terse {
+                    let rule = format!("## {}", "-".repeat(77));
+                    record_console_line(ConsoleStream::Stderr, rule.clone())?;
+                    for line in error.to_string().lines() {
+                        record_console_line(ConsoleStream::Stderr, format!("## {line}"))?;
+                    }
+                    record_console_line(ConsoleStream::Stderr, rule)?;
+                }
+                self.line(Verbosity::Concise, format!("** Failed {task}"))?;
+            }
+        }
+        self.line(Verbosity::Concise, String::new())
+    }
+
+    /// A task the runner did not invoke.
+    fn not_run(&mut self, task: &str, outcome: &BuildTaskRunOutcome) -> Result<(), RunError> {
+        let reason = match outcome {
+            BuildTaskRunOutcome::UserSkipped => "user requested",
+            BuildTaskRunOutcome::DependencyFailed => "dependency failed",
+            BuildTaskRunOutcome::NotRunAfterFailure => "build failed",
+            BuildTaskRunOutcome::Completed | BuildTaskRunOutcome::Failed(_) => return Ok(()),
+        };
+        self.skipped += 1;
+        if self.verbosity >= Verbosity::Detailed {
+            self.line(Verbosity::Detailed, format!("** Skipped {task} ({reason})"))?;
+        } else {
+            self.line(Verbosity::Concise, format!("** Skipped {task}"))?;
+        }
+        self.line(Verbosity::Concise, String::new())
+    }
+
+    fn summary(&self, elapsed: Duration) -> Result<(), RunError> {
+        let status = if self.failed == 0 {
+            "Build Successful:"
+        } else {
+            "Build Failed:"
+        };
+        let noun = if self.total == 1 { "Task" } else { "Tasks" };
+        self.line(Verbosity::Terse, status.to_owned())?;
+        self.line(
+            Verbosity::Terse,
+            format!(
+                "    {} {noun}: {} Failed, {} Skipped",
+                self.total, self.failed, self.skipped
+            ),
+        )?;
+        self.line(
+            Verbosity::Terse,
+            format!(
+                "    {} sec total build time",
+                five_significant(elapsed.as_secs_f64())
+            ),
+        )
+    }
+}
+
+/// `%.5g`-style seconds, as in `3.4923 sec total build time`.
+fn five_significant(seconds: f64) -> String {
+    if seconds <= 0.0 || !seconds.is_finite() {
+        return "0".to_owned();
+    }
+    let decimals = (4 - seconds.log10().floor() as i32).max(0) as usize;
+    let text = format!("{seconds:.decimals$}");
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        text
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) enum SerialBuildReporting {
@@ -37,12 +144,14 @@ impl super::SelectedBuildPlan {
     /// Walk and observe the same graph for both foreground execution owners.
     /// The owner supplies exact task invocation and distinguishes admission
     /// failure from a task action that ran and failed.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn drive_serial<'args>(
         &self,
         requested: &[&str],
         skip: &[String],
         task_arguments: Option<&'args RuntimeBuildTaskArguments>,
         reporting: SerialBuildReporting,
+        verbosity: Verbosity,
         check: impl Fn() -> Result<(), RunError>,
         mut invoke: impl AsyncFnMut(
             &str,
@@ -50,6 +159,7 @@ impl super::SelectedBuildPlan {
         ) -> Result<(Result<(), RunError>, Duration), RunError>,
     ) -> Result<Option<BuildPlanRunReceipt>, RunError> {
         let start = reporting.observes().then(runmat_time::Instant::now);
+        let build_start = runmat_time::Instant::now();
         check()?;
         let graph_error = |error: super::BuildPlanError| {
             RunError::Runtime(
@@ -93,6 +203,7 @@ impl super::SelectedBuildPlan {
         let mut failed_dependencies = std::collections::HashSet::new();
         let mut first_command_failure = None;
         let mut halted = false;
+        let mut output = BuildOutput::new(verbosity, ordered.len());
         for task in ordered {
             check()?;
             let (outcome, duration) = if skipped.contains(task) {
@@ -116,9 +227,14 @@ impl super::SelectedBuildPlan {
                         .transpose()?,
                     _ => None,
                 };
+                output.starting(task)?;
                 let (result, duration) = invoke(task, group).await?;
+                output.finished(task, result.as_ref().err())?;
                 if matches!(reporting, SerialBuildReporting::ReturnFirstFailure) {
-                    result?;
+                    if let Err(error) = result {
+                        output.summary(build_start.elapsed())?;
+                        return Err(error);
+                    }
                     continue;
                 }
                 check()?;
@@ -145,6 +261,7 @@ impl super::SelectedBuildPlan {
                     }
                 }
             };
+            output.not_run(task, &outcome)?;
             if let Some((_, tasks)) = &mut receipt {
                 tasks.push(BuildTaskRunReceipt {
                     name: task.to_owned(),
@@ -154,6 +271,7 @@ impl super::SelectedBuildPlan {
             }
         }
         check()?;
+        output.summary(build_start.elapsed())?;
         if let Some(error) = first_command_failure {
             return Err(error);
         }

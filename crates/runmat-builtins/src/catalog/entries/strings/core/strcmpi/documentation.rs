@@ -3,7 +3,8 @@ use crate::*;
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
         "`strcmpi(A, B)` compares text elementwise without distinguishing letter case. It accepts string scalars and arrays, character vectors and matrices, and cell arrays of character vectors, including mixed text containers.",
-        "Scalar operands expand against compatible text arrays. Each row of a character matrix is one text element and produces one comparison result. Non-scalar results are logical arrays with the broadcast shape.",
+        "When both inputs are character arrays, `strcmpi` compares the whole arrays and returns a logical scalar: true when the sizes match and the content matches ignoring case, so `strcmpi('', '')` is true.",
+        "Scalar operands expand against compatible text arrays. Against a string array or cell array, each row of a character matrix is one text element and produces one comparison result. Non-scalar results are logical arrays with the broadcast shape.",
         "Missing string elements compare false even to other missing elements. Whitespace and text length remain significant. For case-sensitive equality, use `strcmp`; for leading-character comparison, use `strncmpi`.",
         "Unsupported direct numeric, integer, logical, symbolic, and provider-resident inputs return scalar logical false before provider access or validation of the other operand. Otherwise host cell containers are checked elementwise and malformed elements produce an input error.",
     ] },

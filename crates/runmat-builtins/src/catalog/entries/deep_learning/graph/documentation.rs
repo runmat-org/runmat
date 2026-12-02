@@ -47,6 +47,117 @@ pub(super) const LAYER_GRAPH: BuiltinDocumentation = BuiltinDocumentation {
     status: Some(BuiltinDocumentationStatus::Partial),
 };
 
+pub(super) const REPLACE_LAYER: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("replaceLayer"),
+    slug: Some("replaceLayer"),
+    summary: "Replace a layer of a layer graph and keep its connections.",
+    description: "`newgraph = replaceLayer(lgraph,layerName,larray)` replaces the layer named `layerName` with the layers in `larray`. The first replacement layer receives the replaced layer's inputs, the layers in `larray` are connected in order, and the last one drives the replaced layer's outputs.",
+    keywords: &["replaceLayer", "deep learning", "layer graph", "replace layer"],
+    related: &["layerGraph", "importKerasLayers", "importONNXLayers"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Connections", paragraphs: &[
+            "Connections into the replaced layer, including named input ports such as `concat/in2`, go to the same port of the first replacement layer. Connections out of it start from the last replacement layer. The replacement names must not repeat a name that remains in the graph.",
+            "`ReconnectBy` is not supported yet; the replacement keeps the port names of the connections it inherits.",
+        ] },
+    ],
+    examples: &[
+        BuiltinExample { id: "replace-activation", title: "Replace an activation layer", program: "lgraph = layerGraph([featureInputLayer(3,Name=\"in\"); reluLayer(Name=\"act\"); fullyConnectedLayer(2,Name=\"fc\")]);\nlgraph = replaceLayer(lgraph,'act',eluLayer(Name=\"elu\"));\ndisp(lgraph.Layers(2).Name)", display_output: Some("elu"), compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isa(lgraph.Layers(2), 'nnet.cnn.layer.ELULayer')); assert(isequal(lgraph.Connections.Destination, [\"elu\"; \"fc\"]));" } },
+    ],
+    example_exemption: None,
+    faqs: &[
+        BuiltinDocumentationFaq { question: "Can the replacement have a different name?", answer: "Yes. Connections that named the replaced layer are rewritten to the replacement's name." },
+    ],
+    links: &[SOURCE, BuiltinDocumentationLink { label: "layerGraph", target: BuiltinDocumentationLinkTarget::Builtin("layerGraph") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "importKerasLayers PReLU doc example", location: "crates/runmat-vm/tests/support/deep_learning_doc_examples.rs" }],
+        notes: &["R2026a replaceLayer for LayerGraph input. dlnetwork input and ReconnectBy are not supported yet."],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const ADD_LAYERS: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("addLayers"),
+    slug: Some("addLayers"),
+    summary: "Add layers to a layer graph or dlnetwork.",
+    description: "`newgraph = addLayers(lgraph,larray)` adds the layers in `larray` to a LayerGraph or dlnetwork and connects them to each other in order. The added layers are not connected to the existing layers; use `connectLayers` to join them. A dlnetwork result is uninitialized.",
+    keywords: &["addLayers", "deep learning", "layer graph", "dlnetwork", "branch"],
+    related: &["connectLayers", "layerGraph", "replaceLayer", "dlnetwork"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Names", paragraphs: &[
+            "Every added layer needs a name that differs from the other added layers and from the layers already in the graph.",
+        ] },
+    ],
+    examples: &[
+        BuiltinExample { id: "add-skip-branch", title: "Add a skip branch", program: "lgraph = layerGraph([imageInputLayer([4 4 1],Normalization=\"none\",Name=\"in\"); convolution2dLayer(3,2,Padding=\"same\",Name=\"conv\"); additionLayer(2,Name=\"add\")]);\nlgraph = addLayers(lgraph,convolution2dLayer(1,2,Name=\"skip\"));\nlgraph = connectLayers(lgraph,\"in\",\"skip\");\nlgraph = connectLayers(lgraph,\"skip\",\"add/in2\");\ndisp(height(lgraph.Connections))", display_output: Some("4"), compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(lgraph.Connections.Destination(end), \"add/in2\"));" } },
+    ],
+    example_exemption: None,
+    faqs: &[],
+    links: &[SOURCE, BuiltinDocumentationLink { label: "connectLayers", target: BuiltinDocumentationLinkTarget::Builtin("connectLayers") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "trainNetwork DAG with validation", location: "crates/runmat-vm/tests/deep_learning_builtins.rs" }],
+        notes: &["R2026a addLayers for LayerGraph and dlnetwork input."],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const CONNECT_LAYERS: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("connectLayers"),
+    slug: Some("connectLayers"),
+    summary: "Connect two layers of a layer graph or dlnetwork.",
+    description: "`newgraph = connectLayers(lgraph,s,d)` connects the source `s` to the destination `d`. `s` is a layer name or `layerName/outputName`; `d` is a layer name or `layerName/inputName`, such as `add/in2` for the second input of an addition layer. A destination takes one connection. A dlnetwork result is uninitialized.",
+    keywords: &["connectLayers", "deep learning", "layer graph", "dlnetwork", "connection"],
+    related: &["addLayers", "layerGraph", "replaceLayer"],
+    sections: &[],
+    examples: &[],
+    example_exemption: Some("The addLayers example connects a skip branch."),
+    faqs: &[],
+    links: &[SOURCE, BuiltinDocumentationLink { label: "addLayers", target: BuiltinDocumentationLinkTarget::Builtin("addLayers") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "trainNetwork DAG with validation", location: "crates/runmat-vm/tests/deep_learning_builtins.rs" }],
+        notes: &["R2026a connectLayers for LayerGraph and dlnetwork input."],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const INITIALIZE: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("initialize"),
+    slug: Some("initialize"),
+    summary: "Initialize the learnable parameters and state of a dlnetwork.",
+    description: "`netUpdated = initialize(net)` sets every unset learnable parameter and state value of an uninitialized dlnetwork, using the sizes of its input layers and each layer's initializers. `initialize(net,X1,...,XN)` takes the sizes from example dlarray inputs, one per network input. Set values are kept. An initialized network is returned unchanged.",
+    keywords: &["initialize", "deep learning", "dlnetwork", "learnables", "custom training loop"],
+    related: &["dlnetwork", "addLayers", "connectLayers"],
+    sections: &[BuiltinDocumentationSection { heading: "Connected networks", paragraphs: &[
+        "`addLayers` and `connectLayers` return an uninitialized dlnetwork, which can be disconnected while you edit it. `initialize` requires every layer input to be connected and fails with the unconnected port otherwise.",
+    ]}],
+    examples: &[
+        BuiltinExample { id: "initialize-edited-network", title: "Initialize an edited network", program: "net = dlnetwork([featureInputLayer(3,Name=\"in\"); fullyConnectedLayer(4,Name=\"fc\")]);\nnet = addLayers(net,reluLayer(Name=\"act\"));\nnet = connectLayers(net,\"fc\",\"act\");\nfprintf('%d\\n', net.Initialized);\nnet = initialize(net);\nfprintf('%d\\n', net.Initialized);", display_output: Some("0\n1"), compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(net.Initialized && isequal(size(net.Layers(2).Weights), [4 3]));" } },
+    ],
+    example_exemption: None,
+    faqs: &[],
+    links: &[SOURCE, BuiltinDocumentationLink { label: "dlnetwork", target: BuiltinDocumentationLinkTarget::Builtin("dlnetwork") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "dlnetwork edits and initialize", location: "crates/runmat-vm/tests/deep_learning_builtins.rs" }],
+        notes: &["R2026a initialize (https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/dlnetwork.initialize.html)."],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
 pub(super) const ANALYZE_NETWORK: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("analyzeNetwork"),

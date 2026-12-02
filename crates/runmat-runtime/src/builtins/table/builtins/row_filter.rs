@@ -79,7 +79,6 @@ pub(super) async fn variables(
                 .get("VariableNames")
                 .ok_or_else(|| error("rowfilter: Parquet metadata must contain VariableNames"))?,
         )?,
-        #[cfg(not(target_arch = "wasm32"))]
         Value::HandleObject(handle)
             if handle
                 .class_name

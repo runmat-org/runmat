@@ -80,9 +80,9 @@ pub(crate) use self::component_builtins::{
     __runmat_wasm_register_builtin_clock_builtin, __runmat_wasm_register_builtin_date_builtin,
     __runmat_wasm_register_builtin_day_builtin, __runmat_wasm_register_builtin_hour_builtin,
     __runmat_wasm_register_builtin_isdatetime_builtin,
-    __runmat_wasm_register_builtin_minute_builtin, __runmat_wasm_register_builtin_month_builtin,
-    __runmat_wasm_register_builtin_now_builtin, __runmat_wasm_register_builtin_today_builtin,
-    __runmat_wasm_register_builtin_year_builtin,
+    __runmat_wasm_register_builtin_isnat_builtin, __runmat_wasm_register_builtin_minute_builtin,
+    __runmat_wasm_register_builtin_month_builtin, __runmat_wasm_register_builtin_now_builtin,
+    __runmat_wasm_register_builtin_today_builtin, __runmat_wasm_register_builtin_year_builtin,
 };
 use self::construction::*;
 #[cfg(target_arch = "wasm32")]
@@ -93,6 +93,7 @@ pub(crate) use self::constructor_builtin::zoned::{
     datetime_clock_in_zone, datetime_object_from_zoned_instants,
     datetime_object_from_zoned_instants_shaped,
 };
+pub(crate) use self::conversion::current_naive_local;
 pub use self::conversion::datetime_summary;
 use self::conversion::*;
 #[cfg(target_arch = "wasm32")]

@@ -1,5 +1,5 @@
 //! `sketch.ellipse` through the dispatcher: an ellipse or a partial ellipse with its semi-axes
-//! dimensioned, and the forms the sketch model lacks refused by name.
+//! dimensioned, parabolas and conics as conic splines, and control-point and style splines.
 
 use super::tests::{added, applied, run, PLATE};
 use crate::runtime::regenerate_part;
@@ -62,22 +62,82 @@ fn a_partial_ellipse_puts_its_ends_on_the_ellipse() {
 }
 
 #[test]
-fn parabolas_and_conics_say_they_are_not_in_the_sketch_model() {
-    for kind in ["parabola", "conic"] {
-        let out = run(
-            PLATE,
-            "sketch.ellipse",
-            json!({ "sketch": "s1", "type": kind, "center": { "x": 0, "y": 0 }, "major": 3, "minor": 2 }),
-        );
-        assert_eq!(out["ok"], false, "{out}");
-        assert!(
-            out["message"]
-                .as_str()
-                .unwrap()
-                .contains("aren't in the sketch model yet"),
-            "{out}"
-        );
-    }
+fn parabolas_and_conics_land_as_conic_splines_with_their_vertex_at_the_centre() {
+    let text = applied(
+        PLATE,
+        "sketch.ellipse",
+        json!({ "sketch": "s1", "type": "parabola", "center": { "x": 20, "y": 10 }, "major": 8, "minor": 6 }),
+    );
+    assert_eq!(
+        added(PLATE, &text),
+        vec!["        cn1 = spline(points = [[28 mm, 4 mm], [12 mm, 10 mm], [28 mm, 16 mm]], rho = 0.5)"]
+    );
+    let part = regenerate_part("/p/plate.part", &text).unwrap_or_else(|d| panic!("{d:?}"));
+    let sketch = part.display.sketches.iter().find(|s| s.id == "s1").unwrap();
+    let e = sketch.entities.iter().find(|e| e.id == "cn1").unwrap();
+    assert_eq!(e.kind, "spline");
+    // The middle sample is the vertex: the centre.
+    let mid = e.samples[e.samples.len() / 2];
+    assert!(
+        (mid[0] - 0.020).abs() < 1e-6 && (mid[1] - 0.010).abs() < 1e-6,
+        "{mid:?}"
+    );
+    let conic = applied(
+        PLATE,
+        "sketch.ellipse",
+        json!({ "sketch": "s1", "type": "conic", "center": { "x": 0, "y": 0 }, "major": 4, "minor": 2, "rho": 0.25, "angle": 90 }),
+    );
+    assert_eq!(
+        added(PLATE, &conic),
+        vec!["        cn1 = spline(points = [[2 mm, 4 mm], [0 mm, -12 mm], [-2 mm, 4 mm]], rho = 0.25)"]
+    );
+    let out = run(
+        PLATE,
+        "sketch.ellipse",
+        json!({ "sketch": "s1", "type": "conic", "center": { "x": 0, "y": 0 }, "major": 3, "minor": 2, "rho": 1 }),
+    );
+    assert_eq!(out["ok"], false, "{out}");
+}
+
+#[test]
+fn control_point_and_style_splines_land_with_their_degree() {
+    let pts = json!([{ "x": 0, "y": 0 }, { "x": 10, "y": 20 }, { "x": 30, "y": 20 }, { "x": 40, "y": 0 }]);
+    let text = applied(
+        PLATE,
+        "sketch.spline",
+        json!({ "sketch": "s1", "type": "control_points", "points": pts, "degree": 2 }),
+    );
+    assert_eq!(
+        added(PLATE, &text),
+        vec!["        sp1 = spline(points = [[0 mm, 0 mm], [10 mm, 20 mm], [30 mm, 20 mm], [40 mm, 0 mm]], degree = 2)"]
+    );
+    regenerate_part("/p/plate.part", &text).unwrap_or_else(|d| panic!("{d:?}"));
+    let style = applied(
+        PLATE,
+        "sketch.spline",
+        json!({ "sketch": "s1", "type": "style", "points": pts }),
+    );
+    assert!(added(PLATE, &style)[0].ends_with("degree = 3)"));
+    let part = regenerate_part("/p/plate.part", &style).unwrap_or_else(|d| panic!("{d:?}"));
+    let sketch = part.display.sketches.iter().find(|s| s.id == "s1").unwrap();
+    let e = sketch.entities.iter().find(|e| e.id == "sp1").unwrap();
+    // One Bezier span: its middle is (P0 + 3 P1 + 3 P2 + P3) / 8 = (20, 15) mm.
+    let mid = e.samples[e.samples.len() / 2];
+    assert!(
+        (mid[0] - 0.020).abs() < 1e-6 && (mid[1] - 0.015).abs() < 1e-6,
+        "{mid:?}"
+    );
+    let closed = applied(
+        PLATE,
+        "sketch.spline",
+        json!({ "sketch": "s1", "type": "control_points", "points": pts, "closed": true }),
+    );
+    assert!(added(PLATE, &closed)[0].ends_with("closed = true, degree = 3)"));
+    regenerate_part("/p/plate.part", &closed).unwrap_or_else(|d| panic!("{d:?}"));
+}
+
+#[test]
+fn an_ellipse_needs_both_radii() {
     let out = run(
         PLATE,
         "sketch.ellipse",

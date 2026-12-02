@@ -167,11 +167,9 @@ pub mod fs {
 /// Ensure an in-process acceleration provider is registered for tests,
 /// invoking the supplied closure with the provider trait object.
 pub(crate) struct GlobalStateTestGuard {
-    // Field order is drop order: this lock, then the GC test lock, then the
-    // filesystem provider lock (the reverse of acquisition).
+    // Field order is drop order: release this lock before the GC test lock.
     _guard: Option<MutexGuard<'static, ()>>,
     _gc: Option<runmat_gc::GcTestLock>,
-    _provider: Option<runmat_filesystem::ProviderOverrideGuard>,
 }
 
 thread_local! {
@@ -188,30 +186,20 @@ thread_local! {
 /// Tests nest `gc_test_guard` and this guard in both orders; taking the GC
 /// lock first here gives the two locks one acquisition order, so two tests
 /// that nest them differently cannot deadlock.
-///
-/// Lock order: `runmat_filesystem::provider_override_lock` first, then the GC
-/// test lock, then this guard. The outermost guard takes all three in that
-/// order, so a test inside it can still call helpers that take the provider
-/// lock (it is re-entrant on one thread). Without the provider lock here,
-/// `with_test_provider` around a file helper would hold the GC lock while
-/// waiting for the provider lock, against a test holding them in order.
 pub(crate) fn global_state_test_guard() -> GlobalStateTestGuard {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    let (guard, gc, provider) = GLOBAL_STATE_TEST_DEPTH.with(|depth| {
+    register_test_lock_order();
+    let (guard, gc) = GLOBAL_STATE_TEST_DEPTH.with(|depth| {
         let current = depth.get();
         let held = if current == 0 {
-            // A thread that already holds the GC test lock chose that order;
-            // taking the provider lock after it would invert the order.
-            let provider =
-                (!runmat_gc::gc_test_lock_held()).then(runmat_filesystem::provider_override_lock);
             let gc = runmat_gc::gc_test_lock();
             let guard = LOCK
                 .get_or_init(|| Mutex::new(()))
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            (Some(guard), Some(gc), provider)
+            (Some(guard), Some(gc))
         } else {
-            (None, None, None)
+            (None, None)
         };
         depth.set(current + 1);
         held
@@ -219,6 +207,50 @@ pub(crate) fn global_state_test_guard() -> GlobalStateTestGuard {
     GlobalStateTestGuard {
         _guard: guard,
         _gc: gc,
+    }
+}
+
+/// Test lock order: the filesystem provider lock
+/// (`runmat_filesystem::provider_override_lock`), then the GC test lock, then
+/// the global test-state lock. Once any runtime test guard has run, the
+/// provider lock panics when its thread already holds either later lock.
+fn register_test_lock_order() {
+    fn held_after_provider_lock() -> Option<&'static str> {
+        if GLOBAL_STATE_TEST_DEPTH.with(Cell::get) > 0 {
+            Some("the global test-state lock")
+        } else if runmat_gc::gc_test_lock_held() {
+            Some("the GC test lock")
+        } else {
+            None
+        }
+    }
+    runmat_filesystem::set_provider_override_lock_order_check(held_after_provider_lock);
+}
+
+/// The filesystem provider lock and the global test-state guard (with the GC
+/// test lock), taken in the one supported order. Tests that replace the
+/// filesystem provider and also touch acceleration, GC or other process-wide
+/// state take this guard instead of the two locks. Inside it, take
+/// `accel_test_lock`, `with_test_provider` or `gc_test_context` as needed
+/// (they are re-entrant). The provider lock is re-entrant too, so test
+/// helpers inside this guard can take `runmat_filesystem::provider_override_lock`
+/// again; taking it first while holding only the later locks panics on the
+/// lock order.
+///
+/// The guard is re-entrant on the current thread.
+#[must_use = "the locks are held only while the guard is held"]
+pub struct FilesystemStateTestGuard {
+    // Field order is drop order: release the later locks before the provider lock.
+    _state: GlobalStateTestGuard,
+    _provider: runmat_filesystem::ProviderOverrideGuard,
+}
+
+pub fn filesystem_state_test_guard() -> FilesystemStateTestGuard {
+    register_test_lock_order();
+    let provider = runmat_filesystem::provider_override_lock();
+    let state = global_state_test_guard();
+    FilesystemStateTestGuard {
+        _state: state,
         _provider: provider,
     }
 }
@@ -663,7 +695,11 @@ pub fn gather(value: Value) -> Result<Tensor, crate::RuntimeError> {
             )
             .map_err(|e| build_runtime_error(format!("gather: {e}")).build())
         }
-        other => Err(build_runtime_error(format!("gather: unsupported value {other:?}")).build()),
+        other => Err(build_runtime_error(format!(
+            "gather: unsupported value {__vt_other}",
+            __vt_other = crate::value_text!(other)
+        ))
+        .build()),
     }
 }
 

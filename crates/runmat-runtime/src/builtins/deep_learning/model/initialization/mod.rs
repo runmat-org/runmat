@@ -46,7 +46,9 @@ pub(in crate::builtins::deep_learning) async fn initialise_layers_in_runtime<
     initialise_routed_layers_in_runtime(runtime, layers, None, function).await
 }
 
-pub(super) async fn initialise_routed_layers_in_runtime<L: LayerSlots + ?Sized>(
+pub(in crate::builtins::deep_learning) async fn initialise_routed_layers_in_runtime<
+    L: LayerSlots + ?Sized,
+>(
     runtime: Option<&crate::context::RuntimeContext>,
     layers: &mut L,
     dag: Option<&super::topology::HostDag>,
@@ -245,7 +247,61 @@ pub(super) async fn initialise_routed_layers_in_runtime<L: LayerSlots + ?Sized>(
             .map_err(|error| error.into_runtime_error())?;
         }
     }
+    stage_batch_statistics(layers.layers(), &replacements, &mut statistics, function)?;
     publish_staged_parameters(runtime, layers, replacements, statistics)
+}
+
+/// R2026a `dlnetwork` initialization sets an empty TrainedMean to zeros and
+/// an empty TrainedVariance to ones, with the shape and precision of the
+/// layer's Scale.
+fn stage_batch_statistics(
+    layers: &[Value],
+    replacements: &[StagedParameter],
+    statistics: &mut Vec<StagedImageStatistic>,
+    function: &'static str,
+) -> BuiltinResult<()> {
+    for (index, value) in layers.iter().enumerate() {
+        let Value::Object(layer) = value else {
+            continue;
+        };
+        if runmat_builtins::DeepLearningLayerKind::from_identity(layer.class_name())
+            != Some(runmat_builtins::DeepLearningLayerKind::BatchNormalization)
+        {
+            continue;
+        }
+        let scale = replacements
+            .iter()
+            .find(|staged| staged.layer_index == index && staged.role == ParameterRole::Scale)
+            .map(|staged| staged.value.value())
+            .or_else(|| layer.properties().get("Scale"));
+        let Some(Value::Tensor(scale)) = scale else {
+            continue;
+        };
+        for (property, fill) in [("TrainedMean", 0.0), ("TrainedVariance", 1.0)] {
+            let pending = match layer.properties().get(property) {
+                None => true,
+                Some(value) => {
+                    parameters::numeric_payload_shape(value, property, function)?.contains(&0)
+                }
+            };
+            if !pending {
+                continue;
+            }
+            let value = Tensor::new_with_dtype(
+                vec![fill; scale.shape().iter().product()],
+                scale.shape().to_vec(),
+                scale.numeric_dtype(),
+            )
+            .map(Value::Tensor)
+            .map_err(|error| deep_learning_error(function, error))?;
+            statistics.push(StagedImageStatistic {
+                layer_index: index,
+                property,
+                value: RootedValue::new(value).map_err(|error| error.into_runtime_error())?,
+            });
+        }
+    }
+    Ok(())
 }
 
 fn publish_staged_parameters<L: LayerSlots + ?Sized>(
@@ -312,7 +368,8 @@ fn require_ordinary_roots() -> BuiltinResult<()> {
 /// shape metadata escapes; no parameter payload or initializer is run here.
 pub(in crate::builtins::deep_learning) fn planned_parameter_shapes(
     layers: &[Value],
+    dag: Option<&super::topology::HostDag>,
     function: &'static str,
 ) -> BuiltinResult<Vec<(usize, ParameterRole, Vec<usize>)>> {
-    plan::planned_shapes(layers, function)
+    plan::planned_shapes(layers, dag, function)
 }

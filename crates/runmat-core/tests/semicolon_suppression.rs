@@ -309,24 +309,19 @@ fn collect_stdout_stream(result: &SessionExecutionResult) -> String {
 fn assert_undefined_variable_identifier(
     result: Result<RootedResult<SessionExecutionResult>, RunError>,
 ) {
-    match result {
-        Err(RunError::Semantic(err)) => {
-            assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
-        }
-        Err(RunError::Runtime(err)) => {
-            assert_eq!(err.identifier(), Some("RunMat:UndefinedVariable"));
-        }
-        Err(other) => {
-            panic!("expected semantic/runtime undefined-variable error, got: {other:?}");
-        }
-        Ok(exec) => {
-            let err = exec
-                .error
-                .as_ref()
-                .expect("expected execution-level undefined-variable error");
-            assert_eq!(err.identifier(), Some("RunMat:UndefinedVariable"));
-        }
-    }
+    // MATLAB R2026a reports an undefined name when the statement runs.
+    let exec = result.expect("an undefined name is a run-time error");
+    let err = exec
+        .error
+        .as_ref()
+        .expect("expected execution-level undefined-name error");
+    assert_eq!(err.identifier(), Some("MATLAB:UndefinedFunction"));
+    assert!(
+        err.message()
+            .starts_with("Unrecognized function or variable '"),
+        "{}",
+        err.message()
+    );
 }
 
 #[test]
@@ -344,4 +339,88 @@ fn test_multi_assign_emits_each_variable() {
         runmat_core::execute_text_request_for_testing(&mut engine, "[a, b] = deal(1, 2)").unwrap();
     let stdout = collect_stdout_texts(&result);
     assert_eq!(stdout, vec!["a = 1", "b = 2"]);
+}
+
+/// A zero-output statement call whose name a workspace variable claims at run
+/// time displays that variable under its name when the statement is
+/// unsuppressed, and displays nothing when it ends in a semicolon.
+#[test]
+fn test_zero_output_name_resolved_to_variable_follows_statement_suppression() {
+    let name = "buildtool";
+    let mut engine = gc_test_context(RunMatSession::new).unwrap();
+    let shown = runmat_core::execute_text_request_for_testing(
+        &mut engine,
+        &format!("eval('{name} = 8;');\n{name}"),
+    )
+    .unwrap();
+    assert_eq!(collect_stdout_texts(&shown), vec![format!("{name} = 8")]);
+    let suppressed =
+        runmat_core::execute_text_request_for_testing(&mut engine, &format!("{name};")).unwrap();
+    assert!(collect_stdout_texts(&suppressed).is_empty());
+    let later = runmat_core::execute_text_request_for_testing(&mut engine, name).unwrap();
+    assert_eq!(collect_stdout_texts(&later), vec![format!("{name} = 8")]);
+}
+
+/// A call statement runs at nargout = 0, displayed or suppressed (MATLAB
+/// R2026a, https://www.mathworks.com/help/matlab/ref/nargout.html Tips): a
+/// no-output callee runs without error and leaves ans unchanged; a callee
+/// that assigns its first output sets ans, shown only without a semicolon.
+#[test]
+fn test_statement_calls_run_at_nargout_zero() {
+    let mut engine = gc_test_context(RunMatSession::new).unwrap();
+    let result = runmat_core::execute_text_request_for_testing(
+        &mut engine,
+        "5;\nh = @noout;\nh();\ns.g = @noout;\ns.g();\nfunction noout()\nend\n",
+    )
+    .unwrap();
+    assert!(collect_stdout_texts(&result).is_empty());
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "ans").unwrap();
+    assert_eq!(result.value.as_ref().unwrap().to_string(), "5");
+
+    let result =
+        runmat_core::execute_text_request_for_testing(&mut engine, "h()\ns.g()\n").unwrap();
+    assert!(collect_stdout_texts(&result).is_empty());
+
+    let result =
+        runmat_core::execute_text_request_for_testing(&mut engine, "s.f = @() 7;\ns.f();\n")
+            .unwrap();
+    assert!(collect_stdout_texts(&result).is_empty());
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "ans").unwrap();
+    assert_eq!(result.value.as_ref().unwrap().to_string(), "7");
+
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "s.f()").unwrap();
+    assert_eq!(collect_stdout_texts(&result), vec!["ans = 7"]);
+
+    let result = runmat_core::execute_text_request_for_testing(
+        &mut engine,
+        "x = [10 20 30];\nx(2);\nfirst = ans;\nx(3)\n",
+    )
+    .unwrap();
+    assert_eq!(collect_stdout_texts(&result), vec!["ans = 30"]);
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "first").unwrap();
+    assert_eq!(result.value.as_ref().unwrap().to_string(), "20");
+}
+
+/// A semicolon changes display only: `f();` calls a builtin with nargout = 0.
+/// A value the builtin returns anyway assigns ans silently; freqz plots at
+/// nargout 0 and returns nothing, so ans keeps its earlier value.
+#[test]
+fn test_suppressed_builtin_runs_with_zero_outputs() {
+    let mut engine = gc_test_context(RunMatSession::new).unwrap();
+    let result =
+        runmat_core::execute_text_request_for_testing(&mut engine, "x = 1:5;\nmax(x);\n").unwrap();
+    assert!(collect_stdout_texts(&result).is_empty());
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "ans").unwrap();
+    assert_eq!(result.value.as_ref().unwrap().to_string(), "5");
+
+    let result = runmat_core::execute_text_request_for_testing(
+        &mut engine,
+        "close all;\n7;\nfreqz([1 1], 1);\nfigures = numel(get(groot, 'Children'));\n",
+    )
+    .unwrap();
+    assert!(collect_stdout_texts(&result).is_empty());
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "ans").unwrap();
+    assert_eq!(result.value.as_ref().unwrap().to_string(), "7");
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "figures").unwrap();
+    assert_eq!(result.value.as_ref().unwrap().to_string(), "1");
 }

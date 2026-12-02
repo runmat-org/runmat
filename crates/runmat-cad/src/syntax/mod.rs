@@ -1,7 +1,7 @@
 //! The `.part`, `.assembly` and `.drawing` front ends on the shared design grammar.
 //!
 //! Each front end is a registry ([`PART`], [`ASSEMBLY`], [`DRAWING`]) for the shared
-//! document engine ([`runmat_design_syntax::document`]): which statement word fills which model
+//! document engine ([`runmat_language::document`]): which statement word fills which model
 //! collection. The engine parses a source into the model through serde and prints a model
 //! back; [`value::CadValues`] gives [`ValueExpr`](crate::value::ValueExpr) its text forms.
 //! Every entry and every value inside it is placed in a [`SpanMap`] under its [`Site`] key
@@ -37,11 +37,19 @@
 pub mod arguments;
 pub mod configuration_edit;
 pub mod edit;
+pub mod feature_calls;
 pub mod forms;
+pub mod imports;
+mod imported;
+use imported::{
+    add_imported_feature_defs, add_imported_lets, add_imported_profiles, imported_profile_records,
+    let_names, with_profile_names, without_imported_feature_defs, without_imported_lets,
+};
 pub mod occurrence;
 pub mod projection;
 pub mod refs;
 pub mod rename;
+pub mod sheet_values;
 pub mod sketch;
 pub mod value;
 
@@ -52,12 +60,12 @@ use crate::ids::FilePath;
 use crate::model::PartDocument;
 use crate::modules::ModuleScope;
 use crate::scope::UseDecl;
-use runmat_design_syntax::document::{
+use runmat_language::document::{
     parse_document, print_document, Collection, DocumentGrammar, DocumentModel, DocumentSyntax,
-    LinkGrammar, PrintError, Tagged, UseItem,
+    LinkGrammar, PrintError, Relation, Scope, Tagged, UseItem,
 };
-use runmat_design_syntax::json::Json;
-use runmat_design_syntax::{Dialect, FeaSyntaxDiagnostic};
+use runmat_language::json::Json;
+use runmat_language::{Dialect, FeaSyntaxDiagnostic};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use value::CadValues;
@@ -72,12 +80,16 @@ const fn named(word: &'static str, field: &'static str, site: &'static str) -> C
         tagged: None,
         site,
         unique: true,
+        relation: None,
+        private: false,
+        scope: None,
     }
 }
 
 const INPUT: Collection = Collection {
     type_field: Some("kind"),
     value_field: Some("default"),
+    private: true,
     ..named("input", "inputs", "input")
 };
 
@@ -103,7 +115,6 @@ pub const PART: DocumentGrammar = DocumentGrammar {
     declaration: "part",
     name_field: None,
     path_field: Some("path"),
-    header_field: Some("header"),
     collections: &[
         INPUT,
         LET,
@@ -131,10 +142,15 @@ pub const PART: DocumentGrammar = DocumentGrammar {
                 tag: "publishes",
                 extras: &["auto"],
             }),
-            ..named("publish", "publishes", "publish")
+            ..named("export", "publishes", "publish")
         },
+        // `assign material.pex to feature.manifold.body`.
         Collection {
             id: None,
+            relation: Some(Relation {
+                value: "material",
+                target: "body",
+            }),
             ..named("material", "materials", "material")
         },
         named("configuration", "configurations", "configuration"),
@@ -168,7 +184,7 @@ pub const PART: DocumentGrammar = DocumentGrammar {
             ..named("annotation", "annotations", "annotation")
         },
         // Annotation views: `view front_pmi = { from = [0, -1, 0], up = [0, 0, 1] }`.
-        named("view", "views", "view"),
+        named("camera", "views", "view"),
     ],
     links: Some(LINKS),
 };
@@ -180,7 +196,6 @@ pub const ASSEMBLY: DocumentGrammar = DocumentGrammar {
     declaration: "assembly",
     name_field: Some("name"),
     path_field: Some("path"),
-    header_field: Some("header"),
     collections: &[
         INPUT,
         LET,
@@ -225,7 +240,7 @@ pub const ASSEMBLY: DocumentGrammar = DocumentGrammar {
         named("envelope", "envelopes", "envelope"),
         // `contact c1 = { a = { occurrence = [{ name = lower }], face = top }, b = …, bonded = true }`
         named("contact", "contacts", "contact"),
-        named("publish", "publishes", "publish"),
+        named("export", "publishes", "publish"),
         named("configuration", "configurations", "configuration"),
         named("display_state", "display_states", "display_state"),
         named("property", "properties", "property"),
@@ -235,22 +250,29 @@ pub const ASSEMBLY: DocumentGrammar = DocumentGrammar {
         // `position open = { values = [{ mate = hinge, value = 90 deg }] }`
         named("position", "positions", "position"),
         // `view hero = { from = [-0.62, 0.7, -0.36], up = [0, 0, 1], default = true }`
-        named("view", "views", "view"),
+        named("camera", "views", "view"),
     ],
     links: Some(LINKS),
 };
 
-/// `.drawing`: sheet formats, sheets, views, annotations and tables.
+/// `.drawing`: sheet formats, sheets (scopes holding their views and tables), annotations.
 pub const DRAWING: DocumentGrammar = DocumentGrammar {
     dialect: Dialect::Drawing,
     declaration: "drawing",
     name_field: None,
     path_field: Some("path"),
-    header_field: Some("header"),
     collections: &[
         named("format", "formats", "format"),
-        named("sheet", "sheets", "sheet"),
-        // `view front = standard(orientation = front, sheet = "1", model = …, at = [100, 100])`
+        // `sheet s1 { format = a3  scale = 1/2  view front = …  table bom = … }`: views and
+        // tables are written inside their sheet, which fills their `sheet` field.
+        Collection {
+            scope: Some(Scope {
+                back: "sheet",
+                children: &["view", "table"],
+            }),
+            ..named("sheet", "sheets", "sheet")
+        },
+        // `view front = standard(orientation = front, model = …, at = [100, 100] mm)`
         Collection {
             tagged: Some(Tagged {
                 field: "kind",
@@ -270,7 +292,7 @@ pub const DRAWING: DocumentGrammar = DocumentGrammar {
             }),
             ..named("view", "views", "view")
         },
-        // `annotation d1 = dimension(style = linear, references = […], view = front, at = [0, 0])`
+        // `annotation d1 = dimension(style = linear, references = […], view = front, at = [0, 0] mm)`
         Collection {
             id: Some("id"),
             tagged: Some(Tagged {
@@ -303,6 +325,8 @@ pub struct Parsed<T> {
     pub diagnostics: Vec<FeaSyntaxDiagnostic>,
     /// The engine's output, for edits and projections.
     pub syntax: DocumentSyntax,
+    /// The materials the file imports from modules, by local name (`material.<name>`).
+    pub materials: std::collections::BTreeMap<String, runmat_language::shared::material::Material>,
 }
 
 impl<T> Parsed<T> {
@@ -311,12 +335,27 @@ impl<T> Parsed<T> {
     }
 }
 
-struct Model<T>(std::marker::PhantomData<T>);
+/// The model as [`print_with`] writes it: imported profiles by name and feature definitions as
+/// calls. It reads the names back through the profile records the document held.
+struct PrintedModel<T> {
+    profiles: std::collections::BTreeMap<String, Json>,
+    /// The feature definitions the document calls ([`feature_calls`]).
+    calls: std::collections::BTreeSet<String>,
+    model: std::marker::PhantomData<T>,
+}
 
-impl<T: Serialize + DeserializeOwned> DocumentModel for Model<T> {
+impl<T: Serialize + DeserializeOwned> DocumentModel for PrintedModel<T> {
     fn normalize(&self, json: &Json) -> Option<Json> {
-        let model: T = json.decode().ok()?;
-        Json::from_serialize(&model).ok()
+        let mut expanded = json.clone();
+        if !self.profiles.is_empty() {
+            add_imported_profiles(&mut expanded, &self.profiles);
+        }
+        feature_calls::lower(&mut expanded, &self.calls.clone().into());
+        let model: T = expanded.decode().ok()?;
+        let mut out = Json::from_serialize(&model).ok()?;
+        with_profile_names(&mut out);
+        feature_calls::raise(&mut out, &self.calls);
+        Some(out)
     }
 }
 
@@ -353,6 +392,73 @@ pub fn grammar_parse<T: DeserializeOwned>(
     )
 }
 
+/// The stable code of a model that failed to read: a field the record doesn't take, a field
+/// it needs, a variant it doesn't have, or another invalid value.
+fn model_code(message: &str) -> &'static str {
+    if message.contains("unknown field") || message.contains(" has no `") {
+        "cad.model.unknown_field"
+    } else if message.contains("missing field") {
+        "cad.model.missing_field"
+    } else if message.contains("unknown variant") {
+        "cad.model.unknown_variant"
+    } else {
+        "cad.model.invalid"
+    }
+}
+
+/// The code of an import whose local name an earlier import already gives: two modules that
+/// declare one name are two materials (or inputs, profiles…), and a file names each once.
+pub const DUPLICATE_IMPORT: &str = "cad.import.duplicate";
+
+/// Each import whose local name an earlier import of a different declaration already gives, as
+/// `(index in uses, message)`. The message names both modules and the alias the quick fix
+/// writes ([`import_alias`]).
+pub fn duplicate_imports(uses: &[runmat_language::document::UseItem]) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (index, item) in uses.iter().enumerate() {
+        let Some(name) = runmat_language::shared::local_name(item) else {
+            continue;
+        };
+        let earlier = uses[..index].iter().find(|e| {
+            runmat_language::shared::local_name(e) == Some(name)
+                && (e.from != item.from || e.symbol != item.symbol)
+        });
+        if let Some(earlier) = earlier {
+            let alias = import_alias(name, &item.from);
+            out.push((
+                index,
+                format!(
+                    "`{name}` is imported from \"{}\" and from \"{}\": these are two declarations, so give this one its own name (`import {{ {name} as {alias} }} from \"{}\"`)",
+                    earlier.from, item.from, item.from
+                ),
+            ));
+        }
+    }
+    out
+}
+
+/// The local name the duplicate-import quick fix gives `name` imported from `from`:
+/// `<name>_<file stem>` (`steel` from `"./shop.module"` → `steel_shop`).
+pub fn import_alias(name: &str, from: &str) -> String {
+    let file = from.rsplit('/').next().unwrap_or(from);
+    let stem = file.split('.').next().unwrap_or(file);
+    let stem: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if stem.is_empty() {
+        format!("{name}_2")
+    } else {
+        format!("{name}_{stem}")
+    }
+}
+
 /// [`grammar_parse`] with the designs it names by symbol resolved through `scope` (the folders
 /// of the workspace it was read from).
 pub fn grammar_parse_in<T: DeserializeOwned>(
@@ -361,22 +467,155 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
     source: &str,
     scope: &ModuleScope,
 ) -> Parsed<T> {
-    let mut syntax = parse_document(grammar, path, source, &CadValues);
+    let mut syntax = if grammar.dialect == Dialect::Drawing {
+        parse_document(
+            grammar,
+            path,
+            source,
+            &sheet_values::SheetValues(&CadValues),
+        )
+    } else {
+        parse_document(grammar, path, source, &CadValues)
+    };
+    // Calls of feature definitions (`boss(h = 8 mm)`) are library instances in the model,
+    // whatever else the file gets wrong.
+    if grammar.dialect == Dialect::Part {
+        let callable = feature_calls::callable(&syntax.json, &syntax.uses, scope, path);
+        feature_calls::lower(&mut syntax.json, &callable);
+    }
     let mut diagnostics = syntax.diagnostics.clone();
     if diagnostics.is_empty() {
-        for (at, message) in crate::modules::bind(&mut syntax.json, path, scope) {
-            diagnostics.push(FeaSyntaxDiagnostic {
-                kind: runmat_design_syntax::FeaSyntaxDiagnosticKind::InvalidExpression,
-                span: syntax.span_of_json_path(&at),
+        for (index, message) in duplicate_imports(&syntax.uses) {
+            diagnostics.push(FeaSyntaxDiagnostic::coded(
+                DUPLICATE_IMPORT,
+                syntax.uses[index].span,
                 message,
-            });
+            ));
+        }
+    }
+    if diagnostics.is_empty() {
+        for (at, message) in crate::modules::bind(&mut syntax.json, path, scope) {
+            diagnostics.push(FeaSyntaxDiagnostic::coded(
+                "cad.import.invalid",
+                syntax.span_of_json_path(&at),
+                message,
+            ));
+        }
+    }
+    let mut materials = Default::default();
+    if diagnostics.is_empty() {
+        let (found, errors) = crate::modules::shared::imported_materials(path, &syntax.uses, scope);
+        materials = found;
+        for (index, message) in errors {
+            diagnostics.push(FeaSyntaxDiagnostic::coded(
+                "cad.import.invalid",
+                syntax.uses[index].span,
+                message,
+            ));
+        }
+    }
+    let mut sheet_metal_imports = crate::model::sheet_metal::tables::Imports::new();
+    if diagnostics.is_empty() && matches!(grammar.dialect, Dialect::Part | Dialect::Assembly) {
+        let (constants, errors) =
+            crate::modules::shared::imported_constants(path, &syntax.uses, scope);
+        for (index, message) in errors {
+            diagnostics.push(FeaSyntaxDiagnostic::coded(
+                "cad.import.invalid",
+                syntax.uses[index].span,
+                message,
+            ));
+        }
+        for (index, message) in add_imported_lets(&mut syntax.json, constants, &syntax.uses) {
+            diagnostics.push(FeaSyntaxDiagnostic::coded(
+                "cad.import.invalid",
+                syntax.uses[index].span,
+                message,
+            ));
+        }
+        let (profiles, errors) =
+            crate::modules::shared::imported_profiles(path, &syntax.uses, scope);
+        for (index, message) in errors {
+            diagnostics.push(FeaSyntaxDiagnostic::coded(
+                "cad.import.invalid",
+                syntax.uses[index].span,
+                message,
+            ));
+        }
+        if !profiles.is_empty() {
+            add_imported_profiles(&mut syntax.json, &profiles.into_iter().collect());
+        }
+        if grammar.dialect == Dialect::Part {
+            let (tables, errors) =
+                crate::modules::shared::imported_sheet_metal(path, &syntax.uses, scope);
+            sheet_metal_imports = tables;
+            for (index, message) in errors {
+                diagnostics.push(FeaSyntaxDiagnostic::coded(
+                    "cad.import.invalid",
+                    syntax.uses[index].span,
+                    message,
+                ));
+            }
+            let (defs, errors) =
+                crate::modules::shared::imported_feature_defs(path, &syntax.uses, scope);
+            for (index, message) in errors.into_iter().chain(add_imported_feature_defs(
+                &mut syntax.json,
+                defs,
+                &syntax.uses,
+            )) {
+                diagnostics.push(FeaSyntaxDiagnostic::coded(
+                    "cad.import.invalid",
+                    syntax.uses[index].span,
+                    message,
+                ));
+            }
+        }
+        for (at, name) in crate::modules::shared::undeclared_materials(&syntax.json, &syntax.uses) {
+            diagnostics.push(FeaSyntaxDiagnostic::coded(
+                "cad.material.undeclared",
+                syntax.span_of_json_path(&at),
+                format!(
+                    "material `{name}` is not declared: declare it in the project's `materials.module` and import it (`import {{ {name} }} from \"./materials.module\"`)"
+                ),
+            ));
         }
     }
     let document = if diagnostics.is_empty() {
-        match syntax.json.decode::<T>() {
+        // A part reads the densities of the materials it imports with its model; a part and an
+        // assembly read their colors and section linings.
+        let mut imported: Vec<(String, Json)> = Vec::new();
+        if !materials.is_empty() && matches!(grammar.dialect, Dialect::Part | Dialect::Assembly) {
+            if grammar.dialect == Dialect::Part {
+                if let Ok(d) = Json::from_serialize(&crate::modules::shared::densities(&materials))
+                {
+                    imported.push(("material_densities".to_owned(), d));
+                }
+            }
+            if let Ok(l) = Json::from_serialize(&crate::modules::shared::looks(&materials)) {
+                imported.push(("material_looks".to_owned(), l));
+            }
+        }
+        // A part reads the gauge tables, bend tables and bend rules it imports the same way.
+        if !sheet_metal_imports.is_empty() {
+            if let Ok(t) = Json::from_serialize(&sheet_metal_imports) {
+                imported.push(("sheet_metal_imports".to_owned(), t));
+            }
+        }
+        // A bare word in a value position may name one of the file's lets (`distance = wall_t`).
+        let lets = let_names(&syntax.json, |_| true);
+        let decoded = crate::value::bare_lets::with(lets, || {
+            if imported.is_empty() {
+                return syntax.json.decode::<T>();
+            }
+            let mut json = syntax.json.clone();
+            if let Json::Object(entries) = &mut json {
+                entries.extend(imported.iter().cloned());
+            }
+            json.decode::<T>()
+        });
+        match decoded {
             Ok(document) => Some(document),
             Err((json_path, message)) => {
-                diagnostics.push(syntax.model_error(&json_path, &message));
+                diagnostics.push(syntax.model_error(model_code(&message), &json_path, &message));
                 None
             }
         }
@@ -384,7 +623,7 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
         None
     };
     let file = FilePath::new(path);
-    let spans = SpanMap {
+    let mut spans = SpanMap {
         spans: syntax
             .spans
             .iter()
@@ -400,12 +639,29 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
             })
             .collect(),
     };
+    // Each imported name at its import line (`import.<local name>`), for what regeneration
+    // says about an import.
+    for (index, item) in runmat_language::shared::resolve::named_imports(scope, path, &syntax.uses)
+    {
+        if let Some(local) = runmat_language::shared::local_name(&item) {
+            let span = syntax.uses[index].span;
+            spans.spans.insert(
+                format!("import.{local}"),
+                SourceSpan {
+                    file: file.clone(),
+                    start: span.start as u32,
+                    end: span.end as u32,
+                },
+            );
+        }
+    }
     Parsed {
         document,
         uses: syntax.uses.iter().map(use_decl).collect(),
         spans,
         diagnostics,
         syntax,
+        materials,
     }
 }
 
@@ -416,7 +672,22 @@ pub fn print_with<T: Serialize + DeserializeOwned>(
     document: &T,
     uses: &[UseDecl],
 ) -> Result<String, PrintError> {
-    let json = Json::from_serialize(document).map_err(|error| PrintError(error.to_string()))?;
+    let mut json = Json::from_serialize(document).map_err(|error| PrintError(error.to_string()))?;
+    // Imported constants print as bare words, as their import names them.
+    let imported = let_names(&json, |item| item.get("import").is_some());
+    without_imported_lets(&mut json);
+    // Instances of the part's own and imported definitions print as calls.
+    let defined = feature_calls::defined(&json);
+    without_imported_feature_defs(&mut json);
+    let mut profiles = std::collections::BTreeMap::new();
+    imported_profile_records(&json, &mut profiles);
+    with_profile_names(&mut json);
+    let calls = feature_calls::raise(&mut json, &defined);
+    let model = PrintedModel::<T> {
+        profiles,
+        calls,
+        model: std::marker::PhantomData,
+    };
     let path = grammar
         .path_field
         .and_then(|field| json.get(field))
@@ -425,15 +696,23 @@ pub fn print_with<T: Serialize + DeserializeOwned>(
         .to_string();
 
     let uses: Vec<UseItem> = uses.iter().map(use_item).collect();
-    print_document(
-        grammar,
-        &Model::<T>(std::marker::PhantomData),
-        &json,
-        &uses,
-        &grammar.dialect.stem(&path),
-        // Designs print by symbol, relative to this file's folder.
-        &value::DocumentValues { path: &path },
-    )
+    // Designs print by symbol, relative to this file's folder.
+    let values = value::DocumentValues { path: &path };
+    let sheet_values = sheet_values::SheetValues(&values);
+    crate::value::bare_lets::with(imported, || {
+        print_document(
+            grammar,
+            &model,
+            &json,
+            &uses,
+            &grammar.dialect.stem(&path),
+            if grammar.dialect == Dialect::Drawing {
+                &sheet_values
+            } else {
+                &values
+            },
+        )
+    })
 }
 
 pub fn parse_part(path: &str, source: &str) -> Parsed<PartDocument> {

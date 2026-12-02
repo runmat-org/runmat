@@ -395,18 +395,22 @@ pub struct VariantDef {
     pub overrides: BTreeMap<String, Fitting>,
 }
 
-/// A `use` line of a `.circuit` file: what the file takes from another circuit or a library.
+/// One name an `import` line of a `.circuit` file gives: what the file takes from another
+/// circuit or a library.
 ///
-/// - `use circuit power`: every sheet, interface and net class of the circuit `power`, declared
-///   by a `.circuit` file of this folder (`from "./power"` for another folder);
-/// - `use sheet buck from "./power" as reg`: one sheet of a circuit in that folder, under a
-///   local name;
-/// - `use interface usb2 from "./lib"`: one interface;
-/// - `use library passives from "lib/passives" @ "R3"`: a part library, pinned to a revision;
-/// - `use "lib/connectors" as conn`: a whole library folder.
+/// - `import { power } from "./power/power.circuit"`: every sheet, interface and net class of
+///   the circuit `power`;
+/// - `import { buck as reg } from "./power"`: one sheet of the circuit in that folder that
+///   declares it, under a local name (an interface or net class the same way);
+/// - `import { "LDO-3V3", sot23 } from "./lib/regulators.circuit"`: entries of a library file
+///   (parts by MPN, footprints, symbols);
+/// - `import * as conn from "./lib/connectors"`: a whole library folder.
+///
+/// An import names no kind: `symbol.0` is empty until the file is read, and each name keeps
+/// the kind it is declared with (`crate::runtime::modules::declared_kind`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CircuitUse {
-    /// `Some((kind, name))`: one symbol; `None`: a whole folder under `alias`.
+    /// `Some((kind, name))`: one name; `None`: a whole folder under `alias`.
     pub symbol: Option<(String, String)>,
     pub from: String,
     pub alias: Option<String>,
@@ -414,14 +418,13 @@ pub struct CircuitUse {
 }
 
 impl CircuitUse {
-    /// Whether the line uses a library file: `use "<path>.circuit"`.
-    pub fn is_library_file(&self) -> bool {
-        self.symbol.is_none() && self.from.to_ascii_lowercase().ends_with(".circuit")
+    /// Whether the import names one `.circuit` file (a design or a library).
+    pub fn imports_file(&self) -> bool {
+        let from = self.from.to_ascii_lowercase();
+        self.symbol.is_some()
+            && (from.ends_with(crate::runtime::CIRCUIT_SUFFIX)
+                || from.ends_with(crate::runtime::MODULE_SUFFIX))
     }
-
-    /// The kinds a circuit takes from other files.
-    pub const KINDS: &'static [&'static str] =
-        &["circuit", "sheet", "interface", "net_class", "library"];
 
     /// The name the file refers to it by.
     pub fn local_name(&self) -> Option<&str> {
@@ -431,10 +434,51 @@ impl CircuitUse {
     }
 }
 
+/// How the source wrote what the printer would otherwise choose: each record's fields in
+/// written order, and the defaults it wrote (`root = main`). The printer follows it, so a parsed
+/// file prints as written. It carries no meaning: two designs that differ only in it are equal.
+#[derive(Clone, Debug, Default)]
+pub struct Written {
+    /// Field names in written order, by declaration ([`Written::key`]).
+    pub fields: BTreeMap<String, Vec<String>>,
+    /// The defaults the source wrote, by name (`root`).
+    pub defaults: std::collections::BTreeSet<String>,
+}
+
+impl PartialEq for Written {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Written {
+    /// The key of a declaration: `net_class power`, or `component main/R1` for one in a sheet.
+    pub fn key(word: &str, sheet: Option<&str>, name: &str) -> String {
+        match sheet {
+            Some(sheet) => format!("{word} {sheet}/{name}"),
+            None => format!("{word} {name}"),
+        }
+    }
+
+    /// The written field order of `key`, empty when the source didn't write it.
+    pub fn order(&self, key: &str) -> &[String] {
+        self.fields.get(key).map(Vec::as_slice).unwrap_or_default()
+    }
+}
+
+/// `entries` in the written `order`: the fields it names first, as written, then the rest as
+/// the printer orders them (a field an edit added).
+pub fn in_written_order<T>(entries: &mut [(String, T)], order: &[String]) {
+    if order.is_empty() {
+        return;
+    }
+    entries.sort_by_key(|(k, _)| order.iter().position(|o| o == k).unwrap_or(order.len()));
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Design {
     pub name: String,
-    /// The file's `use` lines, in order.
+    /// The file's imports, one per name, in order.
     pub uses: Vec<CircuitUse>,
     pub sheets: BTreeMap<String, SheetDef>,
     pub root: String,
@@ -450,9 +494,13 @@ pub struct Design {
     pub footprints: BTreeMap<String, crate::library::Package>,
     /// The file's `symbol` declarations, by name.
     pub symbols: BTreeMap<String, crate::library::Symbol>,
-    /// A library: a `.circuit` with no `circuit` block, holding only `footprint`, `symbol` and
-    /// `part` declarations (and the `use` lines of the libraries it builds on).
+    /// A library: a `.module` holding only `footprint`, `symbol` and `part` declarations (and
+    /// the imports of the modules it builds on).
     pub library: bool,
+    /// The library entries written `private`: the module's own, which no other file imports.
+    pub private: std::collections::BTreeSet<String>,
+    /// The field order and defaults the source wrote, for printing.
+    pub written: Written,
 }
 
 impl Design {

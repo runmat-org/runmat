@@ -358,9 +358,7 @@ fn matrix_from_host_value(value: Value, ctx: BuiltinContext) -> BuiltinResult<Ma
             ctx,
             ctx.invalid_input,
             format!(
-                "unsupported input type {:?}; expected numeric, logical, sparse, complex, or gpuArray matrix",
-                other
-            ),
+                "unsupported input type {}; expected numeric, logical, sparse, complex, or gpuArray matrix", crate::value_text!(other)),
         )),
     }
 }

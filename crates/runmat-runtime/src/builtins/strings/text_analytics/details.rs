@@ -307,7 +307,10 @@ fn tokenized_document_object(value: Value, fn_name: &str) -> BuiltinResult<Objec
         )),
         other => Err(text_analytics_error(
             fn_name,
-            format!("{fn_name}: expected tokenizedDocument object, got {other:?}"),
+            format!(
+                "{fn_name}: expected tokenizedDocument object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1082,7 +1085,7 @@ fn logical_scalar(value: &Value, fn_name: &str) -> BuiltinResult<bool> {
         other => Err(text_analytics_error(
             fn_name,
             format!(
-                "{fn_name}: logical scalar option must be a logical true or false, got {other:?}"
+                "{fn_name}: logical scalar option must be a logical true or false, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
         )),
     }

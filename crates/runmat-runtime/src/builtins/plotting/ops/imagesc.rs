@@ -11,6 +11,7 @@ use runmat_value::{Tensor, Value};
 use super::op_common::surface_inputs::{
     axis_sources_to_host, image_axis_sources_from_xy_values, parse_image_call_args,
 };
+use super::op_common::{apply_axes_target, split_leading_axes_arguments};
 use super::state::{color_limits_snapshot, render_active_plot, PlotRenderOptions};
 use super::style::{parse_surface_style_args, SurfaceStyleDefaults};
 use crate::builtins::common::spec::{
@@ -114,8 +115,11 @@ async fn imagesc_impl(
     args: crate::call::BuiltinArguments,
     work: &super::coordinate_admission::CoordinateWork<'_>,
 ) -> crate::BuiltinResult<f64> {
+    let (axes_target, args) =
+        split_leading_axes_arguments(args, BUILTIN_NAME).map_err(map_imagesc_invalid_argument)?;
     let (x, y, c, mut rest) =
         parse_image_call_args(args, BUILTIN_NAME).map_err(map_imagesc_invalid_argument)?;
+    apply_axes_target(axes_target, BUILTIN_NAME).map_err(map_imagesc_invalid_argument)?;
     let (c_data_mapping, parsed_rest) =
         super::image::extract_cdata_mapping(runtime, rest, "scaled", BUILTIN_NAME)
             .map_err(map_imagesc_invalid_argument)?;
@@ -203,7 +207,12 @@ async fn imagesc_impl(
         ..Default::default()
     };
     work.check()?;
+    let hold_enabled = crate::builtins::plotting::state::current_hold_enabled();
     let render_result = render_active_plot(BUILTIN_NAME, opts, move |figure, axes| {
+        if !hold_enabled {
+            // R2026a image/imagesc set YDir 'reverse': row 1 at the top.
+            figure.set_axes_y_direction(axes, runmat_plot::plots::figure::YDirection::Reverse);
+        }
         if explicit_color_limits.is_some() {
             figure.set_axes_color_limits(axes, explicit_color_limits);
         }

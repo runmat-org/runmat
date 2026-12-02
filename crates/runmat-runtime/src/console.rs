@@ -430,9 +430,21 @@ pub fn install_forwarder(forwarder: Option<Arc<StreamForwarder>>) {
 }
 
 /// Convenience helper to record formatted value output (matching MATLAB's `name = value` layout).
+/// A scalar struct's statement display opens with the documented header line
+/// (`struct with fields:` and a blank line, or `struct with no fields.`) before
+/// the field rows that `disp` prints alone.
+fn struct_statement_display(no_fields: bool, value: &Value) -> String {
+    if no_fields {
+        return "  struct with no fields.".to_string();
+    }
+    let mut lines = vec!["  struct with fields:".to_string(), String::new()];
+    lines.extend(crate::builtins::io::disp::format_for_display(value));
+    lines.join("\n")
+}
+
 pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), crate::RuntimeError> {
     let value_text = match value {
-        Value::Struct(_) => crate::builtins::io::disp::format_for_display(value).join("\n"),
+        Value::Struct(fields) => struct_statement_display(fields.fields.is_empty(), value),
         Value::Cell(cell) => {
             // MATLAB names the cell's size and class above the elements
             // (`c =`, `  1×2 cell array`, `    {0×0 char}    {'a'}`).
@@ -465,6 +477,13 @@ pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), cra
             // (`a =` then `  0×0 empty char array`).
             let text = crate::builtins::io::disp::format_for_display(value).join("\n");
             return record_value_text(label, value, format!("\n  {text}"));
+        }
+        Value::CharArray(array) if array.rows == 1 && array.shape.len() <= 2 => {
+            // MATLAB shows a character row quoted below its name
+            // (`c =` then `    'abc'`).
+            let rendered = value.to_string();
+            let text = rendered.strip_prefix("\n  ").unwrap_or(&rendered);
+            return record_value_text(label, value, format!("\n    '{text}'"));
         }
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
             crate::builtins::datetime::datetime_display_text(value)
@@ -549,7 +568,7 @@ fn record_value_text(
             inject_label_into_nd_page_headers(name, &value_text)
         } else if let Some(below) = value_text.strip_prefix('\n') {
             format!("{name} =\n{below}")
-        } else if value_text.contains('\n') {
+        } else if value_text.contains('\n') || matches!(value, Value::Struct(_)) {
             format!("{name} =\n{value_text}")
         } else {
             format!("{name} = {value_text}")
@@ -588,6 +607,14 @@ pub async fn emit_statement_value(
     cooperation.checkpoint(0).await.map_err(control)?;
     if let Some(lines) =
         crate::context::settings::language::display_lines(runtime, &host_value).await
+    {
+        return record_value_text(label, &host_value, lines?.join("\n"));
+    }
+    if let Some(lines) = crate::builtins::deep_learning::display::display_lines(&host_value) {
+        return record_value_text(label, &host_value, lines.join("\n"));
+    }
+    if let Some(lines) =
+        crate::builtins::io::disp::default_object_display_lines(runtime, &host_value).await
     {
         return record_value_text(label, &host_value, lines?.join("\n"));
     }

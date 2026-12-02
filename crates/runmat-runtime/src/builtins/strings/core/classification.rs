@@ -63,7 +63,10 @@ fn classify_text_ref(
         }
         other => Err(compat_error(
             fn_name,
-            format!("{fn_name}: expected text input, got {other:?}"),
+            format!(
+                "{fn_name}: expected text input, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

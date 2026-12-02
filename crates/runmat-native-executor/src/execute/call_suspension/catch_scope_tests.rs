@@ -62,7 +62,8 @@ fn pending_native_call_scopes_each_poll_and_drop() {
     runmat_gc::gc_test_context(|| {
         for capacity in [0, 1 << 20] {
             let mut state = observed_state(&Rc::new(Probe::default()));
-            state.function.blocks[0].catch_scopes = vec![runmat_mir::CatchScopeId(0)];
+            std::rc::Rc::make_mut(&mut state.function).blocks[0].catch_scopes =
+                vec![runmat_mir::CatchScopeId(0)];
             let entry = state.function.entry;
             state
                 .bind_catch_exception(

@@ -78,6 +78,7 @@ pub(super) fn publishes_fixed_ports(kind: DeepLearningLayerKind) -> bool {
             | DeepLearningLayerKind::Dropout
             | DeepLearningLayerKind::Gelu
             | DeepLearningLayerKind::Softmax
+            | DeepLearningLayerKind::BatchNormalization
     ) || kind.is_spatial_convolution()
         || kind.is_spatial_pool()
         || kind.is_image_flatten()
@@ -225,7 +226,10 @@ pub(in crate::builtins) fn layer_names(
             other => {
                 return Err(deep_learning_error(
                     function,
-                    format!("{function}: layer list contains non-object value {other:?}"),
+                    format!(
+                        "{function}: layer list contains non-object value {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                 ));
             }
         }

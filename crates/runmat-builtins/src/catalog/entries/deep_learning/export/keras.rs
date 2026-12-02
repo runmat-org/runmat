@@ -116,7 +116,11 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ]},
         BuiltinDocumentationSection {heading:"Limits",paragraphs:&[
             "Use a local, nonempty JSON file of at most 2 MiB, or a native HDF5 model of at most 64 MiB with null-padded fixed-width ASCII or UTF-8 scalar metadata. Ordinary legacy h5py model files use variable-length string metadata, which RunMat rejects before reading its values. Wasm supports architecture-only JSON. Bare filenames search the current directory and then the MATLAB search path.",
-            "Managed host budgets, Keras 3 .keras archives, SavedModel, extra tensor ports, custom objects, training controls such as regularizers, and pixel classification are outside this profile. Branch graphs with saved legacy output layers, GPU execution, training and differentiation remain unsupported. The importer never runs Python, downloads a support package, or inserts placeholders.",
+            "Managed host budgets, Keras 3 .keras archives, SavedModel, extra tensor ports, custom objects, training controls such as regularizers, and pixel classification are outside this profile. Branch graphs with saved legacy output layers and GPU execution remain unsupported. The importer never runs Python, downloads a support package, or inserts placeholders.",
+        ]},
+        BuiltinDocumentationSection {heading:"Train imported layers",paragraphs:&[
+            "A LayerGraph from a Model config trains with `trainNetwork`, including branched graphs such as digitsDAGnet: `net = trainNetwork(imdsTrain,layers,options)` initializes the blank learnables, trains along the graph's routes and returns a DAGNetwork for `classify`.",
+            "The R2026a training example reads the DigitDataset from `toolboxdir('nnet')`, which ships only with MATLAB. RunMat's test of that example writes a folder of the same shape (label folders '0' to '9' of 28-by-28 grayscale PNG images) deterministically before the doc example's lines run, with 12 images per label and numTrainFiles = 8.",
         ]},
     ],
     examples: &[EXAMPLE],
@@ -130,6 +134,10 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             kind:BuiltinEvidenceKind::UnitTest,
             label:"Keras JSON architecture import and canonical host prediction",
             location:"crates/runmat-runtime/src/builtins/deep_learning/model/keras/tests.rs",
+        }, BuiltinEvidenceReference {
+            kind:BuiltinEvidenceKind::UnitTest,
+            label:"importKerasLayers R2026a doc examples 1-4, including training on a DigitDataset-shaped folder",
+            location:"crates/runmat-vm/tests/support/deep_learning_doc_examples.rs",
         }],
         notes:&["Use importKerasNetwork when you need an initialized legacy network for classification or regression."],
     },

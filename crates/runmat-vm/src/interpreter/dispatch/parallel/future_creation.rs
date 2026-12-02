@@ -77,11 +77,38 @@ async fn dispatch(state: ParallelDispatchState<'_>) -> ParallelDispatchResult {
                 Ok::<_, RuntimeError>(())
             })??;
         }
-        Instr::ScheduleFeval { arg_count, on_all } => {
-            tasks::schedule_feval(stack, execution, function_registry, *arg_count, *on_all)?;
+        Instr::ScheduleFeval { args, on_all } => {
+            let values = build_user_function_expand_multi_args(
+                stack,
+                args,
+                sequence_state,
+                &execution.runtime,
+            )
+            .await?
+            .with_unbounded_values(|values| values)?;
+            tasks::schedule_feval(stack, execution, function_registry, values, *on_all)?;
         }
-        Instr::SubmitBatch { arg_count } => {
-            tasks::submit_batch(stack, execution, function_registry, *arg_count).await?;
+        Instr::SubmitBatch { args } => {
+            let values = build_user_function_expand_multi_args(
+                stack,
+                args,
+                sequence_state,
+                &execution.runtime,
+            )
+            .await?
+            .with_unbounded_values(|values| values)?;
+            tasks::submit_batch(stack, execution, function_registry, values).await?;
+        }
+        Instr::SubmitJob { args } => {
+            let values = build_user_function_expand_multi_args(
+                stack,
+                args,
+                sequence_state,
+                &execution.runtime,
+            )
+            .await?
+            .with_unbounded_values(|values| values)?;
+            tasks::submit_job(stack, execution, function_registry, values).await?;
         }
         Instr::Spawn => tasks::spawn(stack, execution, false)?,
         Instr::SpawnOn => tasks::spawn(stack, execution, true)?,

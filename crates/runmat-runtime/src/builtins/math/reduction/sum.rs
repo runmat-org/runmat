@@ -453,7 +453,8 @@ async fn parse_arguments(
         }
 
         return Err(sum_invalid_argument(format!(
-            "sum: unrecognised argument {arg:?}"
+            "sum: unrecognised argument {__vt_arg}",
+            __vt_arg = crate::value_text!(arg)
         )));
     }
 
@@ -1265,7 +1266,8 @@ async fn coerce_value_to_dtype(
                         .map_err(sum_internal_error)
                     }
                     other => Err(sum_internal_error(format!(
-                        "sum: unexpected gathered output class {other:?}"
+                        "sum: unexpected gathered output class {__vt_other}",
+                        __vt_other = crate::value_text!(other)
                     ))),
                 }
             }

@@ -14,8 +14,9 @@ use runmat_runtime::analysis::{
 };
 use runmat_runtime::builtins::plotting::{
     close_figure as runtime_close_figure, close_geometry_scene as runtime_close_geometry_scene,
+    close_unretained_figure as runtime_close_unretained_figure,
     export_geometry_scene as runtime_export_geometry_scene,
-    figure_handles as runtime_figure_handles, import_figure as runtime_import_figure,
+    figure_receivers as runtime_figure_receivers, import_figure as runtime_import_figure,
     import_geometry_scene as runtime_import_geometry_scene,
     import_geometry_scene_payload as runtime_import_geometry_scene_payload,
     invalidate_surface_revisions as runtime_invalidate_surface_revisions,
@@ -1178,10 +1179,7 @@ impl RunMatWasm {
         );
         let _enter = exec_span.enter();
         info!(target = "runmat.runtime", "Execution started");
-        let figures_before: Vec<u32> = runtime_figure_handles()
-            .into_iter()
-            .map(|handle| handle.as_u32())
-            .collect();
+        let figures_before = runtime_figure_receivers();
         let retain_figures = request_payload.retain_figures.unwrap_or(false);
         runtime_reset_hold_state_for_run();
 
@@ -1313,9 +1311,11 @@ impl RunMatWasm {
                 {
                     let touched: std::collections::HashSet<u32> =
                         outcome.figures_touched.iter().copied().collect();
-                    for handle in figures_before {
-                        if !touched.contains(&handle) {
-                            let _ = runtime_close_figure(Some(FigureHandle::from(handle)));
+                    // Close by exact receiver; the runtime keeps app Figures,
+                    // Figures with live callbacks and surface-bound Figures.
+                    for (handle, receiver) in figures_before {
+                        if !touched.contains(&handle.as_u32()) {
+                            runtime_close_unretained_figure(&receiver);
                         }
                     }
                 }
@@ -1593,9 +1593,11 @@ impl RunMatWasm {
             serde_wasm_bindgen::from_value(id).map_err(|error| js_error(&error.to_string()))?;
         let mut session = self.take_session()?;
         let _authority = self.prepare_browser_draft_selection(&mut session).await?;
-        let result = session.discard_fea_changes(id).await;
-        let result = result.map_err(|error| js_error(&error))?;
-        crate::wire::json_contract_to_js(&result).map_err(|error| js_error(&error.to_string()))
+        session
+            .discard_fea_changes(id)
+            .await
+            .map_err(|error| js_error(&error))?;
+        crate::wire::json_contract_to_js(&()).map_err(|error| js_error(&error.to_string()))
     }
 
     #[wasm_bindgen(js_name = browseFeaSource)]
@@ -1836,9 +1838,17 @@ impl RunMatWasm {
                 "Cannot replace a graphics attachment during execution",
             ));
         }
+        let gui = self
+            .config
+            .borrow()
+            .runtime
+            .plotting
+            .gui
+            .clone()
+            .unwrap_or_default();
         self.session
             .borrow_mut()
-            .detach_web_graphics_surface()
+            .detach_web_graphics_surface(&gui)
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
     }
 
@@ -2532,6 +2542,8 @@ impl RunMatWasm {
         }
     }
 
+    // One positional argument per JS parameter of the exported createFeaFieldScene.
+    #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = createFeaFieldScene)]
     pub async fn create_fea_field_scene(
         &self,

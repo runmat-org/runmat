@@ -8,6 +8,7 @@
       "entry": "cantilever-static.fea",
       "files": [
         "cantilever-static.fea",
+        "cantilever-static.materials.module",
         "cantilever-load.svg",
         "geometry/cantilever.step"
       ],
@@ -28,12 +29,13 @@
         {
           "title": "Import the geometry and choose the mesh",
           "start": "geometry beam {",
-          "end": "\nmaterial steel"
+          "end": "\nmodel loaded_beam {"
         },
         {
           "title": "Choose an elastic material",
-          "start": "material steel {",
-          "end": "\nmodel loaded_beam"
+          "file": "cantilever-static.materials.module",
+          "start": "material steel = {",
+          "end": null
         },
         {
           "title": "Fix one end and apply the load",
@@ -633,6 +635,7 @@
       "entry": "structural-static.fea",
       "files": [
         "structural-static.fea",
+        "structural-static.materials.module",
         "geometry/two-box-assembly.step"
       ],
       "expected_outputs": [
@@ -654,15 +657,15 @@
       "title": "Conduct heat through a steel bar",
       "description": "Hold the ends of a steel bar at 300 K and 350 K and inspect temperature and heat flux.",
       "entry": "steady-conduction.fea",
-      "files": ["steady-conduction.fea", "geometry/cantilever.step"],
+      "files": ["steady-conduction.fea", "steady-conduction.materials.module", "geometry/cantilever.step"],
       "expected_outputs": ["Node temperature, in kelvin", "Element heat flux, in watts per square meter"],
       "host_note": "Explore the saved results here. Open the project in RunMat Desktop to edit and solve it.",
       "actions": ["open_source", "download"],
       "requirements": ["FEA-THERMAL-DOMAIN-001"],
       "snapshot": true,
       "source_sections": [
-        {"title": "Import and mesh the bar", "start": "geometry beam {", "end": "\nmaterial steel"},
-        {"title": "Set conductivity", "start": "material steel {", "end": "\nmodel conducting_bar"},
+        {"title": "Import and mesh the bar", "start": "geometry beam {", "end": "\nmodel conducting_bar {"},
+        {"title": "Set conductivity", "file": "steady-conduction.materials.module", "start": "material steel = {", "end": null},
         {"title": "Prescribe end temperatures", "start": "model conducting_bar {", "end": "\nstudy conduction"},
         {"title": "Request fields", "start": "study conduction {", "end": null}
       ]
@@ -674,6 +677,7 @@
       "entry": "heatsink-steady.fea",
       "files": [
         "heatsink-steady.fea",
+        "heatsink-steady.materials.module",
         "heatsink-setup.svg",
         "geometry/electronics-heatsink.step",
         "geometry/KICAD-LICENSE.md",
@@ -696,12 +700,13 @@
         {
           "title": "Import the heat sink and choose the mesh",
           "start": "geometry heatsink {",
-          "end": "\nmaterial aluminum"
+          "end": "\nmodel cooled_heatsink {"
         },
         {
           "title": "Choose thermal properties",
-          "start": "material aluminum {",
-          "end": "\nmodel cooled_heatsink"
+          "file": "heatsink-steady.materials.module",
+          "start": "material aluminum = {",
+          "end": null
         },
         {
           "title": "Apply heater power and air cooling",
@@ -729,6 +734,7 @@
       "entry": "tuning-fork-modal.fea",
       "files": [
         "tuning-fork-modal.fea",
+        "tuning-fork-modal.materials.module",
         "tuning-fork-setup.svg",
         "geometry/tuning-fork.step",
         "geometry/generate-tuning-fork.cc"
@@ -750,12 +756,13 @@
         {
           "title": "Import the fork and choose quadratic elements",
           "start": "geometry fork {",
-          "end": "\nmaterial steel"
+          "end": "\nmodel supported_fork {"
         },
         {
           "title": "Choose stiffness and mass",
-          "start": "material steel {",
-          "end": "\nmodel supported_fork"
+          "file": "tuning-fork-modal.materials.module",
+          "start": "material steel = {",
+          "end": null
         },
         {
           "title": "Fix the stem end",
@@ -821,6 +828,7 @@
       "entry": "cantilever-coarse.fea",
       "files": [
         "cantilever-coarse.fea",
+        "cantilever-coarse.materials.module",
         "geometry/cantilever.step"
       ],
       "expected_outputs": [
@@ -840,12 +848,13 @@
         {
           "title": "Import geometry and choose the mesh",
           "start": "geometry beam {",
-          "end": "\nmaterial steel"
+          "end": "\nmodel loaded_beam {"
         },
         {
           "title": "Define the material",
-          "start": "material steel {",
-          "end": "\nmodel loaded_beam"
+          "file": "cantilever-coarse.materials.module",
+          "start": "material steel = {",
+          "end": null
         },
         {
           "title": "Define the physical model",
@@ -866,6 +875,7 @@
       "entry": "cantilever-medium.fea",
       "files": [
         "cantilever-medium.fea",
+        "cantilever-medium.materials.module",
         "geometry/cantilever.step"
       ],
       "expected_outputs": [
@@ -885,12 +895,13 @@
         {
           "title": "Import geometry and choose the mesh",
           "start": "geometry beam {",
-          "end": "\nmaterial steel"
+          "end": "\nmodel loaded_beam {"
         },
         {
           "title": "Define the material",
-          "start": "material steel {",
-          "end": "\nmodel loaded_beam"
+          "file": "cantilever-medium.materials.module",
+          "start": "material steel = {",
+          "end": null
         },
         {
           "title": "Define the physical model",
@@ -911,6 +922,7 @@
       "entry": "thermal-stress-static.fea",
       "files": [
         "thermal-stress-static.fea",
+        "thermal-stress-static.materials.module",
         "geometry/bar.step"
       ],
       "expected_outputs": [

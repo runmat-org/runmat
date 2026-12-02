@@ -165,6 +165,30 @@ pub(crate) async fn get_receiver_properties(
         )
         .map(Some);
     }
+    if let (GraphicsReceiverKind::Axes { .. }, Some(name)) = (selection.receiver().kind(), property)
+    {
+        let name = name.to_ascii_lowercase();
+        let runtime = crate::context::legacy::active();
+        if super::super::state::axes_language::is_language_property(&name) {
+            return super::super::state::axes_language::read(
+                runtime.as_ref(),
+                &selection,
+                &name,
+                builtin,
+            )
+            .map(Some);
+        }
+        if let Some(inner) = measured_position_property(&selection, &name, builtin)? {
+            return super::super::state::app_axes::read_measured_position(
+                runtime.as_ref(),
+                &selection,
+                inner,
+                builtin,
+            )
+            .await
+            .map(Some);
+        }
+    }
     let result = match selection.receiver().kind() {
         GraphicsReceiverKind::Figure { .. } => {
             figure_read::get_selected(&selection, property, builtin)?
@@ -198,6 +222,18 @@ pub(crate) async fn get_receiver_properties(
         }
         GraphicsReceiverKind::Menu => {
             let runtime = crate::context::legacy::active();
+            #[cfg(any(test, feature = "app-ui"))]
+            if property.is_some_and(|name| name.eq_ignore_ascii_case("Visible")) {
+                if let Some(value) = super::super::state::app_menu::read_context_visible(
+                    runtime.as_ref(),
+                    &selection,
+                    builtin,
+                )
+                .await?
+                {
+                    return Ok(Some(value));
+                }
+            }
             super::super::state::app_menu::read(runtime.as_ref(), &selection, property, builtin)?
         }
         GraphicsReceiverKind::GridLayoutOptions { .. } => {
@@ -233,6 +269,39 @@ async fn set_selected_properties_with_runtime(
             runtime,
         ),
         GraphicsReceiverKind::Axes { index, .. } => {
+            let mut ordinary = Vec::with_capacity(args.len());
+            for pair in args.chunks_exact(2) {
+                let key = ValidatedStyleValue::new(&pair[0], builtin)?
+                    .text()
+                    .map(|key| key.to_ascii_lowercase());
+                match key {
+                    Some(key) if super::super::state::axes_language::is_language_property(&key) => {
+                        super::super::state::axes_language::set(
+                            runtime, &selection, &key, &pair[1], builtin,
+                        )?;
+                    }
+                    Some(key)
+                        if key == "innerposition"
+                            && !super::super::state::app_axes::owns_grid_layout(
+                                &selection, builtin,
+                            )? =>
+                    {
+                        // InnerPosition names the plot box: store it as Position
+                        // under PositionConstraint 'innerposition'.
+                        ordinary.extend([
+                            Value::from("PositionConstraint"),
+                            Value::from("innerposition"),
+                            Value::from("Position"),
+                            pair[1].clone(),
+                        ]);
+                    }
+                    _ => ordinary.extend([pair[0].clone(), pair[1].clone()]),
+                }
+            }
+            if ordinary.is_empty() && !args.is_empty() {
+                return Ok(PropertySetOutcome::Complete);
+            }
+            let args = crate::call::FunctionArgumentView::from_slice(&ordinary);
             if super::super::state::app_axes::owns_grid_layout(&selection, builtin)? {
                 for pair in args.chunks_exact(2) {
                     let key = ValidatedStyleValue::new(&pair[0], builtin)?
@@ -393,30 +462,49 @@ pub(crate) async fn set_receiver_properties_with_runtime(
         GraphicsReceiverKind::Figure { .. }
     ) {
         let runtime = runtime.ok_or_else(|| property_unavailable(builtin))?;
-        let service = runtime
-            .service_ports()
-            .require_graphics_presentation(builtin)
-            .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+        // A session with no presentation host (a headless native session)
+        // presents the edit the way a numeric Figure handle does.
+        let service = runtime.service_ports().graphics_presentation();
         set_selected_figure_properties(
             runtime,
-            service.as_ref(),
+            service.map(|service| service.as_ref()),
             selection,
             args,
             builtin,
-            |proposal| service.admit_scene_update(proposal),
+            |proposal| match service {
+                Some(service) => service.admit_scene_update(proposal),
+                None => Ok(()),
+            },
         )
         .await?;
         return Ok(Some(()));
     }
+    // An Axes change reaches a selected presenter (a bound uifigure in the
+    // browser) as a staged scene, as Figure and control changes do.
+    let staged_figure = matches!(
+        selection.receiver().kind(),
+        GraphicsReceiverKind::Axes { .. }
+    )
+    .then(|| selection.figure_receiver().clone());
     match set_selected_properties_with_runtime(runtime, selection, args, builtin).await? {
-        PropertySetOutcome::Complete => Ok(Some(())),
+        PropertySetOutcome::Complete => {
+            #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+            if let (Some(runtime), Some(figure)) = (runtime, staged_figure) {
+                if let Some(service) = runtime.service_ports().graphics_presentation() {
+                    service.stage_scene(figure)?;
+                }
+            }
+            #[cfg(not(all(target_arch = "wasm32", feature = "plot-web")))]
+            let _ = staged_figure;
+            Ok(Some(()))
+        }
         PropertySetOutcome::Presentation(_) => Err(property_unavailable(builtin)),
     }
 }
 
 pub(super) async fn set_selected_figure_properties(
     runtime: &crate::context::RuntimeContext,
-    service: &dyn crate::context::RuntimeGraphicsPresentationService,
+    service: Option<&dyn crate::context::RuntimeGraphicsPresentationService>,
     selection: GraphicsPropertySelection,
     args: crate::call::FunctionArgumentView<'_>,
     builtin: &'static str,
@@ -427,8 +515,17 @@ pub(super) async fn set_selected_figure_properties(
         figure_plan::PreparedFigureProperties::new(selection.figure_handle(), args, builtin)?;
     let proposal = plan.proposal(&selection, builtin)?;
     admit_before_write(&proposal)?;
-    let outcome = plan.apply(&authority, selection.figure_handle(), builtin)?;
-    complete_selected_property(runtime, service, outcome, builtin).await
+    let handle = selection.figure_handle();
+    let previous = plan
+        .edits_theme()
+        .then(|| super::super::state::figure_palette(handle))
+        .flatten();
+    let outcome = plan.apply(&authority, handle, builtin)?;
+    complete_selected_property(runtime, service, outcome, builtin).await?;
+    if let Some(previous) = previous {
+        super::super::state::run_theme_changed(runtime, handle, previous, builtin).await?;
+    }
+    Ok(())
 }
 
 pub(super) async fn set_selected_visibility_group(
@@ -458,18 +555,26 @@ pub(super) async fn set_selected_visibility_group(
         .set_group_visibility(selections, visible)
         .map_err(|source| map_figure_error(builtin, source))?;
     let outcome = PropertySetOutcome::presentation(&authority, handle, builtin)?;
-    complete_selected_property(runtime, service, outcome, builtin).await
+    complete_selected_property(runtime, Some(service), outcome, builtin).await
 }
 
 async fn complete_selected_property(
     runtime: &crate::context::RuntimeContext,
-    service: &dyn crate::context::RuntimeGraphicsPresentationService,
+    service: Option<&dyn crate::context::RuntimeGraphicsPresentationService>,
     outcome: PropertySetOutcome,
     builtin: &'static str,
 ) -> BuiltinResult<()> {
     match outcome {
         PropertySetOutcome::Complete => Ok(()),
         PropertySetOutcome::Presentation(PropertyPresentation::Selected { selection, figure }) => {
+            let Some(service) = service else {
+                return present_figure_update(
+                    builtin,
+                    selection.figure_handle(),
+                    figure.as_ref().clone(),
+                )
+                .map(|_| ());
+            };
             let scene = crate::context::RuntimeGraphicsScene::from_property(&selection, &figure)?;
             crate::context::complete_selected_graphics(runtime, service, scene).await
         }
@@ -485,4 +590,34 @@ fn is_axes_context_pickability(selection: &GraphicsPropertySelection, property: 
         selection.receiver().kind(),
         GraphicsReceiverKind::Axes { .. }
     ) && is_context_pickability(property)
+}
+
+/// `Some(true)` reads the measured InnerPosition and `Some(false)` the
+/// measured OuterPosition of a UIAxes outside a grid; `None` uses stored state.
+fn measured_position_property(
+    selection: &GraphicsPropertySelection,
+    name: &str,
+    builtin: &'static str,
+) -> BuiltinResult<Option<bool>> {
+    if !matches!(name, "innerposition" | "outerposition")
+        || super::super::state::app_axes::owns_grid_layout(selection, builtin)?
+    {
+        return Ok(None);
+    }
+    let GraphicsReceiverKind::Axes { index, .. } = selection.receiver().kind() else {
+        return Ok(None);
+    };
+    let Some(meta) =
+        super::super::state::axes_language::axes_metadata_for_selection(selection, index)
+    else {
+        return Ok(None);
+    };
+    if meta.presentation != runmat_plot::plots::figure::AxesPresentation::Ui {
+        return Ok(None);
+    }
+    Ok(match (name, meta.ruler.inner_constraint) {
+        ("innerposition", false) => Some(true),
+        ("outerposition", true) => Some(false),
+        _ => None,
+    })
 }

@@ -15,9 +15,18 @@ pub(super) fn get_compatibility(
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
-    let snapshot =
+    let mut snapshot =
         super::super::state::figure_property_snapshot_alias(handle, reads_sg_title(property))
             .map_err(|error| map_figure_error(builtin, error))?;
+    if snapshot
+        .selection
+        .as_ref()
+        .is_some_and(|selection| observe_window_size(selection, property))
+    {
+        snapshot =
+            super::super::state::figure_property_snapshot_alias(handle, reads_sg_title(property))
+                .map_err(|error| map_figure_error(builtin, error))?;
+    }
     if (snapshot.has_menus
         || (snapshot.figure.kind() == FigureKind::Plot
             && !snapshot.figure.app_control_frames().is_empty()))
@@ -49,11 +58,47 @@ fn reads_sg_title(property: Option<&str>) -> bool {
     )
 }
 
+/// A Position read first takes the window size the host presented, so a
+/// user resize reads back (R2026a Figure Position).
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+fn observe_window_size(selection: &GraphicsPropertySelection, property: Option<&str>) -> bool {
+    if !matches!(
+        property.map(canonical_property_name).as_deref(),
+        None | Some("position" | "innerposition" | "outerposition")
+    ) {
+        return false;
+    }
+    let Some(runtime) = crate::context::legacy::active() else {
+        return false;
+    };
+    let Ok(service) = runtime.service_ports().require_graphics_presentation("get") else {
+        return false;
+    };
+    let Ok(Some(size)) = service.presented_figure_size(
+        &runtime,
+        selection.figure_receiver(),
+        selection.scene_lease(),
+    ) else {
+        return false;
+    };
+    super::super::state::observe_presented_figure_size(
+        selection.figure_receiver(),
+        selection.scene_lease(),
+        size,
+    )
+}
+
+#[cfg(not(all(feature = "gui", not(target_arch = "wasm32"))))]
+fn observe_window_size(_selection: &GraphicsPropertySelection, _property: Option<&str>) -> bool {
+    false
+}
+
 pub(super) fn get_selected(
     selection: &GraphicsPropertySelection,
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
+    observe_window_size(selection, property);
     let snapshot = selection
         .figure_snapshot(reads_sg_title(property))
         .map_err(|error| map_figure_error(builtin, error))?;
@@ -87,6 +132,9 @@ fn render(
         sg_title,
         has_menus: _,
         tag,
+        user_data,
+        theme_changed_fcn,
+        units,
         waitbar,
     } = snapshot;
     let empty = || Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("empty property"));
@@ -117,9 +165,15 @@ fn render(
             st.insert("Name", Value::string(name(figure.as_ref())));
             st.insert("NumberTitle", Value::Bool(figure.number_title));
             st.insert("Visible", Value::Bool(figure.visible));
-            st.insert("Position", figure_position_value(position));
+            st.insert(
+                "Position",
+                figure_position_value(units.pixels_in_units(position)),
+            );
             st.insert("Color", rgb_triplet_value(figure.background_color));
             st.insert("Tag", Value::string(tag));
+            st.insert("UserData", user_data.unwrap_or_else(empty));
+            st.insert("Units", Value::string(units.as_str()));
+            st.insert("ThemeChangedFcn", theme_changed_fcn?);
             if let Some(waitbar) = waitbar {
                 st.insert("WaitbarProgress", Value::Num(waitbar.progress));
                 st.insert("WaitbarMessage", Value::string(waitbar.message));
@@ -135,7 +189,7 @@ fn render(
         Some("name") => Ok(Value::string(name(figure.as_ref()))),
         Some("numbertitle") => Ok(Value::Bool(figure.number_title)),
         Some("visible") => Ok(Value::Bool(figure.visible)),
-        Some("position") => Ok(figure_position_value(position)),
+        Some("position") => Ok(figure_position_value(units.pixels_in_units(position))),
         Some("color") => Ok(rgb_triplet_value(figure.background_color)),
         Some("theme") => {
             theme::admit_property_read(builtin)?;
@@ -145,6 +199,7 @@ fn render(
             theme::admit_property_read(builtin)?;
             Ok(theme::mode_value(figure.theme_mode))
         }
+        Some("themechangedfcn") => theme_changed_fcn,
         Some("waitbarprogress") => Ok(Value::Num(
             waitbar.map(|state| state.progress).unwrap_or(f64::NAN),
         )),
@@ -152,6 +207,8 @@ fn render(
             waitbar.map(|state| state.message).unwrap_or_default(),
         )),
         Some("tag") => Ok(Value::string(tag)),
+        Some("userdata") => Ok(user_data.unwrap_or_else(empty)),
+        Some("units") => Ok(Value::string(units.as_str())),
         Some("sgtitle") => Ok(sg_title.map_or_else(empty, Value::Num)),
         Some(other) => Err(plotting_error(
             builtin,

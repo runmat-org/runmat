@@ -4,6 +4,7 @@
 use super::app_control::MAX_APP_CONTROLS_PER_FIGURE;
 #[cfg(feature = "egui-overlay")]
 use super::app_grid::{GridScrollCommand, GridScrollProjection};
+use runmat_value::GraphicsAppControlChoice;
 #[cfg(feature = "egui-overlay")]
 use runmat_value::GraphicsGridChild;
 use runmat_value::{
@@ -72,6 +73,11 @@ pub struct AppFrameGeometry {
     #[cfg(feature = "egui-overlay")]
     axes_grid_cells: Vec<GridAxesCell>,
     input_regions: Vec<(u32, [f32; 4])>,
+    /// An open pop-up menu's item list, outside its control's own region.
+    #[cfg(any(feature = "egui-overlay", test))]
+    input_extensions: Vec<(u32, [f32; 4])>,
+    /// What each slider, list box or pop-up gesture chose in this frame.
+    choices: Vec<(u32, GraphicsAppControlChoice)>,
     editors: Vec<editor::EditorRegion>,
     painted_menu_bar: Option<MenuBarObservation>,
     painted_context_popup: Option<ContextPopupObservation>,
@@ -82,7 +88,54 @@ pub struct AppFrameGeometry {
     pub(crate) secondary_contacts: SecondaryContacts,
     #[cfg(any(feature = "egui-overlay", test))]
     pub(crate) request_focused_context: bool,
-    pub(crate) figure_viewport: Option<[f32; 4]>,
+    /// Where a primary button went down in this frame's input, if it did.
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) primary_press: Option<[f32; 2]>,
+    /// Each painted 2-D Axes' plot box and the data limits it shows, so a
+    /// press maps to the data point under it.
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) axes_data_frames: Vec<(usize, AxesDataFrame)>,
+}
+
+/// A painted 2-D plot box (logical pixels, top-left origin) and the data
+/// limits drawn across it. Reversed limits read reversed; log axes map by
+/// the logarithm, as the ticks do.
+#[cfg(feature = "egui-overlay")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct AxesDataFrame {
+    pub(crate) plot: [f32; 4],
+    pub(crate) x: [f64; 2],
+    pub(crate) y: [f64; 2],
+    pub(crate) log: [bool; 2],
+}
+
+#[cfg(feature = "egui-overlay")]
+impl AxesDataFrame {
+    /// The data point under `point`, or None when the box or limits are
+    /// degenerate.
+    pub(crate) fn data_point(&self, point: [f32; 2]) -> Option<[f64; 2]> {
+        let [left, top, right, bottom] = self.plot.map(f64::from);
+        if right - left <= 0.0 || bottom - top <= 0.0 {
+            return None;
+        }
+        let u = (f64::from(point[0]) - left) / (right - left);
+        let v = (bottom - f64::from(point[1])) / (bottom - top);
+        let along = |fraction: f64, [lo, hi]: [f64; 2], log: bool| -> Option<f64> {
+            let value = if log {
+                if lo <= 0.0 || hi <= 0.0 {
+                    return None;
+                }
+                10f64.powf(lo.log10() + fraction * (hi.log10() - lo.log10()))
+            } else {
+                lo + fraction * (hi - lo)
+            };
+            value.is_finite().then_some(value)
+        };
+        Some([
+            along(u, self.x, self.log[0])?,
+            along(v, self.y, self.log[1])?,
+        ])
+    }
 }
 
 /// Layout of the last acknowledged pixels, independent of input admission.
@@ -95,6 +148,9 @@ struct LayoutReadback {
     grid_scroll: Vec<GridScrollObservation>,
     #[cfg(feature = "egui-overlay")]
     visible_grid_axes: u128,
+    /// The full Figure viewport in logical pixels. A routine redraw carries
+    /// it, so a Position read after a window resize sees the new size.
+    figure_viewport: Option<[f32; 4]>,
 }
 
 #[cfg(feature = "egui-overlay")]
@@ -237,7 +293,7 @@ impl AppFrameGeometry {
     #[doc(hidden)]
     pub fn record_figure_viewport(&mut self, rect: [f32; 4]) {
         let [left, top, right, bottom] = rect;
-        self.figure_viewport =
+        self.layout.figure_viewport =
             (rect.into_iter().all(f32::is_finite) && left < right && top < bottom).then_some(rect);
     }
 
@@ -324,9 +380,39 @@ impl AppFrameGeometry {
         }
     }
 
+    /// Capture an open pop-up list painted outside its control's region.
+    /// It never issues a gesture for a slot without an ordinary region.
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub(crate) fn record_input_extension(&mut self, slot: u32, rect: [f32; 4]) {
+        if rect.iter().all(|v| v.is_finite()) && rect[2] > rect[0] && rect[3] > rect[1] {
+            self.input_extensions.push((slot, rect));
+        }
+    }
+
+    /// The painter's reading of a choice gesture on this exact frame.
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub(crate) fn record_choice(&mut self, slot: u32, choice: GraphicsAppControlChoice) {
+        if !self.choices.iter().any(|&(owner, _)| owner == slot) {
+            self.choices.push((slot, choice));
+        }
+    }
+
+    fn choice(&self, slot: u32) -> Option<GraphicsAppControlChoice> {
+        self.choices
+            .iter()
+            .find_map(|&(owner, choice)| (owner == slot).then_some(choice))
+    }
+
     #[cfg(feature = "egui-overlay")]
     pub(crate) fn input_regions(&self) -> impl Iterator<Item = [f32; 4]> + '_ {
-        self.input_regions.iter().map(|&(_, rect)| rect)
+        self.input_regions
+            .iter()
+            .chain(
+                self.input_extensions.iter().filter(|&&(slot, _)| {
+                    self.input_regions.iter().any(|&(owner, _)| owner == slot)
+                }),
+            )
+            .map(|&(_, rect)| rect)
     }
 }
 
@@ -355,6 +441,10 @@ struct Frame {
     scene: GraphicsSceneLease,
     presented: Option<AppFrameGeometry>,
     repaint_readback: Option<LayoutReadback>,
+    /// The context popup the last presented frame painted. A routine redraw
+    /// keeps showing it until the next frame presents, so a Visible read
+    /// in between reports what is on screen.
+    repaint_context_popup: Option<ContextPopupObservation>,
     #[cfg(feature = "egui-overlay")]
     grid_scroll_offsets: GridScrollOffsets,
     #[cfg(feature = "egui-overlay")]
@@ -850,7 +940,9 @@ impl PresentedAppControlInput {
 
 #[derive(Debug)]
 enum GestureOrigin {
-    Control,
+    Control {
+        choice: Option<GraphicsAppControlChoice>,
+    },
     MenuBar {
         revision: GraphicsSceneLease,
         action: MenuBarAction,
@@ -868,6 +960,14 @@ enum GestureOrigin {
         live: Arc<AtomicBool>,
         veto: ContextPopupOpeningVeto,
         editor: Option<AppEditorReceipt>,
+    },
+    /// A primary press on the plot box of Axes `index`, frontmost in both
+    /// the previously presented frame and this one, with the data point
+    /// under the press when the Axes is a painted 2-D plot box.
+    #[cfg(feature = "egui-overlay")]
+    AxesPress {
+        index: usize,
+        point: Option<[f64; 2]>,
     },
 }
 
@@ -967,6 +1067,32 @@ impl AppSurfaceGesture {
 
     pub fn slot(&self) -> u32 {
         self.slot
+    }
+
+    /// The slider, list box or pop-up choice a control gesture carries.
+    pub fn control_choice(&self) -> Option<GraphicsAppControlChoice> {
+        match &self.origin {
+            GestureOrigin::Control { choice } => *choice,
+            _ => None,
+        }
+    }
+
+    /// The Axes index of a primary press on a presented plot box.
+    pub fn axes_press(&self) -> Option<usize> {
+        match &self.origin {
+            #[cfg(feature = "egui-overlay")]
+            GestureOrigin::AxesPress { index, .. } => Some(*index),
+            _ => None,
+        }
+    }
+
+    /// The data point [x y] under a primary Axes press, when known.
+    pub fn axes_press_point(&self) -> Option<[f64; 2]> {
+        match &self.origin {
+            #[cfg(feature = "egui-overlay")]
+            GestureOrigin::AxesPress { point, .. } => *point,
+            _ => None,
+        }
     }
 
     pub fn menu_revision(&self) -> Option<&GraphicsSceneLease> {
@@ -1107,7 +1233,13 @@ impl AppGeometrySurface {
                 && frame.scene.shares_lease(scene)
                 && frame.input.live.load(Ordering::Acquire)
         })?;
-        let painted = frame.presented.as_ref()?.painted_context_popup.as_ref();
+        let painted = match &frame.presented {
+            Some(presented) => presented.painted_context_popup.as_ref(),
+            None => {
+                frame.repaint_readback.as_ref()?;
+                frame.repaint_context_popup.as_ref()
+            }
+        };
         Some(
             match painted.filter(|paint| {
                 paint.identity.source.menu().shares_lease(menu)
@@ -1211,6 +1343,7 @@ impl AppGeometrySurface {
                 attempt: Arc::new(()),
                 presented: None,
                 repaint_readback: None,
+                repaint_context_popup: None,
                 queued_grid_wheel: [None; MAX_APP_CONTROLS_PER_FIGURE],
                 programmatic_grid_scroll: None,
                 presented_grid_scroll: None,
@@ -1609,6 +1742,7 @@ impl AppGeometrySurface {
             scene: scene.clone(),
             presented: None,
             repaint_readback,
+            repaint_context_popup: previous_context_popup.clone(),
             #[cfg(feature = "egui-overlay")]
             grid_scroll_offsets: prior_grid_scroll,
             #[cfg(feature = "egui-overlay")]
@@ -1728,12 +1862,18 @@ impl AppGeometrySurface {
             current.secondary_click = click;
             geometry
         };
+        // A presented size change (SizeChangedFcn/ResizeFcn) comes from the
+        // paint, not a pointer, so its panel needs no input region.
         let issued = slot.filter(|&slot| {
             attempt.input_epoch.is_some()
-                && geometry
+                && (geometry
                     .input_regions
                     .iter()
                     .any(|&(owner, _)| owner == slot)
+                    || matches!(
+                        geometry.choice(slot),
+                        Some(GraphicsAppControlChoice::SizeChanged { .. })
+                    ))
         });
         let mut non_leaf_menu_intent = false;
         let menu = attempt.previous_menu.and_then(|previous| {
@@ -1843,8 +1983,36 @@ impl AppGeometrySurface {
         } else if menu_leaf.is_some() || non_leaf_menu_intent {
             menu
         } else {
-            issued.map(|slot| (slot, GestureOrigin::Control))
+            issued.map(|slot| {
+                (
+                    slot,
+                    GestureOrigin::Control {
+                        choice: geometry.choice(slot),
+                    },
+                )
+            })
         };
+        // A primary press on an Axes plot box that both the presented frame
+        // and this one show frontmost, with no control, menu or popup taking
+        // it, is an Axes press (ButtonDownFcn).
+        #[cfg(feature = "egui-overlay")]
+        let selected = selected.or_else(|| {
+            let point = geometry.primary_press?;
+            if attempt.input_epoch.is_none()
+                || attempt.previous_context_popup.is_some()
+                || geometry.painted_context_popup.is_some()
+            {
+                return None;
+            }
+            let index = attempt.previous_secondary.as_ref()?.axes_at(point)?;
+            let data = geometry
+                .axes_data_frames
+                .iter()
+                .find(|(owner, _)| *owner == index)
+                .and_then(|(_, frame)| frame.data_point(point));
+            (geometry.secondary.axes_at(point) == Some(index))
+                .then_some((0, GestureOrigin::AxesPress { index, point: data }))
+        });
         if current
             .editor_successor
             .as_ref()
@@ -1900,6 +2068,7 @@ impl AppGeometrySurface {
         }
         current.presented = Some(geometry);
         current.repaint_readback = None;
+        current.repaint_context_popup = None;
         let gesture = selected.map(|(slot, origin)| AppSurfaceGesture {
             figure: current.figure.clone(),
             scene: current.scene.clone(),
@@ -1928,6 +2097,22 @@ impl AppGeometrySurface {
             return None;
         }
         frame.acknowledged_layout()?.get(slot)
+    }
+
+    /// The logical size of the Figure viewport in the last acknowledged
+    /// paint of this exact scene: the window's inner size after a resize.
+    pub fn read_figure_size(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> Option<[f64; 2]> {
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = guard.as_ref()?;
+        if !frame.figure.shares_lease(figure) || !frame.scene.shares_lease(scene) {
+            return None;
+        }
+        let [left, top, right, bottom] = frame.acknowledged_layout()?.figure_viewport?;
+        Some([f64::from(right - left), f64::from(bottom - top)])
     }
 
     pub fn read_table_position(
@@ -2213,6 +2398,37 @@ impl AppGeometrySurface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "egui-overlay")]
+    #[test]
+    fn axes_press_maps_to_the_drawn_data_point() {
+        let frame = AxesDataFrame {
+            plot: [100.0, 50.0, 300.0, 250.0],
+            x: [0.0, 10.0],
+            y: [-1.0, 1.0],
+            log: [false, false],
+        };
+        assert_eq!(frame.data_point([200.0, 150.0]), Some([5.0, 0.0]));
+        assert_eq!(frame.data_point([100.0, 250.0]), Some([0.0, -1.0]));
+        // A reversed x ruler holds its limits swapped.
+        let reversed = AxesDataFrame {
+            x: [10.0, 0.0],
+            ..frame
+        };
+        assert_eq!(reversed.data_point([150.0, 50.0]), Some([7.5, 1.0]));
+        let log = AxesDataFrame {
+            x: [1.0, 100.0],
+            log: [true, false],
+            ..frame
+        };
+        let [x, _] = log.data_point([200.0, 150.0]).unwrap();
+        assert!((x - 10.0).abs() < 1e-9);
+        let degenerate = AxesDataFrame {
+            plot: [0.0, 0.0, 0.0, 10.0],
+            ..frame
+        };
+        assert_eq!(degenerate.data_point([0.0, 5.0]), None);
+    }
 
     #[test]
     fn presentation_is_exact_to_surface_attempt_figure_and_scene() {
@@ -2665,10 +2881,8 @@ mod tests {
         // in two acknowledged frames of the exact selected surface.
         surface.invalidate();
         let focus = |slot, request| {
-            let mut geometry = AppFrameGeometry {
-                figure_viewport: Some([6., 8., 86., 68.]),
-                ..AppFrameGeometry::default()
-            };
+            let mut geometry = AppFrameGeometry::default();
+            geometry.record_figure_viewport([6., 8., 86., 68.]);
             geometry.secondary.set_viewport([6., 12., 86., 68.]);
             geometry
                 .secondary
@@ -2783,6 +2997,69 @@ mod tests {
         );
         assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), sample()));
         assert!(!input.matches(&figure, &scene, 3));
+    }
+
+    #[test]
+    fn a_presented_size_change_issues_without_an_input_region() {
+        let surface = AppGeometrySurface::default();
+        let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 7 }, 1);
+        let scene = GraphicsSceneLease::candidate(7);
+        assert!(surface.presented(
+            surface.begin(&figure, &scene).unwrap(),
+            AppFrameGeometry::default()
+        ));
+        let size = || {
+            let mut geometry = AppFrameGeometry::default();
+            geometry.record_choice(
+                4,
+                GraphicsAppControlChoice::SizeChanged {
+                    width: 350.0,
+                    height: 370.0,
+                },
+            );
+            geometry
+        };
+        // A pointer activation of a slot with no input region issues nothing.
+        let attempt = surface.begin(&figure, &scene).unwrap();
+        assert!(surface
+            .presented_with_gesture(attempt, AppFrameGeometry::default(), Some(4), None)
+            .is_none());
+        let attempt = surface.begin(&figure, &scene).unwrap();
+        let gesture = surface
+            .presented_with_gesture(attempt, size(), Some(4), None)
+            .expect("size change gesture");
+        assert_eq!(gesture.slot(), 4);
+    }
+
+    #[test]
+    fn figure_size_reads_through_routine_redraws_and_follows_a_resize() {
+        let surface = AppGeometrySurface::default();
+        let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 7 }, 1);
+        let scene = GraphicsSceneLease::candidate(7);
+        assert_eq!(surface.read_figure_size(&figure, &scene), None);
+        let present = |rect| {
+            let mut geometry = AppFrameGeometry::default();
+            geometry.record_figure_viewport(rect);
+            assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), geometry));
+        };
+        present([0., 0., 700., 460.]);
+        assert_eq!(
+            surface.read_figure_size(&figure, &scene),
+            Some([700., 460.])
+        );
+        // A redraw that has begun but not yet presented keeps the last size.
+        let _attempt = surface.begin(&figure, &scene).unwrap();
+        assert_eq!(
+            surface.read_figure_size(&figure, &scene),
+            Some([700., 460.])
+        );
+        present([0., 0., 900., 650.]);
+        assert_eq!(
+            surface.read_figure_size(&figure, &scene),
+            Some([900., 650.])
+        );
+        let other = GraphicsSceneLease::candidate(8);
+        assert_eq!(surface.read_figure_size(&figure, &other), None);
     }
 
     #[test]

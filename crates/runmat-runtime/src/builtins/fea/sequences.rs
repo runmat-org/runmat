@@ -85,7 +85,10 @@ fn numeric_values(builtin: &'static str, value: &Value, field: &str) -> BuiltinR
             return Err(builtin_error(
                 builtin,
                 &ERROR_INPUT,
-                format!("{field} must be a host numeric scalar or array; got {other:?}"),
+                format!(
+                    "{field} must be a host numeric scalar or array; got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

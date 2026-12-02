@@ -38,7 +38,7 @@ pub use projection_service::{
     WorkspacePublicationOrigin, WorkspacePublicationProtocol, WorkspacePublicationStamp,
     WorkspacePublicationToken,
 };
-pub use revision::WorkspaceRevision;
+pub use revision::{WorkspaceEffectStamp, WorkspaceRevision};
 pub use service::base_workspace_error_to_runtime;
 pub use service::BaseWorkspaceService;
 

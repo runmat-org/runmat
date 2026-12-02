@@ -17,7 +17,7 @@
 //! - [`set`]: the whole fabrication set a request names, by file name.
 //!
 //! Outputs are deterministic (sorted, fixed precision, no dates unless the caller passes one).
-//! Text (board text, footprint fields with `${REFERENCE}`/`${VALUE}` substituted) is drawn as
+//! Text (board text, footprint fields with `{reference}`/`{value}` filled in) is drawn as
 //! strokes of the [`crate::font`] stroke font. Zone fills are single regions whose holes are
 //! joined by cut-ins, so overlapping zones on one layer never erase each other.
 
@@ -594,18 +594,20 @@ fn text_strokes<S: Sink>(w: &mut S, t: &crate::layout::BoardText, function: &str
     }
 }
 
-/// `${REFERENCE}` / `${VALUE}` (and other footprint properties) substituted.
+/// `{reference}` / `{value}` (and other footprint properties, `{mpn}`) filled in.
 fn expand_fields(text: &str, f: Option<&Footprint>) -> String {
     let Some(f) = f else {
         return text.to_string();
     };
-    let mut s = text
-        .replace("${REFERENCE}", &f.reference)
-        .replace("${VALUE}", &f.value);
-    for (k, v) in &f.properties {
-        s = s.replace(&format!("${{{}}}", k.to_uppercase()), v);
-    }
-    s
+    runmat_language::template::fill(text, |field| match field {
+        "reference" => Some(f.reference.clone()),
+        "value" => Some(f.value.clone()),
+        _ => f
+            .properties
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(field))
+            .map(|(_, v)| v.clone()),
+    })
 }
 
 fn legend_graphic<S: Sink>(

@@ -24,7 +24,10 @@ pub(crate) fn execute(value: Value) -> BuiltinResult<Value> {
         }
         other => Err(builtin_error_with_detail(
             &CONJ_ERROR_INVALID_INPUT,
-            format!("unsupported input type {other:?}; expected numeric, logical, or char data"),
+            format!(
+                "unsupported input type {__vt_other}; expected numeric, logical, or char data",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

@@ -43,6 +43,12 @@ fn validate(
         GraphicsCallbackRolePayload::MenuBarSelection { menu, .. }
         | GraphicsCallbackRolePayload::ContextMenuSelection { menu, .. } => menu,
         GraphicsCallbackRolePayload::ContextMenuOpening { context, .. } => context,
+        // An Axes ButtonDownFcn is registered on the Axes itself.
+        GraphicsCallbackRolePayload::Action { axes, .. }
+            if kind == GraphicsCallbackKind::AxesButtonDown =>
+        {
+            axes
+        }
         _ => figure,
     };
     if !source.shares_lease(registered) {
@@ -79,6 +85,8 @@ fn validate(
     match payload {
         GraphicsCallbackRolePayload::Action { axes, .. } => axes_index(axes).is_some(),
         GraphicsCallbackRolePayload::NativeFigureClose { .. } => state.figure.visible,
+        // A host palette change reaches only a Figure that follows the host.
+        GraphicsCallbackRolePayload::FigureTheme { .. } => state.figure.theme_mode.is_auto(),
         GraphicsCallbackRolePayload::AppButton { control, .. } => {
             super::app_control::action_matches(state, number, control, kind, activating)
         }

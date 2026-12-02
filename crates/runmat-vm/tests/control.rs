@@ -19,7 +19,7 @@ fn tf_constructs_object_through_vm_dispatch() {
         .any(|value| matches!(value, Value::Object(object) if object.class_name().is(runmat_types::StaticClassIdentity::new("tf")))));
     assert!(vars
         .iter()
-        .any(|value| matches!(value, Value::String(class_name) if class_name == "tf")));
+        .any(|value| matches!(value, runmat_value::Value::CharArray(class_name) if class_name.row_string().as_deref() == Some("tf"))));
     assert!(vars.iter().any(|value| {
         matches!(value, Value::Tensor(tensor) if tensor.shape() == vec![1, 1] && tensor.materialize_f64() == vec![20.0])
     }));
@@ -329,7 +329,7 @@ fn ss_constructs_object_through_vm_dispatch() {
         .any(|value| matches!(value, Value::Object(object) if object.class_name().is(runmat_types::StaticClassIdentity::new("ss")))));
     assert!(vars
         .iter()
-        .any(|value| matches!(value, Value::String(class_name) if class_name == "ss")));
+        .any(|value| matches!(value, runmat_value::Value::CharArray(class_name) if class_name.row_string().as_deref() == Some("ss"))));
     assert!(vars.iter().any(|value| {
         matches!(value, Value::Tensor(tensor) if tensor.shape() == vec![2, 2] && tensor.materialize_f64() == vec![0.0, -2.0, 1.0, -3.0])
     }));

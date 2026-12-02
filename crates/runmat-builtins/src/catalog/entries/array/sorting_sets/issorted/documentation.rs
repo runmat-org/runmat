@@ -2,7 +2,18 @@ use crate::*;
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Behavior",
-        paragraphs: &["`issorted(A)` examines the first non-singleton dimension and returns a logical scalar.", "`issorted(A, dim)` selects the dimension explicitly (1-based).", "Direction flags include `'ascend'`, `'descend'`, `'monotonic'`, `'strictascend'`, `'strictdescend'`, and `'strictmonotonic'`.", "Name-value options mirror MATLAB:", "`'MissingPlacement'` accepts `'auto'`, `'first'`, or `'last'`.", "`'ComparisonMethod'` accepts `'auto'`, `'real'`, or `'abs'` for numeric and complex data.", "`issorted(A,'rows', ...)` verifies lexicographic ordering of rows.", "Logical and character arrays are promoted to double precision for comparison; string arrays are compared lexicographically, applying missing-placement rules only to typed missing elements.", "Empty arrays, scalars, and singleton dimensions are always reported as sorted."],
+        paragraphs: &[
+            "`issorted(A)` examines the first non-singleton dimension and returns a logical scalar.",
+            "`issorted(A, dim)` selects the dimension explicitly (1-based).",
+            "A cell array of character vectors is checked as text in the same code order `sort` uses (uppercase before lowercase); a cell array with any other element is an error.",
+            "Direction flags include `'ascend'`, `'descend'`, `'monotonic'`, `'strictascend'`, `'strictdescend'`, and `'strictmonotonic'`.",
+            "Name-value options mirror MATLAB:",
+            "`'MissingPlacement'` accepts `'auto'`, `'first'`, or `'last'`.",
+            "`'ComparisonMethod'` accepts `'auto'`, `'real'`, or `'abs'` for numeric and complex data.",
+            "`issorted(A,'rows', ...)` verifies lexicographic ordering of rows.",
+            "Logical and character arrays are promoted to double precision for comparison; string arrays are compared lexicographically, applying missing-placement rules only to typed missing elements.",
+            "Empty arrays, scalars, and singleton dimensions are always reported as sorted.",
+        ],
     },
     BuiltinDocumentationSection {
         heading: "Types, placement and limitations",

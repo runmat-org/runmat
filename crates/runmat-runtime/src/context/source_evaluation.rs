@@ -209,6 +209,10 @@ pub type SourceEvaluationPolicy = RuntimeLanguagePolicy;
 pub enum SessionSourcePurpose {
     WorkspaceCallback,
     NumericText(NumericTextEvaluation),
+    /// A RunMat-owned `bench` recipe. The executor runs it as a script in a
+    /// fresh private workspace that it discards afterwards, so caller and
+    /// base-workspace variables neither shadow nor receive its names.
+    Benchmark,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,6 +290,32 @@ impl SessionSourceEvaluation {
         request.validate_session(runtime)?;
         request.executor = Some(service.clone());
         Ok(request)
+    }
+
+    /// Capture one RunMat-owned `bench` task or comparison script. It runs in
+    /// a private workspace (see [`SessionSourcePurpose::Benchmark`]).
+    pub fn prepare_benchmark(
+        runtime: &RuntimeContext,
+        source: &'static str,
+        source_label: &'static str,
+    ) -> Result<Self, RuntimeError> {
+        Self::prepare_benchmark_text(runtime, Arc::from(source), Arc::from(source_label))
+    }
+
+    /// [`Self::prepare_benchmark`] for generated text, such as the comparison
+    /// figure built from measured values.
+    pub fn prepare_benchmark_text(
+        runtime: &RuntimeContext,
+        source: Arc<str>,
+        source_label: Arc<str>,
+    ) -> Result<Self, RuntimeError> {
+        Self::prepare_for_purpose(
+            runtime,
+            source,
+            source_label,
+            0,
+            SessionSourcePurpose::Benchmark,
+        )
     }
 
     /// Capture matrix-expression text through the same executor/source owner as

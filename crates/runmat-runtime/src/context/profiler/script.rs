@@ -145,7 +145,7 @@ impl RuntimeContext {
                 source: None,
             });
         }
-        self.profiler_parent = Some(guard.id);
+        self.fields_mut().profiler_parent = Some(guard.id);
         let frame = self.own_profiler_frame(guard);
         Ok((self, frame))
     }

@@ -14,29 +14,36 @@ use runmat_design_tools::commands::{self, Handler, RunRequest, Surface};
 use runmat_design_tools::Files;
 use serde_json::{json, Value};
 
-const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = \"material.aluminum_6061\" }\n}\n";
+const PLATE: &str = "import { aluminum_6061 } from \"./materials.module\"\n\npart plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
 
-const PAIR: &str = "runmat 0.7\nstd 1\n\nassembly pair {\n    use part plate as lower\n    use part plate as upper {\n        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 20 mm] } }\n    }\n}\n";
+const PAIR: &str = "import { plate } from \".\"\n\nassembly pair {\n    instance lower : plate\n    instance upper : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 20 mm])\n    }\n}\n";
 
-const SHEET: &str = r#"runmat 0.7
-std 1
+const SHEET: &str = r#"import { plate } from "."
 
 drawing sheet {
     format a3 = {
-        size = { size = iso, name = A3 },
-        title_block = [{ label = Sheet, source = { source = sheet_number } }]
+        size = iso(name = A3)
+        title_block = [{ label = Sheet, source = sheet_number() }]
     }
 
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    sheet "2" = { format = a3, scale = [1, 1], projection = third_angle }
+    sheet s1 {
+        format = a3
+        scale = 1/1
+        projection = third_angle
 
-    view front = standard(
-        orientation = front,
-        sheet = "1",
-        model = { part = plate },
-        at = [130, 120],
-        display = hidden_lines
-    )
+        view front = standard(
+            orientation = front,
+            model = plate,
+            at = [130, 120] mm,
+            display = hidden_lines,
+        )
+    }
+
+    sheet s2 {
+        format = a3
+        scale = 1/1
+        projection = third_angle
+    }
 }
 "#;
 
@@ -49,6 +56,10 @@ const IO_LOCK: &str = include_str!("../../runmat-circuit/tests/projects/io/io.ci
 fn files() -> Files {
     [
         ("/p/plate.part", PLATE),
+        (
+            "/p/materials.module",
+            "material aluminum_6061 = {\n    mass_density = 2700 kg/m^3\n}\n",
+        ),
         ("/p/pair.assembly", PAIR),
         ("/p/sheet.drawing", SHEET),
         ("/p/io.circuit", IO_CIRCUIT),
@@ -447,5 +458,13 @@ fn pack_and_share_copies_the_assembly_and_its_parts_into_the_folder() {
         .map(|f| f["name"].as_str().unwrap())
         .collect();
     names.sort();
-    assert_eq!(names, ["pair-pack/pair.assembly", "pair-pack/plate.part"]);
+    // The part's materials module goes with it, so the copy reads the same declarations.
+    assert_eq!(
+        names,
+        [
+            "pair-pack/materials.module",
+            "pair-pack/pair.assembly",
+            "pair-pack/plate.part"
+        ]
+    );
 }

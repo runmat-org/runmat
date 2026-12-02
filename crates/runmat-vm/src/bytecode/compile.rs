@@ -1034,6 +1034,7 @@ fn compile_semantic_functions(
                     runmat_value::FunctionDefinitionOwner::default(),
                 ),
                 display_name: function_layout.display_name.clone(),
+                source_text: function.source_text.clone(),
                 class_method_owner: mir
                     .functions
                     .get(&function.id)
@@ -6139,7 +6140,10 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_unsupported_mir_method_call_fallback_policy_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        // `max(1);` is a statement call at nargout 0 (MATLAB R2026a,
+        // https://www.mathworks.com/help/matlab/ref/nargout.html Tips) and
+        // takes the statement route; an assigned call takes method lowering.
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6159,7 +6163,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_missing_mir_method_call_receiver_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6177,7 +6181,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_invalid_mir_method_call_callee_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6224,7 +6228,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_imported_mir_method_call_callee_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6367,7 +6371,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_multisegment_external_mir_method_call_callee_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6416,7 +6420,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_empty_method_name_mir_method_call_callee_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6462,7 +6466,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_whitespace_method_name_mir_method_call_callee_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6509,7 +6513,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_whitespace_single_segment_external_mir_method_call_callee_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6565,10 +6569,17 @@ y = x^[1 2; 3 4];\n",
 
         let bytecode = compile(&hir.assembly, &mir, entrypoint).expect("compile");
 
-        assert!(bytecode
-            .instructions
-            .iter()
-            .any(|instr| matches!(instr, Instr::CallSemanticFunctionMulti(_, _, 0))));
+        // A named statement call runs at nargout = 0 on the automatic
+        // statement route; the callee's first output, when it assigns one,
+        // becomes ans.
+        assert!(bytecode.instructions.iter().any(|instr| matches!(
+            instr,
+            Instr::CallAutomaticStatement {
+                identity: runmat_types::CallableIdentity::BoundFunction(_),
+                requested_outputs: 0,
+                ..
+            }
+        )));
     }
 
     #[test]
@@ -7476,6 +7487,66 @@ y = x^[1 2; 3 4];\n",
     }
 
     #[test]
+    fn interpreter_range_loop_binds_colon_elements_bit_for_bit() {
+        let ranges = [
+            (0.0, 0.1, 1.0),
+            (1.0, -0.3, -2.0),
+            (-1.5, 0.25, 1.5),
+            (0.1, 0.1, 0.9),
+            (0.0, 1.0 / 3.0, 2.0),
+            (1e15, 0.7, 1e15 + 10.0),
+            (-0.0, 1.0, 2.0),
+            (3.0, -1.0, 3.0),
+            (5.0, 1.0, 1.0),
+            (1.0, 0.0, 3.0),
+        ];
+        for (start, step, stop) in ranges {
+            let range = format!("{start:?}:{step:?}:{stop:?}");
+            let source = format!(
+                "seen = []; last = -1; for k = {range}, seen(end + 1) = k; last = k; end; expected = {range};"
+            );
+            let ast = runmat_parser::parse(&source).expect("parse");
+            let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
+            let mir = lower_assembly(&hir.assembly).expect("lower MIR");
+            let entrypoint = hir.assembly.entrypoints[0].id;
+            let bytecode = compile(&hir.assembly, &mir, entrypoint).expect("compile");
+            assert!(bytecode
+                .instructions
+                .iter()
+                .any(|instr| matches!(instr, Instr::NextRangeLoop { .. })));
+            let layout = bytecode.layout.as_ref().expect("layout");
+            let slot = |name: &str| {
+                layout.entrypoints[&entrypoint]
+                    .exports
+                    .iter()
+                    .find(|export| export.name == name)
+                    .unwrap_or_else(|| panic!("{name} export"))
+                    .slot
+                    .0
+            };
+            let vars = block_on(crate::interpret(&bytecode)).expect("interpret");
+            let bits = |value: &Value| -> Vec<u64> {
+                match value {
+                    Value::Num(number) => vec![number.to_bits()],
+                    Value::Tensor(tensor) => tensor
+                        .materialize_f64()
+                        .iter()
+                        .map(|x| x.to_bits())
+                        .collect(),
+                    other => panic!("{range}: unexpected {other:?}"),
+                }
+            };
+            let seen = bits(&vars[slot("seen")]);
+            let expected = bits(&vars[slot("expected")]);
+            assert_eq!(seen, expected, "{range}");
+            match expected.last() {
+                Some(last) => assert_eq!(bits(&vars[slot("last")]), vec![*last], "{range}"),
+                None => assert_eq!(vars[slot("last")], Value::Num(-1.0), "{range}"),
+            }
+        }
+    }
+
+    #[test]
     fn compile_interprets_basic_if_statement() {
         let ast = runmat_parser::parse("if 1; x = 2; else; x = 3; end").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
@@ -7519,10 +7590,38 @@ y = x^[1 2; 3 4];\n",
         assert!(bytecode
             .instructions
             .iter()
-            .any(|instr| matches!(instr, Instr::Equal)));
+            .any(|instr| matches!(instr, Instr::CallBuiltinMulti(name, 2, 1)
+                if name == runmat_runtime::builtins::introspection::switch_case_matches::SWITCH_CASE_MATCHES_BUILTIN_NAME)));
 
         let vars = block_on(crate::interpret(&bytecode)).expect("interpret");
         assert_eq!(vars[x_export.slot.0], Value::Num(2.0));
+    }
+
+    #[test]
+    fn switch_on_text_uses_strcmp_and_cell_cases_match_any_element() {
+        let source = "s = 'abc'; x = 0;\n\
+            switch s\n case 'x'\n x = 1;\n case 'abcd'\n x = 2;\n case {'yy', 'abc'}\n x = 3;\n otherwise\n x = 4;\n end\n\
+            y = 0; switch 'zz'\n case {'a', 'zzz'}\n y = 1;\n otherwise\n y = 2;\n end\n\
+            z = 0; switch 3\n case [1 2 3]\n z = 1;\n case {1, 3}\n z = 2;\n end";
+        let ast = runmat_parser::parse(source).expect("parse");
+        let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
+        let mir = lower_assembly(&hir.assembly).expect("lower MIR");
+        let entrypoint = hir.assembly.entrypoints[0].id;
+        let bytecode = compile(&hir.assembly, &mir, entrypoint).expect("compile");
+        let layout = bytecode.layout.as_ref().expect("layout");
+        let slot = |name: &str| {
+            layout.entrypoints[&entrypoint]
+                .exports
+                .iter()
+                .find(|export| export.name == name)
+                .expect("export")
+                .slot
+                .0
+        };
+        let vars = block_on(crate::interpret(&bytecode)).expect("interpret");
+        assert_eq!(vars[slot("x")], Value::Num(3.0));
+        assert_eq!(vars[slot("y")], Value::Num(2.0));
+        assert_eq!(vars[slot("z")], Value::Num(2.0));
     }
 
     #[test]

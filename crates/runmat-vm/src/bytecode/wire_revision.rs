@@ -2,7 +2,9 @@ use super::{Bytecode, BytecodeSubscriptStep, FunctionRegistry, Instr};
 
 /// Exact paired instruction/component revision. This is transport provenance,
 /// not executable or receiver authority; it is never a serialized body field.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Revisions are ordered: each one carries every instruction form of the
+/// revisions before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum InstructionWireRevision {
     Legacy,
     DisplayFacts,
@@ -12,18 +14,24 @@ pub enum InstructionWireRevision {
     // The unpublished free-only checkpoint and its dotted successor share
     // one authored-argument wire. Older stock pairs cannot carry either.
     AuthoredArguments,
+    /// Parallel executor instructions (`parfeval`, `batch`, `parpool`, `gcp`,
+    /// `fetchOutputs`, `fetchNext`) carry argument specs, so a member access
+    /// or comma-separated list expands at dispatch. Earlier revisions carried
+    /// a fixed operand count and cannot carry these instructions.
+    ParallelArguments,
     /// Executable units whose functions carry ignored `~` input positions.
     /// The standalone bytecode codecs do not carry this revision.
     OrderedInputs,
 }
 
 impl InstructionWireRevision {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Legacy,
         Self::DisplayFacts,
         Self::AutomaticStatement,
         Self::DirectSuperclasses,
         Self::AuthoredArguments,
+        Self::ParallelArguments,
         Self::OrderedInputs,
     ];
 
@@ -36,15 +44,20 @@ impl InstructionWireRevision {
                 .iter()
                 .any(BytecodeSubscriptStep::has_authored_arguments)
             {
-                return Self::AuthoredArguments;
+                revision = revision.max(Self::AuthoredArguments);
             }
             match instruction {
-                Instr::CallAuthoredFree { .. } => return Self::AuthoredArguments,
+                Instr::CallAuthoredFree { .. } => {
+                    revision = revision.max(Self::AuthoredArguments);
+                }
                 Instr::RegisterClass {
                     direct_superclasses: Some(_),
                     ..
                 } => {
-                    revision = Self::DirectSuperclasses;
+                    revision = revision.max(Self::DirectSuperclasses);
+                }
+                _ if is_parallel_argument_instruction(instruction) => {
+                    revision = revision.max(Self::ParallelArguments);
                 }
                 _ => {}
             }
@@ -95,7 +108,8 @@ impl InstructionWireRevision {
             | Self::DisplayFacts
             | Self::AutomaticStatement
             | Self::DirectSuperclasses
-            | Self::AuthoredArguments => (24, 5),
+            | Self::AuthoredArguments
+            | Self::ParallelArguments => (24, 5),
             Self::OrderedInputs => (runmat_mir::ORDERED_INPUT_MIR_SCHEMA_VERSION, 6),
         }
     }
@@ -107,7 +121,8 @@ impl InstructionWireRevision {
             Self::AutomaticStatement => 33,
             Self::DirectSuperclasses => 34,
             Self::AuthoredArguments => 35,
-            Self::OrderedInputs => 36,
+            Self::OrderedInputs => 38,
+            Self::ParallelArguments => 37,
         }
     }
 
@@ -118,7 +133,8 @@ impl InstructionWireRevision {
             Self::AutomaticStatement => 25,
             Self::DirectSuperclasses => 26,
             Self::AuthoredArguments => 27,
-            Self::OrderedInputs => 28,
+            Self::OrderedInputs => 30,
+            Self::ParallelArguments => 29,
         }
     }
 
@@ -138,7 +154,7 @@ impl InstructionWireRevision {
     }
 
     fn validate_body(self, body: &super::FunctionBytecode) -> Result<(), &'static str> {
-        if self != Self::OrderedInputs && body.ordered_inputs.is_some() {
+        if self < Self::OrderedInputs && body.ordered_inputs.is_some() {
             return Err("legacy bytecode cannot carry a checked ordered input declaration");
         }
         body.verify_ordered_inputs()?;
@@ -150,25 +166,25 @@ impl InstructionWireRevision {
             // Local script vault instructions travel with the program: every
             // worker kind answers getSecret from its own relayed session store,
             // so the instruction runs wherever the program runs.
-            if !matches!(
-                self,
-                Self::AutomaticStatement
-                    | Self::DirectSuperclasses
-                    | Self::AuthoredArguments
-                    | Self::OrderedInputs
-            ) && matches!(
-                instruction,
-                Instr::CallAutomaticStatement { .. }
-                    | Instr::PublishAutomaticStatement { .. }
-                    | Instr::ReadSubscriptPath {
-                        context: runmat_types::ObjectIndexingContext::AutomaticStatement,
-                        ..
-                    }
-                    | Instr::CaptureSubscriptPath {
-                        context: runmat_types::ObjectIndexingContext::AutomaticStatement,
-                        ..
-                    }
-            ) {
+            if self < Self::AutomaticStatement
+                && matches!(
+                    instruction,
+                    Instr::CallAutomaticStatement { .. }
+                        | Instr::PublishAutomaticStatement { .. }
+                        | Instr::FetchOutputs {
+                            automatic_statement: true,
+                            ..
+                        }
+                        | Instr::ReadSubscriptPath {
+                            context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+                            ..
+                        }
+                        | Instr::CaptureSubscriptPath {
+                            context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+                            ..
+                        }
+                )
+            {
                 return Err("older interpreter transport cannot carry automatic statement results");
             }
             if let Instr::RegisterClass {
@@ -176,16 +192,13 @@ impl InstructionWireRevision {
                 ..
             } = instruction
             {
-                if !matches!(
-                    self,
-                    Self::DirectSuperclasses | Self::AuthoredArguments | Self::OrderedInputs
-                ) {
+                if self < Self::DirectSuperclasses {
                     return Err("older interpreter transport cannot carry direct superclass lists");
                 }
                 instruction.class_parents()?;
             }
             if let Instr::CallAuthoredFree { .. } = instruction {
-                if !matches!(self, Self::AuthoredArguments | Self::OrderedInputs) {
+                if self < Self::AuthoredArguments {
                     return Err(
                         "older interpreter transport cannot carry authored free-call arguments",
                     );
@@ -197,7 +210,7 @@ impl InstructionWireRevision {
                 .iter()
                 .any(BytecodeSubscriptStep::has_authored_arguments)
             {
-                if !matches!(self, Self::AuthoredArguments | Self::OrderedInputs) {
+                if self < Self::AuthoredArguments {
                     return Err(
                         "older interpreter transport cannot carry authored dotted-call arguments",
                     );
@@ -213,7 +226,12 @@ impl InstructionWireRevision {
                 }
                 step.validate_authored_arguments()?;
             }
-            if self != Self::Legacy {
+            if self < Self::ParallelArguments && is_parallel_argument_instruction(instruction) {
+                return Err(
+                    "older interpreter transport cannot carry parallel executor argument specs",
+                );
+            }
+            if self > Self::Legacy {
                 continue;
             }
             if let Instr::RegisterClass {
@@ -237,6 +255,20 @@ impl InstructionWireRevision {
         }
         Ok(())
     }
+}
+
+fn is_parallel_argument_instruction(instruction: &Instr) -> bool {
+    matches!(
+        instruction,
+        Instr::ScheduleFeval { .. }
+            | Instr::SubmitBatch { .. }
+            | Instr::SubmitJob { .. }
+            | Instr::EnsurePool(_)
+            | Instr::CurrentPool(_)
+            | Instr::FetchOutputs { .. }
+            | Instr::FetchNext { .. }
+            | Instr::WaitFutures { .. }
+    )
 }
 
 fn subscript_steps(instruction: &Instr) -> &[BytecodeSubscriptStep] {

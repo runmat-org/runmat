@@ -6,6 +6,8 @@ mod execution;
 mod object;
 mod spec;
 mod special;
+/// The listener property owner, shared with the `details` report.
+pub(crate) use special::listener_field;
 
 #[cfg(test)]
 pub(crate) mod tests;

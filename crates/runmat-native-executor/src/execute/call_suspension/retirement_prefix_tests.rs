@@ -20,7 +20,7 @@ fn completed_retirement_skips_block_prefix_before_exact_site() {
     let mut retired_site = prefix_site.clone();
     retired_site.point.position = 1;
     retired_site.phase = CodegenPhase::Statement;
-    state.function.expected_sites = vec![prefix_site, retired_site];
+    std::rc::Rc::make_mut(&mut state.function).expected_sites = vec![prefix_site, retired_site];
 
     let prefix = NativeSiteRequest {
         function: 0,

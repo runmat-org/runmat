@@ -78,6 +78,7 @@ impl GenericCompiler {
         let mut definitions = Vec::with_capacity(assembly.functions.len());
         let mut retained_code_bytes = 0_u64;
         for function in &assembly.functions {
+            runmat_gc_api::safepoint_poll();
             let compiled =
                 runmat_native_codegen::cranelift::lower_function(function, &assembly.target)?;
             let symbol = format!("runmat_native_f{}", function.id.0);
@@ -89,6 +90,7 @@ impl GenericCompiler {
             module
                 .define_function(id, &mut context)
                 .map_err(module_error)?;
+            runmat_gc_api::safepoint_poll();
             let function_bytes = context
                 .compiled_code()
                 .map(|code| u64::from(code.code_info().total_size))

@@ -45,7 +45,7 @@ fn cushion(
         material,
         comment,
         &format!(
-            "{}    feature body = extrude(profile = sketch.s, distance = {}, symmetric)\n",
+            "{}    feature body = extrude(profile = sketch.s, distance = {}, symmetric = true)\n",
             outline("s", "origin.zx", &corners, 28.0),
             mm(width)
         ),
@@ -82,7 +82,7 @@ fn frame() -> String {
     }
     for (k, x) in [-140.0, 200.0].iter().enumerate() {
         body += &format!("    sketch tube{k}_s on origin.zx {{\n        c = circle(center = [385 mm, {}], radius = 18 mm)\n    }}\n", mm(*x));
-        body += &format!("    feature tube{k} = extrude(profile = sketch.tube{k}_s, distance = 400 mm, symmetric, mode = add)\n");
+        body += &format!("    feature tube{k} = extrude(profile = sketch.tube{k}_s, distance = 400 mm, symmetric = true, mode = add)\n");
     }
     part(
         "seat_frame",
@@ -114,7 +114,7 @@ fn armrest() -> String {
         "polycarbonate",
         "An armrest between two seats, on a post from the seat frame.",
         &format!(
-            "{}    feature body = extrude(profile = sketch.s, distance = 40 mm, symmetric)\n",
+            "{}    feature body = extrude(profile = sketch.s, distance = 40 mm, symmetric = true)\n",
             polygon("s", "origin.zx", &pts)
         ),
         "body",

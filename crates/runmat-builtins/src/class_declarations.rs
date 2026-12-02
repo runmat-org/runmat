@@ -13,13 +13,11 @@ mod optimization_exitflag;
 mod optimization_model;
 mod optimization_problem;
 mod optimization_variable;
-mod portfolio;
 pub use arrays::{
     CALENDAR_DAYS_PROPERTY, CALENDAR_MONTHS_PROPERTY, DATETIME_SERIAL_PROPERTY,
     DLARRAY_DATA_PROPERTY, DURATION_DAYS_PROPERTY,
 };
 pub use layers::*;
-pub use portfolio::{PortfolioCall, PortfolioProperty};
 
 /// Borrow the immutable shape protocol without rebuilding class/member
 /// declarations on each runtime structural query.
@@ -547,10 +545,14 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
         || identity.is(standard::METADATA_DYNAMIC_PROPERTY)
         || identity.is(standard::UNIT_TEST_CASE)
         || identity.is(standard::UNIT_TEST_RUNNER_PLUGIN)
+        || identity.is(standard::IO_DATASTORE)
     {
         (Some(standard::HANDLE), ClassKind::Handle)
     } else if identity.is(standard::METADATA_PROPERTY)
         || identity.is(standard::UNIT_TEST_PARALLELIZABLE)
+        || identity.is(standard::IO_DATASTORE_SUBSETTABLE)
+        || identity.is(standard::NNET_LAYER)
+        || identity.is(standard::NNET_FORMATTABLE)
     {
         (None, ClassKind::Value)
     } else {
@@ -575,6 +577,14 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                 },
             })
             .collect()
+    } else if identity.is(standard::NNET_LAYER) {
+        NNET_LAYER_PROPERTIES
+            .into_iter()
+            .map(|name| ExternalPropertyDeclaration {
+                name: name.into(),
+                attributes: PropertyAttributes::default(),
+            })
+            .collect()
     } else {
         Vec::new()
     };
@@ -584,12 +594,28 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
         kind,
         is_sealed: false,
         is_abstract: identity.is(standard::UNIT_TEST_RUNNER_PLUGIN)
-            || identity.is(standard::UNIT_TEST_PARALLELIZABLE),
+            || identity.is(standard::UNIT_TEST_PARALLELIZABLE)
+            || identity.is(standard::IO_DATASTORE)
+            || identity.is(standard::IO_DATASTORE_SUBSETTABLE)
+            || identity.is(standard::NNET_LAYER)
+            || identity.is(standard::NNET_FORMATTABLE),
         properties,
         methods,
         array_shape: None,
     })
 }
+
+/// The public properties of `nnet.layer.Layer`, the base class of custom
+/// deep learning layers.
+pub const NNET_LAYER_PROPERTIES: [&str; 7] = [
+    "Name",
+    "Description",
+    "Type",
+    "NumInputs",
+    "NumOutputs",
+    "InputNames",
+    "OutputNames",
+];
 
 pub fn standard_class_is_subclass(
     class_name: &ClassIdentity,

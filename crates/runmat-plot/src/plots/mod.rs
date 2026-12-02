@@ -32,6 +32,7 @@ pub mod stairs;
 pub mod stem;
 mod stroke;
 pub mod surface;
+pub mod text_markup;
 pub mod volume;
 
 pub use area::{AreaGpuSource, AreaPlot};

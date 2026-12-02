@@ -38,10 +38,7 @@ fn a_pipe_run_is_piping() {
 
 #[test]
 fn three_sweeps_are_runs_whatever_their_material() {
-    let text = r#"runmat 0.7
-std 1
-
-part ducts {
+    let text = r#"part ducts {
     sketch p on origin.xy {
         c = circle(center = [0 mm, 0 mm], radius = 5 mm)
     }
@@ -85,10 +82,7 @@ fn a_part_with_sheet_metal_features_is_sheet_metal() {
 
 #[test]
 fn datums_alone_are_a_reference_skeleton() {
-    let text = r#"runmat 0.7
-std 1
-
-part skeleton {
+    let text = r#"part skeleton {
     feature deck = plane.offset(base = origin.xy, distance = 40 in)
     feature wall = plane.offset(base = origin.yz, distance = 120 in)
 }

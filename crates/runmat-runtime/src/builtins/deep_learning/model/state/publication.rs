@@ -45,6 +45,12 @@ pub(in crate::builtins::deep_learning) fn admit_updates(
             batch = Some(current);
         }
     }
+    let layers = super::super::layer_collection::stored_layers(network, function)?;
+    for key in schema::statistic_keys(layers, function)? {
+        if let Some(tensor) = supplied.remove(&(key.layer_index, key.role)) {
+            schema::validate_value(&Value::Tensor(tensor.clone()), &key, function)?;
+        }
+    }
     if !supplied.is_empty() {
         return Err(deep_learning_error(
             function,
@@ -77,17 +83,31 @@ pub(in crate::builtins::deep_learning) fn publish_updates(
             ));
         }
     }
-    let mut keys = Vec::with_capacity(rows.len());
-    let mut values = Vec::with_capacity(rows.len());
-    for row in rows {
-        let value = supplied.remove(&(row.key.layer_index, row.key.role));
+    let layers = super::super::layer_collection::stored_layers(network, function)?;
+    // Stored recurrent rows and the statistic rows the layers own, in layer order.
+    let mut current: Vec<(StateKey, Option<&Value>)> = rows
+        .into_iter()
+        .map(|row| (row.key, Some(row.value)))
+        .collect();
+    for key in schema::statistic_keys(layers, function)? {
+        let Value::Object(layer) = &layers[key.layer_index] else {
+            unreachable!("statistic keys name layer objects")
+        };
+        let value = layer.properties().get(key.role.name());
+        current.push((key, value));
+    }
+    current.sort_by_key(|(key, _)| key.layer_index);
+    let mut keys = Vec::with_capacity(current.len());
+    let mut values = Vec::with_capacity(current.len());
+    for (key, stored) in current {
+        let value = supplied.remove(&(key.layer_index, key.role));
         if let Some(value) = &value {
-            schema::validate_value(value, &row.key, function)?;
+            schema::validate_value(value, &key, function)?;
         }
         values.push(super::super::parameters::public_value(
-            value.as_ref().or(Some(row.value)),
+            value.as_ref().or(stored),
         )?);
-        keys.push(row.key);
+        keys.push(key);
     }
     if !supplied.is_empty() {
         return Err(deep_learning_error(
@@ -96,8 +116,7 @@ pub(in crate::builtins::deep_learning) fn publish_updates(
         ));
     }
     let result = table::table(&keys, values, function)?;
-    let layers = super::super::layer_collection::stored_layers(network, function)?;
-    table::validate_canonical(layers, &result, function)?;
+    table::validate_public(layers, &result, function)?;
     Ok(result)
 }
 

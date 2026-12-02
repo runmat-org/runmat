@@ -656,6 +656,21 @@ impl Parser {
             end = token.end;
             self.pos += 1;
         }
+        if self.pos > start_index {
+            if let Some(after) = self.skip_task_argument_suffix(verb, self.pos) {
+                // `buildtool test("tests",OutputDetail="concise")`: the
+                // parenthesized task arguments belong to the same word.
+                for index in self.pos..after {
+                    let token = &self.tokens[index];
+                    if index > self.pos && !self.tokens_adjacent(index - 1, index) {
+                        text.push(' ');
+                    }
+                    text.push_str(&token.lexeme);
+                    end = token.end;
+                }
+                self.pos = after;
+            }
+        }
 
         if self.pos == start_index {
             None
@@ -686,12 +701,50 @@ impl Parser {
             }
             index += 1;
         }
+        if index > start {
+            if let Some(after) = self.skip_task_argument_suffix(verb, index) {
+                index = after;
+            }
+        }
 
         if index == start {
             false
         } else {
             *offset += index - start;
             true
+        }
+    }
+
+    /// The index after a parenthesized task-argument list written directly
+    /// after a `buildtool` task name, or `None` when there is none. The list
+    /// must close on the same statement line.
+    fn skip_task_argument_suffix(&self, verb: &str, index: usize) -> Option<usize> {
+        if !verb.eq_ignore_ascii_case("buildtool")
+            || !matches!(
+                self.tokens.get(index).map(|t| &t.token),
+                Some(Token::LParen)
+            )
+            || !self.tokens_adjacent(index - 1, index)
+            || !self.tokens.get(index - 1)?.token.can_be_identifier()
+        {
+            return None;
+        }
+        let mut depth = 0usize;
+        let mut cursor = index;
+        loop {
+            match &self.tokens.get(cursor)?.token {
+                Token::LParen | Token::LBracket | Token::LBrace => depth += 1,
+                Token::RParen | Token::RBracket | Token::RBrace => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        return Some(cursor + 1);
+                    }
+                }
+                Token::Newline => return None,
+                Token::Semicolon if depth == 1 => return None,
+                _ => {}
+            }
+            cursor += 1;
         }
     }
 

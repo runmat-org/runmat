@@ -13,9 +13,6 @@ The finished plate is 60 mm square and 5 mm thick, with a center bore for the mo
 Run New Part in the Desktop, or create `motor_plate.part` in the project folder. Every design file starts with the language version and the standard library version, then one `part` block named after the file:
 
 ```part file=empty_plate.part
-runmat 0.7
-std 1
-
 part empty_plate {
 }
 ```
@@ -25,9 +22,6 @@ part empty_plate {
 A sketch lies on a plane and holds lines, arcs and circles. Constraints fix its shape: here the square's corner is fixed at the origin, its sides are horizontal and vertical, and its two sides are equal. `extrude` turns the closed profile into a solid.
 
 ```part file=plate_sketch.part
-runmat 0.7
-std 1
-
 part plate_sketch {
     sketch outline on origin.xy {
         bottom = line(start = [0 mm, 0 mm], end = [60 mm, 0 mm])
@@ -70,10 +64,15 @@ Replace each literal with `input.size` or `input.thickness`. The Properties pane
 
 `hole` drills one hole at each key of `at`, starting on a planar face. The keys name each hole's faces, so the bore's wall is `feature.bore.face.wall(c)`. `fillet` rounds the four vertical corner edges, each named as the edge between two side faces of the extrude.
 
-```part file=motor_plate.part
-runmat 0.7
-std 1
+The part's material is declared in the project's `materials.module`, which the part imports:
 
+```module file=materials.module
+/// Aluminum 6061
+material aluminum_6061 = { mass_density = 2700 kg/m^3 }
+```
+
+```part file=motor_plate.part
+import { aluminum_6061 } from "./materials.module"
 part motor_plate {
     input size : length = { default = 60 mm, minimum = 40 mm, maximum = 120 mm }
     input thickness : length = 5 mm
@@ -92,29 +91,29 @@ part motor_plate {
     }
     feature body = extrude(profile = sketch.outline, distance = input.thickness)
 
-    feature bore = hole(face = feature.body.face.end, at = { c = point(input.size / 2, input.size / 2, input.thickness) }, diameter = 22 mm, through_all)
+    feature bore = hole(face = feature.body.face.end, at = { c = point(input.size / 2, input.size / 2, input.thickness) }, diameter = 22 mm, through_all = true)
     feature mount = hole(
         face = feature.body.face.end,
         at = { a = point(input.inset, input.inset, input.thickness), b = point(input.size - input.inset, input.inset, input.thickness), c = point(input.size - input.inset, input.size - input.inset, input.thickness), d = point(input.inset, input.size - input.inset, input.thickness) },
-        through_all,
-        spec = { standard = iso, size = M3 }
+        through_all = true,
+        spec = { standard = iso, size = M3 },
     )
     feature corners = fillet(
         edges = [
             edges_between(feature.body.face.side(outline.bottom), feature.body.face.side(outline.right)),
             edges_between(feature.body.face.side(outline.right), feature.body.face.side(outline.top)),
             edges_between(feature.body.face.side(outline.top), feature.body.face.side(outline.left)),
-            edges_between(feature.body.face.side(outline.left), feature.body.face.side(outline.bottom))
+            edges_between(feature.body.face.side(outline.left), feature.body.face.side(outline.bottom)),
         ],
-        radius = 4 mm
+        radius = 4 mm,
     )
 
-    output motor_plate = { body = feature.body.body, part_number = "MP-060", material = "material.aluminum_6061" }
+    output motor_plate = { body = feature.body.body, part_number = "MP-060", material = material.aluminum_6061 }
 
     region seat : face = { select = [feature.body.face.start], expect = exactly_one, label = "Motor seat" }
-    region bolts : face = { select = [feature.mount.face.wall(a), feature.mount.face.wall(b), feature.mount.face.wall(c), feature.mount.face.wall(d)], expect = at_least_one, label = "Mounting bores" }
-    publish seat = region(region = seat)
-    publish thickness = value(input = thickness)
+    region bolts : face = { select = [feature.mount.face.wall(a), feature.mount.face.wall(b), feature.mount.face.wall(c), feature.mount.face.wall(d)], expect = one_or_more, label = "Mounting bores" }
+    export seat = region(region = seat)
+    export thickness = value(input = thickness)
 }
 ```
 
@@ -126,7 +125,7 @@ Three statements at the end make the part usable by other files:
 
 - `output motor_plate` declares the delivered part: its body, part number and material. The material sets the density for mass properties and the material a study assigns.
 - `region seat` and `region bolts` name face sets and check them: `expect = exactly_one` makes the check fail if an edit splits or removes the seat face. A study loads `bolts` by name, and the name survives every edit that keeps those faces.
-- `publish` makes the seat region and the thickness readable by assemblies and other parts.
+- `export` makes the seat region and the thickness readable by assemblies and other parts.
 
 See [Outputs, regions and published values](/docs/mcad/part/regions-and-publish).
 

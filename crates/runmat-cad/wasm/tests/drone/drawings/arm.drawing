@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // The folding arm's production drawing at 2:1 on A3, third-angle projection. The plan view
 // carries the hinge bore (datum B) to the motor axis and the motor's bolt circle; the elevation
 // carries the knuckle's height and the pad's thickness; section A-A runs along the arm through
@@ -9,56 +6,126 @@ std 1
 // underside), as the part's PMI declares them.
 // The right view, which carries datums A and C and the seat's parallelism, draws visible lines
 // only: seen end-on, the holes' and the beam's hidden lines would repeat the plan and elevation.
+import { arm } from "../mechanical/arm/arm.part"
+
 drawing arm {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = iso(name = A3)
         title_block = [
-            { label = "Title", source = { source = literal, text = "Folding arm, front" } },
-            { label = "Part number", source = { source = property, name = part_number } },
-            { label = "Material", source = { source = property, name = material } },
-            { label = "Drawn", source = { source = literal, text = "RunMat Design" } },
-            { label = "Scale", source = { source = scale } },
-            { label = "Sheet", source = { source = sheet_number } },
-            { label = "Rev", source = { source = revision } },
-            { label = "Date", source = { source = literal, text = "2026-11-05" } }
+            { label = Title, source = literal(text = "Folding arm, front") },
+            { label = "Part number", source = property(name = part_number) },
+            { label = Material, source = property(name = material) },
+            { label = Drawn, source = literal(text = "RunMat Design") },
+            { label = Scale, source = scale() },
+            { label = Sheet, source = sheet_number() },
+            { label = Rev, source = revision() },
+            { label = Date, source = literal(text = "2026-11-05") },
         ]
     }
 
-    sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }
+    sheet s1 {
+        format = a3
+        scale = 2/1
+        projection = third_angle
 
-    view front = standard(orientation = front, sheet = "1", model = { part = arm, from = "../mechanical/arm" }, at = [157, 164], display = hidden_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = { part = arm, from = "../mechanical/arm" }, at = [157, 217], display = hidden_lines)
-    view right = projected(from = front, direction = right, sheet = "1", model = { part = arm, from = "../mechanical/arm" }, at = [299, 164], display = visible_lines)
-    view a_a = section(
-        from = top,
-        plane = feature.pad.face.side(pad_s.c),
-        label = A,
-        sheet = "1",
-        model = { part = arm, from = "../mechanical/arm" },
-        at = [150, 88],
-        display = hidden_lines
-    )
-    view b = detail(
-        from = top,
-        center = feature.bores.face.side(bores_s.pin),
-        radius = 9 mm,
-        label = B,
-        sheet = "1",
-        model = { part = arm, from = "../mechanical/arm" },
-        at = [364, 214],
-        scale = [3, 1],
-        display = hidden_lines
-    )
-    view iso = standard(orientation = isometric, sheet = "1", model = { part = arm, from = "../mechanical/arm" }, at = [339, 102], scale = [1, 1], display = visible_lines)
+        view front = standard(orientation = front, model = arm, at = [157, 164] mm, display = hidden_lines)
+        view top = projected(from = front, direction = up, model = arm, at = [157, 217] mm, display = hidden_lines)
+        view right = projected(from = front, direction = right, model = arm, at = [299, 164] mm, display = visible_lines)
+        view a_a = section(
+            from = top,
+            plane = feature.pad.face.side(pad_s.c),
+            label = A,
+            model = arm,
+            at = [150, 88] mm,
+            display = hidden_lines,
+        )
+        view b = detail(
+            from = top,
+            center = feature.bores.face.side(bores_s.pin),
+            radius = 9 mm,
+            label = B,
+            model = arm,
+            at = [364, 214] mm,
+            scale = 3/1,
+            display = hidden_lines,
+        )
+        view iso = standard(
+            orientation = isometric,
+            model = arm,
+            at = [339, 102] mm,
+            scale = 1/1,
+            display = visible_lines,
+        )
 
-    annotation knuckle_height = dimension(style = linear, references = [feature.knuckle.face.start, feature.knuckle.face.end], view = front)
+        table notes = notes(
+            rows = [
+                "MATERIAL: {material}, [0/0/90/0]S PREPREG LAYUP, 2.0 MM MIN WALL.",
+                "FINISH: MATTE CLEAR COAT, SEAT AND BORE MASKED.",
+                "BREAK SHARP EDGES 0.2 MAX.",
+                "DIMENSIONS IN MM. UNTOLERANCED: ISO 2768-m.",
+                "PART MARK {part_number} NEAR THE KNUCKLE.",
+            ],
+            width = 185 mm,
+            at = [25, 51] mm,
+        )
+        table revisions = revision(
+            rows = [
+                {
+                    rev = A
+                    description = "Initial release"
+                    date = "2026-10-28"
+                    by = "RunMat Design"
+                },
+                {
+                    rev = B
+                    description = "Motor seat to 4x M2 on 12 BC; bore H8"
+                    date = "2026-11-05"
+                    by = "RunMat Design"
+                },
+                {
+                    rev = C
+                    description = "Layup to [0/0/90/0]s for rear-arm flap mode"
+                    date = "2026-11-06"
+                    by = "RunMat Design"
+                },
+            ],
+            at = [410, 287] mm,
+        )
+    }
+
+    annotation knuckle_height = dimension(
+        style = linear,
+        references = [feature.knuckle.face.start, feature.knuckle.face.end],
+        view = front,
+    )
     annotation pad_thickness = dimension(style = linear, references = [feature.pad.face.start, feature.pad.face.end], view = front)
     // The overall length over the knuckle and the pad, a reference dimension: the toleranced
     // bore-to-motor distance and the two radii set it.
-    annotation overall_length = dimension(style = linear, references = [feature.knuckle.face.side(knuckle_b.c), feature.pad.face.side(pad_s.c)], condition = max, reference = true, view = top)
-    annotation pin_to_motor = dimension(style = linear, references = [feature.bores.face.side(bores_s.pin), feature.pad.face.side(pad_s.c)], pmi = pin_to_motor, view = top)
-    annotation bolt_circle = dimension(style = linear, references = [feature.motor_holes.face.wall(c), feature.motor_holes.face.wall(a)], pmi = motor_bolt_circle, view = top)
-    annotation pin_bore = dimension(style = diameter, references = [feature.bores.face.side(bores_s.pin)], pmi = pin_bore, view = b)
+    annotation overall_length = dimension(
+        style = linear,
+        references = [feature.knuckle.face.side(knuckle_b.c), feature.pad.face.side(pad_s.c)],
+        reference = true,
+        condition = max,
+        view = top,
+    )
+    annotation pin_to_motor = dimension(
+        style = linear,
+        references = [feature.bores.face.side(bores_s.pin), feature.pad.face.side(pad_s.c)],
+        pmi = pin_to_motor,
+        view = top,
+    )
+    annotation bolt_circle = dimension(
+        style = linear,
+        references = [feature.motor_holes.face.wall(c), feature.motor_holes.face.wall(a)],
+        pmi = motor_bolt_circle,
+        view = top,
+    )
+    annotation pin_bore = dimension(
+        style = diameter,
+        references = [feature.bores.face.side(bores_s.pin)],
+        pmi = pin_bore,
+        view = b,
+    )
     annotation motor_holes = hole_callout(hole = feature.motor_holes.face.wall(a), view = top)
     annotation datum_a = datum_symbol(label = A, view = right)
     annotation datum_b = datum_symbol(label = B, view = b)
@@ -68,26 +135,4 @@ drawing arm {
     annotation seat_parallel = gdt(tolerance = seat_parallel, view = right)
     annotation seat_finish = surface_finish(on = feature.pad.face.end, view = front)
     annotation bore_finish = surface_finish(on = feature.bores.face.side(bores_s.pin), view = a_a)
-    table notes = notes(
-        rows = [
-            "MATERIAL: {material}, [0/0/90/0]S PREPREG LAYUP, 2.0 MM MIN WALL.",
-            "FINISH: MATTE CLEAR COAT, SEAT AND BORE MASKED.",
-            "BREAK SHARP EDGES 0.2 MAX.",
-            "DIMENSIONS IN MM. UNTOLERANCED: ISO 2768-m.",
-            "PART MARK {part_number} NEAR THE KNUCKLE."
-        ],
-        width = 185 mm,
-        sheet = "1",
-        at = [25, 51]
-    )
-
-    table revisions = revision(
-        rows = [
-            { rev = "A", description = "Initial release", date = "2026-10-28", by = "RunMat Design" },
-            { rev = "B", description = "Motor seat to 4x M2 on 12 BC; bore H8", date = "2026-11-05", by = "RunMat Design" },
-            { rev = "C", description = "Layup to [0/0/90/0]s for rear-arm flap mode", date = "2026-11-06", by = "RunMat Design" }
-        ],
-        sheet = "1",
-        at = [410, 287]
-    )
 }

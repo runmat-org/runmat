@@ -49,7 +49,7 @@ impl<'a, 'b> Run<'a, 'b> {
         (dot(n, frame.z).abs() > 1.0 - 1e-9).then(|| dot(sub(g.centroid, frame.origin), frame.z))
     }
 
-    fn face_entity(
+    pub(super) fn face_entity(
         &mut self,
         i: usize,
         id: &FeatureId,

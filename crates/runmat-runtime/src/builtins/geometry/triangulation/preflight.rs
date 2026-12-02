@@ -28,7 +28,8 @@ fn numeric_shape(value: &Value, builtin: &'static str) -> BuiltinResult<(usize, 
             ))
         }
         other => Err(invalid(format!(
-            "{builtin}: expected numeric input, got {other:?}"
+            "{builtin}: expected numeric input, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

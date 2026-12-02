@@ -168,8 +168,10 @@ pub(super) fn add(c: &mut Catalog) {
         .inputs(vec![
             text("name", "Harness", Some("USB")),
             text("interface", "Interface", Some("usb2")),
-            point("from", "From"),
-            point("to", "To"),
+            // Where the drawing starts and ends, as a bus's: the file records the harness and its
+            // interface, so Edit reopens it without them.
+            point("from", "From").optional(),
+            point("to", "To").optional(),
         ])
         .preview()
         .edit(place("harness", Section::Wires)),
@@ -252,7 +254,6 @@ pub(super) fn add(c: &mut Catalog) {
                 .if_filled("bus")
                 .help("The bus member channel 0 takes."),
         ])
-        .when(selected_one(&[K::SheetSymbol]))
         .edit(place("binding", Section::Components)),
         sch(
             "schematic.no-erc",
@@ -364,8 +365,8 @@ pub(super) fn add(c: &mut Catalog) {
             "Search the library and manufacturer parts, and place one on the sheet.",
         )
         .inputs(vec![
-            text("query", "Search", Some("buck regulator 36 V")),
-            flag("in_stock", "In stock only", true),
+            catalog_part("part", "Part")
+                .help("Search opens here: libraries opened beside the circuit and the checked part vendors."),
             text("designator", "Designator", Some("U?")).optional(),
         ])
         .edit(place("component", Section::Components)),
@@ -574,6 +575,7 @@ pub(super) fn add(c: &mut Catalog) {
             .desc("Delete the selected items.")
             .when(selected(&[
                 K::Component,
+                K::SheetSymbol,
                 K::Wire,
                 K::Track,
                 K::Via,
@@ -581,9 +583,23 @@ pub(super) fn add(c: &mut Catalog) {
                 K::Keepout,
                 K::Room,
                 K::Rule,
+                K::BoardOutline,
+                K::Analysis,
+                K::Probe,
+                K::Dimension,
+                K::Annotation,
+                K::Pad,
+                K::Port,
+                K::NoErc,
+                K::PowerPort,
+                K::Directive,
+                K::Bus,
+                K::Harness,
+                K::NetLabel,
             ]))
             .on(&[
                 K::Component,
+                K::SheetSymbol,
                 K::Wire,
                 K::Track,
                 K::Via,
@@ -591,6 +607,19 @@ pub(super) fn add(c: &mut Catalog) {
                 K::Keepout,
                 K::Room,
                 K::Rule,
+                K::BoardOutline,
+                K::Analysis,
+                K::Probe,
+                K::Dimension,
+                K::Annotation,
+                K::Pad,
+                K::Port,
+                K::NoErc,
+                K::PowerPort,
+                K::Directive,
+                K::Bus,
+                K::Harness,
+                K::NetLabel,
             ])
             .edit(edit(EditOp::Remove, Section::Components)),
     ]);

@@ -117,8 +117,8 @@ pub(super) fn parse_order(value: &Value) -> BuiltinResult<Option<usize>> {
         Value::Num(n) => parse_numeric_order(*n).map(Some),
         Value::Tensor(t) if tensor_element_len(t) == 1 => parse_tensor_order(t).map(Some),
         other => Err(diff_invalid_argument(format!(
-            "diff: order must be a non-negative integer scalar, got {:?}",
-            other
+            "diff: order must be a non-negative integer scalar, got {}",
+            crate::value_text!(other)
         ))),
     }
 }
@@ -170,8 +170,8 @@ pub(super) fn parse_dimension_arg(value: &Value) -> BuiltinResult<Option<usize>>
             .map(Some)
             .map_err(diff_invalid_argument),
         other => Err(diff_invalid_argument(format!(
-            "diff: dimension must be a positive integer scalar, got {:?}",
-            other
+            "diff: dimension must be a positive integer scalar, got {}",
+            crate::value_text!(other)
         ))),
     }
 }

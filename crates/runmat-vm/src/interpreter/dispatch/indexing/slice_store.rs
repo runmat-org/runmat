@@ -24,14 +24,19 @@ pub(super) async fn dispatch(
             let rhs = stack
                 .pop()
                 .expect("validated assignment window contains RHS");
-            let rhs_dims = runmat_runtime::indexing::value::shape_borrowed(&rhs);
-            let rhs_shape: &[usize] = rhs_dims
-                .as_ref()
-                .map_or(&[1, 1], |dimensions| dimensions.as_slice());
+            let rhs_dimensions = runmat_runtime::indexing::value::shape_borrowed(&rhs);
             let plan_mode = if delete {
                 IndexedStorePlanMode::Bounded
             } else {
-                IndexedStorePlanMode::Grow { rhs_shape }
+                match (&rhs_dimensions, &rhs) {
+                    (Some(dimensions), _) => IndexedStorePlanMode::GrowFrom {
+                        rhs_shape: dimensions.as_slice(),
+                    },
+                    (None, Value::Complex(..)) => {
+                        IndexedStorePlanMode::GrowFrom { rhs_shape: &[1, 1] }
+                    }
+                    (None, _) => IndexedStorePlanMode::Grow,
+                }
             };
             let base = stack.pop().ok_or(crate::interpreter::errors::mex(
                 "StackUnderflow",

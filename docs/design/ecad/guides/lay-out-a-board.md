@@ -11,59 +11,54 @@ This guide lays out the pressure sensor from [Draw a schematic](/docs/ecad/guide
 Start the board from the circuit's board tab, or create the file. It names its circuit by symbol, then sets the board edge, the layer stack and the fabricator's minimums:
 
 ```circuit file=baro.circuit
-runmat 0.7
-std 1
-
 circuit baro {
     root = main
     net_class power = { track_width = "0.40 mm", clearance = "0.20 mm" }
 
     sheet main {
-        component J1 = { part = "CONN-SH-4P" }
-        component U1 = { part = "LDO-3V3-SOT23" }
-        component C1 = { part = "C0805-1U" }
-        component C2 = { part = "C0402-1U" }
-        component R1 = { part = "R0402-4K7" }
-        component R2 = { part = "R0402-4K7" }
-        component R3 = { part = "R0402-1K" }
-        component D1 = { part = "LED0603-G" }
-        component U2 = { part = "BARO-LGA8" }
-        component C3 = { part = "C0402-1U" }
+        component J1 : "CONN-SH-4P"
+        component U1 : "LDO-3V3-SOT23"
+        component C1 : "C0805-1U"
+        component C2 : "C0402-1U"
+        component R1 : "R0402-4K7"
+        component R2 : "R0402-4K7"
+        component R3 : "R0402-1K"
+        component D1 : "LED0603-G"
+        component U2 : "BARO-LGA8"
+        component C3 : "C0402-1U"
         net GND = { class = power, global = true, power_flag = true }
         net VIN = { class = power, power_flag = true }
         net "+3V3" = { class = power, global = true }
-        connect = [net.VIN, "J1.1", U1.VIN, U1.EN, "C1.1"]
-        connect = [net.SDA, "J1.2", "R1.2", U2.SDA]
-        connect = [net.SCL, "J1.3", "R2.2", U2.SCL]
-        connect = [net.GND, "J1.4", U1.GND, "C1.2", "C2.2", D1.K, U2.GND, U2.SDO, "C3.2"]
-        connect = ["net.+3V3", U1.VOUT, "C2.1", "R1.1", "R2.1", "R3.1", U2.VDD, U2.VDDIO, U2.CSB, "C3.1"]
-        connect = [net.LED, "R3.2", D1.A]
+        connect [net.VIN, J1."1", U1.VIN, U1.EN, C1."1"]
+        connect [net.SDA, J1."2", R1."2", U2.SDA]
+        connect [net.SCL, J1."3", R2."2", U2.SCL]
+        connect [net.GND, J1."4", U1.GND, C1."2", C2."2", D1.K, U2.GND, U2.SDO, C3."2"]
+        connect [net."+3V3", U1.VOUT, C2."1", R1."1", R2."1", R3."1", U2.VDD, U2.VDDIO, U2.CSB, C3."1"]
+        connect [net.LED, R3."2", D1.A]
         no_erc = [U1.NC]
     }
 }
 ```
 
 ```circuit.layout file=baro.circuit.layout
-runmat 0.7
-std 1
-
-use circuit baro
+import { baro } from "./baro.circuit"
 
 layout baro {
-    outline = [[0, 0], [20, 0], [20, 15], [0, 15]]
-    limits = { clearance = 0.15, track = 0.15, via_diameter = 0.45, drill = 0.2, annular = 0.1, hole_to_hole = 0.25, copper_to_edge = 0.3, silk_to_pad = 0.1, microvia_drill = 0.1 }
+    circuit = baro
+    outline = [[0, 0], [20, 0], [20, 15], [0, 15]] mm
+    limits = { clearance = 0.15 mm, track = 0.15 mm, via_diameter = 0.45 mm, drill = 0.2 mm, annular = 0.1 mm, hole_to_hole = 0.25 mm, copper_to_edge = 0.3 mm, silk_to_pad = 0.1 mm, microvia_drill = 0.1 mm }
     net_class power = { track_width = 0.4 mm, clearance = 0.2 mm }
     stackup main {
         finish = ENIG
-        layer "F.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
-        layer core = { kind = core, thickness = 1.51, material = fr4 }
-        layer "B.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
+        layer "F.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
+        layer core = { kind = core, thickness = 1.51 mm, material = fr4 }
+        layer "B.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
     }
 }
 ```
 
-- `use circuit baro` finds the circuit that a `.circuit` file in the same folder declares. A board in another folder adds `from "./<folder>"`.
-- `outline` is the board edge as a ring of points, in millimeters.
+- `import { baro } from "./baro.circuit"` names the circuit the board lays out. A board in another folder writes that folder's path.
+- `outline` is the board edge as a ring of points with one trailing unit.
 - `limits` holds the fabricator's minimums: clearance, track width, via and drill sizes, annular ring, hole spacing, copper-to-edge and silk-to-pad. Every design-rule finding names the limit it broke and where that limit is written.
 - `stackup` lists the layers top to bottom. The Layer stack command writes a stackup for a layer count and a board thickness.
 
@@ -76,13 +71,13 @@ A new board reports the schematic changes it hasn't taken (`board_out_of_sync`).
 ```circuit.layout fragment
 net GND : power
 net "+3V3" : power
-footprint C3 = { package = C0402, at = [14.5, 7.5], rotation = 90, pads = { "1" = "+3V3", "2" = GND } }
+footprint C3 = { package = C0402, at = [14.5, 7.5] mm, rotation = 90 deg, pads = { "1" = "+3V3", "2" = GND } }
 package C0402 = {
     pads = [
-        { number = "1", shape = roundrect, size = [0.5, 0.6], at = [-0.5, 0], layers = smd },
-        { number = "2", shape = roundrect, size = [0.5, 0.6], at = [0.5, 0], layers = smd }
-    ],
-    courtyard = rect([-1, -0.5], [1, 0.5])
+        { number = "1", shape = roundrect, size = [0.5, 0.6] mm, at = [-0.5, 0] mm, layers = smd },
+        { number = "2", shape = roundrect, size = [0.5, 0.6] mm, at = [0.5, 0] mm, layers = smd },
+    ]
+    courtyard = rect([-1, -0.5] mm, [1, 0.5] mm)
 }
 ```
 
@@ -112,12 +107,25 @@ Route draws tracks for a net on a copper layer, and a via joins the net's copper
 net GND : power
 net "+3V3" : power
 net SDA
-track "+3V3" = { layer = F.Cu, width = 0.4, from = [7, 7.5], to = [11, 7.5] }
-track SDA = { layer = F.Cu, width = 0.2, from = [3, 9], to = [11.4, 9] }
-via GND = { at = [13, 5], size = 0.6, drill = 0.3 }
-pour GND = { name = gnd_bottom, layers = [B.Cu], outline = [[0.5, 0.5], [19.5, 0.5], [19.5, 14.5], [0.5, 14.5]], priority = 1 }
+route "+3V3" = {
+    tracks = [
+        { layer = F.Cu, width = 0.4 mm, from = [7, 7.5] mm, to = [11, 7.5] mm },
+    ]
+}
+route SDA = {
+    tracks = [
+        { layer = F.Cu, width = 0.2 mm, from = [3, 9] mm, to = [11.4, 9] mm },
+    ]
+}
+route GND = {
+    vias = [
+        { at = [13, 5] mm, size = 0.6 mm, drill = 0.3 mm },
+    ]
+}
+pour GND = { name = gnd_bottom, layers = [B.Cu], outline = [[0.5, 0.5], [19.5, 0.5], [19.5, 14.5], [0.5, 14.5]] mm, priority = 1 }
 ```
 
+- Each net's copper is one `route <net>` record: its `tracks` and `vias`, one per line. Route adds tracks to the net's route.
 - Route net routes one net.
 - Diff pair routes a pair declared with `diff_pair` in the circuit. Pick either net of the pair. Each net needs one pad at each end. The two tracks leave their pads, merge to the gap you give, and run together at that gap around the board's copper, on the top layer unless you name another. The summary gives each net's length and the skew between them.
 - Select a net to read its routed length in Properties. A net of a declared pair also shows the other net and the pair's skew. DRC checks each declared pair's gap, its uncoupled length and its skew.

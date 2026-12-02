@@ -334,6 +334,10 @@
       "path": "docs/simulation/language/diagnostics-and-tooling.md"
     },
     {
+      "id": "doc:fea/language/converting-to-074",
+      "path": "docs/simulation/language/converting-to-074.md"
+    },
+    {
       "id": "doc:fea/language/guides/first-static-study",
       "path": "docs/simulation/language/guides/first-static-study.md"
     },

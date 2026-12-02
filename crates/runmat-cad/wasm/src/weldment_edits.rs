@@ -21,6 +21,10 @@ use runmat_cad::model::{FeatureKind, SketchGeometry};
 use runmat_cad::syntax::edit::EditFailure;
 use serde_json::{json, Map, Value};
 
+/// The grade a structural member gets when the command names none. The edit declares it in the
+/// project's `materials.module` ([`crate::edit`]).
+pub(crate) const MEMBER_MATERIAL: &str = "s235";
+
 type Values = Map<String, Value>;
 
 /// `40x40x3`, `40 × 40 × 3 mm`, `2 x 0.25 in` → the numbers.
@@ -224,6 +228,91 @@ fn joint_kind(
     Ok(Some(kind))
 }
 
+/// The Structural member form that writes `target` (a structural member's model) again: the
+/// profile's type and its parameters as the Size (`20x30x2` for a 20 x 30 mm tube with a 2 mm
+/// wall), the material, every group's path segments, the corner treatment and the rotation.
+/// `None` when the groups differ in anything but their paths, or the profile is one the form
+/// doesn't offer (a round bar, a standard size, a sketch's region).
+pub(crate) fn member_form(target: &Value) -> Option<Values> {
+    let (profile, mut values) = member_groups_form(target)?;
+    let kind = profile["profile"].as_str()?;
+    let names: &[&str] = match kind {
+        "rect_tube" => &["width", "height", "wall"],
+        "pipe" => &["diameter", "wall"],
+        "angle" => &["a", "b", "thickness"],
+        "channel" | "i_beam" => &["depth", "flange", "web", "flange_thickness"],
+        "flat_bar" => &["width", "thickness"],
+        _ => return None,
+    };
+    let unit = profile[names[0]]["unit"].as_str()?;
+    let standard = match unit {
+        "mm" => "iso",
+        "in" => "ansi",
+        _ => return None,
+    };
+    let mut size = Vec::new();
+    for name in names {
+        let q = &profile[*name];
+        if q["form"] != "quantity" || q["unit"].as_str() != Some(unit) {
+            return None;
+        }
+        size.push(q["value"].as_f64()?.to_string());
+    }
+    values.insert("standard".into(), json!(standard));
+    values.insert("profile".into(), json!(kind));
+    values.insert("size".into(), json!(size.join("x")));
+    values.insert("mirror_profile".into(), json!(false));
+    Some(values)
+}
+
+/// What every group of a structural member (`target`'s model) shares, as the member forms read
+/// it: the groups' profile, and the form values for their path segments, material, corner
+/// treatment and rotation. `None` when the groups differ in anything but their paths.
+pub(crate) fn member_groups_form(target: &Value) -> Option<(&Value, Values)> {
+    if target["weldment"] != "structural_member" {
+        return None;
+    }
+    let groups = target["groups"].as_array()?;
+    let first = groups.first()?;
+    if !["profile", "material", "corner", "rotation"]
+        .iter()
+        .all(|k| groups.iter().all(|g| g[*k] == first[*k]))
+    {
+        return None;
+    }
+    let mut segments = Vec::new();
+    for group in groups {
+        let sketch = group["sketch"].as_str()?;
+        for segment in group["segments"].as_array()? {
+            segments.push(json!(format!("sketch.{sketch}.{}", segment.as_str()?)));
+        }
+    }
+    let mut values = Values::new();
+    // The material as the form's choice names it (`s235` for an imported `S235`); the lowering
+    // spells it as the part imports it. Another material stays as written.
+    if let Some(material) = first["material"].as_str() {
+        let lower = material.to_ascii_lowercase();
+        let choice = ["s235", "al_6061", "stainless_304"].contains(&lower.as_str());
+        values.insert(
+            "material".into(),
+            json!(if choice { lower } else { material.to_owned() }),
+        );
+    }
+    values.insert("segments".into(), Value::Array(segments));
+    if let Some(corner) = first["corner"].as_str() {
+        values.insert("corner".into(), json!(corner));
+    }
+    // The Rotation box takes degrees as a number.
+    match &first["rotation"] {
+        Value::Null => {}
+        q if q["form"] == "quantity" && q["unit"] == "deg" => {
+            values.insert("rotation".into(), json!(q["value"].as_f64()?));
+        }
+        _ => return None,
+    }
+    Some((&first["profile"], values))
+}
+
 /// A Weldments command as its feature's model, or `None` for other commands.
 pub fn weldment_kind(
     command: &str,
@@ -269,7 +358,15 @@ pub fn weldment_kind(
     let material = values
         .get("material")
         .and_then(Value::as_str)
-        .unwrap_or("s235");
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or(MEMBER_MATERIAL);
+    let material = imported_spelling(
+        runmat_cad::model::materials::declared_spelling(
+            material,
+            &picks.document.material_densities,
+        ),
+        picks.text,
+    );
     let groups: Vec<Value> = segments(values, picks)?
         .into_iter()
         .map(|(sketch, segments)| json!({ "sketch": sketch, "segments": segments, "profile": profile, "material": material, "corner": corner, "rotation": rotation }))
@@ -280,12 +377,26 @@ pub fn weldment_kind(
     )))
 }
 
+/// `material` as the part's imports spell it (`import { S235 } from "./materials.module"`), when
+/// one matches it in another case: the form's `s235` is the imported `S235`.
+fn imported_spelling<'a>(material: &'a str, text: &'a str) -> &'a str {
+    text.lines()
+        .filter_map(|l| l.trim().strip_prefix("import"))
+        .filter_map(|l| {
+            l.split_once('{')
+                .and_then(|(_, r)| r.split_once('}'))
+                .map(|(names, _)| names)
+        })
+        .flat_map(|names| names.split(',').map(str::trim))
+        .find(|n| *n != material && n.eq_ignore_ascii_case(material))
+        .unwrap_or(material)
+}
+
 #[cfg(test)]
 mod tests {
-    use crate::runtime::Files;
     use serde_json::{json, Value};
 
-    const FRAME: &str = "runmat 0.7\nstd 1\n\npart frame {\n    sketch layout on origin.xy {\n        bottom = line(start = [0 mm, 0 mm], end = [200 mm, 0 mm])\n        right = line(start = [200 mm, 0 mm], end = [200 mm, 100 mm])\n        top = line(start = [200 mm, 100 mm], end = [0 mm, 100 mm])\n        left = line(start = [0 mm, 100 mm], end = [0 mm, 0 mm])\n    }\n}\n";
+    const FRAME: &str = "part frame {\n    sketch layout on origin.xy {\n        bottom = line(start = [0 mm, 0 mm], end = [200 mm, 0 mm])\n        right = line(start = [200 mm, 0 mm], end = [200 mm, 100 mm])\n        top = line(start = [200 mm, 100 mm], end = [0 mm, 100 mm])\n        left = line(start = [0 mm, 100 mm], end = [0 mm, 0 mm])\n    }\n}\n";
 
     fn run(values: Value) -> Value {
         let request =
@@ -293,7 +404,7 @@ mod tests {
         serde_json::from_str(&crate::edit::edit_json(
             "/p/frame.part",
             FRAME,
-            &Files::new(),
+            &crate::test_materials::files(),
             &request,
         ))
         .unwrap()
@@ -357,7 +468,7 @@ mod tests {
             let out: Value = serde_json::from_str(&crate::edit::edit_json(
                 "/p/frame.part",
                 FRAME,
-                &Files::new(),
+                &crate::test_materials::files(),
                 &request,
             ))
             .unwrap();
@@ -386,7 +497,7 @@ mod tests {
         let out: Value = serde_json::from_str(&crate::edit::edit_json(
             "/p/frame.part",
             FRAME,
-            &Files::new(),
+            &crate::test_materials::files(),
             &request,
         ))
         .unwrap();

@@ -268,6 +268,11 @@ pub struct SerializedAxesMetadata {
     pub next_plot: Option<AxesNextPlot>,
     #[serde(default)]
     pub y_direction: crate::plots::figure::YDirection,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::plots::figure::AxesRulerStyle::is_default"
+    )]
+    pub ruler: crate::plots::figure::AxesRulerStyle,
     #[serde(default, skip_serializing_if = "is_cartesian_axes_kind")]
     pub axes_kind: SerializedAxesKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -317,6 +322,8 @@ pub struct SerializedAxesMetadata {
     pub x_tick_label_rotation: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub y_tick_label_rotation: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick_label_interpreter: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub x_limits: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -387,6 +394,9 @@ pub struct SerializedAxesMetadata {
     pub y_label_style: SerializedTextStyle,
     pub z_label_style: SerializedTextStyle,
     pub legend_style: SerializedLegendStyle,
+    /// `legend(subset, labels)` entry order as figure plot indices; empty is plot order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub legend_order: Vec<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub world_text_annotations: Vec<SerializedTextAnnotation>,
 }

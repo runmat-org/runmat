@@ -31,6 +31,7 @@ pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>
 }
 
 fn decode_canonical(text: &str) -> Result<Vec<u8>, &'static str> {
+    runmat_gc_api::safepoint_poll();
     let bytes = STANDARD
         .decode(text)
         .map_err(|_| "byte payload is not standard base64")?;

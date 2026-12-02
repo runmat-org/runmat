@@ -96,7 +96,7 @@ pub(super) fn labels_from_value(value: Value, name: &str) -> BuiltinResult<Label
             kind: LabelKind::Logical,
         }),
         other => Err(predict_invalid(format!(
-            "predict: {name} must be numeric, logical, string, character, or cellstr labels; got {other:?}"
+            "predict: {name} must be numeric, logical, string, character, or cellstr labels; got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     }
 }

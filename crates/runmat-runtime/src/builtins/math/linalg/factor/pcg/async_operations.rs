@@ -29,7 +29,10 @@ fn matrix_error(error: SparseOperatorError, runtime: &RuntimeContext) -> Runtime
         ),
         other => semantic_error(
             "PcgLinearOperator",
-            format!("pcg coefficient failed: {other:?}"),
+            format!(
+                "pcg coefficient failed: {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         ),
     }
 }

@@ -17,7 +17,9 @@ use std::sync::MutexGuard;
 use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
-use super::common::{default_figure, ERR_PLOTTING_UNAVAILABLE};
+#[cfg(test)]
+use super::common::default_figure;
+use super::common::ERR_PLOTTING_UNAVAILABLE;
 #[cfg(not(all(target_arch = "wasm32", feature = "plot-web")))]
 use super::engine::render_figure;
 pub(crate) use super::error::{
@@ -72,7 +74,7 @@ pub use child_wait::ChildWaitRequest;
 mod axis_label_preparation;
 pub(crate) use axes_modes::{
     set_axis_limit_method_for_axes_for_property, set_hidden_line_removal_for_axes_for_property,
-    set_y_direction_for_axes_for_property,
+    set_ruler_style_for_axes_for_property, set_y_direction_for_axes_for_property,
 };
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
@@ -91,7 +93,7 @@ use property_mutation::PropertyLocation;
 pub(crate) use property_mutation::{
     axes_metadata_snapshot_for_property, axis_display_bounds_snapshot_for_axes_for_property,
     data_aspect_ratio_snapshot_for_axes_for_property, plot_child_handle_snapshot_for_property,
-    select_axes_for_figure_for_property, select_axes_receiver_for_property,
+    screen_size_pixels, select_axes_for_figure_for_property, select_axes_receiver_for_property,
     select_current_figure_if_exists_for_property,
     set_animated_line_maximum_num_points_for_property, set_axes_next_plot_for_property,
     set_axes_position_for_axes_for_property, set_axes_style_for_axes_for_property,
@@ -103,17 +105,18 @@ pub(crate) use property_mutation::{
     set_color_limits_for_axes_for_property, set_data_aspect_ratio_for_axes_for_property,
     set_figure_background_color_for_property, set_figure_name_for_property,
     set_figure_number_title_for_property, set_figure_position_for_property,
-    set_figure_tag_for_property, set_figure_theme_for_property, set_figure_visible_for_property,
+    set_figure_tag_for_property, set_figure_theme_for_property, set_figure_units_for_property,
+    set_figure_user_data_for_property, set_figure_visible_for_property,
     set_grid_enabled_for_axes_for_property, set_heatmap_color_limits_for_property,
     set_heatmap_display_labels_for_property, set_histogram_handle_display_name_for_property,
     set_legend_for_axes_for_property, set_log_modes_for_axes_for_property,
     set_minor_grid_enabled_for_axes_for_property, set_sg_title_properties_for_figure_for_property,
     set_text_annotation_properties_for_axes_for_property,
-    set_text_properties_for_axes_for_property, set_view_for_axes_for_property,
-    set_y_axis_location_for_axes_for_property, try_update_plot_element_for_property,
-    update_area_plot_for_property, update_binscatter_handle_for_plot_for_property,
-    update_errorbar_plot_for_property, update_histogram2_handle_for_plot_for_property,
-    update_histogram_handle_for_plot_for_property,
+    set_text_properties_for_axes_for_property, set_tick_label_interpreter_for_axes_for_property,
+    set_view_for_axes_for_property, set_y_axis_location_for_axes_for_property,
+    try_update_plot_element_for_property, update_area_plot_for_property,
+    update_binscatter_handle_for_plot_for_property, update_errorbar_plot_for_property,
+    update_histogram2_handle_for_plot_for_property, update_histogram_handle_for_plot_for_property,
     update_histogram_handle_metadata_for_plot_for_property,
     update_histogram_plot_data_for_property, update_image_handle_for_plot_for_property,
     update_image_plot_for_property, update_plot_element_for_property,
@@ -150,6 +153,7 @@ use property_mutation::{
     with_annotation_target_mut_for_property, with_axes_target_mut_for_property,
     with_figure_mut_for_property,
 };
+pub(crate) use property_mutation::{AppFigureLanguage, FigureUnits};
 pub(crate) use property_mutation::{PropertyMutationError, PropertyMutationTarget};
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
@@ -264,7 +268,9 @@ pub(crate) use graphics_receiver::{
     axes_receiver_for_alias, existing_plot_child_graphics_receiver,
 };
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-pub(crate) use graphics_receiver::{claim_native_window_placement, record_native_window_position};
+pub(crate) use graphics_receiver::{
+    claim_native_window_placement, observe_presented_figure_size, record_native_window_position,
+};
 use graphics_receiver::{issue_figure_receiver, issue_graphics_receiver};
 #[path = "state/axes_modes.rs"]
 mod axes_modes;
@@ -596,6 +602,19 @@ struct FigureState {
     app_controls: HashMap<u32, app_control::Entry>,
     active_axes: usize,
     tag: String,
+    /// Figure UserData, rooted in the Runtime that set it.
+    user_data: Option<callbacks::GraphicsValueToken>,
+    /// Figure ThemeChangedFcn, prepared in the Runtime that set it.
+    theme_changed: Option<axes_language::LifecycleAction>,
+    /// The callback-queue claim that lets a host palette change run
+    /// ThemeChangedFcn on a Figure with ThemeMode 'auto'.
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    theme_host: Option<figure_theme_callback::host::ThemeHostClaim>,
+    /// Figure Units; Position is stored in pixels.
+    units: FigureUnits,
     line_style_cycles: HashMap<usize, LineStyleCycle>,
     line_color_cycles: HashMap<usize, LineColorCycle>,
     figure_color_order: Option<Vec<Vec4>>,
@@ -618,6 +637,25 @@ struct FigureState {
 }
 
 impl FigureState {
+    /// App Figures, Figures that host callback-bearing app objects and
+    /// Figures with a ThemeChangedFcn outlive the request that created them.
+    /// A ThemeChangedFcn waits for a later host palette change, so closing
+    /// its Figure after the request would drop the callback before it runs.
+    fn keeps_running(&self) -> bool {
+        #[cfg(any(test, feature = "app-ui"))]
+        let has_menus = self.app_menus.has_entries();
+        #[cfg(not(any(test, feature = "app-ui")))]
+        let has_menus = false;
+        self.figure.kind() == FigureKind::Ui
+            || has_menus
+            || !self.app_controls.is_empty()
+            || !self.ui_table_receivers.is_empty()
+            || self
+                .theme_changed
+                .as_ref()
+                .is_some_and(axes_language::LifecycleAction::is_callable)
+    }
+
     fn has_menu_discovery(&self) -> bool {
         #[cfg(any(test, feature = "app-ui"))]
         return self.app_menus.has_entries();
@@ -660,7 +698,10 @@ impl FigureState {
 
     fn blank(kind: FigureKind) -> Figure {
         match kind {
-            FigureKind::Plot => default_figure("", "", ""),
+            // A new Figure has no authored title or labels. Empty strings
+            // here would count as axes settings and draw default axes
+            // before anything is plotted.
+            FigureKind::Plot => Figure::new().with_grid(true),
             FigureKind::Ui => Figure::new_with_kind(kind),
         }
     }
@@ -713,6 +754,14 @@ impl FigureState {
             app_controls: HashMap::new(),
             active_axes: 0,
             tag: String::new(),
+            user_data: None,
+            theme_changed: None,
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            theme_host: None,
+            units: FigureUnits::Pixels,
             line_style_cycles: HashMap::new(),
             line_color_cycles: HashMap::new(),
             figure_color_order: None,
@@ -1273,7 +1322,21 @@ mod app_figure;
 pub(crate) use app_figure::SelectedAppFigure;
 #[path = "state/app_axes.rs"]
 pub(crate) mod app_axes;
+#[path = "state/axes_language.rs"]
+pub(crate) mod axes_language;
+#[path = "state/figure_theme_callback.rs"]
+mod figure_theme_callback;
 pub(crate) use app_axes::{create_app_axes, create_grid_app_axes};
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) use figure_theme_callback::host::{
+    request_host_palette_changed, sync_all_theme_host_requests, sync_theme_host_request,
+};
+pub(crate) use figure_theme_callback::{
+    figure_palette, run_theme_changed, set_figure_theme_changed_for_property, ThemeChangedCallback,
+};
 #[path = "state/app_table.rs"]
 pub(crate) mod app_table;
 #[path = "state/app_control.rs"]
@@ -1633,6 +1696,12 @@ impl PlotTestLockGuard {
 
 #[doc(hidden)]
 pub fn lock_plot_test_registry() -> PlotTestLockGuard {
+    // The registry lock is not reentrant: a second request from the thread
+    // that holds it would wait for itself and hang the whole suite.
+    assert!(
+        !TEST_PLOT_OUTER_LOCK_HELD.with(|flag| flag.get()),
+        "this thread already holds the plot test lock; take it once per test and pass the guard to helpers"
+    );
     // Plot fixtures may also use RNG or acceleration fixtures. Acquire their
     // shared outer guard first so both nesting orders have one lock order.
     #[cfg(test)]
@@ -3262,6 +3331,24 @@ pub fn set_legend_for_axes(
     )
 }
 
+pub fn set_legend_subset_for_axes(
+    handle: FigureHandle,
+    axes_index: usize,
+    subset: &[usize],
+    labels: &[String],
+    style: Option<LegendStyle>,
+) -> Result<f64, FigureError> {
+    property_mutation::set_legend_subset_for_axes_for_property(
+        &PropertyMutationTarget::alias(),
+        handle,
+        axes_index,
+        LegendEdit::Upsert,
+        Some(subset),
+        Some(labels),
+        style,
+    )
+}
+
 pub fn set_log_modes_for_axes(
     handle: FigureHandle,
     axes_index: usize,
@@ -4388,8 +4475,13 @@ fn registry() -> PlotRegistryGuard<'static> {
     });
     let guard = REGISTRY
         .get_or_init(|| Mutex::new(PlotRegistry::default()))
-        .lock()
-        .expect("plot registry poisoned");
+        .lock();
+    // A test that fails while it holds the registry must not make every
+    // later test fail on the poisoned lock, so tests recover the data.
+    #[cfg(test)]
+    let guard = guard.unwrap_or_else(|poisoned| poisoned.into_inner());
+    #[cfg(not(test))]
+    let guard = guard.expect("plot registry poisoned");
     #[cfg(test)]
     {
         PlotRegistryGuard::new(guard, test_lock)
@@ -4572,6 +4664,7 @@ pub fn new_figure_handle() -> FigureHandle {
 pub(crate) fn create_app_figure(
     initial: Figure,
     tag: String,
+    language: AppFigureLanguage,
     check: impl FnOnce() -> BuiltinResult<()>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
     #[cfg(any(test, feature = "app-ui"))]
@@ -4580,13 +4673,14 @@ pub(crate) fn create_app_figure(
     let runtime = runtime.as_ref();
     #[cfg(not(any(test, feature = "app-ui")))]
     let runtime = None;
-    publish_app_figure(initial, tag, None, runtime, "uifigure", check)
+    publish_app_figure(initial, tag, language, None, runtime, "uifigure", check)
 }
 
 /// Publish a complete prepared Figure and return the requested live object.
 fn publish_app_figure(
     initial: Figure,
     tag: String,
+    language: AppFigureLanguage,
     axes_output: Option<usize>,
     runtime: Option<&crate::context::RuntimeContext>,
     builtin: &'static str,
@@ -4609,6 +4703,14 @@ fn publish_app_figure(
     let mut state = FigureState::new_unowned(handle, Some((receiver.clone(), owner)), initial);
     state.control_owner = FigureState::active_control_owner();
     state.tag = tag;
+    state.units = language.units;
+    state.user_data = language
+        .user_data
+        .map(|value| callbacks::retain_value_in_context(runtime, value, builtin))
+        .transpose()?;
+    if let Some(callback) = language.theme_changed {
+        callback.install(&mut state);
+    }
     #[cfg(any(test, feature = "app-ui"))]
     if let Some(runtime) = runtime {
         retirement.arm();
@@ -4640,6 +4742,13 @@ fn publish_app_figure(
         receiver: Some(&receiver),
         scene: Some(&scene),
     });
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    if let Some(runtime) = runtime {
+        figure_theme_callback::host::sync_theme_host_request(runtime, handle, builtin)?;
+    }
     Ok(rooted)
 }
 
@@ -5082,11 +5191,18 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
             .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
         // Clearing replaces the contents and their scene lease. The figure
         // object stays live while child receivers and old scene pins retire.
-        let mut successor = FigureState::new_unowned(
-            handle,
-            state.take_figure_receiver(),
-            FigureState::blank(state.figure.kind()),
-        );
+        // clf removes the figure's children; figure properties (Name,
+        // NumberTitle, Visible, Position, Color, Tag) are kept, as in MATLAB,
+        // where only clf('reset') restores them.
+        // https://www.mathworks.com/help/releases/R2026a/matlab/ref/clf.html
+        let mut blank = FigureState::blank(state.figure.kind());
+        blank.name = state.figure.name.clone();
+        blank.number_title = state.figure.number_title;
+        blank.visible = state.figure.visible;
+        blank.position = state.figure.position;
+        blank.background_color = state.figure.background_color;
+        let mut successor = FigureState::new_unowned(handle, state.take_figure_receiver(), blank);
+        successor.tag = std::mem::take(&mut state.tag);
         #[cfg(any(test, feature = "app-ui"))]
         {
             successor.figure_value = state.figure_value.take();
@@ -5096,6 +5212,8 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
             successor.observed_native_position = state.observed_native_position;
         }
         successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
+        successor.user_data = state.user_data.take();
+        successor.units = state.units;
         successor.control_owner = state.control_owner;
         #[cfg(target_arch = "wasm32")]
         {
@@ -5132,6 +5250,42 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
 
 pub fn close_figure(target: Option<FigureHandle>) -> Result<FigureHandle, FigureError> {
     close_figure_selected(target, |_| true)
+}
+
+/// The exact receiver of every open Figure, by number.
+pub fn figure_receivers() -> Vec<(FigureHandle, GraphicsReceiverRef)> {
+    let reg = registry();
+    reg.figures
+        .iter()
+        .filter_map(|(handle, state)| {
+            state
+                .figure_receiver
+                .clone()
+                .map(|receiver| (*handle, receiver))
+        })
+        .collect()
+}
+
+/// Close a Figure that a finished request left behind, by its exact
+/// receiver. A Figure that keeps running stays open: an app (uifigure)
+/// Figure, a Figure that hosts app controls, menus or tables (the objects
+/// that carry callbacks), and a Figure that a web surface presents.
+/// Returns true when the Figure closed.
+pub fn close_unretained_figure(receiver: &GraphicsReceiverRef) -> bool {
+    let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
+        return false;
+    };
+    if super::web::figure_bound_to_surface(figure, receiver) {
+        return false;
+    }
+    close_figure_selected(Some(FigureHandle::from(figure)), |state| {
+        state
+            .figure_receiver
+            .as_ref()
+            .is_some_and(|current| current.shares_lease(receiver))
+            && !state.keeps_running()
+    })
+    .is_ok()
 }
 
 pub(crate) fn close_figure_receiver(

@@ -341,6 +341,39 @@ pub(crate) fn record_native_window_position(
     true
 }
 
+/// Record a host window resize: the presented Figure viewport size replaces
+/// the Position size, keeping the top edge where it was (a window resized by
+/// its lower-right corner). Returns true when the readback changed.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) fn observe_presented_figure_size(
+    receiver: &GraphicsReceiverRef,
+    scene: &GraphicsSceneLease,
+    [width, height]: [f64; 2],
+) -> bool {
+    if !(width.is_finite() && height.is_finite() && width >= 1.0 && height >= 1.0) {
+        return false;
+    }
+    let current = {
+        let guard = registry();
+        if !figure_scene_matches(&guard, receiver, scene) {
+            return false;
+        }
+        let Some(state) = guard.figures.get(&FigureHandle::from(scene.figure())) else {
+            return false;
+        };
+        state.position_for_property()
+    };
+    let [x, y, old_width, old_height] = current;
+    if (old_width - width).abs() < 0.5 && (old_height - height).abs() < 0.5 {
+        return false;
+    }
+    record_native_window_position(
+        receiver,
+        scene,
+        Some([x, y + old_height - height, width, height]),
+    )
+}
+
 /// Return the retained language object for an exact live entry, or
 /// materialize a handle from the lease for objects without a retained value.
 /// Future operations revalidate the lease.
@@ -2584,12 +2617,16 @@ mod tests {
                 .is_err(),
                 "an unproved UI interaction cannot take the ordinary event path"
             );
-            let ui_axes = crate::builtins::plotting::uiaxes::uiaxes_builtin(
-                Some(runtime.clone()),
-                BuiltinArguments::from_borrowed(std::slice::from_ref(app.value()), Some(&runtime))
+            let ui_axes =
+                futures::executor::block_on(crate::builtins::plotting::uiaxes::uiaxes_builtin(
+                    Some(runtime.clone()),
+                    BuiltinArguments::from_borrowed(
+                        std::slice::from_ref(app.value()),
+                        Some(&runtime),
+                    )
                     .unwrap(),
-            )
-            .unwrap();
+                ))
+                .unwrap();
             attach(ui_axes.value(), Some(app_open.value())).unwrap();
             let app_axes = select(ui_axes.value());
             let (ingress, payload) = app_menu::capture_context_opening(
@@ -3308,15 +3345,16 @@ mod tests {
                 ],
             )
             .unwrap();
-            let mixed_axes = crate::builtins::plotting::uiaxes::uiaxes_builtin(
-                Some(runtime.clone()),
-                BuiltinArguments::from_borrowed(
-                    std::slice::from_ref(clear_figure.value()),
-                    Some(&runtime),
-                )
-                .unwrap(),
-            )
-            .unwrap();
+            let mixed_axes =
+                futures::executor::block_on(crate::builtins::plotting::uiaxes::uiaxes_builtin(
+                    Some(runtime.clone()),
+                    BuiltinArguments::from_borrowed(
+                        std::slice::from_ref(clear_figure.value()),
+                        Some(&runtime),
+                    )
+                    .unwrap(),
+                ))
+                .unwrap();
             attach(mixed_axes.value(), Some(visible_context.value())).unwrap();
             attach(clear_figure.value(), Some(retained_context.value())).unwrap();
             let mixed_children = read_graphics(&runtime, clear_figure.value(), "Children").unwrap();

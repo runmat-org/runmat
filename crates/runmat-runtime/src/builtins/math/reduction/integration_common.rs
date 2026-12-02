@@ -152,7 +152,10 @@ pub(crate) fn parse_optional_dim(name: &str, value: &Value) -> BuiltinResult<Opt
             .map_err(|err| integration_error(name, err)),
         other => Err(integration_error(
             name,
-            format!("{name}: dimension must be a positive integer scalar, got {other:?}"),
+            format!(
+                "{name}: dimension must be a positive integer scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

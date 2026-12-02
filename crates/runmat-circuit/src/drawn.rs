@@ -96,12 +96,18 @@ fn layer_value(board: &Board, values: &Map<String, Value>) -> Result<String, Str
     copper_layer(board, text(values, "layer").unwrap_or("Top"))
 }
 
-/// The net: the `net` field (a net or a pad, track or via pick), else the first picked one.
+/// The net: the `net` field (a net or a pad, track or via pick). A request without the field
+/// (an agent's, a script's) takes the first selected item's net; a form sends the field, and a
+/// field the user left empty is no net, never the selection's.
 fn net(board: &Board, values: &Map<String, Value>, selection: &[String]) -> Option<String> {
-    let picked = ids(values, "net");
-    picked
+    let from: &[String] = if values.contains_key("net") {
+        &[]
+    } else {
+        selection
+    };
+    ids(values, "net")
         .iter()
-        .chain(selection.iter())
+        .chain(from.iter())
         .find_map(|id| net_of_pick(board, id))
 }
 
@@ -111,6 +117,42 @@ fn net_of_pick(board: &Board, id: &str) -> Option<String> {
         return None;
     }
     r.net_on(board).map(|n| board.net_name(n).to_owned())
+}
+
+/// The net of the copper at `at` on any layer: a pad, a track, a via, else a pour's outline.
+pub fn copper_net_at(board: &Board, at: Point) -> Option<String> {
+    let name = |n: crate::layout::NetId| board.net_name(n).to_owned();
+    let dot = crate::geom::shape::Prim::circle(at, 0);
+    if let Some(n) = board
+        .all_pads()
+        .into_iter()
+        .find(|p| p.net.is_some() && p.prim.gap(&dot) <= 0.0)
+        .and_then(|p| p.net)
+    {
+        return Some(name(n));
+    }
+    if let Some(n) = board
+        .vias
+        .values()
+        .find(|v| v.net.is_some() && v.at.dist(at) <= v.diameter as f64 / 2.0)
+        .and_then(|v| v.net)
+    {
+        return Some(name(n));
+    }
+    if let Some(n) = board
+        .tracks
+        .values()
+        .find(|t| t.net.is_some() && t.prims().iter().any(|p| p.gap(&dot) <= 0.0))
+        .and_then(|t| t.net)
+    {
+        return Some(name(n));
+    }
+    board
+        .zones
+        .values()
+        .find(|z| z.net.is_some() && z.outline.contains(at) == Some(true))
+        .and_then(|z| z.net)
+        .map(name)
 }
 
 /// `0.3/0.6` → (drill, diameter).
@@ -182,7 +224,10 @@ pub fn drawn_edit(
                     "click the route's start and at least one more point in the board view".into(),
                 );
             }
-            let net = net(board, values, selection);
+            let net = Some(
+                net(board, values, selection)
+                    .ok_or("pick the route's net: a net, or a pad, track or via on it")?,
+            );
             let layer = layer_value(board, values)?;
             // No width written: the net's width on this layer from its rules (an impedance
             // class's solved width, else its class or board width).
@@ -215,8 +260,19 @@ pub fn drawn_edit(
         }
         "board.place-via" => {
             let at = *pts.first().ok_or("click where the via goes")?;
-            let (drill, diameter) = via_size(text(values, "size").unwrap_or("0.3/0.6"))?;
             let n = board.copper_count();
+            // No net picked: the net of the copper the via lands on (a pad, track, via or pour).
+            let net = net(board, values, selection).or_else(|| copper_net_at(board, at));
+            // No size typed: the via its net's class sets, else 0.3/0.6.
+            let (drill, diameter) = match text(values, "size") {
+                Some(size) => via_size(size)?,
+                None => {
+                    let (rules, _) = crate::board_rules::BoardRules::for_board(board);
+                    rules
+                        .via_for(board, net.as_deref().and_then(|x| board.net(x)))
+                        .unwrap_or((mm(0.3), mm(0.6)))
+                }
+            };
             let span = match text(values, "span").unwrap_or("through") {
                 "blind" => Some((copper_name(0, n), copper_name(1.min(n - 1), n))),
                 "buried" if n > 3 => Some((copper_name(1, n), copper_name(n - 2, n))),
@@ -224,7 +280,7 @@ pub fn drawn_edit(
                 _ => None,
             };
             Ok(BoardEdit::Via {
-                net: net(board, values, selection),
+                net,
                 at,
                 diameter,
                 drill,
@@ -233,17 +289,43 @@ pub fn drawn_edit(
             })
         }
         "board.pour" | "board.fill" => {
-            if command == "board.pour" && text(values, "action").is_some_and(|a| a != "draw") {
-                return Err(format!(
-                    "{} isn't drawn in the board view",
-                    text(values, "action").unwrap_or_default()
-                ));
+            let action = text(values, "action").unwrap_or("draw");
+            let split = command == "board.pour" && action == "split_plane";
+            if command == "board.pour" && action != "draw" && !split {
+                return Err(format!("{action} isn't drawn in the board view"));
             }
             let fill = command == "board.fill";
+            // A split plane is a pour on a plane layer (the first inner layer unless one is
+            // given) above every pour already there, so its net takes its outline out of the plane.
+            let layer = match text(values, "layer") {
+                None if split && board.copper_count() > 2 => copper_name(1, board.copper_count()),
+                _ => layer_value(board, values)?,
+            };
+            let priority = if split {
+                let n = board.copper_count();
+                board
+                    .zones
+                    .values()
+                    .filter(|z| z.layers.iter().any(|&i| copper_name(i, n) == layer))
+                    .map(|z| z.priority + 1)
+                    .max()
+                    .unwrap_or(0)
+            } else {
+                values
+                    .get("priority")
+                    .and_then(serde_json::Value::as_f64)
+                    .map_or(0, |p| p as i32)
+            };
+            // A pour connects to its net; copper with no net is a fill.
+            let outline = polygon(&pts, if fill { "fill" } else { "pour" })?;
+            let net = net(board, values, selection);
+            if !fill && net.is_none() {
+                return Err("pick the pour's net (copper with no net is a fill)".into());
+            }
             Ok(BoardEdit::Pour {
-                net: net(board, values, selection),
-                layers: vec![layer_value(board, values)?],
-                outline: polygon(&pts, if fill { "fill" } else { "pour" })?,
+                net,
+                layers: vec![layer],
+                outline,
                 clearance: if fill {
                     None
                 } else {
@@ -256,24 +338,23 @@ pub fn drawn_edit(
                     Some("none") => PadConnect::None,
                     _ => PadConnect::Thermal,
                 },
-                priority: values
-                    .get("priority")
-                    .and_then(serde_json::Value::as_f64)
-                    .map_or(0, |p| p as i32),
+                priority,
             })
         }
         "board.keepout" => {
-            let applies = text(values, "applies").unwrap_or("all");
-            let all = applies == "all";
-            let copper = all || applies == "copper";
+            // Each kind of item it keeps out, any combination; an unset box keeps it out.
+            let keeps = |id: &str| values.get(id).and_then(Value::as_bool).unwrap_or(true);
             let rules = KeepoutRules {
-                tracks: copper || applies == "tracks",
-                vias: copper || applies == "vias",
-                pads: copper,
-                pours: copper,
-                footprints: all || applies == "components",
+                tracks: keeps("tracks"),
+                vias: keeps("vias"),
+                pads: keeps("pads"),
+                pours: keeps("pours"),
+                footprints: keeps("components"),
                 max_height: None,
             };
+            if !(rules.tracks || rules.vias || rules.pads || rules.pours || rules.footprints) {
+                return Err("tick at least one kind of item for the keepout to keep out".into());
+            }
             let name = text(values, "name")
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("keepout-{}", board.keepouts.len() + 1));
@@ -282,6 +363,7 @@ pub fn drawn_edit(
                 outline: polygon(&pts, "keepout")?,
                 layers: vec![layer_value(board, values)?],
                 rules,
+                replaces: None,
             })
         }
         "board.room" => {
@@ -341,7 +423,11 @@ pub fn drawn_edit(
                 name,
                 outline,
                 members,
+                replaces: None,
             })
+        }
+        "board.outline" if text(values, "source") == Some("enclosure") => {
+            enclosure_outline(values, selection)
         }
         "board.outline" => Ok(BoardEdit::Outline {
             outline: polygon(&pts, "board outline")?,
@@ -378,10 +464,68 @@ pub fn drawn_edit(
                 a,
                 b,
                 offset,
+                replaces: None,
             })
         }
         other => Err(format!("{other} isn't drawn in the board view")),
     }
+}
+
+/// The face a `face` field or the selection names (`face:<reference>`).
+fn picked_face(values: &Map<String, Value>, selection: &[String]) -> Option<String> {
+    ids(values, "face")
+        .into_iter()
+        .chain(selection.iter().cloned())
+        .find(|id| id.starts_with("face:") && id.len() > "face:".len())
+}
+
+/// A ring of `[x, y]` millimetre pairs.
+fn ring_mm(value: &Value) -> Vec<Point> {
+    value
+        .as_array()
+        .map(|points| {
+            points
+                .iter()
+                .filter_map(|xy| {
+                    let xy = xy.as_array()?;
+                    let (x, y) = (xy.first()?.as_f64()?, xy.get(1)?.as_f64()?);
+                    (x.is_finite() && y.is_finite()).then(|| Point::mm(x, y))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `board.outline` From = Enclosure part: the outline of a face of the enclosure part, flat and
+/// parallel to the board. The host evaluates the part (the circuit compiler has no solid
+/// kernel) and sends the face's boundary as `face_outline`: rings of `[x, y]` mm in board
+/// axes, the outer boundary first and each hole after it. A hole becomes a board cutout.
+fn enclosure_outline(
+    values: &Map<String, Value>,
+    selection: &[String],
+) -> Result<BoardEdit, String> {
+    let part = text(values, "part").unwrap_or(crate::commands::ENCLOSURE_PART);
+    let face = picked_face(values, selection)
+        .ok_or_else(|| format!("pick a face of {part} for the board outline"))?;
+    let rings: Vec<Vec<Point>> = values
+        .get("face_outline")
+        .and_then(Value::as_array)
+        .map(|rings| rings.iter().map(ring_mm).filter(|r| r.len() >= 3).collect())
+        .unwrap_or_default();
+    let Some((outer, holes)) = rings.split_first() else {
+        return Err(format!(
+            "{} of {part} isn't a flat face parallel to the board",
+            &face["face:".len()..]
+        ));
+    };
+    let mut outline = polygon(outer, "board outline")?;
+    for hole in holes {
+        let mut ring = polygon(hole, "cutout")?.outer;
+        // Holes wind clockwise.
+        ring.reverse();
+        outline.holes.push(ring);
+    }
+    Ok(BoardEdit::Outline { outline })
 }
 
 /// Where a picked item sits, for dimensions between items.
@@ -413,5 +557,53 @@ mod tests {
         let p = polygon(&cw, "pour").unwrap();
         assert!(area2(&p.outer) > 0);
         assert!(polygon(&cw[..2], "pour").is_err());
+    }
+
+    fn values(v: Value) -> Map<String, Value> {
+        v.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn an_enclosure_face_gives_the_outline_and_its_holes_cutouts() {
+        let v = values(serde_json::json!({
+            "source": "enclosure",
+            "part": "enclosure.part",
+            "face": "face:feature.floor.face.end",
+            "face_outline": [
+                [[0.0, 0.0], [0.0, 30.0], [40.0, 30.0], [40.0, 0.0]],
+                [[10.0, 10.0], [14.0, 10.0], [14.0, 14.0], [10.0, 14.0]]
+            ]
+        }));
+        let Ok(BoardEdit::Outline { outline }) = enclosure_outline(&v, &[]) else {
+            panic!("an outline");
+        };
+        assert!(area2(&outline.outer) > 0, "outer counter-clockwise");
+        assert_eq!(outline.holes.len(), 1);
+        assert!(area2(&outline.holes[0]) < 0, "holes clockwise");
+    }
+
+    #[test]
+    fn an_enclosure_outline_needs_a_flat_face() {
+        // An empty Part is enclosure.part.
+        let none = values(serde_json::json!({ "source": "enclosure" }));
+        assert_eq!(
+            enclosure_outline(&none, &[]).unwrap_err(),
+            "pick a face of enclosure.part for the board outline"
+        );
+        let curved = values(serde_json::json!({
+            "source": "enclosure", "part": "enclosure.part", "face": ["face:feature.boss.face.side"]
+        }));
+        assert_eq!(
+            enclosure_outline(&curved, &[]).unwrap_err(),
+            "feature.boss.face.side of enclosure.part isn't a flat face parallel to the board"
+        );
+        // The selection's face serves when the field is empty.
+        let mut picked = curved.clone();
+        picked.remove("face");
+        picked.insert(
+            "face_outline".into(),
+            serde_json::json!([[[0.0, 0.0], [5.0, 0.0], [5.0, 5.0]]]),
+        );
+        assert!(enclosure_outline(&picked, &["face:feature.lid.face.end".into()]).is_ok());
     }
 }

@@ -486,7 +486,6 @@ pub(crate) async fn parquet_datastore_builtin(
         .flatten();
     let projection = projection.properties()?;
     let cursor = runmat_value::ParquetDatastoreCursor::new(session);
-    #[cfg(not(target_arch = "wasm32"))]
     let (files, cursor) = match super::tall::prepare_parquet_input(runtime.as_ref(), &files)? {
         Some(prepared) => {
             if projection

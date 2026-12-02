@@ -117,7 +117,14 @@ fn with_native_unit(
             "captureSequence",
             "captureMismatch",
         ] {
-            assert!(unit.functions().names.contains_key(name), "missing {name}");
+            // File-local functions publish no global name; the unit selects
+            // them by name only inside its own primary source module.
+            assert!(
+                unit.named_procedure(name)
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+                    .is_some(),
+                "missing {name}"
+            );
         }
         site_shape::assert_compiled_sites(&unit);
         test(&mut session, &unit, Arc::new(AtomicUsize::new(0)));

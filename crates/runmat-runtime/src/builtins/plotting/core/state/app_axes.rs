@@ -29,7 +29,15 @@ pub(crate) fn create_app_axes(
         let index = figure.add_ui_axes();
         edits.apply(&mut figure, index, layout);
         figure.set_active_axes_index(index);
-        return publish_app_figure(figure, String::new(), Some(index), runtime, BUILTIN, check);
+        return publish_app_figure(
+            figure,
+            String::new(),
+            Default::default(),
+            Some(index),
+            runtime,
+            BUILTIN,
+            check,
+        );
     };
     let handle = parent.selection().figure_handle();
     if parent.figure().app_grid_axes().next().is_some() {
@@ -239,6 +247,24 @@ pub(super) fn grid_child_value<'a>(
     Ok((&receiver.receiver, value))
 }
 
+/// A UIAxes placed directly in its figure (not in a grid), visible to this
+/// Runtime.
+fn placed_child_value(
+    state: &FigureState,
+    index: usize,
+    runtime: &RuntimeContext,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    state
+        .axes_receivers
+        .get(&index)
+        .filter(|entry| state.figure.axes_metadata(index).is_some() && entry.layout.is_none())
+        .and_then(|entry| entry.value.as_ref())
+        .filter(|value| value.is_visible_to(Some(runtime)))
+        .map(|_| ())
+        .ok_or_else(|| grid_axes_error(name, "UIAxes belongs to another or retired Runtime"))
+}
+
 pub(super) fn layout_cell_in_state(
     state: &FigureState,
     index: usize,
@@ -363,6 +389,77 @@ pub(crate) fn read_grid_property(
         .ensure_current()
         .map_err(|cause| map_figure_error(name, cause))?;
     Ok(value)
+}
+
+/// InnerPosition (or, under PositionConstraint 'innerposition', OuterPosition)
+/// of a UIAxes outside a grid, measured by the host in the axes Units. When
+/// the current scene has no measured frame yet, the scene is presented first
+/// (without running callbacks) and the read is taken from that frame.
+pub(crate) async fn read_measured_position(
+    runtime: Option<&RuntimeContext>,
+    selection: &GraphicsPropertySelection,
+    inner: bool,
+    name: &'static str,
+) -> BuiltinResult<Value> {
+    let fail = |detail| grid_axes_error(name, detail);
+    let runtime = runtime.ok_or_else(|| fail("requires the original axes runtime"))?;
+    if let Some(value) = measured_position(runtime, selection, inner, name)? {
+        return Ok(value);
+    }
+    crate::builtins::plotting::drawnow::present_without_callbacks(runtime, name).await?;
+    measured_position(runtime, selection, inner, name)?
+        .ok_or_else(|| fail("axes geometry needs a measured selected viewport"))
+}
+
+fn measured_position(
+    runtime: &RuntimeContext,
+    selection: &GraphicsPropertySelection,
+    inner: bool,
+    name: &'static str,
+) -> BuiltinResult<Option<Value>> {
+    let fail = |detail| grid_axes_error(name, detail);
+    let work = CoordinateWork::admit(Some(runtime), name)?;
+    let GraphicsReceiverKind::Axes { index, .. } = selection.receiver().kind() else {
+        return Err(fail("requires exact axes"));
+    };
+    let units = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|cause| map_figure_error(name, cause))?;
+        let meta = state.figure.axes_metadata(index).expect("selected axes");
+        runmat_plot::plots::figure::AxesPositionUnits::parse(&meta.units)
+    };
+    work.check()?;
+    let geometry = runtime
+        .service_ports()
+        .require_graphics_presentation(name)
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
+        .presented_grid_axes_geometry(
+            runtime,
+            selection.figure_receiver(),
+            selection.scene_lease(),
+            index,
+        )?;
+    let Some(geometry) = geometry else {
+        return Ok(None);
+    };
+    let bounds = if inner {
+        geometry.inner_position
+    } else {
+        geometry.position
+    };
+    let units = units.ok_or_else(|| fail("character units require host control-font metrics"))?;
+    let bounds = runmat_plot::plots::figure::AxesPositionUnits::Pixels
+        .convert(bounds, units, geometry.parent_size)
+        .ok_or_else(|| fail("axes geometry cannot be represented in the requested Units"))?;
+    work.check()?;
+    selection
+        .ensure_current()
+        .map_err(|cause| map_figure_error(name, cause))?;
+    Tensor::new(bounds.to_vec(), vec![1, 4])
+        .map(|tensor| Some(Value::Tensor(tensor)))
+        .map_err(|_| fail("axes position could not be materialized"))
 }
 
 pub(crate) fn reaccept_layout(
@@ -644,18 +741,28 @@ pub(crate) async fn try_delete(
     let GraphicsReceiverKind::Axes { index, .. } = selection.receiver().kind() else {
         return Ok(false);
     };
-    if !owns_grid_layout(&selection, NAME)? {
-        return Ok(false);
+    if let Some(runtime) = runtime {
+        super::axes_language::run_lifecycle(runtime, &selection, false, NAME).await?;
     }
+    // A UIAxes in a grid or placed directly in the figure: both retire the
+    // axes from the scene so the host stops drawing it.
+    let grid = owns_grid_layout(&selection, NAME)?;
     let fail = |detail| grid_axes_error(NAME, detail);
-    let runtime = runtime.ok_or_else(|| fail("requires the original grid axes Runtime"))?;
+    let runtime = runtime.ok_or_else(|| fail("requires the original UIAxes Runtime"))?;
+    let owned = |state: &FigureState| -> BuiltinResult<()> {
+        if grid {
+            grid_child_value(state, index, runtime, NAME).map(|_| ())
+        } else {
+            placed_child_value(state, index, runtime, NAME)
+        }
+    };
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
     let source = {
         let guard = registry();
         let state = selection
             .validate(&guard)
             .map_err(|cause| map_figure_error(NAME, cause))?;
-        grid_child_value(state, index, runtime, NAME)?;
+        owned(state)?;
         state.figure.snapshot()
     };
     let service = runtime
@@ -685,9 +792,9 @@ pub(crate) async fn try_delete(
         let state = selection
             .validate(&guard)
             .map_err(|cause| map_figure_error(NAME, cause))?;
-        grid_child_value(state, index, runtime, NAME)?;
+        owned(state)?;
         if !FigureOwner::ptr_eq(&source, &state.figure.snapshot()) {
-            return Err(fail("selected grid axes scene changed"));
+            return Err(fail("selected UIAxes scene changed"));
         }
         let predecessor = state.scene_lease.clone();
         let mutation = app_control::admitted_mutation(runtime, &selection, state, NAME)?;

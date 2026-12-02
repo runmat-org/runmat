@@ -321,6 +321,9 @@ impl SelectedGraphSnapshot {
                     &graph,
                     &mut body_schema,
                     || {
+                        if let Some(schema) = self.primary.admitted_script_schema() {
+                            return Ok(schema);
+                        }
                         let unit = self
                             .primary
                             .unit

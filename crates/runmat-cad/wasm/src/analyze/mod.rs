@@ -448,7 +448,7 @@ pub fn analyze(
             let report = if assembly {
                 assembly_mass(path, text, files, configuration)?
             } else {
-                part_mass(path, text, configuration)?
+                part_mass(path, text, files, configuration)?
             };
             Ok(mass_analysis(&report, document_readout(path, text, files)))
         }
@@ -877,7 +877,9 @@ pub fn analyze(
         "evaluate.deviation" if !assembly => {
             deviation::deviation(path, text, configuration, &request.values)
         }
-        "evaluate.cost" if !assembly => cost::cost(path, text, configuration, &request.values),
+        "evaluate.cost" if !assembly => {
+            cost::cost(path, text, files, configuration, &request.values)
+        }
         "evaluate.dfm" if !assembly => dfm::dfm(path, text, files, configuration, &request.values),
         "drawing.check" if path.ends_with(".drawing") => {
             drawing_check::analysis(path, text, files, &request.values)

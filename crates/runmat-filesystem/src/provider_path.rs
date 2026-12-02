@@ -11,6 +11,8 @@ pub struct CapturedProviderPaths {
     provider: Arc<dyn FsProvider>,
     invocation: Option<crate::invocation::InvocationFilesystem>,
     resource: Option<crate::CapturedFsResourceLease>,
+    /// The paths are remote locations served by `provider`.
+    remote: Option<PathBuf>,
 }
 
 impl CapturedProviderPaths {
@@ -33,11 +35,20 @@ impl CapturedProviderPaths {
                 })
             })
             .collect::<io::Result<_>>()?;
-        let resource = crate::capture_resource_lease_for_effect(Arc::clone(&provider))?;
+        let remote = paths
+            .first()
+            .filter(|path| crate::remote_location::is_remote_location(path))
+            .map(|path| path.to_path_buf());
+        let resource = if remote.is_some() {
+            None
+        } else {
+            crate::capture_resource_lease_for_effect(Arc::clone(&provider))?
+        };
         let captured = Self {
             provider,
             invocation,
             resource,
+            remote,
         };
         captured.check()?;
         Ok((captured, resolved))
@@ -61,6 +72,19 @@ impl CapturedProviderPaths {
     /// Revalidate authority without re-resolving paths or adopting a new CWD.
     pub fn check(&self) -> io::Result<()> {
         use crate::invocation::InvocationFilesystemSelection;
+        if let Some(path) = &self.remote {
+            // Still routed, to the same storage provider.
+            let current = crate::remote_location::route(path)
+                .expect("remote location")?
+                .0;
+            if !Arc::ptr_eq(&self.provider, &current) {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "original filesystem authority is no longer selected",
+                ));
+            }
+            return Ok(());
+        }
         let matches_invocation = match (&self.invocation, crate::invocation::selected()) {
             (Some(original), Some(InvocationFilesystemSelection::Selected(current))) => {
                 original.same_owner(&current)
@@ -129,6 +153,35 @@ pub fn normalize_virtual_path(path: &Path) -> io::Result<PathBuf> {
     Ok(normalized)
 }
 
+/// Report a provider path as the logical `/`-separated string that records,
+/// manifests, operation data and other providers exchange. Paths built with
+/// `PathBuf` joins carry the host separator (`\` on Windows); this replaces the
+/// host separator with `/` so a project path reads identically on every OS.
+/// A `\` inside a file name on a `/`-separator host is kept.
+pub fn logical_path_string(path: &Path) -> String {
+    let host_path = matches!(
+        path.components().next(),
+        Some(std::path::Component::Prefix(_))
+    );
+    with_logical_separators(
+        &path.to_string_lossy(),
+        std::path::MAIN_SEPARATOR,
+        host_path,
+    )
+}
+
+/// A path that starts with a host prefix (a Windows drive, UNC share or
+/// verbatim `\\?\` path) is a host filesystem path: it keeps its native
+/// spelling, because rewriting a verbatim prefix changes what it names.
+/// Project-relative and rooted logical paths use '/' separators.
+fn with_logical_separators(text: &str, host_separator: char, host_path: bool) -> String {
+    if host_separator == '/' || host_path {
+        text.to_owned()
+    } else {
+        text.replace(host_separator, "/")
+    }
+}
+
 /// Absolute-path grammar owned by a filesystem provider. A rooted virtual
 /// path is independent of process CWD even on native Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +192,11 @@ pub enum FsPathNamespace {
 
 impl FsPathNamespace {
     pub fn is_absolute(self, path: &Path) -> bool {
+        // A remote location is absolute in every namespace: it never joins
+        // the current folder.
+        if crate::remote_location::is_remote_location(path) {
+            return true;
+        }
         match self {
             Self::NativeOs => path.is_absolute(),
             Self::VirtualRooted => {
@@ -191,6 +249,9 @@ fn resolve_with_cwd(
 /// CWD lookup occur after releasing the registry lock. Absolute paths need no
 /// working-directory service.
 pub fn capture_provider_path(path: &Path) -> io::Result<(Arc<dyn FsProvider>, PathBuf)> {
+    if let Some(routed) = crate::remote_location::route(path) {
+        return routed;
+    }
     let (provider, virtual_dir) = snapshot_provider()?;
     let resolved = resolve_with_cwd(provider.path_namespace(), path, virtual_dir, || {
         captured_cwd(None)
@@ -256,11 +317,69 @@ fn local_file_url_path(url: &url::Url, namespace: FsPathNamespace) -> io::Result
     Ok(path)
 }
 
+/// The provider for a path that an owner resolves after it captured
+/// `captured` (and its current folder): the remote backend for a remote
+/// location, else `captured`. Owners that capture before their file name is
+/// known use this so that a remote location never reaches a local provider.
+pub fn provider_for_captured_path(
+    captured: &Arc<dyn FsProvider>,
+    path: &Path,
+) -> io::Result<Arc<dyn FsProvider>> {
+    match crate::remote_location::route(path) {
+        Some(routed) => Ok(routed?.0),
+        None => Ok(Arc::clone(captured)),
+    }
+}
+
+/// One provider for a set of paths that includes remote locations. `None`
+/// when no path is remote. All paths must route to the same storage
+/// location; a mix of local and remote paths, or of two storage locations,
+/// fails with `CrossesDevices` (callers that copy between them read from
+/// one provider and write to the other).
+fn route_remote_set(paths: &[&Path]) -> io::Result<Option<Arc<dyn FsProvider>>> {
+    if !paths
+        .iter()
+        .any(|path| crate::remote_location::is_remote_location(path))
+    {
+        return Ok(None);
+    }
+    let mut selected: Option<Arc<dyn FsProvider>> = None;
+    for path in paths {
+        let provider = match crate::remote_location::route(path) {
+            Some(routed) => routed?.0,
+            None => return Err(crosses(paths)),
+        };
+        match &selected {
+            Some(existing) if !Arc::ptr_eq(existing, &provider) => return Err(crosses(paths)),
+            Some(_) => {}
+            None => selected = Some(provider),
+        }
+    }
+    Ok(selected)
+}
+
+fn crosses(paths: &[&Path]) -> io::Error {
+    let names: Vec<String> = paths
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect();
+    io::Error::new(
+        io::ErrorKind::CrossesDevices,
+        format!(
+            "these paths are in different storage locations: {}",
+            names.join(", ")
+        ),
+    )
+}
+
 /// Capture one provider and only the CWD demanded by the known path set.
 /// Callers with a path materialized later must explicitly capture CWD then.
 pub fn capture_provider_for_paths(
     paths: &[&Path],
 ) -> io::Result<(Arc<dyn FsProvider>, Option<PathBuf>)> {
+    if let Some(provider) = route_remote_set(paths)? {
+        return Ok((provider, None));
+    }
     let (provider, virtual_dir) = snapshot_provider()?;
     let namespace = provider.path_namespace();
     let cwd = if paths.iter().all(|path| namespace.is_absolute(path)) {
@@ -275,6 +394,9 @@ pub(super) fn capture_provider_pair(
     from: &Path,
     to: &Path,
 ) -> io::Result<(Arc<dyn FsProvider>, PathBuf, PathBuf)> {
+    if let Some(provider) = route_remote_set(&[from, to])? {
+        return Ok((provider, from.to_path_buf(), to.to_path_buf()));
+    }
     let (provider, virtual_dir) = snapshot_provider()?;
     let namespace = provider.path_namespace();
     let cwd = if namespace.is_absolute(from) && namespace.is_absolute(to) {
@@ -297,6 +419,10 @@ pub(super) fn capture_provider_pair(
 pub(super) fn capture_provider_many(
     paths: &[PathBuf],
 ) -> io::Result<(Arc<dyn FsProvider>, Vec<PathBuf>)> {
+    let borrowed: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    if let Some(provider) = route_remote_set(&borrowed)? {
+        return Ok((provider, paths.to_vec()));
+    }
     let (provider, virtual_dir) = snapshot_provider()?;
     let namespace = provider.path_namespace();
     let cwd = if paths.iter().all(|path| namespace.is_absolute(path)) {
@@ -324,6 +450,38 @@ mod tests {
     use super::*;
     use crate::{provider_override_lock, replace_provider, File, MemoryFsProvider};
     use std::io::{ErrorKind, Read};
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
+    fn logical_path_strings_use_slash_separators() {
+        assert_eq!(
+            with_logical_separators(r"/.artifacts\studies\sweeps\sweep_a\plan.json", '\\', false),
+            "/.artifacts/studies/sweeps/sweep_a/plan.json"
+        );
+        assert_eq!(
+            with_logical_separators(r"/.artifacts/name\with\backslash", '/', false),
+            r"/.artifacts/name\with\backslash"
+        );
+        // Host paths keep their native spelling, including verbatim prefixes.
+        for host in [
+            r"\\?\C:\Users\ci\store\publications\abc\manifest.json",
+            r"C:\Users\ci\store\manifest.json",
+        ] {
+            assert_eq!(with_logical_separators(host, '\\', true), host);
+        }
+        let joined = PathBuf::from("/.artifacts")
+            .join("studies")
+            .join("sweeps")
+            .join("plan.json");
+        assert!(
+            joined.to_string_lossy().contains(std::path::MAIN_SEPARATOR),
+            "the join uses the host separator"
+        );
+        assert_eq!(
+            logical_path_string(&joined),
+            "/.artifacts/studies/sweeps/plan.json"
+        );
+    }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]

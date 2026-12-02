@@ -6,7 +6,14 @@ pub(super) fn too_many_inputs() -> crate::RuntimeError {
 
 pub(super) fn invalid_target(value: &runmat_value::Value) -> crate::RuntimeError {
     let error = &runmat_builtins::ORDERFIELDS_ERROR_INVALID_TARGET;
-    build(format!("{} (got {value:?})", error.message), error)
+    build(
+        format!(
+            "{} (got {__vt_value})",
+            error.message,
+            __vt_value = crate::value_text!(value)
+        ),
+        error,
+    )
 }
 
 pub(super) fn empty_struct_array() -> crate::RuntimeError {

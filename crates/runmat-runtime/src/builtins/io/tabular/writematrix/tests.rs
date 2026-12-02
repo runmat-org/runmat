@@ -237,7 +237,7 @@ fn writematrix_gates_bytes_output_before_file_access() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn writematrix_accepts_gpu_tensor_inputs() {
-    let _fs_lock = runmat_filesystem::provider_override_lock();
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     test_support::with_test_provider(|provider| {
         let path = temp_path("csv");
         let tensor = Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap();

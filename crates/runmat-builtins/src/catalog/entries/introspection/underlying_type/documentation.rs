@@ -10,7 +10,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 
     summary: "Return the underlying MATLAB data type that determines array behavior.",
 
-    description: "`underlyingType(X)` returns the name of the underlying data type that determines how `X` behaves. For most values this matches `class(X)`. For `gpuArray` values, `class(X)` returns `\"gpuArray\"` while `underlyingType(X)` returns the resident element type such as `\"double\"`, `\"single\"`, `\"int32\"`, `\"uint8\"`, or `\"logical\"`.",
+    description: "`underlyingType(X)` returns, as a character vector, the name of the underlying data type that determines how `X` behaves. For most values this matches `class(X)`. For `gpuArray` values, `class(X)` returns `\"gpuArray\"` while `underlyingType(X)` returns the resident element type such as `\"double\"`, `\"single\"`, `\"int32\"`, `\"uint8\"`, or `\"logical\"`.",
 
     keywords: &[
 "underlyingType",
@@ -49,9 +49,9 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
  heading: "Legacy examples and displayed results",
  paragraphs: &[
-"Query a scalar double\nt = underlyingType(42)\nExpected display: t = \"double\"",
- "Query a single-precision array\nA = single([1 2 3]);\nt = underlyingType(A)\nExpected display: t = \"single\"",
- "Compare class and underlying type for gpuArray data\nG = gpuArray(single([1 2 3]));\nc = class(G);\nt = underlyingType(G)\nExpected display: c = \"gpuArray\"\nt = \"single\""]
+"Query a scalar double\nt = underlyingType(42)\nExpected display: t = 'double'",
+ "Query a single-precision array\nA = single([1 2 3]);\nt = underlyingType(A)\nExpected display: t = 'single'",
+ "Compare class and underlying type for gpuArray data\nG = gpuArray(single([1 2 3]));\nc = class(G);\nt = underlyingType(G)\nExpected display: c = 'gpuArray'\nt = 'single'"]
  }
 ,
 

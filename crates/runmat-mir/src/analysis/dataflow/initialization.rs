@@ -88,6 +88,7 @@ pub(super) fn compute_init_dataflow(
 
     let mut worklist = VecDeque::from([0usize]);
     while let Some(block_idx) = worklist.pop_front() {
+        runmat_gc_api::safepoint_poll();
         let Some(input) = in_states[block_idx].clone() else {
             continue;
         };
@@ -278,7 +279,7 @@ fn transfer_block(
             }
             MirStmtKind::Expr(_) => {}
             MirStmtKind::StatementOutput(output) => {
-                if let crate::MirStatementOutputSource::AutomaticCall { ans } = output.source {
+                if let crate::MirStatementOutputSource::AutomaticCall { ans, .. } = output.source {
                     if state[ans.0] == InitFact::Unassigned {
                         state[ans.0] = InitFact::MaybeAssigned;
                     }

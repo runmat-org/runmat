@@ -8,9 +8,10 @@
 //!   every later block on the page sees it. An assembly can then place a part written above it.
 //!   Without `file=`, a block is `<its declared name>.<ext>` in a folder of its own, seen only by
 //!   itself.
-//! - `fragment`: a few statements, not a whole file. The block is wrapped in the version header
-//!   and a `<kind> fragment { … }` declaration (unless it has its own) and must parse into the
-//!   model with no diagnostics; its references are not resolved. With `pending=<id>` it must not
+//! - `fragment`: a few statements, not a whole file. The block is wrapped in a
+//!   `<kind> fragment { … }` declaration (unless it has its own), after its leading `import`
+//!   lines, and must parse into the model with no diagnostics; its references are not
+//!   resolved. With `pending=<id>` it must not
 //!   parse yet.
 //! - `pending=<id>`: the example uses a feature not in the current release (an id in
 //!   docs/design/ledger.json). It must fail its check; once it passes, remove the flag.
@@ -34,7 +35,14 @@ use runmat_design_tools::Files;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-const LANGUAGES: &[&str] = &["part", "assembly", "drawing", "circuit", "circuit.layout"];
+const LANGUAGES: &[&str] = &[
+    "part",
+    "assembly",
+    "drawing",
+    "circuit",
+    "circuit.layout",
+    "module",
+];
 
 struct Block {
     page: String,
@@ -175,14 +183,31 @@ fn fragment_source(block: &Block) -> String {
         "circuit.layout" => "layout",
         other => other,
     };
-    if code.starts_with("runmat ") {
+    // A library's `use "<path>"` starts a whole file.
+    if ["runmat ", "use \""]
+        .iter()
+        .any(|start| code.starts_with(start))
+    {
         return block.code.clone();
     }
-    let body = if code.starts_with(&format!("{declaration} ")) {
+    // Leading `import` lines stay at the head of the file; the statements after them are
+    // wrapped unless they are the declaration itself.
+    let mut head = String::new();
+    let mut rest = code;
+    while let Some(line) = rest.lines().next() {
+        if !(line.starts_with("import ") || line.trim().is_empty()) {
+            break;
+        }
+        head.push_str(line);
+        head.push('\n');
+        rest = rest[line.len()..]
+            .strip_prefix('\n')
+            .unwrap_or(&rest[line.len()..]);
+    }
+    if rest.starts_with(&format!("{declaration} ")) {
         block.code.clone()
     } else {
-        let indented: Vec<String> = block
-            .code
+        let indented: Vec<String> = rest
             .lines()
             .map(|l| {
                 if l.is_empty() {
@@ -192,15 +217,17 @@ fn fragment_source(block: &Block) -> String {
                 }
             })
             .collect();
-        format!("{declaration} fragment {{\n{}\n}}\n", indented.join("\n"))
-    };
-    format!("runmat 0.7\nstd 1\n\n{body}")
+        format!(
+            "{head}{declaration} fragment {{\n{}\n}}\n",
+            indented.join("\n")
+        )
+    }
 }
 
 fn parse_fragment(block: &Block, folder: &str, workspace: &Files) -> Vec<String> {
     let source = fragment_source(block);
     let path = format!("{folder}/fragment.{}", block.language);
-    let messages = |d: &[runmat_design_syntax::FeaSyntaxDiagnostic]| -> Vec<String> {
+    let messages = |d: &[runmat_language::FeaSyntaxDiagnostic]| -> Vec<String> {
         d.iter()
             .map(|d| {
                 let line = source[..d.span.start.min(source.len())]
@@ -244,11 +271,17 @@ fn parse_fragment(block: &Block, folder: &str, workspace: &Files) -> Vec<String>
             }
             out
         }
-        "circuit" => {
+        "circuit" | "module" => {
             let parsed = runmat_circuit::syntax::parse_circuit(&path, &source);
             let mut out = messages(&parsed.diagnostics);
             if out.is_empty() && parsed.design.is_none() {
                 out.push("no circuit model".into());
+            }
+            if block.language == "module" {
+                out.extend(messages(
+                    &runmat_language::shared::read_module(&source).diagnostics,
+                ));
+                out.dedup();
             }
             out
         }

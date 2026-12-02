@@ -352,7 +352,10 @@ fn parse_sample_time(value: &Value) -> BuiltinResult<f64> {
         other => {
             return Err(ss_error_with_detail(
                 &SS_ERROR_INVALID_SAMPLE_TIME,
-                format!("expected non-negative scalar, got {other:?}"),
+                format!(
+                    "expected non-negative scalar, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -383,7 +386,10 @@ fn scalar_text(value: &Value, context: &str) -> BuiltinResult<runmat_value::Utf8
         }
         other => Err(ss_error_with_detail(
             &SS_ERROR_INVALID_OPTION,
-            format!("{context} must be a string scalar or character vector, got {other:?}"),
+            format!(
+                "{context} must be a string scalar or character vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -421,7 +427,10 @@ impl RealMatrix {
             other => {
                 return Err(ss_error_with_detail(
                     &SS_ERROR_UNSUPPORTED_INPUT,
-                    format!("{label} must be a finite real numeric matrix, got {other:?}"),
+                    format!(
+                        "{label} must be a finite real numeric matrix, got {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                 ));
             }
         };

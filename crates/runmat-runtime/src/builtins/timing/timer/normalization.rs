@@ -89,7 +89,7 @@ fn normalize_callback(value: Value, name: &str) -> BuiltinResult<Value> {
         other => Err(timer_error(
             &TIMER_ERROR_INVALID_PROPERTY,
             format!(
-                "timer: {name} must be text, a function handle, or a callback cell array, got {other:?}"
+                "timer: {name} must be text, a function handle, or a callback cell array, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
         )),
     }
@@ -138,7 +138,10 @@ pub(super) fn value_to_string(value: &Value) -> BuiltinResult<runmat_value::Utf8
         }
         other => Err(timer_error(
             &TIMER_ERROR_INVALID_INPUT,
-            format!("timer: expected string scalar or character row, got {other:?}"),
+            format!(
+                "timer: expected string scalar or character row, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -171,7 +174,10 @@ pub(super) fn numeric_scalar(value: &Value, name: &str) -> BuiltinResult<f64> {
         }
         other => Err(timer_error(
             &TIMER_ERROR_INVALID_INPUT,
-            format!("timer: {name} must be a numeric scalar, got {other:?}"),
+            format!(
+                "timer: {name} must be a numeric scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

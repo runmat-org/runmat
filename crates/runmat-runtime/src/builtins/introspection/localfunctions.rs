@@ -88,6 +88,7 @@ mod tests {
         let _catalog_guard =
             crate::user_functions::install_source_function_catalog(Some(Arc::new(vec![
                 crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id: SourceId(3),
                     name: "main".into(),
                     function: 9,
@@ -97,6 +98,7 @@ mod tests {
                     definition_owners: None,
                 },
                 crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id: SourceId(3),
                     name: "first".into(),
                     function: 10,
@@ -106,6 +108,7 @@ mod tests {
                     definition_owners: None,
                 },
                 crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id: SourceId(3),
                     name: "@anon0".into(),
                     function: 11,
@@ -115,6 +118,7 @@ mod tests {
                     definition_owners: None,
                 },
                 crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id: SourceId(4),
                     name: "other".into(),
                     function: 12,
@@ -156,6 +160,7 @@ mod tests {
         let owner = Arc::new(runmat_value::FunctionDefinitionOwner::default());
         let owners = Arc::new(vec![(10, Arc::clone(&owner))]);
         let local = crate::user_functions::SourceFunctionInfo {
+            source_text: None,
             source_id: SourceId(3),
             name: "old_local".into(),
             function: 10,
@@ -165,6 +170,7 @@ mod tests {
             definition_owners: Some(owners),
         };
         let primary = crate::user_functions::SourceFunctionInfo {
+            source_text: None,
             source_id: SourceId(3),
             name: "old_primary".into(),
             function: 9,
@@ -176,6 +182,7 @@ mod tests {
         let _published =
             crate::user_functions::install_source_function_catalog(Some(Arc::new(vec![
                 crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id: SourceId(3),
                     name: "replacement".into(),
                     function: 10,

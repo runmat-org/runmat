@@ -53,7 +53,10 @@ fn operator_error(context: Option<&RuntimeContext>, error: SparseOperatorError) 
         SparseOperatorError::Admission(error) => admission(context, error),
         other => semantic_error_with_source(
             "RunMat:gmres:Operator",
-            format!("gmres coefficient application failed: {other:?}"),
+            format!(
+                "gmres coefficient application failed: {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             MatrixFactorError::Operator(other),
         ),
     }
@@ -73,7 +76,7 @@ fn factor_error(context: Option<&RuntimeContext>, error: MatrixFactorError) -> R
         | MatrixFactorError::Triangular(crate::builtins::math::linalg::ops::triangular_operator::TriangularOperatorError::Operator(SparseOperatorError::Admission(error))) => admission(context, error),
         other => semantic_error_with_source(
             "RunMat:gmres:Preconditioner",
-            format!("gmres preconditioner failed: {other:?}"),
+            format!("gmres preconditioner failed: {__vt_other}", __vt_other = crate::value_text!(other)),
             other,
         ),
     }

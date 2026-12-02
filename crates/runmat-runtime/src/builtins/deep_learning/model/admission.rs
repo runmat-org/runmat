@@ -25,7 +25,10 @@ pub(super) fn require_network_object<'a>(
         Value::Object(object) if is_deep_learning_network_object(object) => Ok(object),
         other => Err(deep_learning_error(
             function,
-            format!("{function}: expected a dlnetwork or trained network object, got {other:?}"),
+            format!(
+                "{function}: expected a dlnetwork or trained network object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

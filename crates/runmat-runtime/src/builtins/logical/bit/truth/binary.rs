@@ -4,6 +4,7 @@ use runmat_value::Value;
 use crate::builtins::common::binary::BinaryInputPlan;
 use crate::builtins::common::broadcast::broadcast_shapes;
 use crate::execution::{RootedValue, RootedValueLease, RootedValuesBuilder};
+use crate::object::dispatch::try_logical_overload;
 use crate::BuiltinResult;
 
 use super::{contract, evaluate, operand, provider};
@@ -15,10 +16,7 @@ pub(crate) async fn execute(
     operation: LogicalBinaryOperator,
 ) -> BuiltinResult<RootedValue> {
     let contract = contract::binary(operation);
-    if let Some(result) =
-        crate::object::dispatch::try_logical_overload(context, &lhs, Some(&rhs), contract.name)
-            .await?
-    {
+    if let Some(result) = try_logical_overload(context, &lhs, Some(&rhs), contract.name).await? {
         return Ok(result);
     }
     let _inputs = RootedValueLease::for_values([&lhs, &rhs].into_iter())

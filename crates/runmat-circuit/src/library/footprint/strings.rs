@@ -27,7 +27,7 @@ use super::{
 };
 use crate::geom::{mm, Point};
 use crate::library::{Package, PadShape};
-use runmat_design_syntax::json::format_f64;
+use runmat_language::json::format_f64;
 use serde::Serialize;
 
 /// A package a generator string names, with every dimension it takes.

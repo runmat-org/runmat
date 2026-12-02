@@ -12,8 +12,8 @@ A part's geometry is its feature history: `feature <name> = <operation>(…)` st
 | Operation | Does | Arguments |
 |---|---|---|
 | `extrude` | A prism from a closed sketch profile. | `profile`, `distance`, `through_all`, `up_to_next`, `up_to`, `symmetric`, `extent`, `reverse`, `second`, `from`, `draft`, `thin`, `mode` |
-| `revolve` | A solid of revolution: a profile turned about an axis. | `profile`, `axis`, `angle`, `mode` |
-| `sweep` | A profile moved along a path. | `profile`, `path`, `follow_path`, `mode` |
+| `revolve` | A solid of revolution: a profile turned about an axis. | `profile`, `axis`, `angle`, `mode`, `symmetric`, `second_angle` |
+| `sweep` | A profile moved along a path. | `profile`, `path`, `follow_path`, `guides`, `mode` |
 | `loft` | A solid through profiles in order. | `profiles`, `guides`, `mode` |
 | `rib` | A rib from an open sketch. | `profile`, `thickness`, `depth`, `reverse` |
 | `emboss` | Raised or recessed text or shapes on a face. | `profile`, `face`, `height`, `wrap` |
@@ -24,9 +24,6 @@ A part's geometry is its feature history: `feature <name> = <operation>(…)` st
 An extrude goes along its profile plane's normal. A profile on a body's face, either the face itself or a sketch drawn on it, goes out of the body for `new` and `add` and into it for `cut` and `intersect`. `reverse` turns the direction either way. A part with a plate and a pocket cut 5 mm into its top face:
 
 ```part
-runmat 0.7
-std 1
-
 part pocket_plate {
     sketch outline on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
@@ -45,6 +42,8 @@ part pocket_plate {
     output pocket_plate = { body = feature.body.body }
 }
 ```
+
+A sweep with `guides = [sketch.<name>, …]` grows or shrinks the profile about the path so its size follows each guide's distance from the path, measured at the same fraction of each curve's length (the mean ratio for several guides). Each guide is a sketch's open chain, like the path, and starts away from the path.
 
 The revolved forms:
 
@@ -65,7 +64,7 @@ In the Desktop, Revolve takes the sketch as its profile, and the axis can be a s
 A sweep keeps the profile parallel to itself by default: the profile is translated along the path, so every path segment must leave the profile's plane. With `follow_path`, the profile keeps its angle to the path instead. It turns through each arc of the path and is mitred where two straight segments meet, so the path can bend into the profile's own plane. Pipe, duct and cable runs use it:
 
 ```part fragment
-feature run = sweep(profile = sketch.pipe_s, path = sketch.run_s, follow_path)
+feature run = sweep(profile = sketch.pipe_s, path = sketch.run_s, follow_path = true)
 ```
 
 A `follow_path` sweep needs a closed profile and the exact geometry engine; the grid test kernel builds it only along a straight path.
@@ -94,9 +93,9 @@ A `follow_path` sweep needs a closed profile and the exact geometry engine; the 
 <!-- /arguments -->
 
 ```part fragment
-feature cb = hole(face = feature.body.face.end, at = { c = point(40 mm, 25 mm, 10 mm) }, through_all, form = counterbore, spec = { standard = iso, size = M6 })
+feature cb = hole(face = feature.body.face.end, at = { c = point(40 mm, 25 mm, 10 mm) }, through_all = true, form = counterbore, spec = { standard = iso, size = M6 })
 feature cs = hole(face = feature.body.face.end, at = { a = point(60 mm, 25 mm, 10 mm) }, diameter = 6 mm, depth = 8 mm, form = countersink(diameter = 12 mm, angle = 90 deg))
-feature slot = hole(face = feature.body.face.end, at = { s = point(40 mm, 25 mm, 10 mm) }, diameter = 6 mm, through_all, form = slot(length = 20 mm))
+feature slot = hole(face = feature.body.face.end, at = { s = point(40 mm, 25 mm, 10 mm) }, diameter = 6 mm, through_all = true, form = slot(length = 20 mm))
 feature m6_thread = thread(face = feature.tap.face.wall(m6), spec = { designation = M6x1, pitch = 1 mm, depth = 0.54 mm, class = "6H" })
 ```
 
@@ -124,9 +123,6 @@ Chamfer works the same way: pick the edges, then set the distance on the model. 
 This tray drafts its walls 2° and shells itself open at the top, then adds a post and mirrors it about a datum plane:
 
 ```part
-runmat 0.7
-std 1
-
 part tray {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])
@@ -138,7 +134,7 @@ part tray {
     feature walls = draft(
         faces = [feature.body.face.side(s.l1), feature.body.face.side(s.l2), feature.body.face.side(s.l3), feature.body.face.side(s.l4)],
         neutral = origin.xy,
-        angle = 2 deg
+        angle = 2 deg,
     )
     feature hollow = shell(body = feature.body.body, open_faces = [feature.body.face.end], thickness = 2 mm)
     feature mid = plane.offset(base = origin.yz, distance = 50 mm)
@@ -205,8 +201,34 @@ feature join = boolean.union(target = feature.body.body, tools = [feature.ear.bo
 feature halve = split(body = feature.body.body, tool = plane.cutp)
 feature drop = body_op.delete(bodies = [feature.halve.body.body(side = negative)])
 feature step = import(source = "supplier/housing.step", digest = d2)
-feature boss1 = library(def = "feature_def.boss", args = { h = 8 mm }, mode = add)
 ```
+
+### Feature definitions
+
+A part calls a `feature_def` by its name, with its inputs and the instance's `mode` and `plane` as arguments: `feature boss1 = boss(h = 8 mm, mode = add)`. The definition is written in the part or imported from a module:
+
+```module
+feature_def boss {
+    input h : length = 5 mm
+    sketch s on origin.xy {
+        q1 = line(start = [60 mm, 10 mm], end = [70 mm, 10 mm])
+        q2 = line(start = [70 mm, 10 mm], end = [70 mm, 20 mm])
+        q3 = line(start = [70 mm, 20 mm], end = [60 mm, 20 mm])
+        q4 = line(start = [60 mm, 20 mm], end = [60 mm, 10 mm])
+    }
+    feature e = extrude(profile = sketch.s, distance = input.h)
+}
+```
+
+```part fragment
+import { boss } from "./shop.module"
+
+feature boss1 = boss(h = 8 mm, mode = add)
+```
+
+- The block reads as a part's body: its `input`s are the definition's inputs, and its sketches and features are what each call adds. A definition can't compute `let` values.
+- An input the call leaves out keeps its default. The call's features are named `<instance>.<feature>` (`boss1.e`).
+- An imported definition and one written in the part are found the same way. A part that imports a definition and also writes one of the same name gets an error on the import line.
 
 ### Library features and parts
 
@@ -233,7 +255,7 @@ feature pin1 = library(def = "library/pin.part", args = { d = 8 mm })
 | `plane.angle` | A datum plane turned about an axis lying in a base plane. | `base`, `axis`, `angle` |
 | `plane.three_point` | A datum plane through three points. | `a`, `b`, `c` |
 | `plane.mid` | A datum plane midway between two planes. | `a`, `b` |
-| `plane.normal_to_curve` | A datum plane normal to a curve at a point on it. | `curve`, `parameter` |
+| `plane.normal_to_curve` | A datum plane normal to a curve at a point on it. | `curve`, `parameter`, `at` |
 | `plane.tangent_to_face` | A datum plane tangent to a face at a point. | `face`, `at` |
 | `axis.through` | A datum axis through two points; read as `axis.<name>`. | `a`, `b` |
 | `axis.of_face` | The axis of a cylindrical or conical face. | `face` |
@@ -294,6 +316,8 @@ A sheet-metal part carries its rules (thickness, bend radius, K-factor) on its b
 <!-- design:clip:mcad/mold -->
 
 ```part fragment
+import { S235 } from "./materials.module"
+
 feature base = sheet_metal.base_flange(profile = sketch.s_chain, depth = 40 mm, rules = { thickness = 2 mm, bend_radius = 3 mm, rule = k_factor(k = 0.44) })
 feature flat = sheet_metal.flat_pattern(fixed_face = feature.base.face.sheet(base, ordinal = 0))
 feature members = weldment.structural_member(groups = [{ sketch = layout, segments = [bottom, right, top, left], profile = rect_tube(width = 0.02, height = 0.02, wall = 0.002), material = S235 }])
@@ -315,6 +339,8 @@ The cut list weighs each member by its section's area. For an I-section, that ar
 The **Profile library** command (Weldments tab) searches the standard sizes and the project's profiles as you type, and places members on the picked sketch lines. Its summary gives the section's area and second moments of area. With **Save sketch as profile**, it writes the picked sketch to `library/profiles/<name>.part` beside the part. Placing a project profile copies its sketch into the part under the profile's name, so later edits to the library file don't change members already placed.
 
 ```part fragment
+import { al_6061, s235 } from "./materials.module"
+
 feature beams = weldment.structural_member(groups = [{ sketch = layout, segments = [bottom, right], profile = standard(designation = "IPE 200"), material = s235 }])
 feature rails = weldment.structural_member(groups = [{ sketch = layout, segments = [top], profile = sketch_region(sketch = ell_40), material = al_6061 }])
 ```

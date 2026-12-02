@@ -137,6 +137,7 @@ pub(super) fn test_program_request(
     let artifact = ProgramArtifact::materialize(&recipe, contract.form, bytes)
         .map_err(|error| error.to_string())?;
     let request = ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

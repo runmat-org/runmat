@@ -1,5 +1,6 @@
 //! Pre-effect Welch line preparation and figure publication.
 use super::*;
+use crate::builtins::math::signal::common::spectrum_axes::{density_label, frequency_axis};
 use crate::builtins::plotting::state::{
     current_figure_handle, presentation_unavailable, register_line_handle, render_active_plot,
     select_axes_for_figure, with_render_cause, PlotRenderOptions,
@@ -11,6 +12,7 @@ pub(super) struct PreparedWelchPlot {
     parent: Option<(crate::builtins::plotting::state::FigureHandle, usize)>,
     scale: SpectrumScale,
     sampled: bool,
+    x_label: String,
 }
 
 pub(super) async fn prepare_pwelch_plot(
@@ -23,6 +25,8 @@ pub(super) async fn prepare_pwelch_plot(
     if evaluation.pxx.len() != checked_output_elements(rows, evaluation.columns)? {
         return Err(pwelch_error(&PWELCH_ERROR_INTERNAL));
     }
+    let sampled = options.fs.is_some();
+    let x_axis = frequency_axis(&evaluation.f, sampled);
     let mut plots = Vec::new();
     plots
         .try_reserve_exact(evaluation.columns)
@@ -32,7 +36,7 @@ pub(super) async fn prepare_pwelch_plot(
         frequency.try_reserve_exact(rows).map_err(|cause| {
             window_allocation_error(BUILTIN_NAME, &PWELCH_ERROR_INTERNAL, cause)
         })?;
-        frequency.extend_from_slice(&evaluation.f);
+        frequency.extend(evaluation.f.iter().map(|f| f * x_axis.scale));
         let mut decibels = Vec::new();
         decibels.try_reserve_exact(rows).map_err(|cause| {
             window_allocation_error(BUILTIN_NAME, &PWELCH_ERROR_INTERNAL, cause)
@@ -52,7 +56,8 @@ pub(super) async fn prepare_pwelch_plot(
         plots,
         parent,
         scale: options.scale,
-        sampled: options.fs.is_some(),
+        sampled,
+        x_label: x_axis.label,
     })
 }
 
@@ -62,6 +67,7 @@ pub(super) fn publish_pwelch_plot(prepared: PreparedWelchPlot) -> BuiltinResult<
         parent,
         scale,
         sampled,
+        x_label,
     } = prepared;
     if let Some((figure, axes)) = parent {
         select_axes_for_figure(figure, axes).map_err(|cause| {
@@ -79,15 +85,11 @@ pub(super) fn publish_pwelch_plot(prepared: PreparedWelchPlot) -> BuiltinResult<
     let opts = PlotRenderOptions {
         title: match scale {
             SpectrumScale::Psd => "Welch Power Spectral Density Estimate",
-            SpectrumScale::Power => "Welch Power Spectrum",
+            SpectrumScale::Power => "Welch Power Spectrum Estimate",
         },
-        x_label: if sampled {
-            "Frequency (Hz)"
-        } else {
-            "Normalized Frequency (rad/sample)"
-        },
+        x_label: &x_label,
         y_label: match scale {
-            SpectrumScale::Psd => "Power/Frequency (dB)",
+            SpectrumScale::Psd => density_label(sampled),
             SpectrumScale::Power => "Power (dB)",
         },
         grid: Some(true),

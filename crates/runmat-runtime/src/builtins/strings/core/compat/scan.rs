@@ -726,7 +726,10 @@ pub(super) fn scan_size_from_value(value: &Value) -> BuiltinResult<Vec<usize>> {
         ]),
         other => Err(compat_error(
             "sscanf",
-            format!("sscanf: invalid size argument {other:?}"),
+            format!(
+                "sscanf: invalid size argument {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

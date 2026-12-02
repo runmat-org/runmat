@@ -101,13 +101,17 @@ fn ends(board: &Board, net: NetId, layer: CopperIndex) -> Result<[(Point, Coord)
 
 /// Where the pair leaves the pads `(p, n)` heading `toward`: each pad's track runs straight
 /// out of the pad, square to the line between the pads, then both merge at 45° to the pair's
-/// pitch. Returns the two launch points and the centreline's start.
+/// pitch. With `Launch::Stub` the straight run clears the pad first; with `Launch::Merge` the
+/// tracks merge from the pads' centres, which keeps the merge clear of the next row of a pin
+/// header (pins 2.54 mm behind the pair's two). Returns the two launch points and the
+/// centreline's start.
 fn launch(
     p: (Point, Coord),
     n: (Point, Coord),
     toward: Point,
     width: Coord,
     pitch: f64,
+    how: Launch,
 ) -> (Point, Point, Point) {
     let (ax, ay) = ((n.0.x - p.0.x) as f64, (n.0.y - p.0.y) as f64);
     let spread = ax.hypot(ay);
@@ -126,9 +130,19 @@ fn launch(
             q.y + (dy * k).round() as Coord,
         )
     };
-    let clear = (p.1.max(n.1) + width) as f64;
+    let clear = match how {
+        Launch::Stub => (p.1.max(n.1) + width) as f64,
+        Launch::Merge => 0.0,
+    };
     let (lp, ln) = (out(p.0, clear), out(n.0, clear));
     (lp, ln, out(mid(lp, ln), ((spread - pitch) / 2.0).max(0.0)))
+}
+
+/// How the pair's tracks leave their pads (see `launch`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Launch {
+    Stub,
+    Merge,
 }
 
 fn mid(a: Point, b: Point) -> Point {
@@ -256,8 +270,44 @@ pub fn route_pair(
     // At a 45° bend the inner track's mitred corner sits half the pitch / cos 22.5° from the
     // centreline, about 8 % nearer the copper the bend goes round: the obstacles grow by that.
     let span = 2 * width + gap + (0.1 * pitch) as Coord + 2_000;
-    let (lp0, ln0, c0) = launch(pa, n0, mid(pb.0, n1.0), width, pitch);
-    let (lp1, ln1, c1) = launch(pb, n1, mid(pa.0, n0.0), width, pitch);
+    // A straight stub out of each pad first; where that merge runs into a neighbouring pad
+    // (the next row of a pin header), the tracks merge from the pads instead.
+    let mut refused = String::new();
+    for how in [Launch::Stub, Launch::Merge] {
+        match route_launched(
+            board,
+            (p, n),
+            layer,
+            width,
+            pitch,
+            span,
+            [pa, pb],
+            [n0, n1],
+            how,
+        ) {
+            Ok(route) => return Ok(route),
+            Err(e) => refused = e,
+        }
+    }
+    Err(refused)
+}
+
+/// The pair `p`/`n` routed between P's two end pads and the N pads paired with them, with the
+/// tracks leaving the pads `how`: DRC-checked and added, or refused with nothing added.
+#[allow(clippy::too_many_arguments)]
+fn route_launched(
+    board: &mut Board,
+    (p, n): (NetId, NetId),
+    layer: CopperIndex,
+    width: Coord,
+    pitch: f64,
+    span: Coord,
+    [pa, pb]: [(Point, Coord); 2],
+    [n0, n1]: [(Point, Coord); 2],
+    how: Launch,
+) -> Result<PairRoute, String> {
+    let (lp0, ln0, c0) = launch(pa, n0, mid(pb.0, n1.0), width, pitch, how);
+    let (lp1, ln1, c1) = launch(pb, n1, mid(pa.0, n0.0), width, pitch, how);
     let (mut rules, _) = BoardRules::for_board(board);
     rules.rebuild(&BoardGraph::new(board, &[(p, n)]));
     let region =

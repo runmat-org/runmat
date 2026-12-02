@@ -138,6 +138,9 @@ fn impulse_multi_output_returns_y_and_t_columns() {
 #[cfg(feature = "plot-core")]
 #[test]
 fn impulse_zero_output_count_emits_no_values() {
+    // The statement form plots; hold the plot test lock so another test cannot
+    // change the target between the plot snapshot and its commit.
+    let _plot = crate::builtins::plotting::lock_plot_test_context();
     let _guard = crate::output_count::push_output_count(Some(0)).expect("output-count scope");
     let sys = tf_object(vec![1.0], vec![1.0, 1.0], 0.0);
     let result = run_impulse(sys, Vec::new()).expect("impulse");
@@ -150,6 +153,9 @@ fn impulse_zero_output_count_emits_no_values() {
 #[cfg(feature = "plot-core")]
 #[test]
 fn impulse_requested_zero_outputs_emits_no_values() {
+    // The statement form plots; hold the plot test lock so another test cannot
+    // change the target between the plot snapshot and its commit.
+    let _plot = crate::builtins::plotting::lock_plot_test_context();
     let _guard = crate::output_context::push_output_count(0).expect("output-count scope");
     let sys = tf_object(vec![1.0], vec![1.0, 1.0], 0.0);
     let result = run_impulse(sys, Vec::new()).expect("impulse");

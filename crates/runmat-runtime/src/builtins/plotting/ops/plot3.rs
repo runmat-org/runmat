@@ -85,7 +85,7 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
 pub async fn plot3_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
-) -> crate::BuiltinResult<f64> {
+) -> crate::BuiltinResult<Value> {
     crate::output_count::validate_fixed_outputs(
         &runmat_builtins::PLOT3_DESCRIPTOR,
         &runmat_builtins::COORDINATE_ERROR_TOO_MANY_OUTPUTS,
@@ -95,12 +95,13 @@ pub async fn plot3_builtin(
     // Keep the original rooted owner alive even when helpers extract native data.
     let _arguments = args.fork();
     work.finish(plot3_impl(args, &work).await)
+        .map(super::plot::line_handles_value)
 }
 
 async fn plot3_impl(
     args: crate::call::BuiltinArguments,
     work: &super::coordinate_admission::CoordinateWork<'_>,
-) -> crate::BuiltinResult<f64> {
+) -> crate::BuiltinResult<Vec<f64>> {
     let (axes_target, args) =
         split_leading_axes_arguments(args, BUILTIN_NAME).map_err(map_plot3_invalid_argument)?;
     let (mut plans, line_style_order) =
@@ -155,32 +156,35 @@ async fn plot3_impl(
     let mut plots_opt = Some(plots);
     work.check()?;
     apply_axes_target(axes_target, BUILTIN_NAME).map_err(map_plot3_invalid_argument)?;
-    let plot_index_out = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let plot_index_out = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let plot_index_slot = std::rc::Rc::clone(&plot_index_out);
     let figure_handle = crate::builtins::plotting::current_figure_handle();
     work.check()?;
     let render_result = render_active_plot(BUILTIN_NAME, opts, move |figure, axes| {
         let plots = plots_opt.take().expect("plot3 consumed once");
-        for (idx, plot) in plots.into_iter().enumerate() {
+        for plot in plots {
             let plot_index = figure.add_line3_plot_on_axes(plot, axes);
-            if idx == 0 {
-                *plot_index_slot.borrow_mut() = Some((axes, plot_index));
-            }
+            plot_index_slot.borrow_mut().push((axes, plot_index));
         }
         Ok(())
     });
-    let Some((axes, plot_index)) = *plot_index_out.borrow() else {
-        return render_result.map(|_| f64::NAN);
-    };
-    let handle =
-        crate::builtins::plotting::state::register_line3_handle(figure_handle, axes, plot_index);
+    let created = plot_index_out.borrow().clone();
+    if created.is_empty() {
+        return render_result.map(|_| Vec::new());
+    }
+    let handles = created
+        .into_iter()
+        .map(|(axes, plot_index)| {
+            crate::builtins::plotting::state::register_line3_handle(figure_handle, axes, plot_index)
+        })
+        .collect();
     if let Err(err) = render_result {
         if crate::builtins::plotting::state::presentation_unavailable(&err) {
-            return Ok(handle);
+            return Ok(handles);
         }
         return Err(map_plot3_internal(err));
     }
-    Ok(handle)
+    Ok(handles)
 }
 
 #[derive(Clone)]
@@ -461,6 +465,7 @@ mod tests {
             crate::builtins::common::test_support::builtin_arguments(args),
         )
         .await
+        .map(|handles| super::super::plot::first_line_handle(&handles))
     }
     use crate::builtins::plotting::state::current_axes_handle_for_figure;
     use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};

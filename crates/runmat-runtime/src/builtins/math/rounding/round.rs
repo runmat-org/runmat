@@ -426,7 +426,7 @@ fn parse_digits(value: &Value) -> BuiltinResult<i32> {
             other => {
                 return Err(builtin_error_with_detail(
                     &ROUND_ERROR_INVALID_DIGITS,
-                    format!("N must be numeric, got {:?}", other),
+                    format!("N must be numeric, got {}", crate::value_text!(other)),
                 ))
             }
         }

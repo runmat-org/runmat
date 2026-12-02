@@ -193,7 +193,7 @@ pub(super) fn prepared(
     }
 }
 
-fn local_program_function(
+pub(super) fn local_program_function(
     identity: &runmat_types::CallableIdentity,
 ) -> NativeExecutorResult<Option<runmat_types::FunctionId>> {
     let function = match identity {
@@ -282,7 +282,7 @@ fn dispatch_static(
 }
 
 #[inline(never)]
-fn dispatch_lexical(
+pub(super) fn dispatch_lexical(
     state: &mut HostState,
     function: runmat_types::FunctionId,
     captures: Vec<runmat_runtime::call::lexical::LexicalCapture>,

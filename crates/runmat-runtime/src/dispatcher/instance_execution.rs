@@ -1,7 +1,7 @@
 //! Select methods before reserving their asynchronous execution state.
 use super::{
     finalize_instance_method_result, selection, try_call_retained_builtin_sequence_async,
-    undefined_builtin_error,
+    try_call_retained_builtin_sequence_for_statement, undefined_builtin_error,
 };
 use crate::call::BuiltinArguments;
 use crate::context::RuntimeContext;
@@ -117,7 +117,9 @@ async fn invoke(
             selection::InstanceMethodRoute::Selected(method) => {
                 let suppress = matches!(output_use, OutputUse::AutomaticStatement)
                     && crate::object::protocol::automatic_method_output_count(&method)? == 0;
-                return crate::object::protocol::invoke_resolved_object_method_retained(
+                // A selected destructor invalidates its handle receiver
+                // after it completes, as every other method route does.
+                let result = crate::object::protocol::invoke_resolved_object_method_retained(
                     context,
                     &method,
                     args.fork(),
@@ -127,7 +129,13 @@ async fn invoke(
                         output_count.unwrap_or(1)
                     },
                 )
-                .await
+                .await;
+                return finalize_instance_method_result(
+                    context,
+                    &selected.method,
+                    receiver,
+                    result,
+                )
                 .map(|result| Some((!suppress).then_some(result)));
             }
             selection::InstanceMethodRoute::Bound(binding) => {
@@ -178,16 +186,26 @@ async fn invoke(
                 }
             }
             selection::InstanceMethodRoute::BuiltinName(name) => {
-                let suppress = matches!(output_use, OutputUse::AutomaticStatement)
-                    && is_exact_void_method(receiver, &selected.method, &name)?;
-                let result = try_call_retained_builtin_sequence_async(
-                    &name,
-                    args.fork(),
-                    if suppress { Some(0) } else { output_count },
-                    context.cloned(),
-                    None,
-                )
-                .await
+                let automatic = matches!(output_use, OutputUse::AutomaticStatement);
+                let suppress =
+                    automatic && is_exact_void_method(receiver, &selected.method, &name)?;
+                let result = if automatic && !suppress {
+                    // A statement call (`start(t);`, `start(t)`) runs the
+                    // selected builtin at nargout = 0, as the static builtin
+                    // statement route does; only an output the builtin
+                    // produces there becomes the statement result.
+                    try_call_retained_builtin_sequence_for_statement(&name, args.fork(), context)
+                        .await
+                } else {
+                    try_call_retained_builtin_sequence_async(
+                        &name,
+                        args.fork(),
+                        if suppress { Some(0) } else { output_count },
+                        context.cloned(),
+                        None,
+                    )
+                    .await
+                }
                 .and_then(|result| result.ok_or_else(|| undefined_builtin_error(&name)));
                 return finalize_instance_method_result(
                     context,
@@ -195,7 +213,10 @@ async fn invoke(
                     receiver,
                     result,
                 )
-                .map(|result| Some((!suppress).then_some(result)));
+                .map(|result| {
+                    let no_statement_result = suppress || (automatic && result.value().is_empty());
+                    Some((!no_statement_result).then_some(result))
+                });
             }
         }
     }

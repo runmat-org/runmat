@@ -25,11 +25,7 @@ pub(crate) use self::containers::{
     categorical_from_args, categorical_label_view, categorical_labels,
     categorical_levels_for_observations, categorical_max_evaluate, categorical_min_evaluate,
     categorical_observation_labels, categorical_values_equal, is_categorical_operand,
-    timetable_row_times, CategoricalComparison,
-};
-#[cfg(any(test, feature = "portfolio-qualification"))]
-pub(crate) use self::containers::{
-    categorical_from_static_levels_in_captured_context, CategoricalLabelView,
+    timetable_row_times, CategoricalComparison, CategoricalLabelView,
 };
 pub(crate) use self::containers::{dictionary_entries, string_cell_dictionary};
 pub use self::display::{
@@ -38,6 +34,7 @@ pub use self::display::{
 pub(crate) use self::display::{categorical_label_at, ManagedTablePreview};
 use self::facade::*;
 pub use self::metadata::*;
+pub(crate) use self::object::empty_table_with_rows;
 pub(crate) use self::object::sortrows_table_view;
 pub(crate) use self::object::table_from_columns_with_properties;
 pub(crate) use self::object::table_replace_variables_like_owned;

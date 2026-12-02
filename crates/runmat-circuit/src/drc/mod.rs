@@ -273,7 +273,7 @@ fn graphic_prims(g: &Graphic, t: &crate::geom::Transform) -> Vec<Prim> {
             size,
             angle,
         } => {
-            if text.starts_with("${") {
+            if !runmat_language::template::fields(text).is_empty() {
                 return vec![];
             }
             let w = *size * text.chars().count() as Coord * 3 / 5;

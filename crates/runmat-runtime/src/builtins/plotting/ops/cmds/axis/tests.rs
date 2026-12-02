@@ -384,6 +384,6 @@ fn axis_image_enables_equal_aspect_and_data_fitted_limits() {
     let ylim = get_builtin(vec![ax, Value::String("YLim".into())]).unwrap();
     let xlim = Tensor::try_from(&xlim).unwrap();
     let ylim = Tensor::try_from(&ylim).unwrap();
-    assert!(xlim.materialize_f64().iter().all(|value| value.is_nan()));
-    assert!(ylim.materialize_f64().iter().all(|value| value.is_nan()));
+    assert_eq!(xlim.materialize_f64(), vec![0.0, 1.0]);
+    assert_eq!(ylim.materialize_f64(), vec![0.0, 1.0]);
 }

@@ -80,6 +80,28 @@ fn a_sketch_on_a_component_face_follows_the_component() {
 }
 
 #[test]
+fn a_dimension_with_no_value_keeps_the_assembly_sketchs_current_size() {
+    let text = sketch(RIG, "origin:top");
+    let text = tool(
+        &text,
+        "sketch.line",
+        json!({ "sketch": "sketch1", "start": { "x": 0, "y": 0 }, "end": { "x": 40, "y": 0 } }),
+    );
+    // No value typed: the line's drawn length, as a part's sketch measures it.
+    for kind in ["smart", "path_length"] {
+        let dimensioned = tool(
+            &text,
+            "sketch.dimension",
+            json!({ "sketch": "sketch1", "type": kind, "entities": ["sketch.sketch1.l1"] }),
+        );
+        assert!(
+            dimensioned.contains("constrain length(l1) = 40 mm"),
+            "{kind}: {dimensioned}"
+        );
+    }
+}
+
+#[test]
 fn sketch_tools_need_an_open_sketch_of_the_assembly() {
     let out: Value = serde_json::from_str(&edit_json(
         "/p/rig.assembly",
@@ -284,8 +306,8 @@ fn drawn_point(display: &Value, sketch: &str, id: &str, role: &str) -> [f64; 2] 
 #[test]
 fn a_converted_edge_is_fixed_where_the_component_is_and_follows_it() {
     let text = RIG.replace(
-        "    use part pin as pin2 {",
-        "    sketch layout on origin.xy {\n        c9 = circle(center = [0 mm, 0 mm], radius = 1 mm, from = published(occurrence = pin, name = rim))\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n    }\n    use part pin as pin2 {",
+        "    instance pin2 : pin = {",
+        "    sketch layout on origin.xy {\n        c9 = circle(center = [0 mm, 0 mm], radius = 1 mm, from = published(occurrence = pin, name = rim))\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n    }\n    instance pin2 : pin = {",
     );
     let c = compile(&text);
     let at = drawn_point(&c.display, "layout", "c9", "center");
@@ -359,7 +381,7 @@ fn use_edges_projects_a_component_edge_that_follows_the_component() {
     // The pin's part publishes the edge it came from.
     let pin = files()["/p/pin.part"].clone();
     assert!(
-        pin.contains("publish mate_edge1 = entities(\n        kind = edge,"),
+        pin.contains("export mate_edge1 = entities(\n        kind = edge,"),
         "{pin}"
     );
     // It follows the pin.
@@ -402,7 +424,9 @@ fn offset_of_a_component_edge_keeps_its_distance_when_the_component_moves() {
     );
     // The edge as construction, and its copy related to it.
     assert!(
-        text.contains("construction, from = published(occurrence = block, name = mate_edge1)"),
+        text.contains(
+            "construction = true, from = published(occurrence = block, name = mate_edge1)"
+        ),
         "{text}"
     );
     assert!(text.contains("parallel(l1, l2)"), "{text}");
@@ -471,7 +495,8 @@ fn an_assembly_sketch_point_field_takes_the_origin_and_a_clicked_point() {
         json!({ "sketch": "sketch1", "type": "center", "center": ["origin:point"], "radius": 4 }),
     );
     assert!(
-        text.contains("circle(center = [0 mm, 0 mm], radius = 4 mm)"),
+        text.contains("p1 = point(at = [0 mm, 0 mm], construction = true)")
+            && text.contains("circle(center = p1.at, radius = 4 mm)"),
         "{text}"
     );
     let text = tool(

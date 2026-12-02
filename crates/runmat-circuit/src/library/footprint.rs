@@ -348,7 +348,7 @@ fn finish(
     let mut fab = vec![outline(body, FAB_W)];
     fab.push(Graphic::Text {
         at: Point::ORIGIN,
-        text: "${REFERENCE}".into(),
+        text: "{reference}".into(),
         size: mm((body_w.min(body_l) * 0.4).clamp(0.2, 1.0)),
         angle: 0.0,
     });

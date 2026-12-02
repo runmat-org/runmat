@@ -164,13 +164,14 @@ fn request(session: &RunMatSession, operation: TextOperation) -> crate::abi::Exe
 
 #[test]
 fn pending_textline_operations_retain_selected_owner_and_cancel_without_replay() {
-    let _lock = runmat_filesystem::provider_override_lock();
+    // Providers are pinned to this thread, so process-wide provider swaps by
+    // other tests neither reach this session nor are made by it.
     for operation in [TextOperation::Read, TextOperation::Write] {
         let selected = Arc::new(TextProvider::new(Some(operation)));
         let evidence = selected.evidence.clone();
         let selected_memory = selected.memory.clone();
         let selected_weak = Arc::downgrade(&selected);
-        let _restore = runmat_filesystem::replace_provider(selected.clone());
+        let selected_pin = runmat_filesystem::pin_thread_provider(selected.clone());
         runmat_filesystem::set_current_dir("/textlines").expect("selected virtual directory");
 
         let mut session = RunMatSession::with_options(false, false).expect("session");
@@ -205,7 +206,7 @@ fn pending_textline_operations_retain_selected_owner_and_cancel_without_replay()
 
         let replacement = Arc::new(TextProvider::new(None));
         let replacement_evidence = replacement.evidence.clone();
-        runmat_filesystem::set_provider(replacement.clone());
+        let replacement_pin = runmat_filesystem::pin_thread_provider(replacement.clone());
         drop(selected);
         assert!(
             selected_weak.upgrade().is_some(),
@@ -246,6 +247,8 @@ fn pending_textline_operations_retain_selected_owner_and_cancel_without_replay()
         // The session's startup search-path authority also owns the provider.
         // Pending retirement is checked above; final owner retirement follows
         // retirement of that independent session authority.
+        drop(replacement_pin);
+        drop(selected_pin);
         drop(session);
         assert!(selected_weak.upgrade().is_none());
     }

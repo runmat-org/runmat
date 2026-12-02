@@ -60,6 +60,7 @@ fn replacement_figure(
     let mut figure = FigureState::blank(source.kind());
     // Figure position stays fixed across both clear modes.
     figure.position = source.position;
+    figure.position_explicit = source.position_explicit;
     if mode == AppClearMode::Ordinary {
         figure.name.clone_from(&source.name);
         figure.number_title = source.number_title;
@@ -521,6 +522,8 @@ pub(crate) async fn clear_selected_figure(
         }
         successor.revision = state.revision.wrapping_add(1);
         successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
+        successor.user_data = state.user_data.take();
+        successor.units = state.units;
         successor.control_owner = state.control_owner;
         #[cfg(any(test, feature = "app-ui"))]
         {

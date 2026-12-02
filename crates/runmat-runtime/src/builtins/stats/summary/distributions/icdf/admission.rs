@@ -63,7 +63,10 @@ impl IcdfAdmission {
             other => {
                 return Err(super::normal_error(
                     "icdf",
-                    format!("icdf: unexpected numeric output {other:?}"),
+                    format!(
+                        "icdf: unexpected numeric output {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                 ))
             }
         }

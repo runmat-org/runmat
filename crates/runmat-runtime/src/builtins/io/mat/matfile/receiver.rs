@@ -27,7 +27,10 @@ pub(super) fn into_matfile_object(value: Value, builtin: &str) -> BuiltinResult<
         Value::Object(object) if object.is_class(MATFILE_CLASS) => Ok(object),
         other => Err(matfile_error_with(
             &MATFILE_ERROR_INVALID_ARGUMENT,
-            format!("{builtin}: receiver must be a {MATFILE_CLASS} object, got {other:?}"),
+            format!(
+                "{builtin}: receiver must be a {MATFILE_CLASS} object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

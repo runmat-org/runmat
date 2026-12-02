@@ -25,7 +25,10 @@ pub(super) fn parse_variables(value: Value) -> BuiltinResult<Vec<Variable>> {
         Value::OutputList(values) => values.as_slice(),
         other => {
             return Err(bayesopt_error(
-                format!("bayesopt: variables must be optimizableVariable objects, got {other:?}"),
+                format!(
+                    "bayesopt: variables must be optimizableVariable objects, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 &ERROR_INVALID_ARGUMENT,
             ))
         }
@@ -92,7 +95,10 @@ fn variable_from_object(object: &ObjectInstance) -> BuiltinResult<Variable> {
         Some(Value::Bool(value)) => *value,
         Some(other) => {
             return Err(bayesopt_error(
-                format!("bayesopt: Optimize must be logical scalar, got {other:?}"),
+                format!(
+                    "bayesopt: Optimize must be logical scalar, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 &ERROR_INVALID_ARGUMENT,
             ))
         }
@@ -185,7 +191,10 @@ fn numeric_range(value: &Value, name: &str) -> BuiltinResult<(f64, f64)> {
         Value::Int(i) => vec![i.to_f64()],
         other => {
             return Err(bayesopt_error(
-                format!("bayesopt: Range for '{name}' must be numeric, got {other:?}"),
+                format!(
+                    "bayesopt: Range for '{name}' must be numeric, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 &ERROR_INVALID_ARGUMENT,
             ))
         }
@@ -241,7 +250,7 @@ fn categorical_range(value: &Value, name: &str) -> BuiltinResult<Vec<String>> {
         other => {
             return Err(bayesopt_error(
                 format!(
-                "bayesopt: categorical Range for '{name}' must contain text values, got {other:?}"
+                "bayesopt: categorical Range for '{name}' must contain text values, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
                 &ERROR_INVALID_ARGUMENT,
             ))

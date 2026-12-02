@@ -148,6 +148,36 @@ fn descriptor_needs_continuation(descriptor: &CallableDescriptor) -> bool {
     semantics.is_none_or(|semantics| semantics.effects.host_callback || semantics.effects.unknown)
 }
 
+/// The source span of a BuildTool command that the foreground program
+/// service selected from the compiler's own command words at this exact call.
+/// Any other call, including one with the same spelling, selects nothing.
+pub fn selected_build_tool_command_span(
+    runtime: &runmat_runtime::context::RuntimeContext,
+    identity: &CallableIdentity,
+    out_count: usize,
+    source_ref: Option<runmat_runtime::source_context::RuntimeSourceRef>,
+    span: Option<runmat_types::Span>,
+    word_count: usize,
+) -> Option<runmat_types::Span> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        span.filter(|span| {
+            out_count == 0
+                && matches!(identity, CallableIdentity::DynamicName(name) if name.0 == "buildtool")
+                && source_ref.is_some_and(|source| {
+                    runtime.service_ports().program().is_some_and(|service| {
+                        service.is_selected_build_tool_command(runtime, source, *span, word_count)
+                    })
+                })
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (runtime, identity, out_count, source_ref, span, word_count);
+        None
+    }
+}
+
 pub struct WorkspaceFirstCallContext<'a> {
     pub runtime: &'a runmat_runtime::context::RuntimeContext,
     pub process_driver: Option<crate::interpreter::process_driver::ProcessDriverHandle>,
@@ -156,8 +186,14 @@ pub struct WorkspaceFirstCallContext<'a> {
     pub fallback_policy: CallableFallbackPolicy,
     pub bare_identifier: bool,
     pub out_count: usize,
+    /// The statement's echo bit (`MirCall::statement_echo`): a bare name that
+    /// resolves to a workspace variable displays it under its name.
+    pub statement_echo: bool,
     pub source_id: Option<runmat_hir::SourceId>,
     pub source_ref: Option<runmat_runtime::source_context::RuntimeSourceRef>,
+    /// A selected BuildTool command span (see
+    /// [`selected_build_tool_command_span`]); `None` for every other call.
+    pub command_span: Option<runmat_types::Span>,
     pub call_arg_spans: Option<runmat_runtime::callsite::CallsiteSpans>,
     pub current_function_name: &'a str,
     pub imports: &'a [(Vec<String>, bool)],
@@ -245,6 +281,57 @@ pub async fn build_user_function_expand_multi_args(
     build_expanded_args_from_specs(stack, specs, sequence_state, runtime).await
 }
 
+/// A suppressed statement `f();` naming a builtin: the builtin runs with
+/// nargout = 0 and no explicit output request, so it either returns its
+/// ordinary first value (assigned to ans) or performs its no-output form.
+pub async fn handle_builtin_statement_call(
+    ctx: BuiltinCallContext<'_>,
+) -> Result<Option<runmat_runtime::execution::RootedValue>, RuntimeError> {
+    if call_builtins::is_vm_intrinsic_builtin(ctx.name)
+        || call_builtins::is_vm_dynamic_workspace_builtin(ctx.name)
+    {
+        return handle_builtin_call_multi(ctx, 0)
+            .await?
+            .into_optional_first();
+    }
+    let BuiltinCallContext {
+        runtime,
+        stack,
+        name,
+        arg_count,
+        source_id,
+        call_arg_spans,
+        imports,
+        current_function_name,
+        pc,
+        ..
+    } = ctx;
+    debug::trace_call_builtin(runtime, pc, name, arg_count, stack);
+    let args = call_builtins::collect_call_args(stack, arg_count)?;
+    let _roots = root_values(&args)?;
+    let _callsite_guard = runmat_runtime::callsite::push_callsite_spans(source_id, call_arg_spans)?;
+    let current_class_context =
+        runmat_runtime::class_registry::class_context_for_function(current_function_name);
+    let _access_guard = current_class_context
+        .map(|class_name| runmat_runtime::push_class_access_context(Some(class_name)))
+        .transpose()?;
+    let sequence =
+        match runmat_runtime::dispatcher::try_call_builtin_sequence_for_statement_in_context(
+            runtime, name, &args,
+        )
+        .await?
+        {
+            Some(sequence) => sequence,
+            None => {
+                call_builtins::call_builtin_or_imported(runtime, name, imports, &args, 0).await?
+            }
+        };
+    if let Some(route) = runtime.vm_fusion_host_route() {
+        route.retire_builtin_operands(runtime, args)?;
+    }
+    sequence.into_optional_first()
+}
+
 pub async fn handle_builtin_call_multi(
     ctx: BuiltinCallContext<'_>,
     requested_outputs: usize,
@@ -265,7 +352,13 @@ pub async fn handle_builtin_call_multi(
     } = ctx;
     debug::trace_call_builtin(runtime, pc, name, arg_count, stack);
     if call_builtins::is_vm_intrinsic_builtin(name) {
-        let result = call_builtins::vm_intrinsic_builtin(stack, name, arg_count, invocation_arity);
+        let result = call_builtins::vm_intrinsic_builtin(
+            stack,
+            name,
+            arg_count,
+            invocation_arity,
+            function_registry,
+        );
         return result
             .and_then(runmat_runtime::call::arguments::adapt_legacy_builtin_result)
             .and_then(root_sequence);
@@ -333,6 +426,42 @@ pub async fn handle_prepared_user_function_call(
 }
 
 async fn handle_prepared_user_call_with_output_use(
+    ctx: UserCallContext<'_>,
+    args: Vec<Value>,
+    automatic_statement: bool,
+    span: Option<runmat_types::Span>,
+) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
+    // A name resolved when the statement runs (`foo` or `foo()` that no
+    // compile-time resolver bound) and found nowhere reports MATLAB's error.
+    let unresolved_name = match &ctx.identity {
+        CallableIdentity::DynamicName(name) if args.is_empty() && !name.0.contains('.') => {
+            Some(name.0.clone())
+        }
+        _ => None,
+    };
+    let result =
+        handle_prepared_user_call_with_output_use_inner(ctx, args, automatic_statement, span).await;
+    match (result, unresolved_name) {
+        (Err(error), Some(name))
+            if error.identifier() == Some("RunMat:UndefinedFunction")
+                && error.message().ends_with(&format!(": {name}")) =>
+        {
+            Err(unrecognized_name_error(error, &name))
+        }
+        (result, _) => result,
+    }
+}
+
+/// Keeps the call's source span on MATLAB's unrecognized-name error.
+fn unrecognized_name_error(error: RuntimeError, name: &str) -> RuntimeError {
+    let mut unrecognized = runmat_runtime::runtime_error::unrecognized_name_error(name);
+    if unrecognized.span.is_none() {
+        unrecognized.span = error.span;
+    }
+    unrecognized
+}
+
+async fn handle_prepared_user_call_with_output_use_inner(
     ctx: UserCallContext<'_>,
     args: Vec<Value>,
     automatic_statement: bool,
@@ -504,8 +633,10 @@ async fn handle_workspace_first_prepared_call_with_output_use(
         fallback_policy,
         bare_identifier,
         out_count,
+        statement_echo,
         source_id,
         source_ref,
+        command_span,
         call_arg_spans,
         current_function_name,
         imports,
@@ -514,6 +645,10 @@ async fn handle_workspace_first_prepared_call_with_output_use(
 
     if let Some(base) = crate::runtime::workspace::workspace_lookup(workspace_name) {
         if bare_identifier && args.is_empty() {
+            if statement_echo {
+                runmat_runtime::console::emit_statement_value(runtime, Some(workspace_name), &base)
+                    .await?;
+            }
             return root_sequence(
                 runmat_value::ValueSequence::single(base)
                     .map_err(runmat_runtime::sequence::sequence_error_to_runtime)?,
@@ -573,7 +708,7 @@ async fn handle_workspace_first_prepared_call_with_output_use(
         },
         args,
         automatic_statement,
-        None,
+        command_span,
     )
     .await
 }
@@ -738,21 +873,42 @@ pub fn handle_register_class(
     Ok(None)
 }
 
+fn property_default_value(literal: PropertyDefaultLiteral) -> Value {
+    use runmat_runtime::class_registry::default_literal::{
+        default_cell_value, default_matrix_value,
+    };
+    let elements =
+        |elements: Vec<PropertyDefaultLiteral>| elements.into_iter().map(property_default_value);
+    match literal {
+        PropertyDefaultLiteral::Num(value) => Value::Num(value),
+        PropertyDefaultLiteral::Int(value) => Value::Int(value),
+        PropertyDefaultLiteral::Bool(value) => Value::Bool(value),
+        PropertyDefaultLiteral::String(value) => Value::String(value.into()),
+        PropertyDefaultLiteral::CharRow(value) => {
+            Value::CharArray(runmat_value::CharArray::literal(&value))
+        }
+        PropertyDefaultLiteral::Matrix {
+            rows,
+            cols,
+            elements: items,
+        } => default_matrix_value(rows, cols, elements(items).collect())
+            .expect("compiler folds class default arrays with a consistent shape"),
+        PropertyDefaultLiteral::Cell {
+            rows,
+            cols,
+            elements: items,
+        } => default_cell_value(rows, cols, elements(items).collect())
+            .expect("compiler folds class default cells with a consistent shape"),
+    }
+}
+
 pub(crate) fn checked_class_registration(
     registration: obj_class_def::ClassRegistration<crate::bytecode::instr::BytecodeClassProperty>,
 ) -> runmat_runtime::class_registry::CheckedClassRegistration<
     runmat_runtime::class_registry::DirectSuperclasses,
 > {
     let registration = registration.map_properties(|property| {
-        let default_value = property.default_literal.map(|literal| match literal {
-            PropertyDefaultLiteral::Num(value) => Value::Num(value),
-            PropertyDefaultLiteral::Int(value) => Value::Int(value),
-            PropertyDefaultLiteral::Bool(value) => Value::Bool(value),
-            PropertyDefaultLiteral::String(value) => Value::String(value.into()),
-            PropertyDefaultLiteral::CharRow(value) => {
-                Value::CharArray(runmat_value::CharArray::literal(&value))
-            }
-        });
+        let default_value = property.default_literal.map(property_default_value);
         crate::object::class_def::RuntimeClassPropertyRegistration {
             is_hidden: property.is_hidden,
             is_abstract: property.is_abstract,

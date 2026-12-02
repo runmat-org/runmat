@@ -45,8 +45,6 @@ pub enum ResolvedObjectMethodTarget {
         runmat_value::BoundFunctionBinding,
     ),
     SelectedHost(Rc<SelectedObjectClassFacts>, runmat_types::BuiltinId),
-    #[cfg(feature = "portfolio-qualification")]
-    PortfolioQualification(crate::builtin::SelectedPortfolioMethod),
 }
 
 /// A use of the receiver's immutable declaration, without constructing a
@@ -101,11 +99,6 @@ pub(crate) fn select_retained_instance_method<'a>(
 pub type ProtocolResolution = Option<ResolvedObjectMethod>;
 
 pub fn resolved_method_is_current(method: &ResolvedObjectMethod) -> bool {
-    #[cfg(feature = "portfolio-qualification")]
-    if let ResolvedObjectMethodTarget::PortfolioQualification(selected) = &method.target {
-        return crate::context::legacy::active()
-            .is_some_and(|runtime| selected.is_current(&runtime));
-    }
     if matches!(
         method.target,
         ResolvedObjectMethodTarget::Selected(..) | ResolvedObjectMethodTarget::SelectedHost(..)
@@ -217,6 +210,12 @@ pub(crate) fn selected_receiver_facts(
                     (Some(Some(previous)), Some(facts))
                         if Rc::ptr_eq(previous, &facts) || **previous == *facts => {}
                     (Some(None), None) => {}
+                    // A Layer array may hold built-in layers and custom
+                    // layers (classes derived from nnet.layer.Layer); its
+                    // receiver is the built-in Layer family.
+                    _ if array.class_name().is(runmat_types::standard::LAYER_CLASS) => {
+                        return Ok(None)
+                    }
                     _ => {
                         return Err(semantic_error(
                             "SelectedObjectReceiverInvalid",
@@ -234,13 +233,7 @@ pub(crate) fn selected_receiver_facts(
 /// An issued receiver's absent method cannot be filled by a later ambient
 /// same-named class publication. Stored properties remain a separate route.
 pub fn selected_receiver_has_authority(base: &Value) -> Result<bool, RuntimeError> {
-    Ok(is_deferred_tall_receiver(base)
-        || is_authored_portfolio_receiver(base)
-        || selected_receiver_facts(base)?.is_some())
-}
-
-fn is_authored_portfolio_receiver(base: &Value) -> bool {
-    matches!(base, Value::Object(object) if object.is_authored_portfolio())
+    Ok(is_deferred_tall_receiver(base) || selected_receiver_facts(base)?.is_some())
 }
 
 pub(crate) fn is_deferred_tall_receiver(value: &Value) -> bool {
@@ -384,11 +377,6 @@ pub fn resolve_object_protocol(
 ) -> Result<ProtocolResolution, RuntimeError> {
     if is_deferred_tall_receiver(base) {
         return Err(deferred_tall_member_error());
-    }
-    if is_authored_portfolio_receiver(base) {
-        // The staged standard value uses ordinary stored indexing only.
-        // A same-named source class supplies no override for this receiver.
-        return Ok(None);
     }
     // The issued half intrinsic owns its numeric geometry. A same-named
     // loaded class does not acquire its indexing or end protocol.
@@ -544,14 +532,7 @@ fn resolve_declared_object_method_kind(
         }
         return Ok(method);
     }
-    #[cfg(feature = "portfolio-qualification")]
-    if is_authored_portfolio_receiver(base) && matches!(kind, DeclaredMethodKind::Instance) {
-        return crate::builtin::SelectedPortfolioMethod::resolve(base, method_name);
-    }
-    if is_deferred_tall_receiver(base)
-        || is_authored_portfolio_receiver(base)
-        || crate::indexing::object::half::payload(base).is_some()
-    {
+    if is_deferred_tall_receiver(base) || crate::indexing::object::half::payload(base).is_some() {
         return Ok(None);
     }
     let Some(class) = crate::object::indexing::class_name_from_base(base).cloned() else {

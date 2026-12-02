@@ -203,13 +203,20 @@ impl PieChart {
     pub fn bounds(&mut self) -> BoundingBox {
         if self.bounds.is_none() || self.dirty {
             let slices = self.compute_slice_meta();
-            let mut min = Vec3::new(-1.0, -1.0, 0.0);
-            let mut max = Vec3::new(1.0, 1.0, 0.0);
+            // Labelled slices keep room for their text inside the axes box, so
+            // the top label clears the title (labels hang outward from r = 1.1).
+            let reach = if slices.iter().any(|slice| !slice.label.trim().is_empty()) {
+                1.3
+            } else {
+                1.0
+            };
+            let mut min = Vec3::new(-reach, -reach, 0.0);
+            let mut max = Vec3::new(reach, reach, 0.0);
             for slice in &slices {
-                min.x = min.x.min(-1.0 + slice.offset.x);
-                min.y = min.y.min(-1.0 + slice.offset.y);
-                max.x = max.x.max(1.0 + slice.offset.x);
-                max.y = max.y.max(1.0 + slice.offset.y);
+                min.x = min.x.min(-reach + slice.offset.x);
+                min.y = min.y.min(-reach + slice.offset.y);
+                max.x = max.x.max(reach + slice.offset.x);
+                max.y = max.y.max(reach + slice.offset.y);
             }
             self.bounds = Some(BoundingBox::new(min, max));
         }

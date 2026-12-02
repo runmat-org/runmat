@@ -157,7 +157,10 @@ async fn write_word_embedding_builtin(
                 other => {
                     return Err(embedding_error(
                         "writeWordEmbedding",
-                        format!("writeWordEmbedding: expected wordEmbedding object, got {other:?}"),
+                        format!(
+                            "writeWordEmbedding: expected wordEmbedding object, got {__vt_other}",
+                            __vt_other = crate::value_text!(other)
+                        ),
                     ));
                 }
             };
@@ -837,7 +840,7 @@ fn embedding_filename_text(value: &Value, fn_name: &str) -> BuiltinResult<String
             Value::CharArray(array) if array.rows == 1 => char_row_to_string(array, 0, fn_name),
             other => Err(embedding_error(
                 fn_name,
-                format!("{fn_name}: 1-by-1 filename cell must contain a character vector, got {other:?}"),
+                format!("{fn_name}: 1-by-1 filename cell must contain a character vector, got {__vt_other}", __vt_other = crate::value_text!(other)),
             )),
         },
         Value::Cell(cell) => Err(embedding_error(
@@ -922,7 +925,8 @@ fn embedding_from_object(object: &ObjectInstance, fn_name: &str) -> BuiltinResul
             return Err(embedding_error(
                 fn_name,
                 format!(
-                    "{fn_name}: wordEmbedding object has invalid Vocabulary property: {other:?}"
+                    "{fn_name}: wordEmbedding object has invalid Vocabulary property: {__vt_other}",
+                    __vt_other = crate::value_text!(other)
                 ),
             ));
         }
@@ -936,7 +940,8 @@ fn embedding_from_object(object: &ObjectInstance, fn_name: &str) -> BuiltinResul
             embedding_error(
                 fn_name,
                 format!(
-                    "{fn_name}: wordEmbedding object has invalid Dimension property: {value:?}"
+                    "{fn_name}: wordEmbedding object has invalid Dimension property: {__vt_value}",
+                    __vt_value = crate::value_text!(value)
                 ),
             )
         })?;
@@ -949,7 +954,10 @@ fn embedding_from_object(object: &ObjectInstance, fn_name: &str) -> BuiltinResul
         other => {
             return Err(embedding_error(
                 fn_name,
-                format!("{fn_name}: wordEmbedding object has invalid vector storage: {other:?}"),
+                format!(
+                    "{fn_name}: wordEmbedding object has invalid vector storage: {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };
@@ -1323,7 +1331,10 @@ fn train_source_from_value(value: &Value) -> BuiltinResult<TrainSource> {
         }
         other => Err(embedding_error(
             "trainWordEmbedding",
-            format!("trainWordEmbedding: expected filename or tokenizedDocument, got {other:?}"),
+            format!(
+                "trainWordEmbedding: expected filename or tokenizedDocument, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1575,7 +1586,7 @@ fn parse_ngram_range(value: &Value) -> BuiltinResult<(usize, usize)> {
         other => {
             return Err(embedding_error(
                 "trainWordEmbedding",
-                format!("trainWordEmbedding: NGramRange must be a two-element numeric vector, got {other:?}"),
+                format!("trainWordEmbedding: NGramRange must be a two-element numeric vector, got {__vt_other}", __vt_other = crate::value_text!(other)),
             ));
         }
     };
@@ -1625,7 +1636,10 @@ fn numeric_scalar(value: &Value, fn_name: &str, option: &str) -> BuiltinResult<f
         }
         other => Err(embedding_error(
             fn_name,
-            format!("{fn_name}: {option} must be a numeric scalar, got {other:?}"),
+            format!(
+                "{fn_name}: {option} must be a numeric scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1699,7 +1713,10 @@ fn parse_word2vec_args(
         other => {
             return Err(embedding_error(
                 "word2vec",
-                format!("word2vec: expected wordEmbedding object, got {other:?}"),
+                format!(
+                    "word2vec: expected wordEmbedding object, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };
@@ -1767,7 +1784,10 @@ fn parse_vec2word_args(
         other => {
             return Err(embedding_error(
                 "vec2word",
-                format!("vec2word: expected wordEmbedding object, got {other:?}"),
+                format!(
+                    "vec2word: expected wordEmbedding object, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };
@@ -1779,7 +1799,10 @@ fn parse_vec2word_args(
         other => {
             return Err(embedding_error(
                 "vec2word",
-                format!("vec2word: expected numeric matrix, got {other:?}"),
+                format!(
+                    "vec2word: expected numeric matrix, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };
@@ -1888,7 +1911,8 @@ fn parse_doc2sequence_args(
             return Err(embedding_error(
                 "doc2sequence",
                 format!(
-                    "doc2sequence: expected wordEmbedding or wordEncoding object, got {other:?}"
+                    "doc2sequence: expected wordEmbedding or wordEncoding object, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
                 ),
             ));
         }
@@ -1907,7 +1931,10 @@ fn parse_doc2sequence_args(
         other => {
             return Err(embedding_error(
                 "doc2sequence",
-                format!("doc2sequence: expected tokenizedDocument object, got {other:?}"),
+                format!(
+                    "doc2sequence: expected tokenizedDocument object, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };
@@ -2193,7 +2220,10 @@ fn parse_numeric_scalar(value: &Value, fn_name: &str, option_name: &str) -> Buil
         other => {
             return Err(embedding_error(
                 fn_name,
-                format!("{fn_name}: {option_name} must be a numeric scalar, got {other:?}"),
+                format!(
+                    "{fn_name}: {option_name} must be a numeric scalar, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };
@@ -2231,13 +2261,13 @@ fn words_from_value(value: &Value, fn_name: &str) -> BuiltinResult<Vec<String>> 
                 Value::CharArray(array) if array.rows <= 1 => char_row_to_string(array, 0, fn_name),
                 other => Err(embedding_error(
                     fn_name,
-                    format!("{fn_name}: cell word inputs must contain scalar text, got {other:?}"),
+                    format!("{fn_name}: cell word inputs must contain scalar text, got {__vt_other}", __vt_other = crate::value_text!(other)),
                 )),
             })
             .collect::<BuiltinResult<Vec<_>>>(),
         other => Err(embedding_error(
             fn_name,
-            format!("{fn_name}: expected string, character vector, or cell array of words, got {other:?}"),
+            format!("{fn_name}: expected string, character vector, or cell array of words, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }
@@ -2324,7 +2354,10 @@ fn parse_bool_scalar(value: &Value, fn_name: &str) -> BuiltinResult<bool> {
             Some(1) => Ok(true),
             _ => Err(embedding_error(
                 fn_name,
-                format!("{fn_name}: logical scalar option must be true or false, got {value:?}"),
+                format!(
+                    "{fn_name}: logical scalar option must be true or false, got {__vt_value}",
+                    __vt_value = crate::value_text!(value)
+                ),
             )),
         },
         Value::Tensor(tensor) if tensor_utils::is_scalar_tensor(tensor) => {
@@ -2338,7 +2371,7 @@ fn parse_bool_scalar(value: &Value, fn_name: &str) -> BuiltinResult<bool> {
                     _ => Err(embedding_error(
                         fn_name,
                         format!(
-                            "{fn_name}: logical scalar option must be true or false, got {value:?}"
+                            "{fn_name}: logical scalar option must be true or false, got {__vt_value}", __vt_value = crate::value_text!(value)
                         ),
                     )),
                 };
@@ -2354,7 +2387,10 @@ fn parse_bool_scalar(value: &Value, fn_name: &str) -> BuiltinResult<bool> {
         }
         other => Err(embedding_error(
             fn_name,
-            format!("{fn_name}: logical scalar option must be true or false, got {other:?}"),
+            format!(
+                "{fn_name}: logical scalar option must be true or false, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -2391,7 +2427,10 @@ fn parse_positive_integer(value: &Value, fn_name: &str) -> BuiltinResult<usize> 
     parsed.ok_or_else(|| {
         embedding_error(
             fn_name,
-            format!("{fn_name}: expected positive integer scalar, got {value:?}"),
+            format!(
+                "{fn_name}: expected positive integer scalar, got {__vt_value}",
+                __vt_value = crate::value_text!(value)
+            ),
         )
     })
 }

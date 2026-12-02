@@ -68,9 +68,36 @@ pub(super) fn parse(path: &Path) -> BuiltinResult<(PathBuf, Matcher)> {
         error(
             "parquetDatastore",
             "RunMat:parquetDatastore:InvalidWildcard",
-            "expected a local path with ordinary '*' wildcard components",
+            "expected a path with ordinary '*' wildcard components",
         )
     };
+    // A remote location keeps its storage root (`s3://bucket`): splitting
+    // its path into components would fold the `//` after the scheme.
+    if let Ok(Some(location)) = runmat_filesystem::remote_location::RemoteLocation::from_path(path)
+    {
+        let segments: Vec<&str> = location.key.split('/').collect();
+        let first = segments
+            .iter()
+            .position(|segment| segment.contains('*'))
+            .ok_or_else(invalid)?;
+        let parts = segments[first..]
+            .iter()
+            .map(|segment| {
+                if segment.is_empty() || segment.contains("**") {
+                    return Err(invalid());
+                }
+                component_pattern(segment).map_err(|_| invalid())
+            })
+            .collect::<BuiltinResult<Vec<_>>>()?;
+        let root = location.with_key(segments[..first].join("/")).to_path();
+        return Ok((
+            root,
+            Matcher {
+                parts: parts.into(),
+                index: 0,
+            },
+        ));
+    }
     let mut root = PathBuf::new();
     let mut parts = Vec::new();
     for component in path.components() {

@@ -51,7 +51,9 @@ impl DirFilesystem {
 
     pub(super) async fn metadata(&self, path: &Path) -> std::io::Result<vfs::FsMetadata> {
         self.check()?;
-        let result = self.provider.metadata(&self.resolved(path)).await;
+        let result = vfs::provider_for_captured_path(&self.provider, path)?
+            .metadata(&self.resolved(path))
+            .await;
         if result.is_ok() {
             self.check()?;
         }
@@ -60,7 +62,9 @@ impl DirFilesystem {
 
     pub(super) async fn canonicalize(&self, path: &Path) -> std::io::Result<PathBuf> {
         self.check()?;
-        let result = self.provider.canonicalize(&self.resolved(path)).await;
+        let result = vfs::provider_for_captured_path(&self.provider, path)?
+            .canonicalize(&self.resolved(path))
+            .await;
         if result.is_ok() {
             self.check()?;
         }

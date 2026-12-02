@@ -148,7 +148,29 @@ impl RepeatableCallable {
         arguments: BuiltinArguments,
         requested_outputs: usize,
     ) -> impl std::future::Future<Output = Result<RootedValueSequence, RuntimeError>> + 'a {
-        invocation::run(self, runtime, arguments, requested_outputs)
+        invocation::run(
+            self,
+            runtime,
+            arguments,
+            requested_outputs,
+            super::execution::ZeroOutputResult::Discard,
+        )
+    }
+
+    /// Invoke for a statement call (`h()` / `h();`) at nargout = 0: the
+    /// callee's first output, when it returned one, is kept for ans.
+    pub fn invoke_retained_for_statement<'a>(
+        &'a self,
+        runtime: Option<&'a RuntimeContext>,
+        arguments: BuiltinArguments,
+    ) -> impl std::future::Future<Output = Result<RootedValueSequence, RuntimeError>> + 'a {
+        invocation::run(
+            self,
+            runtime,
+            arguments,
+            0,
+            super::execution::ZeroOutputResult::OptionalFirst,
+        )
     }
 }
 #[path = "repeatable/invocation.rs"]

@@ -129,7 +129,12 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
         {
             add(
                 property.canonical_name(),
-                if property == P::Probability {
+                // PReLU Alpha is learnable: the importKerasLayers example
+                // assigns a per-channel Alpha after import.
+                if property == P::Probability
+                    || (property == P::Alpha
+                        && kind == runmat_builtins::DeepLearningLayerKind::Prelu)
+                {
                     MemberAccess::Public
                 } else {
                     MemberAccess::Private
@@ -160,24 +165,30 @@ pub(in crate::builtins) fn ensure_layer_graph_class_registered() {
                 events: Default::default(),
                 name: identity.owned(),
                 parent: None,
-                properties: ["Layers", "LayerNames", "Connections"]
-                    .into_iter()
-                    .map(|name| {
-                        (
-                            name.into(),
-                            crate::class_registry::RuntimeProperty {
-                                display: None,
-                                name: name.into(),
-                                is_static: false,
-                                is_constant: false,
-                                is_dependent: false,
-                                get_access: MemberAccess::Public,
-                                set_access: MemberAccess::Private,
-                                default_value: None,
-                            },
-                        )
-                    })
-                    .collect(),
+                properties: [
+                    "Layers",
+                    "LayerNames",
+                    "Connections",
+                    "InputNames",
+                    "OutputNames",
+                ]
+                .into_iter()
+                .map(|name| {
+                    (
+                        name.into(),
+                        crate::class_registry::RuntimeProperty {
+                            display: None,
+                            name: name.into(),
+                            is_static: false,
+                            is_constant: false,
+                            is_dependent: false,
+                            get_access: MemberAccess::Public,
+                            set_access: MemberAccess::Private,
+                            default_value: None,
+                        },
+                    )
+                })
+                .collect(),
                 methods: HashMap::new(),
             },
         );
@@ -230,6 +241,19 @@ pub(in crate::builtins) fn ensure_network_class_registered(
             crate::class_registry::RuntimeProperty {
                 display: None,
                 name: super::model::state_storage_property().into(),
+                is_static: false,
+                is_constant: false,
+                is_dependent: false,
+                get_access: MemberAccess::Private,
+                set_access: MemberAccess::Private,
+                default_value: None,
+            },
+        );
+        properties.insert(
+            super::model::custom_layers::EXECUTION_LAYERS.into(),
+            crate::class_registry::RuntimeProperty {
+                display: None,
+                name: super::model::custom_layers::EXECUTION_LAYERS.into(),
                 is_static: false,
                 is_constant: false,
                 is_dependent: false,

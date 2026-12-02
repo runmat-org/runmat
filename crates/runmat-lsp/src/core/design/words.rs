@@ -5,14 +5,14 @@
 //! Every sentence comes from a registry the compiler or the docs also read:
 //! - [`runmat_cad::syntax::arguments`] for operations, arguments and allowed values;
 //! - `runmat_cad::syntax::forms::words::SUMMARIES` and `refs::path_word_summary` for CAD words;
-//! - [`runmat_design_syntax::dialect::word_summary`] for words every dialect shares;
+//! - [`runmat_language::dialect::word_summary`] for words every dialect shares;
 //! - `runmat_circuit::syntax::summaries` for circuit and layout words;
 //! - `runmat_types::physical` for units and materials;
 //! - the circuit compile's part pool for parts and packages.
 
 use super::calls::{self, Callee};
 use runmat_cad::syntax::arguments::Argument;
-use runmat_design_syntax::Dialect;
+use runmat_language::Dialect;
 
 /// Markdown for the word at `start..end`, or `None` when no registry knows it.
 pub(super) fn hover(
@@ -47,7 +47,7 @@ pub(super) fn hover(
     } else if let Some(summary) = runmat_circuit::syntax::summaries::summary(word) {
         return Some(format!("**`{word}`**\n\n{summary}"));
     }
-    runmat_design_syntax::dialect::word_summary(word).map(|s| format!("**`{word}`**\n\n{s}"))
+    runmat_language::dialect::word_summary(word).map(|s| format!("**`{word}`**\n\n{s}"))
 }
 
 fn cad_hover(
@@ -221,25 +221,25 @@ fn string_hover(
     let open = line_start + source[line_start..start].rfind('"')?;
     let close = start + source[start..].find('"')?;
     let text = &source[open + 1..close];
-    let head = source[line_start..open]
-        .trim_end()
-        .strip_suffix('=')?
-        .trim_end();
+    let before_open = source[line_start..open].trim_end();
+    // `component U1 : "LDO-3V3"`: the type is a library entry.
+    if dialect == Dialect::Circuit
+        && before_open.ends_with(':')
+        && before_open.trim_start().starts_with("component ")
+    {
+        return part_hover(&pool()?, text);
+    }
+    let head = before_open.strip_suffix('=')?.trim_end();
     let field = head
         .rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .next()
         .unwrap_or("");
     let _ = end;
     match (dialect, field) {
-        (Dialect::Part | Dialect::Assembly, "material") => {
-            Some(match runmat_types::physical::materials::material_named(text) {
-                Some(m) => material_hover(m),
-                None => format!(
-                    "**{text}** is not a library material. Its density comes from the part's `density` property or the material's name."
-                ),
-            })
-        }
-        (Dialect::Circuit | Dialect::CircuitLayout, "part") => part_hover(&pool()?, text),
+        (Dialect::Part | Dialect::Assembly, "material") => Some(format!(
+            "**\"{text}\"** is a label, not a material. Name a material the file imports from a `.module`: `material = aluminum_6061`."
+        )),
+        (Dialect::Circuit | Dialect::CircuitLayout, "device") => part_hover(&pool()?, text),
         (Dialect::CircuitLayout, "package") => package_hover(&pool()?, text),
         _ => None,
     }

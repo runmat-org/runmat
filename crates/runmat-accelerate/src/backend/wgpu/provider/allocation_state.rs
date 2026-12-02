@@ -180,6 +180,18 @@ impl AllocationState {
     pub(super) fn pooled_bytes(&self, element_size: usize) -> u64 {
         self.pool.pooled_bytes(element_size)
     }
+
+    pub(super) fn cache_policy(&self) -> runmat_accelerate_api::GpuCachePolicy {
+        self.pool.cache_policy()
+    }
+
+    pub(super) fn set_cache_policy(
+        &self,
+        policy: runmat_accelerate_api::GpuCachePolicy,
+        max_per_key: usize,
+    ) -> anyhow::Result<()> {
+        self.pool.set_cache_policy(policy, max_per_key)
+    }
 }
 
 #[cfg(test)]

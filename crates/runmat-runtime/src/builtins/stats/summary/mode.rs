@@ -175,7 +175,10 @@ async fn parse_arguments(
         if axes_set {
             return Err(mode_error_with(
                 &MODE_ERROR_INVALID_ARGUMENT,
-                format!("mode: unexpected extra argument {arg:?}"),
+                format!(
+                    "mode: unexpected extra argument {__vt_arg}",
+                    __vt_arg = crate::value_text!(arg)
+                ),
             ));
         }
         if let Some(selection) = parse_axes(arg).await? {
@@ -185,7 +188,10 @@ async fn parse_arguments(
         }
         return Err(mode_error_with(
             &MODE_ERROR_INVALID_ARGUMENT,
-            format!("mode: unrecognised argument {arg:?}"),
+            format!(
+                "mode: unrecognised argument {__vt_arg}",
+                __vt_arg = crate::value_text!(arg)
+            ),
         ));
     }
 

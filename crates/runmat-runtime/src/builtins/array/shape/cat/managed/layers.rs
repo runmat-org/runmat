@@ -10,7 +10,12 @@ fn layer_class(value: &Value) -> Option<&ClassIdentity> {
         Value::ObjectArray(array) => array.class_name(),
         _ => return None,
     };
-    standard::is_layer_array_class(class).then_some(class)
+    (standard::is_layer_array_class(class) || is_custom_layer(value)).then_some(class)
+}
+
+/// A custom layer: an object of a class derived from `nnet.layer.Layer`.
+fn is_custom_layer(value: &Value) -> bool {
+    runmat_value::BuiltinObjectArrayFamily::is_custom_layer(value)
 }
 
 pub(in crate::builtins::array::shape::cat) fn is_layer_value(value: &Value) -> bool {
@@ -30,8 +35,7 @@ pub(in crate::builtins::array::shape::cat) fn layers(
     dim_zero: usize,
     values: FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
-    let class_error =
-        || cat_err("cat: all layer operands must be builtin members of the Layer family");
+    let class_error = || cat_err("cat: all layer operands must be members of the Layer family");
     let mut empty_class = None;
     for value in values {
         let Some(class) = layer_class(value) else {
@@ -42,7 +46,7 @@ pub(in crate::builtins::array::shape::cat) fn layers(
             }
             return Err(class_error());
         };
-        if !is_current_builtin_layer_class(runtime, class) {
+        if !is_custom_layer(value) && !is_current_builtin_layer_class(runtime, class) {
             return Err(class_error());
         }
         if let Value::ObjectArray(array) = value {

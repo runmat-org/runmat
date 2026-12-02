@@ -592,7 +592,7 @@ impl ExecutableUnit {
         let analysis = &self.analysis().revision;
         let (mir_schema, vm_layout_schema) = instruction_revision.executable_layout_schemas();
         if self.imported_contract.is_none()
-            && instruction_revision != runmat_vm::InstructionWireRevision::OrderedInputs
+            && instruction_revision < runmat_vm::InstructionWireRevision::OrderedInputs
             && (mir_schema, vm_layout_schema)
                 != (
                     runmat_mir::MIR_SCHEMA_VERSION,
@@ -631,7 +631,7 @@ impl ExecutableUnit {
     ) -> Result<Vec<runmat_execution::ExecutableComponentPayload>, String> {
         use runmat_execution::{ExecutableComponentKind as Kind, ExecutableComponentPayload};
 
-        let ordered = instruction_revision == runmat_vm::InstructionWireRevision::OrderedInputs;
+        let ordered = instruction_revision >= runmat_vm::InstructionWireRevision::OrderedInputs;
         if ordered {
             self.mir().verify_retained_ordered_function_inputs()?;
         } else {

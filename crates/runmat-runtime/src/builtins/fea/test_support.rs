@@ -37,6 +37,7 @@ pub(crate) fn portable_closure_fixture(
     let guard =
         crate::user_functions::install_source_function_catalog(Some(std::sync::Arc::new(vec![
             crate::user_functions::SourceFunctionInfo {
+                source_text: None,
                 source_id: runmat_types::SourceId(function),
                 name: name.to_string(),
                 function,

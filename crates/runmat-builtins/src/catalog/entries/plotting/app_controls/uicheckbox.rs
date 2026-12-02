@@ -57,7 +57,7 @@ pub const UICHECKBOX_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         sections: &[
             BuiltinDocumentationSection {
                 heading: "Properties",
-                paragraphs: &["Supported properties: `Text`, `Value`, `Position`, `FontName`, `FontSize`, `FontWeight`, `FontAngle`, `FontColor`, `Tooltip`, `Visible`, `Enable`, `Tag`, `UserData`, `HandleVisibility`, `Layout`, `ContextMenu`, `ValueChangedFcn`, `CreateFcn` and `DeleteFcn`.", "Example:\n\n```matlab\nfig = uifigure;\ncbx = uicheckbox(fig, 'Text', 'Show grid', 'Value', true);\ncbx.ValueChangedFcn = @(src, event) disp(src.Value);\n```"],
+                paragraphs: &["Supported properties: `Value`, `Text`, `WordWrap`, `Interpreter` (`'none'`, `'tex'`, `'latex'` or `'html'`), `FontName`, `FontSize`, `FontWeight`, `FontAngle`, `FontColor`, `Visible`, `Enable`, `Tooltip`, `ContextMenu`, `Position`, `InnerPosition`, `OuterPosition`, `Layout`, `ValueChangedFcn`, `CreateFcn`, `DeleteFcn`, `Interruptible`, `BusyAction`, `BeingDeleted`, `Parent`, `HandleVisibility`, `Type`, `Tag` and `UserData`. These are the R2026a CheckBox properties.", "Clicking the box or its text toggles `Value` and runs `ValueChangedFcn` with a `ValueChangedData` event whose `Value` and `PreviousValue` fields hold the new and old states. Setting `Value` in code does not run the callback.", "Example:\n\n```matlab\nfig = uifigure;\ncbx = uicheckbox(fig, 'Text', 'Show grid', 'Value', true);\ncbx.ValueChangedFcn = @(src, event) disp(src.Value);\n```"],
             },
             HOST_SECTION,
         ],

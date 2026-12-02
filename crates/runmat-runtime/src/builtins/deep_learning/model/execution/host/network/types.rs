@@ -26,6 +26,7 @@ impl AdditionAccumulator {
 pub(in crate::builtins::deep_learning) enum HostStep<'a> {
     Input,
     Addition(AdditionAccumulator),
+    DepthConcatenation,
     FullyConnected {
         weights: &'a Tensor,
         bias: Option<&'a Tensor>,
@@ -58,6 +59,18 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
         scale: &'a Tensor,
         offset: &'a Tensor,
         options: normalization::NormalizationOptions,
+    },
+    BatchNormalization {
+        channels: super::super::batch_norm::Channels<'a>,
+        epsilon: f64,
+        /// Normalize with the mini-batch statistics (`forward`) even when
+        /// no reverse pass is recorded.
+        training: bool,
+        /// MeanDecay and VarianceDecay of the returned running statistics.
+        decay: [f64; 2],
+    },
+    Prelu {
+        alpha: &'a Tensor,
     },
     GlobalAveragePooling1d,
     Recurrent {
@@ -96,6 +109,24 @@ impl HostTrace {
         &self.output_axes
     }
 
+    /// The mini-batch statistics of each batch normalization step of a
+    /// training pass: (step index, mean, variance).
+    pub(in crate::builtins::deep_learning) fn batch_statistics(
+        &self,
+    ) -> Vec<(usize, Vec<f64>, Vec<f64>)> {
+        self.records
+            .iter()
+            .filter_map(|record| match &record.cache {
+                StepCache::BatchStatistics(stats) => Some((
+                    record.step_index,
+                    stats.mean.clone(),
+                    stats.variance.clone(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(in crate::builtins::deep_learning) fn bind_input_adjoint(&mut self, adjoint: InputAdjoint) {
         self.input_adjoint = Some(adjoint);
     }
@@ -108,6 +139,9 @@ pub(super) struct StepRecord {
     pub input_axes: AxisPlan,
     pub output_axes: AxisPlan,
     pub cache: StepCache,
+    /// DAG traces: the producer step of each input, in port order. Chain
+    /// traces leave it empty and feed each record from the one before.
+    pub sources: Vec<usize>,
 }
 
 /// Arc/CoW-backed immutable forward parameter snapshot. This is a tape
@@ -137,6 +171,28 @@ pub(super) enum PinnedStep {
         options: normalization::NormalizationOptions,
     },
     GlobalAveragePooling1d,
+    Convolution2d {
+        weights: Tensor,
+        bias: Option<Tensor>,
+        spec: conv::spatial::Spec,
+    },
+    Pooling2d(pooling::spatial::Spec),
+    FlattenImage(ImageFlattenOrder),
+    BatchNormalization {
+        scale: Tensor,
+        offset: Tensor,
+        epsilon: f64,
+    },
+    Prelu {
+        alpha: Tensor,
+    },
+    /// DAG traces only: steps that pass their input through (input and
+    /// output layers, zero dropout).
+    Identity,
+    /// DAG traces only: elementwise sum of every input.
+    Addition,
+    /// DAG traces only: channel concatenation; the axes of each input.
+    DepthConcatenation(Vec<AxisPlan>),
     Recurrent {
         input_weights: Tensor,
         recurrent_weights: Tensor,
@@ -153,11 +209,30 @@ impl PinnedStep {
         Some(match step {
             HostStep::Input
             | HostStep::Addition(_)
+            | HostStep::DepthConcatenation
             | HostStep::ClassificationOutput
-            | HostStep::RegressionOutput
-            | HostStep::Convolution2d { .. }
-            | HostStep::Pooling2d(_)
-            | HostStep::FlattenImage(_) => return None,
+            | HostStep::RegressionOutput => return None,
+            HostStep::Convolution2d {
+                weights,
+                bias,
+                spec,
+            } => Self::Convolution2d {
+                weights: (**weights).clone(),
+                bias: bias.cloned(),
+                spec: *spec,
+            },
+            HostStep::Pooling2d(spec) => Self::Pooling2d(*spec),
+            HostStep::FlattenImage(order) => Self::FlattenImage(*order),
+            HostStep::BatchNormalization {
+                channels, epsilon, ..
+            } => Self::BatchNormalization {
+                scale: channels.scale.clone(),
+                offset: channels.offset.clone(),
+                epsilon: *epsilon,
+            },
+            HostStep::Prelu { alpha } => Self::Prelu {
+                alpha: (**alpha).clone(),
+            },
             HostStep::FullyConnected { weights, bias, .. } => Self::FullyConnected {
                 weights: (**weights).clone(),
                 bias: bias.cloned(),
@@ -215,6 +290,7 @@ pub(super) enum StepCache {
     Dropout(super::super::dropout::DropoutMask),
     Normalization(normalization::NormalizationStats),
     Recurrent(recurrent::RecurrentBackwardCache),
+    BatchStatistics(super::super::spatial_backward::BatchStatistics),
 }
 
 #[derive(Debug)]

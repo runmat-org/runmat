@@ -1,3 +1,5 @@
+import { air } from "./acoustic-cavity-harmonic.materials.module"
+
 geometry cavity {
     construct {
         feature volume = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -18,14 +20,6 @@ mesh cavity on geometry.cavity {
         order = linear
         target_size = 0.5 m
         maximum_deviation = 0.05 m
-    }
-}
-
-material air {
-    mass_density = 1.225 kg/m^3
-    acoustic {
-        speed_of_sound = 343 m/s
-        damping_ratio = 0.0
     }
 }
 

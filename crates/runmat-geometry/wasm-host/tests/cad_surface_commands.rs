@@ -13,7 +13,7 @@ fn call(function: &str, args: &[&str]) -> Value {
 }
 
 fn part(body: &str) -> String {
-    format!("runmat 0.7\nstd 1\n\npart skin {{\n{body}}}\n")
+    format!("part skin {{\n{body}}}\n")
 }
 
 /// A closed 40 x 20 mm rectangle on the XY plane, its lines a (bottom), b, c, e.
@@ -251,4 +251,65 @@ fn a_mid_surface_lies_between_opposite_faces() {
     let request = json!({ "command": "surface.mid-surface", "values": { "pairs": ["feature.plate.face.start"] } }).to_string();
     let out = call("edit", &["/p/skin.part", &plate, "{}", &request]);
     assert_eq!(out["ok"], false, "{out}");
+}
+
+/// Two 30 mm discs 30 mm apart (the ribbon's surface seed): disc `a` on Top, disc `b` above it.
+const DISCS: &str = "    sketch a on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 15 mm)\n    }\n    feature low = surface.planar(profile = sketch.a)\n    feature up = plane.offset(base = origin.xy, distance = 30 mm)\n    sketch b on plane.up {\n        c2 = circle(center = [0 mm, 0 mm], radius = 15 mm)\n    }\n    feature high = surface.planar(profile = sketch.b)\n";
+
+#[test]
+fn a_curved_edge_extends_along_its_plane() {
+    // The 15 mm disc's rim pushed 5 mm out: a 20 mm disc.
+    let text = part(DISCS);
+    let (grown, _) = edit(
+        &text,
+        "surface.extend",
+        json!({ "edges": ["feature.low.edge.boundary(a.c1)"], "distance": 5 }),
+    );
+    assert!(grown.contains("surface.extend("), "{grown}");
+    near(
+        area(&grown, "feature.low.body"),
+        std::f64::consts::PI * 400.0,
+        "the disc extended 5 mm",
+    );
+    // An arc of a sheet's outline (a 40 x 20 mm rectangle whose right side bulges 10 mm) grows a
+    // band of the plane: the bulge's area plus a band 5 mm wide along the 10 mm radius arc.
+    let bulged = part("    sketch s on origin.xy {\n        a = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        b = arc(center = [40 mm, 10 mm], start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        c = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        e = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n");
+    let (patch, p) = edit(
+        &bulged,
+        "surface.planar",
+        json!({ "profile": ["sketch:s"] }),
+    );
+    let half_disc = std::f64::consts::PI * 100.0 / 2.0;
+    near(
+        area(&patch, &format!("feature.{p}.body")),
+        800.0 + half_disc,
+        "the bulged patch",
+    );
+    let (grown, _) = edit(
+        &patch,
+        "surface.extend",
+        json!({ "edges": [format!("feature.{p}.edge.boundary(s.b)")], "distance": 5 }),
+    );
+    let band = std::f64::consts::PI * (225.0 - 100.0) / 2.0;
+    near(
+        area(&grown, &format!("feature.{p}.body")),
+        800.0 + half_disc + band,
+        "the arc extended 5 mm",
+    );
+}
+
+#[test]
+fn a_boundary_surface_runs_through_two_edges_in_one_direction() {
+    // Through the two rims: the side of a 30 mm cylinder 30 mm tall.
+    let (text, f) = edit(
+        &part(DISCS),
+        "surface.boundary",
+        json!({ "direction1": ["feature.low.edge.boundary(a.c1)", "feature.high.edge.boundary(b.c2)"] }),
+    );
+    assert!(text.contains("surface.boundary("), "{text}");
+    near(
+        area(&text, &format!("feature.{f}.body")),
+        2.0 * std::f64::consts::PI * 15.0 * 30.0,
+        "the boundary surface",
+    );
 }

@@ -55,6 +55,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod families;
 mod features;
+mod loft_profile;
+mod guided_sweep;
 mod patterns;
 mod split_dressup;
 mod sheet;
@@ -320,8 +322,31 @@ pub fn regenerate_metered(
     meter: &dyn UsageMeter,
 ) -> RegenResult {
     let mut result = regenerate_reported(doc, ctx, req, cache, meter);
+    import_notes(doc, &mut result.diagnostics);
     result.diagnostics.offer_suppress();
     result
+}
+
+/// On each import line: an imported table or rule that takes a built-in one's name (info), and
+/// an imported rule no check reads yet (warning).
+fn import_notes(doc: &PartDocument, diags: &mut DiagnosticReport) {
+    for (name, shadows, message) in
+        crate::model::sheet_metal::tables::import_notes(&doc.sheet_metal_imports)
+    {
+        let (code, severity) = if shadows {
+            (DiagCode::ImportShadowsBuiltin, Severity::Info)
+        } else {
+            (DiagCode::ImportUncheckedRule, Severity::Warning)
+        };
+        diags.push(
+            code,
+            severity,
+            Site::of(Subject::Import { name }),
+            message,
+            Cause::Root,
+            Vec::new(),
+        );
+    }
 }
 
 fn regenerate_reported(

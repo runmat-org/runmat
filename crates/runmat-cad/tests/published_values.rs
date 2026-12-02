@@ -21,6 +21,7 @@ fn skeleton(width: f64) -> PartDocument {
     d.lets.push(LetDecl {
         name: LetName::new("pitch"),
         kind: Some(QuantityKindId::new("length")),
+        import: None,
         value: ValueExpr::binary(BinaryOp::Div, input("width"), ValueExpr::number(4.0)),
     });
     d.publishes.push(PublishEntry {
@@ -119,6 +120,7 @@ fn v02_derived_values_publish_through_lets() {
     d.lets.push(LetDecl {
         name: LetName::new("twice"),
         kind: Some(QuantityKindId::new("length")),
+        import: None,
         value: ValueExpr::binary(
             BinaryOp::Mul,
             ValueExpr::published(SKELETON, "pitch", XrefContext::Live),
@@ -357,6 +359,7 @@ fn published_reads_enter_the_dependency_graph_and_change_impact() {
     d.lets.push(LetDecl {
         name: LetName::new("pitch"),
         kind: Some(QuantityKindId::new("length")),
+        import: None,
         value: ValueExpr::published(SKELETON, "pitch", XrefContext::Live),
     });
     d.features.push(Feature::new(

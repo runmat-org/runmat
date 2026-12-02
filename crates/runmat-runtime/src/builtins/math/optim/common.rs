@@ -1,5 +1,5 @@
 pub(in crate::builtins::math::optim) mod cubic_rbf;
-pub(in crate::builtins::math::optim) mod nelder_mead;
+pub(crate) mod nelder_mead;
 use runmat_builtins::BuiltinExtensionDescriptor;
 use runmat_builtins::{OptimOptionField, OptimSolver};
 use runmat_value::{StructValue, Tensor, Value};
@@ -597,7 +597,10 @@ pub(crate) fn value_to_scalar(name: &str, value: Value) -> BuiltinResult<f64> {
         }
         other => Err(optim_error(
             name,
-            format!("{name}: function value must be real numeric, got {other:?}"),
+            format!(
+                "{name}: function value must be real numeric, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -632,7 +635,10 @@ pub(crate) async fn value_to_real_vector_with_cooperation(
         Value::LogicalArray(logical) => logical_values(&logical.data, cooperation).await,
         other => Err(optim_error(
             name,
-            format!("{name}: function value must be a real numeric vector, got {other:?}"),
+            format!(
+                "{name}: function value must be a real numeric vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -702,7 +708,10 @@ pub(crate) async fn initial_guess_with_cooperation(
         }
         other => Err(optim_error(
             name,
-            format!("{name}: initial guess must be real numeric, got {other:?}"),
+            format!(
+                "{name}: initial guess must be real numeric, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -740,7 +749,10 @@ pub(crate) fn field_name(value: &Value) -> BuiltinResult<String> {
         }
         other => Err(optim_error(
             "optimset",
-            format!("optimset: option names must be strings, got {other:?}"),
+            format!(
+                "optimset: option names must be strings, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -813,7 +825,10 @@ pub(crate) fn option_f64_value(
         other => {
             return Err(optim_error(
                 builtin,
-                format!("{builtin}: option {field} must be numeric, got {other:?}"),
+                format!(
+                    "{builtin}: option {field} must be numeric, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -883,7 +898,10 @@ pub(crate) fn option_string_value(
         }
         other => Err(optim_error(
             "optim",
-            format!("optim option {field} must be a string, got {other:?}"),
+            format!(
+                "optim option {field} must be a string, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

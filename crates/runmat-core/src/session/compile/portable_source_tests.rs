@@ -599,6 +599,7 @@ fn imported_unit_worker_projects_portable_source_before_builtin_dispatch() {
     )
     .expect("artifact");
     let request = ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

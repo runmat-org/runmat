@@ -2,7 +2,8 @@ use runmat_lexer::Token;
 
 use crate::ast::{
     Attr, FunctionArgDim, FunctionArgSizeSpec, FunctionArgValidationDecl, FunctionArgValidatorDecl,
-    FunctionArgumentBlock, FunctionArgumentsBlockKind, FunctionInputDeclarations,
+    FunctionArgumentBlock, FunctionArgumentsBlockKind, FunctionInputDeclarations, ImportFromName,
+    ImportFromNames,
 };
 use crate::{Expr, Stmt, SyntaxError};
 
@@ -751,6 +752,17 @@ impl Parser {
         let start = self.tokens[self.pos].position;
         self.consume(&Token::Try);
         let try_body = self.parse_block(|t| matches!(t, Token::Catch | Token::End))?;
+        // `try ... end` without a catch block is valid: an error in the try
+        // block is discarded and execution continues after `end`.
+        if self.consume(&Token::End) {
+            let end = self.last_token_end();
+            return Ok(Stmt::TryCatch {
+                try_body,
+                catch_var: None,
+                catch_body: Vec::new(),
+                span: self.span_from(start, end),
+            });
+        }
         if !self.consume(&Token::Catch) {
             return Err(self.error("expected 'catch' after try"));
         }
@@ -775,6 +787,11 @@ impl Parser {
     fn parse_import(&mut self) -> Result<Stmt, SyntaxError> {
         let start = self.tokens[self.pos].position;
         self.consume(&Token::Import);
+        // `import * as x from "…"` and `import { a } from "…"` name a design file or module;
+        // `import pkg.fn` and `import pkg.*` keep MATLAB's meaning.
+        if matches!(self.peek_token(), Some(Token::Star | Token::LBrace)) {
+            return self.parse_import_from(start);
+        }
         let mut path = Vec::new();
         path.push(self.expect_ident()?);
         let mut wildcard = false;
@@ -800,6 +817,104 @@ impl Parser {
             wildcard,
             span: self.span_from(start, end),
         })
+    }
+
+    fn parse_import_from(&mut self, start: usize) -> Result<Stmt, SyntaxError> {
+        let names = if self.consume(&Token::Star) {
+            self.expect_word("as")?;
+            let (alias, alias_span) = self.expect_ident_spanned()?;
+            ImportFromNames::Namespace { alias, alias_span }
+        } else {
+            self.consume(&Token::LBrace);
+            let mut names = Vec::new();
+            loop {
+                if self.consume(&Token::RBrace) {
+                    break;
+                }
+                let (name, name_span) = self.expect_ident_spanned()?;
+                let alias = if self.peek_word("as") {
+                    self.pos += 1;
+                    Some(self.expect_ident_spanned()?)
+                } else {
+                    None
+                };
+                names.push(ImportFromName {
+                    name,
+                    name_span,
+                    alias,
+                });
+                if self.consume(&Token::Comma) {
+                    continue;
+                }
+                if self.consume(&Token::RBrace) {
+                    break;
+                }
+                return Err(self.error_with_expected(
+                    "expected `,` or `}` in the import's name list",
+                    "',' or '}'",
+                ));
+            }
+            if names.is_empty() {
+                return Err(self.error_with_expected(
+                    "an import's name list names at least one name",
+                    "identifier",
+                ));
+            }
+            ImportFromNames::Named(names)
+        };
+        self.expect_word("from")?;
+        let (from, from_span) = match self.next() {
+            Some(TokenInfo {
+                token: Token::Str,
+                lexeme,
+                position,
+                end,
+            }) => (unquote(&lexeme), self.span_from(position, end)),
+            Some(token) => {
+                return Err(self.error_at_with_expected(
+                    &token,
+                    "expected the quoted path of the file to import from",
+                    "\"path\"",
+                ))
+            }
+            None => {
+                return Err(self.error_with_expected(
+                    "expected the quoted path of the file to import from",
+                    "\"path\"",
+                ))
+            }
+        };
+        let end = self.last_token_end();
+        Ok(Stmt::ImportFrom {
+            from,
+            from_span,
+            names,
+            span: self.span_from(start, end),
+        })
+    }
+
+    /// Whether the next token is the identifier `word` (`as`, `from`).
+    fn peek_word(&self, word: &str) -> bool {
+        self.peek()
+            .is_some_and(|t| t.token.can_be_identifier() && t.lexeme == word)
+    }
+
+    fn expect_word(&mut self, word: &str) -> Result<(), SyntaxError> {
+        if self.peek_word(word) {
+            self.pos += 1;
+            return Ok(());
+        }
+        let message = format!("expected `{word}`");
+        match self.peek().cloned() {
+            Some(token) => Err(self.error_at_with_expected(&token, &message, word)),
+            None => Err(self.error_with_expected(&message, word)),
+        }
+    }
+
+    fn expect_ident_spanned(&mut self) -> Result<(String, crate::Span), SyntaxError> {
+        let start = self.current_position();
+        let name = self.expect_ident()?;
+        Ok((name, self.span_from(start, self.last_token_end())))
     }
 
     fn parse_global(&mut self) -> Result<Stmt, SyntaxError> {
@@ -873,4 +988,13 @@ impl Parser {
             }
         }
     }
+}
+
+/// A double-quoted string's text: quotes removed, `""` read as `"`.
+fn unquote(lexeme: &str) -> String {
+    let inner = lexeme
+        .strip_prefix('"')
+        .and_then(|t| t.strip_suffix('"'))
+        .unwrap_or(lexeme);
+    inner.replace("\"\"", "\"")
 }

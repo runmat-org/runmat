@@ -6,109 +6,7 @@ use crate::bytecode::{
     FUNCTION_REGISTRY_SCHEMA_VERSION,
 };
 
-const SCRIPT_V2_PREAMBLE: &[u8] = b"runmat-interpreter-script-v2\n";
 const PROGRAM_V2_PREAMBLE: &[u8] = b"runmat-interpreter-program-v2\n";
-
-pub fn encode_interpreter_script_v2(
-    bytecode: &Bytecode,
-) -> Result<Vec<u8>, InterpreterPayloadError> {
-    if bytecode.artifact_revision == InstructionWireRevision::OrderedInputs {
-        return Err(invalid(
-            InterpreterPayloadForm::ScriptV2,
-            "ordered inputs require the enclosing compiler product",
-        ));
-    }
-    bytecode
-        .artifact_revision
-        .validate_bytecode(bytecode)
-        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
-    bytecode
-        .validate_portable_source_origins()
-        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
-    bytecode
-        .validate_catch_scope_metadata()
-        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
-    crate::bytecode::validate_sequence_register_flow(&bytecode.instructions)
-        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
-    crate::bytecode::validate_stack_geometry(&bytecode.instructions, bytecode.stack_geometry)
-        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
-    bytecode
-        .statement_pc_ranges()
-        .map_err(|error| invalid(InterpreterPayloadForm::ScriptV2, error.to_string()))?;
-    #[cfg(feature = "native-accel")]
-    bytecode
-        .validate_fusion_stage_projection()
-        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
-    encode_payload(
-        InterpreterPayloadForm::ScriptV2,
-        SCRIPT_V2_PREAMBLE,
-        &[("bytecode", bytecode.artifact_revision.bytecode_schema())],
-        bytecode,
-    )
-}
-
-pub fn decode_interpreter_script_v2(bytes: &[u8]) -> Result<Bytecode, InterpreterPayloadError> {
-    let decoded = decode_envelope(
-        bytes,
-        InterpreterPayloadForm::ScriptV2,
-        SCRIPT_V2_PREAMBLE,
-        &[(
-            "bytecode",
-            InterpreterRevisionField::Bytecode,
-            BYTECODE_SCHEMA_VERSION,
-        )],
-    );
-    let (body, revision) = match decoded {
-        Ok(body) => (body, InstructionWireRevision::default()),
-        Err(
-            error @ InterpreterPayloadError::UnsupportedRevision {
-                field: InterpreterRevisionField::Bytecode,
-                actual,
-                ..
-            },
-        ) => {
-            let revision = InstructionWireRevision::from_bytecode(actual)
-                .filter(|revision| *revision != InstructionWireRevision::OrderedInputs)
-                .ok_or(error)?;
-            let body = decode_envelope(
-                bytes,
-                InterpreterPayloadForm::ScriptV2,
-                SCRIPT_V2_PREAMBLE,
-                &[("bytecode", InterpreterRevisionField::Bytecode, actual)],
-            )?;
-            (body, revision)
-        }
-        Err(error) => return Err(error),
-    };
-    let mut bytecode: Bytecode = decode_canonical_body(body, InterpreterPayloadForm::ScriptV2)?;
-    revision
-        .validate_bytecode(&bytecode)
-        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
-    bytecode.artifact_revision = revision;
-    bytecode.function_registry.artifact_revision = revision;
-    bytecode
-        .validate_portable_source_origins()
-        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
-    bytecode
-        .validate_catch_scope_metadata()
-        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
-    crate::bytecode::validate_sequence_register_flow(&bytecode.instructions)
-        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
-    crate::bytecode::validate_stack_geometry(&bytecode.instructions, bytecode.stack_geometry)
-        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
-    bytecode
-        .statement_pc_ranges()
-        .map_err(|error| invalid(InterpreterPayloadForm::ScriptV2, error.to_string()))?;
-    #[cfg(feature = "native-accel")]
-    bytecode
-        .validate_fusion_stage_projection()
-        .map_err(|message| invalid(InterpreterPayloadForm::ScriptV2, message))?;
-    // A decoded artifact never transports a process-local selected descriptor.
-    // Rebuild it only after the canonical stream/projection validators pass.
-    #[cfg(feature = "native-accel")]
-    let _ = bytecode.sealed_selected_image_regions();
-    Ok(bytecode)
-}
 
 pub fn encode_interpreter_program_v2(
     registry: &FunctionRegistry,
@@ -131,7 +29,7 @@ pub fn encode_executable_program_capture(
             "captured program differs from its executable unit's instruction wire",
         ));
     }
-    encode_program_v2(registry, revision == InstructionWireRevision::OrderedInputs)
+    encode_program_v2(registry, revision >= InstructionWireRevision::OrderedInputs)
 }
 
 /// Decode a program captured by [`encode_executable_program_capture`] against
@@ -141,7 +39,7 @@ pub fn decode_executable_program_capture(
     revisions: &runmat_execution::ExecutableComponentRevisions,
 ) -> Result<FunctionRegistry, InterpreterPayloadError> {
     let revision = admitted_capture_revision(revisions)?;
-    let registry = decode_program_v2(bytes, revision == InstructionWireRevision::OrderedInputs)?;
+    let registry = decode_program_v2(bytes, revision >= InstructionWireRevision::OrderedInputs)?;
     if registry.artifact_revision != revision {
         return Err(invalid(
             InterpreterPayloadForm::ProgramV2,
@@ -166,7 +64,7 @@ fn encode_program_v2(
     registry: &FunctionRegistry,
     admit_ordered: bool,
 ) -> Result<Vec<u8>, InterpreterPayloadError> {
-    if !admit_ordered && registry.artifact_revision == InstructionWireRevision::OrderedInputs {
+    if !admit_ordered && registry.artifact_revision >= InstructionWireRevision::OrderedInputs {
         return Err(invalid(
             InterpreterPayloadForm::ProgramV2,
             "ordered inputs require the enclosing compiler product",
@@ -249,7 +147,7 @@ fn decode_program_v2(
         ) => {
             let revision = InstructionWireRevision::from_bytecode(actual)
                 .filter(|revision| {
-                    admit_ordered || *revision != InstructionWireRevision::OrderedInputs
+                    admit_ordered || *revision < InstructionWireRevision::OrderedInputs
                 })
                 .ok_or(error)?;
             let body = decode_envelope(
@@ -300,3 +198,6 @@ fn decode_program_v2(
     registry.finalize_selected_image_views();
     Ok(registry)
 }
+
+mod script;
+pub use script::{decode_interpreter_script_v2, encode_interpreter_script_v2};

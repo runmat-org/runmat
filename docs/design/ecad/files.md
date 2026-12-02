@@ -1,19 +1,16 @@
 ---
 description: Reference for RunMat ECAD files. Every statement a .circuit schematic and a .circuit.layout board can hold, sheets and hierarchy, repeated channels, components and library parts, nets, buses and net classes, variants, electrical rules and design-review suites, with examples that check.
-keywords: [.circuit file, library .circuit, footprint declaration, .circuit.layout file, schematic file format, PCB file format, text schematic, hierarchical schematic, net classes, variants, ERC, design review, code-first PCB]
+keywords: [.circuit file, .module library, footprint declaration, .circuit.layout file, schematic file format, PCB file format, text schematic, hierarchical schematic, net classes, variants, ERC, design review, code-first PCB]
 ---
 # ECAD file reference
 
-RunMat ECAD keeps a schematic in a `.circuit` file and its board in a `.circuit.layout` file beside it. A `.circuit` file with no `circuit` block is a library of footprints, symbols and parts that other files use. The schematic holds the design intent: components, connections, net classes, variants and simulations. The board holds where everything goes: outline, stackup, footprints, copper and rules. This page covers every `.circuit` statement and the board's top level; [Board layout](/docs/ecad/layout) covers the board in full.
+RunMat ECAD keeps a schematic in a `.circuit` file and its board in a `.circuit.layout` file beside it. A `.module` file is a library of footprints, symbols and parts that other files use. The schematic holds the design intent: components, connections, net classes, variants and simulations. The board holds where everything goes: outline, stackup, footprints, copper and rules. This page covers every `.circuit` statement and the board's top level; [Board layout](/docs/ecad/layout) covers the board in full.
 
 ## A complete circuit
 
 A 3.3 V regulator with its capacitors, a power LED, and an RC filter ahead of an ADC input, with a variant that leaves the LED off and a simulation of the filter:
 
 ```circuit file=sensor.circuit
-runmat 0.7
-std 1
-
 // A 3.3 V rail from a 5 V input, a power LED, and an RC filter ahead of an ADC input.
 circuit sensor {
     root = main
@@ -21,25 +18,25 @@ circuit sensor {
     variant lite = { overrides = { D1 = not_fitted } }
 
     sheet main {
-        component U1 = { part = "LDO-3V3-SOT23" }
-        component C1 = { part = "C0805-10U" }
-        component C2 = { part = "C0402-1U" }
-        component D1 = { part = "LED0603-G" }
-        component R1 = { part = "R0402-1K" }
-        component R2 = { part = "R0402-10K" }
-        component C3 = { part = "C0402-100N" }
-        component P1 = { part = "PAD-WIRE-20AWG" }
-        component P2 = { part = "PAD-WIRE-20AWG" }
-        component P3 = { part = "PAD-WIRE-20AWG" }
+        component U1 : "LDO-3V3-SOT23"
+        component C1 : "C0805-10U"
+        component C2 : "C0402-1U"
+        component D1 : "LED0603-G"
+        component R1 : "R0402-1K"
+        component R2 : "R0402-10K"
+        component C3 : "C0402-100N"
+        component P1 : "PAD-WIRE-20AWG"
+        component P2 : "PAD-WIRE-20AWG"
+        component P3 : "PAD-WIRE-20AWG"
         net GND = { class = power, global = true, power_flag = true }
         net VIN = { class = power, power_flag = true }
         net "+3V3" = { class = power, global = true }
-        connect = [net.VIN, "P1.1", U1.VIN, U1.EN, "C1.1"]
-        connect = [net.GND, "P2.1", U1.GND, "C1.2", "C2.2", D1.K, "C3.2"]
-        connect = ["net.+3V3", U1.VOUT, "C2.1", "R1.1"]
-        connect = [net.LED, "R1.2", D1.A]
-        connect = [net.SENSE, "P3.1", "R2.1"]
-        connect = [net.ADC, "R2.2", "C3.1"]
+        connect [net.VIN, P1."1", U1.VIN, U1.EN, C1."1"]
+        connect [net.GND, P2."1", U1.GND, C1."2", C2."2", D1.K, C3."2"]
+        connect [net."+3V3", U1.VOUT, C2."1", R1."1"]
+        connect [net.LED, R1."2", D1.A]
+        connect [net.SENSE, P3."1", R2."1"]
+        connect [net.ADC, R2."2", C3."1"]
         no_erc = [U1.NC]
     }
 
@@ -49,8 +46,8 @@ circuit sensor {
         source VS = { p = net.SENSE, ac = 1 V, pulse = { from = 0 V, to = 1 V, delay = 1 ms, rise = 1 us, fall = 1 us, width = 20 ms, period = 40 ms } }
         tolerance resistors = { match = "R*", value = 1 % }
         tolerance capacitors = { match = "C*", value = 10 % }
-        analysis step = tran { stop = 10 ms, step = 10 us }
-        analysis response = ac { from = 1 Hz, to = 100 kHz, points = 50 }
+        analysis step : tran = { stop = 10 ms, step = 10 us }
+        analysis response : ac = { from = 1 Hz, to = 100 kHz, points = 50 }
         probe = [net.SENSE, net.ADC]
         measure corner = { of = response, bandwidth = net.ADC, spec = { min = 140 Hz, max = 180 Hz } }
         measure rise = { of = step, rise_time = net.ADC, from = 1 ms, to = 10 ms, spec = { max = 3 ms } }
@@ -62,14 +59,12 @@ circuit sensor {
 Its board, before placement:
 
 ```circuit.layout file=sensor.circuit.layout
-runmat 0.7
-std 1
-
-use circuit sensor
+import { sensor } from "./sensor.circuit"
 
 layout sensor {
-    outline = [[0, 0], [40, 0], [40, 25], [0, 25]]
-    limits = { clearance = 0.15, track = 0.15, via_diameter = 0.45, drill = 0.2, annular = 0.1, hole_to_hole = 0.25, copper_to_edge = 0.3, silk_to_pad = 0.1, microvia_drill = 0.1 }
+    circuit = sensor
+    outline = [[0, 0], [40, 0], [40, 25], [0, 25]] mm
+    limits = { clearance = 0.15 mm, track = 0.15 mm, via_diameter = 0.45 mm, drill = 0.2 mm, annular = 0.1 mm, hole_to_hole = 0.25 mm, copper_to_edge = 0.3 mm, silk_to_pad = 0.1 mm, microvia_drill = 0.1 mm }
     net_class power = { track_width = 0.4 mm, clearance = 0.2 mm }
 }
 ```
@@ -99,24 +94,23 @@ Inside a sheet:
 | `bus <name> = [<members>]` | a bus |
 | `harness <name> = <interface>` | a harness of an interface type |
 | `instance <name> = { sheet, repeat, designators, bind }` | a sheet placed as a block, or repeated as channels; `designators = "{prefix}{n}0{i}"` names each channel's parts |
-| `connect = [<endpoints>]` | joins every endpoint listed into one net |
+| `connect [<endpoints>]` | joins every endpoint listed into one net |
 | `no_erc = [<pins>]` | pins the electrical rules leave alone |
 | `diff_pair <name> = { p, n }` | a differential pair |
 | `blanket <name> = { nets, class, <params> }` | one class and set of parameters over several nets, such as `blanket rails = { nets = [VIN, GND], class = power }`; a net's own `class` wins |
 | `text <name> = "<words>"` | a note drawn on the sheet, such as `text note1 = "5 V in from J1"`; it has no electrical meaning |
 
-## Library files and `use`
+## Library files and imports
 
-A library `.circuit` holds `footprint`, `symbol` and `part` declarations at file level and no `circuit` block. A circuit or another library brings them into scope with `use "<path>.circuit"`, with the path relative to the file:
+A library is a `.module` file that holds `footprint`, `symbol` and `part` declarations at file level. A circuit or another module imports the entries it uses by name, with the path relative to the file. A part MPN that is not an identifier is quoted:
 
 ```circuit fragment
-runmat 0.7
-std 1
-
-use "../library/parts.circuit"
+import { "GPS-M12", "ADC-12B-QFN24" } from "../library/parts.module"
 ```
 
-`use` lines go at the top of the file. Other `use` forms name designs in other folders: `use circuit power from "./power"` and `use sheet buck from "./power" as reg`. See [Footprints](/docs/ecad/footprints#libraries) for how library names resolve.
+A module exports every entry except those written `private`. A `.circuit` file that holds library entries and no `circuit` is an error that asks for the file to be renamed to `.module`.
+
+Imports go at the top of the file. The same form brings in circuits, sheets, interfaces and net classes from other files: `import { power } from "./power/power.circuit"`, or `import { buck as reg } from "./power"` for the sheet `buck` of the circuit in the folder `power`. An imported part's footprint and symbol come with it. See [Footprints](/docs/ecad/footprints#libraries) for how library names resolve.
 
 ## Project layout
 
@@ -126,7 +120,7 @@ A new project uses the standard layout, and a project that already has its own f
 |---|---|
 | `mechanical/<subsystem>/` | parts, assemblies and their `.m` functions |
 | `electrical/<board>/` | a board's `.circuit` beside its `.circuit.layout` and lock |
-| `electrical/library/` | library `.circuit` files: `footprints/<name>.circuit`, and parts in `parts/` or `parts.circuit` |
+| `electrical/library/` | library `.module` files: `footprints/<name>.module`, and parts in `parts/` or `parts.module` |
 | `simulation/` | `.fea` studies |
 | `drawings/` | `.drawing` files |
 

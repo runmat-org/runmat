@@ -1,5 +1,4 @@
-runmat 0.7
-std 1
+import { aluminum } from "../materials.module"
 
 part bracket {
     input width : length = 80 mm
@@ -17,70 +16,70 @@ part bracket {
         face = feature.body.face.end,
         at = { m6 = point(40 mm, 25 mm, 10 mm) },
         diameter = 5 mm,
-        through_all
+        through_all = true,
     )
     feature m6_thread = thread(
         face = feature.tap.face.wall(m6),
-        spec = { designation = M6x1, pitch = 1 mm, depth = 0.54 mm, class = "6H" }
+        spec = { designation = M6x1, pitch = 1 mm, depth = 0.54 mm, class = "6H" },
     )
-    feature boss1 = library(def = "feature_def.boss", args = { h = 8 mm }, mode = add)
+    feature boss1 = boss(h = 8 mm, mode = add)
 
-    output bracket = { body = feature.body.body, part_number = "BR-100", material = "material.aluminum" }
+    output bracket = { body = feature.body.body, part_number = "BR-100", material = material.aluminum }
 
     feature_def boss = {
-        params = [{ name = h, kind = length, default = 5 mm }],
+        params = [{ name = h, kind = length, default = 5 mm }]
         features = [
             {
-                id = s,
+                id = s
                 kind = {
-                    feature = sketch,
-                    plane = origin.xy,
+                    feature = sketch
+                    plane = origin.xy
                     entities = [
                         {
-                            id = q1,
+                            id = q1
                             geometry = {
-                                entity = line,
-                                start = { point = coords, x = 60 mm, y = 10 mm },
+                                entity = line
+                                start = { point = coords, x = 60 mm, y = 10 mm }
                                 end = { point = coords, x = 70 mm, y = 10 mm }
                             }
                         },
                         {
-                            id = q2,
+                            id = q2
                             geometry = {
-                                entity = line,
-                                start = { point = coords, x = 70 mm, y = 10 mm },
+                                entity = line
+                                start = { point = coords, x = 70 mm, y = 10 mm }
                                 end = { point = coords, x = 70 mm, y = 20 mm }
                             }
                         },
                         {
-                            id = q3,
+                            id = q3
                             geometry = {
-                                entity = line,
-                                start = { point = coords, x = 70 mm, y = 20 mm },
+                                entity = line
+                                start = { point = coords, x = 70 mm, y = 20 mm }
                                 end = { point = coords, x = 60 mm, y = 20 mm }
                             }
                         },
                         {
-                            id = q4,
+                            id = q4
                             geometry = {
-                                entity = line,
-                                start = { point = coords, x = 60 mm, y = 20 mm },
+                                entity = line
+                                start = { point = coords, x = 60 mm, y = 20 mm }
                                 end = { point = coords, x = 60 mm, y = 10 mm }
                             }
-                        }
+                        },
                     ]
                 }
             },
             {
-                id = e,
+                id = e
                 kind = {
-                    feature = extrude,
-                    profile = sketch.s,
-                    extent = blind(distance = input.h),
-                    reverse = true,
+                    feature = extrude
+                    profile = sketch.s
+                    extent = blind(distance = input.h)
+                    reverse = true
                     mode = add
                 }
-            }
+            },
         ]
     }
 }

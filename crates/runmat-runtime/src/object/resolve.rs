@@ -33,7 +33,6 @@ use access::*;
 #[path = "resolve/exception.rs"]
 mod exception;
 pub(crate) use exception::exception_property_value;
-#[cfg(test)]
 pub(crate) use exception::exception_property_value_captured;
 #[path = "resolve/graphics.rs"]
 mod graphics;
@@ -55,7 +54,7 @@ pub(crate) use read::{
 #[path = "resolve/static.rs"]
 mod static_member;
 pub use static_member::load_static_member;
-pub(crate) use static_member::{enumeration_member_name, enumeration_value_in};
+pub(crate) use static_member::{enumeration_member_name, enumeration_value_in, CLASS_EMPTY_METHOD};
 #[path = "resolve/member_scope.rs"]
 mod member_scope;
 #[path = "resolve/store.rs"]

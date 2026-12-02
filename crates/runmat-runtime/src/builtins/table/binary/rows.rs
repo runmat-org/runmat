@@ -88,7 +88,10 @@ fn row_time_values(value: &Value) -> Result<Vec<NumericScalar>, String> {
                 .map_err(display)?;
             numeric_values(&tensor)
         }
-        other => Err(format!("unsupported timetable row-time value {other:?}")),
+        other => Err(format!(
+            "unsupported timetable row-time value {__vt_other}",
+            __vt_other = crate::value_text!(other)
+        )),
     }
 }
 

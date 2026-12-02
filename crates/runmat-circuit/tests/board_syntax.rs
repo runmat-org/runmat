@@ -478,9 +478,10 @@ fn every_statement_kind_round_trips() {
         "room ",
         "footprint U99",
         "fiducial FID1",
-        "track ",
-        "arc ",
-        "via ",
+        "route ",
+        "tracks = [",
+        "vias = [",
+        "mid = ",
         "pour ",
         "keepout antenna",
         "keepout =",
@@ -516,18 +517,27 @@ fn every_statement_kind_round_trips() {
         text.contains("        footprint "),
         "the sync section holds the links"
     );
-    // One statement per line outside the stackup and package blocks.
-    let tracks = text
+    // One track or via per line in a route; one route per net.
+    let mut in_route = false;
+    let records = text
         .lines()
-        .filter(|l| l.trim_start().starts_with("track "))
+        .filter(|l| {
+            if l.starts_with("    ") && !l.starts_with("     ") {
+                in_route = l.starts_with("    route ");
+            }
+            in_route && l.starts_with("            { ") && l.ends_with(" },")
+        })
         .count();
+    assert_eq!(records, board.tracks.len() + board.vias.len());
+    let nets: std::collections::BTreeSet<_> = board
+        .tracks
+        .values()
+        .map(|t| t.net)
+        .chain(board.vias.values().map(|v| v.net))
+        .collect();
     assert_eq!(
-        tracks,
-        board
-            .tracks
-            .values()
-            .filter(|t| matches!(t.geom, TrackGeom::Segment { .. }))
-            .count()
+        text.lines().filter(|l| l.starts_with("    route ")).count(),
+        nets.len()
     );
 }
 
@@ -584,7 +594,7 @@ fn written_forms_and_diagnostics() {
     // Units, comments and hand layout read as the same board.
     let a = parse_board(
         PATH,
-        &file("    net GND\n    // a note\n    track GND = { layer = F.Cu, width = 10 mil, from = [0, 0], to = [1 in, 2.5 mm] }"),
+        &file("    net GND\n    // a note\n    route GND = {\n        tracks = [\n            { layer = F.Cu, width = 10 mil, from = [0, 0] mm, to = [1 in, 2.5 mm] }\n        ]\n    }"),
     );
     assert!(a.diagnostics.is_empty(), "{:#?}", a.diagnostics);
     let t = a.board.unwrap().tracks.into_values().next().unwrap();
@@ -597,17 +607,21 @@ fn written_forms_and_diagnostics() {
         }
     );
     let cases = [
-        ("    track VCC = { layer = F.Cu, width = 1, from = [0, 0], to = [1, 1] }", "not a net"),
-        ("    net A\n    track A = { layer = In9.Cu, width = 1, from = [0, 0], to = [1, 1] }", "not a copper layer"),
-        ("    net A\n    track A = { layer = F.Cu, width = 1, from = [0, 0] }", "needs `to`"),
-        ("    net A\n    track A = { layer = F.Cu, width = 1, from = [0, 0], to = [1, 1], colour = red }", "has no `colour`"),
-        ("    net A\n    track A = { layer = F.Cu, width = 3 V, from = [0, 0], to = [1, 1] }", "needs a unit of length such as m; V measures electric potential"),
-        ("    footprint R1 = { package = nope, at = [0, 0] }", "not defined"),
+        ("    route VCC = { tracks = [{ layer = F.Cu, width = 1 mm, from = [0, 0] mm, to = [1, 1] mm }] }", "not a net"),
+        ("    net A\n    route A = { tracks = [{ layer = In9.Cu, width = 1 mm, from = [0, 0] mm, to = [1, 1] mm }] }", "not a copper layer"),
+        ("    net A\n    route A = { tracks = [{ layer = F.Cu, width = 1 mm, from = [0, 0] mm }] }", "needs `to`"),
+        ("    net A\n    route A = { tracks = [{ layer = F.Cu, width = 1 mm, from = [0, 0] mm, to = [1, 1] mm, colour = red }] }", "has no `colour`"),
+        ("    net A\n    route A = { tracks = [{ layer = F.Cu, width = 3 V, from = [0, 0] mm, to = [1, 1] mm }] }", "needs a unit of length such as m; V measures electric potential"),
+        ("    net A\n    track A = { layer = F.Cu, width = 1 mm, from = [0, 0] mm, to = [1, 1] mm }", "replaced by its net's route"),
+        ("    net A\n    route A = { vias = [{ at = [0, 0] mm, size = 1 mm, drill = 0.5 mm }] }\n    route A = { vias = [{ at = [1, 0] mm, size = 1 mm, drill = 0.5 mm }] }", "has a route already"),
+        ("    net A\n    route A = { wires = [] }", "has no `wires`"),
+        ("    net A\n    route A = {}", "holds `tracks"),
+        ("    footprint R1 = { package = nope, at = [0, 0] mm }", "not defined"),
         ("    net A\n    net A", "given twice"),
         ("    wire A = 1", "does not start a board statement"),
         ("    sync {\n        version = 1\n        footprint R9 = \"/R9\"\n    }", "does not have"),
         ("    sync {\n        version = 4\n    }", "newer RunMat"),
-        ("    pour = { layers = [F.Cu], outline = [[0, 0]], islands = maybe }", "islands are"),
+        ("    pour = { layers = [F.Cu], outline = [[0, 0]] mm, islands = maybe }", "islands are"),
         ("    rule r = { clearance = 1 mm }", "select"),
     ];
     for (body, message) in cases {
@@ -621,23 +635,23 @@ fn written_forms_and_diagnostics() {
     }
     let named = parse_board("other.circuit.layout", &file(""));
     assert!(named.diagnostics[0].message.contains("its file is `other`"));
-    // `use` lines are kept and printed.
-    let used = parse_board(PATH, &format!("runmat 0.7\nuse circuit ctl\n{}", file("")));
-    assert!(used.diagnostics.is_empty(), "{:#?}", used.diagnostics);
-    assert_eq!(used.uses[0].symbol, Some(("circuit".into(), "ctl".into())));
-    let printed = print_board(used.board.as_ref().unwrap(), &used.uses);
-    assert!(printed.contains("use circuit ctl\n"));
-    // A circuit named by its file is an error that gives the symbol form.
-    let file_form = parse_board(
+    // Imports are kept and printed; the name's kind is the file's to say.
+    let used = parse_board(
         PATH,
-        &format!(
-            "runmat 0.7\nuse circuit ctl from \"./ctl.circuit\"\n{}",
-            file("")
-        ),
+        &format!("import {{ ctl }} from \"./ctl.circuit\"\n{}", file("")),
     );
+    assert!(used.diagnostics.is_empty(), "{:#?}", used.diagnostics);
+    assert_eq!(used.uses[0].symbol, Some((String::new(), "ctl".into())));
+    let printed = print_board(used.board.as_ref().unwrap(), &used.uses);
+    assert!(
+        printed.starts_with("import { ctl } from \"./ctl.circuit\"\n\n"),
+        "{printed}"
+    );
+    // A `use` line is an error that gives the import to write.
+    let refused = parse_board(PATH, &format!("use circuit ctl\n{}", file("")));
     assert_eq!(
-        file_form.diagnostics[0].message,
-        "name the design: write `use circuit ctl as …`, not the file \"./ctl.circuit\""
+        refused.diagnostics[0].message,
+        "`use` is replaced by `import` since 0.7.4: write `import { ctl } from \"./ctl.circuit\"`"
     );
 }
 
@@ -753,6 +767,7 @@ fn catalog_edits_run_through_the_minimal_diff() {
                 holes: vec![],
             },
             members: vec!["U100".into()],
+            replaces: None,
         },
         BoardEdit::Route {
             net: gnd.clone(),
@@ -794,12 +809,14 @@ fn catalog_edits_run_through_the_minimal_diff() {
                 vias: true,
                 ..Default::default()
             },
+            replaces: None,
         },
         BoardEdit::Dimension {
             layer: Layer::User(2),
             a: Point::ORIGIN,
             b: Point::mm(10.0, 0.0),
             offset: mm(2.0),
+            replaces: None,
         },
         BoardEdit::Rule(
             RuleSpec::single("hv", ":net-class(hv)").set("clearance", RuleValue::Len(mm(1.0))),
@@ -815,6 +832,7 @@ fn catalog_edits_run_through_the_minimal_diff() {
             at: Point::mm(4.0, 4.0),
             side: Side::Bottom,
             diameter: mm(1.0),
+            replaces: None,
         },
     ];
     let catalog = runmat_circuit::commands::catalog();
@@ -1004,8 +1022,7 @@ fn boards_at_scale() {
     let text = print_board(&b, &[]);
     let print = t.elapsed();
     let t = Instant::now();
-    let tree =
-        runmat_design_syntax::parse_source(runmat_design_syntax::Dialect::CircuitLayout, &text);
+    let tree = runmat_language::parse_source(runmat_language::Dialect::CircuitLayout, &text);
     let grammar = t.elapsed();
     let t = Instant::now();
     let statements = tree.file().items().len();
@@ -1073,4 +1090,62 @@ fn the_sync_record_survives_a_kicad_round_trip() {
         "{:?}",
         k.warnings
     );
+}
+
+/// A hand-written layout's copper takes its ids on its first edit, so later reads keep them.
+#[test]
+fn an_unwritten_item_takes_its_id_on_the_first_edit() {
+    let mut b = Board::new(
+        "ctl",
+        Polygon::default(),
+        Stackup::standard(2, mm(1.6), 1.0, 0.5),
+    );
+    let net = b.add_net("A", None);
+    for k in 0..3 {
+        let x = 1.0 + 4.0 * k as f64;
+        b.add_track(
+            Some(net),
+            0,
+            mm(0.2),
+            Point::mm(x, 1.0),
+            Point::mm(x + 4.0, 1.0),
+        );
+    }
+    // The text an author writes: no ids.
+    let source: String = print_board(&b, &[])
+        .lines()
+        .map(|l| {
+            match l
+                .split_once("{ id = ")
+                .and_then(|(head, rest)| Some((head, rest.split_once(", ")?.1)))
+            {
+                Some((head, rest)) => format!("{head}{{ {rest}\n"),
+                None => format!("{l}\n"),
+            }
+        })
+        .collect();
+    assert!(!source.contains("id = "), "{source}");
+    let parsed = parse_board(PATH, &source);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let ids: Vec<ItemId> = parsed.board.unwrap().tracks.keys().copied().collect();
+    assert_eq!(ids.len(), 3);
+    let first = ids[0];
+    let (change, ()) = runmat_circuit::syntax::board_edit::edit_board(PATH, &source, |b| {
+        b.tracks.remove(&first);
+        Ok(())
+    })
+    .unwrap();
+    assert!(!change.reprinted);
+    let again = parse_board(PATH, &change.source).board.unwrap();
+    assert_eq!(again.tracks.keys().copied().collect::<Vec<_>>(), ids[1..]);
+    // The same id written twice is an error.
+    let twice = change.source.replacen(
+        &format!("id = {},", ids[2].0),
+        &format!("id = {},", ids[1].0),
+        1,
+    );
+    assert!(parse_board(PATH, &twice)
+        .diagnostics
+        .iter()
+        .any(|d| d.message.contains("written on another item")));
 }

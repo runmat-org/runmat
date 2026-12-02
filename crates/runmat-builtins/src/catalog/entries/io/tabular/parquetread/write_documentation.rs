@@ -23,8 +23,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "RowGroupHeights accepts a positive group height or a vector of group heights that add up to the number of rows. The last group may be shorter when you specify a scalar. This writer cannot create an explicitly empty group in a file with data.",
         ] },
         BuiltinDocumentationSection { heading: "Current support", paragraphs: &[
-            "parquetwrite runs in native sessions and in the browser, where the file goes to the session's file system. Reading a file back with parquetread needs a native session. The workspace needs unbounded host memory.",
-            "Use single-column variables, character rows, nested tables and timetables (written as Parquet structs), or cell columns of numeric, logical, string or cell rows (written as Parquet lists). Table row names become a leading text column named after the first dimension name. Timetable row axes support datetime and duration; duration axes must fit the Parquet TIME range. The writer does not support calendarDuration variables or remote URLs.",
+            "parquetwrite runs in native sessions and in the browser, where a local file goes to the session's file system. The file can also be at a writable remote location (s3://, gs://, wasbs://, wasb://, hdfs://, runmat-server://, or an https:// S3 or Azure Blob object URL); other http(s):// URLs are read only. The workspace needs unbounded host memory.",
+            "Use single-column variables, character rows, nested tables and timetables (written as Parquet structs), or cell columns of numeric, logical, string or cell rows (written as Parquet lists). Table row names become a leading text column named after the first dimension name. Timetable row axes support datetime and duration; duration axes must fit the Parquet TIME range. The writer does not support calendarDuration variables.",
         ] },
     ],
     examples: &[BuiltinExample {

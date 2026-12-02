@@ -133,7 +133,10 @@ fn convert_to_gpu(value: Value) -> BuiltinResult<Value> {
         }
         other => Err(factorial_error(
             FactorialError::InvalidInput,
-            format!("cannot place value {other:?} on the GPU via 'like'"),
+            format!(
+                "cannot place value {__vt_other} on the GPU via 'like'",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

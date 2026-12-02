@@ -182,7 +182,10 @@ pub(super) fn double_from_gathered(value: Value) -> BuiltinResult<Value> {
         Value::LogicalArray(array) => double_from_logical(array),
         other => Err(double_error_with_detail(
             &DOUBLE_ERROR_INTERNAL,
-            format!("gather returned unsupported value {other:?}"),
+            format!(
+                "gather returned unsupported value {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

@@ -32,11 +32,13 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::CreateExternalFuture(..)
         | Instr::ScheduleFeval { .. }
         | Instr::SubmitBatch { .. }
+        | Instr::SubmitJob { .. }
         | Instr::Spawn
         | Instr::SpawnOn
         | Instr::Await
         | Instr::FetchOutputs { .. }
         | Instr::FetchNext { .. }
+        | Instr::WaitFutures { .. }
         | Instr::EnsurePool(..)
         | Instr::CurrentPool(..)
         | Instr::ExecuteParfor { .. }
@@ -186,6 +188,8 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::LoadVarForStructAssignment(..)
         | Instr::StoreVar(..)
         | Instr::StochasticEvolution { .. }
+        | Instr::PlanRangeLoop { .. }
+        | Instr::NextRangeLoop { .. }
         | Instr::Jump(..)
         | Instr::Pop
         | Instr::Unpack(..)

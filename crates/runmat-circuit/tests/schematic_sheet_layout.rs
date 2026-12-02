@@ -8,18 +8,18 @@ use runmat_circuit::schematic::{check, title_height_mm, SchematicSheet, FRAME_MM
 
 const LIBRARY: &str = r#"
 symbol breaker = {
-    body = [line([-2.54, 0], [1.27, 1.27]), circle([-2.54, 0], 0.4), circle([2.54, 0], 0.4)],
+    body = [line([-2.54, 0] mm, [1.27, 1.27] mm), circle([-2.54, 0] mm, 0.4 mm), circle([2.54, 0] mm, 0.4 mm)],
     pins = [
-        { name = LINE, at = [-5.08, 0], dir = right },
-        { name = LOAD, at = [5.08, 0], dir = left }
+        { name = LINE, at = [-5.08, 0] mm, dir = right },
+        { name = LOAD, at = [5.08, 0] mm, dir = left }
     ]
 }
 
 symbol meter = {
-    body = [circle([0, 0], 3.81), text([0, 0], "kWh")],
+    body = [circle([0, 0] mm, 3.81 mm), text([0, 0] mm, "kWh")],
     pins = [
-        { name = IN, at = [-7.62, 0], dir = right },
-        { name = OUT, at = [7.62, 0], dir = left }
+        { name = IN, at = [-7.62, 0] mm, dir = right },
+        { name = OUT, at = [7.62, 0] mm, dir = left }
     ]
 }
 
@@ -27,7 +27,7 @@ part "BKR-20A" = {
     manufacturer = "Sample Catalog",
     description = "Breaker, 1 pole, 20 A",
     category = breaker,
-    package = none,
+    wiring = field,
     symbol = breaker,
     pins = [
         { name = LINE, type = passive },
@@ -39,7 +39,7 @@ part "METER" = {
     manufacturer = "Sample Catalog",
     description = "Meter",
     category = meter,
-    package = none,
+    wiring = field,
     symbol = meter,
     pins = [
         { name = IN, type = passive },
@@ -51,7 +51,7 @@ part "RCPT" = {
     manufacturer = "Sample Catalog",
     description = "Receptacle",
     category = receptacle,
-    package = none,
+    wiring = field,
     pins = [
         { name = HOT, type = passive },
         { name = NEU, type = passive }
@@ -60,7 +60,7 @@ part "RCPT" = {
 "#;
 
 fn circuit(body: &str) -> String {
-    format!("runmat 0.7\nstd 1\n{LIBRARY}\n{body}")
+    format!("{LIBRARY}\n{body}")
 }
 
 fn compile(text: &str) -> runmat_circuit::index::CircuitIndex {
@@ -97,15 +97,15 @@ circuit service {
         text bond = "4. JP1 bonds the neutral bar to the enclosure at the panel only."
         text load = "5. Load (NEC 220.82): 128 A on the 200 A service; see DESIGN-NOTES."
         text cb1_load = "Range, kitchen east wall"
-        component M1 = { part = "METER" }
-        component CB1 = { part = "BKR-20A" }
-        component X1 = { part = "RCPT" }
+        component M1 : "METER"
+        component CB1 : "BKR-20A"
+        component X1 : "RCPT"
         net L1 = { power_flag = true }
         net N = { global = true, power_flag = true }
-        connect = [net.L1, M1.IN]
-        connect = [net.SE, M1.OUT, CB1.LINE]
-        connect = [net.C1, CB1.LOAD, X1.HOT]
-        connect = [net.N, X1.NEU]
+        connect [net.L1, M1.IN]
+        connect [net.SE, M1.OUT, CB1.LINE]
+        connect [net.C1, CB1.LOAD, X1.HOT]
+        connect [net.N, X1.NEU]
     }
 }
 "#;
@@ -197,13 +197,13 @@ circuit branches {
         net C1 = { power_flag = true }
         net N = { global = true, power_flag = true }
         instance c1 = { sheet = c1 }
-        connect = [net.C1, instance.c1.HOT]
+        connect [net.C1, instance.c1.HOT]
     }
     sheet c1 {
         port HOT : power
-        component X1 = { part = "RCPT" }
-        connect = [port.HOT, X1.HOT]
-        connect = [net.N, X1.NEU]
+        component X1 : "RCPT"
+        connect [port.HOT, X1.HOT]
+        connect [net.N, X1.NEU]
     }
 }
 "#,
@@ -328,7 +328,7 @@ fn sheets_and_pages_are_in_natural_order() {
         instances.push_str(&format!("        instance {name} = {{ sheet = branch }}\n"));
     }
     let text = circuit(&format!(
-        "circuit panel {{\n    root = main\n    sheet main {{\n{instances}        instance ch = {{ sheet = branch, repeat = 11 }}\n    }}\n    sheet branch {{\n        component X1 = {{ part = \"RCPT\" }}\n        net N = {{ global = true, power_flag = true }}\n        connect = [net.HOT, X1.HOT]\n        connect = [net.N, X1.NEU]\n    }}\n}}\n"
+        "circuit panel {{\n    root = main\n    sheet main {{\n{instances}        instance ch = {{ sheet = branch, repeat = 11 }}\n    }}\n    sheet branch {{\n        component X1 : \"RCPT\"\n        net N = {{ global = true, power_flag = true }}\n        connect [net.HOT, X1.HOT]\n        connect [net.N, X1.NEU]\n    }}\n}}\n"
     ));
     let index = compile(&text);
     let hierarchy: Vec<&str> = index.hierarchy.iter().map(|s| s.path.as_str()).collect();

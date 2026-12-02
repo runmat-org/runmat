@@ -58,7 +58,10 @@ pub(in crate::builtins::math::elementwise::binary_arithmetic) async fn real_to_c
         }
         other => Err(context.described_error(
             context.invalid_input,
-            format!("cannot convert value {other:?} to complex output"),
+            format!(
+                "cannot convert value {__vt_other} to complex output",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

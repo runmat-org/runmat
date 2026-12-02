@@ -107,7 +107,7 @@ fn residual_vectors(
     Some(())
 }
 
-/// `static_correction = applied_loads | none`. Absent means none.
+/// `static_correction = applied_loads | off`. Absent means off.
 pub(super) fn static_correction(
     declaration: &CheckedFeaDeclaration,
     statements: &[CheckedFeaStatement],
@@ -122,12 +122,13 @@ pub(super) fn static_correction(
         _ => None,
     };
     let Some(correction) = correction else {
-        error(
-            declaration,
-            value.span,
-            "`static_correction` must be `applied_loads` or `none`",
-            diagnostics,
-        );
+        let message = if matches!(&value.kind, CheckedExpressionKind::Enum(name) if name == "none")
+        {
+            "a step without static correction writes `static_correction = off` in place of `static_correction = none`"
+        } else {
+            "`static_correction` must be `applied_loads` or `off`"
+        };
+        error(declaration, value.span, message, diagnostics);
         return None;
     };
     step.settings = ProcedureSettings::StructuralModalFrequency(StructuralModalFrequencySettings {
@@ -140,7 +141,7 @@ pub(super) fn static_correction(
 fn static_correction_kind(name: &str) -> Option<ModalStaticCorrection> {
     match name {
         "applied_loads" => Some(ModalStaticCorrection::AppliedLoads),
-        "none" => Some(ModalStaticCorrection::None),
+        "off" => Some(ModalStaticCorrection::None),
         _ => None,
     }
 }

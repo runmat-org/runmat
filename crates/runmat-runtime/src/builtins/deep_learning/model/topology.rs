@@ -12,6 +12,9 @@ mod tests;
 pub(super) const SEQUENTIAL_FEEDFORWARD: &str = "sequential-feedforward";
 pub(super) const HOST_DAG_FEEDFORWARD: &str = "host-dag-feedforward";
 pub(super) const NAMED_PREDICTOR_METADATA: &str = "named-predictor-metadata";
+/// An uninitialized dlnetwork whose graph is not yet executable, such as one
+/// left with an unconnected layer by `addLayers`.
+pub(super) const UNINITIALIZED_GRAPH_METADATA: &str = "uninitialized-graph-metadata";
 
 pub(in crate::builtins) fn validate_sequential_connections(
     network: &ObjectInstance,
@@ -194,7 +197,27 @@ impl Topology {
         Ok((topology, dag))
     }
 
-    pub(super) fn for_inference(
+    /// Admit an uninitialized dlnetwork. R2026a keeps an edited dlnetwork
+    /// uninitialized, and possibly disconnected, until `initialize`: when the
+    /// graph is not executable, its connections must still name existing
+    /// layers and ports, and the result is marked as metadata only (`true`).
+    /// Execution and `initialize` admit the graph again and report why it is
+    /// not executable.
+    pub(super) fn for_uninitialized_dlnetwork(
+        layers: &[Value],
+        connections: Option<&Value>,
+        function: &'static str,
+    ) -> BuiltinResult<(Self, Option<HostDag>, bool)> {
+        match Self::for_dlnetwork(layers, connections, function) {
+            Ok((topology, dag)) => Ok((topology, dag, false)),
+            Err(error) => match Self::inspect(layers, connections, function) {
+                Ok(topology) => Ok((topology, None, true)),
+                Err(_) => Err(error),
+            },
+        }
+    }
+
+    pub(in crate::builtins::deep_learning) fn for_inference(
         layers: &[Value],
         connections: Option<&Value>,
         function: &'static str,
@@ -233,6 +256,11 @@ impl Topology {
                     kind,
                     Some(
                         K::Addition
+                            | K::DepthConcatenation
+                            | K::KerasFlattenCStyle
+                            | K::OnnxFlatten
+                            | K::BatchNormalization
+                            | K::Prelu
                             | K::Relu
                             | K::Elu
                             | K::Softmax
@@ -606,7 +634,9 @@ pub(in crate::builtins) fn validate_sequential_topology(
     layers: &[Value],
     function: &'static str,
 ) -> BuiltinResult<()> {
-    if layers.is_empty() {
+    // `dlnetwork` with no layers is the empty, uninitialized network that
+    // addLayers builds on; every other consumer needs a layer.
+    if layers.is_empty() && function != "dlnetwork" {
         return Err(deep_learning_error(
             function,
             format!("{function}: network must contain at least one layer"),
@@ -639,4 +669,117 @@ pub(in crate::builtins) fn validate_sequential_topology(
         }
     }
     Ok(())
+}
+
+/// R2026a `replaceLayer` connections: edges into `old` go to the same port
+/// of `first`, edges out of `old` start from `last` (keeping their output
+/// port), and the replacement layers `chain` are connected in order.
+/// The Source and Destination columns of a graph's connections; a graph
+/// without an explicit table connects its layers in order.
+pub(in crate::builtins::deep_learning) fn connection_endpoints(
+    graph: &runmat_value::ObjectInstance,
+    layers: &[Value],
+    function: &'static str,
+) -> BuiltinResult<(Vec<String>, Vec<String>)> {
+    let explicit;
+    let table = match graph.property("Connections") {
+        Some(Value::Object(table)) if !implicit_connections(graph.property("Connections")) => table,
+        _ => {
+            explicit = sequential_connections(layers, function)?;
+            let Value::Object(table) = &explicit else {
+                return Err(connection_error(
+                    function,
+                    "expected a Source/Destination table",
+                ));
+            };
+            table
+        }
+    };
+    Ok((
+        table_rows::text(table, "Connections", "Source", function)?,
+        table_rows::text(table, "Connections", "Destination", function)?,
+    ))
+}
+
+pub(in crate::builtins::deep_learning) fn replace_layer_connections(
+    graph: &runmat_value::ObjectInstance,
+    old: &str,
+    chain: &[String],
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let Some(Value::Object(table)) = graph.property("Connections") else {
+        return Err(connection_error(
+            function,
+            "expected a Source/Destination table",
+        ));
+    };
+    let source = table_rows::text(table, "Connections", "Source", function)?;
+    let destination = table_rows::text(table, "Connections", "Destination", function)?;
+    let (first, last) = (
+        chain.first().expect("nonempty replacement"),
+        chain.last().expect("nonempty replacement"),
+    );
+    let rename = |endpoint: &str, to: &str| -> Option<String> {
+        if endpoint == old {
+            Some(to.to_owned())
+        } else {
+            endpoint
+                .strip_prefix(old)
+                .and_then(|rest| rest.strip_prefix('/'))
+                .map(|port| format!("{to}/{port}"))
+        }
+    };
+    let mut sources = Vec::with_capacity(source.len() + chain.len());
+    let mut destinations = Vec::with_capacity(source.len() + chain.len());
+    let mut spliced = false;
+    for (from, to) in source.iter().zip(&destination) {
+        let into_old = rename(to, first);
+        let from_old = rename(from, last);
+        if from_old.is_some() && !spliced {
+            // Internal edges sit where the replaced layer's outputs began.
+            for pair in chain.windows(2) {
+                sources.push(pair[0].clone());
+                destinations.push(pair[1].clone());
+            }
+            spliced = true;
+        }
+        sources.push(from_old.unwrap_or_else(|| from.clone()));
+        destinations.push(into_old.unwrap_or_else(|| to.clone()));
+    }
+    if !spliced {
+        for pair in chain.windows(2) {
+            sources.push(pair[0].clone());
+            destinations.push(pair[1].clone());
+        }
+    }
+    connection_rows(sources, destinations, function)
+}
+
+/// Layer-level edges `(source, destination)` of a LayerGraph or network for
+/// plotting: named ports are dropped, and a graph without a connection
+/// table connects its layers in order.
+#[cfg(feature = "plot-core")]
+pub(in crate::builtins::deep_learning) fn layer_edges(
+    source: &Value,
+    names: &[String],
+    function: &'static str,
+) -> BuiltinResult<Vec<(usize, usize)>> {
+    let index = |endpoint: &str| {
+        let layer = endpoint
+            .split_once('/')
+            .map_or(endpoint, |(layer, _)| layer);
+        names.iter().position(|name| name == layer)
+    };
+    match connections_value(source) {
+        Some(Value::Object(table)) if crate::builtins::table::is_tabular_object(table) => {
+            let from = table_rows::text(table, "Connections", "Source", function)?;
+            let to = table_rows::text(table, "Connections", "Destination", function)?;
+            Ok(from
+                .iter()
+                .zip(&to)
+                .filter_map(|(from, to)| Some((index(from)?, index(to)?)))
+                .collect())
+        }
+        _ => Ok((1..names.len()).map(|to| (to - 1, to)).collect()),
+    }
 }

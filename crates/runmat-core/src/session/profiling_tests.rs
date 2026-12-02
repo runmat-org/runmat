@@ -110,6 +110,10 @@ impl RuntimeUserPathService for ObservingUserPath {
 
 #[test]
 fn source_hydration_and_cleanup_share_the_borrowed_cpu_command_extent() {
+    // onCleanup admission takes a GC reachability census; hold the provider
+    // and GC test locks so the census waits for other tests to go quiet.
+    let _filesystem = runmat_filesystem::provider_override_lock();
+    let _gc = runmat_gc::gc_test_guard();
     let mut session = session();
     let reads = Arc::new(AtomicUsize::new(0));
     let old_user_path = session
@@ -375,6 +379,10 @@ fn standalone_executable_admits_and_seals_a_fresh_command_after_source_execution
 
 #[test]
 fn cleanup_callback_gate_prevents_command_publication_until_drained() {
+    // onCleanup admission takes a GC reachability census; hold the provider
+    // and GC test locks so the census waits for other tests to go quiet.
+    let _filesystem = runmat_filesystem::provider_override_lock();
+    let _gc = runmat_gc::gc_test_guard();
     let mut session = session();
     let (entered_tx, entered_rx) = futures::channel::oneshot::channel::<()>();
     let entered_tx = Arc::new(Mutex::new(Some(entered_tx)));

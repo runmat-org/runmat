@@ -29,15 +29,15 @@ Inside the sheet, `port.IN` is an endpoint of `connect`. A net marked `global = 
 sheet sensor {
     port SDA : inout
     port SCL : in
-    component U2 = { part = "BARO-LGA8" }
-    connect = [port.SDA, U2.SDA]
-    connect = [port.SCL, U2.SCL]
+    component U2 : "BARO-LGA8"
+    connect [port.SDA, U2.SDA]
+    connect [port.SCL, U2.SCL]
 }
 
 sheet main {
     instance baro = { sheet = sensor }
-    connect = [net.SDA, instance.baro.SDA]
-    connect = [net.SCL, instance.baro.SCL]
+    connect [net.SDA, instance.baro.SDA]
+    connect [net.SCL, instance.baro.SCL]
 }
 ```
 
@@ -49,11 +49,11 @@ sheet main {
 sheet channel {
     port IN : in
     port OUT : out
-    component U = { part = OPA4171 }
-    component RF = { part = "R0402-10K" }
-    connect = [port.IN, net.IN, "U.A.IN+"]
-    connect = [net.FBK, "U.A.IN-", "RF.1"]
-    connect = [port.OUT, net.OUT, U.A.OUT, "RF.2"]
+    component U : OPA4171
+    component RF : "R0402-10K"
+    connect [port.IN, net.IN, U."A.IN+"]
+    connect [net.FBK, U."A.IN-", RF."1"]
+    connect [port.OUT, net.OUT, U.A.OUT, RF."2"]
 }
 
 sheet main {
@@ -71,4 +71,4 @@ A component or net inside a block is named by its path: `/baro/U2`, `/ch[1]/RF`,
 
 Channel parts are numbered on in sequence unless the instance names them with a template. `designators = "{prefix}{n}0{i}"` builds each designator from the part's letters (`{prefix}`: R, C, U), its number on the sheet (`{n}`: R1 is 1; a part named without a number takes the next free one for its letters) and the channel from 1 (`{i}`), so R1 in channel 2 is R102. The template needs `{n}` and `{i}`. The Repeat channel tool writes it from its Designators field, and Update board stages each renamed part as a designator change.
 
-A circuit can also use a sheet, an interface or a net class that a circuit in another folder declares, named by symbol with the folder it comes from. See [Folders, modules and use](/docs/design-language/modules).
+A circuit can also use a sheet, an interface or a net class that a circuit in another folder declares, named by symbol with the folder it comes from. See [Folders, modules and imports](/docs/design-language/modules).

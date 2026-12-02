@@ -4,11 +4,19 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Display modes",
         paragraphs: &[
-            "`format` changes numeric presentation for the current execution thread; it does not change stored values, numerical computation, GPU residency, or `fprintf`/`sprintf` explicit format strings. No argument resets to `short`.",
+            "`format` changes numeric presentation for the current execution thread; it does not change stored values, numerical computation, GPU residency, or `fprintf`/`sprintf` explicit format strings. With no argument, `format` resets to `short` and the stored line spacing, which is `compact` unless the `DisplayLineSpacing` setting says otherwise.",
+            "In a session with application settings, `format style` also sets the TemporaryValue of `matlab.commandwindow.NumericFormat` or `DisplayLineSpacing`, and `format` with no argument clears both temporary values so the stored personal, installation or factory values apply. Assigning those settings changes the display the same way, and session start applies their stored values.",
             "`short` uses four fixed decimals for values in [0.001, 10000), otherwise scientific notation. `long` uses fifteen fixed decimals in that range. `shortE` and `longE` always use scientific notation with four and fourteen decimals; `shortG` and `longG` select compact notation with five and fifteen significant digits.",
             "`shortEng` and `longEng` use exponents that are multiples of three. `bank` shows two decimal places. Use `+` to show the sign of each floating-point value, with a blank for zero.",
             "`rat` approximates small-integer ratios with tolerance 5×10⁻⁷ and displays integers without a denominator; `rational` is an accepted alias. `hex` shows the IEEE 754 double-precision bit pattern. Mode spellings are case-insensitive.",
             "Use `compact` to omit blank lines after generated headings, or `loose` to add them. These modes leave the numeric style unchanged.",
+        ],
+    },
+    BuiltinDocumentationSection {
+        heading: "Line spacing default",
+        paragraphs: &[
+            "RunMat's factory line spacing is `compact`. MATLAB's factory line spacing is `loose`. For `A = reshape(1:8, 2, 2, 2)`, `disp(A)` with compact spacing prints:\n\n```\n(:,:,1) =\n     1       3\n     2       4\n\n(:,:,2) =\n     5       7\n     6       8\n```\n\nWith loose spacing, a blank line follows each page header:\n\n```\n(:,:,1) =\n\n     1       3\n     2       4\n\n(:,:,2) =\n\n     5       7\n     6       8\n```",
+            "`format loose` switches the current session to loose spacing. To start every session with loose spacing, set the personal value of the command window setting: `s = settings; s.matlab.commandwindow.DisplayLineSpacing.PersonalValue = 'loose'`. Session start applies it, and `format` with no argument then resets to `short` and `loose`.",
         ],
     },
     BuiltinDocumentationSection {

@@ -2,8 +2,8 @@
 
 use super::super::NestedMember;
 use super::{
-    check_dynamic_display_definition, dynamic_is_visible, select_subject, unavailable,
-    RuntimeContext, RuntimeError, Subject, Value,
+    allocation_error, check_allocation, check_dynamic_display_definition, dynamic_is_visible,
+    select_subject, unavailable, RuntimeContext, RuntimeError, Subject, Value,
 };
 use crate::builtins::introspection::dynamicprops::dynamic_property_slot;
 use crate::console::{
@@ -11,9 +11,9 @@ use crate::console::{
     ConsoleStream,
 };
 use crate::context::host_allocation::{
-    host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
-    HostAllocationError, HostControlVec,
+    require_unbounded_workspace, CapturedHostAllocation, HostAllocationError, HostControlVec,
 };
+#[cfg(test)]
 use crate::execution::RootedValue;
 use crate::object::handle_mutation::{HandleMutationError, SelectedHandleMutation};
 use crate::object::resolve::exception_property_value_captured;
@@ -22,10 +22,12 @@ use runmat_types::ExceptionProperty;
 use runmat_value::{DisplayPresentation, SelectedReceiverConstant};
 use std::fmt;
 
+#[cfg(test)]
 pub(super) fn prepare_report(
     runtime: &RuntimeContext,
     value: Value,
 ) -> Result<impl std::future::Future<Output = Result<(), RuntimeError>>, RuntimeError> {
+    let value = report_subject(&value)?.clone();
     let allocation = admit_report(runtime, &value)?;
     let scope = runtime.prepare_poll_scope()?;
     let receiver = RootedValue::in_captured_context(value, runtime, &allocation)?;
@@ -43,11 +45,45 @@ pub(super) fn prepare_retained_report<'a>(
     let value = arguments
         .first()
         .ok_or_else(|| unavailable("selected input is missing"))?;
+    let value = report_subject(value)?;
     let allocation = admit_report(runtime, value)?;
     let scope = runtime.prepare_poll_scope()?;
     Ok(scope.construct_result_unboxed(move |runtime| async move {
         publish_value(&runtime, &allocation, value).await
     }))
+}
+
+/// An output list (a comma-separated list such as `c{:}` that reaches
+/// `details` as one argument) reports its only value, as a call with that
+/// value would. An empty list is a call with no input and a longer list is a
+/// call with several inputs; `details` accepts exactly one.
+fn report_subject(mut value: &Value) -> Result<&Value, RuntimeError> {
+    while let Value::OutputList(values) = value {
+        value = match values.as_slice() {
+            [only] => only,
+            [] => {
+                return Err(input_count_error(
+                    "NotEnoughInputs",
+                    "Not enough input arguments.",
+                ))
+            }
+            _ => {
+                return Err(input_count_error(
+                    "TooManyInputs",
+                    "Too many input arguments.",
+                ))
+            }
+        };
+    }
+    Ok(value)
+}
+
+fn input_count_error(suffix: &str, message: &str) -> RuntimeError {
+    crate::build_runtime_error(message)
+        .with_builtin("details")
+        .with_identifier(format!("RunMat:details:{suffix}"))
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
 }
 
 fn admit_report(
@@ -157,20 +193,105 @@ async fn publish_value(
                 super::super::format_for_display(value),
             )
         }
-        // These representations are not renderer-owned intrinsic values.
-        // In particular, rendering a Listener through Value::Display
-        // would expose its raw target address rather than its properties.
-        Value::Listener(_)
-        | Value::ClassRef(_)
-        | Value::Future(_)
-        | Value::Task(_)
-        | Value::Distributed(_)
-        | Value::Composite(_)
-        | Value::Foreign(_)
-        | Value::OutputList(_) => Err(unavailable(
-            "other value representations require their display owner",
+        // These representations are not renderer-owned intrinsic values:
+        // Value::Display would expose raw addresses and service IDs, so each
+        // reads its properties from the owner that serves `obj.Property`.
+        Value::Listener(listener) => publish_listener(runtime, allocation, value, listener),
+        Value::ClassRef(name) => publish_supported_properties(
+            runtime,
+            allocation,
+            value,
+            [("Name", Value::string(name.display_name().to_owned()))],
+        ),
+        Value::Future(_) | Value::Task(_) => {
+            let members = crate::parallel::introspection::selected_execution_display_properties(
+                runtime, value,
+            )?;
+            publish_supported_properties(runtime, allocation, value, members)
+        }
+        Value::Distributed(handle) => {
+            // Like a gpuArray, report the global size without gathering
+            // any partition.
+            handle.validate().map_err(|error| {
+                crate::build_runtime_error(format!("distributed array: {error}"))
+                    .with_builtin("details")
+                    .with_identifier("RunMat:details:DisplayUnavailable")
+                    .build()
+            })?;
+            let mut header = String::new();
+            let shape = handle
+                .global_shape
+                .iter()
+                .map(|extent| usize::try_from(*extent).unwrap_or(usize::MAX))
+                .collect::<Vec<_>>();
+            super::super::write_dimensions(&mut header, &shape)
+                .expect("writing distributed dimensions to a String");
+            header.push_str(" distributed array with supported properties:");
+            let mut lines = vec![header];
+            super::append_member_lines(
+                &mut lines,
+                "NumPartitions",
+                &Value::Num(f64::from(handle.partition_count.0)),
+            );
+            publish(runtime, allocation, None, lines)
+        }
+        Value::Composite(handle) => publish_supported_properties(
+            runtime,
+            allocation,
+            value,
+            [("Length", Value::Num(f64::from(handle.gang.labs.0)))],
+        ),
+        Value::Foreign(reference) => publish_supported_properties(
+            runtime,
+            allocation,
+            value,
+            [
+                (
+                    "Family",
+                    Value::string(reference.type_identity.family.to_string()),
+                ),
+                (
+                    "Type",
+                    Value::string(reference.type_identity.name.to_string()),
+                ),
+            ],
+        ),
+        Value::OutputList(_) => Err(unavailable(
+            "an output list is a call result, not a value to report",
         )),
     }
+}
+
+/// `event.listener` with the properties `getfield` serves; a deleted
+/// listener reports only that it is deleted.
+fn publish_listener(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    value: &Value,
+    listener: &runmat_value::Listener,
+) -> Result<(), RuntimeError> {
+    check_allocation(runtime, allocation)?;
+    let class = crate::builtins::introspection::class_identity::class_name_view(value);
+    if !crate::listener_is_valid(listener) {
+        return publish(
+            runtime,
+            allocation,
+            None,
+            vec![format!("handle to deleted {class}")],
+        );
+    }
+    let mut lines = vec![format!("{class} with properties:")];
+    for (shown, field) in [
+        ("Source", "Source"),
+        ("EventName", "EventName"),
+        ("Callback", "Callback"),
+        ("Enabled", "Enabled"),
+        ("Recursive", "Recursive"),
+    ] {
+        let member = crate::builtins::structs::core::getfield::listener_field(listener, field)?;
+        super::append_member_lines(&mut lines, shown, &member);
+    }
+    publish(runtime, allocation, None, lines)
 }
 
 fn publish_job_state(
@@ -527,7 +648,7 @@ fn write_member(
     presentation: DisplayPresentation,
 ) -> fmt::Result {
     for row in 0..member.rows() {
-        member.write_member_line(out, name, row, presentation)?;
+        member.write_member_line(out, name, 0, row, presentation)?;
         out.write_char('\n')?;
     }
     Ok(())
@@ -608,34 +729,6 @@ fn publish_supported_properties<const N: usize>(
         super::append_member_lines(&mut lines, name, &value);
     }
     publish(runtime, allocation, None, lines)
-}
-
-pub(super) fn capture_workspace(
-    runtime: &RuntimeContext,
-) -> Result<CapturedHostAllocation, RuntimeError> {
-    require_unbounded_workspace(
-        Some(runtime),
-        "details",
-        "display reports require an unbounded workspace",
-    )?;
-    let allocation = CapturedHostAllocation::capture(runtime)
-        .map_err(|source| allocation_error(runtime, source))?;
-    if allocation.is_managed() {
-        return Err(allocation_error(
-            runtime,
-            HostAllocationError::StaleAuthority,
-        ));
-    }
-    Ok(allocation)
-}
-
-pub(super) fn check_allocation(
-    runtime: &RuntimeContext,
-    allocation: &CapturedHostAllocation,
-) -> Result<(), RuntimeError> {
-    allocation
-        .check(runtime)
-        .map_err(|source| allocation_error(runtime, source))
 }
 
 async fn object_lines(
@@ -768,16 +861,4 @@ fn console_text_limit(runtime: &RuntimeContext) -> u64 {
         .map_or(MAX_CONSOLE_TEXT_BYTES, |limits| {
             limits.max_text_bytes.min(MAX_CONSOLE_TEXT_BYTES)
         })
-}
-
-pub(super) fn allocation_error(
-    runtime: &RuntimeContext,
-    cause: HostAllocationError,
-) -> RuntimeError {
-    host_allocation_runtime_error(
-        Some(runtime),
-        "RunMat:details:DisplayAllocation",
-        "details report lost its original allocation authority",
-        cause,
-    )
 }

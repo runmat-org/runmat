@@ -170,6 +170,11 @@ struct BoundaryCurve {
 Tracked build_boundary(const std::vector<BoundaryCurve>& first,
                        const std::vector<BoundaryCurve>& second, std::uint32_t face_label,
                        std::uint32_t side_label0, std::uint32_t side_label1);
+// exact_extend.cc: the band of `face`'s plane between curved boundary `edge` and the curve
+// `dist` outward from it, facing along `normal`; its new boundary edges go in `new_edges`.
+TopoDS_Face curved_extension_strip(const TopoDS_Face& face, const TopoDS_Edge& edge,
+                                   const gp_Dir& normal, double dist,
+                                   std::vector<TopoDS_Shape>& new_edges);
 Tracked boolean_op(int op, const std::vector<const Tracked*>& args,
                    const std::vector<const Tracked*>& tools);
 

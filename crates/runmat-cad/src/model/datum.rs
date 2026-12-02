@@ -156,10 +156,14 @@ pub enum PlaneDef {
     },
     /// Midway between two parallel planes.
     Mid { a: PlaneRef, b: PlaneRef },
-    /// Normal to a reference curve or a linear edge at a parameter in `[0, 1]` along it.
+    /// Normal to a reference curve or an edge: at the point on it nearest `at` when given, else
+    /// at a parameter in `[0, 1]` along it (its start when neither is given).
     NormalToCurve {
         curve: CurveRef,
-        parameter: ValueExpr,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parameter: Option<ValueExpr>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<PointRef>,
     },
     /// Tangent to a cylindrical face at the point of it nearest `at`.
     TangentToFace { face: Reference, at: PointRef },

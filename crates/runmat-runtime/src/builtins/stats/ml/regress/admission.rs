@@ -129,15 +129,16 @@ fn parse_alpha_host(value: &Value) -> BuiltinResult<f64> {
         Value::Tensor(tensor) => {
             if tensor.len() != 1 {
                 return Err(invalid(format!(
-                    "regress: alpha must be a numeric scalar, got {:?}",
-                    value
+                    "regress: alpha must be a numeric scalar, got {}",
+                    crate::value_text!(value)
                 )));
             }
             tensor::tensor_value_f64(tensor, 0)
         }
         other => {
             return Err(invalid(format!(
-                "regress: alpha must be a numeric scalar, got {other:?}"
+                "regress: alpha must be a numeric scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )));
         }
     };

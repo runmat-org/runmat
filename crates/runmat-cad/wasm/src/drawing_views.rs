@@ -315,17 +315,22 @@ fn edit_view(
 mod tests {
     use super::*;
 
-    const PART: &str = "runmat 0.7\nstd 1\n\npart bracket {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
+    const PART: &str = "part bracket {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
 
     fn drawing() -> (Files, String) {
         let files: Files = [("/p/bracket.part".to_string(), PART.to_string())].into();
-        let text = r#"runmat 0.7
-std 1
+        let text = r#"import { bracket } from "."
 
 drawing bracket {
-    format a3 = { size = { size = iso, name = A3 }, title_block = [] }
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = { part = bracket }, at = [100, 100], display = visible_lines)
+    format a3 = { size = iso(name = A3), title_block = [] }
+
+    sheet s1 {
+        format = a3
+        scale = 1/1
+        projection = third_angle
+
+        view front = standard(orientation = front, model = bracket, at = [100, 100] mm, display = visible_lines)
+    }
 }
 "#.to_string();
         (files, text)
@@ -356,11 +361,7 @@ drawing bracket {
         )
         .unwrap()
         .unwrap();
-        assert!(
-            change.source.contains("scale = [1, 2]"),
-            "{}",
-            change.source
-        );
+        assert!(change.source.contains("scale = 1/2"), "{}", change.source);
         assert_eq!(summary, "Set the scale of front");
         let values: Map<String, Value> =
             serde_json::from_str(r#"{"style":"hidden_visible"}"#).unwrap();
@@ -410,15 +411,20 @@ drawing bracket {
     /// and a width dimension on the front.
     fn family() -> (Files, String) {
         let (files, _) = drawing();
-        let text = r#"runmat 0.7
-std 1
+        let text = r#"import { bracket } from "."
 
 drawing bracket {
-    format a3 = { size = { size = iso, name = A3 }, title_block = [] }
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = { part = bracket }, at = [100, 100], display = visible_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = { part = bracket }, at = [100, 180], display = visible_lines)
-    view a_a = section(from = top, plane = origin.yz, label = A, sheet = "1", model = { part = bracket }, at = [260, 180], display = visible_lines)
+    format a3 = { size = iso(name = A3), title_block = [] }
+
+    sheet s1 {
+        format = a3
+        scale = 1/1
+        projection = third_angle
+
+        view front = standard(orientation = front, model = bracket, at = [100, 100] mm, display = visible_lines)
+        view top = projected(from = front, direction = up, model = bracket, at = [100, 180] mm, display = visible_lines)
+        view a_a = section(from = top, plane = origin.yz, label = A, model = bracket, at = [260, 180] mm, display = visible_lines)
+    }
 
     annotation width = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], view = front)
 }
@@ -464,7 +470,7 @@ drawing bracket {
             &all,
         ))
         .unwrap();
-        let prims = out["projection"]["data"]["layouts"]["1"]["primitives"]
+        let prims = out["projection"]["data"]["layouts"]["s1"]["primitives"]
             .as_array()
             .cloned()
             .unwrap_or_default();

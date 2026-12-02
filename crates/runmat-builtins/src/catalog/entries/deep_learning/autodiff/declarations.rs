@@ -9,7 +9,9 @@ pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
     &DLARRAY_SOFTMAX_CATALOG_ENTRY,
     &DLARRAY_SUM_CATALOG_ENTRY,
     &DLARRAY_TIMES_CATALOG_ENTRY,
+    &DLARRAY_DIMS_CATALOG_ENTRY,
     &DLGRADIENT_CATALOG_ENTRY,
+    &DLARRAY_EXTRACTDATA_CATALOG_ENTRY,
     &SOFTMAX_FUNCTION_CATALOG_ENTRY,
 ];
 
@@ -32,7 +34,9 @@ mod tests {
                 "dlarray.softmax",
                 "dlarray.sum",
                 "dlarray.times",
+                "dims",
                 "dlgradient",
+                "extractdata",
                 "softmax",
             ]
         );

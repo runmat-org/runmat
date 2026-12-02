@@ -460,7 +460,8 @@ fn numeric_vector(value: &Value) -> BuiltinResult<Vec<f64>> {
             }
         }
         other => Err(fsurf_invalid(format!(
-            "expected numeric domain vector, got {other:?}"
+            "expected numeric domain vector, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -699,7 +700,10 @@ fn surface_value_to_scalar(value: Value) -> BuiltinResult<f64> {
         }
         other => Err(fsurf_error_with_detail(
             &FSURF_ERROR_EVALUATION,
-            format!("function output must be a scalar real numeric value, got {other:?}"),
+            format!(
+                "function output must be a scalar real numeric value, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

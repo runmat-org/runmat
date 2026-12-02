@@ -336,6 +336,7 @@ fn source_fact(
         .and_then(|source| source.fullpath_name.map(|path| path.to_string()))
         .or_else(|| body.source_file.clone());
     Some(runmat_runtime::user_functions::SourceFunctionInfo {
+        source_text: body.source_text.clone(),
         source_id,
         name: body.display_name.clone(),
         function: body.function.0,

@@ -85,17 +85,81 @@ fn scope_matches_admission(
         DeviceAllocationAdmission::Scoped(current) => scope == Some(current),
     }
 }
+
+/// Caching of freed device memory (MATLAB GPUDevice `CachePolicy`):
+/// `minimum` keeps none, `balanced` keeps a moderate amount and `maximum`
+/// keeps the most, trading device memory for fewer allocations.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum GpuCachePolicy {
+    Minimum,
+    #[default]
+    Balanced,
+    Maximum,
+}
+
+impl GpuCachePolicy {
+    pub const ALL: [Self; 3] = [Self::Minimum, Self::Balanced, Self::Maximum];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Minimum => "minimum",
+            Self::Balanced => "balanced",
+            Self::Maximum => "maximum",
+        }
+    }
+
+    /// Case-insensitive policy name.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|policy| policy.name().eq_ignore_ascii_case(text))
+    }
+}
+
 #[derive(Debug)]
 pub struct ProviderGpuDeviceFacts<'a> {
     pub name: &'a str,
     pub available: bool,
+    /// How much freed device memory the allocator keeps for reuse.
+    pub cache_policy: GpuCachePolicy,
     /// Actual backend measurements only, never an allocation limit.
     pub total_memory_bytes: Option<u64>,
     pub available_memory_bytes: Option<u64>,
     pub supports_double: Option<bool>,
+    /// Adapter-reported identity and compute limits; None when the backend
+    /// reports no adapter (test fixtures, unsupported providers).
+    pub adapter: Option<ProviderGpuAdapterFacts<'a>>,
+}
+
+/// Facts the graphics adapter itself reports. Every field is a driver or
+/// adapter-limit query, never an estimate.
+#[derive(Debug, Clone, Copy)]
+pub struct ProviderGpuAdapterFacts<'a> {
+    /// Graphics API the adapter runs on, e.g. "Vulkan", "Metal", "Dx12".
+    pub backend: &'a str,
+    pub vendor_id: u32,
+    pub device_id: u32,
+    /// Driver name and version strings as the driver reports them.
+    pub driver: &'a str,
+    pub driver_info: &'a str,
+    /// The adapter is a CPU rasterizer rather than a GPU.
+    pub cpu: bool,
+    pub max_invocations_per_workgroup: u32,
+    pub max_workgroup_storage_bytes: u32,
+    pub max_workgroup_size: [u32; 3],
+    pub max_workgroups_per_dimension: u32,
+    /// Largest subgroup (SIMD) size the adapter reports; 0 when unreported.
+    pub max_subgroup_size: u32,
 }
 pub trait ProviderDeviceControl: AcceleratorThreadBound {
     fn gpu_device_facts(&self) -> ProviderGpuDeviceFacts<'_>;
+    /// Change how much freed device memory the allocator keeps for reuse
+    /// (MATLAB GPUDevice `CachePolicy`). A tighter policy releases cached
+    /// buffers beyond its limit. `None` means the backend keeps no cache it
+    /// can adjust.
+    fn set_cache_policy(&self, _policy: GpuCachePolicy) -> Option<Result<(), String>> {
+        None
+    }
     /// Query the actual allocation/pool owner, including failed and unpublished
     /// records. Unsupported owners must not report a fabricated empty scope.
     fn has_device_scope(&self, _scope: DeviceAllocationScope) -> Option<bool> {

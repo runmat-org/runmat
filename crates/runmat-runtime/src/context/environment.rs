@@ -156,7 +156,7 @@ impl super::RuntimeContext {
         snapshot: &runmat_execution::EnvironmentSnapshot,
     ) -> io::Result<Self> {
         let state = EnvironmentState::from_snapshot(snapshot.entries().to_vec())?;
-        self.environment = std::rc::Rc::new(std::cell::RefCell::new(state));
+        self.fields_mut().environment = std::rc::Rc::new(std::cell::RefCell::new(state));
         Ok(self)
     }
 
@@ -165,7 +165,7 @@ impl super::RuntimeContext {
     pub fn inherit_same_session_environment(mut self) -> Self {
         if let Some(active) = super::legacy::active() {
             if std::rc::Rc::ptr_eq(self.state(), active.state()) {
-                self.environment = active.environment.clone();
+                self.fields_mut().environment = active.environment.clone();
             }
         }
         self

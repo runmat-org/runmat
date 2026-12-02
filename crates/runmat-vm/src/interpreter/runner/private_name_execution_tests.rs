@@ -20,6 +20,9 @@ fn caller(source: &str, owner: &str) -> FunctionBytecode {
         ],
         var_count: 1,
         output_slots: vec![0],
+        // The VM tracks output assignment by named slot, as compiled
+        // functions name every output.
+        var_names: std::collections::HashMap::from([(0, "y".to_string())]),
         ..Default::default()
     }
 }
@@ -33,6 +36,9 @@ fn helper(source: &str, owner: &str, result: f64) -> FunctionBytecode {
         instructions: vec![Instr::LoadConst(result), Instr::StoreVar(0), Instr::Return],
         var_count: 1,
         output_slots: vec![0],
+        // The VM tracks output assignment by named slot, as compiled
+        // functions name every output.
+        var_names: std::collections::HashMap::from([(0, "y".to_string())]),
         ..Default::default()
     }
 }
@@ -68,6 +74,7 @@ fn retained_private_name_executes_old_body_after_same_id_republication() {
             let _entry = runtime.enter();
             let _catalog = runmat_runtime::user_functions::install_source_function_catalog(Some(
                 Arc::new(vec![runmat_runtime::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id: runmat_types::SourceId(0),
                     name: "entry".into(),
                     function: 1,

@@ -26,6 +26,26 @@ impl Instr {
                 visit(*source_slot, VmSlotAccess::Other);
                 visit(*destination_slot, VmSlotAccess::Other);
             }
+            Instr::PlanRangeLoop { slots, .. } | Instr::NextRangeLoop { slots, .. } => {
+                for slot in [
+                    slots.start,
+                    slots.step,
+                    slots.stop,
+                    slots.count,
+                    slots.index,
+                ] {
+                    visit(slot, VmSlotAccess::LoadVar);
+                }
+                for slot in [
+                    slots.stop,
+                    slots.count,
+                    slots.index,
+                    slots.binding,
+                    slots.entered,
+                ] {
+                    visit(slot, VmSlotAccess::StoreVar);
+                }
+            }
             Instr::StochasticEvolution {
                 iteration_slot,
                 noise_slot,
@@ -151,7 +171,15 @@ impl Instr {
             | Instr::CallSuperMethodExpandMultiOutput { specs, .. }
             | Instr::CallMethodOrMemberIndexExpandMultiOutput { specs, .. }
             | Instr::CallFunctionExpandMultiOutput { specs, .. }
-            | Instr::CallWorkspaceFirstExpandMultiOutput { specs, .. } => {
+            | Instr::CallWorkspaceFirstExpandMultiOutput { specs, .. }
+            | Instr::ScheduleFeval { args: specs, .. }
+            | Instr::SubmitBatch { args: specs }
+            | Instr::SubmitJob { args: specs }
+            | Instr::FetchOutputs { args: specs, .. }
+            | Instr::FetchNext { args: specs, .. }
+            | Instr::WaitFutures { args: specs, .. }
+            | Instr::EnsurePool(specs)
+            | Instr::CurrentPool(specs) => {
                 visit_specs(specs, &mut visit);
             }
             Instr::CreateMatrixFromSequences { elements, .. }
@@ -207,8 +235,19 @@ impl Instr {
             Instr::EmitStackTop { label } => {
                 visit_label(label, &mut visit);
             }
-            Instr::PublishAutomaticStatement { ans_slot } => visit(*ans_slot, VmSlotAccess::Other),
-            Instr::CallAutomaticStatement { specs, .. } => visit_specs(specs, &mut visit),
+            Instr::PublishAutomaticStatement { ans_slot, .. } => {
+                visit(*ans_slot, VmSlotAccess::Other)
+            }
+            Instr::CallAutomaticStatement {
+                specs,
+                capture_slots,
+                ..
+            } => {
+                for &slot in capture_slots.iter().flatten() {
+                    visit(slot, VmSlotAccess::Other);
+                }
+                visit_specs(specs, &mut visit)
+            }
             Instr::CallAuthoredFree { specs, outputs, .. } => {
                 if let super::AuthoredFreeCallOutputs::FromSlot(slot) = outputs {
                     visit(*slot, VmSlotAccess::Other);
@@ -330,15 +369,9 @@ impl Instr {
             | Instr::RegisterClass { .. }
             | Instr::CallFevalMulti(..)
             | Instr::CreateSemanticFuture(..)
-            | Instr::ScheduleFeval { .. }
-            | Instr::SubmitBatch { .. }
             | Instr::Spawn
             | Instr::SpawnOn
             | Instr::Await
-            | Instr::FetchOutputs { .. }
-            | Instr::FetchNext { .. }
-            | Instr::EnsurePool(..)
-            | Instr::CurrentPool(..)
             | Instr::ExecuteParfor { .. }
             | Instr::ExecuteSpmd { .. }
             | Instr::Distributed(..)

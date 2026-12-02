@@ -92,9 +92,7 @@ impl FitclinearOption {
         matches!(
             self,
             Self::BatchLimit
-                | Self::BetaTolerance
                 | Self::DeltaGradientTolerance
-                | Self::GradientTolerance
                 | Self::NumCheckConvergence
                 | Self::PostFitBias
                 | Self::Verbose

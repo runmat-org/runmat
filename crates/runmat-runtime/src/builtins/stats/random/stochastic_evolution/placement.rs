@@ -288,7 +288,7 @@ pub(super) fn select_source(
         None => match readback {
             Some(route) => service.whole_work_revision_ref(
                 context.program_revision(),
-                Digest::sha256_serialized(&route.provider.capability_snapshot())
+                runmat_accelerate_api::provider_capability_digest(route.provider)
                     .expect("provider capabilities serialize"),
             ),
             None => service.whole_work_host_service_revision_ref(context.program_revision(), facts),

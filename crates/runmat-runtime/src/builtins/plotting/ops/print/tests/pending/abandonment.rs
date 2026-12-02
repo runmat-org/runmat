@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn unpolled_public_print_drop_has_no_filesystem_or_provider_effects() {
-    let _fs = fs::provider_override_lock();
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _accelerator = crate::builtins::common::test_support::accel_test_lock();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();
@@ -54,7 +54,7 @@ fn unpolled_public_print_drop_has_no_filesystem_or_provider_effects() {
 
 #[test]
 fn dropping_public_print_at_pending_stage_retires_stage_without_publication_or_replay() {
-    let _fs = fs::provider_override_lock();
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();
     super::super::super::state::reset_hold_state_for_run();
@@ -97,7 +97,7 @@ fn dropping_public_print_at_pending_stage_retires_stage_without_publication_or_r
 
 #[test]
 fn dropping_public_print_at_pending_gather_retires_input_without_stage_or_replay() {
-    let _fs = fs::provider_override_lock();
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _accelerator = crate::builtins::common::test_support::accel_test_lock();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();

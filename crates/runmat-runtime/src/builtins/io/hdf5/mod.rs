@@ -247,7 +247,7 @@ async fn h5write_builtin(
     .map_err(|err| map_control_flow(H5WRITE_NAME, err))?;
     path::check(&path, H5WRITE_NAME)?;
     imp::write_dataset(H5WRITE_NAME, &path, dataset_path, data, selection)?;
-    path::check(&path, H5WRITE_NAME)?;
+    path::finish(path, H5WRITE_NAME)?;
     Ok(Value::output_list(Vec::new()))
 }
 
@@ -280,7 +280,7 @@ async fn hdf5write_builtin(
     .map_err(|err| map_control_flow(HDF5WRITE_NAME, err))?;
     path::check(&path, HDF5WRITE_NAME)?;
     imp::write_dataset(HDF5WRITE_NAME, &path, dataset_path, data, selection)?;
-    path::check(&path, HDF5WRITE_NAME)?;
+    path::finish(path, HDF5WRITE_NAME)?;
     Ok(Value::output_list(Vec::new()))
 }
 
@@ -318,7 +318,7 @@ async fn h5writeatt_builtin(
     .map_err(|err| map_control_flow(H5WRITEATT_NAME, err))?;
     path::check(&path, H5WRITEATT_NAME)?;
     imp::write_attribute(H5WRITEATT_NAME, &path, location_path, attr_name, data)?;
-    path::check(&path, H5WRITEATT_NAME)?;
+    path::finish(path, H5WRITEATT_NAME)?;
     Ok(Value::output_list(Vec::new()))
 }
 
@@ -458,12 +458,102 @@ mod imp {
     }
 }
 
+/// MAT-file version 7.3 through this HDF5 owner. `save -v7.3` and `load`
+/// call these with the MAT path they selected; the HDF5 library needs a
+/// native file, so a virtual filesystem or the browser build refuses.
+pub(in crate::builtins) mod mat_v73 {
+    use crate::builtins::io::mat::format::MatArray;
+    use crate::BuiltinResult;
+    use std::path::PathBuf;
+
+    /// Message for hosts without the HDF5 library (the browser build).
+    #[cfg(target_arch = "wasm32")]
+    const UNAVAILABLE: &str =
+        "MAT-file version 7.3 is stored in HDF5, and this build has no HDF5 library; use -v7 or -v6";
+
+    pub(in crate::builtins) fn is_header(bytes: &[u8]) -> bool {
+        bytes.starts_with(b"MATLAB 7.3 MAT-file")
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn failed(builtin: &'static str, detail: String) -> crate::RuntimeError {
+        super::hdf5_error(
+            builtin,
+            &super::ERR_IO,
+            format!("{builtin}: MAT-file version 7.3: {detail}"),
+        )
+    }
+
+    pub(in crate::builtins) fn write(
+        builtin: &'static str,
+        path: PathBuf,
+        vars: &[(&str, &MatArray)],
+    ) -> BuiltinResult<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let lease = super::path::capture(
+                path,
+                runmat_filesystem::NativePathIntent::ReadWriteCreate,
+                builtin,
+            )?;
+            let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
+                ("windows", _) => "PCWIN64",
+                ("macos", "aarch64") => "MACA64",
+                ("macos", _) => "MACI64",
+                _ => "GLNXA64",
+            };
+            let created = chrono::Local::now()
+                .format("%a %b %e %H:%M:%S %Y")
+                .to_string();
+            let header = super::native::mat73::header(platform, &created);
+            super::native::mat73::write(lease.path(), vars, &header)
+                .map_err(|detail| failed(builtin, detail))?;
+            super::path::check(&lease, builtin)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (path, vars);
+            Err(super::hdf5_error(
+                builtin,
+                &super::ERR_WASM,
+                format!("{builtin}: {UNAVAILABLE}"),
+            ))
+        }
+    }
+
+    pub(in crate::builtins) fn read(
+        builtin: &'static str,
+        path: PathBuf,
+    ) -> BuiltinResult<Vec<(String, MatArray)>> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let lease =
+                super::path::capture(path, runmat_filesystem::NativePathIntent::Read, builtin)?;
+            let variables = super::native::mat73::read(lease.path())
+                .map_err(|detail| failed(builtin, detail))?;
+            super::path::check(&lease, builtin)?;
+            Ok(variables)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = path;
+            Err(super::hdf5_error(
+                builtin,
+                &super::ERR_WASM,
+                format!("{builtin}: {UNAVAILABLE}"),
+            ))
+        }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
 use native as imp;
-#[cfg(not(target_arch = "wasm32"))]
-pub(in crate::builtins) use native::archive as local_archive;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(in crate::builtins) use native::descriptors as hdf5_descriptors;
+/// Bounded pure-Rust archive reader shared by model importers on every target.
+pub(in crate::builtins) mod bounded;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;

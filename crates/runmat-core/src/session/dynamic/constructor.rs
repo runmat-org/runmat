@@ -42,6 +42,35 @@ pub(super) fn qualify_requested_source_classdef(
     Ok(())
 }
 
+/// A class file in a package folder (`+pkg/Class.m`) spells its classdef
+/// locally. A call by name (`feval('pkg.Class')`) selects the file through the
+/// qualified name, so the declaration takes that package identity here. The
+/// name used to find the source and the constructor is unchanged.
+pub(super) fn qualify_package_class_source(
+    name: &str,
+    phase: &runmat_runtime::user_functions::DynamicFunctionLoadPhase,
+    body: &mut [runmat_parser::Stmt],
+) {
+    if !matches!(
+        phase,
+        runmat_runtime::user_functions::DynamicFunctionLoadPhase::AfterSemantic
+    ) || !name.contains('.')
+    {
+        return;
+    }
+    let mut declarations = body.iter().filter_map(|stmt| match stmt {
+        runmat_parser::Stmt::ClassDef { name, .. } => Some(name),
+        _ => None,
+    });
+    let leaf = name.rsplit('.').next().unwrap_or(name);
+    match (declarations.next(), declarations.next()) {
+        (Some(declared), None) if declared == leaf => {
+            super::super::compile::qualify_companion_classdefs(body, name);
+        }
+        _ => {}
+    }
+}
+
 /// A cold `@name` may select a class file before that class is registered.
 /// Its source declaration must still match the selected typed path identity
 /// before we issue a constructor handle from the compiled body.
@@ -84,17 +113,74 @@ pub(super) fn lower_selected_root_default_constructor(
     };
     let declaration = &mut body[index];
     let requested = runmat_types::ClassIdentity::new(name).map_err(|_| source_mismatch())?;
-    if !matches!(
-        declaration,
-        runmat_parser::Stmt::ClassDef {
-            super_class: None,
-            direct_superclasses: None,
-            ..
-        }
-    ) {
+    // A root class, or one whose only superclass is intrinsic `handle` or
+    // `matlab.*` (other than TestCase), has no authored parent body to call.
+    let runmat_parser::Stmt::ClassDef {
+        super_class,
+        direct_superclasses,
+        ..
+    } = &*declaration
+    else {
+        return Ok(None);
+    };
+    let parents: Vec<&str> = match direct_superclasses {
+        Some(parents) => parents.names.iter().map(String::as_str).collect(),
+        None => super_class.as_deref().into_iter().collect(),
+    };
+    let intrinsic_parent = |parent: &str| {
+        parent != runmat_types::standard::UNIT_TEST_CASE.display_name()
+            && (parent == "handle" || parent.starts_with("matlab."))
+    };
+    if !matches!(parents.as_slice(), [] | [_])
+        || parents.iter().any(|parent| !intrinsic_parent(parent))
+    {
         return Ok(None);
     }
     Ok(lower_default_constructor(&requested, declaration, None, false).then_some(requested))
+}
+
+/// Give an authored class that declares no constructor the language's
+/// default constructor: a zero-input body whose output is the selected
+/// receiver, so its instances carry their issuing declaration receipt the
+/// same as instances of a class with an authored constructor. An authored
+/// superclass (one of `authored`) is initialized by calling its constructor
+/// with no inputs. An intrinsic `handle` or `matlab.*` superclass has no
+/// authored body to call; the selected projection initializes the receiver.
+/// TestCase classes are left to the test source authority, and a class whose
+/// superclass is neither authored here nor intrinsic, or that has several
+/// superclasses, is left unchanged.
+pub(in crate::session) fn lower_authored_default_constructor(
+    declaration: &mut runmat_parser::Stmt,
+    authored: &std::collections::HashSet<String>,
+) -> bool {
+    let runmat_parser::Stmt::ClassDef {
+        name,
+        super_class,
+        direct_superclasses,
+        ..
+    } = &*declaration
+    else {
+        return false;
+    };
+    let Ok(class) = runmat_types::ClassIdentity::new(name.as_str()) else {
+        return false;
+    };
+    let parents: Vec<&str> = match direct_superclasses {
+        Some(parents) => parents.names.iter().map(String::as_str).collect(),
+        None => super_class.as_deref().into_iter().collect(),
+    };
+    let framework = runmat_types::standard::UNIT_TEST_CASE.display_name();
+    let parent = match parents.as_slice() {
+        [] => None,
+        [parent] if *parent == framework => return false,
+        [parent] if authored.contains(*parent) => match runmat_types::ClassIdentity::new(*parent) {
+            Ok(parent) => Some(parent),
+            Err(_) => return false,
+        },
+        [parent] if *parent == "handle" || parent.starts_with("matlab.") => None,
+        _ => return false,
+    };
+    lower_default_constructor(&class, declaration, parent.as_ref(), false)
 }
 
 /// Retain the implicit constructor of an interactive class that directly

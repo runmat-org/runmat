@@ -91,7 +91,10 @@ async fn covariance_tensor(
         )),
         other => Err(conversion_error(
             name,
-            format!("{name}: expected a numeric covariance matrix, got {other:?}"),
+            format!(
+                "{name}: expected a numeric covariance matrix, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

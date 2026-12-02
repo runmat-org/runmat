@@ -122,7 +122,8 @@ fn shapes_of(p: &Value) -> Vec<Shape> {
 /// One drawing sheet, as the compile laid it out (`layouts`: the same primitives the Desktop's
 /// sheet draws). The title block is one block inserted at the sheet origin; each linear
 /// dimension is a native dimension entity whose block holds the lines, arrows and figure the
-/// layout drew for it; everything else draws on its layer. Returns the sheet's name, the sheet
+/// layout drew for it; everything else draws on its layer. `sheet` is a name or a number. Returns
+/// the sheet's number (its position, which names the exported files), the sheet
 /// and notes (the layout's findings among them).
 pub(super) fn drawing_sheet(
     path: &str,
@@ -143,10 +144,13 @@ pub(super) fn drawing_sheet(
         .as_array()
         .cloned()
         .unwrap_or_default();
-    let Some(sheet) = sheets
-        .iter()
-        .find(|s| sheet.is_none_or(|n| s["name"].as_str() == Some(n)))
-    else {
+    // A sheet by its name (`s2`) or by its number, its position (`2`).
+    let found = sheets.iter().enumerate().find(|(index, s)| {
+        sheet.is_none_or(|n| {
+            s["name"].as_str() == Some(n) || n.parse::<usize>().ok() == Some(index + 1)
+        })
+    });
+    let Some((index, sheet)) = found else {
         // A drawing that doesn't compile has no sheets: say why, not which sheet is missing.
         let errors: Vec<String> = compiled["diagnostics"]
             .as_array()
@@ -166,8 +170,9 @@ pub(super) fn drawing_sheet(
             None => format!("{path} has no sheets"),
         }));
     };
-    let sheet_name = sheet["name"].as_str().unwrap_or("1").to_owned();
-    let layout = &data["layouts"][&sheet_name];
+    let layout = &data["layouts"][sheet["name"].as_str().unwrap_or_default()];
+    // Files name the sheet by its number, as its title block does.
+    let sheet_name = (index + 1).to_string();
     let size = floats(&layout["size"]);
     let mut out = Sheet {
         paper: [
@@ -294,8 +299,8 @@ pub(super) fn drawing_sheet(
 }
 
 /// A part's flat pattern as a sheet at 1:1, when it has one.
-pub(super) fn flat_pattern(path: &str, text: &str) -> Result<Sheet, ToolError> {
-    let part = runmat_cad_wasm::runtime::regenerate_part(path, text)
+pub(super) fn flat_pattern(path: &str, text: &str, files: &Files) -> Result<Sheet, ToolError> {
+    let part = runmat_cad_wasm::runtime::regenerate_part_in_files(path, text, files)
         .map_err(|_| ToolError::new("not_compiled", format!("{path} has syntax errors")))?;
     // The outline as cut: from the flat body (holes and cuts in the flats included).
     if let Some((_, layout)) = runmat_cad_wasm::exchange::flat::flat_layout(&part) {

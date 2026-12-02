@@ -85,7 +85,10 @@ impl OptimizableRange {
                 })
             }
             other => Err(error(
-                format!("optimizableVariable: unsupported Range value {other:?}"),
+                format!(
+                    "optimizableVariable: unsupported Range value {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 &ERROR_INVALID_RANGE,
             )),
         }

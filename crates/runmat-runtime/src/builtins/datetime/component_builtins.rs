@@ -431,6 +431,30 @@ pub(super) fn isdatetime_builtin(
     super::operators::remaining::predicate(runtime.as_ref(), args.view())
 }
 
+/// `tf = isnat(A)`: true where an element of the datetime array A is NaT
+/// (Not-a-Time), with the size of A. Any other input class is an error
+/// (MATLAB R2026a isnat reference).
+#[runmat_macros::runtime_builtin(
+    name = "isnat",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::datetime"
+)]
+pub(super) fn isnat_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> crate::BuiltinResult<Value> {
+    if !is_datetime_object(&value) {
+        return Err(
+            crate::build_runtime_error("isnat: input must be a datetime array")
+                .with_builtin("isnat")
+                .with_identifier("RunMat:isnat:InvalidInput")
+                .build(),
+        );
+    }
+    crate::builtins::missing::datetime_nat_mask(runtime.as_ref(), &value)
+}
+
 #[runmat_macros::runtime_builtin(
     name = "now",
     context = true,

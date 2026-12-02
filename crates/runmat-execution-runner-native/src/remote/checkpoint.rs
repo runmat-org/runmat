@@ -272,6 +272,7 @@ mod tests {
         };
         let artifact = ProgramArtifact::materialize(&recipe, form, vec![1]).unwrap();
         ProgramExecutionRequest {
+            controls: Default::default(),
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

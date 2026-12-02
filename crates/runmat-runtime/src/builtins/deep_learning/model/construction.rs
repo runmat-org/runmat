@@ -15,7 +15,7 @@ pub(in crate::builtins) fn layers_from_network_value(
     copy_layers_for_network(layers)
 }
 
-pub(super) fn copy_layers_for_network(
+pub(in crate::builtins::deep_learning) fn copy_layers_for_network(
     layers: &[Value],
 ) -> BuiltinResult<(CellArray, RootedValueLease)> {
     let context = crate::context::legacy::active();
@@ -54,6 +54,38 @@ pub(in crate::builtins) fn layers_from_network_ref<'a>(
     }
 }
 
+/// Borrow the layers a training call consumes, with their data routes.
+/// Training runs a branched graph along the host DAG route, so a layer graph
+/// or network is admitted with `Topology::for_inference` (a dlnetwork with
+/// `Topology::for_dlnetwork`) instead of the chain-only check of
+/// [`layers_from_network_ref`]. A chain has no routes.
+pub(in crate::builtins::deep_learning) fn training_layers_from_network_ref<'a>(
+    value: &'a Value,
+    function: &'static str,
+) -> BuiltinResult<(&'a [Value], Option<super::topology::HostDag>)> {
+    use super::topology::Topology;
+    match value {
+        Value::Object(object)
+            if object.class_name().is(super::LAYER_GRAPH_CLASS)
+                || is_deep_learning_network_object(object) =>
+        {
+            if object.property("Layers").is_none() {
+                validate_sequential_connections(object, function)?;
+                return Ok((&[], None));
+            }
+            let layers = super::layer_collection::stored_layers(object, function)?;
+            let connections = object.property("Connections");
+            let (_, dag) = if object.class_name().is(DLNETWORK_CLASS) {
+                Topology::for_dlnetwork(layers, connections, function)?
+            } else {
+                Topology::for_inference(layers, connections, function)?
+            };
+            Ok((layers, dag))
+        }
+        other => layer_slice(other, function).map(|layers| (layers, None)),
+    }
+}
+
 pub(super) fn layer_slice<'a>(
     value: &'a Value,
     function: &'static str,
@@ -71,7 +103,7 @@ pub(super) fn layer_slice<'a>(
         Value::OutputList(values) => Ok(values.as_slice()),
         other => Err(deep_learning_error(
             function,
-            format!("{function}: layers must be a layer object, Layer vector, or cell collection, got {other:?}"),
+            format!("{function}: layers must be a layer object, Layer vector, or cell collection, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }
@@ -115,7 +147,16 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
 ) -> BuiltinResult<Value> {
     use super::topology::{
         Topology, HOST_DAG_FEEDFORWARD, NAMED_PREDICTOR_METADATA, SEQUENTIAL_FEEDFORWARD,
+        UNINITIALIZED_GRAPH_METADATA,
     };
+
+    // Custom layers: admit the network with their stand-ins, then publish
+    // the caller's layers.
+    if let Some(stand_ins) = super::custom_layers::stand_ins(&layers, function)? {
+        let network =
+            network_object_from_layer_graph(class_name, stand_ins, connections, options, function)?;
+        return super::custom_layers::publish(network, layers.data(), function);
+    }
 
     let context = crate::context::legacy::active();
     // This is an internal producer property, not a public constructor option.
@@ -168,10 +209,21 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
     )?;
     let layers_data = layers.data();
     let names = layer_names(layers_data, function)?;
+    let requested_initialize = if named {
+        Some(false)
+    } else {
+        take_initialize(&mut options, function)?
+    };
+    let mut graph_metadata = false;
     let (topology, dag) = if let Some(topology) = named_topology {
         (topology, None)
     } else if class_name == super::DAG_NETWORK_CLASS {
         Topology::for_inference(layers_data, connections.as_ref(), function)?
+    } else if class_name == super::DLNETWORK_CLASS && requested_initialize == Some(false) {
+        let (topology, dag, metadata) =
+            Topology::for_uninitialized_dlnetwork(layers_data, connections.as_ref(), function)?;
+        graph_metadata = metadata;
+        (topology, dag)
     } else if class_name == super::DLNETWORK_CLASS {
         Topology::for_dlnetwork(layers_data, connections.as_ref(), function)?
     } else {
@@ -239,17 +291,9 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
     };
     let layer_count = layers_data.len();
     let input_names = if let Some(value) = declared_inputs {
-        value
+        port_names_value(class_name, declared_names(&value), function)?
     } else {
-        let names = ports.input_names();
-        let count = names.len();
-        string_array(names, vec![1, count], function)?
-    };
-    let output_count = output_names.len();
-    let requested_initialize = if named {
-        Some(false)
-    } else {
-        take_initialize(&mut options, function)?
+        port_names_value(class_name, ports.input_names(), function)?
     };
     let initial_state = super::state::initial_with_defaults(
         layers_data,
@@ -268,7 +312,7 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
         ("InputNames".to_string(), input_names),
         (
             "OutputNames".to_string(),
-            string_array(output_names, vec![1, output_count], function)?,
+            port_names_value(class_name, output_names, function)?,
         ),
         (
             "Connections".to_string(),
@@ -280,6 +324,8 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
             "SupportedExecution".to_string(),
             Value::string(if named {
                 NAMED_PREDICTOR_METADATA
+            } else if graph_metadata {
+                UNINITIALIZED_GRAPH_METADATA
             } else if dag.is_some() {
                 HOST_DAG_FEEDFORWARD
             } else {
@@ -309,6 +355,36 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
         && super::state::all_filled(object, function)?;
     object.replace_dl_property("Initialized", Value::Bool(initialized))?;
     Ok(network)
+}
+
+/// The public `InputNames`/`OutputNames` value of a network: a 1-by-N cell
+/// array of character vectors, as in the R2026a SeriesNetwork, DAGNetwork
+/// and dlnetwork references.
+pub(in crate::builtins::deep_learning) fn port_names_value(
+    _class_name: runmat_types::StaticClassIdentity,
+    names: Vec<String>,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let count = names.len();
+    let cells = names
+        .iter()
+        .map(|name| super::super::layer_helpers::character_row(name))
+        .collect::<Vec<_>>();
+    runmat_value::CellArray::new(cells, 1, count)
+        .map(Value::Cell)
+        .map_err(|error| deep_learning_error(function, error))
+}
+
+/// The names of an admitted string row of declared predictor names.
+fn declared_names(value: &Value) -> Vec<String> {
+    let Value::StringArray(names) = value else {
+        unreachable!("declared InputNames admitted as a string row")
+    };
+    names
+        .data()
+        .iter()
+        .map(|name| name.as_str().unwrap_or_default().to_owned())
+        .collect()
 }
 
 fn take_initialize(

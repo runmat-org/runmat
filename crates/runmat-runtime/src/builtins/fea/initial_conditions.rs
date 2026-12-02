@@ -301,7 +301,8 @@ pub(super) fn initial_condition_vec_from_value(
                 builtin,
                 &ERROR_INPUT,
                 format!(
-                    "expected a typed FEA initial-condition object or cell array; got {other:?}"
+                    "expected a typed FEA initial-condition object or cell array; got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
                 ),
             ))
         }

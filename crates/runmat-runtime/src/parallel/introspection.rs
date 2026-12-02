@@ -137,7 +137,6 @@ impl TaskSnapshotProperty {
 
 /// The implemented public FevalFuture properties from the selected task.
 /// Reading the snapshot does not run the future or claim its outputs.
-#[cfg(test)]
 pub(crate) fn selected_feval_future_display_properties(
     context: &RuntimeContext,
     task: &runmat_execution::TaskHandle,
@@ -146,6 +145,26 @@ pub(crate) fn selected_feval_future_display_properties(
         .execution()
         .inspect_task(task)
         .map_err(|error| service_error("future", error))?;
+    Ok(TaskSnapshotProperty::ALL.map(|field| (field.name(), field.read(&snapshot))))
+}
+
+/// The implemented public properties of a bare future or task handle, from
+/// one service snapshot (the same fields as a FevalFuture).
+pub(crate) fn selected_execution_display_properties(
+    context: &RuntimeContext,
+    value: &Value,
+) -> Result<[(&'static str, Value); 3], RuntimeError> {
+    let snapshot = match value {
+        Value::Future(handle) => context.execution().inspect_future(handle),
+        Value::Task(handle) => context.execution().inspect_task(handle),
+        _ => {
+            return Err(crate::runtime_error::semantic_error(
+                "RunMat:parallel:UnknownProperty",
+                "value is not a future or task handle",
+            ))
+        }
+    }
+    .map_err(|error| service_error("future", error))?;
     Ok(TaskSnapshotProperty::ALL.map(|field| (field.name(), field.read(&snapshot))))
 }
 
@@ -201,7 +220,6 @@ impl PoolProperty {
 
 /// The implemented MATLAB pool fields in one authenticated service snapshot.
 /// RunMat-specific diagnostics and execution identifiers stay out of this view.
-#[cfg(test)]
 pub(crate) fn selected_pool_display_properties(
     context: &RuntimeContext,
     handle: &runmat_execution::PoolHandle,

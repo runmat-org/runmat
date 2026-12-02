@@ -158,6 +158,8 @@ fn assembly_fixture_comparison_bounds_only_rotation_roundoff() {
 fn bracket() -> PartDocument {
     let mut d = block();
     d.path = "bracket.part".into();
+    // Aluminum as the fixtures' `materials.module` declares it, read with the part's import.
+    d.material_densities.insert("aluminum".into(), Ok(2700.0));
     d.features.push(sketch(
         "s_cut",
         rect_names(
@@ -214,7 +216,7 @@ fn bracket() -> PartDocument {
         "top",
         TopoKind::Face,
         vec![Reference::end_cap("body")],
-        Cardinality::AtLeastOne,
+        Cardinality::OneOrMore,
     ));
     d.regions.push(region(
         "cut_wall",
@@ -488,7 +490,7 @@ fn drawing() -> DrawingDocument {
     };
     let view = |name: &str, kind: ViewKind| View {
         name: name.into(),
-        sheet: "1".into(),
+        sheet: "s1".into(),
         model: model.clone(),
         kind,
         at: [100.0, 100.0],
@@ -502,7 +504,6 @@ fn drawing() -> DrawingDocument {
     };
     DrawingDocument {
         path: FilePath::new("rig.drawing"),
-        header: Default::default(),
         formats: vec![SheetFormat {
             standard: Default::default(),
             units: Default::default(),
@@ -532,7 +533,7 @@ fn drawing() -> DrawingDocument {
             ],
         }],
         sheets: vec![Sheet {
-            name: "1".into(),
+            name: "s1".into(),
             format: "a3".into(),
             scale: (1, 2),
             projection: Projection::ThirdAngle,
@@ -624,7 +625,7 @@ fn drawing() -> DrawingDocument {
         ],
         tables: vec![DrawingTable {
             name: "bom".into(),
-            sheet: "1".into(),
+            sheet: "s1".into(),
             kind: TableKind::Bom {
                 view: "front".into(),
                 include_fasteners: true,
@@ -640,9 +641,13 @@ fn drawing() -> DrawingDocument {
 fn the_drawing_fixture_round_trips_through_text() {
     let document = drawing();
     let text = runmat_cad::syntax::print_drawing(&document, &[]).unwrap();
-    // The drawing names its model by symbol: `model = { assembly = rig }` in its folder.
-    assert!(text.contains("model = { assembly = rig }"), "{text}");
-    let rig = "runmat 0.7\nstd 1\n\nassembly rig {\n}\n";
+    // The drawing imports its model's design and names it by its local name.
+    assert!(
+        text.starts_with("import { rig } from \"./rig.assembly\"\n")
+            && text.contains("model = rig"),
+        "{text}"
+    );
+    let rig = "assembly rig {\n}\n";
     let scope = runmat_cad::modules::ModuleScope::from_files([
         (document.path.0.as_str(), text.as_str()),
         ("rig.assembly", rig),

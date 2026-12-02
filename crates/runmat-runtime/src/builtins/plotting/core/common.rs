@@ -1,6 +1,6 @@
 use futures::executor::block_on;
 use runmat_accelerate_api::GpuTensorHandle;
-use runmat_plot::plots::{Figure, NumericPlotData};
+use runmat_plot::plots::NumericPlotData;
 use runmat_value::{Tensor, Value};
 
 use crate::builtins::common::{map_control_flow_with_builtin, tensor};
@@ -318,8 +318,9 @@ pub fn tensor_to_surface_grid_matlab_xy(
     Ok(grid)
 }
 
-pub fn default_figure(title: &str, x_label: &str, y_label: &str) -> Figure {
-    Figure::new()
+#[cfg(test)]
+pub fn default_figure(title: &str, x_label: &str, y_label: &str) -> runmat_plot::plots::Figure {
+    runmat_plot::plots::Figure::new()
         .with_title(title)
         .with_labels(x_label, y_label)
         .with_grid(true)

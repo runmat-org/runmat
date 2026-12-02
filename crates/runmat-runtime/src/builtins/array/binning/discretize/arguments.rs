@@ -78,7 +78,8 @@ pub(super) fn scalar_text<'a>(value: &'a Value, context: &str) -> BuiltinResult<
                 error
             }),
         other => Err(error::invalid(format!(
-            "discretize: {context} must be text, got {other:?}"
+            "discretize: {context} must be text, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

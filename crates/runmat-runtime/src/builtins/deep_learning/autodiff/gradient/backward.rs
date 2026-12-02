@@ -293,6 +293,63 @@ pub(super) fn backward(loss_node: usize) -> BuiltinResult<HashMap<usize, Tensor>
                     );
                 }
             }
+            NodeKind::SumDim {
+                input,
+                input_shape,
+                dim,
+            } => {
+                // Each input element receives the gradient of the output
+                // element it was summed into.
+                let before: usize = input_shape[..dim - 1].iter().product();
+                let extent = input_shape[dim - 1];
+                let after: usize = input_shape[*dim..].iter().product();
+                let mut data = vec![0.0; before * extent * after];
+                for outer in 0..after {
+                    for k in 0..extent {
+                        let base = (outer * extent + k) * before;
+                        for inner in 0..before {
+                            data[base + inner] = grad_values[outer * before + inner];
+                        }
+                    }
+                }
+                accumulate_parent(
+                    &mut grads,
+                    Some(*input),
+                    floating_tensor_from_f64(
+                        data,
+                        input_shape.clone(),
+                        node_dtype(nodes, Some(*input), value.numeric_dtype()),
+                        "dlgradient",
+                    )?,
+                );
+            }
+            NodeKind::LocalDerivative {
+                input,
+                derivative,
+                input_shape,
+                reduced,
+            } => {
+                let data = if *reduced {
+                    let seed = grad_values.iter().copied().sum::<f64>();
+                    derivative.iter().map(|entry| entry * seed).collect()
+                } else {
+                    derivative
+                        .iter()
+                        .zip(grad_values.iter())
+                        .map(|(entry, seed)| entry * seed)
+                        .collect()
+                };
+                accumulate_parent(
+                    &mut grads,
+                    Some(*input),
+                    floating_tensor_from_f64(
+                        data,
+                        input_shape.clone(),
+                        node_dtype(nodes, Some(*input), value.numeric_dtype()),
+                        "dlgradient",
+                    )?,
+                );
+            }
             NodeKind::SumAll { input, input_shape } => {
                 let seed = grad_values.iter().copied().sum::<f64>();
                 let count = input_shape.iter().product();

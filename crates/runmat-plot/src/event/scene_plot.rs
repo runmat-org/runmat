@@ -71,6 +71,12 @@ pub enum ScenePlot {
         values: Vec<f64>,
         #[serde(default, deserialize_with = "deserialize_option_vec_f64_lossy")]
         histogram_bin_edges: Option<Vec<f64>>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "deserialize_option_vec_f64_lossy"
+        )]
+        bar_positions: Option<Vec<f64>>,
         #[serde(default)]
         polar_histogram: bool,
         #[serde(default)]
@@ -323,6 +329,10 @@ pub enum ScenePlot {
         /// replayed scene can be isolated by owner.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         owner_node_ids: Vec<String>,
+        /// A face pick takes the mesh only where no other mesh lies under the cursor (a CAD
+        /// view's translucent datum planes leave the body's faces to the click).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pick_last: bool,
         visible: bool,
     },
     Line3 {

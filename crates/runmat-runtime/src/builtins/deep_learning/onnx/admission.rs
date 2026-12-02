@@ -223,7 +223,7 @@ pub(super) fn require_network_object(value: &Value) -> BuiltinResult<&ObjectInst
         other => Err(deep_learning_error(
             EXPORT_ONNX,
             format!(
-                "exportONNXNetwork: expected a dlnetwork or trained network object, got {other:?}"
+                "exportONNXNetwork: expected a dlnetwork or trained network object, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
         )),
     }

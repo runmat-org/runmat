@@ -810,6 +810,34 @@ pub fn dispatch_instruction<'a>(
 ) -> impl Future<Output = Result<Option<DispatchHandled>, RuntimeError>> + 'a {
     future::dispatch_instruction(meta, state, hooks)
 }
+/// Whether the instruction belongs to the immediate family (see
+/// [`dispatch_ready_immediate`]).
+pub(crate) fn is_immediate_instruction(instr: &Instr) -> bool {
+    future::is_immediate(instr)
+}
+
+/// Scalar double arithmetic or a branch on a host scalar, completed in place.
+/// `None` means the instruction needs [`dispatch_instruction`].
+pub(crate) fn try_dispatch_ready_scalar(
+    instr: &Instr,
+    stack: &mut crate::interpreter::stack::InterpreterStack,
+    pc: &mut usize,
+    runtime: &runmat_runtime::context::RuntimeContext,
+) -> Option<Result<Option<DispatchHandled>, RuntimeError>> {
+    future::try_dispatch_ready_scalar(instr, stack, pc, runtime)
+}
+
+/// Run an immediate-family instruction synchronously. The dispatch future
+/// polls this same function once, so both paths share one implementation.
+pub(crate) fn dispatch_ready_immediate(
+    meta: DispatchMeta<'_>,
+    state: DispatchState<'_>,
+    hooks: DispatchHooks<'_>,
+) -> Result<Option<DispatchHandled>, RuntimeError> {
+    debug_assert!(future::is_immediate(meta.instr));
+    dispatch_immediate(meta, state, hooks)
+}
+
 fn dispatch_immediate(
     meta: DispatchMeta<'_>,
     state: DispatchState<'_>,
@@ -885,19 +913,12 @@ fn dispatch_immediate(
         Instr::LoadLocal(offset) => {
             if context.call_stack.last().is_none() {
                 if !lexical::refresh(context, vars, *offset)? {
-                    let mut error = crate::interpreter::errors::mex(
-                        "UndefinedVariable",
-                        &format!(
-                            "Undefined variable: {}",
-                            var_names
-                                .get(offset)
-                                .map(String::as_str)
-                                .unwrap_or("<lexical binding>")
-                        ),
-                    );
-                    error.failure_origin =
-                        runmat_runtime::runtime_error::RuntimeFailureOrigin::LanguageEvaluation;
-                    return Err(error);
+                    return Err(runmat_runtime::runtime_error::unrecognized_name_error(
+                        var_names
+                            .get(offset)
+                            .map(String::as_str)
+                            .unwrap_or("<lexical binding>"),
+                    ));
                 }
                 persistent::refresh(
                     persistent_aliases,
@@ -930,19 +951,12 @@ fn dispatch_immediate(
                 *index,
             )?;
             if !lexical::refresh(context, vars, *index)? {
-                let mut error = crate::interpreter::errors::mex(
-                    "UndefinedVariable",
-                    &format!(
-                        "Undefined variable: {}",
-                        var_names
-                            .get(index)
-                            .map(String::as_str)
-                            .unwrap_or("<lexical binding>")
-                    ),
-                );
-                error.failure_origin =
-                    runmat_runtime::runtime_error::RuntimeFailureOrigin::LanguageEvaluation;
-                return Err(error);
+                return Err(runmat_runtime::runtime_error::unrecognized_name_error(
+                    var_names
+                        .get(index)
+                        .map(String::as_str)
+                        .unwrap_or("<lexical binding>"),
+                ));
             }
             if missing_input_slots.contains(index) {
                 return Err(crate::interpreter::errors::mex(
@@ -963,13 +977,9 @@ fn dispatch_immediate(
                             DispatchDecision::FallThrough,
                         )));
                     }
-                    let mut error = crate::interpreter::errors::mex(
-                        "UndefinedVariable",
-                        &format!("Undefined variable: {slot_name}"),
-                    );
-                    error.failure_origin =
-                        runmat_runtime::runtime_error::RuntimeFailureOrigin::LanguageEvaluation;
-                    return Err(error);
+                    return Err(runmat_runtime::runtime_error::unrecognized_name_error(
+                        &slot_name,
+                    ));
                 }
             }
             #[cfg(feature = "native-accel")]
@@ -1488,7 +1498,117 @@ fn dispatch_immediate(
                 DispatchDecision::FallThrough,
             )))
         }
+        Instr::PlanRangeLoop { slots, generic_pc } => {
+            let planned = match (
+                range_loop_number(vars, slots.start),
+                range_loop_number(vars, slots.step),
+                range_loop_number(vars, slots.stop),
+            ) {
+                // A range colon rejects keeps the cursor loop's behavior.
+                (Some(start), Some(step), Some(stop)) => {
+                    runmat_runtime::iteration::DoubleProgression::new(start, step, stop).ok()
+                }
+                _ => None,
+            };
+            let mut store = |value: Value, slot: usize| {
+                publish_var_value(
+                    value,
+                    slot,
+                    BindingPublicationFrame {
+                        vars: &mut *vars,
+                        context: &mut *context,
+                        var_names,
+                        persistent_aliases: &mut *persistent_aliases,
+                        missing_input_slots: &mut *missing_input_slots,
+                        current_function_name,
+                    },
+                    &mut *store_var_before_overwrite,
+                    &mut *store_var_after_store,
+                )
+            };
+            let Some(progression) = planned else {
+                store(Value::Bool(false), slots.index)?;
+                return Ok(Some(DispatchHandled::Generic(apply_control_flow_action(
+                    crate::ops::control_flow::jump(*generic_pc),
+                    pc,
+                ))));
+            };
+            store(Value::Num(progression.final_end()), slots.stop)?;
+            store(Value::Num(progression.len() as f64), slots.count)?;
+            store(Value::Num(0.0), slots.index)?;
+            Ok(Some(DispatchHandled::Generic(
+                DispatchDecision::FallThrough,
+            )))
+        }
+        Instr::NextRangeLoop {
+            slots,
+            generic_pc,
+            exit_pc,
+        } => {
+            let Some(index) = range_loop_number(vars, slots.index) else {
+                return Ok(Some(DispatchHandled::Generic(apply_control_flow_action(
+                    crate::ops::control_flow::jump(*generic_pc),
+                    pc,
+                ))));
+            };
+            let (Some(start), Some(step), Some(final_end), Some(count)) = (
+                range_loop_number(vars, slots.start),
+                range_loop_number(vars, slots.step),
+                range_loop_number(vars, slots.stop),
+                range_loop_number(vars, slots.count),
+            ) else {
+                return Err(crate::interpreter::errors::mex(
+                    "RangeLoopState",
+                    "range loop plan slots were overwritten",
+                ));
+            };
+            if index >= count {
+                return Ok(Some(DispatchHandled::Generic(apply_control_flow_action(
+                    crate::ops::control_flow::jump(*exit_pc),
+                    pc,
+                ))));
+            }
+            let element = runmat_runtime::iteration::DoubleProgression::from_planned(
+                start,
+                step,
+                final_end,
+                count as usize,
+            )
+            .element(index as usize);
+            let mut store = |value: Value, slot: usize| {
+                publish_var_value(
+                    value,
+                    slot,
+                    BindingPublicationFrame {
+                        vars: &mut *vars,
+                        context: &mut *context,
+                        var_names,
+                        persistent_aliases: &mut *persistent_aliases,
+                        missing_input_slots: &mut *missing_input_slots,
+                        current_function_name,
+                    },
+                    &mut *store_var_before_overwrite,
+                    &mut *store_var_after_store,
+                )
+            };
+            store(Value::Num(element), slots.binding)?;
+            store(Value::Num(index + 1.0), slots.index)?;
+            if index == 0.0 {
+                store(Value::Num(1.0), slots.entered)?;
+            }
+            Ok(Some(DispatchHandled::Generic(
+                DispatchDecision::FallThrough,
+            )))
+        }
         _ => Ok(None),
+    }
+}
+
+/// A range loop slot holding a real double scalar.
+fn range_loop_number(vars: &InterpreterVars, slot: usize) -> Option<f64> {
+    match vars.get(slot).as_deref() {
+        Some(Value::Num(value)) => Some(*value),
+        _ => None,
     }
 }
 

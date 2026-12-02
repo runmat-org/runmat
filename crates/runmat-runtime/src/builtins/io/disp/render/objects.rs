@@ -3,7 +3,8 @@
 use super::{append_member_lines, Value};
 use crate::class_registry::{display_metadata_unavailable, SelectedReceiverView};
 use crate::context::host_allocation::{
-    CapturedHostAllocation, HostAllocationError, HostControlVec,
+    host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
+    HostAllocationError, HostControlVec,
 };
 use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
@@ -17,6 +18,7 @@ use std::future::Future;
 /// Capture the original context before any getter can suspend. The input stays
 /// rooted through every getter and through scoped future cancellation/drop.
 /// No console publication occurs until a future complete-report owner exists.
+#[cfg(test)]
 fn selected_object_property_section(
     runtime: &RuntimeContext,
     value: Value,
@@ -35,7 +37,7 @@ fn selected_object_property_section(
             ))
         }
     }
-    let allocation = report::capture_workspace(runtime)?;
+    let allocation = capture_workspace(runtime)?;
     let scope = runtime.prepare_poll_scope()?;
     let receiver = RootedValue::in_captured_context(value, runtime, &allocation)?;
     Ok(Some(scope.construct_result_unboxed(
@@ -46,6 +48,179 @@ fn selected_object_property_section(
                 .await
         },
     )))
+}
+
+/// Default statement and `display` body for an authored class receiver: the
+/// documented `  Class with properties:` header, a blank line and
+/// right-aligned `Name: value` rows (names only for a nonscalar array).
+/// `None` leaves a receiver without an issuing declaration receipt, such as
+/// a native or legacy object, to its own compact presentation.
+pub(crate) async fn default_object_display_lines(
+    runtime: &RuntimeContext,
+    value: &Value,
+) -> Option<Result<Vec<String>, RuntimeError>> {
+    if !has_issuing_declaration(value) {
+        if let Some(lines) = registered_builtin_display_lines(value) {
+            return Some(Ok(lines));
+        }
+        tracing::debug!(
+            target: "runmat_display",
+            "object display: no issuing declaration receipt or registered display facts; compact presentation"
+        );
+        return None;
+    }
+    // A finite (managed) workspace has no writer for this section yet; its
+    // receivers keep the compact presentation.
+    let allocation = match capture_workspace(runtime) {
+        Ok(allocation) => allocation,
+        Err(error) => {
+            tracing::debug!(
+                target: "runmat_display",
+                "object display: workspace refused the property section: {}",
+                error.message()
+            );
+            return None;
+        }
+    };
+    let lines = async {
+        let scope = runtime.prepare_poll_scope()?;
+        let receiver = RootedValue::in_captured_context(value.clone(), runtime, &allocation)?;
+        scope
+            .construct_result_unboxed(move |runtime| async move {
+                let value = receiver.value();
+                let subject = select_subject(&runtime, value, &allocation).await?;
+                let class =
+                    header_class_name(subject.selected.declarations().class().display_name());
+                if subject.deleted {
+                    return Ok(vec![format!("  handle to deleted {class}")]);
+                }
+                let rows = subject.property_lines(&runtime, &allocation).await?;
+                let qualifier = match value {
+                    Value::ObjectArray(array) if array.len() != 1 => {
+                        let dimensions =
+                            super::dims_to_string(&super::canonical_dims(array.shape()));
+                        format!("{dimensions} {class} array")
+                    }
+                    _ => class.to_owned(),
+                };
+                if rows.is_empty() {
+                    return Ok(vec![format!("  {qualifier} with no properties.")]);
+                }
+                let mut lines = vec![format!("  {qualifier} with properties:"), String::new()];
+                lines.extend(rows);
+                Ok(lines)
+            })
+            .await
+    }
+    .await;
+    if let Err(error) = &lines {
+        tracing::debug!(
+            target: "runmat_display",
+            identifier = error.identifier().unwrap_or_default(),
+            "object display: property section unavailable: {}",
+            error.message()
+        );
+    }
+    Some(lines)
+}
+
+/// Property section for a scalar value object of a registered built-in class
+/// whose every stored public property carries display facts from its
+/// registration. Values are the stored fields: built-in registrations have no
+/// authored getters. `None` when any fact is missing.
+fn registered_builtin_display_lines(value: &Value) -> Option<Vec<String>> {
+    let Value::Object(object) = value else {
+        return None;
+    };
+    if object.selected_class().is_some()
+        || !crate::class_registry::is_registered_builtin_class(object.class_name())
+    {
+        return None;
+    }
+    let class = crate::class_registry::get_class(object.class_name())?;
+    let mut rows = Vec::new();
+    for property in class.properties.values() {
+        if property.is_static || property.get_access != MemberAccess::Public {
+            continue;
+        }
+        let facts = property.display?;
+        if facts.is_hidden? {
+            continue;
+        }
+        let stored = object.property(property.name.display_name())?;
+        rows.push((
+            facts.declaration_index,
+            property.name.display_name(),
+            stored,
+        ));
+    }
+    rows.sort_unstable_by_key(|(index, _, _)| *index);
+    let class = header_class_name(object.class_name().display_name());
+    if let Some(shown) =
+        crate::class_registry::model_class::compact_display(object.class_name().display_name())
+    {
+        return Some(compact_model_lines(class, shown, &rows));
+    }
+    if rows.is_empty() {
+        return Some(vec![format!("  {class} with no properties.")]);
+    }
+    let width = rows
+        .iter()
+        .map(|(_, name, _)| name.chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut lines = vec![format!("  {class} with properties:"), String::new()];
+    for (_, name, stored) in rows {
+        append_member_lines(&mut lines, &format!("{name:>width$}"), stored);
+    }
+    Some(lines)
+}
+
+/// The fitted-model display: the class name, the model's summary
+/// properties right-aligned, then the property and method link line.
+fn compact_model_lines(class: &str, shown: &[&str], rows: &[(usize, &str, &Value)]) -> Vec<String> {
+    let rows: Vec<_> = shown
+        .iter()
+        .filter_map(|name| rows.iter().find(|(_, row, _)| row == name))
+        .collect();
+    let width = rows
+        .iter()
+        .map(|(_, name, _)| name.chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut lines = vec![format!("  {class}")];
+    for (_, name, stored) in rows {
+        append_member_lines(&mut lines, &format!("{name:>width$}"), stored);
+    }
+    lines.push(String::new());
+    lines.push(String::new());
+    lines.push("  Properties, Methods".to_string());
+    lines
+}
+
+/// The documented display header names the class without its package
+/// prefix: `matlab.buildtool.Plan` displays as `Plan with properties:`.
+fn header_class_name(class: &str) -> &str {
+    class.rsplit('.').next().unwrap_or(class)
+}
+
+fn has_issuing_declaration(value: &Value) -> bool {
+    let scalar = |value: &Value| {
+        match value {
+        Value::Object(object) => object.selected_class().is_some(),
+        Value::HandleObject(handle) if handle.class_name != runmat_types::standard::HTML_VIEWER => {
+            runmat_gc::gc_with_value(&handle.target, |target| {
+                matches!(target, Value::Object(object) if object.selected_class().is_some())
+            })
+            .unwrap_or(false)
+        }
+        _ => false,
+    }
+    };
+    match value {
+        Value::ObjectArray(array) => !array.data().is_empty() && array.data().iter().all(scalar),
+        value => scalar(value),
+    }
 }
 
 struct Subject<'a> {
@@ -73,7 +248,7 @@ async fn select_subject<'a>(
     value: &'a Value,
     allocation: &CapturedHostAllocation,
 ) -> Result<Subject<'a>, RuntimeError> {
-    report::check_allocation(runtime, allocation)?;
+    check_allocation(runtime, allocation)?;
     let (selected, scalar, deleted, handle_elements) = match value {
         Value::ObjectArray(array) if array.len() != 1 => {
             let (selected, elements) =
@@ -199,7 +374,7 @@ impl Subject<'_> {
         allocation: &CapturedHostAllocation,
     ) -> Result<HostControlVec<PropertyRow<'a>>, RuntimeError> {
         let layout = self.selected.display_layout()?;
-        let error = |source| report::allocation_error(runtime, source);
+        let error = |source| allocation_error(runtime, source);
         if layout.attributes().is_abstract != Some(false) {
             return Err(unavailable(
                 "abstract receiver presentation remains unavailable",
@@ -248,7 +423,7 @@ impl Subject<'_> {
                 .map_err(|_| error(HostAllocationError::Overflow))?;
         }
         properties.sort_unstable_by_key(|row| (row.depth, row.declaration_index));
-        report::check_allocation(runtime, allocation)?;
+        check_allocation(runtime, allocation)?;
         Ok(properties)
     }
 
@@ -267,12 +442,26 @@ impl Subject<'_> {
                 .map(|row| format!("    {}", row.name.display_name()))
                 .collect());
         };
+        // Names are right-aligned to the longest visible name, as in the
+        // documented default property display.
+        let visible_dynamic = || {
+            self.dynamic
+                .iter()
+                .filter(|property| dynamic_is_visible(property))
+        };
+        let width = properties
+            .iter()
+            .map(|row| row.name.display_name().chars().count())
+            .chain(visible_dynamic().map(|property| property.name.as_str().chars().count()))
+            .max()
+            .unwrap_or(0);
         let mut lines = Vec::new();
         for PropertyRow { name, property, .. } in properties {
+            let label = format!("{:>width$}", name.display_name());
             if let Some(constant) = property.constant.as_ref() {
-                report::check_allocation(runtime, allocation)?;
+                check_allocation(runtime, allocation)?;
                 self.check()?;
-                append_member_lines(&mut lines, name.display_name(), &constant.to_value());
+                append_member_lines(&mut lines, &label, &constant.to_value());
                 continue;
             }
             let field = crate::call::argument_text::copy_parts_captured(
@@ -281,17 +470,14 @@ impl Subject<'_> {
                 allocation,
             )?;
             let value = self.read_field(runtime, allocation, scalar, field).await?;
-            append_member_lines(&mut lines, name.display_name(), value.value());
+            append_member_lines(&mut lines, &label, value.value());
         }
-        for property in self
-            .dynamic
-            .iter()
-            .filter(|property| dynamic_is_visible(property))
-        {
+        for property in visible_dynamic() {
             let value = self
                 .read_field(runtime, allocation, scalar, property.name.clone())
                 .await?;
-            append_member_lines(&mut lines, property.name.as_str(), value.value());
+            let label = format!("{:>width$}", property.name.as_str());
+            append_member_lines(&mut lines, &label, value.value());
         }
         Ok(lines)
     }
@@ -313,7 +499,7 @@ impl Subject<'_> {
         );
         let mut child = std::pin::pin!(child);
         let check = || {
-            report::check_allocation(runtime, allocation)?;
+            check_allocation(runtime, allocation)?;
             self.check()
         };
         let value = std::future::poll_fn(|cx| {
@@ -377,7 +563,7 @@ async fn checked_array_declaration<'a>(
                     if elements.is_none() {
                         let owner = allocation.control_owner();
                         let states = HostControlVec::with_capacity(array.len(), owner.as_ref())
-                            .map_err(|source| report::allocation_error(runtime, source))?;
+                            .map_err(|source| allocation_error(runtime, source))?;
                         elements = Some(HandleElements {
                             values: array.data(),
                             deleted: states,
@@ -388,9 +574,7 @@ async fn checked_array_declaration<'a>(
                         .expect("handle observations allocated above")
                         .deleted
                         .try_push(deleted)
-                        .map_err(|_| {
-                            report::allocation_error(runtime, HostAllocationError::Overflow)
-                        })?;
+                        .map_err(|_| allocation_error(runtime, HostAllocationError::Overflow))?;
                 }
             }
             array_checkpoint(runtime, allocation, &mut cooperation, chunk.len()).await?;
@@ -409,7 +593,7 @@ async fn array_checkpoint(
     checked: usize,
 ) -> Result<(), RuntimeError> {
     let turn = cooperation.checkpoint(checked as u64).await;
-    report::check_allocation(runtime, allocation)?;
+    check_allocation(runtime, allocation)?;
     turn.map_err(|source| source.into_runtime_error_in_context(Some(runtime)))
 }
 
@@ -503,9 +687,46 @@ fn with_scalar_instance<T>(
 }
 
 mod report;
-mod invocation;
-pub(crate) use invocation::DETAILS_STAGED_BINDING;
+pub(crate) mod invocation;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) use invocation::details_binding;
+#[cfg(test)]
 mod tests;
+
+fn capture_workspace(runtime: &RuntimeContext) -> Result<CapturedHostAllocation, RuntimeError> {
+    require_unbounded_workspace(
+        Some(runtime),
+        "details",
+        "display reports require an unbounded workspace",
+    )?;
+    let allocation = CapturedHostAllocation::capture(runtime)
+        .map_err(|source| allocation_error(runtime, source))?;
+    if allocation.is_managed() {
+        return Err(allocation_error(
+            runtime,
+            HostAllocationError::StaleAuthority,
+        ));
+    }
+    Ok(allocation)
+}
+
+fn check_allocation(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+) -> Result<(), RuntimeError> {
+    allocation
+        .check(runtime)
+        .map_err(|source| allocation_error(runtime, source))
+}
+
+fn allocation_error(runtime: &RuntimeContext, cause: HostAllocationError) -> RuntimeError {
+    host_allocation_runtime_error(
+        Some(runtime),
+        "RunMat:details:DisplayAllocation",
+        "details report lost its original allocation authority",
+        cause,
+    )
+}
 
 fn unavailable(detail: &'static str) -> RuntimeError {
     crate::build_runtime_error(detail)

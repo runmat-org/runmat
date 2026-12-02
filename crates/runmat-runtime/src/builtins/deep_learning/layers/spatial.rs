@@ -36,9 +36,34 @@ pub(in crate::builtins::deep_learning) fn convolution_2d(
     bias: Option<Value>,
     function: &'static str,
 ) -> BuiltinResult<Value> {
+    convolution_2d_with(
+        spec,
+        channels,
+        name,
+        weights,
+        bias,
+        BTreeMap::new(),
+        function,
+    )
+}
+
+/// `extra` adds construction options such as initializers for layers whose
+/// weights are not yet bound.
+pub(in crate::builtins::deep_learning) fn convolution_2d_with(
+    spec: Spec,
+    channels: usize,
+    name: &str,
+    weights: Value,
+    bias: Option<Value>,
+    extra: BTreeMap<O, Value>,
+    function: &'static str,
+) -> BuiltinResult<Value> {
     let mut properties = vec![
         ("FilterSize", row(&spec.kernel, function)?),
-        ("PaddingMode", character_row("manual")),
+        (
+            "PaddingMode",
+            character_row(if spec.same { "same" } else { "manual" }),
+        ),
         ("PaddingSize", row(&spec.pad, function)?),
     ];
     let (kind, label) = if let Some(groups) = spec.groups {
@@ -62,13 +87,13 @@ pub(in crate::builtins::deep_learning) fn convolution_2d(
                 character_row(InputChannelOrder::RGB_TO_BGR),
             ));
         }
-        (K::GroupedConvolution2D, "Grouped Convolution")
+        (K::GroupedConvolution2D, "2-D Grouped Convolution")
     } else {
         properties.push((
             P::NumFilters.canonical_name(),
             Value::Num(spec.filters as f64),
         ));
-        (K::Convolution2D, "Convolution")
+        (K::Convolution2D, "2-D Convolution")
     };
     if bias.is_some() != spec.has_bias {
         return Err(super::super::deep_learning_error(
@@ -93,6 +118,7 @@ pub(in crate::builtins::deep_learning) fn convolution_2d(
         (O::Weights, weights),
         (O::Bias, bias),
     ]);
+    options.extend(extra);
     if spec.groups.is_none() {
         options.insert(O::NumChannels, Value::Num(channels as f64));
     }
@@ -114,7 +140,10 @@ pub(in crate::builtins::deep_learning) fn pooling_2d(
     }
     let mut properties = vec![
         ("PoolSize", row(&spec.kernel, function)?),
-        ("PaddingMode", character_row("manual")),
+        (
+            "PaddingMode",
+            character_row(if spec.same { "same" } else { "manual" }),
+        ),
         ("PaddingSize", row(&spec.pad, function)?),
     ];
     let mut options = BTreeMap::from([
@@ -127,14 +156,14 @@ pub(in crate::builtins::deep_learning) fn pooling_2d(
     let (kind, label) = match spec.reduction {
         pool::Reduction::Maximum => {
             properties.push((P::HasUnpoolingOutputs.canonical_name(), Value::Bool(false)));
-            (K::MaxPooling2D, "Max Pooling")
+            (K::MaxPooling2D, "2-D Max Pooling")
         }
         pool::Reduction::Average => {
             options.insert(
                 O::PaddingValue,
                 spec.policy.average_padding_value().into_value(),
             );
-            (K::AveragePooling2D, "Average Pooling")
+            (K::AveragePooling2D, "2-D Average Pooling")
         }
     };
     layer_object(kind.class(), label, properties, options, function)

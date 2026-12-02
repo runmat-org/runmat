@@ -6,9 +6,23 @@ use runmat_analysis_core::{
 use runmat_analysis_language::*;
 use support::{source_module, TestHost};
 
+/// A study of a box; `materials` is the text of the `materials.module` it imports every
+/// material of.
 fn check(materials: &str, model: &str, analysis: &str, outputs: &str) -> CheckedFeaProgram {
+    let names = materials
+        .lines()
+        .filter_map(|line| line.strip_prefix("material ")?.split_whitespace().next())
+        .collect::<Vec<_>>();
+    let import = if names.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "import {{ {} }} from \"./materials.module\"\n",
+            names.join(", ")
+        )
+    };
     let source = format!(
-        r#"
+        r#"{import}
 geometry part {{
     construct {{
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -23,7 +37,6 @@ mesh part on geometry.part {{
         target_size = 0.5 m
         maximum_deviation = 0.01 m }}
 }}
-{materials}
 model physics {{ {model} }}
 study response {{
     geometry = geometry.part
@@ -34,7 +47,7 @@ study response {{
 }}
 "#
     );
-    FeaCompiler::new(&TestHost::default()).check(CheckRequest {
+    FeaCompiler::new(&TestHost::default().with_materials(materials)).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),
             root: source_module("project/main.fea", &source, 1),
@@ -135,9 +148,9 @@ fn port_outputs_reject_solid_regions_and_other_physics() {
 //   preserving distribution; one in W/m^3 stays a density.
 #[test]
 fn heat_generation_in_watts_is_a_total_heat_rate() {
-    let material = r#"material copper {
+    let material = r#"material copper = {
     mass_density = 8960 kg/m^3
-    thermal {
+    thermal = {
         reference_temperature = 293.15 K
         modulus_temperature_coefficient = 0 K^-1
         conductivity = 400 W/m/K

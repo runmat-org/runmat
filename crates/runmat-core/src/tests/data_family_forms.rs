@@ -284,6 +284,14 @@ fn round_twenty_two_forms() {
     run_clean(&mut session, ROUND_TWENTY_TWO_FORMS);
 }
 
+/// Round 31 forms: sort, unique and issorted of cell arrays of character
+/// vectors.
+#[test]
+fn round_thirty_one_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, ROUND_THIRTY_ONE_FORMS);
+}
+
 /// The getSecret family against a session-memory vault: getSecret resolves in
 /// expressions and functions, statement echoes are masked, and no command
 /// output carries a stored value.

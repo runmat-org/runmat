@@ -39,11 +39,19 @@ pub(super) fn lower_output_definition<'a>(
         })?);
     }
     if let Some(value) = values::assignment(statements, "compression") {
+        if enum_name(value) == Some("none") {
+            return invalid(
+                declaration,
+                value,
+                "an output stored without compression writes `compression = uncompressed` in place of `compression = none`",
+                diagnostics,
+            );
+        }
         policy.compression = parse_compression(value, statements).or_else(|| {
             invalid(
                 declaration,
                 value,
-                "compression must be lossless, none, or error_bounded with maximum_relative_error",
+                "compression must be lossless, uncompressed, or error_bounded with maximum_relative_error",
                 diagnostics,
             )
         })?;
@@ -171,7 +179,7 @@ fn parse_compression(
     let bound = values::assignment(statements, "maximum_relative_error");
     Some(match enum_name(value)? {
         "lossless" if bound.is_none() => CompressionPolicy::Lossless,
-        "none" if bound.is_none() => CompressionPolicy::None,
+        "uncompressed" if bound.is_none() => CompressionPolicy::None,
         "error_bounded" => {
             let maximum_relative_error = bound.and_then(values::canonical_scalar)?;
             if !maximum_relative_error.is_finite()

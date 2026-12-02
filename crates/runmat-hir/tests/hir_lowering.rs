@@ -15,6 +15,30 @@ fn lower_semantic(src: &str) -> runmat_hir::HirAssembly {
     lower_result(src).assembly
 }
 
+/// A name that is neither a binding nor a function known at compile time
+/// lowers to a bare dynamic call that resolves when the statement runs
+/// (MATLAB resolves it then, against the path and current folder). It never
+/// becomes an external workspace binding.
+fn assert_runtime_name_lookup(result: &runmat_hir::LoweringResult, name: &str) {
+    assert!(
+        !result
+            .assembly
+            .bindings
+            .iter()
+            .any(|binding| binding.name.0 == name
+                && matches!(binding.role, BindingRole::ExternalWorkspace)),
+        "{name} must not become an external workspace binding"
+    );
+    assert!(
+        result.hir_index.calls.iter().any(|call| {
+            matches!(call.kind, CallKind::Dynamic)
+                && call.name.0.len() == 1
+                && call.name.0[0].0 == name
+        }),
+        "{name} must lower to a run-time name lookup"
+    );
+}
+
 #[test]
 fn implicit_ans_has_one_current_scope_binding_only_after_value_expression() {
     let assembly = lower_semantic("1 + 1\nans + 1\nans = 7;\n");
@@ -37,7 +61,8 @@ fn implicit_ans_has_one_current_scope_binding_only_after_value_expression() {
         bindings[0].workspace_visibility,
         WorkspaceVisibility::ImplicitAns
     );
-    for source in ["1 + 1;\n", "disp(7)\n", "answer = 42;\nanswer\n"] {
+    // A suppressed value expression (`1 + 1;`) sets ans like a displayed one.
+    for source in ["disp(7)\n", "answer = 42;\nanswer\n"] {
         assert!(
             !lower_semantic(source)
                 .bindings
@@ -46,8 +71,11 @@ fn implicit_ans_has_one_current_scope_binding_only_after_value_expression() {
             "{source}"
         );
     }
+    // With no earlier value expression, `ans` is an ordinary unbound name:
+    // MATLAB looks it up when the statement runs.
     let ast = runmat_parser::parse("ans + 1\n").unwrap();
-    assert!(lower(&ast, &LoweringContext::empty()).is_err());
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert_runtime_name_lookup(&result, "ans");
     for incoming in [false, true] {
         let variables = if incoming {
             HashMap::from([("ans".to_owned(), 3)])
@@ -575,7 +603,22 @@ fn bare_builtin_identifier_statement_preserves_requested_output_count() {
         call.bare_identifier,
         "bare builtin identifier calls should retain source syntax"
     );
-    assert_eq!(call.requested_outputs, RequestedOutputCount::Zero);
+    // The bare form requests what `rand;` with parentheses requests; MIR
+    // decides whether the statement runs at nargout 0.
+    let explicit = lower_semantic("rand();");
+    let explicit_entry = explicit.modules[0].synthetic_entry_function.unwrap();
+    let explicit_function = explicit
+        .functions
+        .iter()
+        .find(|function| function.id == explicit_entry)
+        .unwrap();
+    let HirStmtKind::ExprStmt(explicit_expr, _) = &explicit_function.body.statements[0].kind else {
+        panic!("expected expression statement");
+    };
+    let HirExprKind::Call(explicit_call) = &explicit_expr.kind else {
+        panic!("expected a call");
+    };
+    assert_eq!(call.requested_outputs, explicit_call.requested_outputs);
 }
 
 #[test]
@@ -745,36 +788,30 @@ fn current_workspace_eval_exposes_later_reads_without_exposing_evalin_base() {
     let ast =
         runmat_parser::parse("function x = read_local(); evalin('base', 'h = 4;'); x = h; end")
             .unwrap();
-    let error = lower(&ast, &LoweringContext::empty()).unwrap_err();
-    assert_eq!(
-        error.identifier.as_deref(),
-        Some("RunMat:UndefinedVariable")
-    );
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert_runtime_name_lookup(&result, "h");
 }
 
 #[test]
 fn shadowed_eval_does_not_expose_external_bindings() {
     let ast = runmat_parser::parse("eval = @sin; eval('h = 4;'); x = h;").unwrap();
-    let error = lower(&ast, &LoweringContext::empty()).unwrap_err();
-    assert_eq!(
-        error.identifier.as_deref(),
-        Some("RunMat:UndefinedVariable")
-    );
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert_runtime_name_lookup(&result, "h");
 }
 
 #[test]
 fn shadowed_workspace_loading_identifier_does_not_expose_external_bindings() {
     let ast = runmat_parser::parse("load = 7; load; x = missing_name;").unwrap();
-    let err = lower(&ast, &LoweringContext::empty()).unwrap_err();
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert_runtime_name_lookup(&result, "missing_name");
 }
 
 #[test]
 fn user_function_named_workspace_loader_does_not_expose_external_bindings() {
     let ast =
         runmat_parser::parse("run(); x = missing_name; function run(); marker = 1; end").unwrap();
-    let err = lower(&ast, &LoweringContext::empty()).unwrap_err();
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert_runtime_name_lookup(&result, "missing_name");
 }
 
 #[test]
@@ -2082,30 +2119,24 @@ fn expr_stmt_output_policy_controls_binding_call_lowering_shape() {
         .find(|function| function.id == entry)
         .unwrap();
 
-    let HirStmtKind::ExprStmt(expr_unsuppressed, false) = &function.body.statements[1].kind else {
-        panic!("expected unsuppressed expression statement");
-    };
-    let HirExprKind::Index(_, indexing) = &expr_unsuppressed.kind else {
-        panic!("unsuppressed expression statement should lower as paren indexing");
-    };
-    assert!(matches!(indexing.kind, IndexKind::Paren));
-    assert!(matches!(
-        indexing.result_context,
-        IndexResultContext::ReadSingle
-    ));
-
-    let HirStmtKind::ExprStmt(expr_suppressed, true) = &function.body.statements[2].kind else {
-        panic!("expected semicolon-suppressed expression statement");
-    };
-    let HirExprKind::SubscriptChain(chain) = &expr_suppressed.kind else {
-        panic!("suppressed bound parentheses must retain the actual receiver route");
-    };
-    assert!(matches!(&chain.root.kind, HirExprKind::Binding(_)));
-    assert_eq!(chain.sequence_use, runmat_types::SequenceUse::Discard);
-    assert_eq!(
-        chain.context,
-        runmat_types::ObjectIndexingContext::Statement
-    );
+    // A call statement through a variable runs at nargout = 0 whether
+    // displayed or suppressed: both forms are the same statement subscript
+    // chain, which the executor invokes (a callable) or indexes (a value).
+    for (index, suppressed) in [(1, false), (2, true)] {
+        let HirStmtKind::ExprStmt(expr, flag) = &function.body.statements[index].kind else {
+            panic!("expected expression statement");
+        };
+        assert_eq!(*flag, suppressed);
+        let HirExprKind::SubscriptChain(chain) = &expr.kind else {
+            panic!("bound parentheses must retain the actual receiver route");
+        };
+        assert!(matches!(&chain.root.kind, HirExprKind::Binding(_)));
+        assert_eq!(chain.sequence_use, runmat_types::SequenceUse::RequireSingle);
+        assert_eq!(
+            chain.context,
+            runmat_types::ObjectIndexingContext::Statement
+        );
+    }
 }
 
 #[test]
@@ -2197,10 +2228,10 @@ fn strict_mode_disables_runmat_extension_calls() {
 }
 
 #[test]
-fn undefined_variable_errors_have_stable_identifier() {
+fn unresolved_bare_name_lowers_to_a_run_time_name_lookup() {
     let ast = runmat_parser::parse("y = x + 1;").unwrap();
-    let err = lower(&ast, &LoweringContext::empty()).unwrap_err();
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert_runtime_name_lookup(&result, "x");
 }
 
 #[test]

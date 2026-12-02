@@ -390,7 +390,7 @@ fn assignment_mode<'a>(
                     | Value::Cell(_)
             ))
     {
-        IndexedStorePlanMode::Grow { rhs_shape }
+        IndexedStorePlanMode::GrowFrom { rhs_shape }
     } else {
         IndexedStorePlanMode::Bounded
     }

@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn a_mass_param_in_grams_is_a_mass() {
-        let source = "runmat 0.7\nstd 1\n\ncircuit probe {\n    root = main\n    sheet main {\n        component X1 = { part = \"P\", mass = 0.35 g }\n        component X2 = { part = \"P\", mass = 2 kg }\n    }\n}\n";
+        let source = "circuit probe {\n    root = main\n    sheet main {\n        component X1 : \"P\" = { mass = 0.35 g }\n        component X2 : \"P\" = { mass = 2 kg }\n    }\n}\n";
         let parsed = crate::syntax::parse_circuit("/probe.circuit", source);
         let design = parsed.design.expect("the probe reads");
         let mass = |i: usize| param_mass(&design.sheets["main"].components[i].params["mass"]);

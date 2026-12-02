@@ -344,7 +344,6 @@ async fn load_scalar_member_with_context(
                 )
                 .into())
             } else if selected.is_some()
-                || obj.is_authored_portfolio()
                 || crate::class_registry::get_class(obj.class_name()).is_some()
             {
                 Err(format!(

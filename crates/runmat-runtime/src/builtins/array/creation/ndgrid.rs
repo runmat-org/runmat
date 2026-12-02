@@ -400,8 +400,9 @@ async fn axis_from_value(
                     other => Err(ndgrid_error_with_detail(
                         &NDGRID_ERROR_INVALID_AXIS,
                         format!(
-                            "argument {} expected integer GPU data, got {other:?}",
-                            index + 1
+                            "argument {} expected integer GPU data, got {__vt_other}",
+                            index + 1,
+                            __vt_other = crate::value_text!(other)
                         ),
                     )),
                 };
@@ -440,13 +441,21 @@ async fn axis_from_value(
                 }),
                 other => Err(ndgrid_error_with_detail(
                     &NDGRID_ERROR_INVALID_AXIS,
-                    format!("argument {} got {other:?}", index + 1),
+                    format!(
+                        "argument {} got {__vt_other}",
+                        index + 1,
+                        __vt_other = crate::value_text!(other)
+                    ),
                 )),
             }
         }
         other => Err(ndgrid_error_with_detail(
             &NDGRID_ERROR_INVALID_AXIS,
-            format!("argument {} got {other:?}", index + 1),
+            format!(
+                "argument {} got {__vt_other}",
+                index + 1,
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -575,7 +584,10 @@ async fn axis_to_host_async(axis: &AxisData) -> BuiltinResult<AxisData> {
         }),
         other => Err(ndgrid_error_with_detail(
             &NDGRID_ERROR_INTERNAL,
-            format!("expected numeric GPU axis, got {other:?}"),
+            format!(
+                "expected numeric GPU axis, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

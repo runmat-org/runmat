@@ -661,7 +661,10 @@ impl Block {
             )),
             other => Err(error_with_detail(
                 &BLKDIAG_ERROR_INVALID_INPUT,
-                format!("unsupported input type {other:?}"),
+                format!(
+                    "unsupported input type {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }
@@ -1254,7 +1257,10 @@ fn upload_gpu_result(
         Value::SparseTensor(sparse) => Ok(Value::SparseTensor(sparse)),
         other => Err(error_with_detail(
             &BLKDIAG_ERROR_GPU,
-            format!("cannot upload blkdiag result {other:?}"),
+            format!(
+                "cannot upload blkdiag result {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

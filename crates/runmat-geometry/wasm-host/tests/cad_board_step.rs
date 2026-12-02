@@ -64,7 +64,7 @@ fn products(step: &str) -> Vec<String> {
 
 /// The STEP file read back through the importer: its solids' count and the box they fill (m).
 fn read_back(step: &str) -> (usize, [f64; 3], [f64; 3]) {
-    const IMPORTED: &str = "runmat 0.7\nstd 1\n\npart board_model {\n    feature step = import(source = \"board.step\", digest = \"unrecorded\")\n}\n";
+    const IMPORTED: &str = "part board_model {\n    feature step = import(source = \"board.step\", digest = \"unrecorded\")\n}\n";
     let files = json!({ "/q/board.step": step, "/q/board_model.part": IMPORTED });
     let call = json!({ "fn": "compile", "args": ["/q/board_model.part", IMPORTED, files.to_string(), "{}"] });
     let v: Value =
@@ -225,10 +225,7 @@ fn copper_is_written_per_outer_layer_when_asked_and_the_mask_can_be_left_out() {
     );
 }
 
-const CHIP: &str = r#"runmat 0.7
-std 1
-
-part chip {
+const CHIP: &str = r#"part chip {
     sketch s on origin.xy {
         l1 = line(start = [-0.5 mm, -0.25 mm], end = [0.5 mm, -0.25 mm])
         l2 = line(start = l1.end, end = [0.5 mm, 0.25 mm])

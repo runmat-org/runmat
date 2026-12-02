@@ -263,7 +263,26 @@ impl<'a, 'b> Run<'a, 'b> {
             FeatureKind::Revolve(r) => {
                 let (profile, face) = self.profile_source(i, id, "profile", &r.profile)?;
                 let (axis_point, axis_direction) = self.axis(i, id, "axis", &r.axis)?;
-                let angle = self.value(id, "angle", &r.angle, Dimension::ANGLE)?;
+                let mut angle = self.value(id, "angle", &r.angle, Dimension::ANGLE)?;
+                // Mid-plane and two-direction revolves start behind the profile's plane: the
+                // profile turns back about the axis first, then sweeps the whole angle.
+                let back = match &r.second_angle {
+                    Some(second) => self.value(id, "second_angle", second, Dimension::ANGLE)?,
+                    // A whole turn is the same solid wherever it starts: it starts at the
+                    // profile, so its seam lies on the profile's own plane.
+                    None if r.symmetric && angle.abs() < std::f64::consts::TAU - 1e-9 => {
+                        angle / 2.0
+                    }
+                    None => 0.0,
+                };
+                let profile = if back == 0.0 {
+                    profile
+                } else {
+                    if r.second_angle.is_some() {
+                        angle += back;
+                    }
+                    turned_profile(profile, axis_point, axis_direction, -back)
+                };
                 let (combine, mut operands) = self.mode_operands(i, id, &r.mode)?;
                 let mut tool = ToolOp::new(
                     ToolShape::Revolve {
@@ -288,16 +307,18 @@ impl<'a, 'b> Run<'a, 'b> {
             FeatureKind::Sweep(s) => {
                 let (profile, face) = self.profile_source(i, id, "profile", &s.profile)?;
                 let (path, path_curves) = self.path(i, id, "path", &s.path)?;
-                let (combine, mut operands) = self.mode_operands(i, id, &s.mode)?;
-                let mut tool = ToolOp::new(
+                let shape = if s.guides.is_empty() {
                     ToolShape::Sweep {
                         profile,
                         path,
                         path_curves,
                         follow_path: s.follow_path,
-                    },
-                    combine,
-                );
+                    }
+                } else {
+                    self.guided_sweep_shape(i, id, s, profile, &path)?
+                };
+                let (combine, mut operands) = self.mode_operands(i, id, &s.mode)?;
+                let mut tool = ToolOp::new(shape, combine);
                 profile_face(&mut tool, &mut operands, face);
                 Ok(Compiled::Op {
                     op: KernelOp::Tool(tool),
@@ -311,7 +332,7 @@ impl<'a, 'b> Run<'a, 'b> {
             FeatureKind::Loft(l) => {
                 let mut profiles = Vec::new();
                 for (k, p) in l.profiles.iter().enumerate() {
-                    profiles.push(self.profile(i, id, &format!("profiles[{}]", k), p)?);
+                    profiles.push(self.loft_section(i, id, &format!("profiles[{}]", k), p)?);
                 }
                 self.list(i, id, "guides", &l.guides, Some(TopoKind::Edge))
                     .map(|_| ())
@@ -321,7 +342,12 @@ impl<'a, 'b> Run<'a, 'b> {
                 Ok(Compiled::Op {
                     op: KernelOp::Tool(tool),
                     operands,
-                    naming: simple(l.profiles.iter().map(|p| p.sketch.clone()).collect()),
+                    naming: simple(
+                        l.profiles
+                            .iter()
+                            .map(|p| Self::profile_naming(id, p))
+                            .collect(),
+                    ),
                     import: false,
                     instances: None,
                     tools: None,
@@ -688,4 +714,27 @@ fn profile_face(tool: &mut ToolOp, operands: &mut Vec<usize>, face: Option<Entit
         operand: at as u32,
         entity: h.index,
     });
+}
+
+/// The profile turned by `angle` radians about the axis through `point` along `direction`: its
+/// frame moves, its loops stay as drawn.
+fn turned_profile(
+    mut profile: CanonicalProfile,
+    point: [f64; 3],
+    direction: [f64; 3],
+    angle: f64,
+) -> CanonicalProfile {
+    let f = profile.frame;
+    let turn = |v: [f64; 3]| profiles::rotate(v, direction, angle);
+    let o = [
+        f.origin[0] - point[0],
+        f.origin[1] - point[1],
+        f.origin[2] - point[2],
+    ];
+    let o = turn(o);
+    profile.frame.origin = [o[0] + point[0], o[1] + point[1], o[2] + point[2]];
+    profile.frame.x = turn(f.x);
+    profile.frame.y = turn(f.y);
+    profile.frame.z = turn(f.z);
+    profile
 }

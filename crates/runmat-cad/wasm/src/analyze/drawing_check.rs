@@ -394,7 +394,7 @@ fn scales(document: &DrawingDocument, standard: DrawingStandard, out: &mut Vec<F
                 item: format!("sheet:{}", s.name),
                 message: format!(
                     "Sheet {} is at {}, which isn't {which} scale (1:2, 1:5, 1:10, 2:1, 5:1 …)",
-                    s.name,
+                    document.sheet_label(&s.name),
                     scale_text(s.scale)
                 ),
                 severity: "warning",
@@ -475,7 +475,9 @@ fn title_blocks(document: &DrawingDocument, data: &Value, out: &mut Vec<Finding>
     let Some(blocks) = data["title_blocks"].as_object() else {
         return;
     };
-    for (sheet, rows) in blocks {
+    for (name, rows) in blocks {
+        let sheet = document.sheet_label(name);
+        let sheet = sheet.as_str();
         let rows: Vec<(String, String)> = rows
             .as_array()
             .into_iter()
@@ -490,7 +492,7 @@ fn title_blocks(document: &DrawingDocument, data: &Value, out: &mut Vec<Finding>
         if rows.is_empty() {
             continue;
         }
-        let item = format!("sheet:{sheet}");
+        let item = format!("sheet:{name}");
         for (label, text) in &rows {
             // The sheet prints a dash for a field the model doesn't fill.
             if (text.is_empty() || text == "—" || text == "-")
@@ -747,7 +749,7 @@ pub fn analysis(
 mod tests {
     use super::*;
 
-    const PART: &str = "runmat 0.7\nstd 1\n\npart bracket {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output bracket = { body = feature.body.body, part_number = \"BR-100\" }\n}\n";
+    const PART: &str = "part bracket {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output bracket = { body = feature.body.body, part_number = \"BR-100\" }\n}\n";
 
     const PATH: &str = "/p/bracket.drawing";
 
@@ -755,13 +757,20 @@ mod tests {
         [("/p/bracket.part".to_string(), PART.to_string())].into()
     }
 
+    /// A drawing with one sheet: `body`'s views and tables go inside it, its annotations after.
     fn sheet(body: &str, scale: &str) -> String {
+        let (annotations, inside): (Vec<&str>, Vec<&str>) = body
+            .lines()
+            .partition(|line| line.trim_start().starts_with("annotation "));
+        let inside: String = inside.iter().map(|l| format!("{l}\n")).collect();
+        let after: String = annotations.iter().map(|l| format!("{l}\n")).collect();
+        let body = inside;
         format!(
-            "runmat 0.7\nstd 1\n\ndrawing bracket {{\n    format a3 = {{\n        size = {{ size = iso, name = A3 }},\n        title_block = [\n            {{ label = \"Title\", source = {{ source = literal, text = \"Bracket\" }} }},\n            {{ label = \"Part number\", source = {{ source = property, name = part_number }} }},\n            {{ label = \"Material\", source = {{ source = property, name = material }} }}\n        ]\n    }}\n    sheet \"1\" = {{ format = a3, scale = {scale}, projection = third_angle }}\n{body}}}\n"
+            "drawing bracket {{\n    format a3 = {{\n        size = iso(name = A3)\n        title_block = [\n            {{ label = \"Title\", source = literal(text = \"Bracket\") }},\n            {{ label = \"Part number\", source = property(name = part_number) }},\n            {{ label = \"Material\", source = property(name = material) }},\n        ]\n    }}\n\n    sheet s1 {{\n        format = a3\n        scale = {scale}\n        projection = third_angle\n{body}    }}\n{after}}}\n"
         )
     }
 
-    const FRONT: &str = "    view front = standard(orientation = front, sheet = \"1\", model = { part = bracket }, at = [100, 100], display = visible_lines)\n";
+    const FRONT: &str = "    view front = standard(orientation = front, model = { part = bracket }, at = [100, 100] mm, display = visible_lines)\n";
 
     fn check(text: &str) -> Vec<Finding> {
         findings(PATH, text, &files(), &Map::new()).unwrap().0
@@ -775,13 +784,13 @@ mod tests {
     fn a_clean_drawing_has_only_its_empty_material_field() {
         let text = sheet(
             &format!("{FRONT}    annotation width = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], view = front)\n"),
-            "[1, 1]",
+            "1/1",
         );
         let found = check(&text);
         // The part sets no material: that field is empty, and nothing else is found.
         assert_eq!(
             rules(&found),
-            vec![("Title block", "sheet:1".to_string())],
+            vec![("Title block", "sheet:s1".to_string())],
             "{found:#?}"
         );
         assert!(
@@ -791,7 +800,7 @@ mod tests {
         );
         let a = analysis(PATH, &text, &files(), &Map::new()).unwrap();
         assert_eq!(a.columns, vec!["Item", "Rule", "Finding"]);
-        assert_eq!(a.rows[0].items, vec!["sheet:1"]);
+        assert_eq!(a.rows[0].items, vec!["sheet:s1"]);
         assert_eq!(a.summary, "1 warning");
     }
 
@@ -800,7 +809,7 @@ mod tests {
         // s1.l9 isn't a line of the sketch: the face it names doesn't exist.
         let text = sheet(
             &format!("{FRONT}    annotation width = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l9)], view = front)\n"),
-            "[1, 1]",
+            "1/1",
         );
         let found = check(&text);
         let lost = found
@@ -823,11 +832,11 @@ mod tests {
         let mut files = files();
         files.insert(
             "/p/broken.part".into(),
-            "runmat 0.7\nstd 1\n\npart broken {\n    feature body = extrude(profile = sketch.nope, distance = 10 mm)\n}\n".into(),
+            "part broken {\n    feature body = extrude(profile = sketch.nope, distance = 10 mm)\n}\n".into(),
         );
         let text = sheet(
-            "    view front = standard(orientation = front, sheet = \"1\", model = { part = broken }, at = [100, 100], display = visible_lines)\n",
-            "[1, 1]",
+            "    view front = standard(orientation = front, model = { part = broken }, at = [100, 100] mm, display = visible_lines)\n",
+            "1/1",
         );
         let found = findings(PATH, &text, &files, &Map::new()).unwrap().0;
         assert!(
@@ -838,8 +847,8 @@ mod tests {
         );
         // A model that isn't in the folder at all: the drawing doesn't read.
         let text = sheet(
-            "    view front = standard(orientation = front, sheet = \"1\", model = { part = gone }, at = [100, 100], display = visible_lines)\n",
-            "[1, 1]",
+            "    view front = standard(orientation = front, model = { part = gone }, at = [100, 100] mm, display = visible_lines)\n",
+            "1/1",
         );
         let found = check(&text);
         assert!(
@@ -855,9 +864,9 @@ mod tests {
         // The top view sits on the front; the sheet is at 1:3; the projected top at 2:1 on a
         // 1:3 front; a detail at 1:3, no larger than its parent.
         let body = format!(
-            "{FRONT}    view top = projected(from = front, direction = up, sheet = \"1\", model = {{ part = bracket }}, at = [105, 102], scale = [2, 1], display = visible_lines)\n    view d = detail(from = front, center = edges_between(feature.body.face.side(s1.l1), feature.body.face.end), radius = 4 mm, label = D, sheet = \"1\", model = {{ part = bracket }}, at = [300, 200], display = visible_lines)\n"
+            "{FRONT}    view top = projected(from = front, direction = up, model = {{ part = bracket }}, at = [105, 102] mm, scale = 2/1, display = visible_lines)\n    view d = detail(from = front, center = edges_between(feature.body.face.side(s1.l1), feature.body.face.end), radius = 4 mm, label = D, model = {{ part = bracket }}, at = [300, 200] mm, display = visible_lines)\n"
         );
-        let found = check(&sheet(&body, "[1, 3]"));
+        let found = check(&sheet(&body, "1/3"));
         let has = |rule: &str, item: &str, words: &str| {
             found
                 .iter()
@@ -866,7 +875,7 @@ mod tests {
         // The layout moves the top view off the front, and the check reports the move.
         assert!(has("Overlap", "view:top", "moved"), "{found:#?}");
         assert!(
-            has("Scale", "sheet:1", "isn't an ISO 5455 scale"),
+            has("Scale", "sheet:s1", "isn't an ISO 5455 scale"),
             "{found:#?}"
         );
         assert!(has("Scale", "view:top", "share one scale"), "{found:#?}");
@@ -903,7 +912,7 @@ mod tests {
 
     #[test]
     fn title_block_rules_need_a_title_and_a_number() {
-        let text = "runmat 0.7\nstd 1\n\ndrawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = \"Material\", source = { source = literal, text = \"Steel\" } }] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { part = bracket }, at = [100, 100], display = visible_lines)\n}\n";
+        let text = "import { bracket } from \".\"\n\ndrawing bracket {\n    format a3 = { size = iso(name = A3), title_block = [{ label = \"Material\", source = literal(text = \"Steel\") }] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view front = standard(orientation = front, model = bracket, at = [100, 100] mm, display = visible_lines)\n    }\n}\n";
         let found = check(text);
         assert!(
             found.iter().any(|f| f.message.contains("no Title field")),

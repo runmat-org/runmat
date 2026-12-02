@@ -538,7 +538,10 @@ fn nonzeros_value(value: &Value) -> BuiltinResult<Value> {
         .map_err(|err| sparse_error(&SPARSE_ERROR_INTERNAL, format!("nonzeros: {err}"))),
         other => Err(sparse_error(
             &SPARSE_ERROR_INVALID_INPUT,
-            format!("nonzeros: unsupported input {other:?}"),
+            format!(
+                "nonzeros: unsupported input {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1484,7 +1487,10 @@ fn dense_matrix_from_value(value: &Value, label: &str) -> BuiltinResult<DenseMat
         }),
         other => Err(sparse_error(
             &SPARSE_ERROR_INVALID_INPUT,
-            format!("{label}: unsupported matrix input {other:?}"),
+            format!(
+                "{label}: unsupported matrix input {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -2034,7 +2040,10 @@ fn scalar_f64(value: &Value, name: &str, label: &str) -> BuiltinResult<f64> {
         Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
         other => Err(sparse_error(
             &SPARSE_ERROR_INVALID_INPUT,
-            format!("{label}: {name} must be a scalar, got {other:?}"),
+            format!(
+                "{label}: {name} must be a scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -2097,7 +2106,10 @@ fn sparse_from_value(value: Value) -> BuiltinResult<SparseTensor> {
         }
         other => Err(sparse_error(
             &SPARSE_ERROR_INVALID_INPUT,
-            format!("sparse: unsupported conversion input {other:?}"),
+            format!(
+                "sparse: unsupported conversion input {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -2876,14 +2888,20 @@ fn numeric_vector_for_label(value: &Value, name: &str, label: &str) -> BuiltinRe
 fn numeric_vector_error(value: &Value, name: &str) -> RuntimeError {
     sparse_error(
         &SPARSE_ERROR_INVALID_INPUT,
-        format!("sparse: {name} must be a real numeric vector, got {value:?}"),
+        format!(
+            "sparse: {name} must be a real numeric vector, got {__vt_value}",
+            __vt_value = crate::value_text!(value)
+        ),
     )
 }
 
 fn numeric_vector_label_error(value: &Value, name: &str, label: &str) -> RuntimeError {
     sparse_error(
         &SPARSE_ERROR_INVALID_INPUT,
-        format!("{label}: {name} must be a real numeric vector, got {value:?}"),
+        format!(
+            "{label}: {name} must be a real numeric vector, got {__vt_value}",
+            __vt_value = crate::value_text!(value)
+        ),
     )
 }
 

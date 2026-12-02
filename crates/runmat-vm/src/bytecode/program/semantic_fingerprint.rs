@@ -133,6 +133,7 @@ pub(super) fn semantic_definition_fingerprint_with_source(
         ordered_inputs,
         definition_owner: _,
         display_name,
+        source_text,
         class_method_owner,
         private_owner_scope,
         source_id: _,
@@ -213,6 +214,7 @@ pub(super) fn semantic_definition_fingerprint_with_source(
         append!(&targets.minimum_fixed());
     }
     append!(display_name);
+    append!(source_text);
     append!(class_method_owner);
     append!(private_owner_scope);
     append!(&semantic_source_revision(source));

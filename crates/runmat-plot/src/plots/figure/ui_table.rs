@@ -227,7 +227,14 @@ pub struct UiTableStyleLayer {
 
 impl UiTablePresentation {
     pub const MAX_COMPONENTS: usize = 4;
+    /// Rows a table in a 'fit' grid row measures to.
     pub const MAX_ROWS: usize = 16;
+    /// Rows painted at once when the table is taller than `MAX_ROWS` rows;
+    /// the table scrolls through the carried rows.
+    pub const MAX_PAINTED_ROWS: usize = 96;
+    /// Data rows carried by the presentation. The retained scene budget still
+    /// bounds the bytes; this bounds the row count.
+    pub const MAX_DATA_ROWS: usize = 4096;
     pub const MAX_COLUMNS: usize = 8;
     pub const MAX_TEXT_BYTES: usize = 256;
     pub const MAX_FONT_NAME_BYTES: usize = 1024;
@@ -266,7 +273,7 @@ impl UiTablePresentation {
         columns: Vec<String>,
         previews: Vec<Vec<UiTablePreviewText>>,
     ) -> Result<Self, &'static str> {
-        if previews.len() > total_rows.min(Self::MAX_ROWS)
+        if previews.len() > total_rows.min(Self::MAX_DATA_ROWS)
             || columns.len() > total_columns.min(Self::MAX_COLUMNS)
             || previews.iter().any(|row| row.len() != columns.len())
         {
@@ -318,7 +325,7 @@ impl UiTablePresentation {
             && self.position[2] > 0.0
             && self.position[3] > 0.0
             && self.columns.len() <= self.total_columns.min(Self::MAX_COLUMNS)
-            && self.rows.len() <= self.total_rows.min(Self::MAX_ROWS)
+            && self.rows.len() <= self.total_rows.min(Self::MAX_DATA_ROWS)
             && self.rows.iter().all(|row| row.len() == self.columns.len())
             && self
                 .columns

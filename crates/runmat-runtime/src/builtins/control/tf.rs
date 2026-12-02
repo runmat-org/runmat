@@ -380,7 +380,10 @@ fn parse_sample_time(value: &Value) -> BuiltinResult<f64> {
     let sample_time = scalar_f64(value, "sample time", "tf").map_err(|_| {
         tf_error_with_detail(
             &TF_ERROR_INVALID_SAMPLE_TIME,
-            format!("expected -1 or a non-negative scalar, got {value:?}"),
+            format!(
+                "expected -1 or a non-negative scalar, got {__vt_value}",
+                __vt_value = crate::value_text!(value)
+            ),
         )
     })?;
     if let Err(err) = validate_sample_time(sample_time, "tf") {

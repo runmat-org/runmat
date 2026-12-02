@@ -3,3 +3,4 @@
 
 pub(crate) mod black_scholes;
 pub(crate) mod macd;
+pub(crate) mod portfolio;

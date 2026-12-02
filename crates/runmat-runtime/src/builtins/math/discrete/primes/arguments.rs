@@ -30,7 +30,10 @@ pub(super) async fn parse_request(value: Value) -> BuiltinResult<PrimeRequest> {
         }
         other => Err(primes_error(
             &PRIMES_ERROR_INVALID_INPUT,
-            format!("unsupported input type {other:?}"),
+            format!(
+                "unsupported input type {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

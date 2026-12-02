@@ -486,7 +486,7 @@ fn arc_boss() -> Family {
                     "boss_rim",
                     TopoKind::Edge,
                     Reference::edges_between(side("ar"), Reference::end_cap("boss")),
-                    Cardinality::AtLeastOne,
+                    Cardinality::OneOrMore,
                     "boss",
                     Expect::Ok(1, any()),
                 ),
@@ -546,7 +546,7 @@ fn circle_pocket() -> Family {
                     "pk_edge",
                     TopoKind::Edge,
                     Reference::edges_between(wall, Reference::end_cap("pocket")),
-                    Cardinality::AtLeastOne,
+                    Cardinality::OneOrMore,
                     "pocket",
                     Expect::Ok(1, any()),
                 ),
@@ -656,6 +656,8 @@ fn revolve() -> Family {
                     axis: AxisRef::origin(OriginAxis::Z),
                     angle: input("ang"),
                     mode: BodyMode::New,
+                    symmetric: false,
+                    second_angle: None,
                 }),
             ));
         },
@@ -753,6 +755,8 @@ fn groove() -> Family {
                     axis: axis_datum("gaxis"),
                     angle: ValueExpr::deg(360.0),
                     mode: BodyMode::cut(),
+                    symmetric: false,
+                    second_angle: None,
                 }),
             ));
         },
@@ -782,7 +786,7 @@ fn groove() -> Family {
                     "blk_top_pieces",
                     TopoKind::Face,
                     Reference::end_cap("body"),
-                    Cardinality::AtLeastOne,
+                    Cardinality::OneOrMore,
                     "body",
                     Expect::Ok(2, plane_at([0.0, 0.0, 1.0], 2, 10.0)),
                 ),
@@ -845,6 +849,7 @@ fn sweep_doc(d: &mut PartDocument, third: bool) {
             path: ProfileRef::sketch("s_path"),
             mode: BodyMode::New,
             follow_path: false,
+            guides: Vec::new(),
         }),
     ));
 }
@@ -881,7 +886,7 @@ fn sweep_probes(p: &Pv, segments: usize) -> Vec<Probe> {
             "sw_l2",
             TopoKind::Face,
             sweep_side(None),
-            Cardinality::AtLeastOne,
+            Cardinality::OneOrMore,
             "sw",
             Expect::Ok(segments, any()),
         ),
@@ -946,7 +951,7 @@ fn loft_doc(d: &mut PartDocument, third: bool) {
     d.features.push(Feature::new(
         "lf",
         FeatureKind::Loft(Loft {
-            profiles,
+            profiles: profiles.into_iter().map(Into::into).collect(),
             guides: Vec::new(),
             mode: BodyMode::New,
         }),
@@ -2192,7 +2197,7 @@ fn check_state(d: &PartDocument, r: &RegenResult) -> Result<(), String> {
             let Some(cr) = resolver.canonical_reference(&h) else {
                 return Err(format!("face {:?} has no canonical reference", h));
             };
-            match resolver.resolve(&cr, Some(TopoKind::Face), Cardinality::AtLeastOne) {
+            match resolver.resolve(&cr, Some(TopoKind::Face), Cardinality::OneOrMore) {
                 ResolveOutcome::Resolved(res) => {
                     let set = res.entities();
                     if !set.contains(&h) {
@@ -2471,7 +2476,7 @@ fn specials() -> Vec<Outcome> {
                 "lf_side_all",
                 TopoKind::Face,
                 loft_side(None),
-                Cardinality::AtLeastOne,
+                Cardinality::OneOrMore,
                 "lf",
                 Expect::Ok(1, any()),
             ),

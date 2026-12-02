@@ -40,9 +40,18 @@ dctSchedulerMessage(4, 'Prepared job %d.', 17);
 
 The handler receives the formatted message as a character row. It stays with the current session. RunMat delivers every accepted level when a handler is installed and leaves the console unchanged when there is no handler.
 
-### Pending Session Configuration
+### Session Network Settings
 
-[`pctconfig`](https://www.mathworks.com/help/releases/R2026a/parallel-computing/pctconfig.html) configures session-local communication settings and returns their current values. Its documented hostname and port-range settings require a transport that owns an advertised hostname and listening-port allocation. RunMat's native execution workers currently communicate through the existing stdio transport (`run_worker_stdio`); `NativeExecutionConfig` has no corresponding listener settings. Recording text in Runtime would not configure that transport. A future implementation needs a session-owned configuration operation on the selected transport, with validation before binding and an authoritative readback. It must preserve capability and resource admission. The reference's example also shows `poolstarttimeout`, whose exact setting contract still needs verification.
+[`pctconfig`](https://www.mathworks.com/help/releases/R2026a/parallel-computing/pctconfig.html) sets the host name that peers use to reach this session and the port range for the session's listening ports. `config = pctconfig()` returns a structure with fields `portrange` and `hostname`. A new session starts with `portrange` 0 (ephemeral ports) and `hostname` set to this machine's host name.
+
+```matlab
+pctconfig('hostname', 'fdm4', 'portrange', [21000 22000]);
+config = pctconfig();
+```
+
+Properties can be given as name-value pairs, `Name=Value` syntax, a scalar structure, or a cell array of names followed by a cell array of values. `portrange` is `[minport maxport]` with `1 <= minport <= maxport <= 65535`, or 0. `hostname` is a short host name, a fully qualified domain name, or an IP address. RunMat validates every supplied value before changing either setting.
+
+The settings belong to the session and do not persist. Each worker has its own; call `pctconfig` in a worker's `taskStartup` file to set the worker's range. A native host that opens a listening port for the session binds a port in `portrange` and advertises `hostname` with that port. Local process pools talk to their workers over process pipes, and remote workers that join through the relay connect outward, so these paths open no listening port and run the same under any settings. In the browser, `pctconfig()` reports `portrange` 0 and an empty `hostname`, and changing a setting raises `RunMat:pctconfig:UnavailableInBrowser`.
 
 Use `gcp` to inspect the session pool:
 
@@ -133,23 +142,36 @@ paths with `/` separators. Attach a hook file directly or attach the folder
 that contains it. Only immediate children of a listed folder are hook
 candidates; deeper descendants are copied as data. RunMat rejects multiple
 candidates for the same hook. A same-named file elsewhere in the project
-snapshot does not become a hook. RunMat does not run task hooks for script
-jobs or remote jobs, and it skips finish when the function fails or is
-cancelled.
+snapshot does not become a hook. RunMat does not run task hooks for remote
+jobs, and it skips finish when the function or script fails or is cancelled.
 
 [MATLAB R2026a](https://www.mathworks.com/help/releases/R2026a/parallel-computing/share-code-with-the-workers.html)
 looks for each task hook in `AttachedFiles`, then `AdditionalPaths`, then
-the worker installation. Ordinary RunMat jobs select hooks from
-`AttachedFiles`. The other tiers require worker host capabilities:
+the worker installation. A local job follows the same order:
 
-- `AdditionalPaths` needs ordered directory roots from the selected worker
-  filesystem. The host must bind those read-only grants to the submitted
-  job and install the same scoped view before startup, the task
-  body, and finish. The task body must also see the roots when it resolves
-  relative code and data. A project snapshot or client search path alone
-  does not give the worker this authority.
-- Installation hooks need an explicit, trusted worker installation source.
-  RunMat does not search host installation paths for hook files.
+1. `AttachedFiles`, as described above.
+2. The `AdditionalPaths` folders, in the order given. A relative folder is
+   resolved against the job's `CurrentFolder`.
+3. The installation's `toolbox/parallel/user` folder under `matlabroot`.
+
+The first folder that holds `taskStartup.m` supplies startup, and the
+first that holds `taskFinish.m` supplies finish, so the two hooks can come
+from different tiers:
+
+```matlab
+job = batch(@analyze, 1, {sample}, ...
+    'AdditionalPaths', {'/shared/hooks', '/shared/lib'});
+```
+
+Function jobs, Script and expression jobs, and the tasks of a `createJob`
+job use this search. A `createJob` job has no `AttachedFiles` or
+`AdditionalPaths`, so its tasks use the installation folder. A local
+worker shares the client's file system, so the client reads the hooks from
+`AdditionalPaths` and the installation folder when it submits the job, and
+the worker runs exactly that code. Editing a hook file after submission does
+not change a submitted job. The hooks found this way are limited to 1 MiB of
+combined source. The browser has no worker file system or installation
+folder; browser jobs run no hooks from these tiers.
 
 The native retained Graph worker checks the complete attached manifest at
 each hook phase. A missing hook in that validated manifest ends the current
@@ -161,14 +183,17 @@ original durable job and exact staged attempt before recording the first
 tier as empty. This decision has no filesystem root and does not grant
 `getAttachedFilesFolder` access.
 
-A trusted Linux embedding host can capture pre-opened directories under
+An embedding host that keeps worker files apart from the client can supply
+its own `AdditionalPaths` tier instead. A trusted Linux embedding host can
+capture pre-opened directories under
 the live local supervisor profile. The durable Graph request can record
 the selected grant IDs in order without storing their filesystem paths.
 Adoption checks the same live issuer, request, job and immutable attempt.
 Restarting the host does not reconstruct grants from the record.
 Kernel-confined reads on a `nodev` mount reject symlinks and nested mounts;
 the provider never reopens a root by name. Only a certified miss advances
-the search. Other native platforms do not yet have this backend.
+the search. This descriptor backend is Linux-only; stock local jobs on
+Linux, macOS and Windows use the submission-time search described above.
 
 On Linux, the selected supervisor delivers the original descriptors to
 the assigned detached Graph driver with a private, one-shot startup
@@ -190,10 +215,10 @@ shared-directory hook ordinary filesystem access. The source loader can
 charge the opened handle and the exact UTF-8 source buffer under a managed
 Runtime, but finite worker hook compilation remains unsupported.
 
-`AdditionalPaths` remains disabled in stock execution. General relative
-`.m` calls and data lookup still need to use the selected worker provider.
-Retaining `fopen` handles also requires per-session accounting. A directory
-name in task input does not grant access.
+For these descriptor grants, general relative `.m` calls and data lookup
+still need to use the selected worker provider, and retaining `fopen`
+handles requires per-session accounting. A directory name in task input
+does not grant access.
 
 Selected file Script jobs use the explicit native host described below.
 Expression jobs remain pending. A reopened worker receives frozen inputs and

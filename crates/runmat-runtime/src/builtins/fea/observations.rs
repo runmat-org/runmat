@@ -100,7 +100,10 @@ fn numeric_values(name: &'static str, value: &Value) -> BuiltinResult<Vec<f64>> 
             return Err(builtin_error(
                 name,
                 &ERROR_INPUT,
-                format!("expected a host numeric scalar or array; got {other:?}"),
+                format!(
+                    "expected a host numeric scalar or array; got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

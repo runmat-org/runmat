@@ -210,7 +210,10 @@ fn parse_options(value: Option<&Value>) -> BuiltinResult<Option<StructValue>> {
         Some(Value::Struct(options)) => Ok(Some(options.clone())),
         Some(other) => Err(fminunc_error_with_detail(
             &FMINUNC_ERROR_INVALID_ARGUMENT,
-            format!("options must be a struct, got {other:?}"),
+            format!(
+                "options must be a struct, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -515,7 +518,10 @@ fn bool_value(field: &str, value: &Value) -> BuiltinResult<bool> {
         }
         other => Err(fminunc_error_with_detail(
             &FMINUNC_ERROR_INVALID_ARGUMENT,
-            format!("option {field} must be logical, got {other:?}"),
+            format!(
+                "option {field} must be logical, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

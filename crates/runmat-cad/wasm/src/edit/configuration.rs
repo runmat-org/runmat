@@ -261,7 +261,7 @@ mod tests {
     use crate::runtime::{compile_part_in, Files};
     use serde_json::{json, Value};
 
-    const BRACKET: &str = "runmat 0.7\nstd 1\n\npart bracket {\n    input width : length = 80 mm\n    input depth : length = 40 mm\n\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = [input.width, 0 mm], end = [input.width, input.depth])\n        l3 = line(start = [input.width, input.depth], end = [0 mm, input.depth])\n        l4 = line(start = [0 mm, input.depth], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)], radius = 1.5 mm)\n\n    output bracket = { body = feature.body.body, part_number = \"BR-100\" }\n\n    configuration long = { width = 120 mm }\n    configuration analysis = { suppress = [feature.round] }\n    configuration left = { features = { body = { extent = { distance = 12 mm } } }, part_number = \"BR-100-L\", description = \"Bracket, left hand\" }\n}\n";
+    const BRACKET: &str = "part bracket {\n    input width : length = 80 mm\n    input depth : length = 40 mm\n\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = [input.width, 0 mm], end = [input.width, input.depth])\n        l3 = line(start = [input.width, input.depth], end = [0 mm, input.depth])\n        l4 = line(start = [0 mm, input.depth], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)], radius = 1.5 mm)\n\n    output bracket = { body = feature.body.body, part_number = \"BR-100\" }\n\n    configuration long = { inputs = { width = 120 mm } }\n    configuration analysis = { suppress = [feature.round] }\n    configuration left = { features = { body = { extent = { distance = 12 mm } } }, part_number = \"BR-100-L\", description = \"Bracket, left hand\" }\n}\n";
     const PATH: &str = "/p/bracket.part";
 
     fn run(text: &str, request: Value) -> Value {
@@ -300,7 +300,7 @@ mod tests {
         let doc = parsed.document.unwrap();
         let printed = runmat_cad::syntax::print_part(&doc, &[]).unwrap();
         assert!(
-            printed.contains("configuration long = { width = 120 mm }"),
+            printed.contains("configuration long = { inputs = { width = 120 mm } }"),
             "{printed}"
         );
         assert!(
@@ -377,7 +377,7 @@ mod tests {
             json!({ "command": "part.set-property", "selection": ["input:width"], "values": { "value": edit } }),
         ));
         assert!(
-            scoped.contains("configuration long = { width = 130 mm }"),
+            scoped.contains("configuration long = { inputs = { width = 130 mm } }"),
             "{scoped}"
         );
         assert!(scoped.contains("input width : length = 80 mm"), "{scoped}");
@@ -412,7 +412,7 @@ mod tests {
         );
         let text = text_of(&out);
         assert!(
-            text.contains("configuration long = { width = 120 mm }"),
+            text.contains("configuration long = { inputs = { width = 120 mm } }"),
             "{text}"
         );
         assert_eq!(depth(&text, Some("long")), 16.0, "{text}");
@@ -423,7 +423,9 @@ mod tests {
         );
         let text = text_of(&out);
         assert!(
-            text.contains("configuration long = { width = 120 mm, suppress = [feature.round] }"),
+            text.contains(
+                "configuration long = { inputs = { width = 120 mm }, suppress = [feature.round] }"
+            ),
             "{text}"
         );
         assert!(!text.contains("suppressed = true"), "{text}");

@@ -1,10 +1,10 @@
-runmat 0.7
-std 1
-
 // The gimbal's roll yoke: a U-frame from the roll motor that wraps the camera head and carries
 // the pitch motor on its left side and the pitch bearing on its right. Its origin is the roll
 // axis (x) at the roll motor's front face. The pitch axis (y) is 19.5 mm ahead of it, so the
 // camera's back (15.3 mm from the pitch axis) clears the yoke over the whole pitch travel.
+
+import { aluminum_6061 } from "../../materials.module"
+
 part gimbal_yoke {
     feature back_base = plane.offset(base = origin.yz, distance = 0 mm)
     sketch back_s on plane.back_base {
@@ -26,5 +26,10 @@ part gimbal_yoke {
         r4 = line(start = [0 mm, -16.5 mm], end = [0 mm, -19 mm])
     }
     feature sides = extrude(profile = sketch.side_s, distance = 12 mm, mode = add)
-    output gimbal_yoke = { body = feature.back.body, part_number = "CD-GB-540", material = "aluminum_6061", color = "#2A2D32" }
+    output gimbal_yoke = {
+        body = feature.back.body
+        part_number = "CD-GB-540"
+        material = aluminum_6061
+        color = "#2A2D32"
+    }
 }

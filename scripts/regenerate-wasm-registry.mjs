@@ -62,6 +62,13 @@ try {
       cwd: repoRoot,
       env: {
         ...process.env,
+        // The registry is written as a side effect of proc-macro expansion. A
+        // compiler wrapper such as sccache replays cached rustc output without
+        // expanding, or expands the same item twice, so both break the output.
+        RUSTC_WRAPPER: "",
+        CARGO_BUILD_RUSTC_WRAPPER: "",
+        RUSTC_WORKSPACE_WRAPPER: "",
+        CARGO_INCREMENTAL: "0",
         RUNMAT_GENERATE_WASM_REGISTRY: "1",
         RUNMAT_WASM_REGISTRY_OUT: tmpRegistry,
       },

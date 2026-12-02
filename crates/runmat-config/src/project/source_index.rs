@@ -307,6 +307,18 @@ fn normalize_source_index(index: &mut ProjectSourceIndex) {
     index
         .files
         .sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
+    // MATLAB runs name.p before name.m in the same folder, so the folder's
+    // .m file with the same stem is not part of the index.
+    let pcode_paths: std::collections::HashSet<PathBuf> = index
+        .files
+        .iter()
+        .filter(|file| is_source_extension(&file.relative_path, "p"))
+        .map(|file| file.source_root.join(file.relative_path.with_extension("")))
+        .collect();
+    index.files.retain(|file| {
+        !is_source_extension(&file.relative_path, "m")
+            || !pcode_paths.contains(&file.source_root.join(file.relative_path.with_extension("")))
+    });
     index.package_dirs.sort();
     index.package_dirs.dedup();
     index.class_dirs.sort();
@@ -323,6 +335,13 @@ struct ScanState {
     in_private: bool,
 }
 
+/// Whether `path` has the MATLAB source extension `extension` (any case).
+pub fn is_source_extension(path: &Path, extension: &str) -> bool {
+    path.extension()
+        .and_then(|found| found.to_str())
+        .is_some_and(|found| found.eq_ignore_ascii_case(extension))
+}
+
 /// Normalize one MATLAB source path into the identity used by project
 /// composition and loose-file discovery.
 pub fn project_source_file_from_path(
@@ -331,11 +350,7 @@ pub fn project_source_file_from_path(
     source_root: &Path,
 ) -> Option<ProjectSourceFile> {
     let relative_path = source_path.strip_prefix(root_dir).ok()?.to_path_buf();
-    if !source_path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("m"))
-    {
+    if !is_source_extension(source_path, "m") && !is_source_extension(source_path, "p") {
         return None;
     }
     let stem = source_path.file_stem()?.to_str()?.trim();
@@ -543,4 +558,26 @@ async fn scan_source_dir_async(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod pcode_tests {
+    use super::*;
+
+    #[test]
+    fn loose_index_lists_pcode_and_prefers_it_to_m_in_the_same_folder() {
+        let root = tempfile::tempdir().expect("loose root");
+        for name in ["both.m", "both.p", "only_p.p", "only_m.m", "notes.txt"] {
+            fs::write(root.path().join(name), "x").expect("write source");
+        }
+        let index = build_loose_source_index(root.path()).expect("loose index");
+        let paths: Vec<_> = index
+            .files
+            .iter()
+            .map(|file| file.relative_path.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(paths, ["both.p", "only_m.m", "only_p.p"]);
+        let only_p = &index.files[2];
+        assert_eq!(only_p.qualified_name, "only_p");
+    }
 }

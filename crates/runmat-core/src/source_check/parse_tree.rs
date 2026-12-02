@@ -364,6 +364,10 @@ impl Builder<'_> {
                     cursor = self.text_end(child);
                 }
             }
+            Stmt::ImportFrom { .. } => {
+                // A design-file import has no MATLAB parse-tree children.
+                self.push("IMPORT", String::new(), start, end, parent);
+            }
             Stmt::ClassDef {
                 name,
                 super_class,

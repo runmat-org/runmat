@@ -168,7 +168,7 @@ mod tests {
         configuration::configure_fea_runtime(config.clone()).unwrap();
         storage::set_artifact_store_for_tests(replacement.clone());
         configuration::configure_fea_runtime(configuration::FeaRuntimeConfig {
-            publication_staging_bytes: Some(1),
+            publication_staging_cap_bytes: Some(1),
             ..config.clone()
         })
         .unwrap();

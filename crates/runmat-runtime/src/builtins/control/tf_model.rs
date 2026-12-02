@@ -823,7 +823,10 @@ pub async fn parse_coefficients(
             return Err(control_error(
                 builtin,
                 invalid_coefficients_identifier(builtin),
-                format!("{builtin}: {label} must be a numeric coefficient vector, got {other:?}"),
+                format!(
+                    "{builtin}: {label} must be a numeric coefficient vector, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };
@@ -957,7 +960,7 @@ pub fn scalar_text(
             builtin,
             invalid_argument_identifier(builtin),
             format!(
-                "{builtin}: {context} must be a string scalar or character vector, got {other:?}"
+                "{builtin}: {context} must be a string scalar or character vector, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
         )),
     }
@@ -977,7 +980,10 @@ pub fn scalar_f64(value: &Value, context: &str, builtin: &'static str) -> Builti
         other => Err(control_error(
             builtin,
             invalid_argument_identifier(builtin),
-            format!("{builtin}: {context} must be a real scalar, got {other:?}"),
+            format!(
+                "{builtin}: {context} must be a real scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1001,7 +1007,10 @@ pub fn scalar_complex(value: &Value, builtin: &'static str) -> BuiltinResult<Com
         other => Err(control_error(
             builtin,
             invalid_argument_identifier(builtin),
-            format!("{builtin}: expected a scalar numeric value or tf object, got {other:?}"),
+            format!(
+                "{builtin}: expected a scalar numeric value or tf object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1228,7 +1237,10 @@ fn ss_state_matrix_value(
             return Err(control_error(
                 builtin,
                 unsupported_model_identifier(builtin),
-                format!("{builtin}: ss {name} must be a finite real matrix, got {other:?}"),
+                format!(
+                    "{builtin}: ss {name} must be a finite real matrix, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };
@@ -1398,7 +1410,10 @@ fn coefficients_from_value(
         other => Err(control_error(
             builtin,
             invalid_model_identifier(builtin),
-            format!("{builtin}: tf {name} coefficients must be numeric, got {other:?}"),
+            format!(
+                "{builtin}: tf {name} coefficients must be numeric, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

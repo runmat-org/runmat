@@ -39,9 +39,21 @@ Desktop builds include it.
 
 ## Quick start: mesh a study
 
-Create `bracket.fea` beside a `geometry` directory containing `bracket.step`:
+Create `materials.module` and `bracket.fea` beside a `geometry` directory containing `bracket.step`:
+
+```module file=materials.module
+material aluminum = {
+    mass_density = 2700 kg/m^3
+    elastic = {
+        youngs_modulus = 68.9 GPa
+        poisson_ratio = 0.33
+    }
+}
+```
 
 ```fea
+import { aluminum } from "./materials.module"
+
 geometry bracket {
     file = "./geometry/bracket.step"
     units = mm
@@ -54,14 +66,6 @@ mesh bracket on geometry.bracket {
         maximum_deviation = 0.05 mm
         maximum_grading_ratio = 1.3
         deterministic_seed = 42
-    }
-}
-
-material aluminum {
-    mass_density = 2700 kg/m^3
-    elastic {
-        youngs_modulus = 68.9 GPa
-        poisson_ratio = 0.33
     }
 }
 

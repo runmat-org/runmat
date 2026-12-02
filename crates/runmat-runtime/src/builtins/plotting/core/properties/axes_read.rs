@@ -325,6 +325,14 @@ fn render(
                 Value::Num(meta.y_tick_label_rotation.unwrap_or(0.0)),
             );
             st.insert(
+                "TickLabelInterpreter",
+                Value::string(
+                    meta.tick_label_interpreter
+                        .clone()
+                        .unwrap_or_else(|| "tex".to_string()),
+                ),
+            );
+            st.insert(
                 "FontSize",
                 Value::Num(meta.axes_style.font_size.unwrap_or(10.0) as f64),
             );
@@ -367,6 +375,22 @@ fn render(
             y_bounds(display_bounds),
             meta.y_tick_format.as_deref(),
         ))),
+        Some("colororder") => Ok(crate::builtins::plotting::colororder::colors_to_tensor(
+            meta.color_order
+                .clone()
+                .unwrap_or_else(super::super::state::default_color_order),
+        )),
+        // Toolbar and Interactions customization arrive in a later release;
+        // reads return the default (no customized toolbar or interactions).
+        Some("toolbar" | "interactions") => Ok(handles_value(Vec::new())),
+        Some("layout") if meta.presentation == runmat_plot::plots::figure::AxesPresentation::Ui => {
+            Ok(Value::Tensor(Tensor::zeros(vec![0, 0])))
+        }
+        Some("innerposition")
+            if meta.presentation == runmat_plot::plots::figure::AxesPresentation::Ui =>
+        {
+            Ok(figure_position_value(meta.position))
+        }
         Some("type") => Ok(Value::String("axes".into())),
         Some("parent") => parent(),
         Some("children") => Ok(children()),

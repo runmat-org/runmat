@@ -10,6 +10,8 @@
 //                             (E-DOC-2) once that entry point exists, and counted here.
 //   ```fea source=<file>      an exact excerpt of docs/simulation/examples/<file>; the whole file is checked.
 //   ```fea study=<name>       forwards `--study <name>` for files with several study roots.
+//   ```module file=<name>     a `.module` the page's later blocks import (`import { steel } from
+//                             "./<name>"`); it is written beside them and not checked on its own.
 // Complete snippets resolve relative file paths (CAD files, `.m` generators, imports) against a
 // private copy of docs/simulation/examples, the canonical example package.
 import { execFileSync } from "node:child_process";
@@ -24,6 +26,10 @@ export function collectSnippets(root, { only } = {}) {
     for (const file of markdownFiles(root, { skip: ["examples", ".artifacts", "qualification"] })) {
         if (only && !file.startsWith(only)) continue;
         for (const block of fencedBlocks(readText(join(root, file)))) {
+            if (block.language === "module" && typeof block.attributes.file === "string") {
+                snippets.push({ file, line: block.line, kind: "support", path: block.attributes.file, code: block.code });
+                continue;
+            }
             if (block.language !== "fea") continue;
             const kind = block.attributes.fragment ? "fragment" : typeof block.attributes.pending === "string" ? "pending" : "complete";
             // An excerpt of a canonical example (docs-lint checks the slice) is checked as the whole file.
@@ -43,6 +49,7 @@ export function checkSnippets({ source, runmat, legacyFea = false, only }) {
     try {
         cpSync(join(root, "examples"), work, { recursive: true });
         for (const [index, snippet] of snippets.entries()) {
+            if (snippet.kind === "support") { writeFileSync(join(work, snippet.path), snippet.code); continue; }
             if (snippet.kind === "fragment") { results.push({ ...snippet, verdict: "fragment" }); continue; }
             const path = snippet.source ? join(work, snippet.source) : join(work, `snippet-${index}.fea`);
             if (!snippet.source) writeFileSync(path, snippet.code);

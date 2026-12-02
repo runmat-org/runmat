@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn public_print_keeps_selected_snapshot_across_pending_stage_and_scene_clear() {
-    let _fs = fs::provider_override_lock();
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();
     super::super::super::state::reset_hold_state_for_run();
@@ -53,7 +53,7 @@ fn public_print_keeps_selected_snapshot_across_pending_stage_and_scene_clear() {
 
 #[test]
 fn cancelled_public_print_drops_pending_stage_without_publication_or_replay() {
-    let _fs = fs::provider_override_lock();
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();
     super::super::super::state::reset_hold_state_for_run();
@@ -109,7 +109,7 @@ fn cancelled_public_print_drops_pending_stage_without_publication_or_replay() {
 
 #[test]
 fn revoked_selected_print_lease_after_pending_write_prevents_publication() {
-    let _fs = fs::provider_override_lock();
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();
     super::super::super::state::reset_hold_state_for_run();

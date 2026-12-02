@@ -935,7 +935,7 @@ fn resolve_path(value: &Value) -> BuiltinResult<PathBuf> {
         other => Err(readmatrix_error_with(
             &READMATRIX_ERROR_FILENAME,
             format!(
-                "readmatrix: expected filename as string scalar or character vector, got {other:?}"
+                "readmatrix: expected filename as string scalar or character vector, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
         )),
     }

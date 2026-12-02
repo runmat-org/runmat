@@ -235,7 +235,10 @@ fn tokenized_document_object(value: Value) -> BuiltinResult<ObjectInstance> {
         )),
         other => Err(text_analytics_error(
             "addEntityDetails",
-            format!("addEntityDetails: expected tokenizedDocument object, got {other:?}"),
+            format!(
+                "addEntityDetails: expected tokenizedDocument object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -592,7 +595,7 @@ fn logical_scalar(value: &Value) -> BuiltinResult<bool> {
         other => Err(text_analytics_error(
             "addEntityDetails",
             format!(
-                "addEntityDetails: logical scalar option must be a logical true or false, got {other:?}"
+                "addEntityDetails: logical scalar option must be a logical true or false, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
         )),
     }

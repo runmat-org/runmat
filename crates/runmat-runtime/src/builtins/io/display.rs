@@ -73,7 +73,9 @@ pub async fn display_builtin(
     let host_value = gather_if_needed_async(&value)
         .await
         .map_err(display_gather_error)?;
-    let mut lines = settings_lines.unwrap_or_else(|| format_for_display(&host_value));
+    let mut lines = settings_lines
+        .or_else(|| crate::builtins::deep_learning::display::display_lines(&host_value))
+        .unwrap_or_else(|| format_for_display(&host_value));
     // display shows a scalar inline (`x = 42`); the disp field width applies
     // to the line only when it stands alone.
     if lines.len() == 1

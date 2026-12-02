@@ -4,7 +4,7 @@ use crate::{
     AnalysisOperationCatalog, FeaDiagnostic, FeaDiagnosticLocation, FeaDiagnosticPhase,
     LogicalSourcePath, OperationResolutionRequest,
 };
-use runmat_design_syntax::{
+use runmat_language::{
     FeaBinaryOperator, FeaCallArgument, FeaExpression, FeaExpressionKind, FeaReference,
     FeaUnaryOperator,
 };

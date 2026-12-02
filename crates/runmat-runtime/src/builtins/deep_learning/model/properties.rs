@@ -77,7 +77,10 @@ pub(in crate::builtins) fn tensor_property_shape<'a>(
         Value::Num(_) | Value::Int(_) | Value::Bool(_) => Ok(&[1, 1]),
         other => Err(deep_learning_error(
             function,
-            format!("{function}: {name} must have real numeric array storage, got {other:?}"),
+            format!(
+                "{function}: {name} must have real numeric array storage, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

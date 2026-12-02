@@ -17,7 +17,8 @@ pub(super) fn parse(error: CallableParseError) -> crate::RuntimeError {
             arrayfun_flow("arrayfun: expected function handle or builtin name, not a scalar value")
         }
         CallableParseError::UnsupportedValue(value) => arrayfun_flow(format!(
-            "arrayfun: expected function handle or builtin name, got {value:?}"
+            "arrayfun: expected function handle or builtin name, got {__vt_value}",
+            __vt_value = crate::value_text!(value)
         )),
     }
 }

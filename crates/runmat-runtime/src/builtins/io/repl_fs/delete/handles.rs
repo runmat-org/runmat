@@ -152,7 +152,10 @@ async fn process_handle_value(
         }
         other => Err(delete_error_with(
             &DELETE_ERROR_INVALID_HANDLE,
-            format!("delete: unsupported handle input {other:?}"),
+            format!(
+                "delete: unsupported handle input {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

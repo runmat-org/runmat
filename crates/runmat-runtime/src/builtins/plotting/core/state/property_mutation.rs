@@ -43,17 +43,18 @@ pub(crate) use axes_properties::{
     set_axes_style_for_axes_for_property, set_axes_units_for_axes_for_property,
     set_box_enabled_for_axes_for_property, set_color_limits_for_axes_for_property,
     set_grid_enabled_for_axes_for_property, set_legend_for_axes_for_property,
-    set_minor_grid_enabled_for_axes_for_property,
+    set_legend_subset_for_axes_for_property, set_minor_grid_enabled_for_axes_for_property,
 };
 #[path = "property_mutation/figure.rs"]
 mod figure;
 #[path = "property_mutation/group_visibility.rs"]
 mod group_visibility;
 pub(crate) use figure::{
-    set_figure_background_color_for_property, set_figure_name_for_property,
+    screen_size_pixels, set_figure_background_color_for_property, set_figure_name_for_property,
     set_figure_number_title_for_property, set_figure_position_for_property,
-    set_figure_tag_for_property, set_figure_theme_for_property, set_figure_visible_for_property,
-    set_sg_title_properties_for_figure_for_property,
+    set_figure_tag_for_property, set_figure_theme_for_property, set_figure_units_for_property,
+    set_figure_user_data_for_property, set_figure_visible_for_property,
+    set_sg_title_properties_for_figure_for_property, AppFigureLanguage, FigureUnits,
 };
 #[path = "property_mutation/annotations.rs"]
 mod annotations;
@@ -69,7 +70,8 @@ pub(crate) use axis_limits::{
     set_axis_tick_formats_for_axes_for_property, set_axis_tick_labels_for_axes_for_property,
     set_axis_ticks_for_axes_for_property, set_axis_z_limits_preserving_selection_for_property,
     set_data_aspect_ratio_for_axes_for_property, set_log_modes_for_axes_for_property,
-    set_view_for_axes_for_property, set_y_axis_location_for_axes_for_property,
+    set_tick_label_interpreter_for_axes_for_property, set_view_for_axes_for_property,
+    set_y_axis_location_for_axes_for_property,
 };
 #[path = "property_mutation/selection.rs"]
 mod selection;

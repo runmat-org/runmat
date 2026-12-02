@@ -161,6 +161,7 @@ pub(super) fn convolution(
         stride,
         dilation,
         pad: padding(node, [height, width], [kh, kw], stride, dilation)?,
+        same: false,
         filters,
         has_bias: false,
         groups: None,
@@ -171,9 +172,13 @@ pub(super) fn convolution(
     Ok((spec, image([h, w, filters])?))
 }
 
-pub(super) fn average_pooling(
+/// AvgPool (average excluding out-of-bounds samples) or MaxPool, the
+/// semantics of MATLAB's averagePooling2dLayer (PaddingValue 'mean') and
+/// maxPooling2dLayer that importTensorFlowNetwork publishes.
+pub(super) fn pooling(
     node: &Node<'_>,
     [height, width, channels]: [usize; 3],
+    average: bool,
 ) -> Result<(pool::Spec, Geometry)> {
     require_nhwc(node)?;
     let kernel = required_pair(node, "ksize")?;
@@ -182,13 +187,22 @@ pub(super) fn average_pooling(
         kernel,
         stride,
         pad: padding(node, [height, width], kernel, stride, [1; 2])?,
-        reduction: pool::Reduction::Average,
+        same: false,
+        reduction: if average {
+            pool::Reduction::Average
+        } else {
+            pool::Reduction::Maximum
+        },
         // TensorFlow's average excludes all out-of-bounds coordinates.
-        policy: pool::WindowPolicy::FullExcludePadding,
+        policy: if average {
+            pool::WindowPolicy::FullExcludePadding
+        } else {
+            pool::WindowPolicy::Full
+        },
     };
     let [h, w] = spec
         .output_spatial([height, width])
-        .map_err(|_| Invalid("invalid TensorFlow AvgPool output geometry"))?;
+        .map_err(|_| Invalid("invalid TensorFlow pooling output geometry"))?;
     Ok((spec, image([h, w, channels])?))
 }
 

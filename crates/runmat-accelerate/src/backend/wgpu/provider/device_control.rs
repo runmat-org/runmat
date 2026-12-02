@@ -109,6 +109,17 @@ impl WgpuProvider {
     }
 }
 impl ProviderDeviceControl for WgpuProvider {
+    fn set_cache_policy(
+        &self,
+        policy: runmat_accelerate_api::GpuCachePolicy,
+    ) -> Option<Result<(), String>> {
+        let limit = Self::buffer_residency_policy_limit(policy);
+        Some(
+            self.allocations
+                .set_cache_policy(policy, limit)
+                .map_err(|error| error.to_string()),
+        )
+    }
     fn control_completion_tail_bytes(&self) -> Option<u64> {
         // The bounded progress channel/job slot is provider-owned backing
         // present before the request; only these request allocations can
@@ -129,9 +140,31 @@ impl ProviderDeviceControl for WgpuProvider {
         ProviderGpuDeviceFacts {
             name: &self.adapter_info.name,
             available,
+            cache_policy: self.allocations.cache_policy(),
             total_memory_bytes: None,
             available_memory_bytes: None,
             supports_double: Some(self.enabled_features.contains(wgpu::Features::SHADER_F64)),
+            adapter: Some(runmat_accelerate_api::ProviderGpuAdapterFacts {
+                backend: self.adapter_info.backend.to_str(),
+                vendor_id: self.adapter_info.vendor,
+                device_id: self.adapter_info.device,
+                driver: &self.adapter_info.driver,
+                driver_info: &self.adapter_info.driver_info,
+                cpu: self.adapter_info.device_type == wgpu::DeviceType::Cpu,
+                max_invocations_per_workgroup: self
+                    .adapter_limits
+                    .max_compute_invocations_per_workgroup,
+                max_workgroup_storage_bytes: self.adapter_limits.max_compute_workgroup_storage_size,
+                max_workgroup_size: [
+                    self.adapter_limits.max_compute_workgroup_size_x,
+                    self.adapter_limits.max_compute_workgroup_size_y,
+                    self.adapter_limits.max_compute_workgroup_size_z,
+                ],
+                max_workgroups_per_dimension: self
+                    .adapter_limits
+                    .max_compute_workgroups_per_dimension,
+                max_subgroup_size: self.adapter_limits.max_subgroup_size,
+            }),
         }
     }
     fn control_host_bytes(&self) -> Option<u64> {

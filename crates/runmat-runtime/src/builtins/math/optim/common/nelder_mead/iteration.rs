@@ -26,7 +26,7 @@ struct Completed {
     reason: Reason,
 }
 
-pub(in crate::builtins::math::optim) fn minimize<'a, O: Oracle + 'a, E: Events + 'a>(
+pub(crate) fn minimize<'a, O: Oracle + 'a, E: Events + 'a>(
     policy: Policy,
     initial: Initial,
     oracle: &'a mut O,

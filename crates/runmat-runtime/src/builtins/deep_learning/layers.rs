@@ -16,6 +16,7 @@ use super::{
     tensor_value,
 };
 
+pub(crate) mod image;
 pub(super) mod image_input;
 pub(super) mod spatial;
 
@@ -335,13 +336,14 @@ pub(super) async fn dropout_layer_builtin(
         let runtime = crate::context::legacy::active();
         dropout_probability_control(&value, runtime.as_ref(), FUNCTION).await?
     };
-    layer_object(
+    let layer = layer_object(
         DROPOUT_LAYER_CLASS,
         "Dropout",
         vec![("Probability", Value::Num(probability))],
         admitted_layer_options(rest, FUNCTION).await?,
         FUNCTION,
-    )
+    )?;
+    image::with_generated_description(layer)
 }
 
 pub(super) fn dropout_probability(value: &Value, function: &'static str) -> BuiltinResult<f64> {
@@ -434,6 +436,7 @@ pub(crate) fn serialized_layer_kind(
                 | DeepLearningLayerKind::GroupedConvolution2D
                 | DeepLearningLayerKind::OnnxFlatten
                 | DeepLearningLayerKind::KerasFlattenCStyle
+                | DeepLearningLayerKind::Flatten
                 | DeepLearningLayerKind::MaxPooling2D
                 | DeepLearningLayerKind::AveragePooling2D
                 | DeepLearningLayerKind::ClassificationOutput
@@ -533,6 +536,7 @@ pub(crate) fn reconcile_serialized_layer(
         | DeepLearningLayerKind::GroupedConvolution2D
         | DeepLearningLayerKind::OnnxFlatten
         | DeepLearningLayerKind::KerasFlattenCStyle
+        | DeepLearningLayerKind::Flatten
         | DeepLearningLayerKind::MaxPooling2D
         | DeepLearningLayerKind::AveragePooling2D
         | DeepLearningLayerKind::ClassificationOutput
@@ -701,7 +705,7 @@ pub(super) async fn global_average_pooling_1d_layer_builtin(
     )?;
     layer_object(
         GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS,
-        "Global Average Pooling 1D",
+        "1-D Global Average Pooling",
         vec![],
         admitted_layer_options(rest, "globalAveragePooling1dLayer").await?,
         "globalAveragePooling1dLayer",
@@ -942,7 +946,7 @@ pub(super) async fn convolution_1d_layer_builtin(
     let num_filters = metadata_size(&num_filters, "convolution1dLayer", "numFilters")?;
     layer_object(
         CONVOLUTION_1D_LAYER_CLASS,
-        "Convolution 1D",
+        "1-D Convolution",
         vec![
             ("FilterSize", Value::Num(filter_size as f64)),
             ("NumFilters", Value::Num(num_filters as f64)),

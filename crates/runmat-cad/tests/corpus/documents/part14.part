@@ -1,5 +1,4 @@
-runmat 0.7
-std 1
+import { aluminum } from "../materials.module"
 
 part bracket {
     input width : length = 80 mm
@@ -24,13 +23,13 @@ part bracket {
         l3 = line(start = [input.thickness + 2 mm, 40 mm + input.go], end = [input.thickness - input.gdep, 40 mm + input.go])
         l4 = line(start = [input.thickness - input.gdep, 40 mm + input.go], end = [input.thickness - input.gdep, 40 mm + input.gi])
     }
-    feature groove = revolve(profile = sketch.s_gr, axis = axis.gaxis, angle = 360 deg, mode = cut, suppressed)
+    feature groove = revolve(profile = sketch.s_gr, axis = axis.gaxis, angle = 360 deg, mode = cut, suppressed = true)
 
-    output bracket = { body = feature.body.body, part_number = "BR-100", material = "material.aluminum" }
+    output bracket = { body = feature.body.body, part_number = "BR-100", material = material.aluminum }
 
     region g_out : face = { select = [feature.groove.face.side(s_gr.l3)], expect = exactly_one }
     region g_in : face = { select = [feature.groove.face.side(s_gr.l1)], expect = exactly_one }
     region g_floor : face = { select = [feature.groove.face.side(s_gr.l4)], expect = exactly_one }
-    region blk_top_pieces : face = { select = [feature.body.face.end], expect = at_least_one }
+    region blk_top_pieces : face = { select = [feature.body.face.end], expect = one_or_more }
     region blk_top_one : face = { select = [feature.body.face.end], expect = exactly_one }
 }
