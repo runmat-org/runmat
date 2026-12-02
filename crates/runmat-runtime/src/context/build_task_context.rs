@@ -9,6 +9,7 @@ mod pcode_task;
 mod incremental;
 mod project;
 mod result;
+mod task_group;
 
 pub use arguments::{
     prepare_build_task_invocation_arguments, RuntimeBuildTaskArgumentGroup,
@@ -32,6 +33,9 @@ pub use mex_task::{run_mex_task, MexTaskSettings};
 pub(crate) use pcode_task::planned_pcode_files;
 pub use pcode_task::{run_pcode_task, PcodeTaskSettings};
 pub use result::{BuildTaskResultState, BuildTaskResultView};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use task_group::construct as construct_task_group;
+pub use task_group::AuthoredTaskGroup;
 
 use super::RuntimeContext;
 use crate::class_registry::{ClassRegistration, RuntimeClass, RuntimeProperty};
@@ -55,6 +59,7 @@ pub(crate) fn is_installed_build_task_snapshot_class(class: &ClassIdentity) -> b
         ACTION,
         incremental::FILES,
         project::PROJECT,
+        task_group::GROUP,
     ]
     .into_iter()
     .chain(builtin_tasks::CLASSES)
@@ -363,19 +368,25 @@ impl RuntimeContext {
             .property("DefaultTasks")
             .ok_or_else(|| invalid("the authored plan has no DefaultTasks property"))?;
         let defaults = decode_task_names(defaults, "DefaultTasks")?;
-        let array = task_array(authored)?;
-        let mut tasks = Vec::with_capacity(array.data().len());
-        for task in array.data() {
+        // A task group runs as its members; each member also depends on
+        // the group's Dependencies.
+        let (leaves, groups) = task_group::leaf_tasks(authored)?;
+        let mut tasks = Vec::with_capacity(leaves.len());
+        for leaf in leaves {
             check_cancellation(self)?;
-            let task = task_object(task)?;
+            let task = leaf.task;
+            let mut dependencies =
+                decode_task_names(task_property(task, "Dependencies")?, "Dependencies")?;
+            for name in leaf.group_dependencies {
+                if !dependencies.contains(&name) {
+                    dependencies.push(name);
+                }
+            }
             tasks.push(AuthoredBuildTask {
                 name: task_name(task)?,
                 description: string_scalar(task_property(task, "Description")?)
                     .ok_or_else(|| invalid("Description must be a string scalar"))?,
-                dependencies: decode_task_names(
-                    task_property(task, "Dependencies")?,
-                    "Dependencies",
-                )?,
+                dependencies,
                 callbacks: action_callbacks(self, task_property(task, "Actions")?)?,
                 incremental: task_incremental(task)?,
                 builtin: builtin_tasks::decode(self, task)?,
@@ -383,7 +394,11 @@ impl RuntimeContext {
         }
         check_cancellation(self)?;
         graph::add_authored_output_dependencies(&mut tasks);
-        Ok(AuthoredBuildPlan { defaults, tasks })
+        Ok(AuthoredBuildPlan {
+            defaults,
+            tasks,
+            groups,
+        })
     }
 
     #[doc(hidden)]
@@ -426,7 +441,9 @@ fn plan_root_text(plan: &runmat_value::ObjectInstance) -> Option<&runmat_value::
 #[doc(hidden)]
 pub struct AuthoredBuildPlan<'a> {
     pub defaults: Vec<String>,
+    /// Every task that runs; a group's members stand in for the group.
     pub tasks: Vec<AuthoredBuildTask<'a>>,
+    pub groups: Vec<AuthoredTaskGroup>,
 }
 
 #[doc(hidden)]
@@ -515,6 +532,7 @@ fn task_object(value: &Value) -> BuiltinResult<&runmat_value::ObjectInstance> {
     match value {
         Value::Object(task)
             if task.class_name().is(TASK)
+                || task_group::is_group(task)
                 || builtin_tasks::CLASSES
                     .into_iter()
                     .any(|class| task.class_name().is(class)) =>
@@ -623,6 +641,9 @@ pub(crate) fn plan_named_task(
     plan: &Value,
     name: &str,
 ) -> BuiltinResult<RootedValue> {
+    if task_group::split_member_name(name).is_some() {
+        return RootedValue::in_context(task_group::named_member(plan, name)?.clone(), runtime);
+    }
     let mut found = None;
     for task in task_array(plan)?.data() {
         check_cancellation(runtime)?;
@@ -767,6 +788,9 @@ fn normalize_task_with_actions(
     if key.is_some() {
         validate_task_name(name)?;
     }
+    if task_group::is_group(task) {
+        return task_group::normalize(runtime, task, name);
+    }
     let description = value_text_scalar_string(task_property(task, "Description")?)
         .ok_or_else(|| invalid("Description must be a string scalar or character row"))?;
     let dependencies = decode_task_names(task_property(task, "Dependencies")?, "Dependencies")?;
@@ -813,6 +837,28 @@ fn normalize_task_with_actions(
     fields(runtime, class, &values)
 }
 
+/// Give a group member its full `group:task` name without checking it as a
+/// Plan key.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn normalize_member_name(
+    runtime: &RuntimeContext,
+    value: &Value,
+    full: &str,
+) -> BuiltinResult<RootedValue> {
+    let renamed = normalize_task_with_actions(runtime, value, None, None)?;
+    let Value::Object(object) = renamed.value() else {
+        return Err(invalid("expected a selected matlab.buildtool.Task value"));
+    };
+    let mut builder = object
+        .clone()
+        .into_unbounded_builder()
+        .map_err(|_| invalid("Task values require an ordinary value generation"))?;
+    *builder
+        .property_mut("Name")
+        .ok_or_else(|| invalid("selected task has no Name property"))? = Value::string(full);
+    RootedValue::in_context(Value::Object(builder.finish()), runtime)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn propose_named_task(
     runtime: &RuntimeContext,
@@ -820,7 +866,17 @@ pub(crate) fn propose_named_task(
     key: &str,
     rhs: &Value,
 ) -> BuiltinResult<RootedValue> {
-    let authored = normalize_task_edit(runtime, rhs, Some(key))?;
+    // `plan("group:task") = task` edits the group stored under `group`.
+    let (key, authored) = if task_group::split_member_name(key).is_some() {
+        let (group, value) = task_group::propose_member(runtime, plan, key, rhs)?;
+        (std::borrow::Cow::Owned(group), value)
+    } else {
+        (
+            std::borrow::Cow::Borrowed(key),
+            normalize_task_edit(runtime, rhs, Some(key))?,
+        )
+    };
+    let key = key.as_ref();
     let old = task_array(plan)?.data();
     let mut replacement = None;
     for (index, value) in old.iter().enumerate() {
@@ -903,9 +959,9 @@ pub(crate) fn validate_detached_build_plan_edit(
                 "editing a loaded Plan requires its issuing program service",
             ));
         }
-        for task in task_array(plan)?.data() {
+        for leaf in task_group::leaf_tasks(plan)?.0 {
             check_cancellation(runtime)?;
-            let actions = task_actions_array(task_property(task_object(task)?, "Actions")?)?;
+            let actions = task_actions_array(task_property(leaf.task, "Actions")?)?;
             if !actions.data().is_empty() {
                 return Err(crate::build_runtime_error(
                     "editing a Plan with executable actions requires its selected BuildFile",
@@ -1012,10 +1068,17 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
     use crate::class_registry::{
         get_class, issue_builtin_class_in_context, register_builtin_class,
     };
-    for class in [CONTEXT, PLAN, TASK, ACTION, incremental::FILES]
-        .into_iter()
-        .chain(builtin_tasks::CLASSES)
-        .map(StaticClassIdentity::owned)
+    for class in [
+        CONTEXT,
+        PLAN,
+        TASK,
+        ACTION,
+        incremental::FILES,
+        task_group::GROUP,
+    ]
+    .into_iter()
+    .chain(builtin_tasks::CLASSES)
+    .map(StaticClassIdentity::owned)
     {
         if get_class(&class).is_some() && issue_builtin_class_in_context(runtime, &class).is_none()
         {
@@ -1054,6 +1117,11 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                 CONTEXT,
                 Some(runmat_types::standard::HANDLE.owned()),
                 &["Task", "Plan"][..],
+            ),
+            (
+                task_group::GROUP,
+                Some(TASK.owned()),
+                &[task_group::MEMBERS][..],
             ),
         ]
         .into_iter()
@@ -1127,10 +1195,17 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
             );
         }
     });
-    for class in [CONTEXT, PLAN, TASK, ACTION, incremental::FILES]
-        .into_iter()
-        .chain(builtin_tasks::CLASSES)
-        .map(StaticClassIdentity::owned)
+    for class in [
+        CONTEXT,
+        PLAN,
+        TASK,
+        ACTION,
+        incremental::FILES,
+        task_group::GROUP,
+    ]
+    .into_iter()
+    .chain(builtin_tasks::CLASSES)
+    .map(StaticClassIdentity::owned)
     {
         if issue_builtin_class_in_context(runtime, &class).is_none() {
             return Err(invalid("the build task snapshot class is unavailable"));

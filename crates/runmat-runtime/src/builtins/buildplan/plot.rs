@@ -45,8 +45,8 @@ async fn plan_plot(
         return Err(invalid_input());
     }
     let options = arguments.iter().skip(1).cloned().collect::<Vec<_>>();
-    parse_options(&options)?;
-    let layout = layout(&crate::context::plan_dependency_graph(plan)?)?;
+    let show_all = parse_options(&options)?;
+    let layout = layout(&crate::context::plan_dependency_graph(plan, show_all)?)?;
     draw(&layout).await?;
     Ok(Value::output_list(Vec::new()))
 }
@@ -58,8 +58,8 @@ fn invalid_input() -> crate::RuntimeError {
     )
 }
 
-/// Accept `ShowAllTasks=tf`. RunMat plans have no task groups, so both
-/// values draw every task.
+/// Accept `ShowAllTasks=tf`: true draws each task group's members, false
+/// (the default) draws one node per group.
 fn parse_options(options: &[Value]) -> BuiltinResult<bool> {
     use crate::builtins::common::validation::value_text_scalar_string;
     match options {

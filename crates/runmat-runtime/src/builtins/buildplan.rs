@@ -281,6 +281,61 @@ fn buildtool_task(
     )
 }
 
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.TaskGroup",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+fn buildtool_task_group(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "TaskGroup construction",
+        "TaskGroup values require unrestricted workspace",
+    )?;
+    let invalid_options = || {
+        error(
+            "RunMat:buildplan:InvalidTaskGroupOptions",
+            "TaskGroup(tasks) accepts the options TaskNames, Description and Dependencies",
+        )
+    };
+    let mut values = arguments.iter();
+    let tasks = values.next().ok_or_else(|| {
+        error(
+            "RunMat:buildplan:InvalidTaskGroupOptions",
+            "TaskGroup requires a row vector of matlab.buildtool.Task values",
+        )
+    })?;
+    let mut names = None;
+    let mut description = None;
+    let mut dependencies = None;
+    while let Some(name) = values.next() {
+        let name = value_text_scalar_string(name).ok_or_else(invalid_options)?;
+        let value = values.next().ok_or_else(invalid_options)?;
+        if name.eq_ignore_ascii_case("TaskNames") && names.is_none() {
+            names = Some(crate::context::decode_task_names(value, "TaskNames")?);
+        } else if name.eq_ignore_ascii_case("Description") && description.is_none() {
+            description = Some(value_text_scalar_string(value).ok_or_else(invalid_options)?);
+        } else if name.eq_ignore_ascii_case("Dependencies") && dependencies.is_none() {
+            dependencies = Some(value);
+        } else {
+            return Err(invalid_options());
+        }
+    }
+    crate::context::construct_task_group(
+        runtime,
+        tasks,
+        names,
+        description.as_deref().unwrap_or_default(),
+        dependencies,
+    )
+}
+
 /// Construct a task of a built-in class. Its action is selected by the class,
 /// so it holds no callable.
 fn builtin_task(

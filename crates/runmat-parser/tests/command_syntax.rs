@@ -130,7 +130,7 @@ fn buildtool_command_preserves_task_order_options_and_path_literals() {
         assert!(matches!(
             command(source),
             Ok(BuildToolCommand {
-                action: BuildToolAction::List,
+                action: BuildToolAction::ListAll,
                 ..
             })
         ));

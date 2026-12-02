@@ -1907,6 +1907,8 @@ pub struct RuntimeBuildPlanRunOptions {
 pub struct RuntimeBuildToolTask {
     pub name: String,
     pub description: String,
+    /// A member of a task group, listed only by `buildtool -tasks all`.
+    pub group_member: bool,
 }
 
 /// Session-owned authority over the exact immutable executable active in an invocation.

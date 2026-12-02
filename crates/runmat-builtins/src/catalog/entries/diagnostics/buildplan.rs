@@ -7,6 +7,7 @@ use runmat_types::{
 
 mod builtin_tasks;
 mod loaded_plan;
+mod task_group;
 use builtin_tasks::{
     CLEAN_TASK_ENTRY, CODE_ISSUES_TASK_ENTRY, MEX_TASK_ENTRY, PCODE_TASK_ENTRY, TEST_TASK_ENTRY,
 };
@@ -483,4 +484,5 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TEST_TASK_ENTRY,
     &PCODE_TASK_ENTRY,
     &MEX_TASK_ENTRY,
+    &task_group::TASK_GROUP_ENTRY,
 ];

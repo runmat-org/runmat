@@ -47,6 +47,7 @@ impl BuiltinObjectArrayFamily {
                 standard::BUILD_TEST_TASK,
                 standard::BUILD_PCODE_TASK,
                 standard::BUILD_MEX_TASK,
+                standard::BUILD_TASK_GROUP,
             ]
             .into_iter()
             .find(|&member| class.is(member)),

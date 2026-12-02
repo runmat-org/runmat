@@ -11,13 +11,13 @@ pub(crate) use build_task_context::parse_builtin_task_constructor;
 pub use build_task_context::StandaloneBuildPlanLocation;
 pub use build_task_context::{
     build_task_callback_key, prepare_build_task_invocation_arguments, AuthoredBuildPlan,
-    AuthoredBuildTask, BuildPlanProjectProjection, BuildPlanSnapshot, BuildTaskResultState,
-    BuildTaskResultView, BuildTaskSnapshot, RuntimeBuildTaskArgumentGroup,
+    AuthoredBuildTask, AuthoredTaskGroup, BuildPlanProjectProjection, BuildPlanSnapshot,
+    BuildTaskResultState, BuildTaskResultView, BuildTaskSnapshot, RuntimeBuildTaskArgumentGroup,
     RuntimeBuildTaskArguments,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use build_task_context::{
-    builtin_build_plan_definition, decode_show_all_tasks, decode_task_names,
+    builtin_build_plan_definition, construct_task_group, decode_show_all_tasks, decode_task_names,
     normalize_plan_default_tasks, normalize_task_edit, plan_dependency_graph, plan_named_task,
     propose_named_task, replace_task_action_at, replace_task_actions, task_action_count,
     task_action_inputs, validate_detached_build_plan_edit, validate_plan_index_receiver,

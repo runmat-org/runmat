@@ -120,7 +120,7 @@ const SHOW_ALL_TASKS_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Optional,
     default: Some("false"),
-    description: "Name-value option, logical or numeric 0 or 1. When true, plot the tasks inside task groups. RunMat plans have no task groups, so both values plot every task.",
+    description: "Name-value option, logical or numeric 0 or 1. When true, plot each member of a task group as its own node; when false (the default), plot each group as one node.",
 };
 const PLOT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
@@ -233,7 +233,7 @@ const fn plan_plot_entry() -> BuiltinCatalogEntry {
                     "`plot(plan)` draws one node per task, labeled with the task name, in the current axes. An edge with an arrowhead runs from each task to every task it depends on, so edges point from dependent tasks to depended-on tasks. Tasks that no other task depends on sit in the top layer, and each task sits one layer below the lowest task that depends on it.",
                     "`plot` returns no output. A plan with cyclic task dependencies raises `RunMat:buildplan:CyclicDependencies` and draws nothing.",
                     "Edges come from each task's `Dependencies` and from every task whose `Outputs` appear in its `Inputs`, so `plan(\"archive\").Inputs = plan(\"mex\").Outputs` draws an edge from `archive` to `mex`.",
-                    "`ShowAllTasks=true` plots the tasks inside task groups. RunMat plans have no task groups, so `plot(plan, ShowAllTasks=true)` and `plot(plan)` draw the same graph.",
+                    "`plot(plan)` draws each task group as one node, with the edges of its members to tasks outside the group. `ShowAllTasks=true` draws each member of a group as its own node, named `group:task`; an edge to a group then points to every member.",
                 ],
             }],
             ..entry.documentation

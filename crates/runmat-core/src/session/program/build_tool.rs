@@ -753,10 +753,12 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
         self.check_selected(runtime)?;
         let tasks = self
             .plan
-            .tasks()
+            .listed_tasks(true)
+            .into_iter()
             .map(|task| RuntimeBuildToolTask {
-                name: task.name().to_owned(),
-                description: task.description().to_owned(),
+                name: task.name.to_owned(),
+                description: task.description.to_owned(),
+                group_member: task.group_member,
             })
             .collect();
         self.check_selected(runtime)?;

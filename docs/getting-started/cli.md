@@ -472,7 +472,9 @@ plan("test") = matlab.buildtool.tasks.TestTask("tests", SourceFiles="source");
 plan("test").Dependencies = "check";
 ```
 
-`plot(plan)` draws the plan as a dependency graph in the current axes: one labeled node per task, and an arrow from each task to each task it depends on. A task depends on the tasks named in its `Dependencies` and on every task whose `Outputs` appear in its `Inputs`, so `plan("archive").Inputs = plan("mex").Outputs` draws an arrow from `archive` to `mex`. Tasks that no task depends on are in the top row. A plan with a dependency cycle raises `RunMat:buildplan:CyclicDependencies`. `plot(plan, ShowAllTasks=true)` draws the same graph, because RunMat plans have no task groups.
+`plot(plan)` draws the plan as a dependency graph in the current axes: one labeled node per task, and an arrow from each task to each task it depends on. A task depends on the tasks named in its `Dependencies` and on every task whose `Outputs` appear in its `Inputs`, so `plan("archive").Inputs = plan("mex").Outputs` draws an arrow from `archive` to `mex`. Tasks that no task depends on are in the top row. A plan with a dependency cycle raises `RunMat:buildplan:CyclicDependencies`. A task group is one node; `plot(plan, ShowAllTasks=true)` draws each member of a group as its own node.
+
+A task group runs several tasks under one name. `plan("mex:explore") = task` adds the task `explore` to the group `mex` (and creates the group), and `plan("mex") = matlab.buildtool.TaskGroup([t1 t2], TaskNames=["explore" "yprime"])` stores a whole group. `plan("mex").Tasks` is the group's row of member tasks, and `plan("mex").Description` and `plan("mex").Dependencies` describe the group; the group's dependencies apply to each member. `buildtool mex` runs every member and `buildtool mex:explore` runs one; a task whose `Dependencies` include `"mex"` runs after every member, and `-skip mex` skips them all. `buildtool -tasks` lists a group as one line and `buildtool -tasks all` (`runmat buildtool --tasks all`) also lists the members. Groups do not nest: a name with two colons raises `RunMat:buildplan:NestedTaskGroup`.
 
 These statements request no output and leave `ans` unchanged. A variable, local function or path function named `buildtool` takes precedence, as in MATLAB. The language route requires verified absence of a MATLAB Project or an already admitted open Project for the exact capture. It does not grant permission to run startup files. In a script, `plan = buildfile` (a call to the `buildfile.m` function, as in the MATLAB examples) or `plan = matlab.buildtool.Plan.load` loads the BuildFile's Plan and `result = run(plan, ...)` runs it and returns a `matlab.buildtool.BuildResult`.
 
@@ -480,7 +482,7 @@ Engineering gaps in the language route, tracked for 0.7.3:
 
 - `-parallel` runs the build serially and warns (`RunMat:BuildTool:ParallelUnavailable`); running tasks on process pool workers is not built yet.
 - `-ui` warns (`RunMat:BuildTool:TestBrowserUnavailable`) and shows results in the Command Window, because RunMat has no Test Browser.
-- Task groups (`plan("mex:explore")`, `MexTask.forEachFile`), the `CodeIssuesTask` options `Configuration` and `Results`, the `TestTask` options other than `SourceFiles`, `IncludeSubfolders` and `Tag`, and task arguments for `CleanTask` are not available yet.
+- Nested task groups, the `CodeIssuesTask` options `Configuration` and `Results`, the `TestTask` options other than `SourceFiles`, `IncludeSubfolders` and `Tag`, and task arguments for `CleanTask` are not available yet.
 - An unsuppressed `plan` or `task` statement prints the compact `matlab.buildtool.Plan(props=4)` form instead of the MATLAB property list.
 
 ## Color and Terminal Output

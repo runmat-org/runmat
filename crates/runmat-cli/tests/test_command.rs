@@ -1534,3 +1534,184 @@ end
     let (ok, all) = run_runmat_in(&project, &["buildtool", "all"]);
     assert!(!ok && all.contains("** Failed all"), "{all}");
 }
+
+/// Task groups as in the R2026a "Create Groups of Tasks" page and the
+/// `matlab.buildtool.TaskGroup` reference page (with plain Tasks in place of
+/// MexTask): `group:task` keys, `plan("mex").Tasks`, running a group or a
+/// member, a task depending on a group, group Dependencies, `-skip` of a
+/// group, `-tasks` and `-tasks all`, and `plot(plan, ShowAllTasks=tf)`.
+#[test]
+fn buildtool_task_groups_follow_the_documented_examples() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+import matlab.buildtool.Task
+import matlab.buildtool.TaskGroup
+plan = buildplan(localfunctions);
+plan("mex:arrayProduct") = Task(Description="Build arrayProduct MEX file", Actions=@buildArrayProduct);
+plan("mex:yprime") = Task(Description="Build yprime MEX file", Actions=@buildYprime);
+plan("mex").Description = "Build MEX files";
+plan("test").Dependencies = "mex";
+plan("docs") = TaskGroup([Task(Actions=@buildGuide) Task(Actions=@buildApi)], ...
+    TaskNames=["guide" "api"], Description="Build docs", Dependencies="setup");
+plan.DefaultTasks = "test";
+end
+function setupTask(~)
+% Prepare the docs
+disp('setup ran');
+end
+function testTask(~)
+% Run the tests
+disp('test ran');
+end
+function buildArrayProduct(~)
+disp('arrayProduct ran');
+end
+function buildYprime(~)
+disp('yprime ran');
+end
+function buildGuide(~)
+disp('guide ran');
+end
+function buildApi(~)
+disp('api ran');
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("groupcheck.m"),
+        r#"
+plan = matlab.buildtool.Plan.load;
+g = plan("mex");
+assert(strcmp(class(g), 'matlab.buildtool.TaskGroup'), class(g));
+assert(isa(g, 'matlab.buildtool.Task'), 'TaskGroup is a Task in R2026a');
+assert(g.Name == "mex" && g.Description == "Build MEX files", 'group name and description');
+assert(numel(g.Tasks) == 2, 'two members');
+assert(isequal([g.Tasks.Name], ["mex:arrayProduct" "mex:yprime"]), strjoin([g.Tasks.Name], ' '));
+assert(plan("mex:yprime").Description == "Build yprime MEX file", 'member by group:task');
+assert(isequal(plan("test").Dependencies, "mex"), 'depends on the group');
+d = plan("docs");
+assert(isequal(d.Dependencies, "setup") && isequal([d.Tasks.Name], ["docs:guide" "docs:api"]), 'TaskGroup options');
+u = matlab.buildtool.TaskGroup([matlab.buildtool.Task matlab.buildtool.Task]);
+assert(u.Name == "" && isequal([u.Tasks.Name], ["task1" "task2"]), 'default TaskNames');
+try
+    matlab.buildtool.TaskGroup([matlab.buildtool.Task matlab.buildtool.Task], TaskNames="one");
+    error('a short TaskNames was accepted');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:buildplan:InvalidTaskNames'), err.identifier);
+end
+try
+    plan("a:b:c") = matlab.buildtool.Task;
+    error('a nested group name was accepted');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:buildplan:NestedTaskGroup'), err.identifier);
+end
+plot(plan);
+names = string(get(findobj(gca, 'Type', 'text'), 'String'));
+assert(isequal(sort(names(:))', ["docs" "mex" "setup" "test"]), strjoin(names, ' '));
+plot(plan, ShowAllTasks=true);
+names = string(get(findobj(gca, 'Type', 'text'), 'String'));
+assert(isequal(sort(names(:))', ["docs:api" "docs:guide" "mex:arrayProduct" "mex:yprime" "setup" "test"]), strjoin(names, ' '));
+disp('groups ok');
+"#,
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&project)
+            .env(
+                "RUNMAT_PACKAGE_CACHE_DIR",
+                workspace.path().join("package-cache"),
+            )
+            .args(["--color", "never", "--no-jit", "--plot-mode", "headless"])
+            .args(arguments)
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        (output.status.success(), text)
+    };
+    let ran = |text: &str, task: &str| text.contains(&format!("{task} ran"));
+
+    let (ok, listed) = run(&["buildtool", "--tasks"]);
+    assert!(ok, "{listed}");
+    assert!(listed.contains("mex - Build MEX files"), "{listed}");
+    assert!(listed.contains("docs - Build docs"), "{listed}");
+    assert!(
+        !listed.contains("mex:yprime"),
+        "-tasks lists a group once\n{listed}"
+    );
+    let (ok, all) = run(&["buildtool", "--tasks", "all"]);
+    assert!(ok, "{all}");
+    assert!(
+        all.contains("mex:arrayProduct - Build arrayProduct MEX file")
+            && all.contains("mex:yprime - Build yprime MEX file")
+            && all.contains("docs:guide"),
+        "-tasks all lists group members\n{all}"
+    );
+    let mex = all.find("mex - Build MEX files").unwrap();
+    assert!(all.find("mex:arrayProduct").unwrap() > mex, "{all}");
+
+    // Running a group runs each member; a member runs alone.
+    let (ok, group) = run(&["buildtool", "mex"]);
+    assert!(
+        ok && ran(&group, "arrayProduct") && ran(&group, "yprime"),
+        "{group}"
+    );
+    assert!(!ran(&group, "test"), "{group}");
+    let (ok, member) = run(&["buildtool", "mex:yprime"]);
+    assert!(
+        ok && ran(&member, "yprime") && !ran(&member, "arrayProduct"),
+        "{member}"
+    );
+    assert!(member.contains("** Finished mex:yprime"), "{member}");
+
+    // test depends on the group, so both members run first.
+    let (ok, default) = run(&["buildtool"]);
+    assert!(ok, "{default}");
+    let order = ["arrayProduct ran", "yprime ran", "test ran"].map(|line| {
+        default
+            .find(line)
+            .unwrap_or_else(|| panic!("{line}\n{default}"))
+    });
+    assert!(order[0] < order[1] && order[1] < order[2], "{default}");
+
+    // The group's Dependencies apply to each member.
+    let (ok, docs) = run(&["buildtool", "docs:api"]);
+    assert!(
+        ok && ran(&docs, "setup") && ran(&docs, "api") && !ran(&docs, "guide"),
+        "{docs}"
+    );
+    assert!(
+        docs.find("setup ran").unwrap() < docs.find("api ran").unwrap(),
+        "{docs}"
+    );
+
+    // Skipping a group skips every member.
+    let (ok, skipped) = run(&["buildtool", "--skip", "mex", "test"]);
+    assert!(ok && ran(&skipped, "test"), "{skipped}");
+    assert!(
+        !ran(&skipped, "arrayProduct") && !ran(&skipped, "yprime"),
+        "{skipped}"
+    );
+
+    // In-language buildtool -tasks all, and the value checks.
+    std::fs::write(
+        project.join("listcheck.m"),
+        "buildtool -tasks\nbuildtool -tasks all\n",
+    )
+    .unwrap();
+    let (ok, language) = run(&["listcheck.m"]);
+    assert!(ok, "{language}");
+    assert_eq!(language.matches("mex:yprime").count(), 1, "{language}");
+    let (ok, checked) = run(&["groupcheck.m"]);
+    assert!(ok && checked.contains("groups ok"), "{checked}");
+}
