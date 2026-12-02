@@ -11,6 +11,13 @@ use crate::BuiltinResult;
 use runmat_types::StaticClassIdentity;
 use runmat_value::{ObjectInstance, StringArray, Value};
 
+/// The properties a built-in task class adds, with the rooted values that
+/// keep its FileCollection properties alive until the task value holds them.
+type TaskPropertyValues = (
+    Vec<(&'static str, Value)>,
+    Vec<crate::execution::RootedValue>,
+);
+
 pub(super) const CLEAN: StaticClassIdentity = runmat_types::standard::BUILD_CLEAN_TASK;
 pub(super) const CODE_ISSUES: StaticClassIdentity = runmat_types::standard::BUILD_CODE_ISSUES_TASK;
 pub(super) const TEST: StaticClassIdentity = runmat_types::standard::BUILD_TEST_TASK;
@@ -110,10 +117,7 @@ impl BuiltInBuildTask {
         &self,
         runtime: &RuntimeContext,
         root: &str,
-    ) -> BuiltinResult<(
-        Vec<(&'static str, Value)>,
-        Vec<crate::execution::RootedValue>,
-    )> {
+    ) -> BuiltinResult<TaskPropertyValues> {
         if let Self::Pcode(settings) = self {
             let files = super::incremental::file_collection(runtime, root, &settings.pcode_files)?;
             return Ok((
@@ -364,10 +368,10 @@ pub(crate) fn parse_constructor<'a>(
 /// `PcodeTask(source, outputFolder, Name=Value)`. `PcodeFiles` is filled in
 /// by the caller, which can read the filesystem.
 #[cfg(not(target_arch = "wasm32"))]
-fn parse_pcode_constructor<'a>(
-    arguments: &'a [Value],
+fn parse_pcode_constructor(
+    arguments: &[Value],
     is_option_name: impl Fn(&Value) -> bool,
-) -> BuiltinResult<(BuiltInBuildTask, Option<String>, Option<&'a Value>)> {
+) -> BuiltinResult<(BuiltInBuildTask, Option<String>, Option<&Value>)> {
     use crate::builtins::common::validation::value_text_scalar_string;
     let (Some(source), Some(output)) = (arguments.first(), arguments.get(1)) else {
         return Err(invalid(

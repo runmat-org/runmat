@@ -1151,7 +1151,8 @@ function plan = buildfile
 plan = buildplan(localfunctions);
 plan("clean") = matlab.buildtool.tasks.CleanTask;
 plan("mex").Description = "Build MEX files";
-plan("archive").Dependencies = "mex";
+plan("mex").Outputs = "toolbox/arrayProduct.mexa64";
+plan("archive").Inputs = plan("mex").Outputs;
 end
 function mexTask(~)
 end
@@ -1171,7 +1172,18 @@ for k = 1:numel(t)
     names(k) = string(get(t(k), 'String'));
 end
 assert(isequal(sort(names), ["archive" "clean" "mex"]), 'one label per task');
-assert(numel(findobj(gca, 'Type', 'line')) == 2, 'one node series and one edge series');
+lines = findobj(gca, 'Type', 'line');
+assert(numel(lines) == 2, 'one node series and one edge series');
+% archive's Inputs are mex's Outputs, so an edge runs from archive (top
+% row) down to mex (second row), as in the R2026a example.
+edgeY = [];
+for k = 1:numel(lines)
+    y = get(lines(k), 'YData');
+    if numel(y) > 3
+        edgeY = y(~isnan(y));
+    end
+end
+assert(~isempty(edgeY) && min(edgeY) < -0.8, 'inferred archive -> mex edge');
 plot(plan, ShowAllTasks=true);
 assert(numel(findobj(gca, 'Type', 'text')) == 3, 'ShowAllTasks plots every task');
 plot(plan, 'ShowAllTasks', false);

@@ -471,7 +471,7 @@ plan("test") = matlab.buildtool.tasks.TestTask("tests", SourceFiles="source");
 plan("test").Dependencies = "check";
 ```
 
-`plot(plan)` draws the plan as a dependency graph in the current axes: one labeled node per task, and an arrow from each task to each task it depends on. Tasks that no task depends on are in the top row. A plan with a dependency cycle raises `RunMat:buildplan:CyclicDependencies`. `plot(plan, ShowAllTasks=true)` draws the same graph, because RunMat plans have no task groups.
+`plot(plan)` draws the plan as a dependency graph in the current axes: one labeled node per task, and an arrow from each task to each task it depends on. A task depends on the tasks named in its `Dependencies` and on every task whose `Outputs` appear in its `Inputs`, so `plan("archive").Inputs = plan("mex").Outputs` draws an arrow from `archive` to `mex`. Tasks that no task depends on are in the top row. A plan with a dependency cycle raises `RunMat:buildplan:CyclicDependencies`. `plot(plan, ShowAllTasks=true)` draws the same graph, because RunMat plans have no task groups.
 
 These statements request no output and leave `ans` unchanged. A variable, local function or path function named `buildtool` takes precedence, as in MATLAB. The language route requires verified absence of a MATLAB Project or an already admitted open Project for the exact capture. It does not grant permission to run startup files. In a script, `plan = matlab.buildtool.Plan.load` loads the nearest BuildFile's Plan and `result = run(plan, ...)` runs it and returns a `matlab.buildtool.BuildResult`.
 
@@ -479,7 +479,7 @@ Engineering gaps in the language route, tracked for 0.7.3:
 
 - `-parallel` runs the build serially and warns (`RunMat:BuildTool:ParallelUnavailable`); running tasks on process pool workers is not built yet.
 - `-ui` warns (`RunMat:BuildTool:TestBrowserUnavailable`) and shows results in the Command Window, because RunMat has no Test Browser.
-- `MexTask`, task groups (`plan("mex:explore")`, `MexTask.forEachFile`), dependencies inferred from one task's `Outputs` used as another task's `Inputs`, the `CodeIssuesTask` options `Configuration` and `Results`, the `TestTask` options other than `SourceFiles` and `IncludeSubfolders`, and task arguments for `CleanTask` are not available yet.
+- `MexTask`, task groups (`plan("mex:explore")`, `MexTask.forEachFile`), ordering a build by the dependency that one task's `Outputs` used as another task's `Inputs` create (`plot(plan)` already draws it; list the producing task in `Dependencies` to run it first), the `CodeIssuesTask` options `Configuration` and `Results`, the `TestTask` options other than `SourceFiles` and `IncludeSubfolders`, and task arguments for `CleanTask` are not available yet.
 - An unsuppressed `plan` or `task` statement prints the compact `matlab.buildtool.Plan(props=4)` form instead of the MATLAB property list.
 
 ## Color and Terminal Output
