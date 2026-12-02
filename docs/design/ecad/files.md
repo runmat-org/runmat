@@ -139,3 +139,8 @@ Endpoints are `U1.VIN`, `"C1.1"`, `net.GND`, `"net.+3V3"`, `port.IN`, `bus.D.D0`
 | [Board layout](/docs/ecad/layout) | every `.circuit.layout` statement and the design rules |
 | [Footprints](/docs/ecad/footprints) | generator strings, `footprint` and `symbol` declarations, library files |
 | [Fabrication outputs and netlists](/docs/ecad/fabrication) | the fabrication set and netlists |
+
+## Read next
+
+- [Sheets, hierarchy and channels](/docs/ecad/circuit/sheets-and-channels)
+- [Components and library parts](/docs/ecad/circuit/components-and-parts)

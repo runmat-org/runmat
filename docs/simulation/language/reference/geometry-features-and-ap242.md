@@ -104,3 +104,8 @@ material cad_steel from geometry.bracket.cad_material("steel-4340") {
     on_conflict = reject
 }
 ```
+
+## Read next
+
+- [Constraints, loads and interfaces](constraints-loads-and-interfaces.md)
+- [Fluid materials](fluid-materials.md)

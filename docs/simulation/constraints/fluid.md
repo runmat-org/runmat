@@ -374,3 +374,8 @@ relates fields; it does not create pressure drop or flow.
 Validate pair coverage and transformed normals, then compare mass flux and transported quantities on
 both faces. The pressure decomposition (periodic fluctuation plus imposed mean gradient) must belong
 to the selected formulation and be visible in evidence.
+
+## Read next
+
+- [Connectors](connectors.md)
+- [Contact and interfaces](interfaces.md)

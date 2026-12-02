@@ -25,3 +25,8 @@ Reference checks are published benchmark problems compared against a known answe
 | [Fluid–structure interaction](./fluid-structure-interaction.md) | None yet; planned: Turek–Hron FSI1, FSI2 and FSI3 flap tip displacement and forces | 0 | 7 | none |
 
 Which procedures each family runs in this release is in the [procedure reference](../language/reference/procedures.md#families-and-procedures).
+
+## Read next
+
+- [Structural mechanics validation](./structural.md)
+- [Validation methodology](./methodology.md)

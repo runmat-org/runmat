@@ -152,3 +152,8 @@ The `.fea` language has no rotational body load yet. It cannot apply the centrif
 
 - [Occurrences and mates](/docs/mcad/assembly/mates) lists every mate kind and its values.
 - [Evaluate](/docs/mcad/evaluate) checks interference and clearance in the assembly's current pose.
+
+## Read next
+
+- [Drawing views and annotations](/docs/mcad/drawing/views-and-annotations)
+- [Evaluate](/docs/mcad/evaluate)

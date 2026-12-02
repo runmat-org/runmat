@@ -9,3 +9,8 @@ generated: node scripts/docs/generate-pages.mjs
 <!-- Generated from docs/simulation/ledger.json by scripts/docs/generate-pages.mjs; do not edit by hand. -->
 
 No reference check yet. Planned: Turek–Hron FSI1, FSI2 and FSI3 flap tip displacement and forces.
+
+## Read next
+
+- [Validation status](./status.md)
+- [Validation methodology](./methodology.md)

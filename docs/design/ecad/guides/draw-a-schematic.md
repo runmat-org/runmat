@@ -131,3 +131,8 @@ Selecting a component or a net in the schematic selects it on the board and in t
 
 - [Lay out a board](/docs/ecad/guides/lay-out-a-board) for this circuit.
 - [Run a circuit simulation](/docs/ecad/guides/run-a-simulation) adds a simulation section with limits.
+
+## Read next
+
+- [Lay out a board](/docs/ecad/guides/lay-out-a-board)
+- [Run a circuit simulation](/docs/ecad/guides/run-a-simulation)

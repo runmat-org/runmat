@@ -135,3 +135,8 @@ Each fusion attempt uses one correlation from the VM gate through input preparat
 The acceleration layer exposes runtime knobs for calibration and backend tuning. The exact set is backend-dependent, but the important policy is stable: small or synchronization-heavy work remains on CPU; large or already-resident elementwise, reduction, matrix, image, and signal workloads are provider candidates when their complete risk-adjusted cost clears the placement margins.
 
 From here, provider execution is covered in [wgpu Backend & Accelerate Provider](/docs/runtime/gpu/wgpu).
+
+## Read next
+
+- [WGPU Backend & Accelerate Provider](/docs/runtime/gpu/wgpu)
+- [Plotting System](/docs/runtime/plotting)

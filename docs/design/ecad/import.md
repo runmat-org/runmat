@@ -25,3 +25,8 @@ A part's `package` can still name a `.kicad_mod` file, read in place for a one-o
 ## Other formats
 
 Each import ends with a report of what carried over, what was approximated and what was left out, and the staged change lists it as notes. Schematics and boards in the other common formats read in the same way: `.SchDoc` and `.PcbDoc` files, ASCII or binary, and shape-string `.json` files, as the table above lists. A KiCad round trip that checks hierarchy, symbols, footprints, net classes and rules on a corpus of real projects gates every release [not yet in the current release](pending:design.ecad.import.kicad-roundtrip).
+
+## Read next
+
+- [The parts library](/docs/ecad/parts-library)
+- [Footprints](/docs/ecad/footprints)

@@ -388,3 +388,8 @@ No single contour proves it. Use the invariant associated with the declaration:
 
 Then compare global equilibrium, energy, charge, or mass balance for the physics family. A plausible
 field picture with the wrong integrated input is not an accepted load realization.
+
+## Read next
+
+- [Structural loads](structural.md)
+- [Thermal loads](thermal.md)

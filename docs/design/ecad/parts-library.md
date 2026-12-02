@@ -71,3 +71,8 @@ A `.module` file is a library of `footprint`, `symbol` and `part` declarations. 
 ## Part data from vendors
 
 Vendor data comes through the RunMat server, which holds any vendor keys and caches results. An organization can connect its own vendor accounts to search live stock and pricing, under each vendor's terms; those vendors appear in Search for the organization's members.
+
+## Read next
+
+- [Footprints](/docs/ecad/footprints)
+- [Model a part](/docs/mcad/guides/model-a-part)

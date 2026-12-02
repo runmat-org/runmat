@@ -215,3 +215,8 @@ mate cross = { kind = { mate = universal_joint }, a = input_yoke, b = output_yok
 | `cad.asm.limit_active` | a mate rests on its range limit |
 | `cad.asm.mate_not_converged` | the solve could not satisfy the mates around one |
 | `cad.asm.unknown_connector` | a mate uses a connector the assembly does not declare |
+
+## Read next
+
+- [Patterns, mirrors and fasteners](/docs/mcad/assembly/patterns-and-mirrors)
+- [Sketches in an assembly](/docs/mcad/assembly/sketches)

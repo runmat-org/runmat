@@ -113,3 +113,8 @@ Each builtin reference separates ordinary behavior from RunMat-only forms. When 
 When `matlab` mode rejects an extension, RunMat reports a compatibility error before performing provider access, file I/O, graphics mutation, or another avoidable side effect. Stable extension identifiers in builtin metadata allow editors and other tooling to explain the rejected form.
 
 For the broader language and builtin coverage model, including the current compatibility target, see [MATLAB Language Compatibility](/docs/runtime/matlab-compatibility). For configuration details, see the [Configuration Reference](/docs/runtime/getting-started/config).
+
+## Read next
+
+- [Command line](/docs/runtime/getting-started/cli)
+- [Configuration](/docs/runtime/getting-started/config)

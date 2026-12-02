@@ -339,3 +339,8 @@ identity, invalid quantity or frame, incomplete pair transform, self-pair, nonph
 conflicting ownership, and a procedure that cannot consume the constraint kind. Geometry-dependent
 pair coverage and operator nullspaces are resolved later, but they still fail closed before a result
 is admitted. Solver regularization is not a substitute for a missing physical reference.
+
+## Read next
+
+- [Structural constraints](structural.md)
+- [Thermal constraints](thermal.md)

@@ -64,3 +64,8 @@ A package can declare a RunMat-built MEX module with `[mex-artifacts.<name>]`. E
 - [CI, Offline Use, And Vendoring](./ci.md)
 - [Migrating Existing Toolboxes](./migration.md)
 - [Projects](../getting-started/projects.md)
+
+## Read next
+
+- [Hosted Package Registry](/docs/runtime/packages/registry)
+- [Publishing Packages](/docs/runtime/packages/publishing)

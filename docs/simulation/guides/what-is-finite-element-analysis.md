@@ -184,3 +184,8 @@ Continue with the [linear static guide](./linear-static.md), the
 [physics reference](../physics/index.md), [meshing](../meshing.md), or the
 [structural](/physics/structural), [thermal](/physics/thermal) and other
 [physics pages](/physics).
+
+## Read next
+
+- [Linear static analysis](linear-static.md)
+- [Steady heat transfer](steady-heat-transfer.md)

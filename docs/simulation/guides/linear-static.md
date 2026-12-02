@@ -290,3 +290,8 @@ assessment stress_allowable {
 - [Modal analysis](./modal-analysis.md): natural frequencies and mode shapes.
 - [Structural physics reference](../physics/structural.md): every structural procedure and its equations.
 - [Structural validation](../validation/structural.md): this beam against beam theory across mesh sizes.
+
+## Read next
+
+- [Steady heat transfer](steady-heat-transfer.md)
+- [Modal analysis](modal-analysis.md)

@@ -145,3 +145,8 @@ plot(stress, "Edges", true);
 The `.m` object-construction path and `.fea` file path share canonical study and result contracts,
 but their current public entrypoints differ. `runmat run file.fea` is the file workflow;
 `fea.run(study)` accepts a typed `fea.Study` object, not a path.
+
+## Read next
+
+- [Reusable parameterized model](reusable-parameterized-model.md)
+- [Transient study with generated inputs](transient-study-with-generated-inputs.md)

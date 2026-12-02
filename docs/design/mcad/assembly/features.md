@@ -90,3 +90,8 @@ The path is the sketch's lines and arcs, construction geometry left out. They mu
 ## In the editor
 
 **Layout → Assembly feature** opens the panel. Choose **Cut**, **Hole across parts** or **Weld bead**, pick the sketch (its row in the Outline, or one of its curves), set the end condition or sizes, and optionally pick the components it affects. The Outline lists the features under **Assembly features**, each with its sketch and components. A feature whose sketch is missing or whose profile isn't closed shows why. Right-click a feature to change it (**Assembly feature**), suppress it or delete it.
+
+## Read next
+
+- [Exploded views](/docs/mcad/assembly/exploded-views)
+- [Motion studies](/docs/mcad/assembly/motion)

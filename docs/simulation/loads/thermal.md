@@ -504,3 +504,8 @@ $d\int_\Omega \rho c_pT\,d\Omega/dt$ and repeat with a smaller time step.
 Further reading: [thermal constraints](../constraints/thermal),
 [heat-transfer studies](../physics/thermal), and
 [electrothermal analysis](../physics/electrothermal).
+
+## Read next
+
+- [Electromagnetic loads](electromagnetic.md)
+- [Acoustic loads](acoustic.md)

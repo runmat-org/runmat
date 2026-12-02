@@ -164,3 +164,8 @@ The coarse Tet4 mesh deflects half as much as it should: the locking described a
 - [Linear static analysis](./linear-static.md): the model this example refines.
 - [Meshing](../meshing.md): element orders, sizes and local refinement.
 - [Structural validation](../validation/structural.md): this sequence compared with beam theory.
+
+## Read next
+
+- [Thermal stress](thermal-stress.md)
+- [First static study](../language/guides/first-static-study.md)

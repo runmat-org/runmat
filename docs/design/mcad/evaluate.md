@@ -233,3 +233,8 @@ Creases come first. Selecting a row selects the edge in the canvas.
 Deviation measures the angle between the two faces along edges: at each point of the edge, the angle between the faces' exact surface normals. A tangent edge, such as one along a fillet, measures 0°; an edge of a box measures 90°. Pick edges, or leave the pick empty to measure every edge between two faces. Each edge is a row with its least, greatest and mean angle, sharpest first, and edges whose greatest angle is over the tangent tolerance (0.5° by default) are marked. Use it to find an edge meant to be tangent that isn't, such as a blend that leaves a 2° step.
 
 All four commands run on the part's active configuration. The agent runs them with `design.propose_edit` and the commands `evaluate.thickness`, `evaluate.curvature`, `evaluate.zebra` and `evaluate.deviation`; the result's `data` lists each face's or edge's values: thicknesses and radii in metres, curvatures in the unit shown, and angles in degrees. The field's values per vertex are in the unit the legend shows.
+
+## Read next
+
+- [Import and export](/docs/mcad/import-export)
+- [Scripting and sweeps](/docs/mcad/scripting)

@@ -409,3 +409,8 @@ semantics.
 
 See [study state flow](../language/studies-analyses-and-state),
 [transient structural analysis](../physics/structural), and [transient heat transfer](../physics/thermal).
+
+## Read next
+
+- [Loads](../loads/index.md)
+- [Structural loads](../loads/structural.md)

@@ -33,3 +33,8 @@ The runtime enforces replay limits before accepting payloads:
 | Variable count | 2048 |
 
 Rejected payloads produce replay/runtime errors instead of partial imports.
+
+## Read next
+
+- [Interaction & Streams](/docs/runtime/session/interaction-and-streams)
+- [Host Integration](/docs/runtime/session/host-integration)

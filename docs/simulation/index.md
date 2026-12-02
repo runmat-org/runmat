@@ -132,3 +132,8 @@ Nothing is meshed or solved until the whole study checks clean. Every result is 
 | Run sweeps, on GPUs or on a cluster | [Running studies](./solves.md) |
 | See how results are checked against references | [Validation](./validation/methodology.md) |
 | See what is in this release | [Release status](./validation/status.md) |
+
+## Read next
+
+- [What is FEA?](guides/what-is-finite-element-analysis.md)
+- [Linear static analysis](guides/linear-static.md)

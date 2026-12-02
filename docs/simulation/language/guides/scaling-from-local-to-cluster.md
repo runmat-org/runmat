@@ -46,3 +46,8 @@ and whether any task restarted.
 Compare local and remote semantic results, not wall time alone. Geometry, topology, property-map,
 procedure, sample, field, and numerical identities should agree wherever placement is intended to
 be neutral. Placement-specific resource and transport receipts should differ.
+
+## Read next
+
+- [Publish and read large results](publishing-and-reading-large-results.md)
+- [Geometry](../../geometry.md)

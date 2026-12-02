@@ -41,3 +41,8 @@ For each published object, retain the study, analysis, field, sample, mesh, work
 receipt identities. A result is not complete merely because its data array exists. Verify terminal
 status, formulation identity, convergence and balance, recovery method, partition completeness,
 and source attribution before downstream use.
+
+## Read next
+
+- [Geometry](../../geometry.md)
+- [Meshing](../../meshing.md)

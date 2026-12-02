@@ -111,3 +111,8 @@ Tests: `uniform_ramp_heating_has_continuum_backward_euler_time_convergence`.
 **Result.** Passed (1 test) in the evidence run of 2026-11-08.
 
 Tests: `manufactured_continuum_cooling_retains_first_order_backward_euler_and_power_closure`.
+
+## Read next
+
+- [Electromagnetics validation](./electromagnetic.md)
+- [Validation methodology](./methodology.md)

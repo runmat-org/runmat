@@ -384,3 +384,8 @@ decision.
 
 Continue with [meshing](../meshing), [study contracts](../study-contracts),
 [verification and validation](../validation), and [result evidence](../evidence).
+
+## Read next
+
+- [Thermal](thermal.md)
+- [Electromagnetic](electromagnetic.md)

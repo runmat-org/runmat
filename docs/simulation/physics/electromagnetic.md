@@ -179,3 +179,8 @@ Resolve the skin depth $\delta=\sqrt{2/(\omega\mu\sigma)}$ with several elements
 See [electromagnetic constraints](../constraints/electromagnetic),
 [electromagnetic loads](../loads/electromagnetic), [electrothermal analysis](./electrothermal),
 [typed units](/docs/rml/values-and-units#fea-files), and [current status](../validation/status.md).
+
+## Read next
+
+- [Trace impedance](trace-impedance.md)
+- [Acoustics](acoustic.md)

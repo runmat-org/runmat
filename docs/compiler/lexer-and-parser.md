@@ -124,3 +124,8 @@ The parser behavior changes based on the `CompatMode` provided in `ParserOptions
 ## Next Steps
 
 After the parser, the AST is passed to the HIR lowering stage. See [High-Level IR (HIR)](/docs/runtime/compiler/hir) for the next stage in the compilation pipeline.
+
+## Read next
+
+- [High-Level IR (HIR)](/docs/runtime/compiler/hir)
+- [Mid-Level IR (MIR)](/docs/runtime/compiler/mir)

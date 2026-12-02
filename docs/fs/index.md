@@ -221,3 +221,8 @@ A SAS token in the page is a bearer credential. Scope it to one container and gi
 ## Boundaries
 
 The filesystem crate does not parse MATLAB file formats and does not implement MATLAB path semantics by itself. MAT parsing, CSV formatting, path search, class lookup, and REPL command behavior live in runtime builtins. The filesystem layer only provides consistent storage operations and enough provider-specific extension points for fast remote data movement.
+
+## Read next
+
+- [Datasets API](/docs/runtime/fs/datasets)
+- [Language Server Protocol (LSP)](/docs/runtime/lsp)

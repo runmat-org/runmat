@@ -113,3 +113,8 @@ Delete on an exploded view's row or a step's row in the Outline removes it. A st
 The check reports a view or step declared twice, a base view that is missing or that builds on itself, a zero direction or axis, a step that moves nothing or names something twice, and a path that names nothing in the assembly. A step that names an occurrence and its own sub-assembly moves the occurrence twice, and the check notes it. A renamed occurrence still resolves through the lock, with a fix that rewrites the path.
 
 See [Patterns, mirrors and fasteners](/docs/mcad/assembly/patterns-and-mirrors) for how copies are keyed, and [Drawing views and annotations](/docs/mcad/drawing/views-and-annotations) for showing an exploded view on a sheet.
+
+## Read next
+
+- [Motion studies](/docs/mcad/assembly/motion)
+- [Drawing views and annotations](/docs/mcad/drawing/views-and-annotations)

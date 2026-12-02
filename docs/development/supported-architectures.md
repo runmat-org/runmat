@@ -146,3 +146,8 @@ RUST_TEST_THREADS=1 cargo test --all-targets --all-features
 ```
 
 The cross-build job compiles all packaged native targets in release mode. The WASM workflow builds `runmat-wasm` for `wasm32-unknown-unknown`, then runs the headless WASM test script.
+
+## Read next
+
+- [Testing Strategy](/docs/runtime/development/testing)
+- [Benchmarking](/docs/runtime/development/benchmarking)

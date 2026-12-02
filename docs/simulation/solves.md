@@ -108,3 +108,8 @@ Successful execution publishes a typed result manifest containing the compiled s
 Measured stage time, scheduler allocation, transfers, retries, and provider operations are factual run evidence. They do not alter the deterministic study-definition digest.
 
 See [Study contracts](./study-contracts), [Evidence](./evidence), and [Trust](./trust).
+
+## Read next
+
+- [Parallel and distributed execution](language/execution-parallel-and-distributed.md)
+- [Evidence and artifacts](evidence.md)

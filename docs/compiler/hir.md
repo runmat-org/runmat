@@ -173,3 +173,8 @@ pub enum CallableFallbackPolicy {
 ## Next Steps
 
 From here, the HIR is passed to the MIR stage. For more details, see the [MIR stage](/docs/runtime/compiler/mir).
+
+## Read next
+
+- [Mid-Level IR (MIR)](/docs/runtime/compiler/mir)
+- [MIR & Static Analysis](/docs/runtime/compiler/static-analysis)

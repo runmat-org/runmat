@@ -44,3 +44,8 @@ Right-click a component to change what it is. Each command writes the component'
 ## Parts in the file
 
 `part "<mpn>" = { … }` at the circuit's top level declares a part the file uses: its pins and pads, package, parameters, datasheet and SPICE model. A declared part replaces a built-in part of the same MPN. See [The parts library](/docs/ecad/parts-library#part-declarations).
+
+## Read next
+
+- [Nets and net classes](/docs/ecad/circuit/nets-and-classes)
+- [Variants](/docs/ecad/circuit/variants)

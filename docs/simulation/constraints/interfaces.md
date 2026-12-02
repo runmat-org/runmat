@@ -295,3 +295,8 @@ automatically.
 
 Further reading: [conjugate heat transfer](../physics/conjugate-heat-transfer),
 [fluid–structure interaction](../physics/fluid-structure-interaction), and [meshing](../meshing).
+
+## Read next
+
+- [Study contracts](../study-contracts.md)
+- [Inputs, sweeps and cases](../language/inputs-sweeps-and-cases.md)

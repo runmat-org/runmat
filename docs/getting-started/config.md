@@ -580,3 +580,8 @@ require_ingestion_key = true
 level = "warn"
 debug = false
 ```
+
+## Read next
+
+- [Values & Type Model](/docs/runtime/values)
+- [Functions](/docs/runtime/functions)

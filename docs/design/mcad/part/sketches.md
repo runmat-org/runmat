@@ -168,3 +168,8 @@ The `solved` block is a cache: editing the constraints re-solves the sketch and 
 | Loft profile | the Extrude checks, and exactly one closed loop |
 
 Each finding states where it is, in millimeters, and an open end names the nearest other curve end and its distance, so a 0.05 mm gap reads as a gap to close. Construction curves and points are left out of the checks: they shape the sketch but are no part of a profile or path. A sketch in an assembly checks the same way; see [Sketches in an assembly](/docs/mcad/assembly/sketches).
+
+## Read next
+
+- [Features](/docs/mcad/part/features)
+- [Outputs, regions and published values](/docs/mcad/part/regions-and-publish)

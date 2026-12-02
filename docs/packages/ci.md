@@ -49,3 +49,8 @@ Configure mirrors through named registries and explicit source replacement in th
 Browser package tests need a real browser because IndexedDB transactions, WebCrypto non-extractable keys, storage persistence/quota, reload, and Web Worker lifecycle are not faithfully represented by a plain Node mock. The minimum conformance flow resolves a project, verifies and mounts a package, executes through the frozen graph, observes lock writeback, reloads the page, reopens the same IndexedDB cache/filesystem, resolves with locked offline policy, confirms zero fetches, and compares the graph/source revision.
 
 Exercise quota denial and eviction as recoverable diagnostics, private-key unavailability as a fail-closed error, and logout/project-switch/worker-disposal as private-mount invalidation. Product tests should use the public TypeScript/WASM composition APIs rather than reproducing solver or cache policy.
+
+## Read next
+
+- [Compilation Pipeline](/docs/runtime/compiler)
+- [Lexer & Parser](/docs/runtime/compiler/lexer-and-parser)

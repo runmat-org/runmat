@@ -76,3 +76,8 @@ Each term is used in the docs exactly as defined here. Terms written in `code` a
 **CPU reference path.** The CPU execution provider, reported as `cpu_reference`. A study that asks for a GPU runs here when the GPU path can't run it, and reports a fallback diagnostic. `accelerators = required` makes such a study fail instead.
 
 **Not yet released.** A badge on a feature the docs describe but the current release does not include yet. Its Status link leads to the [release status](./validation/status.md) page, which lists the feature by its id.
+
+## Read next
+
+- [Validation methodology and coverage](validation/methodology.md)
+- [Status](validation/status.md)

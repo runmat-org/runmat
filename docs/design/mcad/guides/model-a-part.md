@@ -167,3 +167,8 @@ settings = { units = ips, standard = asme, tolerance = medium, decimals = 3 }
 - [Build an assembly](/docs/mcad/guides/build-an-assembly) places this plate and mates a part to it.
 - [Make a drawing](/docs/mcad/guides/make-a-drawing) dimensions it from its features.
 - [Product families and configurations](/docs/mcad/guides/configurations) adds sizes of the same plate.
+
+## Read next
+
+- [Build an assembly](/docs/mcad/guides/build-an-assembly)
+- [Make a drawing](/docs/mcad/guides/make-a-drawing)

@@ -336,3 +336,8 @@ pair residual, integrated flux, torque/force, stored energy, and transformed vec
 
 See [electromagnetic studies](../physics/electromagnetic) and
 [electromagnetic loads](../loads/electromagnetic).
+
+## Read next
+
+- [Acoustic constraints](acoustic.md)
+- [Fluid constraints](fluid.md)

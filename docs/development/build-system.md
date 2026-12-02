@@ -251,3 +251,8 @@ Prepare release versions on `dev` with `scripts/prepare-release.sh <version>`. T
 After that versioned commit reaches `main`, run `scripts/cut-release.sh <version>`. The cut script requires a clean checkout that exactly matches `origin/main`, verifies that every workspace crate and TypeScript package already has the requested version, runs a locked build check, and tags that reviewed commit. It does not modify or commit release files.
 
 Native release artifacts are built by GitHub Actions for the supported release triples listed in [Supported Architectures](/docs/runtime/development/supported-architectures). WASM package publication is handled by the `wasm-bindings` workflow.
+
+## Read next
+
+- [Supported Architectures](/docs/runtime/development/supported-architectures)
+- [Testing Strategy](/docs/runtime/development/testing)

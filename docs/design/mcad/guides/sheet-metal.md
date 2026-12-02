@@ -196,3 +196,8 @@ Evaluate's design-for-manufacture check runs the sheet-metal rule pack, which ch
 
 - [Make a drawing](/docs/mcad/guides/make-a-drawing) covers sheets, views and annotations in full.
 - [Product families and configurations](/docs/mcad/guides/configurations) makes thicker or longer versions of the cover.
+
+## Read next
+
+- [Product families and configurations](/docs/mcad/guides/configurations)
+- [MCAD file reference](/docs/mcad/files)

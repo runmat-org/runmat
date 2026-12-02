@@ -145,3 +145,8 @@ The Outline lists both kinds under **Configurations**. To edit one, open the Con
 
 - [Configurations](/docs/mcad/part/configurations) lists every field a configuration takes.
 - [Patterns, mirrors and fasteners](/docs/mcad/assembly/patterns-and-mirrors#mirrors) covers mirrors in full.
+
+## Read next
+
+- [MCAD file reference](/docs/mcad/files)
+- [Sketches and constraints](/docs/mcad/part/sketches)

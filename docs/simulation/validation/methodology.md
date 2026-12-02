@@ -32,3 +32,8 @@ Quantities are compared where the reference holds. Stress is read away from idea
 A receipt records one value from a public study run: the quantity, the mesh, the CLI build, the commit, the date and the result id. Receipts are kept in `docs/simulation/examples/catalog.json` under each example, and a value on a docs page links to its receipt. The docs lint fails if the linked text differs from the receipt value at the precision shown.
 
 Test results come from the evidence catalog that `evidence_report` writes to `docs/simulation/qualification/generated/`. It records each tagged test's result and run date, and the family pages show the latest run for each check.
+
+## Read next
+
+- [Status](status.md)
+- [Structural mechanics validation](structural.md)

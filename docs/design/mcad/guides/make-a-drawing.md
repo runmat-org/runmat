@@ -169,3 +169,8 @@ PDF, DXF and DWG write one file per sheet; `--sheet 1` writes one sheet, and `--
 
 - [Sheet metal](/docs/mcad/guides/sheet-metal) adds a flat-pattern view with its bend table.
 - [Drawing views and annotations](/docs/mcad/drawing/views-and-annotations) lists every view, annotation and table.
+
+## Read next
+
+- [Sheet metal](/docs/mcad/guides/sheet-metal)
+- [Product families and configurations](/docs/mcad/guides/configurations)

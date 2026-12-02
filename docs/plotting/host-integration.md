@@ -112,3 +112,8 @@ The contract is:
 - Preserve camera state when exported images should match interactive views.
 - Detach surfaces and clear closed-figure bindings during cleanup.
 - Use replay payloads for live scene persistence and image export for fixed visual output.
+
+## Read next
+
+- [Session Engine](/docs/runtime/session)
+- [Execution Requests](/docs/runtime/session/execution-requests)

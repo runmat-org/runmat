@@ -752,3 +752,8 @@ Unicode-scalar line/column coordinates. They are **not** zero-based LSP UTF-16
 positions. A span with an unknown explicit source ID stays unlocated rather
 than borrowing another document's coordinates. Older WASM without `checkSource`
 rejects explicitly and requires matching rebuilt browser assets.
+
+## Read next
+
+- [Configuration](/docs/runtime/getting-started/config)
+- [Values & Type Model](/docs/runtime/values)

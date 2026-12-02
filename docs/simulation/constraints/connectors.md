@@ -362,3 +362,8 @@ not a static solution. A procedure that cannot execute a connector kind must rej
 
 Use [structural constraints](./structural) for prescribed kinematics and
 [interfaces](./interfaces) for contact and multiphysics transfer.
+
+## Read next
+
+- [Contact and interfaces](interfaces.md)
+- [Study contracts](../study-contracts.md)

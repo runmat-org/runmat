@@ -392,3 +392,8 @@ reservoirs, not contact.
 
 Inspect connected components after contact/interface resolution, then review prescribed-DOF overlap,
 pair coverage, reaction heat flow, and the global energy balance.
+
+## Read next
+
+- [Electromagnetic constraints](electromagnetic.md)
+- [Acoustic constraints](acoustic.md)

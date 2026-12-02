@@ -295,3 +295,8 @@ analysis modes {
 ```
 
 The spectrum is a model declaration (`response_spectrum <name> { … }`), and a random excitation a `random_excitation <name> { … }` power spectral density; both are referenced from the step. The full studies are `docs/simulation/examples/modal-response-spectrum.fea` and `docs/simulation/examples/modal-random-response.fea`; the [modal and response spectrum guide](../guides/modal-and-response-spectrum-study.md) runs the first.
+
+## Read next
+
+- [Operations and output queries](operations-and-output-queries.md)
+- [Operation reference](../../operation-reference.md)

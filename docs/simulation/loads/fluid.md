@@ -411,3 +411,8 @@ and the global continuity residual before comparing pressure or force outputs.
 Further reading: [fluid constraints](../constraints/fluid), [fluid studies](../physics/fluid),
 [conjugate heat transfer](../physics/conjugate-heat-transfer), and
 [fluid–structure interaction](../physics/fluid-structure-interaction).
+
+## Read next
+
+- [Constraints](../constraints/index.md)
+- [Structural constraints](../constraints/structural.md)

@@ -299,3 +299,8 @@ table ceiling_tile : impedance over frequency {
 | Delany–Bazley | `model = delany_bazley`, `flow_resistivity` (Pa·s/m²), `thickness` (length) | A rigidly backed porous layer. |
 
 See [acoustic loads](../../loads/acoustic.md).
+
+## Read next
+
+- [Procedures](procedures.md)
+- [Operations and output queries](operations-and-output-queries.md)

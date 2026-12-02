@@ -111,3 +111,8 @@ Tests: `original_uniform_acceleration_has_exact_inertia_pressure_and_cold_bindin
 **Result.** Passed (1 test) in the evidence run of 2026-11-08.
 
 Tests: `exponential_translation_pressure_shows_first_order_time_convergence`.
+
+## Read next
+
+- [Thermomechanical validation](./thermomechanical.md)
+- [Validation methodology](./methodology.md)

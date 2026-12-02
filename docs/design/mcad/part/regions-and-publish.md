@@ -215,3 +215,8 @@ Select an annotation in the Outline or the model to edit its definition in Prope
 | `supplier_doc` | The target is the supplier's document for the item. |
 
 The item is a feature (`feature.body`), a region, a published name or an output.
+
+## Read next
+
+- [Configurations](/docs/mcad/part/configurations)
+- [Occurrences and mates](/docs/mcad/assembly/mates)

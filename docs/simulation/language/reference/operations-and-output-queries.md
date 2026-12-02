@@ -214,3 +214,8 @@ sweep thickness_study over study.static_check {
     output stress_fields = retain_each case.output.stress
 }
 ```
+
+## Read next
+
+- [Operation reference](../../operation-reference.md)
+- [Geometry features and AP242](geometry-features-and-ap242.md)

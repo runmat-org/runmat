@@ -389,3 +389,8 @@ $\sigma\approx-E\alpha\Delta T$ where those assumptions apply.
 
 See [heat transfer](./thermal), [structural analysis](./structural),
 [structural constraints](../constraints/structural), and [current status](../validation/status.md).
+
+## Read next
+
+- [Joule heating](electrothermal.md)
+- [Conjugate heat transfer](conjugate-heat-transfer.md)

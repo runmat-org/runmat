@@ -199,3 +199,8 @@ This page defines RunMat-specific terms and abbreviations used across the runtim
 | Workspace handle | Stable request/session identity used to build interactive binding keys and associate source execution with a particular workspace. | [Execution Requests](/docs/runtime/session/execution-requests) |
 | Workspace replay | Exporting and importing live workspace variables through a bounded payload. Replay replaces the current workspace with restored variables; it does not merge into the existing workspace. | [Workspace Replay](/docs/runtime/session/workspace-replay) |
 | Write barrier | GC bookkeeping used when an older object is updated to reference a younger object. It keeps minor collections correct by adding remembered-set roots. | [Memory Management](/docs/runtime/gc) |
+
+## Read next
+
+- [Module Composition](/docs/runtime/compiler/modules)
+- [Packages](/docs/runtime/packages)

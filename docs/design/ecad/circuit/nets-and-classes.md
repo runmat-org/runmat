@@ -51,3 +51,8 @@ Each listed net takes the class unless its own `net` statement names one; ERC no
 ## Differential pairs
 
 `diff_pair USB = { p = net.DP, n = net.DN }` pairs two nets. The board routes the pair together and checks its gap, its uncoupled length and its skew. See [Board layout](/docs/ecad/layout#design-rules).
+
+## Read next
+
+- [Variants](/docs/ecad/circuit/variants)
+- [Rules and checks](/docs/ecad/circuit/rules-and-checks)

@@ -133,3 +133,8 @@ Check the [built-in function reference](/docs/reference/builtins) for function-l
 The compatibility layer is primarily enforced during the "Lowering" phase, where the `runmat-parser` AST is converted into `runmat-hir`, and then into a control-flow graph in the [Mid-Level IR (MIR)](/docs/runtime/compiler/mir) stage. These stages resolve identifiers based on MATLAB's complex precedence rules.
 
 See the [compiler pipeline](/docs/runtime/compiler) for a full breakdown of how RunMat resolves and implements MATLAB language semantics.
+
+## Read next
+
+- [MATLAB Language Extensions](/docs/runtime/getting-started/language-extensions)
+- [Command line](/docs/runtime/getting-started/cli)

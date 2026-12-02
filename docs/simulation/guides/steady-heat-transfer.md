@@ -57,3 +57,8 @@ Conductivity $k$ relates the temperature gradient to heat flux $\mathbf q$. Volu
 RunMat integrates the solid and boundary terms, solves for nodal temperature, and recovers element heat flux. Choose a transient study when heat capacity and warm-up or cool-down matter.
 
 See [thermal validation](/docs/simulation/validation/thermal) for formulation and recovery checks, and [thermal loads](/docs/simulation/loads/thermal) for temperature, power and convection boundaries.
+
+## Read next
+
+- [Modal analysis](modal-analysis.md)
+- [Mesh refinement](mesh-refinement.md)

@@ -254,3 +254,8 @@ cargo run -p runmat-accelerate --features wgpu --bin wgpu_profile -- --kernel-pr
 ```
 
 Use this tool for WGPU backend questions that need lower-level measurements than the CLI or benchmark harness provides.
+
+## Read next
+
+- [Telemetry](/docs/runtime/development/telemetry)
+- [Changelog](/docs/changelog)

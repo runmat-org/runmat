@@ -68,3 +68,8 @@ If no registered realization satisfies the study's `formulation` requirement, ex
 - [Constraints](../constraints/)
 - [Loads and excitations](../loads/)
 - [Verification and validation](../validation)
+
+## Read next
+
+- [Structural](structural.md)
+- [Thermal](thermal.md)

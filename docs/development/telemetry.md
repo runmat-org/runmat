@@ -169,3 +169,8 @@ For browser hosts, pass `telemetryConsent: false` to `initRunMat`.
 For source builds, leaving `RUNMAT_TELEMETRY_KEY` unset and keeping `require_ingestion_key = true` prevents delivery to the hosted collector. To remove the local anonymous ID, delete `~/.runmat/telemetry_id`.
 
 Telemetry can be re-enabled by setting `enabled = true`, passing `telemetryConsent: true`, or building with an ingestion key when hosted delivery is intended.
+
+## Read next
+
+- [Changelog](/docs/changelog)
+- [Terms of Service](/docs/terms)

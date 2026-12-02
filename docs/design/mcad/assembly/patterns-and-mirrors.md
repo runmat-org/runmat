@@ -147,3 +147,8 @@ fasteners lap0 = {
 | `exceptions` | Changes at given stations: an oversize fastener, a skipped one. |
 
 The check reports a path that is missing or too short, an exception that matches no fastener or several, two fasteners with one key, and a stack no fastener in the family fits.
+
+## Read next
+
+- [Sketches in an assembly](/docs/mcad/assembly/sketches)
+- [Assembly features](/docs/mcad/assembly/features)

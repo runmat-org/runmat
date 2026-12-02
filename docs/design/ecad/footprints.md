@@ -228,3 +228,8 @@ A footprint's `body` gives its 3D body. A part can give its own with `body = "<f
 ## Foreign footprint files
 
 A part's `package` can also name a `.kicad_mod` file, which is read in place. Use this for a one-off file you received; for a footprint the project keeps, convert it to a `footprint` declaration. See [Import](/docs/ecad/import).
+
+## Read next
+
+- [Model a part](/docs/mcad/guides/model-a-part)
+- [Build an assembly](/docs/mcad/guides/build-an-assembly)

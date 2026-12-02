@@ -122,3 +122,8 @@ A drawing file declares one drawing: `drawing <name> { … }`.
 - A drawing shows parts and assemblies by name and reads their PMI, properties and configurations.
 - A part reads library features and parts from the `library/` folder beside it, and the Profile library offers the custom profiles in `library/profiles/` (one `.part` each, holding a sketch named `profile`); see [Library features and parts](/docs/mcad/part/features#library-features-and-parts) and [Structural profiles](/docs/mcad/part/features#structural-profiles).
 - A study (`.fea`) reads the exported geometry with the region names the part gives it; see [Import and export](/docs/mcad/import-export).
+
+## Read next
+
+- [Sketches and constraints](/docs/mcad/part/sketches)
+- [Features](/docs/mcad/part/features)

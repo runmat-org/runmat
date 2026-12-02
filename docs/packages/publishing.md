@@ -69,3 +69,8 @@ The client encrypts the deterministic artifact with a fresh content key and wrap
 Publication metadata binds the artifact/tree digests, canonical package/version, dependency declarations, capabilities, license/readme digests, encryption metadata, and optional supply-chain statement into one release digest. Signature verification uses that digest rather than an ambient file path or transfer URL.
 
 Administrators may require an approved builder identity, source repository/commit, workflow, reproducible-build statement, signature algorithm/key, license declaration, and SBOM. Missing or mismatched required evidence blocks verification or finalization. Advisories are managed independently after release and can target exact or ranged versions.
+
+## Read next
+
+- [Package Security](/docs/runtime/packages/security)
+- [Migrating Existing Toolboxes](/docs/runtime/packages/migration)

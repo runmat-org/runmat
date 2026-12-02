@@ -195,3 +195,8 @@ residual does not establish spatial accuracy.
 See [fluid constraints](../constraints/fluid), [fluid loads](../loads/fluid),
 [conjugate heat transfer](./conjugate-heat-transfer),
 [fluid–structure interaction](./fluid-structure-interaction), and [current status](../validation/status.md).
+
+## Read next
+
+- [Thermal stress](thermomechanical.md)
+- [Joule heating](electrothermal.md)

@@ -783,3 +783,8 @@ elements. Neither import traversal order nor final element order is an authored 
 or boundary condition retains its selected exact face rather than choosing a nearest triangle or
 centroid. A face becomes a material-bearing target only when it is deliberately
 used as a shell domain.
+
+## Read next
+
+- [Materials](materials.md)
+- [Models](models.md)

@@ -156,3 +156,8 @@ $$
 See [acoustic constraints](../constraints/acoustic), [acoustic loads](../loads/acoustic),
 [fluid–structure interaction](./fluid-structure-interaction), [outputs](../language/outputs-fields-and-observations),
 and [current status](../validation/status.md).
+
+## Read next
+
+- [Fluid flow](fluid.md)
+- [Thermal stress](thermomechanical.md)

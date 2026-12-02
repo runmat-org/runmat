@@ -631,3 +631,8 @@ ordered terminal statuses, and complete reference inventory without reading succ
 closures. A consumer may then materialize one study by authored index; only that study's mesh,
 fields, observations, histories, and evidence are fetched. Full sweep materialization is an explicit
 convenience operation over the same selective interface, not a requirement imposed by the driver.
+
+## Read next
+
+- [Inputs, sweeps and cases](language/inputs-sweeps-and-cases.md)
+- [Outputs, fields and observations](language/outputs-fields-and-observations.md)

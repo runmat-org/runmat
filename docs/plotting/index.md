@@ -65,3 +65,8 @@ This is why `subplot`, `hold`, `legend`, `title`, `view`, `get`, and `set` all n
 | [Host Integration](/docs/runtime/plotting/host-integration) | How web, native, and headless hosts present figures and preserve camera state. |
 
 For the public plotting builtin surface, see [Builtins](/docs/runtime/builtins). For GPU tensor residency and shared WGPU provider context, see [GPU Acceleration & Fusion Engine](/docs/runtime/gpu).
+
+## Read next
+
+- [Figure State & Handles](/docs/runtime/plotting/state-and-handles)
+- [Rendering Pipeline](/docs/runtime/plotting/rendering)

@@ -123,3 +123,8 @@ Every meaningful figure mutation bumps a revision and can notify observers. Even
 Revisions are especially important for hosts. A web surface can compare its last rendered revision with the current figure revision and avoid rebuilding render data when only the camera changed. Native hosts use figure events to coordinate window lifecycle.
 
 The runtime owns graphics identity and mutation. Hosts and renderers observe revisions and events to decide when presentation work is necessary.
+
+## Read next
+
+- [Rendering Pipeline](/docs/runtime/plotting/rendering)
+- [Replay & Export](/docs/runtime/plotting/replay-and-export)

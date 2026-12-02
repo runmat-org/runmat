@@ -106,3 +106,8 @@ material pleated_media = {
 ```
 
 A material is either a fluid or a porous medium, not both.
+
+## Read next
+
+- [Glossary](../../glossary.md)
+- [Validation methodology and coverage](../../validation/methodology.md)

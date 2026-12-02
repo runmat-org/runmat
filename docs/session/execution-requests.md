@@ -165,3 +165,8 @@ format or persistent result store. Browser field and scene APIs await this acces
 The transaction inventory is bounded by the existing workspace publication limits;
 resource admission failures remain explicit, rather than attempting unbounded
 browser materialization. Native providers keep their existing coherent scopes.
+
+## Read next
+
+- [Workspace State](/docs/runtime/session/workspace)
+- [Variable Inspection](/docs/runtime/session/variable-inspection)

@@ -195,3 +195,8 @@ Tests: `local_radiation_pressure_phase_mean_velocity_and_signed_power_refine`.
 **Result.** Passed (1 test) in the evidence run of 2026-11-08.
 
 Tests: `total_volume_flow_area_phase_rotation_and_power_refine_against_continuum`.
+
+## Read next
+
+- [Fluid flow validation](./fluid.md)
+- [Validation methodology](./methodology.md)

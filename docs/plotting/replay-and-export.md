@@ -109,3 +109,8 @@ Snapshot helpers clone the figure by handle, apply dimensions, set the active pl
 | Share a fixed artifact that no longer needs handles or axes state. | Image export. |
 
 Replay keeps the scene alive. Export records what the scene looked like at one moment.
+
+## Read next
+
+- [Host Integration](/docs/runtime/plotting/host-integration)
+- [Session Engine](/docs/runtime/session)
