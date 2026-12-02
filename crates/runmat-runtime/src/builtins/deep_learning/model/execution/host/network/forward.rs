@@ -640,6 +640,15 @@ fn apply(
                 Vec::new(),
             ))
         }
+        (HostStep::ElementwiseAffine { scale, offset }, HostValue::Real(input)) => {
+            let tensor = super::super::affine::forward(input, *scale, offset, axes)?;
+            Ok((
+                HostValue::Real(tensor),
+                axes.clone(),
+                StepCache::None,
+                Vec::new(),
+            ))
+        }
         (HostStep::Softmax, HostValue::Real(input)) => {
             let output = softmax::forward(input, axes)?;
             let cache = if capture {

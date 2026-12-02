@@ -1363,9 +1363,12 @@ pub const SQUEEZENET_DOC_EXAMPLES: &[(&str, &str)] = &[
          assert(contains(text, '     InputNames: {''data''}'), text);\n\
          assert(contains(text, '    OutputNames: {''ClassificationLayer_prob''}'), text);\n\
          fprintf('squeezenet import: %d layers, %d connections\\n', numel(net.Layers), height(net.Connections));\n\
-         assert(strcmp(net.Layers(1).Normalization, 'zerocenter'));\n\
-         assert(isequal(size(net.Layers(1).Mean), [227 227 3]));\n\
-         assert(max(abs(net.Layers(1).Mean(:) - squeezeNet.Layers(1).Mean(:))) < 1e-4);\n\
+         assert(numel(net.Layers) == 70 && height(net.Connections) == 77, 'expected 70 layers and 77 connections');\n\
+         assert(strcmp(net.Layers(1).Normalization, 'none'));\n\
+         assert(strcmp(net.Layers(2).Name, 'data_Sub'), net.Layers(2).Name);\n\
+         assert(isequal(size(net.Layers(2).Offset), [227 227 3]));\n\
+         assert(max(abs(net.Layers(2).Offset(:) + squeezeNet.Layers(1).Mean(:))) < 1e-4);\n\
+         assert(strcmp(net.Layers(end-2).Name, 'prob_flatten'), net.Layers(end-2).Name);\n\
          I = uint8(mod(reshape(0:384*512*3-1, 384, 512, 3), 251));\n\
          imwrite(I, 'peppers_fixture.png');\n\
          I = imread('peppers_fixture.png');\n\
@@ -1393,6 +1396,7 @@ pub const SQUEEZENET_DOC_EXAMPLES: &[(&str, &str)] = &[
          ClassNames = squeezeNet.Layers(end).Classes;\n\
          modelfile = \"squeezenet.onnx\";\n\
          lgraph = importONNXLayers(modelfile,OutputLayerType=\"classification\");\n\
+         assert(numel(lgraph.Layers) == 70 && height(lgraph.Connections) == 77, 'expected 70 layers and 77 connections');\n\
          text = evalc('lgraph');\n\
          assert(contains(text, 'LayerGraph with properties:'), text);\n\
          assert(contains(text, '     InputNames: {''data''}'), text);\n\

@@ -503,9 +503,6 @@ impl Geometry {
 
 enum Layer {
     Input(Geometry),
-    /// An image input whose `Sub` of a constant became zerocenter
-    /// normalization; the Mean is H-by-W-by-C or 1-by-1-by-C.
-    ZeroCenterInput([usize; 3], Tensor),
     Convolution {
         spec: conv::spatial::Spec,
         channels: usize,
@@ -866,7 +863,9 @@ fn admit_graph(
             continue;
         }
         if node.op == "Sub" {
-            let mean = zero_center_mean(
+            // R2026a imports a constant Sub as an Elementwise Affine layer
+            // (Scale 1, Offset = -constant) after the image input.
+            let offset = input_offset(
                 node,
                 input.name,
                 graph,
@@ -875,12 +874,14 @@ fn admit_graph(
                 input.dtype,
                 function,
             )?;
-            let Layer::Input(Geometry::Image(size)) = layers[0].layer else {
-                unreachable!("zero_center_mean admits only an image input");
-            };
-            layers[0].layer = Layer::ZeroCenterInput(size, mean);
-            let source = sources[input.name].clone();
-            sources.insert(*result, source);
+            let (source, geometry) = sources[input.name].clone();
+            let name = normalize_name(node.name, result, &mut used);
+            layers.push(NamedLayer {
+                name: name.clone(),
+                layer: Layer::ElementwiseAffine(offset),
+                inputs: vec![source],
+            });
+            sources.insert(*result, (name, geometry));
             continue;
         }
         let Some((source, mut geometry)) = node
@@ -1138,12 +1139,10 @@ fn same_geometry(left: Geometry, right: Geometry) -> bool {
     }
 }
 
-/// ONNX Dropout becomes a dropout layer, which is the identity at
-/// inference. Opset 12 and later give the ratio as an optional constant
-/// input; earlier opsets as the `ratio` attribute. The default is 0.5.
 /// exportONNXNetwork writes a zerocenter image input as `Sub(input, Mean)`
-/// right after the graph input; read it back as the input's normalization.
-fn zero_center_mean(
+/// right after the graph input. The Offset of the Elementwise Affine layer for a constant subtracted
+/// from the image input: the negated constant, as H-by-W-by-C or 1-by-1-by-C.
+fn input_offset(
     node: &read::Node<'_>,
     input: &str,
     graph: &read::Graph<'_>,
@@ -1155,7 +1154,7 @@ fn zero_center_mean(
     let refuse = || {
         unsupported(
             function,
-            "Sub is supported only as a constant subtracted from the image input (zerocenter normalization)",
+            "Sub is supported only as a constant subtracted from the image input",
         )
     };
     let ([data, constant], [only]) = (node.inputs.as_slice(), layers) else {
@@ -1179,7 +1178,7 @@ fn zero_center_mean(
         _ => {
             return Err(fail(
                 function,
-                "the zerocenter Mean must be 1-by-C-by-H-by-W or 1-by-C-by-1-by-1",
+                "the constant subtracted from the image input must be 1-by-C-by-H-by-W or 1-by-C-by-1-by-1",
             ))
         }
     };
@@ -1195,13 +1194,30 @@ fn zero_center_mean(
     } else {
         (vec![1, 1, channels], (0..channels).collect())
     };
-    let data = mean
+    let data = match mean
         .data
         .reorder(&indices)
-        .map_err(|error| fail(function, error))?;
+        .map_err(|error| fail(function, error))?
+    {
+        NumericStorage::F32(values) => {
+            NumericStorage::F32(values.into_iter().map(|v| -v).collect())
+        }
+        NumericStorage::F64(values) => {
+            NumericStorage::F64(values.into_iter().map(|v| -v).collect())
+        }
+        _ => {
+            return Err(fail(
+                function,
+                "the subtracted constant must be single or double",
+            ))
+        }
+    };
     Tensor::from_numeric_storage(data, shape).map_err(|error| fail(function, error))
 }
 
+/// ONNX Dropout becomes a dropout layer, which is the identity at
+/// inference. Opset 12 and later give the ratio as an optional constant
+/// input; earlier opsets as the `ratio` attribute. The default is 0.5.
 fn dropout(
     node: &read::Node<'_>,
     opset: i64,
@@ -1671,22 +1687,6 @@ fn publish(
                     "Feature Input",
                     vec![("InputSize", Value::Num(width as f64))],
                 ),
-                Layer::ZeroCenterInput([height, width, channels], mean) => {
-                    return image_input::from_image_size(
-                        &ImageInputSize {
-                            height,
-                            width,
-                            channels,
-                        },
-                        vec![height as f64, width as f64, channels as f64],
-                        BTreeMap::from([
-                            (O::Name, Value::string(name)),
-                            (O::Normalization, Value::string("zerocenter")),
-                            (O::Mean, Value::Tensor(mean)),
-                        ]),
-                        function,
-                    );
-                }
                 Layer::Input(Geometry::Image([height, width, channels])) => {
                     return image_input::from_image_size(
                         &ImageInputSize {

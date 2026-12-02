@@ -282,6 +282,7 @@ impl Topology {
                             | K::DepthConcatenation
                             | K::KerasFlattenCStyle
                             | K::OnnxFlatten
+                            | K::OnnxElementwiseAffine
                             | K::BatchNormalization
                             | K::Prelu
                             | K::Relu

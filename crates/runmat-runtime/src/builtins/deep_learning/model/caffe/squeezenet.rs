@@ -55,7 +55,8 @@ pub(in crate::builtins::deep_learning::model) async fn pretrained(
         )
     };
     for file in &squeezenet::FILES {
-        let length = runmat_filesystem::metadata(dir.join(file.name))
+        let length = runmat_filesystem::metadata_async(dir.join(file.name))
+            .await
             .map_err(|_| not_installed())?
             .len();
         if length != file.bytes {
@@ -68,8 +69,9 @@ pub(in crate::builtins::deep_learning::model) async fn pretrained(
             ));
         }
     }
-    let classes =
-        runmat_filesystem::read(dir.join(squeezenet::CLASSES_FILE)).map_err(|_| not_installed())?;
+    let classes = runmat_filesystem::read_async(dir.join(squeezenet::CLASSES_FILE))
+        .await
+        .map_err(|_| not_installed())?;
     let names = squeezenet::class_names(&String::from_utf8_lossy(&classes))
         .map_err(|detail| error("InvalidModel", detail))?;
     let count = names.len();

@@ -8,11 +8,39 @@ mod doc_examples;
 #[path = "support/deep_learning_fixtures.rs"]
 mod doc_fixtures;
 
+/// Tests whose scripts `cd` into a temporary folder hold this lock: the
+/// working folder belongs to the process, and the test harness runs tests
+/// in parallel threads. The guard restores the starting folder, so the
+/// next test does not start in a deleted temporary folder.
+static WORKING_FOLDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+struct WorkingFolder {
+    start: std::path::PathBuf,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+impl Drop for WorkingFolder {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir(&self.start);
+    }
+}
+
+fn working_folder() -> WorkingFolder {
+    let lock = WORKING_FOLDER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    WorkingFolder {
+        start: std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+        _lock: lock,
+    }
+}
+
 /// Every R2026a doc example of the closed deep-learning APIs (pages cited in
 /// `support/deep_learning_doc_examples.rs`); the browser suite runs the same
 /// scripts.
 #[test]
 fn deep_learning_r2026a_doc_examples() {
+    let _folder = working_folder();
     let directory = tempfile::tempdir().unwrap();
     for (name, contents) in doc_fixtures::doc_example_files() {
         std::fs::write(directory.path().join(name), contents).unwrap();
@@ -29,6 +57,7 @@ fn deep_learning_r2026a_doc_examples() {
 /// a model folder that RUNMAT_MODEL_DIR names.
 #[test]
 fn squeezenet_onnx_round_trip_doc_examples() {
+    let _folder = working_folder();
     let models = tempfile::tempdir().unwrap();
     for (name, contents) in doc_fixtures::squeezenet_model_files() {
         let path = models.path().join(name);

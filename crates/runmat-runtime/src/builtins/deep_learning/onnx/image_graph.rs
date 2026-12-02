@@ -5,8 +5,13 @@
 //! Each node's output tensor carries its layer's name, so the graph input is
 //! the input layer's name and the graph output is the name of the layer that
 //! feeds the output layer (squeezenet: `data` and `prob`). A `zerocenter`
-//! input becomes a `Sub` of the Mean right after the graph input, which
-//! importONNXNetwork reads back as zerocenter normalization.
+//! input becomes a `Sub` of the Mean right after the graph input
+//! (`data_Sub`), which importONNXNetwork reads back as an Elementwise Affine
+//! layer. A softmax of 1-by-1-by-C data that ends the network is written as
+//! `Flatten` (`prob_flatten`) then `Softmax`, so the graph output is N-by-C;
+//! importONNXNetwork reads the Flatten back as a flatten layer. The R2026a
+//! round trip of squeezenet (68 layers) therefore imports 70 layers and 77
+//! connections.
 
 use runmat_builtins::DeepLearningLayerKind as K;
 
@@ -15,6 +20,10 @@ use super::*;
 use crate::builtins::deep_learning::model::execution::host::{conv, pooling};
 
 type Spatial = [usize; 2];
+
+/// Layer names, each layer's data sources in input-port order, and a
+/// topological order.
+type Order = (Vec<String>, Vec<Vec<usize>>, Vec<usize>);
 
 fn error(message: impl std::fmt::Display) -> crate::RuntimeError {
     deep_learning_error(EXPORT_ONNX, format!("exportONNXNetwork: {message}"))
@@ -77,10 +86,7 @@ pub(super) fn preflight(network: &ObjectInstance, layers: &[Value]) -> BuiltinRe
 
 /// Each layer's data sources in input-port order, and a topological order
 /// that keeps the stored layer order where the graph allows it.
-fn order(
-    network: &ObjectInstance,
-    layers: &[Value],
-) -> BuiltinResult<(Vec<String>, Vec<Vec<usize>>, Vec<usize>)> {
+fn order(network: &ObjectInstance, layers: &[Value]) -> BuiltinResult<Order> {
     let names = super::layer_names(layers, EXPORT_ONNX)?;
     let (sources, destinations) =
         model::topology::connection_endpoints(network, layers, EXPORT_ONNX)?;
@@ -170,6 +176,18 @@ pub(super) fn build(
     let mut produced: Vec<Option<(String, [usize; 3])>> = vec![None; layers.len()];
     let mut graph_input = None;
     let mut graph_output = None;
+    // Whether the graph output is a flattened N-by-C tensor.
+    let mut flat_output = false;
+    let feeds_only_outputs = |index: usize| {
+        inputs
+            .iter()
+            .enumerate()
+            .filter(|(_, sources)| sources.contains(&index))
+            .all(|(consumer, _)| {
+                matches!(&layers[consumer], Value::Object(layer)
+                    if kind(layer).is_ok_and(|kind| kind.is_output()))
+            })
+    };
     for &index in &sorted {
         let Value::Object(layer) = &layers[index] else {
             return Err(error("network layers must be layer objects"));
@@ -389,6 +407,31 @@ pub(super) fn build(
                 node("Relu", vec![first.clone()], vec![]);
                 [h, w, c]
             }
+            K::Softmax if [h, w] == [1, 1] && feeds_only_outputs(index) => {
+                let flat = format!("{name}_flatten");
+                nodes.push(Node {
+                    name: flat.clone(),
+                    op_type: "Flatten".into(),
+                    inputs: vec![first.clone()],
+                    outputs: vec![flat.clone()],
+                    attributes: vec![Attribute::Int {
+                        name: "axis",
+                        value: 1,
+                    }],
+                });
+                nodes.push(Node {
+                    name: name.clone(),
+                    op_type: "Softmax".into(),
+                    inputs: vec![flat],
+                    outputs: vec![name.clone()],
+                    attributes: vec![Attribute::Int {
+                        name: "axis",
+                        value: 1,
+                    }],
+                });
+                flat_output = true;
+                [h, w, c]
+            }
             K::Softmax => {
                 node(
                     "Softmax",
@@ -479,7 +522,11 @@ pub(super) fn build(
         output: ValueInfo {
             name: output_tensor,
             batch_size: options.batch_size,
-            dims: nchw([oh, ow, oc]),
+            dims: if flat_output {
+                vec![oc as i64]
+            } else {
+                nchw([oh, ow, oc])
+            },
         },
         dtype: dtype.unwrap_or(NumericDType::F32),
     })

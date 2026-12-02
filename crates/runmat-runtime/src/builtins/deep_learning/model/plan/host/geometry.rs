@@ -58,6 +58,8 @@ pub(in crate::builtins::deep_learning) struct HostNetworkPlan<'a> {
     pub(super) image_normalization: Option<FixedImageNormalization<'a>>,
     /// Trained (mean, variance) of each batch normalization layer, by index.
     pub(super) batch_statistics: Vec<(usize, &'a Value, &'a Value)>,
+    /// Offset of each Elementwise Affine layer, by index.
+    pub(super) affine_offsets: Vec<(usize, &'a Value)>,
     pub(super) function: &'static str,
 }
 
@@ -307,6 +309,20 @@ impl<'a> HostNetworkPlan<'a> {
             function,
         )?;
         let batch_statistics = batch_statistics(layers, &steps, function)?;
+        let affine_offsets = steps
+            .iter()
+            .filter(|step| matches!(step.controls, Controls::ElementwiseAffine { .. }))
+            .map(|step| {
+                let Value::Object(layer) = &layers[step.index] else {
+                    unreachable!("admitted layer")
+                };
+                layer
+                    .properties()
+                    .get("Offset")
+                    .map(|offset| (step.index, offset))
+                    .ok_or_else(|| fail(function, "Elementwise Affine layer is missing Offset"))
+            })
+            .collect::<BuiltinResult<Vec<_>>>()?;
         Ok(Self {
             network,
             input,
@@ -321,6 +337,7 @@ impl<'a> HostNetworkPlan<'a> {
             input_payload_kind,
             image_normalization,
             batch_statistics,
+            affine_offsets,
             function,
         })
     }

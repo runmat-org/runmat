@@ -63,6 +63,13 @@ impl LayerOperationalPlan {
                 {
                     continue;
                 }
+                // Scale and Offset of an Elementwise Affine layer are the
+                // operands its plan step reads (host controls and geometry).
+                if kind == DeepLearningLayerKind::OnnxElementwiseAffine
+                    && (name == "Scale" || name == "Offset")
+                {
+                    continue;
+                }
                 let option = kind.option(name).ok_or_else(|| {
                     deep_learning_error(
                         function,

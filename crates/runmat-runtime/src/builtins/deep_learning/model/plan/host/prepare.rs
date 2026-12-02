@@ -25,6 +25,7 @@ pub(in crate::builtins::deep_learning) struct PreparedHostNetwork<'a> {
     parameters: HashMap<(usize, ParameterRole), PreparedParameter>,
     state: HashMap<(usize, StateRole), Tensor>,
     batch_statistics: HashMap<usize, (Tensor, Tensor)>,
+    affine_offsets: HashMap<usize, Tensor>,
 }
 
 struct PreparedParameter {
@@ -177,11 +178,21 @@ impl<'a> HostNetworkPlan<'a> {
             )?;
             batch_statistics.insert(index, (mean, variance));
         }
+        let mut affine_offsets = HashMap::with_capacity(self.affine_offsets.len());
+        for &(index, offset) in &self.affine_offsets {
+            let offset = project_owned(
+                host_tensor(offset, self.function).await?,
+                self.precision,
+                self.function,
+            )?;
+            affine_offsets.insert(index, offset);
+        }
         Ok(PreparedHostNetwork {
             plan: self,
             parameters,
             state,
             batch_statistics,
+            affine_offsets,
         })
     }
 }
@@ -305,6 +316,13 @@ impl PreparedHostNetwork<'_> {
                     Controls::Elu { alpha } => HostStep::Elu { alpha },
                     Controls::Gelu { approximation } => HostStep::Gelu { approximation },
                     Controls::Softmax => HostStep::Softmax,
+                    Controls::ElementwiseAffine { scale } => HostStep::ElementwiseAffine {
+                        scale,
+                        offset: self
+                            .affine_offsets
+                            .get(&index)
+                            .expect("plan admitted every Elementwise Affine offset"),
+                    },
                     Controls::Dropout {
                         probability,
                         training,

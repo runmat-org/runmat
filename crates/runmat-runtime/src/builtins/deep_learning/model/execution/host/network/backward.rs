@@ -406,6 +406,15 @@ fn reverse_step(
             )?),
             StepGradients::None,
         ),
+        (
+            PinnedStep::ElementwiseAffine { scale },
+            HostValue::Real(_),
+            HostValue::Real(dy),
+            StepCache::None,
+        ) => (
+            HostValue::Real(super::super::affine::backward(dy, *scale)?),
+            StepGradients::None,
+        ),
         (PinnedStep::Softmax, HostValue::Real(_), HostValue::Real(dy), StepCache::Softmax(y)) => (
             HostValue::Real(softmax::backward(y, dy, &record.input_axes)?),
             StepGradients::None,

@@ -97,6 +97,7 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
                     | DeepLearningLayerKind::Gelu
                     | DeepLearningLayerKind::Dropout
                     | DeepLearningLayerKind::Softmax
+                    | DeepLearningLayerKind::OnnxElementwiseAffine
                     | DeepLearningLayerKind::ClassificationOutput
                     | DeepLearningLayerKind::RegressionOutput
                     | DeepLearningLayerKind::WordEmbedding
@@ -104,11 +105,7 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
                     | DeepLearningLayerKind::SelfAttention
                     | DeepLearningLayerKind::Indexing1D,
                 ) => continue,
-                None
-                | Some(
-                    DeepLearningLayerKind::OnnxElementwiseAffine
-                    | DeepLearningLayerKind::OnnxPlaceholder,
-                ) => {
+                None | Some(DeepLearningLayerKind::OnnxPlaceholder) => {
                     return Err(deep_learning_error(
                         function,
                         format!(

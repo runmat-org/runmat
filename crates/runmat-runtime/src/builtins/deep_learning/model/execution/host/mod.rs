@@ -1,4 +1,5 @@
 mod activation;
+pub(in crate::builtins::deep_learning) mod affine;
 pub(in crate::builtins::deep_learning) mod batch_norm;
 pub(in crate::builtins::deep_learning) mod conv;
 pub(in crate::builtins::deep_learning) mod dense;

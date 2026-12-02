@@ -40,6 +40,11 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
         approximation: runmat_builtins::DeepLearningGeluApproximation,
     },
     Softmax,
+    /// `Scale .* x + Offset` (an imported ONNX Elementwise Affine layer).
+    ElementwiseAffine {
+        scale: f64,
+        offset: &'a Tensor,
+    },
     Dropout {
         probability: f64,
     },
@@ -162,6 +167,9 @@ pub(super) enum PinnedStep {
         approximation: runmat_builtins::DeepLearningGeluApproximation,
     },
     Softmax,
+    ElementwiseAffine {
+        scale: f64,
+    },
     Dropout,
     Convolution1d {
         weights: Tensor,
@@ -246,6 +254,7 @@ impl PinnedStep {
                 approximation: *approximation,
             },
             HostStep::Softmax => Self::Softmax,
+            HostStep::ElementwiseAffine { scale, .. } => Self::ElementwiseAffine { scale: *scale },
             HostStep::Dropout { .. } => Self::Dropout,
             HostStep::Convolution1d {
                 weights,
