@@ -27,29 +27,32 @@ enum Property {
 }
 
 impl Property {
-    fn parse(value: &Value) -> BuiltinResult<Self> {
+    /// `Ok(None)`: not an observable control property name. waitfor.html:
+    /// an invalid property name keeps execution blocked until the control
+    /// is deleted or the wait is cancelled.
+    fn parse(value: &Value) -> BuiltinResult<Option<Self>> {
         // waitfor.html property names: case and surrounding spaces are
         // ignored, as for the Figure and Axes forms.
         let name = language::text(value, 64, NAME)?;
         let name = name.trim();
         if name.eq_ignore_ascii_case("Value") {
-            Ok(Self::Value)
+            Ok(Some(Self::Value))
         } else if name.eq_ignore_ascii_case("Visible") {
-            Ok(Self::Visible)
+            Ok(Some(Self::Visible))
         } else if name.eq_ignore_ascii_case("Enable") {
-            Ok(Self::Enable)
+            Ok(Some(Self::Enable))
         } else if name.eq_ignore_ascii_case("Tag") {
-            Ok(Self::Tag)
+            Ok(Some(Self::Tag))
         } else if name.eq_ignore_ascii_case("HandleVisibility") {
-            Ok(Self::HandleVisibility)
+            Ok(Some(Self::HandleVisibility))
         } else if name.eq_ignore_ascii_case("Text") {
-            Ok(Self::Text)
+            Ok(Some(Self::Text))
         } else if name.eq_ignore_ascii_case("Limits") {
-            Ok(Self::Limits)
+            Ok(Some(Self::Limits))
         } else if name.eq_ignore_ascii_case("String") {
-            Ok(Self::String)
+            Ok(Some(Self::String))
         } else {
-            Err(failure(NAME, "this control property is not observable"))
+            Ok(None)
         }
     }
 
@@ -445,16 +448,19 @@ impl AppControlWaitRequest {
         let condition = arguments
             .get(1)
             .map(|property| {
-                let property = Property::parse(property)?;
-                Ok::<_, RuntimeError>((
+                let Some(property) = Property::parse(property)? else {
+                    return Ok(None);
+                };
+                Ok::<_, RuntimeError>(Some((
                     property,
                     arguments
                         .get(2)
                         .map(|value| property.parse_target(value))
                         .transpose()?,
-                ))
+                )))
             })
-            .transpose()?;
+            .transpose()?
+            .flatten();
         {
             let guard = registry();
             let state = selection
@@ -510,7 +516,7 @@ impl AppControlWaitRequest {
         work: &CoordinateWork<'_>,
     ) -> BuiltinResult<Observation> {
         let selection = &self.selection;
-        let condition = self.condition.clone();
+        let mut condition = self.condition.clone();
         let watch = {
             let mut guard = registry();
             let state = match selection.validate(&guard) {
@@ -529,20 +535,24 @@ impl AppControlWaitRequest {
             work.check()?;
             if let Some((property, expected)) = &condition {
                 let control = HierarchyControl::at(state, runtime.local_identity(), slot, NAME)?;
-                let current = property
-                    .read(Observed::current(
-                        control.frame,
-                        &control.entry.properties,
-                        control.entry.class == runmat_types::standard::UI_CONTROL,
-                    ))
-                    .ok_or_else(|| {
-                        failure(NAME, "this control does not have the selected property")
-                    })?;
-                if expected
-                    .as_ref()
-                    .is_some_and(|expected| expected.matches(&current))
-                {
-                    return Ok(Observation::Settled(FigureWaitOutcome::PropertySatisfied));
+                let current = property.read(Observed::current(
+                    control.frame,
+                    &control.entry.properties,
+                    control.entry.class == runmat_types::standard::UI_CONTROL,
+                ));
+                match current {
+                    Some(current)
+                        if expected
+                            .as_ref()
+                            .is_some_and(|expected| expected.matches(&current)) =>
+                    {
+                        return Ok(Observation::Settled(FigureWaitOutcome::PropertySatisfied));
+                    }
+                    Some(_) => {}
+                    // This control does not have the property (for example
+                    // Value on a classic edit): the name is invalid for it,
+                    // so only deletion or cancellation ends the wait.
+                    None => condition = None,
                 }
             }
             let entry = guard

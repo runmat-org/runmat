@@ -124,6 +124,12 @@ async fn route(
             .wait_for_selected_app_control_arguments(arguments)
             .await
             .map(|_| ()),
+        Some(GraphicsReceiverKind::PlotChild { .. } | GraphicsReceiverKind::UiTable { .. }) => {
+            runtime
+                .wait_for_selected_child_arguments(arguments)
+                .await
+                .map(|_| ())
+        }
         Some(_) => Err(unsupported_object()),
     }
 }
@@ -154,7 +160,7 @@ async fn route(
 fn unsupported_object() -> RuntimeError {
     error(
         "RunMat:waitfor:UnsupportedObject",
-        "waitfor: this graphics object type cannot be observed yet; use its Figure, Axes or app control",
+        "waitfor: menus and grid layout options cannot be observed yet; wait on their Figure",
     )
 }
 

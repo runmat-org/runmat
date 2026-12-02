@@ -124,7 +124,9 @@ pub(crate) fn figure_wait_condition(
         "numbertitle" => FigureWaitCondition::NumberTitle(None),
         "visible" => FigureWaitCondition::Visible(None),
         "position" => FigureWaitCondition::Position(None),
-        _ => return Err(wait_property_unavailable(&key)),
+        // waitfor.html: an invalid property name keeps execution blocked
+        // until the Figure closes or the wait is cancelled.
+        _ => return Ok(FigureWaitCondition::Close),
     };
     let Some(expected) = expected else {
         return Ok(change);

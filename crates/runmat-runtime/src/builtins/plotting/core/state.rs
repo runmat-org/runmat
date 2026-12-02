@@ -56,6 +56,18 @@ mod axes_wait_property;
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
+#[path = "state/child_wait.rs"]
+mod child_wait;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+#[doc(hidden)]
+pub use child_wait::ChildWaitRequest;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 #[path = "state/axis_label_preparation.rs"]
 mod axis_label_preparation;
 pub(crate) use axes_modes::{
@@ -899,6 +911,11 @@ struct PlotRegistry {
     axes_aliases: HashMap<u64, (FigureHandle, usize)>,
     retired_axes_receivers: Vec<AxesReceiverEntry>,
     link_axes_groups: Vec<LinkAxesGroup>,
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    child_waiters: child_wait::Waiters,
 }
 
 #[derive(Clone, Debug)]
@@ -1554,6 +1571,11 @@ impl Default for PlotRegistry {
             axes_aliases: HashMap::new(),
             retired_axes_receivers: Vec::new(),
             link_axes_groups: Vec::new(),
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            child_waiters: child_wait::Waiters::default(),
         }
     }
 }
@@ -1695,6 +1717,11 @@ struct PlotRegistryGuard<'a> {
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
     axes_property_wakeups: axes_wait_property::Wakeups,
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    child_wakeups: child_wait::Wakeups,
 }
 
 impl<'a> PlotRegistryGuard<'a> {
@@ -1715,6 +1742,11 @@ impl<'a> PlotRegistryGuard<'a> {
                 all(feature = "plot-web", target_arch = "wasm32")
             ))]
             axes_property_wakeups: axes_wait_property::Wakeups::default(),
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            child_wakeups: child_wait::Wakeups::default(),
         }
     }
 
@@ -1731,6 +1763,11 @@ impl<'a> PlotRegistryGuard<'a> {
                 all(feature = "plot-web", target_arch = "wasm32")
             ))]
             axes_property_wakeups: axes_wait_property::Wakeups::default(),
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            child_wakeups: child_wait::Wakeups::default(),
         }
     }
 }
@@ -1756,6 +1793,15 @@ impl Drop for PlotRegistryGuard<'_> {
             {
                 self.axes_property_wakeups.latch_scene(state);
             }
+        }
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        if !self.inner.child_waiters.is_empty() {
+            // Plot child and uitable waits latch in the same pass. A deleted
+            // object or closed Figure retires its waits on any guard release.
+            self.child_wakeups.latch(&mut *self.inner);
         }
         self._retired_plot_children = std::mem::take(&mut self.inner.plot_children.retired);
         self._retired_axes_receivers = std::mem::take(&mut self.inner.retired_axes_receivers);

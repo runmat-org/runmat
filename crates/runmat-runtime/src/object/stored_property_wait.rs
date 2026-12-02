@@ -232,12 +232,31 @@ impl PropertyCondition {
         Ok(Some(Self { name, expected }))
     }
 
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(super) fn has_expected(&self) -> bool {
+        self.expected.is_some()
+    }
+
+    /// The getter result of a dependent property already equals the target.
+    pub(super) fn expected_matches(&self, value: &Value) -> bool {
+        self.expected
+            .as_ref()
+            .is_some_and(|expected| expected.matches(value))
+    }
+
+    /// `Ok(None)`: the stored value already equals the target. A name that
+    /// is not a public property follows waitfor.html: "If the specified
+    /// property name is invalid, execution remains blocked" (deletion and
+    /// cancellation still end the wait).
     pub(super) fn register(
         &self,
         target: &runmat_gc::GcValueRef<'_>,
         object: &ObjectInstance,
         selected: Option<&SelectedReceiverView>,
-    ) -> Result<Option<Arc<StoredPropertyWatch>>, RuntimeError> {
+    ) -> Result<Option<PropertyWait>, RuntimeError> {
         let selected = selected.ok_or_else(|| {
             unavailable("waitfor: the property needs an exact selected class definition")
         })?;
@@ -247,17 +266,21 @@ impl PropertyCondition {
             Some((entry, _))
                 if !entry.is_static
                     && !entry.is_constant
-                    && !entry.is_dependent
                     && entry.get_access == MemberAccess::Public =>
             {
+                if entry.is_dependent {
+                    return self.register_dependent(target);
+                }
                 Declaration::Stored
             }
             None if public_dynamic_definition(object, &self.name).is_some() => Declaration::Dynamic,
-            _ => {
-                return Err(unavailable(
-                    "waitfor: the selected property is not public stored data",
-                ))
+            None if object.dynamic_property(&self.name).is_some_and(|entry| {
+                entry.dependent && entry.get_access == MemberAccess::Public
+            }) =>
+            {
+                return self.register_dependent(target);
             }
+            _ => return Ok(Some(PropertyWait::Blocked)),
         };
         let initial = object
             .property(&self.name)
@@ -284,7 +307,68 @@ impl PropertyCondition {
         target.observe_commits(&observer).map_err(|_| {
             unavailable("waitfor: the original property allocation is no longer available")
         })?;
-        Ok(Some(watcher))
+        Ok(Some(PropertyWait::Stored(watcher)))
+    }
+
+    fn register_dependent(
+        &self,
+        target: &runmat_gc::GcValueRef<'_>,
+    ) -> Result<Option<PropertyWait>, RuntimeError> {
+        let commits = Arc::new(ObjectCommits::default());
+        let observer: Arc<dyn runmat_gc::GcValueCommitObserver> = commits.clone();
+        target.observe_commits(&observer).map_err(|_| {
+            unavailable("waitfor: the original property allocation is no longer available")
+        })?;
+        Ok(Some(PropertyWait::Dependent(commits)))
+    }
+}
+
+/// How an admitted property condition is observed.
+pub(super) enum PropertyWait {
+    /// Public stored or dynamic data, compared in the commit observer.
+    Stored(Arc<StoredPropertyWatch>),
+    /// A dependent property: the wait re-runs its getter after each commit
+    /// to the object (the observer cannot run user code).
+    Dependent(Arc<ObjectCommits>),
+    /// An invalid property name: only deletion or cancellation ends it.
+    Blocked,
+}
+
+/// Counts committed stores to the original object.
+#[derive(Default)]
+pub(super) struct ObjectCommits {
+    count: std::sync::atomic::AtomicU64,
+    waker: AtomicWaker,
+}
+
+impl ObjectCommits {
+    pub(super) fn count(&self) -> u64 {
+        self.count.load(Ordering::Acquire)
+    }
+
+    /// Resolve with the new count once a commit after `seen` has published.
+    pub(super) async fn after(&self, seen: u64) -> u64 {
+        poll_fn(|cx| {
+            self.waker.register(cx.waker());
+            let count = self.count();
+            if count != seen {
+                Poll::Ready(count)
+            } else {
+                Poll::Pending
+            }
+        })
+        .await
+    }
+}
+
+impl runmat_gc::GcValueCommitObserver for ObjectCommits {
+    fn latch(&self, _: &Value, _: &Value) -> bool {
+        self.count.fetch_add(1, Ordering::AcqRel);
+        true
+    }
+
+    fn wake(&self) {
+        self.waker.wake();
     }
 }
 

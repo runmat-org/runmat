@@ -501,6 +501,23 @@ pub trait RuntimeGraphicsPresentationService {
         )
     }
 
+    /// Observe a plot child or uitable through its already-owned native
+    /// parent window, like `prepare_native_axes_wait`.
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[doc(hidden)]
+    fn prepare_native_child_wait<'a>(
+        &'a self,
+        _runtime: &'a super::RuntimeContext,
+        _request: super::ChildWaitRequest,
+    ) -> Result<NativeFigureWaitCompletion<'a>, RuntimeError> {
+        Err(crate::build_runtime_error(
+            "the selected graphics host cannot wait on a native graphics object",
+        )
+        .with_builtin("waitfor")
+        .with_identifier("RunMat:waitfor:NativeObjectWaitUnavailable")
+        .build())
+    }
+
     /// Select this control's existing parent window and the owning callback
     /// lane before observing a committed control update.
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -650,6 +667,21 @@ pub trait RuntimeGraphicsPresentationService {
         )
         .with_builtin("waitfor")
         .with_identifier("RunMat:waitfor:BrowserFigureWaitUnavailable")
+        .build())
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn prepare_web_child_wait<'a>(
+        &'a self,
+        _runtime: &'a super::RuntimeContext,
+        _request: super::ChildWaitRequest,
+    ) -> Result<WebGraphicsWait<'a>, RuntimeError> {
+        Err(crate::build_runtime_error(
+            "waitfor: the selected Browser host cannot observe this graphics object",
+        )
+        .with_builtin("waitfor")
+        .with_identifier("RunMat:waitfor:BrowserObjectWaitUnavailable")
         .build())
     }
 

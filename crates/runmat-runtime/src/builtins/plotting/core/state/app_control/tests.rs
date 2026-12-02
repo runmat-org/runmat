@@ -2535,23 +2535,27 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             assert!(control_wait_satisfied(&mut string_changes));
             assign(&edit, "String", Value::from("typed"));
             assert!(control_wait_satisfied(&mut edit_equals));
-            assert!(matches!(
-                poll_control_wait(&mut pending_control_wait(
-                    &runtime,
-                    &[edit.clone(), Value::from("Value")]
-                )),
-                Poll::Ready(Err(_))
-            ));
-            assert!(matches!(
-                poll_control_wait(&mut pending_control_wait(
-                    &runtime,
-                    &[toggle.clone(), Value::from("Text")]
-                )),
-                Poll::Ready(Err(_))
-            ));
+            // get has no Value on a classic edit and no Text on a classic
+            // control: waitfor.html keeps an invalid name blocked until the
+            // control is deleted.
+            let mut invalid_names = [
+                pending_control_wait(&runtime, &[edit.clone(), Value::from("Value")]),
+                pending_control_wait(&runtime, &[toggle.clone(), Value::from("Text")]),
+                pending_control_wait(&runtime, &[toggle.clone(), Value::from("NoSuchName")]),
+            ];
+            assign(&toggle, "String", Value::from("Again"));
+            for wait in &mut invalid_names {
+                assert!(poll_control_wait(wait).is_pending());
+            }
             drop((value_equals, value_changes, string_changes, edit_equals));
             for control in [&toggle, &edit] {
                 assert!(futures::executor::block_on(try_delete(Some(&runtime), control)).unwrap());
+            }
+            for wait in &mut invalid_names {
+                assert!(matches!(
+                    poll_control_wait(wait),
+                    Poll::Ready(Ok(FigureWaitOutcome::Retired))
+                ));
             }
         }
         let classic_toggle = make_classic(&[

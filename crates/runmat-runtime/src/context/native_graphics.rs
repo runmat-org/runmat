@@ -744,6 +744,27 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         }))
     }
 
+    fn prepare_native_child_wait<'a>(
+        &'a self,
+        runtime: &'a super::RuntimeContext,
+        request: super::ChildWaitRequest,
+    ) -> Result<super::NativeFigureWaitCompletion<'a>, RuntimeError> {
+        request.check(runtime)?;
+        let (receiver, scene) = request.parent_scene();
+        let (receiver, scene) = (receiver.clone(), scene.clone());
+        let generation = request.generation().clone();
+        Ok(Box::pin(async move {
+            self.drive_selected_wait(
+                runtime,
+                &receiver,
+                &scene,
+                generation,
+                move |invocation| async move { request.observe(&invocation).await },
+            )
+            .await
+        }))
+    }
+
     fn prepare_native_nested_handle_wait<'a>(
         &'a self,
         runtime: &'a super::RuntimeContext,

@@ -75,7 +75,10 @@ pub(crate) struct AxesWaitCondition {
 }
 
 impl AxesWaitCondition {
-    pub(crate) fn parse(name: &Value, target: Option<&Value>) -> BuiltinResult<Self> {
+    /// `Ok(None)`: not an Axes property name. waitfor.html: "If the
+    /// specified property name is invalid, execution remains blocked", so
+    /// the caller waits only for deletion or cancellation.
+    pub(crate) fn parse(name: &Value, target: Option<&Value>) -> BuiltinResult<Option<Self>> {
         const NAME: &str = "waitfor";
         let key = property_name(name, NAME)?;
         let property = match key.as_str() {
@@ -87,9 +90,10 @@ impl AxesWaitCondition {
             "ytick" => AxesWaitProperty::Ticks(AxisTickDimension::Y),
             "xticklabel" => AxesWaitProperty::ManualLabels(AxisTickDimension::X),
             "yticklabel" => AxesWaitProperty::ManualLabels(AxisTickDimension::Y),
-            name => AxesWaitProperty::Stored(
-                AxesStoredProperty::from_name(name).ok_or_else(|| unavailable(name))?,
-            ),
+            name => match AxesStoredProperty::from_name(name) {
+                Some(property) => AxesWaitProperty::Stored(property),
+                None => return Ok(None),
+            },
         };
         let target = target
             .map(|value| -> BuiltinResult<_> {
@@ -109,11 +113,11 @@ impl AxesWaitCondition {
                 }
             })
             .transpose()?;
-        Ok(Self {
+        Ok(Some(Self {
             key,
             property,
             target,
-        })
+        }))
     }
 
     pub(crate) fn read<'a>(

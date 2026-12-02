@@ -93,6 +93,31 @@ pub(super) async fn get_selected_child_properties(
     Ok(result)
 }
 
+/// Read a plot child property from a committed scene snapshot, as `get`
+/// reads it. `waitfor` reads each latched commit this way.
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) async fn get_child_property_from_snapshot(
+    snapshot: &super::super::state::GraphicsPropertySnapshot,
+    property: Option<&str>,
+    builtin: &'static str,
+) -> BuiltinResult<Value> {
+    let plot = snapshot
+        .child
+        .plot_index()
+        .and_then(|index| snapshot.figure.plots().nth(index));
+    get_child_properties_from_source(
+        &snapshot.child,
+        plot,
+        property,
+        builtin,
+        PropertyReadSource::Selected(snapshot),
+    )
+    .await
+}
+
 async fn get_child_properties_from_source(
     child: &PlotChildHandleState,
     plot: Option<&PlotElement>,

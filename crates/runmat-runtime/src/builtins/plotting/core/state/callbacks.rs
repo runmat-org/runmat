@@ -427,6 +427,15 @@ pub(in crate::builtins::plotting) fn graphics_allocation_error(
 }
 
 impl GraphicsValueToken {
+    /// Both tokens name the same stored value (a replacement mints a new one).
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    pub(super) fn same_value(&self, other: &Self) -> bool {
+        self.0 .0.ptr_eq(&other.0 .0)
+    }
+
     pub(super) fn is_live(&self) -> bool {
         self.0.live.load(Ordering::Acquire)
     }

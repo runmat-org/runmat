@@ -7,9 +7,8 @@ use futures::future::{select, Either};
 use runmat_execution::cancellation::CancellationToken;
 use runmat_types::standard::{HTML_VIEWER, MATLAB_PROJECT};
 use runmat_value::HandleRef;
-use std::sync::Arc;
 
-use super::stored_property_wait::{PropertyCondition, StoredPropertyWatch};
+use super::stored_property_wait::{ObjectCommits, PropertyCondition, PropertyWait};
 
 /// Read an issued graphics handle's identity without granting property access.
 pub(crate) fn graphics_handle_lease(
@@ -128,7 +127,7 @@ fn ordinary_wait_error(detail: &'static str) -> RuntimeError {
 
 struct PendingObservation {
     retirement: runmat_gc::GcValueRetirement,
-    property: Option<Arc<StoredPropertyWatch>>,
+    property: Option<(PropertyCondition, PropertyWait)>,
 }
 
 fn observe(
@@ -191,7 +190,7 @@ fn observe(
         let Some(property) = condition.register(&target, object, selected.as_ref())? else {
             return Ok(None);
         };
-        Some(property)
+        Some((condition.clone(), property))
     } else {
         None
     };
@@ -225,20 +224,25 @@ impl OrdinaryHandleWaitRequest {
                 "waitfor: the selected ordinary handle invocation changed",
             ));
         }
+        let receiver = self.arguments[0].clone();
         let pending = async {
             let retirement = self.observation.retirement.retired();
-            if let Some(property) = &self.observation.property {
-                // A property match before retirement stays visible even if
-                // both events occurred before this invocation next polled.
-                let property = std::pin::pin!(property.result());
-                let retirement = std::pin::pin!(retirement);
-                match select(property, retirement).await {
-                    Either::Left((result, _)) => result,
-                    Either::Right(((), _)) => Ok(()),
+            let property = async {
+                match &self.observation.property {
+                    // A property match before retirement stays visible even if
+                    // both events occurred before this invocation next polled.
+                    Some((_, PropertyWait::Stored(watch))) => watch.result().await,
+                    Some((condition, PropertyWait::Dependent(commits))) => {
+                        dependent_property(runtime, receiver, condition, commits).await
+                    }
+                    Some((_, PropertyWait::Blocked)) | None => std::future::pending().await,
                 }
-            } else {
-                retirement.await;
-                Ok(())
+            };
+            let property = std::pin::pin!(property);
+            let retirement = std::pin::pin!(retirement);
+            match select(property, retirement).await {
+                Either::Left((result, _)) => result,
+                Either::Right(((), _)) => Ok(()),
             }
         };
         let result = await_cancellable_with_token(&self.generation, pending)
@@ -246,6 +250,55 @@ impl OrdinaryHandleWaitRequest {
             .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
         drop(self.arguments);
         result
+    }
+}
+
+/// Re-run a dependent property's getter after each commit to the original
+/// object. A getter that stores into its own object does not schedule
+/// another evaluation: the commit count is read after each getter returns.
+async fn dependent_property(
+    runtime: &RuntimeContext,
+    receiver: Value,
+    condition: &PropertyCondition,
+    commits: &ObjectCommits,
+) -> Result<(), RuntimeError> {
+    let read = |receiver: Value| {
+        crate::builtins::structs::core::getfield::get_member_value_in_context(
+            Some(runtime),
+            receiver,
+            condition.name(),
+        )
+    };
+    let initial = read(receiver.clone()).await?;
+    if condition.expected_matches(initial.value()) {
+        return Ok(());
+    }
+    let mut seen = commits.count();
+    loop {
+        commits.after(seen).await;
+        let current = match read(receiver.clone()).await {
+            Ok(current) => current,
+            // Deletion ends the wait; a getter on the deleted object fails.
+            Err(_) if matches!(&receiver, Value::HandleObject(handle)
+                if !crate::is_handle_valid(handle)) =>
+            {
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
+        seen = commits.count();
+        let matched = if condition.has_expected() {
+            condition.expected_matches(current.value())
+        } else {
+            !crate::builtins::logical::rel::isequal::values_equal(
+                initial.value(),
+                current.value(),
+                true,
+            )
+        };
+        if matched {
+            return Ok(());
+        }
     }
 }
 

@@ -16,6 +16,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "`waitfor(obj, propname)` returns when the value of `propname` changes, or when `obj` is deleted.",
                 "`waitfor(obj, propname, propvalue)` returns when `propname` changes to `propvalue`, or when `obj` is deleted. If the property already equals `propvalue`, the call returns at once.",
                 "If `obj` is already closed, deleted or not a valid handle, `waitfor` returns immediately. Property names ignore case and surrounding spaces.",
+                "If the property name is invalid for `obj`, execution stays blocked with no error until `obj` is deleted. Press Ctrl-C, stop the run, or cancel it to end such a wait.",
             ],
         },
         BuiltinDocumentationSection {
@@ -25,8 +26,10 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "Axes and UIAxes: deletion and axis properties such as `XLim`, `YLim`, `ZLim`, `CLim`, `XTick`, `YTick`, `XTickLabel`, `YTickLabel` and `FontSize`.",
                 "App controls: deletion and `Value` (check boxes, state buttons, text and numeric edit fields), `Text` (labels, buttons and check boxes), `Limits` (numeric edit fields), `Visible`, `Enable`, `Tag` and `HandleVisibility`.",
                 "Classic `uicontrol` objects: deletion, `Value` of check boxes and toggle buttons (the `Min` or `Max` value that `get` reports), `String` (including the committed text of an edit box), `Visible`, `Enable`, `Tag` and `HandleVisibility`.",
-                "Handle objects of your own classes: deletion and any public property.",
-                "Other graphics objects, such as lines and surfaces, report `UnsupportedObject`; wait on their Figure instead.",
+                "Plot objects such as lines, surfaces, text, patches and images: deletion and any property that `get` reads. Each committed change is compared, so a value that matches only briefly still ends the wait.",
+                "Tables created with `uitable`: deletion and `Data`.",
+                "Handle objects of your own classes: deletion and any public property. For a `Dependent` property, `waitfor` runs its get method again after each change to the object and compares the result.",
+                "Menus and grid layout options report `UnsupportedObject`; wait on their Figure instead.",
             ],
         },
         BuiltinDocumentationSection {

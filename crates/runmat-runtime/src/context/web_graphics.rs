@@ -54,10 +54,17 @@ where
 {
     let (observer, complete) = prepare()?;
     if complete() {
-        Ok(Box::pin(observer))
-    } else {
-        Err(foreground_wait_unavailable())
+        return Ok(Box::pin(observer));
     }
+    // A plot child or uitable compares its admitted value after `get`
+    // reads it, so its first poll can settle without host input.
+    let mut observer = Box::pin(observer);
+    Ok(Box::pin(std::future::poll_fn(move |cx| {
+        match observer.as_mut().poll(cx) {
+            Poll::Ready(result) => Poll::Ready(result),
+            Poll::Pending => Poll::Ready(Err(foreground_wait_unavailable())),
+        }
+    })))
 }
 
 /// A newly mounted canvas issued by the selected embedding host. Its release
@@ -747,6 +754,18 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         &'a self,
         runtime: &'a RuntimeContext,
         request: AxesWaitRequest,
+    ) -> Result<WebGraphicsWait<'a>, RuntimeError> {
+        let (figure, scene) = request.parent_scene();
+        let (figure, scene) = (figure.clone(), scene.clone());
+        self.prepare_selected_wait(runtime, &figure, &scene, || {
+            request.prepare_browser(runtime)
+        })
+    }
+
+    fn prepare_web_child_wait<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        request: ChildWaitRequest,
     ) -> Result<WebGraphicsWait<'a>, RuntimeError> {
         let (figure, scene) = request.parent_scene();
         let (figure, scene) = (figure.clone(), scene.clone());

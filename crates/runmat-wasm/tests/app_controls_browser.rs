@@ -346,6 +346,18 @@ tf = uieditfield(fig, 'Value', 'ok');
 waitfor(tf, 'Value', 'ok');
 cb = uicheckbox(fig, 'Value', true);
 waitfor(cb, 'Value', 1);
+ax = uiaxes(fig);
+ln = plot(ax, [1 2], [3 4]);
+waitfor(ln, 'YData', [3 4]);
+waitfor(ln, ' linewidth ', ln.LineWidth);
+t = uitable(fig, 'Data', [1 2; 3 4]);
+waitfor(t, 'Data', [1 2; 3 4]);
+delete(ln);
+waitfor(ln);
+waitfor(ln, 'YData');
+waitfor(ln, 'NoSuchProperty', 1);
+delete(t);
+waitfor(t, 'Data');
 delete(lbl);
 waitfor(lbl);
 waitfor(lbl, 'Text');
@@ -363,6 +375,15 @@ catch err
     caught = strcmp(err.identifier, 'RunMat:waitfor:BrowserForegroundUnavailable');
 end
 assert(caught);
+% An invalid property name blocks (waitfor.html); without page input this
+% run cannot be unblocked, so it reports the missing input driver.
+caught = false;
+try
+    waitfor(cb, 'NoSuchProperty');
+catch err
+    caught = strcmp(err.identifier, 'RunMat:waitfor:BrowserForegroundUnavailable');
+end
+assert(caught);
 caught = false;
 try
     waitfor('not a handle');
@@ -374,6 +395,47 @@ assert(caught);
     )
     .await;
     assert!(run.error.is_none(), "{:?}", run.error);
+}
+
+/// waitfor.html: "If the specified property name is invalid, execution
+/// remains blocked." The run stays in waitfor until it is cancelled.
+#[wasm_bindgen_test(async)]
+async fn waitfor_invalid_property_name_blocks_until_the_run_is_cancelled() {
+    use serde::Serialize as _;
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (_canvas, _surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Blocked', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let script = r#"
+ln = plot(uiaxes(fig), [1 2], [3 4]);
+drawnow;
+waitfor(ln, 'NoSuchProperty');
+error('waitfor returned for an invalid property name');
+"#;
+    let request = serde_json::json!({
+        "source": {"kind": "text", "name": "<waitfor-invalid-name>", "text": script},
+        "allowActiveAppGraphicsInput": true,
+    })
+    .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+    .unwrap();
+    let mut execution = Box::pin(runtime.execute_request_js(request));
+    use futures::future::{select, Either};
+    if let Either::Left((ended, _)) =
+        select(execution.as_mut(), Box::pin(wait_for_frames(30))).await
+    {
+        panic!("the run left waitfor before it was cancelled: {ended:?}")
+    }
+    runtime.cancel_execution();
+    let ended = execution.await;
+    let cancelled = match ended {
+        Err(_) => true,
+        Ok(value) => serde_wasm_bindgen::from_value::<FigureExecution>(value)
+            .map(|ended| ended.error.is_some())
+            .unwrap_or(true),
+    };
+    assert!(cancelled, "the cancelled run reports cancellation");
 }
 
 #[derive(Deserialize)]
@@ -441,6 +503,14 @@ btn = uibutton(fig, 'Text', 'Go', 'Position', [1 1 640 480], ...
 drawnow;
 waitfor(lbl, 'Text', 'Clicked');
 assert(strcmp(lbl.Text, 'Clicked'));
+delete(btn);
+ax = uiaxes(fig, 'Position', [1 1 20 20]);
+ln = plot(ax, [1 2], [3 4]);
+btn = uibutton(fig, 'Text', 'Data', 'Position', [1 1 640 480], ...
+    'ButtonPushedFcn', @(src, evt) set(ln, 'YData', [7 8]));
+drawnow;
+waitfor(ln, 'YData', [7 8]);
+assert(isequal(ln.YData, [7 8]));
 "#;
     let request = serde_json::json!({
         "source": {"kind": "text", "name": "<waitfor-active-input>", "text": script},
@@ -450,7 +520,7 @@ assert(strcmp(lbl.Text, 'Clicked'));
     .unwrap();
     let mut execution = Box::pin(runtime.execute_request_js(request));
     use futures::future::{select, Either};
-    for phase in ["check box", "button"] {
+    for phase in ["check box", "button", "line"] {
         // The run reaches waitfor and stays there: it has not ended after
         // many presented frames.
         if let Either::Left((ended, _)) =
@@ -464,7 +534,7 @@ assert(strcmp(lbl.Text, 'Clicked'));
         match select(click, execution.as_mut()).await {
             Either::Left((hit, _)) => assert!(hit, "the {phase} click reached the control"),
             Either::Right((ended, click)) => {
-                assert_eq!(phase, "button", "the run ended during the {phase} click");
+                assert_eq!(phase, "line", "the run ended during the {phase} click");
                 assert!(click.await, "the {phase} click reached the control");
                 let ended: FigureExecution =
                     serde_wasm_bindgen::from_value(ended.unwrap()).unwrap();
