@@ -336,7 +336,7 @@ pub(super) fn features() -> Vec<CommandDescriptor> {
             .edit(edit(EditOp::Add, Section::Properties).item("part")),
         cmd("part.body-combine", "Combine bodies", "combine", P)
             .desc("Merge touching bodies into one.")
-            .inputs(vec![picks("bodies", "Bodies", &[K::Body])])
+            .inputs(vec![picks("bodies", "Bodies", &[K::Body]).min(2.0)])
             .when(bodies_exist())
             .edit(add_feature("boolean").variant("kind", "union")),
         cmd("part.body-indent", "Indent", "indent", P)
@@ -359,7 +359,7 @@ pub(super) fn features() -> Vec<CommandDescriptor> {
                 count("count", "Number of planes", 1, 1).shown("type", &["offset"]),
                 pick("axis", "Axis", &[K::Axis, K::Edge]).shown("type", &["angle"]),
                 angle("angle", "Angle", 45.0).shown("type", &["angle"]).drag(Manipulator::Angle),
-                picks("points", "Points", &[K::Vertex, K::Point, K::SketchPoint]).shown("type", &["three_point"]),
+                picks("points", "Points", &[K::Vertex, K::Point, K::SketchPoint]).min(3.0).shown("type", &["three_point"]),
                 pick("other", "Second reference", &[K::Plane, K::Face]).shown("type", &["mid"]),
                 pick("curve", "Curve", &[K::Curve, K::Edge]).shown("type", &["normal_to_curve"]),
                 pick("at", "At point", &[K::Vertex, K::Point]).shown("type", &["normal_to_curve"]),
@@ -376,8 +376,8 @@ pub(super) fn features() -> Vec<CommandDescriptor> {
                 // One pick field per type, each taking only what that type uses, so the canvas
                 // never offers a pick the axis then rejects.
                 pick("edge", "Edge", &[K::Edge]).shown("type", &["edge"]),
-                picks("planes", "Planes", &[K::Plane, K::Face]).max(2.0).shown("type", &["two_planes"]),
-                picks("points", "Points", &[K::Vertex, K::Point]).max(2.0).shown("type", &["two_points"]),
+                picks("planes", "Planes", &[K::Plane, K::Face]).min(2.0).max(2.0).shown("type", &["two_planes"]),
+                picks("points", "Points", &[K::Vertex, K::Point]).min(2.0).max(2.0).shown("type", &["two_points"]),
                 pick("face", "Cylindrical face", &[K::Face]).shown("type", &["cylinder"]),
                 pick("point", "Point", &[K::Vertex, K::Point]).shown("type", &["point_face"]),
                 pick("plane", "Plane", &[K::Plane, K::Face]).shown("type", &["point_face"]),
@@ -445,7 +445,7 @@ pub(super) fn features() -> Vec<CommandDescriptor> {
             picks("faces", "Faces", &[K::Face]),
             flag("both", "Both directions", false),
         ]),
-        curve("part.curve-composite", "Composite curve", "composite-curve", "composite", "Join edges end to end into one curve.", vec![picks("curves", "Edges", &[K::Edge])]),
+        curve("part.curve-composite", "Composite curve", "composite-curve", "composite", "Join edges end to end into one curve.", vec![picks("curves", "Edges", &[K::Edge]).min(2.0)]),
         curve("part.curve-split-line", "Split line", "split-line", "split_line", "Split faces along a projected sketch, silhouette or intersection.", vec![
             choice("type", "Type", &[("projection", "Projection"), ("silhouette", "Silhouette"), ("intersection", "Intersection")]),
             pick("tool", "Sketch or plane", &[K::Sketch, K::Plane, K::Face]),
@@ -456,7 +456,7 @@ pub(super) fn features() -> Vec<CommandDescriptor> {
             pick("plane", "Plane", &[K::Plane, K::Face]),
         ]),
         curve("part.curve-through-points", "Curve through points", "through-points", "through_points", "Fit a curve through points.", vec![
-            picks("points", "Points", &[K::Vertex, K::Point, K::SketchPoint]),
+            picks("points", "Points", &[K::Vertex, K::Point, K::SketchPoint]).min(2.0),
             flag("closed", "Closed", false),
         ]),
         curve("part.curve-equation", "Equation curve", "equation-curve", "equation", "Draw a curve from x(t), y(t), z(t).", vec![

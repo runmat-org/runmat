@@ -95,7 +95,7 @@ pub(super) fn add(catalog: &mut Catalog) {
             radio("type", "Type", &[("center", "Center and radius"), ("three_point", "3-point")]),
             pt("center", "Center").shown("type", &["center"]),
             length("radius", "Radius", 10.0).positive().shown("type", &["center"]).drag(Manipulator::Radius),
-            picks("points", "Points", &[K::SketchPoint, K::Vertex, K::Point]).shown("type", &["three_point"]),
+            picks("points", "Points", &[K::SketchPoint, K::Vertex, K::Point]).min(3.0).shown("type", &["three_point"]),
         ]),
         entity("sketch.arc", "Arc", "arc", "arc", "Draw an arc by center, tangent to an end or through three points.", vec![
             radio("type", "Type", &[("center", "Center point"), ("tangent", "Tangent"), ("three_point", "3-point")]),
@@ -122,7 +122,7 @@ pub(super) fn add(catalog: &mut Catalog) {
         ]),
         entity("sketch.spline", "Spline", "spline", "spline", "Draw a spline through points, by control points, from an equation or as a style spline.", vec![
             radio("type", "Type", &[("through_points", "Through points"), ("control_points", "Control points"), ("equation", "Equation"), ("style", "Style spline")]),
-            picks("points", "Points", &[K::SketchPoint, K::Vertex, K::Point]).shown("type", &["through_points", "control_points", "style"]),
+            picks("points", "Points", &[K::SketchPoint, K::Vertex, K::Point]).min(2.0).shown("type", &["through_points", "control_points", "style"]),
             count("degree", "Degree", 3, 1).shown("type", &["control_points"]),
             text("x", "x(t)", Some("t")).shown("type", &["equation"]),
             text("y", "y(t)", Some("sin(t)")).shown("type", &["equation"]),

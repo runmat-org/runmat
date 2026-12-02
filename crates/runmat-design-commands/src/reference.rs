@@ -39,14 +39,18 @@ fn describe(kind: &FieldKind) -> String {
             }
         }
         FieldKind::Selection {
-            accepts, multiple, ..
+            accepts,
+            multiple,
+            min,
+            ..
         } => {
             let kinds: Vec<String> = accepts.iter().map(|k| k.noun().to_owned()).collect();
-            format!(
-                "{} {}",
-                if *multiple { "picks:" } else { "pick:" },
-                kinds.join(" or ")
-            )
+            let picks = match (multiple, min) {
+                (true, Some(n)) if *n > 1 => format!("{n} or more picks:"),
+                (true, _) => "picks:".to_owned(),
+                (false, _) => "pick:".to_owned(),
+            };
+            format!("{picks} {}", kinds.join(" or "))
         }
         FieldKind::Boolean { default } => format!("true or false, default {default}"),
         FieldKind::Text { default, .. } => match default {

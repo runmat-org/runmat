@@ -2,7 +2,8 @@
 //! `annotation:<id>`, `table:<name>`):
 //!
 //! - `drawing.delete` removes them, and with a view whatever is drawn from it (its projected,
-//!   section and detail views, its annotations and the tables that list it);
+//!   section and detail views, its annotations and the tables that list it); a selected sheet
+//!   (`sheet:<name>`) goes with everything on it;
 //! - `drawing.move` puts the first at the `to` point pick (the others keep their offsets from
 //!   it), or moves each by `dx`, `dy`;
 //! - `drawing.align` lines them up on the first one's x (vertical) or y (horizontal);
@@ -139,9 +140,37 @@ fn lists(k: &TableKind) -> Option<&str> {
     }
 }
 
-/// Deletes `views` and everything drawn from them, and the annotations and tables named.
-fn delete(d: &mut Drawing, selected: &[Item]) -> Result<String, EditFailure> {
-    let mut views: Vec<String> = Vec::new();
+/// Deletes the `sheets` named with everything on them, the views selected and everything drawn
+/// from them, and the annotations and tables named.
+fn delete(d: &mut Drawing, selected: &[Item], sheets: &[&str]) -> Result<String, EditFailure> {
+    for s in sheets {
+        if !d.document.sheets.iter().any(|x| x.name == *s) {
+            return Err(model(format!("the drawing has no sheet `{s}`")));
+        }
+    }
+    if !sheets.is_empty()
+        && d.document
+            .sheets
+            .iter()
+            .all(|x| sheets.contains(&x.name.as_str()))
+    {
+        return Err(model("a drawing keeps one sheet at least"));
+    }
+    // A sheet's views go with it (and so, below, what is drawn from them), and its tables.
+    let mut views: Vec<String> = d
+        .document
+        .views
+        .iter()
+        .filter(|v| sheets.contains(&v.sheet.as_str()))
+        .map(|v| v.name.clone())
+        .collect();
+    let sheets_before = d.document.sheets.len();
+    d.document
+        .sheets
+        .retain(|x| !sheets.contains(&x.name.as_str()));
+    d.document
+        .tables
+        .retain(|t| !sheets.contains(&t.sheet.as_str()));
     for item in selected {
         match item {
             Item::View(v) => {
@@ -198,7 +227,8 @@ fn delete(d: &mut Drawing, selected: &[Item]) -> Result<String, EditFailure> {
         before.2 - d.document.tables.len(),
     );
     let mut parts = Vec::new();
-    for (n, what) in [(v, "view"), (a, "annotation"), (t, "table")] {
+    let sh = sheets_before - d.document.sheets.len();
+    for (n, what) in [(sh, "sheet"), (v, "view"), (a, "annotation"), (t, "table")] {
         if n > 0 {
             parts.push(format!("{n} {what}{}", if n == 1 { "" } else { "s" }));
         }
@@ -227,11 +257,15 @@ pub fn edit(
     Some((|| {
         let mut d = Drawing::open(path, text_, files)?;
         let selected = items(selection);
-        if selected.is_empty() {
+        let sheets: Vec<&str> = selection
+            .iter()
+            .filter_map(|s| s.strip_prefix("sheet:"))
+            .collect();
+        if selected.is_empty() && (command != "drawing.delete" || sheets.is_empty()) {
             return Err(model("select the views, annotations or tables first"));
         }
         let summary = match command {
-            "drawing.delete" => delete(&mut d, &selected)?,
+            "drawing.delete" => delete(&mut d, &selected, &sheets)?,
             "drawing.move" => {
                 let to = points(values, "to")?.into_iter().next();
                 // An item the sheet placed itself moves from where the layout put it; one with no

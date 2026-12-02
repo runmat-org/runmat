@@ -182,6 +182,8 @@ impl Field {
         match &mut self.kind {
             FieldKind::Quantity { min, .. } => *min = Some(value),
             FieldKind::Count { min, .. } => *min = Some(value as i64),
+            // A selection takes at least this many picks.
+            FieldKind::Selection { min, .. } => *min = Some(value as u32),
             _ => {}
         }
         self
@@ -338,6 +340,7 @@ pub fn pick(id: &str, label: &str, accepts: &[SelectKind]) -> Field {
             checklist: false,
             accepts: accepts.to_vec(),
             multiple: false,
+            min: None,
             max: Some(1),
         },
     )
@@ -352,6 +355,7 @@ pub fn picks(id: &str, label: &str, accepts: &[SelectKind]) -> Field {
             checklist: false,
             accepts: accepts.to_vec(),
             multiple: true,
+            min: None,
             max: None,
         },
     )
@@ -365,6 +369,7 @@ pub fn checklist(id: &str, label: &str, accepts: &[SelectKind]) -> Field {
         FieldKind::Selection {
             accepts: accepts.to_vec(),
             multiple: true,
+            min: None,
             max: None,
             checklist: true,
         },

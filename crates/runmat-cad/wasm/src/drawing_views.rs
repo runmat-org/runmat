@@ -284,7 +284,9 @@ fn edit_view(
         }
     }
     if changed.is_empty() {
-        return Err(model(format!("{name} already has these properties")));
+        // Confirm on the properties the view has already (Edit, then Confirm) changes nothing.
+        let change = diff_source_in(&DRAWING, path, text, &document, &parsed.uses, &[], &scope)?;
+        return Ok((change, format!("{name} is unchanged")));
     }
     // Projected views drawn at their parent's scale keep drawing at it.
     let followers: Vec<String> = document
@@ -559,11 +561,11 @@ drawing bracket {
         // from front, and its orientation can't be set on its own.
         let err = edit(&turned, &files, "top", r#"{"orientation":"front"}"#).unwrap_err();
         assert!(err.to_string().contains("is drawn from front"), "{err}");
-        // Its own orientation, as the panel starts with it, is no change.
-        assert!(edit(&turned, &files, "top", r#"{"orientation":"top"}"#)
-            .unwrap_err()
-            .to_string()
-            .contains("already has these properties"));
+        // Its own orientation, as the panel starts with it, is no change: Confirm leaves the
+        // drawing as it is.
+        let (same, summary) = edit(&turned, &files, "top", r#"{"orientation":"top"}"#).unwrap();
+        assert_eq!(same, turned);
+        assert!(summary.contains("unchanged"), "{summary}");
 
         // A section's label is its letter; it can't be left empty.
         let (relabelled, _) = edit(&turned, &files, "a_a", r#"{"label":"b"}"#).unwrap();

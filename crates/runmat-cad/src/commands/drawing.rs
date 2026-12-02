@@ -927,13 +927,14 @@ pub(super) fn add(catalog: &mut Catalog) {
             "drawing.delete",
             "Delete",
             "delete",
-            "Delete views, annotations or tables.",
+            "Delete sheets, views, annotations or tables.",
         )
         .when(selected(&[
             K::View,
             K::Annotation,
             K::Table,
             K::DrawingDimension,
+            K::Sheet,
         ]))
         .on(&[
             K::View,
