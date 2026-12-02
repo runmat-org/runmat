@@ -397,6 +397,7 @@ async fn click_running_app(
             .expect("the suspended run owns the selected app input"),
     )
     .unwrap();
+    use serde::Serialize as _;
     let mut hit = false;
     for kind in ["mouseMove", "mouseDown", "mouseUp"] {
         let event = serde_json::json!({"kind": kind, "x": x, "y": y})
