@@ -611,19 +611,22 @@ async fn decode_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Va
             )
         })
     };
-    match codes {
-        Value::Cell(cells) => {
-            let decoded = cells
+    // A code vector decodes to a 1-by-1 string array, the same value the
+    // `string` builtin returns, so it displays as `str = "..."`.
+    let (decoded, shape) = match codes {
+        Value::Cell(cells) => (
+            cells
                 .data()
                 .iter()
                 .map(decode_one)
-                .collect::<BuiltinResult<Vec<_>>>()?;
-            StringArray::new(decoded, cells.shape().to_vec())
-                .map(Value::StringArray)
-                .map_err(|err| error(F, "InvalidInput", err))
-        }
-        other => Ok(Value::string(decode_one(other)?)),
-    }
+                .collect::<BuiltinResult<Vec<_>>>()?,
+            cells.shape().to_vec(),
+        ),
+        other => (vec![decode_one(other)?], vec![1, 1]),
+    };
+    StringArray::new(decoded, shape)
+        .map(Value::StringArray)
+        .map_err(|err| error(F, "InvalidInput", err))
 }
 
 // ------------------------------------------------------------------ network

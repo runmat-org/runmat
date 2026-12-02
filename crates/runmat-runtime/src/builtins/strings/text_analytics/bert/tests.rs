@@ -428,7 +428,10 @@ fn bert_document_classifier_head_adds_index_fully_connected_and_softmax() {
         other => panic!("LayerNames: {other:?}"),
     };
     assert_eq!(names.len(), 3 + 6 + 10 + 3);
-    assert_eq!(names[names.len() - 3..], ["cls_index", "cls_fc", "cls_softmax"]);
+    assert_eq!(
+        names[names.len() - 3..],
+        ["cls_index", "cls_fc", "cls_softmax"]
+    );
     let Some(Value::Cell(outputs)) = net.property("OutputNames") else {
         panic!("OutputNames is a cell");
     };
