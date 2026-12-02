@@ -7,6 +7,7 @@ use runmat_types::{
 
 mod builtin_tasks;
 mod loaded_plan;
+mod worker;
 use builtin_tasks::{CLEAN_TASK_ENTRY, CODE_ISSUES_TASK_ENTRY, PCODE_TASK_ENTRY, TEST_TASK_ENTRY};
 use loaded_plan::{
     FILE_COLLECTION_FROM_PATHS_ENTRY, FILE_COLLECTION_PATHS_ENTRY, FILE_COLLECTION_REPLACE_ENTRY,
@@ -480,4 +481,5 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &CODE_ISSUES_TASK_ENTRY,
     &TEST_TASK_ENTRY,
     &PCODE_TASK_ENTRY,
+    &worker::WORKER_ACTION_ENTRY,
 ];

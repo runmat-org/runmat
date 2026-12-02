@@ -25,13 +25,8 @@ pub async fn run_callable_on_pool_worker(
         runtime,
         ..ExecutionContext::default()
     };
-    let descriptor = resolved_feval_descriptor(
-        &context.runtime,
-        callable,
-        arguments,
-        0,
-        function_registry,
-    )?;
+    let descriptor =
+        resolved_feval_descriptor(&context.runtime, callable, arguments, 0, function_registry)?;
     let future = create_future(&context, descriptor, function_registry)?;
     let task = context
         .runtime

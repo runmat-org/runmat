@@ -16,6 +16,7 @@ use crate::object::protocol::{self, ObjectAccessContext, SubscriptReadRequest};
 
 mod plot;
 mod run_options;
+mod worker;
 
 #[runmat_macros::runtime_builtin(
     name = "buildplan",

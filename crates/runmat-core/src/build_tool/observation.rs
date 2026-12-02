@@ -44,7 +44,11 @@ impl BuildOutput {
         self.line(Verbosity::Concise, format!("** Starting {task}"))
     }
 
-    pub(super) fn finished(&mut self, task: &str, error: Option<&RunError>) -> Result<(), RunError> {
+    pub(super) fn finished(
+        &mut self,
+        task: &str,
+        error: Option<&RunError>,
+    ) -> Result<(), RunError> {
         match error {
             None => self.line(Verbosity::Concise, format!("** Finished {task}"))?,
             Some(error) => {
@@ -64,7 +68,11 @@ impl BuildOutput {
     }
 
     /// A task the runner did not invoke.
-    pub(super) fn not_run(&mut self, task: &str, outcome: &BuildTaskRunOutcome) -> Result<(), RunError> {
+    pub(super) fn not_run(
+        &mut self,
+        task: &str,
+        outcome: &BuildTaskRunOutcome,
+    ) -> Result<(), RunError> {
         let reason = match outcome {
             BuildTaskRunOutcome::UserSkipped => "user requested",
             BuildTaskRunOutcome::UpToDate => "up-to-date",

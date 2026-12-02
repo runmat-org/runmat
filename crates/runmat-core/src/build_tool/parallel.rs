@@ -114,7 +114,11 @@ impl super::SelectedBuildPlan {
         let mut output = BuildOutput::new(verbosity, ordered.len());
         let mut first_failure: Option<RunError> = None;
         let mut halted = false;
-        type Finished<'p> = (&'p str, Option<usize>, Result<Result<(), RunError>, RunError>);
+        type Finished<'p> = (
+            &'p str,
+            Option<usize>,
+            Result<Result<(), RunError>, RunError>,
+        );
         let mut running: FuturesUnordered<LocalBoxFuture<'_, Finished<'_>>> =
             FuturesUnordered::new();
         loop {
@@ -148,11 +152,7 @@ impl super::SelectedBuildPlan {
                     .iter()
                     .any(|dependency| *dependency != State::Succeeded)
                 {
-                    if halted
-                        && !dependency_states
-                            .iter()
-                            .any(|dependency| *dependency == State::Running)
-                    {
+                    if halted && !dependency_states.contains(&State::Running) {
                         output.not_run(task, &BuildTaskRunOutcome::NotRunAfterFailure)?;
                         state.insert(task, State::NotRun);
                     }

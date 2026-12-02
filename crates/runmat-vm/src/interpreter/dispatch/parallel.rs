@@ -19,8 +19,8 @@ mod parfor;
 mod spmd;
 mod task_group;
 mod tasks;
-pub use tasks::run_callable_on_pool_worker;
 pub(crate) use distributed::encode_spmd_interpreter_output;
+pub use tasks::run_callable_on_pool_worker;
 
 pub(super) struct ParallelDispatchContext<'a> {
     pub bytecode: &'a crate::bytecode::Bytecode,

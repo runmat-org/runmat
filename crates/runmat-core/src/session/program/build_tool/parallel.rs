@@ -20,6 +20,9 @@ use crate::build_tool::{BuildTaskPlacement, SelectedBuildFile, SelectedBuildPlan
 use crate::session::source_evaluation::SelectedGraphSnapshot;
 use crate::RunError;
 
+/// The pool-worker entry that rebuilds a TaskContext and runs one action.
+const WORKER_ACTION: &str = "__runmat_buildtool_worker_action";
+
 fn pool_error(error: impl std::fmt::Display) -> RuntimeError {
     runmat_runtime::build_runtime_error(format!(
         "buildtool -parallel needs a parallel pool: {error}"
@@ -122,30 +125,29 @@ impl PreparedBuildToolChild {
         worker_runtime: &RuntimeContext,
         pool: &runmat_execution::PoolHandle,
     ) -> Result<Result<(), RuntimeError>, RuntimeError> {
-        let (actions, context) = {
+        // TaskContext, Plan and Task values have no portable codec. The
+        // worker receives a plain descriptor (plan property values, actions
+        // as BuildFile function references) and rebuilds the TaskContext
+        // from its own compiled BuildFile in `__runmat_buildtool_worker_action`.
+        let (actions, descriptor) = {
             let _scope = self.runtime.enter();
-            plan.prepare_selected_task(self.runtime.clone(), task)?
+            plan.prepare_worker_task(self.runtime.clone(), task)?
         };
-        // A TaskContext handle cannot cross a process boundary; the worker
-        // receives the TaskContext object it refers to (Task and Plan).
-        let worker_context = match context.value() {
-            Value::HandleObject(handle) => runmat_gc::gc_with_value(&handle.target, Value::clone)
-                .map_err(|error| build_file_error(format!("TaskContext is unavailable: {error}")))?,
-            other => other.clone(),
-        };
-        for action in actions {
-            let arguments = prepare_build_task_invocation_arguments(&self.runtime, &context, group)?;
-            let mut values = Vec::with_capacity(arguments.len());
-            values.push(worker_context.clone());
+        let entry = Value::FunctionHandle(WORKER_ACTION.into());
+        for index in 0..actions.len() {
+            let arguments =
+                prepare_build_task_invocation_arguments(&self.runtime, &descriptor, group)?;
+            let mut values = Vec::with_capacity(arguments.len() + 1);
+            values.push(descriptor.value().clone());
+            values.push(Value::Num((index + 1) as f64));
             values.extend(arguments.iter().skip(1).cloned());
-            let callback = action.callback().value().clone();
             let effect = self
                 .runtime
                 .scope(filesystem.run(runmat_vm::run_callable_on_pool_worker(
                     worker_runtime.clone(),
                     &self.retained.registry,
                     pool,
-                    callback,
+                    entry.clone(),
                     values,
                 )))
                 .await

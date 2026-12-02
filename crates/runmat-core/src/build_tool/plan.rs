@@ -409,6 +409,34 @@ impl SelectedBuildPlan {
         runtime: RuntimeContext,
         name: &str,
     ) -> Result<(&[AdmittedBuildTaskFunction], RootedValue), runmat_runtime::RuntimeError> {
+        self.with_task_snapshot(runtime, name, |runtime, plan, slot| {
+            runtime.prepare_build_task_context(&self.source, self.primary, plan, slot)
+        })
+    }
+
+    /// The portable descriptor a pool worker turns back into the TaskContext
+    /// of `name` (`buildtool -parallel`): plain property values and the
+    /// task actions as function references into the selected BuildFile.
+    pub(crate) fn prepare_worker_task(
+        &self,
+        runtime: RuntimeContext,
+        name: &str,
+    ) -> Result<(&[AdmittedBuildTaskFunction], RootedValue), runmat_runtime::RuntimeError> {
+        self.with_task_snapshot(runtime, name, |runtime, plan, slot| {
+            runtime.build_task_worker_descriptor(plan, slot)
+        })
+    }
+
+    fn with_task_snapshot<R>(
+        &self,
+        runtime: RuntimeContext,
+        name: &str,
+        make: impl FnOnce(
+            &RuntimeContext,
+            BuildPlanSnapshot<'_>,
+            usize,
+        ) -> Result<R, runmat_runtime::RuntimeError>,
+    ) -> Result<(&[AdmittedBuildTaskFunction], R), runmat_runtime::RuntimeError> {
         let error = |message: &str| {
             runmat_runtime::build_runtime_error(message)
                 .with_identifier("RunMat:BuildTool:SelectedTask")
@@ -454,9 +482,8 @@ impl SelectedBuildPlan {
             })
             .collect::<Vec<_>>();
         let defaults = self.default_tasks().collect::<Vec<_>>();
-        let context = runtime.prepare_build_task_context(
-            &self.source,
-            self.primary,
+        let context = make(
+            &runtime,
             BuildPlanSnapshot {
                 root_folder: root,
                 defaults: &defaults,

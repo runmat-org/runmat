@@ -8,6 +8,7 @@ mod pcode_task;
 mod incremental;
 mod project;
 mod result;
+mod worker;
 
 pub use arguments::{
     prepare_build_task_invocation_arguments, RuntimeBuildTaskArgumentGroup,
@@ -28,6 +29,7 @@ pub use incremental::{expand_file_patterns, BuildTaskIncremental};
 pub(crate) use pcode_task::planned_pcode_files;
 pub use pcode_task::{run_pcode_task, PcodeTaskSettings};
 pub use result::{BuildTaskResultState, BuildTaskResultView};
+pub(crate) use worker::run_worker_task_action;
 
 use super::RuntimeContext;
 use crate::class_registry::{ClassRegistration, RuntimeClass, RuntimeProperty};
@@ -156,6 +158,11 @@ impl RuntimeContext {
         task: usize,
     ) -> BuiltinResult<RootedValue> {
         let plan = self.prepare_build_plan_value(source, binding, plan)?;
+        self.task_context_handle(&plan, task)
+    }
+
+    /// A TaskContext handle for task `task` of a materialized Plan.
+    fn task_context_handle(&self, plan: &RootedValue, task: usize) -> BuiltinResult<RootedValue> {
         let selected = task_array(plan.value())?
             .get_linear(task)
             .ok_or_else(|| invalid("build task is absent from the selected plan"))?;

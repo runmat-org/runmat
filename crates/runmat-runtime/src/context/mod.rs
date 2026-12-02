@@ -34,7 +34,7 @@ pub use build_task_context::{
     BuiltInBuildTask, CodeIssuesTaskSettings, PcodeTaskSettings, TestTaskSettings,
 };
 pub(crate) use build_task_context::{
-    is_installed_build_task_snapshot_class, missing_build_plan_project,
+    is_installed_build_task_snapshot_class, missing_build_plan_project, run_worker_task_action,
 };
 mod cancellation_context;
 mod capability;

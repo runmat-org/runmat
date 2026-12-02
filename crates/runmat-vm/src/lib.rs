@@ -89,6 +89,7 @@ pub use call::builtins::{
     DynamicSessionEvalAdmission, EvalSelectedSource, ScriptSelectedSources,
 };
 pub use compiler::CompileError;
+pub use interpreter::dispatch::run_callable_on_pool_worker;
 pub use interpreter::dynamic_admission::{
     proves_no_graph_demand, AdmittedDynamicEval, AdmittedDynamicScriptSource,
     AdmittedPendingClosure, DynamicEvalAdmissionPort, DynamicEvalProductAdmission,
@@ -113,7 +114,6 @@ pub use interpreter::runner::{
 pub use interpreter::state::{
     InterpreterCompletionBoundary, InterpreterOutcome, InterpreterResumeState, InterpreterState,
 };
-pub use interpreter::dispatch::run_callable_on_pool_worker;
 pub use interpreter::vars::{InterpreterValueRef, InterpreterVars};
 pub use interpreter::CompletedFrameProjection;
 pub use interpreter::PersistentBinding;

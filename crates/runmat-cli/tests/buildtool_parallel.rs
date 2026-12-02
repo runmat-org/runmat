@@ -93,7 +93,9 @@ end
 fn times(folder: &Path, task: &str) -> (f64, f64) {
     let text = fs::read_to_string(folder.join(format!("{task}.time")))
         .unwrap_or_else(|error| panic!("{task} did not run: {error}"));
-    let mut parts = text.split_whitespace().map(|part| part.parse::<f64>().unwrap());
+    let mut parts = text
+        .split_whitespace()
+        .map(|part| part.parse::<f64>().unwrap());
     (parts.next().unwrap(), parts.next().unwrap())
 }
 
@@ -157,7 +159,10 @@ fn buildtool_parallel_runs_independent_tasks_concurrently_after_their_dependenci
         let (t3, t1) = (times(&folder, "t3"), times(&folder, "t1"));
         assert!(t3.0 >= t4.1, "{name}: t3 {t3:?} started before t4 {t4:?}");
         for dependency in [t2, t3, t5] {
-            assert!(t1.0 >= dependency.1, "{name}: t1 {t1:?} before {dependency:?}");
+            assert!(
+                t1.0 >= dependency.1,
+                "{name}: t1 {t1:?} before {dependency:?}"
+            );
         }
         for line in [
             "== Scheduled t2 (Worker ",
