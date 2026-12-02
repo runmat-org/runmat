@@ -220,6 +220,14 @@ pub(super) fn decode(
         K::OnnxFlatten => Controls::FlattenImage(ImageFlattenOrder::Chw),
         K::KerasFlattenCStyle => Controls::FlattenImage(ImageFlattenOrder::Hwc),
         K::Flatten => Controls::FlattenImage(ImageFlattenOrder::ColumnMajor),
+        K::WordEmbedding | K::PositionEmbedding | K::SelfAttention | K::Indexing1D => {
+            return Err(deep_learning_error(
+                function,
+                format!(
+                    "{function}: embedding, self-attention and indexing layers run only in BERT networks"
+                ),
+            ));
+        }
         K::BatchNormalization => {
             let epsilon = value(layer, kind, O::Epsilon)
                 .map(|v| numeric_scalar(v, function, O::Epsilon.canonical_name()))

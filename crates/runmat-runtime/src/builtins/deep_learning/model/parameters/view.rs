@@ -98,6 +98,9 @@ pub(in crate::builtins::deep_learning) fn view<'a>(
             format!("{function}: expected a network object"),
         ));
     }
+    if super::super::bert::is_bert_network(network) {
+        return super::super::bert::parameter_views(network, function);
+    }
     let layers = layers(network, function)?;
     let graph = if network.class_name().is(super::super::DAG_NETWORK_CLASS)
         || network.class_name().is(super::super::DLNETWORK_CLASS)
@@ -574,6 +577,19 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
                 return Err(super::super::unsupported_error(
                     function,
                     "multi-input data layers require the DAG execution planner",
+                ));
+            }
+            Some(
+                DeepLearningLayerKind::WordEmbedding
+                | DeepLearningLayerKind::PositionEmbedding
+                | DeepLearningLayerKind::SelfAttention
+                | DeepLearningLayerKind::Indexing1D,
+            ) => {
+                return Err(deep_learning_error(
+                    function,
+                    format!(
+                        "{function}: embedding, self-attention and indexing layers run only in BERT networks"
+                    ),
                 ));
             }
             None

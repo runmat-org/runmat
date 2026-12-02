@@ -14,7 +14,7 @@ mod view;
 
 pub(in crate::builtins::deep_learning) use precision::floating_precision;
 pub(in crate::builtins::deep_learning) use schema::{
-    ParameterKey, ParameterRole, ParameterShape, ParameterView,
+    AttentionParameter, ParameterKey, ParameterRole, ParameterShape, ParameterView,
 };
 pub(in crate::builtins::deep_learning) use tape_values::install_annotated;
 pub(in crate::builtins::deep_learning) use validation::numeric_payload_shape;

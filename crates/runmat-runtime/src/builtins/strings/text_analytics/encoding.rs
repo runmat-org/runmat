@@ -30,11 +30,6 @@ use crate::builtins::strings::text_analytics::embeddings::{
 };
 use crate::{build_runtime_error, gather_if_needed_async, BuiltinResult};
 
-// BERT graph and official local-artifact admission are still gated. Compile
-// the pretokenized WordPiece owner in qualification tests without registering APIs.
-#[cfg(test)]
-mod wordpiece;
-
 pub const WORD_ENCODING_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("wordEncoding");
 

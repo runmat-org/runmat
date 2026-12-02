@@ -117,6 +117,8 @@ fn options(role: ParameterRole) -> (O, O) {
         // only (the host planner rejects training through them first), so
         // they read the weight factors, which are absent and keep defaults.
         R::Alpha => (O::WeightLearnRateFactor, O::WeightL2Factor),
+        R::Attention(part) if part.is_bias() => (O::BiasLearnRateFactor, O::BiasL2Factor),
+        R::Attention(_) => (O::WeightLearnRateFactor, O::WeightL2Factor),
     }
 }
 

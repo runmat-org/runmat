@@ -98,7 +98,11 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
                     | DeepLearningLayerKind::Dropout
                     | DeepLearningLayerKind::Softmax
                     | DeepLearningLayerKind::ClassificationOutput
-                    | DeepLearningLayerKind::RegressionOutput,
+                    | DeepLearningLayerKind::RegressionOutput
+                    | DeepLearningLayerKind::WordEmbedding
+                    | DeepLearningLayerKind::PositionEmbedding
+                    | DeepLearningLayerKind::SelfAttention
+                    | DeepLearningLayerKind::Indexing1D,
                 ) => continue,
                 None
                 | Some(

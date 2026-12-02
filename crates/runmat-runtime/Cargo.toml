@@ -28,6 +28,8 @@ getrandom = { version = "0.2", features = ["js", "std"] }
 runmat-value = { workspace = true }
 runmat-extension-abi = { workspace = true }
 runmat-types = { workspace = true }
+unicode-normalization = "0.1.25"
+unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
 runmat-mex = { workspace = true }
 inventory = { workspace = true }
 runmat-builtins = { workspace = true }
@@ -134,6 +136,7 @@ hdf5 = { package = "hdf5-metno", version = "0.13.0" }
 hdf5-sys = { package = "hdf5-metno-sys", version = "0.12.0" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+dirs = "5.0"
 gethostname = "1.1"
 keyring = "2.3"
 async-io = "2"

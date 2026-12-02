@@ -34,7 +34,7 @@ pub use remote::{
 };
 pub use root::{
     AotCommand, Cli, CliOverrideSources, Commands, ConfigCommand, ConfigFormat, ConfigUserCommand,
-    GcCommand,
+    GcCommand, ModelsCommand,
 };
 pub use test::{TestArgs, TestCoverageFormatArg, TestIsolationArg, TestReportArg};
 pub use value_types::{

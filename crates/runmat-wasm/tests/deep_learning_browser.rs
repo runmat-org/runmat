@@ -151,6 +151,46 @@ async fn deep_learning_doc_examples_execute_in_browser() {
 }
 
 #[wasm_bindgen_test(async)]
+async fn bert_tokenizer_examples_execute_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    for (api, script) in doc_examples::BERT_TOKENIZER_EXAMPLES {
+        let program = format!("{script}\n{}", doc_examples::DISPLAY_CHECK);
+        let payload = execute(&runtime, &format!("{api}_bert.m"), &program).await;
+        assert!(
+            payload.error.is_none(),
+            "{api} example failed: {:?}",
+            payload.error
+        );
+    }
+}
+
+#[wasm_bindgen_test(async)]
+async fn bert_names_the_install_command_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    let program = r#"
+try
+    net = bert(Model="large");
+    error("bert returned a network without an installed model");
+catch err
+    assert(contains(err.message, "runmat models install bert --model large"), err.message);
+    assert(strcmp(err.identifier, "RunMat:bert:ModelNotInstalled"), err.identifier);
+end
+try
+    net = bert(Model="huge");
+    error("bert accepted an unknown model");
+catch err
+    assert(strcmp(err.identifier, "RunMat:bert:InvalidModel"), err.identifier);
+end
+"#;
+    let payload = execute(&runtime, "bert_missing.m", program).await;
+    assert!(payload.error.is_none(), "bert failed: {:?}", payload.error);
+}
+
+#[wasm_bindgen_test(async)]
 async fn deep_learning_layer_catalog_examples_execute_in_browser() {
     let runtime = runmat_wasm::init_runmat(init_options())
         .await

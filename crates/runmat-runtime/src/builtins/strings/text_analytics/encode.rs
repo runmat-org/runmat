@@ -57,6 +57,9 @@ async fn encode_builtin(
     runtime: Option<RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    if !args.is_empty() && super::bert::is_bert_tokenizer(&args[0]) {
+        return super::bert::encode_with_tokenizer(runtime.as_ref(), &args).await;
+    }
     let (bag, input, options) = parse_args(args, runtime.as_ref()).await?;
     let sparse = match bag {
         Value::Object(object) if object.is_class(BAG_OF_WORDS_CLASS) => {
