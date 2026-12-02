@@ -721,6 +721,15 @@ pub(crate) async fn run_builtin_task(
             })?;
             runmat_runtime::context::run_pcode_task(root, settings).await
         }
+        BuiltInBuildTask::Mex(settings) => {
+            let root = plan.root_folder().ok_or_else(|| {
+                failure(
+                    "RunMat:BuildTool:SelectedTask",
+                    "the selected plan has no root folder".to_owned(),
+                )
+            })?;
+            runmat_runtime::context::run_mex_task(root, settings).await
+        }
         BuiltInBuildTask::Test(settings) => {
             let tests = match settings.tests.as_slice() {
                 [one] => Value::string(one.as_str()),
@@ -730,11 +739,24 @@ pub(crate) async fn run_builtin_task(
                         failure("RunMat:buildtool:TestTaskFailed", error.to_string())
                     })?,
             };
-            let arguments = [
+            let mut arguments = vec![
                 tests,
                 Value::string("IncludeSubfolders"),
                 Value::Bool(settings.include_subfolders),
             ];
+            if !settings.tags.is_empty() {
+                arguments.push(Value::string("Tag"));
+                arguments.push(
+                    runmat_value::StringArray::new(
+                        settings.tags.clone(),
+                        vec![1, settings.tags.len()],
+                    )
+                    .map(Value::StringArray)
+                    .map_err(|error| {
+                        failure("RunMat:buildtool:TestTaskFailed", error.to_string())
+                    })?,
+                );
+            }
             let results = runmat_runtime::dispatcher::call_builtin_async_with_outputs_in_context(
                 runtime, "runtests", &arguments, 1,
             )

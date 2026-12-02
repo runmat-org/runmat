@@ -367,6 +367,36 @@ async fn buildtool_pcode_task(
 }
 
 #[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.tasks.MexTask",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn buildtool_mex_task(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    let values = arguments.iter().cloned().collect::<Vec<_>>();
+    let filename_given = values.iter().skip(2).step_by(2).any(|name| {
+        crate::builtins::common::validation::value_text_scalar_string(name)
+            .is_some_and(|name| name.eq_ignore_ascii_case("Filename"))
+    });
+    let (mut task, description, dependencies) =
+        crate::context::parse_builtin_task_constructor("MexTask", &values)?;
+    if let crate::context::BuiltInBuildTask::Mex(settings) = &mut task {
+        crate::context::complete_mex_settings(settings, filename_given).await?;
+    }
+    runtime.construct_selected_task(
+        &[],
+        description.as_deref().unwrap_or(task.default_description()),
+        dependencies,
+        &task.declared_incremental(),
+        Some(&task),
+    )
+}
+
+#[runmat_macros::runtime_builtin(
     name = "matlab.buildtool.Plan.files",
     binding_variant = "default",
     context = true,

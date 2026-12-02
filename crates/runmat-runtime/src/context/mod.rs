@@ -7,7 +7,6 @@
 mod build_task_context;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use build_task_context::parse_builtin_task_constructor;
-pub use build_task_context::run_pcode_task;
 #[cfg(not(target_arch = "wasm32"))]
 pub use build_task_context::StandaloneBuildPlanLocation;
 pub use build_task_context::{
@@ -26,16 +25,17 @@ pub(crate) use build_task_context::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use build_task_context::{
-    decode_disable_incremental, decode_file_patterns, file_collection_parts, new_file_collection,
-    plan_file_collection, planned_pcode_files,
+    complete_mex_settings, decode_disable_incremental, decode_file_patterns, file_collection_parts,
+    new_file_collection, plan_file_collection, planned_pcode_files,
 };
 pub use build_task_context::{
     expand_file_patterns, failed_test_results, run_code_issues_task, BuildTaskIncremental,
-    BuiltInBuildTask, CodeIssuesTaskSettings, PcodeTaskSettings, TestTaskSettings,
+    BuiltInBuildTask, CodeIssuesTaskSettings, MexTaskSettings, PcodeTaskSettings, TestTaskSettings,
 };
 pub(crate) use build_task_context::{
     is_installed_build_task_snapshot_class, missing_build_plan_project,
 };
+pub use build_task_context::{run_mex_task, run_pcode_task};
 mod cancellation_context;
 mod capability;
 pub(crate) mod gpu_device;

@@ -141,6 +141,38 @@ const PCODE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     ..TEST_DESCRIPTOR
 };
 
+const MEX_SOURCE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "sourceFiles",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description:
+        "Source files and wildcard patterns compiled into one MEX file: text or a FileCollection.",
+};
+const MEX_OUTPUT_FOLDER: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "outputFolder",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Folder for the MEX file. The task creates it when it does not exist.",
+};
+
+const MEX_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "task = matlab.buildtool.tasks.MexTask(sourceFiles,outputFolder)",
+            inputs: &[MEX_SOURCE, MEX_OUTPUT_FOLDER],
+            outputs: TASK_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "task = matlab.buildtool.tasks.MexTask(sourceFiles,outputFolder,Name=Value)",
+            inputs: &[MEX_SOURCE, MEX_OUTPUT_FOLDER, OPTIONS],
+            outputs: TASK_OUTPUT,
+        },
+    ],
+    ..TEST_DESCRIPTOR
+};
+
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     finish_fixed(
         entry,
@@ -206,7 +238,7 @@ pub(super) const TEST_TASK_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.buildtool.tasks.TestTask",
     "matlab.buildtool.tasks.testtask",
     &TEST_DESCRIPTOR,
-    "Create a task that runs tests and fails when any test fails or is incomplete. `tests` defaults to the plan root folder. Options: SourceFiles, IncludeSubfolders (default true), Description and Dependencies. With nonempty SourceFiles the task declares the tests and source files as Inputs and skips as up to date when none of them changed; without SourceFiles it always runs.",
+    "Create a task that runs tests and fails when any test fails or is incomplete. `tests` defaults to the plan root folder. Options: SourceFiles, IncludeSubfolders (default true), Tag (run only the tests with one of these tags), Description and Dependencies. With nonempty SourceFiles the task declares the tests and source files as Inputs and skips as up to date when none of them changed; without SourceFiles it always runs.",
 );
 
 pub(super) const PCODE_TASK_ENTRY: BuiltinCatalogEntry = entry(
@@ -214,4 +246,11 @@ pub(super) const PCODE_TASK_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.buildtool.tasks.pcodetask",
     &PCODE_DESCRIPTOR,
     "Create a task that writes RunMat P-code files with `pcode`. A source file produces `<outputFolder>/<name>.p`; a source folder produces one P-code file for each `.m` file at any depth below it and keeps the folder structure under the output folder; each file a wildcard pattern matches goes directly under the output folder. Options: Algorithm (\"R2022a\", the default, or \"R2007b\"), PreserveSourceFolder (default false; true also keeps the source folder's own name), Description and Dependencies. `PcodeFiles` is a FileCollection of the P-code files for the source files found when the task is constructed. The task declares the source as Inputs and PcodeFiles as Outputs, so it skips as up to date until a source, a P-code file or the BuildFile changes.",
+);
+
+pub(super) const MEX_TASK_ENTRY: BuiltinCatalogEntry = entry(
+    "matlab.buildtool.tasks.MexTask",
+    "matlab.buildtool.tasks.mextask",
+    &MEX_DESCRIPTOR,
+    "Create a task that builds one MEX file from its source files with `mex`. The MEX file is `<outputFolder>/<Filename>.<mexext>`. Options: Filename (default: the name of the first source file), Options (a string vector of `mex` options such as \"-R2018a\", passed after the source files), Description and Dependencies. `MexFile` is a FileCollection of the MEX file. The task declares SourceFiles as Inputs and MexFile as Outputs, so it skips as up to date until a source file, the MEX file or the BuildFile changes.",
 );

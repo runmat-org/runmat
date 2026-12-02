@@ -34,6 +34,30 @@ pub(crate) fn plan_dependency_graph(plan: &Value) -> BuiltinResult<Vec<PlanGraph
     Ok(tasks)
 }
 
+/// Give the runner the same edges `plot(plan)` draws: `buildtool` and
+/// `Plan.run` order, skip and fail tasks by declared plus inferred
+/// dependencies. The Task values keep their declared `Dependencies`.
+pub(crate) fn add_authored_output_dependencies(tasks: &mut [super::AuthoredBuildTask<'_>]) {
+    let mut graph: Vec<PlanGraphTask> = tasks
+        .iter()
+        .map(|task| PlanGraphTask {
+            name: task.name.to_string(),
+            dependencies: task.dependencies.clone(),
+        })
+        .collect();
+    let files: Vec<TaskFiles> = tasks
+        .iter()
+        .map(|task| TaskFiles {
+            inputs: task.incremental.inputs.clone(),
+            outputs: task.incremental.outputs.clone(),
+        })
+        .collect();
+    add_output_dependencies(&mut graph, &files);
+    for (task, inferred) in tasks.iter_mut().zip(graph) {
+        task.dependencies = inferred.dependencies;
+    }
+}
+
 /// The declared `Inputs` and `Outputs` patterns of one task.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct TaskFiles {

@@ -93,7 +93,9 @@ pub(in crate::session) async fn load_dynamic_function(
             .scope(async {
                 runmat_runtime::builtins::common::path_search::find_file_with_extensions_with_origin(
                     &name,
-                    &[".m"],
+                    // A P-code file runs in place of the `.m` file in the
+                    // same folder, and runs alone when no `.m` file exists.
+                    &[".p", ".m"],
                     "function resolution",
                 )
                 .await
@@ -113,6 +115,27 @@ pub(in crate::session) async fn load_dynamic_function(
         }
     };
     let path = selected.path().to_path_buf();
+    // `plan = buildfile` outside buildtool (R2026a buildplan examples): a
+    // BuildFile authors its Plan only while it is the selected BuildFile, so
+    // an ordinary call returns the Plan that `Plan.load` selects from it.
+    #[cfg(not(target_arch = "wasm32"))]
+    if phase == runmat_runtime::user_functions::DynamicFunctionLoadPhase::AfterSemantic
+        && args.is_empty()
+        && requested_outputs <= 1
+        && path.file_name().and_then(|name| name.to_str()) == Some("buildfile.m")
+    {
+        if let Some(program) = runtime.service_ports().program().cloned() {
+            return ControlFlow::Break(
+                async {
+                    program
+                        .load_build_plan(runtime.clone(), Some(path))?
+                        .await?
+                        .try_into_sequence()
+                }
+                .await,
+            );
+        }
+    }
     ControlFlow::Break(
         async move {
             let path_origin = selected.origin();

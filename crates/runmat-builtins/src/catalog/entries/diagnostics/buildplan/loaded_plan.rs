@@ -232,7 +232,7 @@ const fn plan_plot_entry() -> BuiltinCatalogEntry {
                 paragraphs: &[
                     "`plot(plan)` draws one node per task, labeled with the task name, in the current axes. An edge with an arrowhead runs from each task to every task it depends on, so edges point from dependent tasks to depended-on tasks. Tasks that no other task depends on sit in the top layer, and each task sits one layer below the lowest task that depends on it.",
                     "`plot` returns no output. A plan with cyclic task dependencies raises `RunMat:buildplan:CyclicDependencies` and draws nothing.",
-                    "Edges come from each task's `Dependencies`. RunMat does not add an edge when one task's `Inputs` name another task's `Outputs`.",
+                    "Edges come from each task's `Dependencies` and from every task whose `Outputs` appear in its `Inputs`, so `plan(\"archive\").Inputs = plan(\"mex\").Outputs` draws an edge from `archive` to `mex`.",
                     "`ShowAllTasks=true` plots the tasks inside task groups. RunMat plans have no task groups, so `plot(plan, ShowAllTasks=true)` and `plot(plan)` draw the same graph.",
                 ],
             }],

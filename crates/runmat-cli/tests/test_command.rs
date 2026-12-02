@@ -1342,3 +1342,195 @@ disp('check ok');
         "{checked}"
     );
 }
+
+fn run_runmat_in(project: &std::path::Path, arguments: &[&str]) -> (bool, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_runmat"))
+        .current_dir(project)
+        .env(
+            "RUNMAT_PACKAGE_CACHE_DIR",
+            project.join("..").join("package-cache"),
+        )
+        .args(["--color", "never", "--no-jit"])
+        .args(arguments)
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (output.status.success(), text)
+}
+
+#[test]
+fn buildfile_call_returns_plan_and_runs_by_inferred_dependencies() {
+    // R2026a: `plan = buildfile` returns the Plan, and a task whose Inputs
+    // are another task's Outputs runs after that task.
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan(localfunctions);
+plan("mex").Outputs = "out/lib.txt";
+plan("archive").Inputs = plan("mex").Outputs;
+plan("archive").Outputs = "out/archive.txt";
+end
+function archiveTask(~)
+assert(isfile("out/lib.txt"), "archive ran before mex");
+copyfile("out/lib.txt", "out/archive.txt");
+end
+function mexTask(~)
+if ~isfolder("out")
+    mkdir("out");
+end
+fid = fopen("out/lib.txt", "w");
+fprintf(fid, "lib");
+fclose(fid);
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+plan = buildfile;
+assert(isa(plan, 'matlab.buildtool.Plan'), class(plan));
+assert(isempty(plan("archive").Dependencies), 'declared Dependencies stay empty');
+result = run(plan, "archive");
+assert(~result.Failed && numel(result.TaskResults) == 2, 'run(plan, "archive") runs mex, then archive');
+assert(isfile("out/archive.txt"), 'archive output missing');
+disp('check ok');
+"#,
+    )
+    .unwrap();
+    let (ok, text) = run_runmat_in(&project, &["check.m"]);
+    assert!(ok && text.contains("check ok"), "{text}");
+    std::fs::remove_dir_all(project.join("out")).unwrap();
+    let (ok, text) = run_runmat_in(&project, &["buildtool", "archive"]);
+    assert!(ok, "{text}");
+    let mex = text.find("** Finished mex").expect(&text);
+    let archive = text.find("** Finished archive").expect(&text);
+    assert!(mex < archive, "{text}");
+}
+
+#[test]
+fn buildtool_mex_task_builds_mex_file_as_documented() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(project.join("mex")).unwrap();
+    std::fs::write(
+        project.join("mex").join("explore.c"),
+        r#"
+#include "mex.h"
+void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
+    plhs[0] = mxCreateDoubleScalar(42.0);
+}
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+import matlab.buildtool.tasks.MexTask
+plan = buildplan;
+plan("mex") = MexTask("mex/explore.c", "toolbox");
+plan("named") = MexTask("mex/*.c", "build", Filename="exploreNamed", Options="-R2018a", Description="Named MEX");
+plan("archive").Inputs = plan("mex").Outputs;
+plan.DefaultTasks = "mex";
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+plan = buildfile;
+t = plan("mex");
+assert(strcmp(class(t), 'matlab.buildtool.tasks.MexTask'), class(t));
+assert(isa(t, 'matlab.buildtool.Task'), 'MexTask is a Task');
+assert(t.Filename == "explore" && t.OutputFolder == "toolbox", 'Filename/OutputFolder');
+assert(t.Description == "Build MEX file", t.Description);
+assert(isempty(t.Options), 'no options by default');
+f = replace(string(t.MexFile.paths), "\", "/");
+assert(numel(f) == 1 && endsWith(f, "toolbox/explore." + mexext), f);
+n = plan("named");
+assert(n.Filename == "exploreNamed" && n.Options == "-R2018a" && n.Description == "Named MEX", 'named options');
+assert(endsWith(replace(string(n.MexFile.paths), "\", "/"), "build/exploreNamed." + mexext), 'named MexFile');
+try
+    matlab.buildtool.tasks.MexTask("mex/explore.c");
+    error('one argument was accepted');
+catch err
+    assert(contains(err.message, 'output folder'), err.message);
+end
+try
+    matlab.buildtool.tasks.MexTask("mex/explore.c", "out", Api="R2018a");
+    error('an unknown option was accepted');
+catch err
+    assert(contains(err.message, 'Api'), err.message);
+end
+disp('check ok');
+"#,
+    )
+    .unwrap();
+    let (ok, text) = run_runmat_in(&project, &["check.m"]);
+    assert!(ok && text.contains("check ok"), "{text}");
+    let (ok, first) = run_runmat_in(&project, &["buildtool", "mex", "named"]);
+    assert!(ok, "{first}");
+    let ext = |dir: &str, stem: &str| {
+        std::fs::read_dir(project.join(dir))
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                name.starts_with(&format!("{stem}.mex"))
+            })
+    };
+    assert!(ext("toolbox", "explore"), "{first}");
+    assert!(ext("build", "exploreNamed"), "{first}");
+    let (ok, second) = run_runmat_in(&project, &["buildtool", "--verbosity", "Detailed", "mex"]);
+    assert!(
+        ok && second.contains("** Skipped mex (up-to-date)"),
+        "{second}"
+    );
+    std::fs::write(project.join("call.m"), "addpath toolbox\ndisp(explore())\n").unwrap();
+    let (ok, called) = run_runmat_in(&project, &["call.m"]);
+    assert!(ok && called.contains("42"), "{called}");
+}
+
+#[test]
+fn buildtool_test_task_tag_selects_tests() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(project.join("tests")).unwrap();
+    std::fs::write(
+        project.join("tests").join("failingTest.m"),
+        "%% fails\nassert(false, 'untagged test ran');\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan;
+plan("all") = matlab.buildtool.tasks.TestTask("tests");
+plan("tagged") = matlab.buildtool.tasks.TestTask("tests", Tag="Unit");
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        "plan = buildfile;\nassert(plan(\"tagged\").Tag == \"Unit\" && isempty(plan(\"all\").Tag), 'Tag');\ndisp('check ok');\n",
+    )
+    .unwrap();
+    let (ok, text) = run_runmat_in(&project, &["check.m"]);
+    assert!(ok && text.contains("check ok"), "{text}");
+    let (ok, tagged) = run_runmat_in(&project, &["buildtool", "tagged"]);
+    assert!(ok && tagged.contains("** Finished tagged"), "{tagged}");
+    let (ok, all) = run_runmat_in(&project, &["buildtool", "all"]);
+    assert!(!ok && all.contains("** Failed all"), "{all}");
+}

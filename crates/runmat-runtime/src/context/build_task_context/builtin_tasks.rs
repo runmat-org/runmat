@@ -22,9 +22,10 @@ pub(super) const CLEAN: StaticClassIdentity = runmat_types::standard::BUILD_CLEA
 pub(super) const CODE_ISSUES: StaticClassIdentity = runmat_types::standard::BUILD_CODE_ISSUES_TASK;
 pub(super) const TEST: StaticClassIdentity = runmat_types::standard::BUILD_TEST_TASK;
 pub(super) const PCODE: StaticClassIdentity = runmat_types::standard::BUILD_PCODE_TASK;
+pub(super) const MEX: StaticClassIdentity = runmat_types::standard::BUILD_MEX_TASK;
 
 /// Every built-in task class, in registration order.
-pub(super) const CLASSES: [StaticClassIdentity; 4] = [CLEAN, CODE_ISSUES, TEST, PCODE];
+pub(super) const CLASSES: [StaticClassIdentity; 5] = [CLEAN, CODE_ISSUES, TEST, PCODE, MEX];
 
 /// The action a built-in task class runs, with the settings read from the
 /// task value when the plan was authored.
@@ -38,6 +39,8 @@ pub enum BuiltInBuildTask {
     Test(TestTaskSettings),
     /// Write one P-code file for each source file.
     Pcode(super::PcodeTaskSettings),
+    /// Build one MEX file from the source files.
+    Mex(super::MexTaskSettings),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +57,8 @@ pub struct TestTaskSettings {
     pub tests: Vec<String>,
     pub source_files: Vec<String>,
     pub include_subfolders: bool,
+    /// Run only the tests with one of these tags (all tests when empty).
+    pub tags: Vec<String>,
 }
 
 impl BuiltInBuildTask {
@@ -63,6 +68,7 @@ impl BuiltInBuildTask {
             Self::CodeIssues(_) => CODE_ISSUES,
             Self::Test(_) => TEST,
             Self::Pcode(_) => PCODE,
+            Self::Mex(_) => MEX,
         }
     }
 
@@ -78,6 +84,7 @@ impl BuiltInBuildTask {
             Self::CodeIssues(_) => "Identify code issues",
             Self::Test(_) => "Run tests",
             Self::Pcode(_) => "Create P-code files",
+            Self::Mex(_) => "Build MEX file",
         }
     }
 
@@ -105,6 +112,11 @@ impl BuiltInBuildTask {
             Self::Pcode(settings) => super::BuildTaskIncremental {
                 inputs: settings.source.clone(),
                 outputs: settings.pcode_files.clone(),
+                disabled: false,
+            },
+            Self::Mex(settings) => super::BuildTaskIncremental {
+                inputs: settings.source_files.clone(),
+                outputs: vec![settings.mex_file.clone()],
                 disabled: false,
             },
         }
@@ -137,6 +149,26 @@ impl BuiltInBuildTask {
                 vec![files],
             ));
         }
+        if let Self::Mex(settings) = self {
+            let files = super::incremental::file_collection(
+                runtime,
+                root,
+                std::slice::from_ref(&settings.mex_file),
+            )?;
+            return Ok((
+                vec![
+                    ("SourceFiles", string_column(&settings.source_files)?),
+                    (
+                        "OutputFolder",
+                        Value::string(settings.output_folder.as_str()),
+                    ),
+                    ("Filename", Value::string(settings.filename.as_str())),
+                    ("Options", string_column(&settings.options)?),
+                    ("MexFile", files.value().clone()),
+                ],
+                vec![files],
+            ));
+        }
         let values = match self {
             Self::Clean => Vec::new(),
             Self::CodeIssues(settings) => vec![
@@ -156,8 +188,9 @@ impl BuiltInBuildTask {
                     "IncludeSubfolders",
                     Value::Bool(settings.include_subfolders),
                 ),
+                ("Tag", string_column(&settings.tags)?),
             ],
-            Self::Pcode(_) => Vec::new(),
+            Self::Pcode(_) | Self::Mex(_) => Vec::new(),
         };
         Ok((values, Vec::new()))
     }
@@ -174,7 +207,7 @@ pub(super) fn added_properties(class: StaticClassIdentity) -> &'static [&'static
             "InfoThreshold",
         ]
     } else if class == TEST {
-        &["Tests", "SourceFiles", "IncludeSubfolders"]
+        &["Tests", "SourceFiles", "IncludeSubfolders", "Tag"]
     } else if class == PCODE {
         &[
             "Source",
@@ -182,6 +215,14 @@ pub(super) fn added_properties(class: StaticClassIdentity) -> &'static [&'static
             "Algorithm",
             "PreserveSourceFolder",
             "PcodeFiles",
+        ]
+    } else if class == MEX {
+        &[
+            "SourceFiles",
+            "OutputFolder",
+            "Filename",
+            "Options",
+            "MexFile",
         ]
     } else {
         &[]
@@ -250,11 +291,28 @@ pub(super) fn decode(
             )?,
             pcode_files: patterns("PcodeFiles")?,
         })
+    } else if class == MEX {
+        let text = |name: &str| {
+            value_text(task_property(task, name)?)
+                .ok_or_else(|| invalid(format!("{name} must be a string scalar")))
+        };
+        let mex_file = match patterns("MexFile")?.as_slice() {
+            [one] => one.clone(),
+            _ => return Err(invalid("MexFile must name one file")),
+        };
+        BuiltInBuildTask::Mex(super::MexTaskSettings {
+            source_files: patterns("SourceFiles")?,
+            output_folder: text("OutputFolder")?,
+            filename: text("Filename")?,
+            options: super::decode_task_names(task_property(task, "Options")?, "Options")?,
+            mex_file,
+        })
     } else {
         BuiltInBuildTask::Test(TestTaskSettings {
             tests: patterns("Tests")?,
             source_files: patterns("SourceFiles")?,
             include_subfolders: include()?,
+            tags: super::decode_task_names(task_property(task, "Tag")?, "Tag")?,
         })
     }))
 }
@@ -280,6 +338,9 @@ pub(crate) fn parse_constructor<'a>(
                 "InfoThreshold",
                 "Algorithm",
                 "PreserveSourceFolder",
+                "Filename",
+                "Options",
+                "Tag",
             ]
             .iter()
             .any(|option| option.eq_ignore_ascii_case(&name))
@@ -287,6 +348,9 @@ pub(crate) fn parse_constructor<'a>(
     };
     if class == "PcodeTask" {
         return parse_pcode_constructor(arguments, is_option_name);
+    }
+    if class == "MexTask" {
+        return parse_mex_constructor(arguments, is_option_name);
     }
     let (positional, options) = match arguments.first() {
         Some(first)
@@ -304,6 +368,7 @@ pub(crate) fn parse_constructor<'a>(
     let mut dependencies = None;
     let mut source_files = None;
     let mut include_subfolders = None;
+    let mut tags = None;
     let mut thresholds = [None, None, None];
     for pair in options.chunks(2) {
         let name = value_text_scalar_string(&pair[0])
@@ -325,6 +390,9 @@ pub(crate) fn parse_constructor<'a>(
                 if include_subfolders.is_none() =>
             {
                 include_subfolders = Some(logical(value, "IncludeSubfolders")?);
+            }
+            ("TestTask", "tag") if tags.is_none() => {
+                tags = Some(super::decode_task_names(value, "Tag")?);
             }
             ("CodeIssuesTask", "errorthreshold") if thresholds[0].is_none() => {
                 thresholds[0] = Some(threshold(value, "ErrorThreshold")?);
@@ -360,6 +428,7 @@ pub(crate) fn parse_constructor<'a>(
             tests: positional.unwrap_or_else(|| vec![".".to_owned()]),
             source_files: source_files.unwrap_or_default(),
             include_subfolders: include_subfolders.unwrap_or(true),
+            tags: tags.unwrap_or_default(),
         }),
     };
     Ok((task, description, dependencies))
@@ -436,6 +505,74 @@ fn parse_pcode_constructor(
         seen.push(name);
     }
     Ok((BuiltInBuildTask::Pcode(settings), description, dependencies))
+}
+
+/// `MexTask(sourceFiles, outputFolder, Name=Value)`. The caller fills in
+/// `Filename` (when not given) and `MexFile`; the bool reports whether
+/// `Filename` was given.
+#[cfg(not(target_arch = "wasm32"))]
+fn parse_mex_constructor(
+    arguments: &[Value],
+    is_option_name: impl Fn(&Value) -> bool,
+) -> BuiltinResult<(BuiltInBuildTask, Option<String>, Option<&Value>)> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let missing = || invalid("MexTask requires the source files and the output folder");
+    let (Some(source), Some(output)) = (arguments.first(), arguments.get(1)) else {
+        return Err(missing());
+    };
+    if is_option_name(source) && arguments.len().is_multiple_of(2) {
+        return Err(missing());
+    }
+    let options = &arguments[2..];
+    if !options.len().is_multiple_of(2) {
+        return Err(invalid("MexTask options must be name-value pairs"));
+    }
+    let mut settings = super::MexTaskSettings {
+        source_files: super::decode_file_patterns(source, "sourceFiles")?,
+        output_folder: match super::decode_file_patterns(output, "outputFolder")?.as_slice() {
+            [one] => one.clone(),
+            _ => return Err(invalid("outputFolder must name one folder")),
+        },
+        filename: String::new(),
+        options: Vec::new(),
+        mex_file: String::new(),
+    };
+    if settings.source_files.is_empty() {
+        return Err(missing());
+    }
+    let (mut description, mut dependencies) = (None, None);
+    let mut seen = Vec::new();
+    for pair in options.chunks(2) {
+        let name = value_text_scalar_string(&pair[0])
+            .ok_or_else(|| invalid("MexTask option names must be text"))?
+            .to_ascii_lowercase();
+        if seen.contains(&name) {
+            return Err(invalid(format!("MexTask option '{name}' was given twice")));
+        }
+        let value = &pair[1];
+        match name.as_str() {
+            "description" => {
+                description = Some(
+                    value_text_scalar_string(value)
+                        .ok_or_else(|| invalid("Description must be a string scalar"))?,
+                )
+            }
+            "dependencies" => dependencies = Some(value),
+            "filename" => {
+                settings.filename = value_text_scalar_string(value)
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| invalid("Filename must be a nonempty string scalar"))?
+            }
+            "options" => settings.options = super::decode_task_names(value, "Options")?,
+            _ => {
+                return Err(invalid(format!(
+                    "MexTask does not accept the option '{name}'"
+                )))
+            }
+        }
+        seen.push(name);
+    }
+    Ok((BuiltInBuildTask::Mex(settings), description, dependencies))
 }
 
 /// Run the action of a code issues task: analyze the source files and fail

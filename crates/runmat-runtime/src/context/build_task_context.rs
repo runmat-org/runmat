@@ -4,6 +4,7 @@ mod arguments;
 mod builtin_tasks;
 #[cfg(not(target_arch = "wasm32"))]
 mod graph;
+mod mex_task;
 mod pcode_task;
 mod incremental;
 mod project;
@@ -25,6 +26,9 @@ pub(crate) use incremental::{decode_disable_incremental, decode_file_patterns};
 pub use incremental::{expand_file_patterns, BuildTaskIncremental};
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use mex_task::complete_mex_settings;
+pub use mex_task::{run_mex_task, MexTaskSettings};
 pub(crate) use pcode_task::planned_pcode_files;
 pub use pcode_task::{run_pcode_task, PcodeTaskSettings};
 pub use result::{BuildTaskResultState, BuildTaskResultView};
@@ -378,6 +382,7 @@ impl RuntimeContext {
             });
         }
         check_cancellation(self)?;
+        graph::add_authored_output_dependencies(&mut tasks);
         Ok(AuthoredBuildPlan { defaults, tasks })
     }
 

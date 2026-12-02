@@ -7,7 +7,9 @@ use runmat_types::{
 
 mod builtin_tasks;
 mod loaded_plan;
-use builtin_tasks::{CLEAN_TASK_ENTRY, CODE_ISSUES_TASK_ENTRY, PCODE_TASK_ENTRY, TEST_TASK_ENTRY};
+use builtin_tasks::{
+    CLEAN_TASK_ENTRY, CODE_ISSUES_TASK_ENTRY, MEX_TASK_ENTRY, PCODE_TASK_ENTRY, TEST_TASK_ENTRY,
+};
 use loaded_plan::{
     FILE_COLLECTION_FROM_PATHS_ENTRY, FILE_COLLECTION_PATHS_ENTRY, FILE_COLLECTION_REPLACE_ENTRY,
     PLAN_FILES_ENTRY, PLAN_LOAD_ENTRY, PLAN_PLOT_ENTRY, PLAN_RUN_ENTRY,
@@ -366,7 +368,7 @@ pub const TASK_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         description: "The no-input constructor creates an unnamed Task with an empty description, dependency list, and typed action row. In a selected BuildFile, set `Actions` to a local function handle or closure, a cell vector of those handles, or a TaskAction vector. Core runs the admitted actions in their listed order and stops the task on failure. The receiving Plan supplies the name and validates its graph.",
         keywords: &["Task", "buildplan", "local function"], related: &["buildplan"],
         sections: &[BuiltinDocumentationSection { heading: "Availability", paragraphs: &[
-            r#"Edit `Description`, `Dependencies`, or the complete `Actions` property after construction. In the selected BuildFile, replace one action by position or append one with `plan("taskName").Actions(end+1) = @nextAction`. Actions run in property order and the row cannot have gaps. Nonempty actions require local functions or closures owned by the selected BuildFile. The built-in task classes `matlab.buildtool.tasks.CleanTask`, `CodeIssuesTask`, `TestTask` and `PcodeTask` can share a plan with Task values; user-defined Task subclasses and standalone action admission are unavailable."#,
+            r#"Edit `Description`, `Dependencies`, or the complete `Actions` property after construction. In the selected BuildFile, replace one action by position or append one with `plan("taskName").Actions(end+1) = @nextAction`. Actions run in property order and the row cannot have gaps. Nonempty actions require local functions or closures owned by the selected BuildFile. The built-in task classes `matlab.buildtool.tasks.CleanTask`, `CodeIssuesTask`, `TestTask`, `PcodeTask` and `MexTask` can share a plan with Task values; user-defined Task subclasses and standalone action admission are unavailable."#,
         ] }],
         example_exemption: Some("Action admission requires the selected BuildFile interpreter fixture."),
         status: Some(BuiltinDocumentationStatus::Partial), ..BuiltinDocumentation::EMPTY
@@ -480,4 +482,5 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &CODE_ISSUES_TASK_ENTRY,
     &TEST_TASK_ENTRY,
     &PCODE_TASK_ENTRY,
+    &MEX_TASK_ENTRY,
 ];
