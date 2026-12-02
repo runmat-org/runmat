@@ -111,8 +111,3 @@ runmat design export baro.circuit.layout --format fabrication --gerber-units inc
 
 - [Fabrication outputs and netlists](/docs/ecad/fabrication) lists every output, setting and flag.
 - [Import](/docs/ecad/import) brings boards in from other tools.
-
-## Read next
-
-- [ECAD file reference](/docs/ecad/files)
-- [Sheets, hierarchy and channels](/docs/ecad/circuit/sheets-and-channels)

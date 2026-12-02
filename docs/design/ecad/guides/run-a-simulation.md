@@ -92,8 +92,3 @@ Passive parts simulate from their values. A part with a SPICE model in the libra
 
 - [Simulation sections and measures](/docs/ecad/circuit/simulation) lists every source, analysis and measure.
 - [Make fabrication outputs](/docs/ecad/guides/make-fabrication-outputs) when the design passes.
-
-## Read next
-
-- [Make fabrication outputs](/docs/ecad/guides/make-fabrication-outputs)
-- [ECAD file reference](/docs/ecad/files)

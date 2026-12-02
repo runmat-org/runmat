@@ -235,8 +235,3 @@ A retained modal basis also feeds the modal-superposition procedures: harmonic r
 - [Linear static analysis](./linear-static.md): deflection, stress and reactions under load.
 - [Structural physics reference](../physics/structural.md): every structural procedure and its equations.
 - [Structural validation](../validation/structural.md): how frequencies and mode bases are checked.
-
-## Read next
-
-- [Mesh refinement](./mesh-refinement.md)
-- [Thermal stress](./thermal-stress.md)

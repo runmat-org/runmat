@@ -152,8 +152,3 @@ RunMat Model Language (RML) has no rotational body load for `.fea` studies yet. 
 
 - [Occurrences and mates](/docs/mcad/assembly/mates) lists every mate kind and its values.
 - [Evaluate](/docs/mcad/evaluate) checks interference and clearance in the assembly's current pose.
-
-## Read next
-
-- [Drawing views and annotations](/docs/mcad/drawing/views-and-annotations)
-- [Evaluate](/docs/mcad/evaluate)

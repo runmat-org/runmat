@@ -130,8 +130,3 @@ end
 
 - [Calling MATLAB from RML](/docs/rml/calling-matlab) covers values computed in `.m` code.
 - [Formatting, editor and agent tools](/docs/rml/tools) lists every design tool and its inputs.
-
-## Read next
-
-- [Draw a schematic](/docs/ecad/guides/draw-a-schematic)
-- [Lay out a board](/docs/ecad/guides/lay-out-a-board)

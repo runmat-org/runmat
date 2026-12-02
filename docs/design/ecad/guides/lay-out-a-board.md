@@ -164,8 +164,3 @@ The 3D board tab shows the stackup, copper and component bodies. An assembly pla
 
 - [Make fabrication outputs](/docs/ecad/guides/make-fabrication-outputs) for this board.
 - [Board layout](/docs/ecad/layout) lists every board statement.
-
-## Read next
-
-- [Run a circuit simulation](/docs/ecad/guides/run-a-simulation)
-- [Make fabrication outputs](/docs/ecad/guides/make-fabrication-outputs)

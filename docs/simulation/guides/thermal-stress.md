@@ -236,8 +236,3 @@ The largest displacement is **[0.0905 mm](receipt:heated-bar-thermal-stress#larg
 - [Linear static analysis](./linear-static.md): the structural analysis this example builds on.
 - [Thermomechanical physics reference](../physics/thermomechanical.md): coupling a heat-conduction solve to a structural one.
 - [Thermomechanical validation](../validation/thermomechanical.md): this bar against the restrained-bar formula.
-
-## Read next
-
-- [First static study](../language/guides/first-static-study.md)
-- [Reusable parameterized model](../language/guides/reusable-parameterized-model.md)
