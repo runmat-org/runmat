@@ -449,19 +449,29 @@ assert(strcmp(lbl.Text, 'Clicked'));
     .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
     .unwrap();
     let mut execution = Box::pin(runtime.execute_request_js(request));
+    use futures::future::{select, Either};
     for phase in ["check box", "button"] {
         // The run reaches waitfor and stays there: it has not ended after
         // many presented frames.
-        match futures::future::select(execution, Box::pin(wait_for_frames(30))).await {
-            futures::future::Either::Right(((), pending)) => execution = pending,
-            futures::future::Either::Left((ended, _)) => {
-                panic!("the run ended before the {phase} click: {ended:?}")
+        if let Either::Left((ended, _)) =
+            select(execution.as_mut(), Box::pin(wait_for_frames(30))).await
+        {
+            panic!("the run ended before the {phase} click: {ended:?}")
+        }
+        // The click settles only after the run handles its callback, so the
+        // run keeps being polled while the page clicks.
+        let click = Box::pin(click_running_app(&runtime, surface, 320.0, 240.0));
+        match select(click, execution.as_mut()).await {
+            Either::Left((hit, _)) => assert!(hit, "the {phase} click reached the control"),
+            Either::Right((ended, click)) => {
+                assert_eq!(phase, "button", "the run ended during the {phase} click");
+                assert!(click.await, "the {phase} click reached the control");
+                let ended: FigureExecution =
+                    serde_wasm_bindgen::from_value(ended.unwrap()).unwrap();
+                assert!(ended.error.is_none(), "{:?}", ended.error);
+                return;
             }
         }
-        assert!(
-            click_running_app(&runtime, surface, 320.0, 240.0).await,
-            "the {phase} click reached the control"
-        );
     }
     let ended: FigureExecution = serde_wasm_bindgen::from_value(execution.await.unwrap()).unwrap();
     assert!(ended.error.is_none(), "{:?}", ended.error);

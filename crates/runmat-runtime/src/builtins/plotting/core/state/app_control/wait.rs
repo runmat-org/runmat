@@ -118,14 +118,9 @@ impl Property {
                         .value()
                         .map(|checked| PropertyValue::Number(range.value(checked)))
                 }
-                (Self::String, AppControlKind::TextEditField) => {
-                    return match state.edit_field.map(|field| field.value()) {
-                        Some(EditFieldValue::Text(text)) => {
-                            Some(PropertyValue::Edit(EditFieldValue::Text(text)))
-                        }
-                        _ => None,
-                    }
-                }
+                // A classic edit keeps no modern editor state: its String
+                // is the committed frame text, which user input and set
+                // both advance in the same commit.
                 (Self::String, _) => return Some(PropertyValue::Text(&frame.text)),
                 (Self::Text, _) => return None,
                 _ => {}
