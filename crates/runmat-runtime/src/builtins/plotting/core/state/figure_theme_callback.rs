@@ -61,10 +61,10 @@ pub(crate) fn set_figure_theme_changed_for_property(
     handle: FigureHandle,
     callback: ThemeChangedCallback,
 ) -> Result<(), FigureError> {
-    let (retired, figure_clone) = with_figure_mut_for_property(property, handle, |state| {
+    // `_` releases the replaced callback here, after the registry lock.
+    let (_, figure_clone) = with_figure_mut_for_property(property, handle, |state| {
         std::mem::replace(&mut state.theme_changed, callback.0)
     })?;
-    drop(retired);
     property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
     Ok(())
 }
@@ -264,11 +264,14 @@ pub(crate) mod host {
         Ok(())
     }
 
-    /// Move every Figure's queue claim to the runtime's current callback
+    /// Move this session's Figure claims to the runtime's current callback
     /// queue. A session that replaces its queue (a canvas attached or
     /// detached in a browser session) calls this once the new queue is
     /// selected, so a ThemeChangedFcn set earlier keeps running on host
-    /// palette changes.
+    /// palette changes. Figures whose ThemeChangedFcn belongs to another or
+    /// an ended session keep their own claims: the plot registry is shared
+    /// by every session on the thread, and this queue runs only its own
+    /// session's callbacks.
     pub(crate) fn sync_all_theme_host_requests(runtime: &RuntimeContext) -> BuiltinResult<()> {
         let handles: Vec<FigureHandle> = {
             let guard = registry();
@@ -279,7 +282,7 @@ pub(crate) mod host {
                     state
                         .theme_changed
                         .as_ref()
-                        .is_some_and(LifecycleAction::is_callable)
+                        .is_some_and(|action| action.is_callable() && action.belongs_to(runtime))
                 })
                 .map(|(handle, _)| *handle)
                 .collect()

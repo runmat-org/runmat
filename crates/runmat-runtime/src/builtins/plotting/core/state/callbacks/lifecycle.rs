@@ -68,6 +68,21 @@ impl LifecycleAction {
         self.body.is_some()
     }
 
+    /// True when the callback is a value of `runtime`'s session. A Figure
+    /// set up by another (or an ended) session keeps that session's callback.
+    #[cfg_attr(
+        not(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )),
+        allow(dead_code)
+    )]
+    pub(in super::super) fn belongs_to(&self, runtime: &RuntimeContext) -> bool {
+        self.body
+            .as_ref()
+            .is_some_and(|token| token.belongs_to(runtime))
+    }
+
     pub(in super::super) async fn invoke(
         &self,
         runtime: &RuntimeContext,
