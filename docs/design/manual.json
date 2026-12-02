@@ -529,36 +529,6 @@
       ]
     },
     {
-      "id": "mcad-files",
-      "route": "/docs/mcad/files",
-      "title": "MCAD file reference",
-      "summary": "Reference for RunMat MCAD files. Every statement a .part, .assembly and .drawing file can hold, what it does, and where its full reference lives, with examples that check.",
-      "keywords": [
-        ".part file",
-        ".assembly file",
-        ".drawing file",
-        "MCAD file format",
-        "text CAD format",
-        "parametric part file",
-        "assembly file format",
-        "drawing file format"
-      ],
-      "group": "MCAD",
-      "order": 1,
-      "narrative": "docs/design/mcad/files.md",
-      "examples": [],
-      "related_topics": [
-        {
-          "title": "What RML is",
-          "href": "/docs/rml"
-        },
-        {
-          "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
-        }
-      ]
-    },
-    {
       "id": "mcad-guide-part",
       "route": "/docs/mcad/guides/model-a-part",
       "title": "Model a part",
@@ -733,6 +703,36 @@
           "title": "MCAD file reference",
           "href": "/docs/mcad/files"
         },
+        {
+          "title": "What RML is",
+          "href": "/docs/rml"
+        },
+        {
+          "title": "Names and selectors",
+          "href": "/docs/rml/names-and-selectors"
+        }
+      ]
+    },
+    {
+      "id": "mcad-files",
+      "route": "/docs/mcad/files",
+      "title": "MCAD file reference",
+      "summary": "Reference for RunMat MCAD files. Every statement a .part, .assembly and .drawing file can hold, what it does, and where its full reference lives, with examples that check.",
+      "keywords": [
+        ".part file",
+        ".assembly file",
+        ".drawing file",
+        "MCAD file format",
+        "text CAD format",
+        "parametric part file",
+        "assembly file format",
+        "drawing file format"
+      ],
+      "group": "MCAD reference",
+      "order": -1,
+      "narrative": "docs/design/mcad/files.md",
+      "examples": [],
+      "related_topics": [
         {
           "title": "What RML is",
           "href": "/docs/rml"
@@ -1263,39 +1263,6 @@
       ]
     },
     {
-      "id": "ecad-files",
-      "route": "/docs/ecad/files",
-      "title": "ECAD file reference",
-      "summary": "Reference for RunMat ECAD files. Every statement a .circuit schematic and a .circuit.layout board can hold, sheets and hierarchy, repeated channels, components and library parts, nets, buses and net classes, variants, electrical rules and design-review suites, with examples that check.",
-      "keywords": [
-        ".circuit file",
-        ".circuit.layout file",
-        "schematic file format",
-        "PCB file format",
-        "text schematic",
-        "hierarchical schematic",
-        "net classes",
-        "variants",
-        "ERC",
-        "design review",
-        "code-first PCB"
-      ],
-      "group": "ECAD",
-      "order": 1,
-      "narrative": "docs/design/ecad/files.md",
-      "examples": [],
-      "related_topics": [
-        {
-          "title": "What RML is",
-          "href": "/docs/rml"
-        },
-        {
-          "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
-        }
-      ]
-    },
-    {
       "id": "ecad-guide-schematic",
       "route": "/docs/ecad/guides/draw-a-schematic",
       "title": "Draw a schematic",
@@ -1435,6 +1402,39 @@
           "title": "ECAD file reference",
           "href": "/docs/ecad/files"
         },
+        {
+          "title": "What RML is",
+          "href": "/docs/rml"
+        },
+        {
+          "title": "Values, units and expressions",
+          "href": "/docs/rml/values-and-units"
+        }
+      ]
+    },
+    {
+      "id": "ecad-files",
+      "route": "/docs/ecad/files",
+      "title": "ECAD file reference",
+      "summary": "Reference for RunMat ECAD files. Every statement a .circuit schematic and a .circuit.layout board can hold, sheets and hierarchy, repeated channels, components and library parts, nets, buses and net classes, variants, electrical rules and design-review suites, with examples that check.",
+      "keywords": [
+        ".circuit file",
+        ".circuit.layout file",
+        "schematic file format",
+        "PCB file format",
+        "text schematic",
+        "hierarchical schematic",
+        "net classes",
+        "variants",
+        "ERC",
+        "design review",
+        "code-first PCB"
+      ],
+      "group": "ECAD reference",
+      "order": -1,
+      "narrative": "docs/design/ecad/files.md",
+      "examples": [],
+      "related_topics": [
         {
           "title": "What RML is",
           "href": "/docs/rml"
