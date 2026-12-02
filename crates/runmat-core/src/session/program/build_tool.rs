@@ -29,6 +29,8 @@ use crate::{ExecutableUnit, RunError};
 
 #[path = "build_tool/command.rs"]
 mod command;
+#[path = "build_tool/parallel.rs"]
+mod parallel;
 
 const PRIMARY: ProgramSourceId = ProgramSourceId(0);
 
@@ -779,17 +781,30 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
         }
         Ok(Box::pin(async move {
             poll_in_frame(&self.frame, &runtime, async {
-                self.child
-                    .drive(
-                        &self.frame,
-                        &runtime,
-                        &self.file,
-                        &self.plan,
-                        &requested,
-                        &options,
-                        SerialBuildReporting::for_command(options.continue_on_failure),
-                    )
-                    .await?;
+                if options.parallel {
+                    self.child
+                        .drive_parallel(
+                            &self.frame,
+                            &runtime,
+                            &self.file,
+                            &self.plan,
+                            &requested,
+                            &options,
+                        )
+                        .await?;
+                } else {
+                    self.child
+                        .drive(
+                            &self.frame,
+                            &runtime,
+                            &self.file,
+                            &self.plan,
+                            &requested,
+                            &options,
+                            SerialBuildReporting::for_command(options.continue_on_failure),
+                        )
+                        .await?;
+                }
                 self.check_selected(&runtime)
             })
             .await

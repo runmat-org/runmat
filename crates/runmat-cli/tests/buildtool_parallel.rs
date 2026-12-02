@@ -1,0 +1,243 @@
+//! `buildtool -parallel` (R2026a): tasks run on the workers of the current
+//! parallel pool, each starting only after its dependencies finish.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use tempfile::TempDir;
+
+fn run_script(root: &Path, source: &str) -> Output {
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let script = root.join("client.m");
+    fs::write(&script, source).expect("write client script");
+    Command::new(env!("CARGO_BIN_EXE_runmat"))
+        .current_dir(root)
+        .args(["--color", "never", "--no-jit", "--offline", "run"])
+        .arg(&script)
+        .env("RUNMAT_CONFIG", &config)
+        .env("RUNMAT_EXECUTION_STATE_DIR", root.join("execution-state"))
+        .env("RUNMAT_PACKAGE_CACHE_DIR", root.join("package-cache"))
+        .env("NO_GUI", "1")
+        .output()
+        .expect("runmat starts")
+}
+
+/// The R2026a "Run Tasks in Parallel" graph: t1 depends on t2, t3 and t5,
+/// and t3 depends on t4. Each task records its wall-clock start and end in
+/// seconds; t2, t4 and t5 take one second.
+const GRAPH_BUILDFILE: &str = r#"function plan = buildfile
+plan = buildplan(localfunctions);
+plan("t1").Dependencies = ["t2" "t3" "t5"];
+plan("t3").Dependencies = "t4";
+plan.DefaultTasks = "t1";
+end
+function t1Task(context)
+stamp(context, 0);
+end
+function t2Task(context)
+stamp(context, 1);
+end
+function t3Task(context)
+stamp(context, 0);
+end
+function t4Task(context)
+stamp(context, 1);
+end
+function t5Task(context)
+stamp(context, 1);
+end
+function stamp(context, seconds)
+name = context.Task.Name;
+started = now * 86400;
+pause(seconds);
+finished = now * 86400;
+fid = fopen(fullfile(context.Plan.RootFolder, [char(name) '.time']), 'w');
+assert(fid >= 0);
+fprintf(fid, '%.6f %.6f', started, finished);
+fclose(fid);
+end
+"#;
+
+/// a fails at once; b takes one second; c depends on a and d on b.
+const FAILURE_BUILDFILE: &str = r#"function plan = buildfile
+plan = buildplan(localfunctions);
+plan("c").Dependencies = "a";
+plan("d").Dependencies = "b";
+end
+function aTask(~)
+error('RunMat:BuildToolParallelFixture:Failure', 'task a failed');
+end
+function bTask(~)
+pause(1);
+touch('b.done');
+end
+function cTask(~)
+touch('c.done');
+end
+function dTask(~)
+touch('d.done');
+end
+function touch(name)
+fid = fopen(name, 'w');
+assert(fid >= 0);
+fclose(fid);
+end
+"#;
+
+fn times(folder: &Path, task: &str) -> (f64, f64) {
+    let text = fs::read_to_string(folder.join(format!("{task}.time")))
+        .unwrap_or_else(|error| panic!("{task} did not run: {error}"));
+    let mut parts = text
+        .split_whitespace()
+        .map(|part| part.parse::<f64>().unwrap());
+    (parts.next().unwrap(), parts.next().unwrap())
+}
+
+fn project(root: &Path, name: &str, buildfile: &str) -> PathBuf {
+    let folder = root.join(name);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("buildfile.m"), buildfile).unwrap();
+    folder
+}
+
+fn text(output: &Output) -> (String, String) {
+    (
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+fn position(stdout: &str, line: &str) -> usize {
+    stdout
+        .find(line)
+        .unwrap_or_else(|| panic!("missing {line:?} in {stdout}"))
+}
+
+#[test]
+fn buildtool_parallel_runs_independent_tasks_concurrently_after_their_dependencies() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path();
+    // Command syntax and the function form are the same command.
+    for (name, command) in [
+        ("command", "buildtool -parallel"),
+        ("function", "buildtool(\"-parallel\")"),
+    ] {
+        let folder = project(root, name, GRAPH_BUILDFILE);
+        let output = run_script(
+            root,
+            &format!(
+                "pool = parpool(3);\ncd('{}');\n{command}\ndelete(pool);\nfprintf('BUILD_RETURNED\\n');\n",
+                folder.display()
+            ),
+        );
+        let (stdout, stderr) = text(&output);
+        assert!(
+            output.status.success() && stdout.contains("BUILD_RETURNED"),
+            "{name}: stdout {stdout} stderr {stderr}"
+        );
+        assert!(!stderr.contains("ParallelUnavailable"), "{stderr}");
+        // The three independent tasks overlap: each starts before any of
+        // them ends.
+        let (t2, t4, t5) = (
+            times(&folder, "t2"),
+            times(&folder, "t4"),
+            times(&folder, "t5"),
+        );
+        let latest_start = t2.0.max(t4.0).max(t5.0);
+        let earliest_end = t2.1.min(t4.1).min(t5.1);
+        assert!(
+            latest_start < earliest_end,
+            "{name}: t2 {t2:?} t4 {t4:?} t5 {t5:?} ran one after another"
+        );
+        // Each task starts only after its dependencies finish.
+        let (t3, t1) = (times(&folder, "t3"), times(&folder, "t1"));
+        assert!(t3.0 >= t4.1, "{name}: t3 {t3:?} started before t4 {t4:?}");
+        for dependency in [t2, t3, t5] {
+            assert!(
+                t1.0 >= dependency.1,
+                "{name}: t1 {t1:?} before {dependency:?}"
+            );
+        }
+        for line in [
+            "== Scheduled t2 (Worker ",
+            "== Scheduled t4 (Worker ",
+            "== Scheduled t5 (Worker ",
+            "== Completed t4 (Worker ",
+            "** Done t4",
+            "** Done t1",
+            "Build Successful:",
+            "    5 Tasks: 0 Failed, 0 Skipped",
+            "sec total build time",
+        ] {
+            position(&stdout, line);
+        }
+        assert!(position(&stdout, "** Done t4") < position(&stdout, "== Scheduled t3 ("));
+        assert!(position(&stdout, "** Done t3") < position(&stdout, "== Scheduled t1 ("));
+        assert!(!stdout.contains("** Starting"), "{stdout}");
+    }
+}
+
+#[test]
+fn buildtool_parallel_failures_stop_or_continue_the_build() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path();
+    // Without -continueOnFailure no task starts after a failure: b, already
+    // running, finishes; c (needs a) and d (after the failure) do not run.
+    let folder = project(root, "stop", FAILURE_BUILDFILE);
+    let output = run_script(
+        root,
+        &format!(
+            "pool = parpool(2);\ncd('{}');\nbuildtool c d -parallel\n",
+            folder.display()
+        ),
+    );
+    let (stdout, stderr) = text(&output);
+    assert!(!output.status.success(), "stdout {stdout} stderr {stderr}");
+    assert!(
+        stderr.contains("task a failed") || stdout.contains("task a failed"),
+        "stdout {stdout} stderr {stderr}"
+    );
+    for line in [
+        "** Failed a",
+        "** Done b",
+        "** Skipped c",
+        "** Skipped d",
+        "Build Failed:",
+        "    4 Tasks: 1 Failed, 2 Skipped",
+    ] {
+        position(&stdout, line);
+    }
+    assert!(folder.join("b.done").exists());
+    assert!(!folder.join("c.done").exists() && !folder.join("d.done").exists());
+
+    // With -continueOnFailure every task whose dependencies succeeded runs;
+    // the dependent of the failed task is skipped and the build still fails.
+    let folder = project(root, "continue", FAILURE_BUILDFILE);
+    let output = run_script(
+        root,
+        &format!(
+            "pool = parpool(2);\ncd('{}');\nbuildtool(\"c\", \"d\", \"-parallel\", \"-continueOnFailure\")\n",
+            folder.display()
+        ),
+    );
+    let (stdout, stderr) = text(&output);
+    assert!(!output.status.success(), "stdout {stdout} stderr {stderr}");
+    for line in [
+        "** Failed a",
+        "** Done b",
+        "** Skipped c",
+        "** Done d",
+        "Build Failed:",
+        "    4 Tasks: 1 Failed, 1 Skipped",
+    ] {
+        position(&stdout, line);
+    }
+    assert!(folder.join("b.done").exists() && folder.join("d.done").exists());
+    assert!(!folder.join("c.done").exists());
+}

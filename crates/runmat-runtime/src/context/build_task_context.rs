@@ -10,6 +10,7 @@ mod incremental;
 mod project;
 mod result;
 mod task_group;
+mod worker;
 
 pub use arguments::{
     prepare_build_task_invocation_arguments, RuntimeBuildTaskArgumentGroup,
@@ -36,6 +37,7 @@ pub use result::{BuildTaskResultState, BuildTaskResultView};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use task_group::construct as construct_task_group;
 pub use task_group::AuthoredTaskGroup;
+pub(crate) use worker::run_worker_task_action;
 
 use super::RuntimeContext;
 use crate::class_registry::{ClassRegistration, RuntimeClass, RuntimeProperty};
@@ -165,6 +167,11 @@ impl RuntimeContext {
         task: usize,
     ) -> BuiltinResult<RootedValue> {
         let plan = self.prepare_build_plan_value(source, binding, plan)?;
+        self.task_context_handle(&plan, task)
+    }
+
+    /// A TaskContext handle for task `task` of a materialized Plan.
+    fn task_context_handle(&self, plan: &RootedValue, task: usize) -> BuiltinResult<RootedValue> {
         let selected = task_array(plan.value())?
             .get_linear(task)
             .ok_or_else(|| invalid("build task is absent from the selected plan"))?;

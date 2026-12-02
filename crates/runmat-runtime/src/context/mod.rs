@@ -33,7 +33,7 @@ pub use build_task_context::{
     BuiltInBuildTask, CodeIssuesTaskSettings, MexTaskSettings, PcodeTaskSettings, TestTaskSettings,
 };
 pub(crate) use build_task_context::{
-    is_installed_build_task_snapshot_class, missing_build_plan_project,
+    is_installed_build_task_snapshot_class, missing_build_plan_project, run_worker_task_action,
 };
 pub use build_task_context::{run_mex_task, run_pcode_task};
 mod cancellation_context;
