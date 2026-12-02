@@ -16,12 +16,12 @@ use text_input::{ValidatedStylePairs, ValidatedStyleValue};
 mod async_readback;
 #[path = "properties/scatter3_data.rs"]
 mod scatter3_data;
-pub use async_readback::get_properties_async;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 pub(crate) use async_readback::get_child_property_from_snapshot;
+pub use async_readback::get_properties_async;
 pub(crate) use async_readback::set_properties_async_with_runtime;
 #[path = "properties/read_source.rs"]
 mod read_source;

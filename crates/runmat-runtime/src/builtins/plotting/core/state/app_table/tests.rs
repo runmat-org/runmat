@@ -73,6 +73,16 @@ impl RuntimeGraphicsPresentationService for Host {
         assert!(graphics_receiver_valid(figure));
         Ok(self.axes_geometry.get())
     }
+
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    fn prepare_native_child_wait<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        request: crate::context::ChildWaitRequest,
+    ) -> Result<crate::context::NativeFigureWaitCompletion<'a>, RuntimeError> {
+        request.check(runtime)?;
+        Ok(Box::pin(async move { request.observe(runtime).await }))
+    }
 }
 
 struct Paint(bool);
@@ -1114,4 +1124,137 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert!(clone_figure(owner).unwrap().ui_tables().is_empty());
         close_figure(Some(owner)).unwrap();
     });
+}
+
+/// MATLAB sets uitable Data with `set` and dot assignment. The live table
+/// replaces its Data and preview in one scene commit and keeps its Position
+/// and applied styles; a pending `waitfor(t, 'Data')` ends on the change.
+#[test]
+fn selected_table_data_set_replaces_data_and_preview_and_ends_data_waits() {
+    let _files_guard = runmat_filesystem::provider_override_lock();
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let host = Rc::new(Host::default());
+        host.expected_tables.set(1);
+        let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+            .with_service_ports(
+                RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
+            );
+        let _scope = runtime.enter();
+        let parent =
+            futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+                Some(runtime.clone()),
+                BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            ))
+            .unwrap();
+        let owner = current_figure_handle();
+        // The test host checks that the first preview cell is u64::MAX.
+        let column = |values: Vec<u64>| {
+            let rows = values.len();
+            Value::Tensor(
+                runmat_value::Tensor::new_integer(
+                    runmat_value::IntegerStorage::U64(values),
+                    vec![rows, 1],
+                )
+                .unwrap(),
+            )
+        };
+        let first = column(vec![u64::MAX, 1]);
+        let arguments = [
+            parent.value().clone(),
+            Value::from("Data"),
+            first.clone(),
+            Value::from("Position"),
+            Value::Tensor(
+                runmat_value::Tensor::new(vec![10.0, 20.0, 300.0, 120.0], vec![1, 4]).unwrap(),
+            ),
+        ];
+        let table = futures::executor::block_on(crate::builtins::table::builtins::uitable_builtin(
+            Some(runtime.clone()),
+            BuiltinArguments::from_borrowed(&arguments, Some(&runtime)).unwrap(),
+        ))
+        .unwrap();
+        // Each scene commit advances the selection, so read through a fresh one.
+        let read = || {
+            let selection = crate::builtins::plotting::properties::select_graphics_property(
+                table.value(),
+                "test",
+            )
+            .unwrap()
+            .unwrap();
+            read_data(&selection, Some(&runtime), "get").unwrap()
+        };
+        let style = crate::builtins::plotting::properties::ui_style::materialize(
+            &runtime,
+            None,
+            &[("BackgroundColor", &Value::from("#ff0000"))],
+        )
+        .unwrap();
+        futures::executor::block_on(styles::add(
+            &runtime,
+            table.value(),
+            styles::Target::Cells(&[[1, 1]]),
+            style.value(),
+        ))
+        .unwrap();
+        let set = |pairs: &[Value]| {
+            futures::executor::block_on(
+                crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
+                    Some(&runtime),
+                    table.value(),
+                    crate::call::FunctionArgumentView::from_slice(pairs),
+                    "set",
+                ),
+            )
+        };
+
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        type Wait<'a> = std::pin::Pin<
+            Box<dyn Future<Output = BuiltinResult<crate::context::FigureWaitOutcome>> + 'a>,
+        >;
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        let poll = |wait: &mut Wait<'_>| {
+            let waker = futures::task::noop_waker();
+            wait.as_mut().poll(&mut Context::from_waker(&waker))
+        };
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        let wait_args = [table.value().clone(), Value::from("Data")];
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        let mut data_changed: Wait<'_> = Box::pin(runtime.wait_for_selected_child_arguments(
+            BuiltinArguments::from_borrowed(&wait_args, Some(&runtime)).unwrap(),
+        ));
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        assert!(poll(&mut data_changed).is_pending());
+
+        // An unknown name changes nothing.
+        assert!(set(&[
+            Value::from("Data"),
+            column(vec![u64::MAX]),
+            Value::from("NoSuch"),
+            Value::Num(1.0)
+        ])
+        .is_err());
+        assert_eq!(read(), first);
+
+        let second = column(vec![u64::MAX, 7, 8]);
+        set(&[Value::from("data"), second.clone()]).unwrap();
+        assert_eq!(read(), second);
+        let figure = clone_figure(owner).unwrap();
+        let preview = &figure.ui_tables()[0];
+        assert_eq!(preview.total_rows(), 3);
+        assert_eq!(preview.rows()[2][0], "8");
+        assert_eq!(preview.position(), [10.0, 20.0, 300.0, 120.0]);
+        assert!(preview.cell_style(0, 0).background.is_some());
+        assert!(preview.cell_style(1, 0).background.is_none());
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        assert!(matches!(
+            poll(&mut data_changed),
+            Poll::Ready(Ok(crate::context::FigureWaitOutcome::PropertySatisfied))
+        ));
+        // The style stays applied when the new Data has no cell for it.
+        set(&[Value::from("Data"), column(vec![u64::MAX])]).unwrap();
+        assert_eq!(clone_figure(owner).unwrap().ui_tables()[0].total_rows(), 1);
+        assert_eq!(styles::read(&runtime, table.value()).unwrap().len(), 1);
+    })
 }

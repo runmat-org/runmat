@@ -5,6 +5,7 @@ mod file_datastore;
 mod live_table;
 #[cfg(feature = "plot-core")]
 pub(crate) use live_table::live_table_columns;
+pub(crate) use live_table::project as project_live_table_data;
 pub(super) mod allocation;
 pub(super) mod basic;
 #[cfg(any(test, target_arch = "wasm32"))]

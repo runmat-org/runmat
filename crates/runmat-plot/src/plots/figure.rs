@@ -852,6 +852,28 @@ impl Figure {
         self.prepare_ui_table_projection(tables, None)
     }
 
+    /// Replace one table's Data preview. The table keeps its position and
+    /// grid placement; `styles` is the paint list projected onto the new
+    /// preview.
+    pub fn prepare_ui_table_data_replacement(
+        &self,
+        mut table: UiTablePresentation,
+        styles: Vec<UiTableStyleLayer>,
+    ) -> Result<PreparedUiTableProjection, &'static str> {
+        let mut tables = self.ui_tables.clone();
+        let current = tables
+            .iter_mut()
+            .find(|entry| entry.id() == table.id())
+            .ok_or("no table projection with that id")?;
+        table.adopt_placement(current);
+        table.replace_styles(styles)?;
+        if !table.is_valid() {
+            return Err("an app figure cannot admit this table projection");
+        }
+        *current = table;
+        self.prepare_ui_table_projection(tables, None)
+    }
+
     pub fn prepare_ui_table_placement_replacement(
         &self,
         id: u32,

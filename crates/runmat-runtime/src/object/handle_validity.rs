@@ -279,7 +279,8 @@ async fn dependent_property(
         let current = match read(receiver.clone()).await {
             Ok(current) => current,
             // Deletion ends the wait; a getter on the deleted object fails.
-            Err(_) if matches!(&receiver, Value::HandleObject(handle)
+            Err(_)
+                if matches!(&receiver, Value::HandleObject(handle)
                 if !crate::is_handle_valid(handle)) =>
             {
                 return Ok(());
@@ -357,6 +358,19 @@ impl RuntimeContext {
                         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
                     return host.prepare_native_nested_handle_wait(self, request)?.await;
                 }
+            }
+            // In the Browser, a wait inside a callback blocks on that
+            // callback's stack and runs the callbacks of later page input.
+            #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+            if let Some(queue) = self
+                .service_ports()
+                .graphics_callback_queue()
+                .and_then(|queue| queue.upgrade())
+                .filter(|queue| queue.has_active_callback())
+            {
+                return queue
+                    .drive_selected_graphics_wait(self, request.wait(self))
+                    .await;
             }
             if self
                 .service_ports()

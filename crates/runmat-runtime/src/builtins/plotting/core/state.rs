@@ -1801,7 +1801,7 @@ impl Drop for PlotRegistryGuard<'_> {
         if !self.inner.child_waiters.is_empty() {
             // Plot child and uitable waits latch in the same pass. A deleted
             // object or closed Figure retires its waits on any guard release.
-            self.child_wakeups.latch(&mut *self.inner);
+            self.child_wakeups.latch(&mut self.inner);
         }
         self._retired_plot_children = std::mem::take(&mut self.inner.plot_children.retired);
         self._retired_axes_receivers = std::mem::take(&mut self.inner.retired_axes_receivers);

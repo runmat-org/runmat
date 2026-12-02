@@ -155,7 +155,11 @@ fn plot_child_waits_latch_committed_values_and_end_on_delete() {
     let cancellable = runtime.clone().with_cancellation_token(cancel.token());
     let mut cancelled = start(
         &cancellable,
-        &[line.clone(), Value::string("NoSuchProperty"), Value::Num(1.0)],
+        &[
+            line.clone(),
+            Value::string("NoSuchProperty"),
+            Value::Num(1.0),
+        ],
     );
     assert!(settle(&mut cancelled).is_pending());
     cancel.cancel(runmat_execution::CancellationReason::User);

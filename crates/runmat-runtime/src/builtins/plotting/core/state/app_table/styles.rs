@@ -57,6 +57,14 @@ impl SelectedTable {
             select_graphics_property(table, builtin)?
                 .ok_or_else(|| style_error(builtin, "expected a live app table handle"))?
         };
+        Self::from_selection(runtime, selection, builtin)
+    }
+
+    fn from_selection(
+        runtime: &RuntimeContext,
+        selection: GraphicsPropertySelection,
+        builtin: &'static str,
+    ) -> BuiltinResult<Self> {
         let GraphicsReceiverKind::UiTable { id, .. } = selection.receiver().kind() else {
             return Err(style_error(builtin, "expected a live app table handle"));
         };
@@ -474,7 +482,7 @@ async fn add_selected(
         object,
         column_names,
     });
-    commit(runtime, work, selected, ordered, ADD).await
+    commit(runtime, work, selected, ordered, None, ADD).await
 }
 
 /// Remove by the original one-based position in this table's ordered
@@ -521,7 +529,7 @@ pub(crate) async fn remove_arguments(
                 .collect()
         }
     };
-    commit(runtime, &work, selected, ordered, REMOVE).await
+    commit(runtime, &work, selected, ordered, None, REMOVE).await
 }
 
 fn checked_targets(
@@ -685,6 +693,41 @@ fn checked_named_targets(
         .collect()
 }
 
+/// `set(t, 'Data', value)`: replace the live table's Data and its preview in
+/// one scene commit. Position, grid placement and applied styles stay; a
+/// style on a cell the new preview no longer shows is not painted.
+pub(crate) async fn set_data(
+    runtime: Option<&RuntimeContext>,
+    table: &GraphicsPropertySelection,
+    value: &Value,
+    builtin: &'static str,
+) -> BuiltinResult<()> {
+    let runtime = runtime
+        .ok_or_else(|| style_error(builtin, "setting table Data requires the original Runtime"))?;
+    let work = CoordinateWork::admit(Some(runtime), builtin)?;
+    let selected = SelectedTable::from_selection(runtime, table.clone(), builtin)?;
+    let position = selected.preview(builtin)?.position();
+    let preview =
+        crate::builtins::table::builtins::project_live_table_data(selected.id, position, value)?;
+    work.check()?;
+    let mut retirement = retire_revoked_values_on_exit(Some(runtime));
+    retirement.arm();
+    let data = {
+        let _scope = runtime.enter();
+        retain_value_in_context(Some(runtime), value.clone(), builtin)?
+    };
+    let ordered = selected.ordered.to_vec();
+    commit(
+        runtime,
+        &work,
+        selected,
+        ordered,
+        Some(DataReplacement { preview, data }),
+        builtin,
+    )
+    .await
+}
+
 fn projected_layers(
     ordered: &[AppliedStyle],
     preview: &UiTablePresentation,
@@ -721,11 +764,18 @@ fn projected_layers(
     Ok(layers)
 }
 
+/// A replacement Data value with its new preview.
+struct DataReplacement {
+    preview: UiTablePresentation,
+    data: GraphicsValueToken,
+}
+
 async fn commit(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     selected: SelectedTable,
     ordered: Vec<AppliedStyle>,
+    data: Option<DataReplacement>,
     builtin: &'static str,
 ) -> BuiltinResult<()> {
     work.check()?;
@@ -735,11 +785,26 @@ async fn commit(
         .require_graphics_presentation(builtin)
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
         .clone();
-    let layers = projected_layers(&ordered, selected.preview(builtin)?, builtin)?;
-    let projection = selected
-        .source
-        .prepare_ui_table_style_replacement(selected.id, layers)
-        .map_err(|detail| style_error(builtin, detail))?;
+    let (projection, data) = match data {
+        None => {
+            let layers = projected_layers(&ordered, selected.preview(builtin)?, builtin)?;
+            let projection = selected
+                .source
+                .prepare_ui_table_style_replacement(selected.id, layers)
+                .map_err(|detail| style_error(builtin, detail))?;
+            (projection, None)
+        }
+        Some(DataReplacement { preview, data }) => {
+            // Applied styles keep their targets; only cells the new preview
+            // shows are painted.
+            let layers = projected_layers(&ordered, &preview, builtin)?;
+            let projection = selected
+                .source
+                .prepare_ui_table_data_replacement(preview, layers)
+                .map_err(|detail| style_error(builtin, detail))?;
+            (projection, Some(data))
+        }
+    };
     let bytes = projection.retained_snapshot_bytes();
     let proposal =
         RuntimeGraphicsSceneProposal::from_property(&selected.selection, &selected.source, bytes)?;
@@ -762,24 +827,29 @@ async fn commit(
     work.check()?;
     let parent = selected.selection.figure_receiver().clone();
     let owner = selected.selection.figure_handle();
-    let entry = {
+    let (entry, replaced) = {
         let mut guard = registry();
         selected.validate_original(&guard, runtime, builtin)?;
         let state = get_state_mut(&mut guard, owner);
-        state
+        let table = state
             .ui_table_receivers
             .get_mut(&selected.id)
-            .expect("exact table remains in the same Figure transaction")
-            .styles = ordered;
+            .expect("exact table remains in the same Figure transaction");
+        table.styles = ordered;
+        let replaced = data.map(|data| std::mem::replace(&mut table.data, data));
         state.figure = candidate.into();
         state.revision = state.revision.wrapping_add(1);
-        FigureSnapshotEntry {
-            handle: owner,
-            revision: state.revision,
-            scene_lease: state.scene_lease.clone(),
-            figure: state.figure.snapshot(),
-        }
+        (
+            FigureSnapshotEntry {
+                handle: owner,
+                revision: state.revision,
+                scene_lease: state.scene_lease.clone(),
+                figure: state.figure.snapshot(),
+            },
+            replaced,
+        )
     };
+    drop(replaced);
     drop(selected.source);
     let mut repaint = CommittedTableRepaint {
         runtime,

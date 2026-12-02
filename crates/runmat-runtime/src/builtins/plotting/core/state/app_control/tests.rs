@@ -5865,11 +5865,12 @@ fn app_control_text_value_and_limits_waits_latch_matching_commits() {
         assert!(poll_wait(limits_equal.as_mut()).is_pending());
         set_property(numeric.value(), "Limits", limits());
         assert!(satisfied(poll_wait(limits_equal.as_mut())));
-        // A label has no Limits.
-        assert!(matches!(
-            poll_wait(wait(&[label.value().clone(), Value::from("Limits")]).as_mut()),
-            Poll::Ready(Err(_))
-        ));
+        // A label has no Limits. waitfor.html: an invalid property name
+        // keeps execution blocked; deleting the control ends the wait below.
+        let mut no_limits = wait(&[label.value().clone(), Value::from("Limits")]);
+        assert!(poll_wait(no_limits.as_mut()).is_pending());
+        set_property(label.value(), "Text", Value::from("still no Limits"));
+        assert!(poll_wait(no_limits.as_mut()).is_pending());
 
         // The three-argument form returns when the control is deleted.
         let mut never = wait(&[
@@ -5881,6 +5882,10 @@ fn app_control_text_value_and_limits_waits_latch_matching_commits() {
         assert!(futures::executor::block_on(try_delete(Some(&runtime), label.value())).unwrap());
         assert!(matches!(
             poll_wait(never.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::Retired))
+        ));
+        assert!(matches!(
+            poll_wait(no_limits.as_mut()),
             Poll::Ready(Ok(FigureWaitOutcome::Retired))
         ));
     })

@@ -35,7 +35,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Hosts",
             paragraphs: &[
-                "RunMat Desktop and the CLI with a native window wait on the Figure window; the browser runtime waits on its canvas. While the program waits, the host keeps processing callbacks, so a button callback can set the property or close the Figure that ends the wait.",
+                "RunMat Desktop and the CLI with a native window wait on the Figure window; the browser runtime waits on its canvas. While the program waits, the host keeps processing callbacks, so a button callback can set the property or close the Figure that ends the wait. A `waitfor` inside a callback pauses that callback in the same way, and callbacks from later clicks run while it waits.",
                 "A session without a graphics host, such as a headless CLI run, cannot change a live Figure or app control, so `waitfor` on a live graphics object reports that the graphics presentation host is unavailable. A closed or invalid handle still returns immediately.",
                 "Parallel workers have no wait owner for handle objects and report an error.",
             ],

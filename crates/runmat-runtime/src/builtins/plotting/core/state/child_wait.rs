@@ -10,10 +10,10 @@
 
 use super::callbacks::GraphicsValueToken;
 use super::receiver_wait::FigureWaitOutcome;
-use super::{registry, GraphicsPropertySelection, GraphicsPropertySnapshot};
 use super::PlotRegistry;
-use crate::context::RuntimeContext;
+use super::{registry, GraphicsPropertySelection, GraphicsPropertySnapshot};
 use crate::builtins::logical::rel::isequal::values_equal;
+use crate::context::RuntimeContext;
 use crate::execution::{await_cancellable_with_token, ExecutionServiceError};
 use crate::{BuiltinResult, RuntimeError, Value};
 use futures::task::AtomicWaker;
@@ -41,7 +41,10 @@ struct Latched {
     /// The child state and committed Figure of the last latched commit.
     /// While a snapshot is held, any scene edit copies the Figure, so a new
     /// owner identity marks a commit.
-    child: Option<(Arc<super::PlotChildHandleState>, super::shared_figure::FigureOwner)>,
+    child: Option<(
+        Arc<super::PlotChildHandleState>,
+        super::shared_figure::FigureOwner,
+    )>,
     retired: bool,
 }
 
@@ -113,55 +116,54 @@ impl Wakeups {
             let receiver = watch.selection.receiver();
             let state = figures.get(&watch.selection.figure_handle());
             // The same liveness that isgraphics and the waitfor router use.
-            let live = super::graphics_receiver::graphics_receiver_class_in_registry(
-                shared, receiver,
-            )
-            .is_some();
+            let live =
+                super::graphics_receiver::graphics_receiver_class_in_registry(shared, receiver)
+                    .is_some();
             let commit = if !live {
                 None
             } else {
                 match receiver.kind() {
-                GraphicsReceiverKind::PlotChild { id } => plot_children
-                    .entries
-                    .get(&id)
-                    .filter(|entry| {
-                        entry
-                            .receiver
-                            .as_ref()
-                            .is_some_and(|current| current.shares_lease(receiver))
-                    })
-                    .zip(state)
-                    .map(|(entry, state)| {
-                        let mut latched = watch.latched();
-                        let figure = state.figure.snapshot();
-                        let same = latched.child.as_ref().is_some_and(|(child, last)| {
-                            Arc::ptr_eq(child, &entry.state)
-                                && super::shared_figure::FigureOwner::ptr_eq(last, &figure)
-                        });
-                        (!same).then(|| {
-                            latched.child = Some((entry.state.clone(), figure.clone()));
-                            Commit::Child(GraphicsPropertySnapshot {
-                                child: entry.state.clone(),
-                                figure,
-                                selection: watch.selection.clone(),
+                    GraphicsReceiverKind::PlotChild { id } => plot_children
+                        .entries
+                        .get(&id)
+                        .filter(|entry| {
+                            entry
+                                .receiver
+                                .as_ref()
+                                .is_some_and(|current| current.shares_lease(receiver))
+                        })
+                        .zip(state)
+                        .map(|(entry, state)| {
+                            let mut latched = watch.latched();
+                            let figure = state.figure.snapshot();
+                            let same = latched.child.as_ref().is_some_and(|(child, last)| {
+                                Arc::ptr_eq(child, &entry.state)
+                                    && super::shared_figure::FigureOwner::ptr_eq(last, &figure)
+                            });
+                            (!same).then(|| {
+                                latched.child = Some((entry.state.clone(), figure.clone()));
+                                Commit::Child(GraphicsPropertySnapshot {
+                                    child: entry.state.clone(),
+                                    figure,
+                                    selection: watch.selection.clone(),
+                                })
                             })
-                        })
-                    }),
-                GraphicsReceiverKind::UiTable { id, .. } => state
-                    .and_then(|state| state.ui_table_receivers.get(&id))
-                    .filter(|entry| entry.receiver.shares_lease(receiver))
-                    .map(|entry| {
-                        let mut latched = watch.latched();
-                        let replaced = latched
-                            .table_data
-                            .as_ref()
-                            .is_some_and(|last| !last.same_value(&entry.data));
-                        replaced.then(|| {
-                            latched.table_data = Some(entry.data.clone());
-                            Commit::TableData(entry.data.clone())
-                        })
-                    }),
-                _ => None,
+                        }),
+                    GraphicsReceiverKind::UiTable { id, .. } => state
+                        .and_then(|state| state.ui_table_receivers.get(&id))
+                        .filter(|entry| entry.receiver.shares_lease(receiver))
+                        .map(|entry| {
+                            let mut latched = watch.latched();
+                            let replaced = latched
+                                .table_data
+                                .as_ref()
+                                .is_some_and(|last| !last.same_value(&entry.data));
+                            replaced.then(|| {
+                                latched.table_data = Some(entry.data.clone());
+                                Commit::TableData(entry.data.clone())
+                            })
+                        }),
+                    _ => None,
                 }
             };
             match commit {
@@ -179,6 +181,9 @@ impl Wakeups {
                 }
             }
         });
+        // Live waits stay registered for the next commit.
+        waiters.append(&mut registry.child_waiters.0);
+        registry.child_waiters.0 = waiters;
     }
 }
 
@@ -251,7 +256,9 @@ impl ChildWaitRequest {
         if self.generation.is_cancelled()
             || !self.generation.same_generation(&runtime.cancellation())
         {
-            return Err(ExecutionServiceError::Cancelled.into_runtime_error_in_context(Some(runtime)));
+            return Err(
+                ExecutionServiceError::Cancelled.into_runtime_error_in_context(Some(runtime))
+            );
         }
         if runtime.execution_assignment().is_some() || self.runtime != runtime.local_identity() {
             return Err(child_error(
@@ -272,15 +279,36 @@ impl ChildWaitRequest {
         )
     }
 
+    /// The retirement signal of the waited language handle. `Ok(None)`: the
+    /// argument has no observable handle allocation; `Err(())`: the handle
+    /// is already deleted.
+    fn handle_retirement(&self) -> Result<Option<runmat_gc::GcValueRetirement>, ()> {
+        let Some(Value::HandleObject(handle)) = self.arguments.first() else {
+            return Ok(None);
+        };
+        if !crate::is_handle_valid(handle) {
+            return Err(());
+        }
+        let Ok(target) = runmat_gc::gc_read_value(&handle.target) else {
+            return Ok(None);
+        };
+        match target.observe_retirement() {
+            Ok(Some(retirement)) => Ok(Some(retirement)),
+            Ok(None) => Err(()),
+            Err(_) => Ok(None),
+        }
+    }
+
     /// Register under one registry guard with the admitted value source.
     /// `Ok(None)`: the object is already deleted.
     fn subscribe(&self, runtime: &RuntimeContext) -> BuiltinResult<Option<(Arc<Watch>, Commit)>> {
         self.check(runtime)?;
         // uitable: only Data changes through this owner; other names wait
         // for deletion. A plot child checks its name against get below.
-        let values = self.property.as_ref().is_some_and(|name| {
-            !self.table() || name.eq_ignore_ascii_case("Data")
-        });
+        let values = self
+            .property
+            .as_ref()
+            .is_some_and(|name| !self.table() || name.eq_ignore_ascii_case("Data"));
         let mut guard = registry();
         let Ok(state) = self.selection.validate(&guard) else {
             return Ok(None);
@@ -421,10 +449,30 @@ impl ChildWaitRequest {
         let Some((watch, initial)) = subscription else {
             return Ok(FigureWaitOutcome::Retired);
         };
-        let outcome =
-            await_cancellable_with_token(&self.generation, self.condition(runtime, &watch, initial))
-                .await
-                .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
+        // `delete(obj)` retires the language handle; the wait ends then too.
+        let retirement = match self.handle_retirement() {
+            Ok(retirement) => retirement,
+            Err(()) => return Ok(FigureWaitOutcome::Retired),
+        };
+        let observed = async {
+            let condition = std::pin::pin!(self.condition(runtime, &watch, initial));
+            match &retirement {
+                Some(retirement) => {
+                    let retired = std::pin::pin!(retirement.retired());
+                    match futures::future::select(condition, retired).await {
+                        futures::future::Either::Left((outcome, _)) => outcome,
+                        futures::future::Either::Right(((), _)) => {
+                            watch.latched().retired = true;
+                            Ok(FigureWaitOutcome::Retired)
+                        }
+                    }
+                }
+                None => condition.await,
+            }
+        };
+        let outcome = await_cancellable_with_token(&self.generation, observed)
+            .await
+            .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
         self.check(runtime)?;
         // The original language receiver stays rooted until the wait ends.
         drop(self.arguments);
@@ -432,7 +480,10 @@ impl ChildWaitRequest {
     }
 
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-    pub(crate) async fn observe(self, runtime: &RuntimeContext) -> BuiltinResult<FigureWaitOutcome> {
+    pub(crate) async fn observe(
+        self,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<FigureWaitOutcome> {
         let subscription = self.subscribe(runtime)?;
         self.observe_prepared(runtime, subscription).await
     }

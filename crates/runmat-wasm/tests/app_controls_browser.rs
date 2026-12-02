@@ -352,10 +352,10 @@ waitfor(ln, 'YData', [3 4]);
 waitfor(ln, ' linewidth ', ln.LineWidth);
 t = uitable(fig, 'Data', [1 2; 3 4]);
 waitfor(t, 'Data', [1 2; 3 4]);
-delete(ln);
-waitfor(ln);
-waitfor(ln, 'YData');
-waitfor(ln, 'NoSuchProperty', 1);
+set(t, 'Data', [5 6 7]);
+assert(isequal(t.Data, [5 6 7]));
+t.Data = [8; 9];
+waitfor(t, 'Data', [8; 9]);
 delete(t);
 waitfor(t, 'Data');
 delete(lbl);
@@ -511,6 +511,13 @@ btn = uibutton(fig, 'Text', 'Data', 'Position', [1 1 640 480], ...
 drawnow;
 waitfor(ln, 'YData', [7 8]);
 assert(isequal(ln.YData, [7 8]));
+delete(btn);
+t = uitable(fig, 'Data', [1 2; 3 4], 'Position', [1 1 20 20]);
+btn = uibutton(fig, 'Text', 'Table', 'Position', [1 1 640 480], ...
+    'ButtonPushedFcn', @(src, evt) set(t, 'Data', [5 6; 7 8]));
+drawnow;
+waitfor(t, 'Data');
+assert(isequal(t.Data, [5 6; 7 8]));
 "#;
     let request = serde_json::json!({
         "source": {"kind": "text", "name": "<waitfor-active-input>", "text": script},
@@ -520,7 +527,7 @@ assert(isequal(ln.YData, [7 8]));
     .unwrap();
     let mut execution = Box::pin(runtime.execute_request_js(request));
     use futures::future::{select, Either};
-    for phase in ["check box", "button", "line"] {
+    for phase in ["check box", "button", "line", "table"] {
         // The run reaches waitfor and stays there: it has not ended after
         // many presented frames.
         if let Either::Left((ended, _)) =
@@ -534,7 +541,10 @@ assert(isequal(ln.YData, [7 8]));
         match select(click, execution.as_mut()).await {
             Either::Left((hit, _)) => assert!(hit, "the {phase} click reached the control"),
             Either::Right((ended, click)) => {
-                assert_eq!(phase, "line", "the run ended during the {phase} click");
+                assert_eq!(
+                    phase, "table",
+                    "the run ended during the {phase} click: {ended:?}"
+                );
                 assert!(click.await, "the {phase} click reached the control");
                 let ended: FigureExecution =
                     serde_wasm_bindgen::from_value(ended.unwrap()).unwrap();
@@ -544,5 +554,121 @@ assert(isequal(ln.YData, [7 8]));
         }
     }
     let ended: FigureExecution = serde_wasm_bindgen::from_value(execution.await.unwrap()).unwrap();
+    assert!(ended.error.is_none(), "{:?}", ended.error);
+}
+
+async fn write_browser_file(provider: &JsValue, path: &str, contents: &str) {
+    let write: js_sys::Function = js_sys::Reflect::get(provider, &JsValue::from_str("writeFile"))
+        .expect("browser filesystem writeFile")
+        .dyn_into()
+        .expect("writeFile is a function");
+    let pending = write
+        .call2(
+            provider,
+            &JsValue::from_str(path),
+            &js_sys::Uint8Array::from(contents.as_bytes()).into(),
+        )
+        .expect("write through the browser filesystem");
+    JsFuture::from(js_sys::Promise::resolve(&pending))
+        .await
+        .expect("browser file saved");
+}
+
+/// waitfor.html: the program keeps processing callbacks while it waits, so
+/// a waitfor inside a callback blocks that callback while later input runs
+/// its own callbacks. The first click's callback waits on a Dependent
+/// property whose get method reads another property; the second click's
+/// callback changes that property, the get method returns the target, and
+/// both clicks and the run complete.
+#[wasm_bindgen_test(async)]
+async fn waitfor_inside_a_callback_blocks_while_later_clicks_run_and_rereads_get_methods() {
+    use futures::future::{select, Either};
+    use serde::Serialize as _;
+    let provider = shared::test_fs_provider();
+    let options = init_options();
+    js_sys::Reflect::set(&options, &"fsProvider".into(), &provider).unwrap();
+    let runtime = runmat_wasm::init_runmat(options).await.unwrap();
+    write_browser_file(
+        &provider,
+        "/waitnest/Counter.m",
+        r#"classdef Counter < handle
+    properties
+        n = 0
+    end
+    properties (Dependent)
+        doubled
+    end
+    methods
+        function value = get.doubled(obj)
+            value = 2 * obj.n;
+        end
+        function bump(obj)
+            obj.n = obj.n + 1;
+        end
+        function firstClick(obj, button, fig, lbl)
+            delete(button);
+            uibutton(fig, 'Text', 'Second', 'Position', [1 1 640 480], ...
+                'ButtonPushedFcn', @(src, evt) bump(obj));
+            drawnow;
+            waitfor(obj, 'doubled', 2);
+            lbl.Text = 'nested done';
+        end
+    end
+end
+"#,
+    )
+    .await;
+    write_browser_file(
+        &provider,
+        "/waitnest/run.m",
+        r#"c = Counter;
+lbl = uilabel(fig, 'Text', 'idle', 'Position', [1 1 10 10]);
+uibutton(fig, 'Text', 'First', 'Position', [1 1 640 480], ...
+    'ButtonPushedFcn', @(src, evt) firstClick(c, src, fig, lbl));
+drawnow;
+waitfor(lbl, 'Text', 'nested done');
+assert(c.n == 1 && c.doubled == 2);
+"#,
+    )
+    .await;
+    let (_canvas, surface) = bound_app_figure(
+        &runtime,
+        "addpath('/waitnest'); fig = uifigure('Name', 'Nested wait', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let request = serde_json::json!({
+        "source": {"kind": "path", "path": "/waitnest/run.m"},
+        "allowActiveAppGraphicsInput": true,
+    })
+    .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+    .unwrap();
+    let mut execution = Box::pin(runtime.execute_request_js(request));
+    if let Either::Left((ended, _)) =
+        select(execution.as_mut(), Box::pin(wait_for_frames(30))).await
+    {
+        panic!("the run ended before the first click: {ended:?}")
+    }
+    // The first click's callback blocks in waitfor, so its click does not
+    // settle and the run does not end.
+    let mut first = Box::pin(click_running_app(&runtime, surface, 320.0, 240.0));
+    match select(
+        select(first.as_mut(), execution.as_mut()),
+        Box::pin(wait_for_frames(30)),
+    )
+    .await
+    {
+        Either::Left((Either::Left((hit, _)), _)) => {
+            panic!("the first click settled while its callback waits (hit {hit})")
+        }
+        Either::Left((Either::Right((ended, _)), _)) => {
+            panic!("the run ended while the first callback waits: {ended:?}")
+        }
+        Either::Right(_) => {}
+    }
+    let second = Box::pin(click_running_app(&runtime, surface, 320.0, 240.0));
+    let (first, second, ended) = futures::future::join3(first, second, execution).await;
+    assert!(first, "the first click reached the First button");
+    assert!(second, "the second click reached the Second button");
+    let ended: FigureExecution = serde_wasm_bindgen::from_value(ended.unwrap()).unwrap();
     assert!(ended.error.is_none(), "{:?}", ended.error);
 }

@@ -298,6 +298,12 @@ impl UiTablePresentation {
         self.grid_placement
     }
 
+    /// Take the position and grid placement of the table this one replaces.
+    pub(super) fn adopt_placement(&mut self, previous: &Self) {
+        self.position = previous.position;
+        self.grid_placement = previous.grid_placement;
+    }
+
     pub fn place_in_grid(&mut self, placement: UiTableGridPlacement) {
         self.grid_placement = Some(placement);
     }
