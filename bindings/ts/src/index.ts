@@ -926,6 +926,29 @@ export type ClipboardHandler = (
   signal: AbortSignal
 ) => ClipboardResponse | Promise<ClipboardResponse>;
 
+/** One property row of the inspected objects; `value` is null when the objects hold different values. */
+export interface PropertyInspectorRow {
+  readonly name: string;
+  readonly value: string | null;
+  readonly editable: boolean;
+}
+
+/** `inspect` asks the session owner to show (`open`, `types` empty for the empty inspector) or close its panel. */
+export type PropertyInspectorRequest =
+  | { readonly kind: "open"; readonly types: readonly string[]; readonly properties: readonly PropertyInspectorRow[] }
+  | { readonly kind: "close" };
+
+export type PropertyInspectorResponse = { kind: "shown" } | { kind: "closed" };
+
+/** Window-owned Property Inspector; edits go back through `applyPropertyInspectorEdit`. */
+export type PropertyInspectorHandler = (
+  request: PropertyInspectorRequest,
+  signal: AbortSignal
+) => PropertyInspectorResponse | Promise<PropertyInspectorResponse>;
+
+/** A Property Inspector edit value: string, number, logical or a numeric row. */
+export type PropertyInspectorValue = string | number | boolean | readonly number[];
+
 /** One getSecret-family request; crates/runmat-wasm/src/runtime/secret_vault.rs
  * documents each reply. Metadata is `[key, JSON value]` pairs in key order. */
 export type SecretRequest =
@@ -1586,6 +1609,9 @@ export interface RunMatSessionHandle {
   setQuestionDialogHandler?(handler: QuestionDialogHandler | null): Promise<void>;
   setInputDialogHandler?(handler: InputDialogHandler | null): Promise<void>;
   setClipboardHandler?(handler: ClipboardHandler | null): Promise<void>;
+  setPropertyInspectorHandler?(handler: PropertyInspectorHandler | null): Promise<void>;
+  /** Apply one Property Inspector edit while the session is idle; resolves to the refreshed rows. */
+  applyPropertyInspectorEdit?(property: string, value: PropertyInspectorValue): Promise<PropertyInspectorRow[]>;
   setSecretHandler?(handler: SecretHandler): Promise<void>;
   setExternalWebHandler?(handler: ExternalWebHandler | null): Promise<void>;
   materializeVariable(
@@ -1752,6 +1778,8 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   setQuestionDialogHandler?: (handler: QuestionDialogHandler | null) => void;
   setInputDialogHandler?: (handler: InputDialogHandler | null) => void;
   setClipboardHandler?: (handler: ClipboardHandler | null) => void;
+  setPropertyInspectorHandler?: (handler: PropertyInspectorHandler | null) => void;
+  applyPropertyInspectorEdit?: (property: string, value: PropertyInspectorValue) => Promise<PropertyInspectorRow[]>;
   setSecretHandler?: (handler: SecretHandler) => void;
   setExternalWebHandler?: (handler: ExternalWebHandler | null) => void;
   materializeVariable?: (
@@ -3570,6 +3598,22 @@ class WebRunMatSession implements RunMatSessionHandle {
       throw new Error("The loaded runmat-wasm module does not expose setClipboardHandler.");
     }
     this.native.setClipboardHandler(handler);
+  }
+
+  async setPropertyInspectorHandler(handler: PropertyInspectorHandler | null): Promise<void> {
+    this.ensureActive();
+    if (typeof this.native.setPropertyInspectorHandler !== "function") {
+      throw new Error("The loaded runmat-wasm module does not expose setPropertyInspectorHandler.");
+    }
+    this.native.setPropertyInspectorHandler(handler);
+  }
+
+  async applyPropertyInspectorEdit(property: string, value: PropertyInspectorValue): Promise<PropertyInspectorRow[]> {
+    this.ensureActive();
+    if (typeof this.native.applyPropertyInspectorEdit !== "function") {
+      throw new Error("The loaded runmat-wasm module does not expose applyPropertyInspectorEdit.");
+    }
+    return this.native.applyPropertyInspectorEdit(property, value);
   }
 
   async setSecretHandler(handler: SecretHandler): Promise<void> {

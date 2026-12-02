@@ -37,7 +37,7 @@ use runmat_runtime::{
     runtime_plot_import_figure_scene_async, runtime_plot_import_figure_scene_from_path_async,
     ReplayErrorKind,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use tracing::{info, info_span};
 use wasm_bindgen::prelude::*;
@@ -681,6 +681,36 @@ fn web_app_editor_status(outcome: Option<runmat_value::GraphicsAppEditorOutcome>
         Some(GraphicsAppEditorOutcome::Committed) => "committed",
     }
     .to_owned()
+}
+
+/// A Property Inspector edit value from the page: a string becomes a string
+/// scalar, a number a double, a boolean a logical and an array of numbers a
+/// 1-by-N double row.
+fn property_inspector_value(value: &JsValue) -> Result<runmat_value::Value, JsValue> {
+    if let Some(text) = value.as_string() {
+        return Ok(runmat_value::Value::from(text));
+    }
+    if let Some(number) = value.as_f64() {
+        return Ok(runmat_value::Value::Num(number));
+    }
+    if let Some(flag) = value.as_bool() {
+        return Ok(runmat_value::Value::Bool(flag));
+    }
+    if js_sys::Array::is_array(value) {
+        let items = js_sys::Array::from(value);
+        let data = items
+            .iter()
+            .map(|item| item.as_f64())
+            .collect::<Option<Vec<f64>>>()
+            .ok_or_else(|| js_error("Property Inspector array values must hold only numbers"))?;
+        let columns = data.len();
+        let tensor = runmat_value::Tensor::new(data, vec![1, columns])
+            .map_err(|error| js_error(&format!("Invalid Property Inspector value: {error}")))?;
+        return Ok(runmat_value::Value::Tensor(tensor));
+    }
+    Err(js_error(
+        "Property Inspector values must be a string, number, boolean or array of numbers",
+    ))
 }
 
 async fn inspect_geometry_path_with_asset(
@@ -2870,6 +2900,26 @@ impl RunMatWasm {
             *selected = Some(host);
         }
         Ok(())
+    }
+
+    /// Apply one edit from the session owner's Property Inspector while the
+    /// session is idle. `value` is a string, number, boolean or array of
+    /// numbers; `set` runs on every inspected object. Resolves to the
+    /// refreshed rows `[{name, value, editable}]` (`value` null when mixed).
+    #[wasm_bindgen(js_name = applyPropertyInspectorEdit)]
+    pub async fn apply_property_inspector_edit(
+        &self,
+        property: String,
+        value: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let value = property_inspector_value(&value)?;
+        let rows = self
+            .take_session()?
+            .apply_property_inspector_edit(&property, value)
+            .await
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
+        rows.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+            .map_err(|_| js_error("Could not serialize the Property Inspector rows"))
     }
 
     #[wasm_bindgen(js_name = dispose)]

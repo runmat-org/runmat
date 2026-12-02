@@ -1769,3 +1769,80 @@ disp('inspect-ok');
     );
     assert_eq!(requests[3]["kind"], "close");
 }
+
+/// An edit from the page's Property Inspector runs `set` on every inspected
+/// object while the session is idle and returns the refreshed rows.
+#[wasm_bindgen_test(async)]
+async fn property_inspector_edits_from_the_page_reach_the_inspected_objects() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let handler = js_sys::Function::new_with_args(
+        "request, signal",
+        "return {kind: request.kind === 'close' ? 'closed' : 'shown'};",
+    );
+    runtime
+        .set_property_inspector_handler(handler.into())
+        .expect("install the Property Inspector handler");
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        "close all; f1 = figure('Name', 'One', 'Visible', 'off'); \
+         f2 = figure('Name', 'Two', 'Visible', 'off'); inspect([f1 f2]);",
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+
+    let rows = runtime
+        .apply_property_inspector_edit("Name".into(), JsValue::from_str("Both"))
+        .await
+        .expect("edit Name from the page");
+    let rows: Vec<serde_json::Value> = serde_wasm_bindgen::from_value(rows).unwrap();
+    let row = |name: &str| {
+        rows.iter()
+            .find(|row| row["name"] == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("no {name} row in {rows:?}"))
+    };
+    assert_eq!(row("Name")["value"], "Both");
+    assert_eq!(row("Name")["editable"], true);
+    assert_eq!(row("Type")["editable"], false);
+
+    let color = js_sys::Array::of3(&1.0.into(), &0.0.into(), &0.0.into());
+    runtime
+        .apply_property_inspector_edit("Color".into(), color.into())
+        .await
+        .expect("edit Color from the page");
+
+    let read_only = runtime
+        .apply_property_inspector_edit("Type".into(), JsValue::from_str("axes"))
+        .await
+        .expect_err("Type is read-only");
+    assert!(
+        format!("{read_only:?}").contains("RunMat:inspect:ReadOnly"),
+        "{read_only:?}"
+    );
+    let unsupported = runtime
+        .apply_property_inspector_edit("Name".into(), js_sys::Object::new().into())
+        .await
+        .expect_err("objects are not edit values");
+    assert!(
+        format!("{unsupported:?}").contains("string, number, boolean or array of numbers"),
+        "{unsupported:?}"
+    );
+
+    let check = shared::execute_script_with_runtime(
+        &runtime,
+        "assert(strcmp(get(f1, 'Name'), 'Both')); assert(strcmp(get(f2, 'Name'), 'Both')); \
+         assert(isequal(get(f1, 'Color'), [1 0 0])); assert(isequal(get(f2, 'Color'), [1 0 0])); \
+         inspect -close; disp('inspect-edit-ok');",
+    )
+    .await;
+    assert!(check.error.is_none(), "{:?}", check.error);
+    assert!(shared::stdout_text(&check).contains("inspect-edit-ok"));
+    let closed = runtime
+        .apply_property_inspector_edit("Name".into(), JsValue::from_str("Late"))
+        .await
+        .expect_err("no inspector is open after inspect -close");
+    assert!(
+        format!("{closed:?}").contains("RunMat:inspect:NotOpen"),
+        "{closed:?}"
+    );
+}

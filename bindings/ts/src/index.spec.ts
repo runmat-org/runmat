@@ -210,6 +210,8 @@ interface NativeSession {
   setInputHandler?: (handler: ((req: InputRequest) => unknown) | null) => void;
   setInputDialogHandler?: (handler: InputDialogHandler | null) => void;
   setClipboardHandler?: (handler: ClipboardHandler | null) => void;
+  setPropertyInspectorHandler?: (handler: import("./index.js").PropertyInspectorHandler | null) => void;
+  applyPropertyInspectorEdit?: (property: string, value: import("./index.js").PropertyInspectorValue) => Promise<import("./index.js").PropertyInspectorRow[]>;
   setExternalWebHandler?: (handler: ExternalWebHandler | null) => void;
   setQuestionDialogHandler?: (handler: QuestionDialogHandler | null) => void;
   setLanguageCompat?: (mode: string) => void;
@@ -541,6 +543,28 @@ describe("initRunMat wiring", () => {
     await expect(session.setInputDialogHandler!(input)).rejects.toThrow("disposed");
     await expect(session.setClipboardHandler!(clipboard)).rejects.toThrow("disposed");
     await expect(session.setExternalWebHandler!(launch)).rejects.toThrow("disposed");
+  });
+
+  it("forwards the Property Inspector handler and its edits", async () => {
+    const setPropertyInspectorHandler = vi.fn();
+    const rows = [{ name: "Name", value: "Both", editable: true }];
+    const applyPropertyInspectorEdit = vi.fn(async () => rows);
+    const native = createMockNativeSession({ setPropertyInspectorHandler, applyPropertyInspectorEdit });
+    __internals.setNativeModuleOverride({
+      stringElementWireSchemaVersion: () => 1, default: async () => {},
+      initRunMat: async () => native,
+    } as NativeModule);
+    const session = await initRunMat({ enableGpu: false });
+    const handler: import("./index.js").PropertyInspectorHandler = request =>
+      ({ kind: request.kind === "close" ? "closed" : "shown" });
+    await session.setPropertyInspectorHandler!(handler);
+    expect(setPropertyInspectorHandler).toHaveBeenCalledWith(handler);
+    await expect(session.applyPropertyInspectorEdit!("Name", "Both")).resolves.toEqual(rows);
+    expect(applyPropertyInspectorEdit).toHaveBeenCalledWith("Name", "Both");
+    native.applyPropertyInspectorEdit = undefined;
+    await expect(session.applyPropertyInspectorEdit!("Name", "x")).rejects.toThrow("does not expose applyPropertyInspectorEdit");
+    session.dispose();
+    await expect(session.setPropertyInspectorHandler!(null)).rejects.toThrow("disposed");
   });
 
   it("rejects absent, stale, or future string-wire schemas before creating a session", async () => {
