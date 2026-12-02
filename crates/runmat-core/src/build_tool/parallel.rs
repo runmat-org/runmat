@@ -182,7 +182,7 @@ impl super::SelectedBuildPlan {
                     if !group.is_empty()
                         && self
                             .task(task)
-                            .is_some_and(|node| node.actions().len() != 1)
+                            .is_some_and(|node| !node.accepts_task_arguments())
                     {
                         return Err(invalid_task_arguments(
                             "task arguments currently require a task with one selected action",

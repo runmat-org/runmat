@@ -87,6 +87,6 @@ pub const STRJOIN_ERROR_ARGUMENT_COUNT: BuiltinErrorDescriptor = BuiltinErrorDes
 };
 pub const STRJOIN_ROWWISE_EXTENSION: BuiltinExtensionDescriptor = BuiltinExtensionDescriptor {
     id: "strjoin-rowwise", mode: BuiltinExtensionMode::RunMatOnly,
-    description: "Explicit scalar delimiters join each row of a string matrix or character array; string vectors join whole, as in MATLAB.",
+    description: "Explicit scalar delimiters join each row of a string matrix or character array, and a numeric or logical scalar delimiter joins as its decimal text; string vectors join whole, as in MATLAB.",
     error_identifier: Some("RunMat:compatibility:StrjoinRowwiseExtension"),
 };

@@ -611,12 +611,25 @@ async fn file_collection_paths(
 /// Expand a collection's patterns through the selected filesystem now.
 async fn collection_paths(collection: &Value) -> BuiltinResult<RootedValue> {
     let (patterns, root) = crate::context::file_collection_parts(collection)?;
-    let expanded =
-        crate::context::expand_file_patterns(std::path::Path::new(&root), &patterns).await;
-    let names = expanded
-        .iter()
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect::<Vec<_>>();
+    let root = std::path::Path::new(&root);
+    // A relative pattern lists its paths relative to the collection root,
+    // as the caller wrote them (`files(plan, "src/*.m").paths` gives
+    // "src/a.m"); an absolute pattern lists absolute paths.
+    let mut names = Vec::new();
+    for pattern in &patterns {
+        let relative = !std::path::Path::new(pattern).is_absolute();
+        for path in crate::context::expand_file_patterns(root, std::slice::from_ref(pattern)).await
+        {
+            let shown = match path.strip_prefix(root) {
+                Ok(inner) if relative && !root.as_os_str().is_empty() => inner,
+                _ => path.as_path(),
+            };
+            let shown = shown.to_string_lossy().into_owned();
+            if !names.contains(&shown) {
+                names.push(shown);
+            }
+        }
+    }
     let count = names.len();
     let array = runmat_value::StringArray::new(names, vec![1, count])
         .map_err(|message| crate::build_runtime_error(message).build())?;

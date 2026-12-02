@@ -23,7 +23,7 @@ fn legacy_scalar_integer_delimiter_preserves_all_integer_classes_exactly() {
             vec![Value::Int(value.clone())],
         ))
         .unwrap();
-        assert_eq!(result, strings(&[&expected], vec![1, 1]));
+        assert_eq!(result, Value::string(expected));
         let _strict = crate::compatibility::push_runmat_extensions_enabled(false);
         let error = block_on(strjoin_builtin_source(
             strings(&["a", "b"], vec![1, 2]),
@@ -133,9 +133,11 @@ fn empty_modes_and_delimiter_length_are_distinct() {
         block_on(strjoin_builtin_source(input.clone(), vec![])).unwrap(),
         Value::String(String::new().into())
     );
+    // MATLAB: an empty string array joins to the empty string scalar "",
+    // with or without a delimiter.
     assert_eq!(
         block_on(strjoin_builtin_source(input, vec![Value::from("-")])).unwrap(),
-        strings(&[], vec![0, 0])
+        Value::String(String::new().into())
     );
     assert_eq!(
         block_on(strjoin_builtin_source(cellstr(&[], vec![0, 0]), vec![])).unwrap(),

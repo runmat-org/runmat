@@ -143,9 +143,18 @@ pub async fn run_pcode_task(root: &Path, settings: &PcodeTaskSettings) -> Result
 pub(crate) async fn planned_pcode_files(
     settings: &PcodeTaskSettings,
 ) -> crate::BuiltinResult<Vec<String>> {
-    Ok(pcode_targets(Path::new(""), settings)
+    // Resolve against the absolute current folder (the filesystem layer
+    // does not list relative folders), then report relative paths.
+    let root = runmat_filesystem::current_dir().unwrap_or_default();
+    Ok(pcode_targets(&root, settings)
         .await
         .into_iter()
-        .map(|(_, target)| target.to_string_lossy().replace('\\', "/"))
+        .map(|(_, target)| {
+            target
+                .strip_prefix(&root)
+                .unwrap_or(&target)
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
         .collect())
 }

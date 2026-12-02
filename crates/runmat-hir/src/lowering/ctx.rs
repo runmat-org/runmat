@@ -3793,6 +3793,13 @@ impl LoweringCtx {
                 },
                 CallKind::DirectFunction(*function),
             )
+        } else if let Some(builtin) = self.imported_dotted_builtin(name, span)? {
+            // `import matlab.buildtool.tasks.MexTask; MexTask.forEachFile(...)`
+            // calls the builtin the fully qualified spelling names.
+            (
+                HirCallableRef::Builtin(builtin.clone()),
+                CallKind::Builtin(builtin),
+            )
         } else if method_like_syntax {
             (
                 HirCallableRef::Unresolved(qualified_call_name.clone()),

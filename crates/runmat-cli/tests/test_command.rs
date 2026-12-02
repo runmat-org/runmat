@@ -1002,9 +1002,17 @@ fn buildtool_runs_builtin_clean_code_issues_and_test_task_classes() {
 function plan = buildfile
 plan = buildplan(localfunctions);
 plan("clean") = matlab.buildtool.tasks.CleanTask;
-plan("check") = matlab.buildtool.tasks.CodeIssuesTask("source");
+plan("check") = matlab.buildtool.tasks.CodeIssuesTask("source", Configuration="Factory");
 plan("test") = matlab.buildtool.tasks.TestTask("tests", "SourceFiles", "source");
 plan("bundle").Outputs = "out/bundle.txt";
+assert(plan("check").Configuration == "factory", plan("check").Configuration);
+assert(matlab.buildtool.tasks.CodeIssuesTask("source").Configuration == "active", 'default Configuration');
+try
+    matlab.buildtool.tasks.CodeIssuesTask("source", Configuration="");
+    error('an empty Configuration was accepted');
+catch err
+    assert(contains(err.message, 'Configuration'), err.message);
+end
 plan("test").Dependencies = "check";
 plan.DefaultTasks = ["bundle" "test"];
 assert(strcmp(class(plan("clean")), 'matlab.buildtool.tasks.CleanTask'), 'clean class');
@@ -1138,6 +1146,70 @@ end
         starter_tasks.contains("test - Run tests"),
         "{starter_tasks}"
     );
+}
+
+#[test]
+fn buildtool_clean_task_arguments_select_tasks_and_groups() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan;
+plan("clean") = matlab.buildtool.tasks.CleanTask;
+plan("a") = matlab.buildtool.Task(Actions=@(~) touch("a.txt"));
+plan("a").Outputs = "a.txt";
+plan("b") = matlab.buildtool.Task(Actions=@(~) touch("b.txt"));
+plan("b").Outputs = "b.txt";
+plan("g:x") = matlab.buildtool.Task(Actions=@(~) touch("gx.txt"));
+plan("g:x").Outputs = "gx.txt";
+plan("g:y") = matlab.buildtool.Task(Actions=@(~) touch("gy.txt"));
+plan("g:y").Outputs = "gy.txt";
+plan("n:m:z") = matlab.buildtool.Task(Actions=@(~) touch("nmz.txt"));
+plan("n:m:z").Outputs = "nmz.txt";
+end
+function touch(name)
+fid = fopen(name, 'w');
+fprintf(fid, 'x');
+fclose(fid);
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+buildtool a b g
+assert(isfile("a.txt") && isfile("b.txt") && isfile("gx.txt") && isfile("gy.txt"), 'built');
+buildtool clean("a")
+assert(~isfile("a.txt") && isfile("b.txt") && isfile("gx.txt"), 'clean("a") deletes only a');
+buildtool clean("g")
+assert(~isfile("gx.txt") && ~isfile("gy.txt") && isfile("b.txt"), 'clean("g") deletes the group');
+buildtool g:x
+plan = buildfile;
+run(plan, "clean", {["g:x" "b"]});
+assert(~isfile("gx.txt") && ~isfile("b.txt"), 'clean of a string array');
+try
+    buildtool clean("nope")
+    error('an unknown task name was accepted');
+catch err
+    assert(contains(err.message, 'nope'), err.message);
+end
+buildtool n
+assert(isfile("nmz.txt"), 'buildtool n runs the nested group');
+buildtool clean("n:m")
+assert(~isfile("nmz.txt"), 'clean("n:m") deletes the nested group outputs');
+buildtool a n:m:z
+buildtool clean
+assert(~isfile("a.txt") && ~isfile("nmz.txt"), 'clean with no argument deletes every output');
+disp('check ok');
+"#,
+    )
+    .unwrap();
+    let (ok, text) = run_runmat_in(&project, &["check.m"]);
+    assert!(ok && text.contains("check ok"), "{text}");
 }
 
 #[test]
@@ -1612,9 +1684,26 @@ try
 catch err
     assert(strcmp(err.identifier, 'RunMat:buildplan:InvalidTaskNames'), err.identifier);
 end
+% Nested groups (TaskGroup Tips): g1 holds g1:t1 and the group g1:g2.
+q = buildplan;
+q("g1:t1") = matlab.buildtool.Task;
+q("g1:g2:t2") = matlab.buildtool.Task(Description="two");
+q("g1:g2:t3") = matlab.buildtool.Task;
+assert(isequal([q("g1").Tasks.Name], ["g1:t1" "g1:g2"]), strjoin([q("g1").Tasks.Name], ' '));
+assert(isa(q("g1:g2"), 'matlab.buildtool.TaskGroup'), class(q("g1:g2")));
+assert(isequal([q("g1:g2").Tasks.Name], ["g1:g2:t2" "g1:g2:t3"]), strjoin([q("g1:g2").Tasks.Name], ' '));
+assert(q("g1:g2:t2").Description == "two", 'nested member by full name');
+q("g1:g2:t2") = matlab.buildtool.Task(Description="again");
+assert(q("g1:g2:t2").Description == "again" && numel(q("g1:g2").Tasks) == 2, 'nested replace');
 try
-    plan("a:b:c") = matlab.buildtool.Task;
-    error('a nested group name was accepted');
+    q("g1:t1:x") = matlab.buildtool.Task;
+    error('a task was used as a group');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:buildplan:NotATaskGroup'), err.identifier);
+end
+try
+    matlab.buildtool.TaskGroup(q("g1:g2"));
+    error('a group was accepted as a TaskGroup member');
 catch err
     assert(strcmp(err.identifier, 'RunMat:buildplan:NestedTaskGroup'), err.identifier);
 end

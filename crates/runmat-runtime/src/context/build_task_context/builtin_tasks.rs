@@ -50,6 +50,9 @@ pub struct CodeIssuesTaskSettings {
     pub error_threshold: f64,
     pub warning_threshold: f64,
     pub info_threshold: f64,
+    /// Code Analyzer configuration: `active`, `factory` or a configuration
+    /// file path.
+    pub configuration: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -239,6 +242,10 @@ impl BuiltInBuildTask {
                 ("ErrorThreshold", Value::Num(settings.error_threshold)),
                 ("WarningThreshold", Value::Num(settings.warning_threshold)),
                 ("InfoThreshold", Value::Num(settings.info_threshold)),
+                (
+                    "Configuration",
+                    Value::string(settings.configuration.as_str()),
+                ),
             ],
             Self::Test(_) | Self::Pcode(_) | Self::Mex(_) => Vec::new(),
         };
@@ -255,6 +262,7 @@ pub(super) fn added_properties(class: StaticClassIdentity) -> &'static [&'static
             "ErrorThreshold",
             "WarningThreshold",
             "InfoThreshold",
+            "Configuration",
         ]
     } else if class == TEST {
         &[
@@ -332,6 +340,7 @@ pub(super) fn decode(
                 "WarningThreshold",
             )?,
             info_threshold: threshold(task_property(task, "InfoThreshold")?, "InfoThreshold")?,
+            configuration: code_analyzer_configuration(task_property(task, "Configuration")?)?,
         })
     } else if class == PCODE {
         let text = |name: &str| {
@@ -401,6 +410,7 @@ pub(crate) fn parse_constructor<'a>(
                 "ErrorThreshold",
                 "WarningThreshold",
                 "InfoThreshold",
+                "Configuration",
                 "Algorithm",
                 "PreserveSourceFolder",
                 "Filename",
@@ -438,6 +448,7 @@ pub(crate) fn parse_constructor<'a>(
     let mut tags = None;
     let (mut output_detail, mut logging_level) = (None, None);
     let mut thresholds = [None, None, None];
+    let mut configuration = None;
     for pair in options.chunks(2) {
         let name = value_text_scalar_string(&pair[0])
             .ok_or_else(|| invalid(format!("{class} option names must be text")))?;
@@ -477,6 +488,9 @@ pub(crate) fn parse_constructor<'a>(
             ("CodeIssuesTask", "infothreshold") if thresholds[2].is_none() => {
                 thresholds[2] = Some(threshold(value, "InfoThreshold")?);
             }
+            ("CodeIssuesTask", "configuration") if configuration.is_none() => {
+                configuration = Some(code_analyzer_configuration(value)?);
+            }
             _ => {
                 return Err(invalid(format!(
                     "{class} does not accept the option '{name}' (or it was given twice)"
@@ -497,6 +511,7 @@ pub(crate) fn parse_constructor<'a>(
             error_threshold: thresholds[0].unwrap_or(0.0),
             warning_threshold: thresholds[1].unwrap_or(f64::INFINITY),
             info_threshold: thresholds[2].unwrap_or(f64::INFINITY),
+            configuration: configuration.unwrap_or_else(|| "active".to_owned()),
         }),
         _ => BuiltInBuildTask::Test(TestTaskSettings {
             tests: positional.unwrap_or_else(|| vec![".".to_owned()]),
@@ -664,7 +679,11 @@ pub async fn run_code_issues_task(
             "codeIssues",
             &settings.source_files,
             settings.include_subfolders,
-            AnalyzerConfiguration::Active,
+            match settings.configuration.as_str() {
+                "active" => AnalyzerConfiguration::Active,
+                "factory" => AnalyzerConfiguration::Factory,
+                file => AnalyzerConfiguration::File(std::path::PathBuf::from(file)),
+            },
         )
         .await?;
     let mut counts = [0usize; 3];
@@ -779,4 +798,19 @@ fn threshold(value: &Value, name: &str) -> BuiltinResult<f64> {
     scalar(value)
         .filter(|number| *number >= 0.0 && (number.fract() == 0.0 || number.is_infinite()))
         .ok_or_else(|| invalid(format!("{name} must be a nonnegative integer or Inf")))
+}
+
+/// `CodeIssuesTask` `Configuration`: `"active"` (the default) or
+/// `"factory"`, matched without regard to case, or the path of a Code
+/// Analyzer configuration file.
+fn code_analyzer_configuration(value: &Value) -> BuiltinResult<String> {
+    let text = crate::builtins::common::validation::value_text_scalar_string(value)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| {
+            invalid("Configuration must be \"active\", \"factory\" or a configuration file path")
+        })?;
+    Ok(match text.to_ascii_lowercase().as_str() {
+        lower @ ("active" | "factory") => lower.to_owned(),
+        _ => text,
+    })
 }

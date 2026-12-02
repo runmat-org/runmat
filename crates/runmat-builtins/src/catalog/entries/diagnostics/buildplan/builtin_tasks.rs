@@ -231,7 +231,7 @@ pub(super) const CODE_ISSUES_TASK_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.buildtool.tasks.CodeIssuesTask",
     "matlab.buildtool.tasks.codeissuestask",
     &CODE_ISSUES_DESCRIPTOR,
-    "Create a task that analyzes source files for code issues and fails when the count of errors, warnings or information messages exceeds its threshold. `sourceFiles` defaults to the plan root folder. Options: SourceFiles, IncludeSubfolders (default true), ErrorThreshold (default 0), WarningThreshold (default Inf), InfoThreshold (default Inf), Description and Dependencies. The task always runs; it never skips as up to date. Suppressed issues are not counted.",
+    "Create a task that analyzes source files for code issues and fails when the count of errors, warnings or information messages exceeds its threshold. `sourceFiles` defaults to the plan root folder. Options: SourceFiles, IncludeSubfolders (default true), ErrorThreshold (default 0), WarningThreshold (default Inf), InfoThreshold (default Inf), Configuration (\"active\" (default), \"factory\" or a Code Analyzer configuration file path), Description and Dependencies. The task always runs; it never skips as up to date. Suppressed issues are not counted.",
 );
 
 pub(super) const TEST_TASK_ENTRY: BuiltinCatalogEntry = entry(

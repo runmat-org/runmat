@@ -639,6 +639,7 @@ impl PreparedBuildToolChild {
                     plan,
                     task,
                     builtin,
+                    group,
                 )))
                 .await
                 .map_err(|error| build_file_error(error.to_string()))?;

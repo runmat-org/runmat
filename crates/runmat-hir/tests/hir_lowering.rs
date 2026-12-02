@@ -2840,3 +2840,32 @@ fn subscript_chain_terminal_syntax_controls_sequence_use() {
         ]
     );
 }
+
+#[test]
+fn imported_class_static_builtin_call_resolves_to_the_qualified_builtin() {
+    for source in [
+        "import matlab.buildtool.tasks.MexTask\ng = MexTask.forEachFile(\"x.c\", \"out\");",
+        "import matlab.buildtool.tasks.*\ng = MexTask.forEachFile(\"x.c\", \"out\");",
+        "function plan = buildfile\nimport matlab.buildtool.tasks.MexTask\nplan = buildplan;\nplan(\"mex\") = MexTask.forEachFile([\"x.c\" \"y.c\"], \"out\");\nend",
+    ] {
+        let result = lower_result(source);
+        let builtin = result.hir_index.calls.iter().find_map(|call| match &call.kind {
+            CallKind::Builtin(id) => Some(id.0.to_ascii_lowercase()),
+            _ => None,
+        });
+        assert!(
+            result.hir_index.calls.iter().any(|call| matches!(
+                &call.kind,
+                CallKind::Builtin(id)
+                    if id.0.eq_ignore_ascii_case("matlab.buildtool.tasks.MexTask.forEachFile")
+            )),
+            "{source}: {builtin:?} {:?}",
+            result
+                .hir_index
+                .calls
+                .iter()
+                .map(|call| (&call.name, &call.kind))
+                .collect::<Vec<_>>()
+        );
+    }
+}

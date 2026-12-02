@@ -144,6 +144,16 @@ impl<'a> BuildTaskRef<'a> {
             .map(AdmittedBuildTaskFunction::callable)
     }
 
+    /// Whether a task invocation may carry task arguments: a task with one
+    /// action, or a `CleanTask`, whose argument names the tasks to clean.
+    pub fn accepts_task_arguments(self) -> bool {
+        self.node.actions.len() == 1
+            || matches!(
+                self.node.builtin,
+                Some(runmat_runtime::context::BuiltInBuildTask::Clean)
+            )
+    }
+
     /// The built-in task class whose action this task runs, if any.
     pub fn builtin(self) -> Option<&'a runmat_runtime::context::BuiltInBuildTask> {
         self.node.builtin.as_ref()
@@ -769,11 +779,11 @@ fn authoring_error(message: impl Into<String>) -> runmat_runtime::RuntimeError {
 }
 
 fn validate_name(name: &str) -> Result<(), BuildPlanError> {
-    // A group member is named `group:task`; RunMat groups do not nest.
-    if let Some((group, task)) = name.split_once(':') {
-        return validate_name(group).and_then(|()| match task.contains(':') {
-            true => Err(BuildPlanError::InvalidTaskName(name.into())),
-            false => validate_name(task),
+    // A group member is named `group:task`, and a task in a nested group
+    // `g1:g2:task`; each colon-separated segment is a task name.
+    if name.contains(':') {
+        return name.split(':').try_for_each(|segment| {
+            validate_name(segment).map_err(|_| BuildPlanError::InvalidTaskName(name.into()))
         });
     }
     if name.is_empty()

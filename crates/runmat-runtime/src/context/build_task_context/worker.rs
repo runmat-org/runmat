@@ -55,6 +55,7 @@ fn builtin_descriptor(builtin: Option<&BuiltInBuildTask>) -> BuiltinResult<Value
             ("ErrorThreshold", Value::Num(settings.error_threshold)),
             ("WarningThreshold", Value::Num(settings.warning_threshold)),
             ("InfoThreshold", Value::Num(settings.info_threshold)),
+            ("Configuration", text(&settings.configuration)),
         ]),
         Some(BuiltInBuildTask::Test(settings)) => fields.extend([
             ("Tests", strings(&settings.tests)?),
@@ -200,6 +201,7 @@ fn decode_builtin(record: &Value) -> BuiltinResult<Option<BuiltInBuildTask>> {
                 error_threshold: field_number(record, "ErrorThreshold")?,
                 warning_threshold: field_number(record, "WarningThreshold")?,
                 info_threshold: field_number(record, "InfoThreshold")?,
+                configuration: field_text(record, "Configuration")?,
             })
         }
         name if name == super::builtin_tasks::TEST.display_name() => {

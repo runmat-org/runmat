@@ -681,6 +681,48 @@ fn strip_task_suffix(name: &str) -> Option<&str> {
     suffix.eq_ignore_ascii_case("Task").then_some(stem)
 }
 
+/// The tasks a `CleanTask` invocation cleans: `None` (every other task) with
+/// no argument, else the tasks its first argument names (a string array,
+/// character vector or cell array of character vectors). A task group name
+/// selects every task in the group, nested groups included, as in
+/// `buildtool clean("mex")`.
+fn clean_task_targets(
+    plan: &SelectedBuildPlan,
+    clean: &str,
+    arguments: Option<runmat_runtime::context::RuntimeBuildTaskArgumentGroup<'_>>,
+) -> Result<Option<Vec<String>>, RuntimeError> {
+    let invalid = |message: String| {
+        runmat_runtime::build_runtime_error(message)
+            .with_identifier("RunMat:buildplan:InvalidRunInput")
+            .build()
+    };
+    let Some(names) = arguments
+        .map(|group| group.clean_task_names(clean))
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(None);
+    };
+    let mut selected = Vec::new();
+    for name in names {
+        let prefix = format!("{name}:");
+        let members = plan
+            .tasks()
+            .map(|other| other.name())
+            .filter(|other| *other == name || other.starts_with(&prefix))
+            .filter(|other| *other != clean)
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if members.is_empty() {
+            return Err(invalid(format!(
+                "task '{clean}': the plan has no task or task group named '{name}'"
+            )));
+        }
+        selected.extend(members);
+    }
+    Ok(Some(selected))
+}
+
 /// Run the action of a built-in task class. The runner calls this only for a
 /// task whose authored value has a runtime-registered built-in class; the
 /// class selects the action and no callable is involved. `TestTask` needs the
@@ -690,6 +732,7 @@ pub(crate) async fn run_builtin_task(
     plan: &SelectedBuildPlan,
     task: &str,
     builtin: &runmat_runtime::context::BuiltInBuildTask,
+    arguments: Option<runmat_runtime::context::RuntimeBuildTaskArgumentGroup<'_>>,
 ) -> Result<(), RuntimeError> {
     use runmat_runtime::context::BuiltInBuildTask;
     let failure = |identifier: &str, message: String| {
@@ -705,9 +748,15 @@ pub(crate) async fn run_builtin_task(
                     "the selected plan has no root folder".to_owned(),
                 )
             })?;
+            let selected = clean_task_targets(plan, task, arguments)?;
             let others = plan
                 .tasks()
                 .filter(|other| other.name() != task)
+                .filter(|other| {
+                    selected
+                        .as_ref()
+                        .is_none_or(|names| names.iter().any(|name| name == other.name()))
+                })
                 .map(|other| (other.name(), other.incremental()))
                 .collect::<Vec<_>>();
             incremental::clean(root, &others).await;
