@@ -175,7 +175,9 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
             live.record(step_index, &value, &axes);
         }
     }
+    let sinks = live.map(|live| live.sinks).unwrap_or_default();
     Ok(HostExecutionResult {
+        sinks,
         value,
         axes: axes.clone(),
         trace: capture.then_some(HostTrace {
@@ -198,6 +200,8 @@ fn dag_sources(dag: Option<&HostDag>, step_index: usize) -> Vec<usize> {
 struct LiveStages {
     values: Vec<Option<(HostValue, AxisPlan)>>,
     remaining: Vec<usize>,
+    outputs: Vec<usize>,
+    sinks: Vec<(usize, HostValue, AxisPlan)>,
 }
 
 impl LiveStages {
@@ -205,12 +209,16 @@ impl LiveStages {
         Self {
             values: vec![None; dag.users.len()],
             remaining: dag.users.clone(),
+            outputs: dag.outputs.clone(),
+            sinks: Vec::new(),
         }
     }
 
     fn record(&mut self, step: usize, value: &HostValue, axes: &AxisPlan) {
         if self.remaining[step] != 0 {
             self.values[step] = Some((value.clone(), axes.clone()));
+        } else if self.outputs.contains(&step) {
+            self.sinks.push((step, value.clone(), axes.clone()));
         }
     }
 

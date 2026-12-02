@@ -169,8 +169,9 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxnetwork.html
-        // Example 1 (simplenet.onnx from deep_learning_fixtures.rs). Examples 2-4
-        // need squeezenet, peppers.png and multi-output import (open).
+        // Example 1 (simplenet.onnx from deep_learning_fixtures.rs) and
+        // example 4 (digitsMIMO.onnx, "Import ONNX Network with Multiple
+        // Outputs"). Examples 2-3 need squeezenet and peppers.png.
         "importONNXNetwork",
         "expectDisplay('modelfile = \"simplenet.onnx\"; net = importONNXNetwork(modelfile)', { ...\n\
              '  DAGNetwork with properties:', '', ...\n\
@@ -191,7 +192,36 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
          assert(contains(text, '    Initialized: 1'), text);\n\
          prob = predict(dlnet, dlarray(rand(28,28,1,2,'single'),'SSCB'));\n\
          assert(strcmp(dims(prob), 'CB') && isequal(size(prob), [10 2]));\n\
-         assert(max(abs(sum(extractdata(prob),1) - 1)) < 1e-5);\n",
+         assert(max(abs(sum(extractdata(prob),1) - 1)) < 1e-5);\n\
+         expectDisplay('modelfile = \"digitsMIMO.onnx\"; net = importONNXNetwork(modelfile)', { ...\n\
+             '  DAGNetwork with properties:', '', ...\n\
+             '         Layers: [19×1 nnet.cnn.layer.Layer]', ...\n\
+             '    Connections: [19×2 table]', ...\n\
+             '     InputNames: {''input''}', ...\n\
+             '    OutputNames: {''ClassificationLayer_sm_1''  ''RegressionLayer_fc_1_Flatten''}'});\n\
+         net = importONNXNetwork(\"digitsMIMO.onnx\");\n\
+         assert(isa(net.Layers(18), 'nnet.cnn.layer.ClassificationOutputLayer'));\n\
+         assert(isa(net.Layers(19), 'nnet.cnn.layer.RegressionOutputLayer'));\n\
+         figure;\n\
+         plot(net)\n\
+         title('digitsMIMO Network Architecture')\n\
+         X = rand(28,28,1,3,'single');\n\
+         [scores, angles] = predict(net, X);\n\
+         assert(isequal(size(scores), [3 10]) && isequal(size(angles), [3 1]));\n\
+         assert(max(abs(sum(scores,2) - 1)) < 1e-5);\n\
+         [labels, angles2] = predict(net, X, ReturnCategorical=true);\n\
+         assert(iscategorical(labels) && isequal(size(labels), [3 1]));\n\
+         assert(isequal(angles2, angles));\n\
+         [~, best] = max(scores, [], 2);\n\
+         assert(isequal(double(labels), best));\n\
+         only = predict(net, X);\n\
+         assert(isequal(only, scores));\n\
+         dlnet = importONNXNetwork(\"digitsMIMO.onnx\", TargetNetwork=\"dlnetwork\");\n\
+         assert(isequal(dlnet.OutputNames, {'fc_1', 'sm'}));\n\
+         [Y1, Y2] = predict(dlnet, dlarray(X,'SSCB'));\n\
+         assert(isequal(size(Y1), [1 3]) && isequal(size(Y2), [10 3]));\n\
+         assert(max(max(abs(extractdata(Y2) - scores.'))) < 1e-5, 'dlnetwork and DAGNetwork scores differ');\n\
+         assert(max(abs(extractdata(Y1) - angles.')) < 1e-4, 'dlnetwork and DAGNetwork angles differ');\n",
     ),
     (
         // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/assemblenetwork.html

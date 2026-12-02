@@ -13,6 +13,9 @@ pub(super) mod named_predictors;
 pub(in crate::builtins::deep_learning) enum Port {
     Data,
     Hidden(usize),
+    /// The result of a layer other than the last that feeds no layer: an
+    /// extra output of a multi-output graph.
+    Sink(usize),
 }
 
 #[derive(Clone, Copy)]
@@ -111,6 +114,7 @@ pub(super) struct Ports {
     inputs: Vec<(Port, String)>,
     outputs: Vec<(Port, String)>,
     final_name: Option<String>,
+    names: Vec<String>,
     connected_hidden: Vec<usize>,
     explicit_hidden_layers: Vec<usize>,
 }
@@ -138,6 +142,7 @@ pub(super) fn from_layers(layers: &[Value], function: &'static str) -> BuiltinRe
     let names = layer_names(layers, function)?;
     let mut ports = Ports {
         final_name: names.last().cloned(),
+        names: names.clone(),
         ..Ports::default()
     };
     if let Some(first) = names.first() {
@@ -191,8 +196,15 @@ impl Ports {
             .collect();
         self.inputs.retain(|(port, _)| match port {
             Port::Hidden(index) => topology.source_for_hidden(*index).is_none(),
-            Port::Data => true,
+            Port::Data | Port::Sink(_) => true,
         });
+        // Extra results precede the last layer's result, in layer order.
+        let sinks = topology
+            .data_sinks()
+            .into_iter()
+            .filter_map(|index| Some((Port::Sink(index), self.names.get(index)?.clone())))
+            .collect::<Vec<_>>();
+        self.outputs.splice(0..0, sinks);
         self
     }
 
@@ -205,7 +217,7 @@ impl Ports {
     pub(super) fn hidden_inputs(&self) -> impl Iterator<Item = usize> + '_ {
         self.inputs.iter().filter_map(|(port, _)| match port {
             Port::Hidden(index) => Some(*index),
-            Port::Data => None,
+            Port::Data | Port::Sink(_) => None,
         })
     }
 
@@ -222,14 +234,19 @@ impl Ports {
     fn default_outputs(&self) -> impl Iterator<Item = &(Port, String)> {
         self.outputs.iter().filter(|(port, _)| match port {
             Port::Hidden(index) => !self.connected_hidden.contains(index),
-            Port::Data => true,
+            Port::Data | Port::Sink(_) => true,
         })
     }
 
     fn lookup(&self, name: &str) -> Option<Port> {
         self.outputs
             .iter()
-            .find_map(|(port, candidate)| (name == candidate).then_some(*port))
+            .find_map(|(port, candidate)| {
+                (name == candidate
+                    || matches!(port, Port::Sink(_))
+                        && name.strip_suffix("/out") == Some(candidate.as_str()))
+                .then_some(*port)
+            })
             .or_else(|| {
                 let last = self.final_name.as_deref()?;
                 (name == last || name.strip_suffix("/out") == Some(last)).then_some(Port::Data)

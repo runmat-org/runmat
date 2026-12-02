@@ -91,6 +91,9 @@ pub(in crate::builtins::deep_learning) struct HostExecutionResult {
     pub axes: AxisPlan,
     pub trace: Option<HostTrace>,
     pub next_state: Vec<StateUpdate>,
+    /// Extra results of a multi-output DAG (layer index, value, axes), in
+    /// layer order; the last layer's result is `value`.
+    pub sinks: Vec<(usize, HostValue, AxisPlan)>,
 }
 
 pub(in crate::builtins::deep_learning) struct HostTrace {

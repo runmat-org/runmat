@@ -25,6 +25,7 @@ use crate::{
     execution::RootedValue,
 };
 
+mod outputs;
 mod sequence;
 mod spatial;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -73,7 +74,8 @@ struct Options<'a> {
     target: Target,
     output: Option<OutputLayer>,
     input_format: Option<Format>,
-    output_format: Option<Format>,
+    /// One entry per ONNX graph output; empty infers every format.
+    output_format: Vec<Option<Format>>,
     image_input_size: Option<ImageInputSize>,
     classes: Option<&'a Value>,
     namespace: Option<String>,
@@ -167,7 +169,13 @@ fn parse_options<'a>(
                     return Err(fail(function, "duplicate ImageInputSize option"));
                 }
             }
-            "inputdataformats" | "outputdataformats" => {
+            "outputdataformats" => {
+                options.output_format = outputs::parse_formats(value, &key, function)?;
+                if options.output_format.iter().all(Option::is_none) {
+                    options.output_format.clear();
+                }
+            }
+            "inputdataformats" => {
                 let value = match value {
                     Value::Cell(cell) if cell.data().len() == 1 => &cell.data()[0],
                     value => value,
@@ -189,11 +197,7 @@ fn parse_options<'a>(
                         ))
                     }
                 };
-                if key.eq_ignore_ascii_case("InputDataFormats") {
-                    options.input_format = format;
-                } else {
-                    options.output_format = format;
-                }
+                options.input_format = format;
             }
             "generatecustomlayers" => {
                 super::logical_scalar(value, function, "GenerateCustomLayers")?;
@@ -598,10 +602,10 @@ fn admit_graph(
             inputs.push(input);
         }
     }
-    let ([input], [output]) = (inputs.as_slice(), graph.outputs.as_slice()) else {
+    let [input] = inputs.as_slice() else {
         return Err(unsupported(
             function,
-            "the ONNX model must have one data input and one output",
+            "the ONNX model must have one data input",
         ));
     };
     // ONNX sequence models take `[T N C]`; the batch is the second axis.
@@ -612,20 +616,14 @@ fn admit_graph(
     } else {
         input.dims.as_slice()
     };
-    let ([input_batch, input_shape @ ..], [output_batch, output_shape @ ..]) =
-        (input_dims, output.dims.as_slice())
-    else {
+    let [input_batch, input_shape @ ..] = input_dims else {
         return Err(unsupported(
             function,
             "expected ranked ONNX input and output",
         ));
     };
-    if input_batch == &Some(0)
-        || output_batch == &Some(0)
-        || (input_batch.is_some() && output_batch.is_some() && input_batch != output_batch)
-        || input.dtype != output.dtype
-        || !matches!(input.dtype, 1 | 11)
-    {
+    let graph_outputs = outputs::graph_outputs(graph, input, *input_batch, function)?;
+    if input_batch == &Some(0) || !matches!(input.dtype, 1 | 11) {
         return Err(fail(
             function,
             "incompatible ONNX batch dimensions or element classes",
@@ -1018,114 +1016,16 @@ fn admit_graph(
             inputs: vec![source],
         });
     }
-    let Some((terminal, geometry)) = sources.get(output.name).cloned() else {
-        return Err(fail(
-            function,
-            "ONNX graph output does not match the terminal tensor and dimensions",
-        ));
-    };
-    geometry.check_format(options.output_format, "OutputDataFormats", function)?;
-    if !geometry.matches_output(output_shape) {
-        return Err(fail(
-            function,
-            "ONNX graph output does not match the terminal tensor and dimensions",
-        ));
-    }
-    // Every layer feeds another layer or the graph output: an unused branch
-    // has no network output to publish.
-    let consumed = layers
-        .iter()
-        .flat_map(|layer| layer.inputs.iter())
-        .collect::<BTreeSet<_>>();
-    if let Some(unused) = layers
-        .iter()
-        .find(|layer| layer.name != terminal && !consumed.contains(&layer.name))
-    {
-        return Err(unsupported(
-            function,
-            format!(
-                "layer '{}' feeds neither another layer nor the graph output",
-                unused.name
-            ),
-        ));
-    }
-    // A sequence model's output format is unknown unless the caller states
-    // it: importONNXLayers then ends in a placeholder output layer.
-    if options.target == Target::Dag
-        && sequence_input
-        && options.output.is_none()
-        && options.output_format.is_none()
-    {
-        if matches!(result, ResultKind::Network) {
-            return Err(unsupported(
-                function,
-                format!(
-                    "cannot create an output layer for the ONNX network output '{}' because its data format is unknown; pass OutputDataFormats or OutputLayerType",
-                    output.name
-                ),
-            ));
-        }
-        layers.push(NamedLayer {
-            name: normalize_name(&format!("OutputLayer_{}", output.name), "output", &mut used),
-            layer: Layer::Placeholder(output.name.to_owned()),
-            inputs: vec![terminal],
-        });
-        return Ok(layers);
-    }
-    if options.target == Target::Dag {
-        let Geometry::Feature(width) = geometry else {
-            return Err(unsupported(function,
-                "BCSS output requires TargetNetwork='dlnetwork'; legacy pixel output layers are unsupported"));
-        };
-        // BC describes a classification output in the documented import
-        // mapping. An explicit output layer type takes precedence over this
-        // default; an ONNX tensor operator does not specify a MATLAB layer.
-        let layer = match options.output.unwrap_or(OutputLayer::Classification) {
-            OutputLayer::Classification => match result {
-                ResultKind::Layers => Layer::Classification(Value::string("auto")),
-                ResultKind::Network => {
-                    if width > 4_096 {
-                        return Err(unsupported(
-                            function,
-                            "legacy classification supports at most 4096 output channels",
-                        ));
-                    }
-                    Layer::Classification(model::imported_classes(
-                        options.classes,
-                        width,
-                        function,
-                    )?)
-                }
-            },
-            OutputLayer::Regression => {
-                if options.classes.is_some() {
-                    return Err(unsupported(
-                        function,
-                        "Classes requires a classification output",
-                    ));
-                }
-                Layer::Regression
-            }
-            OutputLayer::PixelClassification => {
-                return Err(unsupported(
-                    function,
-                    "pixel-classification networks are not supported",
-                ));
-            }
-        };
-        // R2026a importONNXNetwork names the appended output layer after the
-        // ONNX graph output: 'ClassificationLayer_softmax1002',
-        // 'RegressionLayer_fc_1_Flatten'.
-        let prefix = match layer {
-            Layer::Regression => "RegressionLayer_",
-            _ => "ClassificationLayer_",
-        };
-        layers.push(NamedLayer {
-            name: normalize_name(&format!("{prefix}{}", output.name), "output", &mut used),
-            layer,
-            inputs: vec![terminal],
-        });
-    }
+    outputs::append(
+        &mut layers,
+        &mut used,
+        &sources,
+        &graph_outputs,
+        options,
+        result,
+        sequence_input,
+        function,
+    )?;
     Ok(layers)
 }
 

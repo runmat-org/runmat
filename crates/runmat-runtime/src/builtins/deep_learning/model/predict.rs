@@ -135,7 +135,7 @@ async fn predict_prepared(
 ) -> BuiltinResult<Vec<Value>> {
     let network = network.clone();
     let (ports, hidden_inputs, options) = ports::for_call(&network, rest, "predict")?;
-    let (observations, selector) = parse_options(options)?;
+    let (observations, selector, return_categorical) = parse_options(options)?;
     let call = ports::bind(
         &network,
         ports,
@@ -186,6 +186,11 @@ async fn predict_prepared(
         },
         &call,
     )?;
+    let outputs = if return_categorical {
+        categorical_outputs(&network, &call.outputs, outputs)?
+    } else {
+        outputs
+    };
     if !single_sequence {
         return Ok(outputs);
     }
@@ -331,9 +336,41 @@ fn prepare_input(
     }
 }
 
+/// `ReturnCategorical=true`: each output that ends in a classification
+/// output layer returns its labels as a categorical column; other outputs
+/// (regression branches) keep their numeric responses.
+fn categorical_outputs(
+    network: &ObjectInstance,
+    ports: &[ports::Port],
+    outputs: Vec<Value>,
+) -> BuiltinResult<Vec<Value>> {
+    let layers = super::layer_collection::stored_layers(network, "predict")?;
+    outputs
+        .into_iter()
+        .enumerate()
+        .map(|(position, value)| {
+            let layer = match ports.get(position) {
+                Some(ports::Port::Data) => layers.last(),
+                Some(ports::Port::Sink(index)) => layers.get(*index),
+                _ => None,
+            };
+            match (layer, &value) {
+                (Some(Value::Object(layer)), Value::Tensor(scores))
+                    if layer
+                        .class_name()
+                        .is(runmat_builtins::CLASSIFICATION_OUTPUT_LAYER_CLASS) =>
+                {
+                    super::classification::categorical_labels(layer, scores)
+                }
+                _ => Ok(value),
+            }
+        })
+        .collect()
+}
+
 fn parse_options(
     values: crate::call::FunctionArgumentView<'_>,
-) -> BuiltinResult<(ObservationsIn, Option<&Value>)> {
+) -> BuiltinResult<(ObservationsIn, Option<&Value>, bool)> {
     if !values.len().is_multiple_of(2) {
         return Err(deep_learning_error(
             "predict",
@@ -342,6 +379,7 @@ fn parse_options(
     }
     let mut observations = ObservationsIn::Rows;
     let mut outputs = None;
+    let mut return_categorical = false;
     let mut remaining = values;
     while let Some((key, tail)) = remaining.split_first() {
         let (arg, tail) = tail.split_first().expect("paired options");
@@ -349,6 +387,10 @@ fn parse_options(
         let name = scalar_text(key, "predict")?.to_ascii_lowercase();
         if name == "outputs" {
             outputs = Some(arg);
+            continue;
+        }
+        if name == "returncategorical" {
+            return_categorical = super::logical_scalar(arg, "predict", "ReturnCategorical")?;
             continue;
         }
         if name != "observationsin" {
@@ -369,7 +411,7 @@ fn parse_options(
             }
         };
     }
-    Ok((observations, outputs))
+    Ok((observations, outputs, return_categorical))
 }
 
 #[cfg(test)]

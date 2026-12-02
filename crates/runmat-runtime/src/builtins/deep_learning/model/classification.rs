@@ -244,6 +244,25 @@ impl Classes {
     }
 }
 
+/// `predict(...,ReturnCategorical=true)`: the labels of a classification
+/// output layer for B-by-C scores, from the layer's Classes.
+pub(in crate::builtins::deep_learning) fn categorical_labels(
+    output_layer: &ObjectInstance,
+    scores: &Tensor,
+) -> BuiltinResult<Value> {
+    let classes = Classes::read(output_layer.property("Classes"))?
+        .ok_or_else(|| invalid("the classification output layer has no Classes"))?;
+    let [batch, width] = scores.shape() else {
+        return Err(invalid("classification scores must be a B-by-C matrix"));
+    };
+    if *width != classes.names.len() {
+        return Err(invalid(
+            "classification scores do not match the layer Classes",
+        ));
+    }
+    classes.project(scores, *batch)
+}
+
 /// Importers bind score channels to either caller-supplied labels or a
 /// documented numbered dictionary. Ordinary classify never invents classes.
 pub(in crate::builtins::deep_learning) fn imported_classes(

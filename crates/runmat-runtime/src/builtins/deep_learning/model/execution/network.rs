@@ -35,6 +35,7 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
         plan.output_axes().shape().len(),
     );
     let output_axes = layout::target_axes(plan.output_axes(), output_layout, function)?;
+    let sink_layout = (request.output_layout, plan.input_axes().shape().len());
     if request.caller == NetworkCaller::Forward
         && (crate::builtins::common::validation::value_has_native_integer_class(forward_data(
             request.input,
@@ -59,7 +60,14 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
     if plan.is_host_dag() {
         let result =
             execute_prepared_host(plan, request.input, active_tape, request.runtime).await?;
-        return present_host_result(result, output_axes, request.runtime, None, function);
+        return present_host_result(
+            result,
+            output_axes,
+            sink_layout,
+            request.runtime,
+            None,
+            function,
+        );
     }
     if hidden_inputs
         .iter()
@@ -116,6 +124,7 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
                         }
                     };
                     return Ok(NetworkExecutionOutcome {
+                        sinks: Vec::new(),
                         data: crate::builtins::common::gpu_helpers::resident_gpu_value(
                             execution.output,
                         )?,
@@ -165,6 +174,7 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
             {
                 Ok(output) => {
                     return Ok(NetworkExecutionOutcome {
+                        sinks: Vec::new(),
                         data: crate::builtins::common::gpu_helpers::resident_gpu_value(output)?,
                         output_axes,
                         state_updates: Vec::new(),
@@ -217,6 +227,7 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
                     ));
                 }
                 return Ok(NetworkExecutionOutcome {
+                    sinks: Vec::new(),
                     data: crate::builtins::common::gpu_helpers::resident_gpu_value(output)?,
                     output_axes,
                     state_updates: Vec::new(),
@@ -299,6 +310,7 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
                     }
                 };
                 return Ok(NetworkExecutionOutcome {
+                    sinks: Vec::new(),
                     data,
                     output_axes,
                     state_updates: Vec::new(),
@@ -336,6 +348,7 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
                 ));
             }
             return Ok(NetworkExecutionOutcome {
+                sinks: Vec::new(),
                 data: Value::Tensor(tensor),
                 output_axes,
                 state_updates: Vec::new(),
@@ -349,22 +362,45 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
     };
 
     let result = execute_prepared_host(plan, request.input, active_tape, request.runtime).await?;
-    present_host_result(result, output_axes, request.runtime, pending, function)
+    present_host_result(
+        result,
+        output_axes,
+        sink_layout,
+        request.runtime,
+        pending,
+        function,
+    )
 }
 
 fn present_host_result(
     result: super::host::network::HostExecutionResult,
     output_axes: crate::builtins::deep_learning::model::plan::axes::AxisPlan,
+    sink_layout: (NetworkOutputLayout, usize),
     runtime: Option<&crate::context::RuntimeContext>,
     pending: Option<placement::PendingWholeWorkObservation>,
     function: &'static str,
 ) -> BuiltinResult<NetworkExecutionOutcome> {
     let value = layout::present_host(result.value, &result.axes, &output_axes, function)?;
-    let data = match value {
+    let to_value = |value| match value {
         HostValue::Real(tensor) => Value::Tensor(tensor),
         HostValue::Complex(tensor) => Value::ComplexTensor(tensor),
     };
+    let data = to_value(value);
+    // Extra results of a multi-output graph use the same presentation rule
+    // as the last layer's result, resolved for their own rank.
+    let (layout_request, input_rank) = sink_layout;
+    let sinks = result
+        .sinks
+        .into_iter()
+        .map(|(index, value, axes)| {
+            let layout = layout_request.resolve(input_rank, axes.shape().len());
+            let target = layout::target_axes(&axes, layout, function)?;
+            let value = layout::present_host(value, &axes, &target, function)?;
+            Ok((index, to_value(value), target))
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
     Ok(NetworkExecutionOutcome {
+        sinks,
         data,
         output_axes,
         state_updates: result.next_state,

@@ -67,6 +67,9 @@ pub(in crate::builtins::deep_learning) struct NetworkExecutionRequest<'a> {
 pub(in crate::builtins::deep_learning) struct NetworkExecutionOutcome {
     pub data: Value,
     pub output_axes: AxisPlan,
+    /// Extra results of a multi-output graph: layer index, presented value
+    /// and its axes, in layer order.
+    pub sinks: Vec<(usize, Value, AxisPlan)>,
     pub state_updates: Vec<StateUpdate>,
     pub trace: Option<NetworkTrace>,
     /// Invocation authority retained only through public presentation.

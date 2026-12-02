@@ -101,6 +101,7 @@ pub fn doc_example_files() -> Vec<(&'static str, Vec<u8>)> {
         ("digits_iter_10000.caffemodel", digitsnet_caffemodel()),
         ("simplenet.onnx", simplenet_onnx()),
         ("lstmNet.onnx", lstm_net_onnx()),
+        ("digitsMIMO.onnx", digits_mimo_onnx()),
         ("digitsDAGnet.h5", digits_dag_net_h5()),
         (
             "digitsDAGnet.json",
@@ -672,6 +673,136 @@ pub fn simplenet_onnx() -> Vec<u8> {
     }
     bytes(11, &onnx_info("imageinput", &[1, 28, 28]), &mut graph);
     bytes(12, &onnx_info("softmax1002", &[10]), &mut graph);
+    let mut model = Vec::new();
+    number(1, 8, &mut model); // IR version 8.
+    bytes(7, &graph, &mut model);
+    let mut opset = Vec::new();
+    number(2, 13, &mut opset);
+    bytes(8, &opset, &mut model);
+    model
+}
+
+/// `digitsMIMO.onnx` of the importONNXNetwork page ("Import ONNX Network
+/// with Multiple Outputs"): input 'input' (28×28×1); conv_1 (16 5×5),
+/// BN_1, relu_1; conv_2 (32 3×3 stride 2), BN_2, relu_2, conv_3 (32 3×3),
+/// BN_3; skip branch skipConv (32 1×1 stride 2), skipBN; Add 'addition',
+/// relu_4, Flatten; then two heads: Gemm 'fc_1' (1 angle) to the graph
+/// output 'fc_1_Flatten', and Gemm 'fc_2' (10 classes) with Softmax to the
+/// graph output 'sm_1'. Graph outputs are listed sm_1 first. Importing
+/// gives 19 layers and 19 connections, ending in ClassificationLayer_sm_1
+/// and RegressionLayer_fc_1_Flatten. Weights are our own ramps.
+pub fn digits_mimo_onnx() -> Vec<u8> {
+    let mut graph = Vec::new();
+    bytes(2, b"digitsMIMO", &mut graph);
+    let conv = |name: &str, input: &str, output: &str, kernel: u64, stride: u64| {
+        let pad = kernel / 2;
+        onnx_node(
+            "Conv",
+            name,
+            &[input, &format!("{name}_W"), &format!("{name}_B")],
+            output,
+            &[
+                onnx_ints("kernel_shape", &[kernel, kernel]),
+                onnx_ints("pads", &[pad, pad, pad, pad]),
+                onnx_ints("strides", &[stride, stride]),
+            ],
+        )
+    };
+    let bn = |name: &str, input: &str, output: &str| {
+        onnx_node(
+            "BatchNormalization",
+            name,
+            &[
+                input,
+                &format!("{name}_scale"),
+                &format!("{name}_B"),
+                &format!("{name}_mean"),
+                &format!("{name}_var"),
+            ],
+            output,
+            &[],
+        )
+    };
+    let nodes = [
+        conv("conv_1", "input", "c1", 5, 1),
+        bn("BN_1", "c1", "b1"),
+        onnx_node("Relu", "relu_1", &["b1"], "r1", &[]),
+        conv("conv_2", "r1", "c2", 3, 2),
+        bn("BN_2", "c2", "b2"),
+        onnx_node("Relu", "relu_2", &["b2"], "r2", &[]),
+        conv("conv_3", "r2", "c3", 3, 1),
+        bn("BN_3", "c3", "b3"),
+        conv("skipConv", "r1", "cs", 1, 2),
+        bn("skipBN", "cs", "bs"),
+        onnx_node("Add", "addition", &["b3", "bs"], "sum", &[]),
+        onnx_node("Relu", "relu_4", &["sum"], "r4", &[]),
+        onnx_node("Flatten", "flatten", &["r4"], "flat", &[]),
+        onnx_node(
+            "Gemm",
+            "fc_1",
+            &["flat", "fc_1_W", "fc_1_B"],
+            "fc_1_Flatten",
+            &[onnx_int("transB", 1)],
+        ),
+        onnx_node(
+            "Gemm",
+            "fc_2",
+            &["flat", "fc_2_W", "fc_2_B"],
+            "fc_2_out",
+            &[onnx_int("transB", 1)],
+        ),
+        onnx_node("Softmax", "sm", &["fc_2_out"], "sm_1", &[]),
+    ];
+    for node in &nodes {
+        bytes(1, node, &mut graph);
+    }
+    let features = 32 * 14 * 14;
+    let mut initializers = vec![
+        onnx_tensor("conv_1_W", &[16, 1, 5, 5], &ramp(400, 0.02)),
+        onnx_tensor("conv_1_B", &[16], &ramp(16, 0.01)),
+        onnx_tensor("conv_2_W", &[32, 16, 3, 3], &ramp(4608, 0.005)),
+        onnx_tensor("conv_2_B", &[32], &ramp(32, 0.01)),
+        onnx_tensor("conv_3_W", &[32, 32, 3, 3], &ramp(9216, 0.003)),
+        onnx_tensor("conv_3_B", &[32], &ramp(32, 0.01)),
+        onnx_tensor("skipConv_W", &[32, 16, 1, 1], &ramp(512, 0.02)),
+        onnx_tensor("skipConv_B", &[32], &ramp(32, 0.01)),
+        onnx_tensor("fc_1_W", &[1, features as u64], &ramp(features, 0.0005)),
+        onnx_tensor("fc_1_B", &[1], &[0.5]),
+        onnx_tensor(
+            "fc_2_W",
+            &[10, features as u64],
+            &ramp(10 * features, 0.0005),
+        ),
+        onnx_tensor("fc_2_B", &[10], &ramp(10, 0.01)),
+    ];
+    for (name, channels) in [("BN_1", 16), ("BN_2", 32), ("BN_3", 32), ("skipBN", 32)] {
+        initializers.push(onnx_tensor(
+            &format!("{name}_scale"),
+            &[channels],
+            &vec![1.0; channels as usize],
+        ));
+        initializers.push(onnx_tensor(
+            &format!("{name}_B"),
+            &[channels],
+            &ramp(channels as usize, 0.02),
+        ));
+        initializers.push(onnx_tensor(
+            &format!("{name}_mean"),
+            &[channels],
+            &ramp(channels as usize, 0.01),
+        ));
+        initializers.push(onnx_tensor(
+            &format!("{name}_var"),
+            &[channels],
+            &vec![1.0; channels as usize],
+        ));
+    }
+    for initializer in &initializers {
+        bytes(5, initializer, &mut graph);
+    }
+    bytes(11, &onnx_info("input", &[1, 28, 28]), &mut graph);
+    bytes(12, &onnx_info("sm_1", &[10]), &mut graph);
+    bytes(12, &onnx_info("fc_1_Flatten", &[1]), &mut graph);
     let mut model = Vec::new();
     number(1, 8, &mut model); // IR version 8.
     bytes(7, &graph, &mut model);
