@@ -453,19 +453,28 @@ impl Topology {
                 "multi-input data layers require the DAG execution planner",
             ));
         }
-        // Output layers after the first one only end the branches of a
-        // multi-output graph, never a chain.
-        if layers.iter().rev().skip(1).any(|layer| {
+        // An output layer before the last one ends a branch of a
+        // multi-output graph. A layer array connects its layers in order,
+        // so there it is invalid input; with connections the host DAG
+        // planner takes the graph.
+        let early_output = layers.iter().rev().skip(1).any(|layer| {
             matches!(layer, Value::Object(layer) if ForwardLayerKind::from_identity(layer.class_name()).is_some_and(ForwardLayerKind::is_output))
-        }) {
+        });
+        let Some(data_sources) = &self.data_sources else {
+            if early_output {
+                return Err(deep_learning_error(
+                    function,
+                    format!("{function}: output layers must be terminal layers"),
+                ));
+            }
+            return Ok(());
+        };
+        if early_output {
             return Err(connection_error(
                 function,
                 "output layers must be terminal layers",
             ));
         }
-        let Some(data_sources) = &self.data_sources else {
-            return Ok(());
-        };
         let linear = data_sources.iter().enumerate().all(|(target, sources)| {
             if target == 0 {
                 sources.iter().all(Option::is_none)

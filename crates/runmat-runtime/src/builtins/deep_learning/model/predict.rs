@@ -154,6 +154,9 @@ async fn predict_prepared(
         Some(Value::Object(layer)) if layer.class_name().is(runmat_builtins::INPUT_LAYER_CLASS)
             || layer.class_name().is(runmat_builtins::IMAGE_INPUT_LAYER_CLASS)
     );
+    let legacy_network = network.selected_class().is_none()
+        && (network.class_name().is(super::SERIES_NETWORK_CLASS)
+            || network.class_name().is(super::DAG_NETWORK_CLASS));
     let (input, single_sequence) = prepare_input(xnew, observations, sequence_input)?;
     let outcome = execute_network_with_ports(
         NetworkExecutionRequest {
@@ -162,7 +165,10 @@ async fn predict_prepared(
             input: &input,
             caller: NetworkCaller::Predict,
             requested_outputs,
-            output_layout: if formatted || configured_axes {
+            // SeriesNetwork and DAGNetwork return one row per observation
+            // (N-by-K scores), as classify does; dlnetwork keeps the
+            // configured channel-by-batch axes.
+            output_layout: if formatted || configured_axes && !legacy_network {
                 NetworkOutputLayout::Preserve
             } else if unformatted_dlarray {
                 NetworkOutputLayout::MatchInputRank
