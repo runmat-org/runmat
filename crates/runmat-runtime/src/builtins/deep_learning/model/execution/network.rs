@@ -482,15 +482,42 @@ pub(in crate::builtins::deep_learning) async fn host_classification_scores(
         return Ok(scores);
     }
     let plan = HostNetworkPlan::admit_with_ports(network, input, &[], FUNCTION)?;
+    // Scores are N-by-K; singleton spatial axes after global pooling
+    // (1-by-1-by-K-by-N) present as trailing extents of 1.
     let axes = layout::target_axes(
         plan.output_axes(),
-        NetworkOutputLayout::ObservationMajor,
+        NetworkOutputLayout::VectorObservationMajor,
         FUNCTION,
     )?;
-    if axes.layout().axes() != [Batch, Channel] || axes.shape() != shape {
+    // One observation without a batch axis (1-by-1-by-K) scores as 1-by-K.
+    let single = shape[0] == 1
+        && axes.layout().index(Batch).is_none()
+        && axes
+            .layout()
+            .axes()
+            .iter()
+            .zip(axes.shape())
+            .all(|(&label, &extent)| {
+                if label == Channel {
+                    extent == shape[1]
+                } else {
+                    extent == 1
+                }
+            })
+        && axes.layout().index(Channel).is_some();
+    let batched = axes.layout().axes().get(..2) == Some(&[Batch, Channel][..])
+        && axes.shape().get(..2) == Some(&shape[..])
+        && axes.shape()[2..].iter().all(|&extent| extent == 1);
+    if !single && !batched {
         return Err(deep_learning_error(
             FUNCTION,
-            "classify: output axes or channel count differ from the declared classes",
+            format!(
+                "classify: output axes {} of size {:?} differ from {} observations of {} declared classes",
+                axes.layout().labels(),
+                axes.shape(),
+                shape[0],
+                shape[1]
+            ),
         ));
     }
     if plan
@@ -504,7 +531,9 @@ pub(in crate::builtins::deep_learning) async fn host_classification_scores(
     }
     let result = execute_prepared_host(plan, input, false, runtime).await?;
     match layout::present_host(result.value, &result.axes, &axes, FUNCTION)? {
-        HostValue::Real(scores) => Ok(scores),
+        HostValue::Real(scores) => scores
+            .reshape(shape.to_vec())
+            .map_err(|error| deep_learning_error(FUNCTION, format!("classify: {error}"))),
         HostValue::Complex(_) => Err(deep_learning_error(
             FUNCTION,
             "classify: predicted scores must be real",

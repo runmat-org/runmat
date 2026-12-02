@@ -20,29 +20,50 @@ pub(super) fn target_axes(
         return Ok(source.clone());
     }
     let axes = source.layout().axes();
-    if presentation == NetworkOutputLayout::VectorObservationMajor
-        && axes.iter().any(|label| {
-            !matches!(
-                label,
-                DeepLearningAxisLabel::Batch | DeepLearningAxisLabel::Channel
-            )
-        })
-    {
-        return Ok(source.clone());
-    }
     let Some(batch) = source.layout().index(DeepLearningAxisLabel::Batch) else {
         return Ok(source.clone());
     };
-    if batch == 0 {
+    let ordered = if presentation == NetworkOutputLayout::VectorObservationMajor {
+        // A vector result has extent 1 on every spatial and time axis (for
+        // example 1-by-1-by-K-by-N after global pooling). It presents batch,
+        // then channels, then those singleton axes, so the data is N-by-K.
+        // Any spatial or time extent above 1 keeps the source axes
+        // (H-by-W-by-C-by-N images).
+        let vector = axes.iter().zip(source.shape()).all(|(label, &extent)| {
+            matches!(
+                label,
+                DeepLearningAxisLabel::Batch | DeepLearningAxisLabel::Channel
+            ) || extent == 1
+        });
+        if !vector {
+            return Ok(source.clone());
+        }
+        let channel = source.layout().index(DeepLearningAxisLabel::Channel);
+        let mut ordered = Vec::with_capacity(axes.len());
+        ordered.push(DeepLearningAxisLabel::Batch);
+        if channel.is_some() {
+            ordered.push(DeepLearningAxisLabel::Channel);
+        }
+        ordered.extend(axes.iter().enumerate().filter_map(|(index, &label)| {
+            (index != batch && Some(index) != channel).then_some(label)
+        }));
+        ordered
+    } else {
+        if batch == 0 {
+            return Ok(source.clone());
+        }
+        let mut ordered = Vec::with_capacity(axes.len());
+        ordered.push(DeepLearningAxisLabel::Batch);
+        ordered.extend(
+            axes.iter()
+                .enumerate()
+                .filter_map(|(index, &label)| (index != batch).then_some(label)),
+        );
+        ordered
+    };
+    if ordered == axes {
         return Ok(source.clone());
     }
-    let mut ordered = Vec::with_capacity(axes.len());
-    ordered.push(DeepLearningAxisLabel::Batch);
-    ordered.extend(
-        axes.iter()
-            .enumerate()
-            .filter_map(|(index, &label)| (index != batch).then_some(label)),
-    );
     let layout = DeepLearningAxisLayout::from_axes(&ordered)
         .map_err(|error| fail(function, format!("invalid output axes: {error}")))?;
     let lowering = source

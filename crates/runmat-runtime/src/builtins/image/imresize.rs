@@ -236,7 +236,7 @@ mod tests {
         let image = block_on(call_builtin_async("uint8", &[ramp])).unwrap();
         for method in ["nearest", "bilinear", "bicubic"] {
             let out = resize(&[image.clone(), Value::Num(2.0), Value::string(method)]);
-            let class = block_on(call_builtin_async("class", &[out.clone()])).unwrap();
+            let class = block_on(call_builtin_async("class", std::slice::from_ref(&out))).unwrap();
             assert_eq!(super::value_to_string(&class).as_deref(), Some("uint8"));
             assert_eq!(size_of(&out), vec![8, 8]);
         }

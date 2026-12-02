@@ -206,6 +206,41 @@ async fn predict_prepared(
         },
         &call,
     )?;
+    // Vector results of a SeriesNetwork or DAGNetwork are N-by-K; drop the
+    // singleton spatial axes that follow global pooling (N-by-K-by-1-by-1,
+    // or 1-by-1-by-K for one observation without a batch axis).
+    let outputs = if legacy_network && configured_axes && !formatted {
+        outputs
+            .into_iter()
+            .map(|value| match value {
+                Value::Tensor(tensor)
+                    if tensor.shape().len() > 2
+                        && tensor.shape()[2..].iter().all(|&extent| extent == 1) =>
+                {
+                    let shape = tensor.shape()[..2].to_vec();
+                    tensor.reshape(shape).map(Value::Tensor).map_err(|error| {
+                        deep_learning_error("predict", format!("predict: {error}"))
+                    })
+                }
+                // One observation without a batch axis: 1-by-1-by-K is 1-by-K.
+                Value::Tensor(tensor)
+                    if !single_sequence
+                        && tensor.shape().len() > 2
+                        && tensor.shape()[..tensor.shape().len() - 1]
+                            .iter()
+                            .all(|&extent| extent == 1) =>
+                {
+                    let shape = vec![1, tensor.shape()[tensor.shape().len() - 1]];
+                    tensor.reshape(shape).map(Value::Tensor).map_err(|error| {
+                        deep_learning_error("predict", format!("predict: {error}"))
+                    })
+                }
+                other => Ok(other),
+            })
+            .collect::<BuiltinResult<Vec<_>>>()?
+    } else {
+        outputs
+    };
     let outputs = if return_categorical {
         categorical_outputs(&network, &call.outputs, outputs)?
     } else {
