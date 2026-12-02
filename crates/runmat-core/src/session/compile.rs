@@ -763,6 +763,11 @@ async fn compose_frozen_source_view_async(
             }
             continue;
         }
+        // `plan = buildfile` in a manifest project reaches the dynamic loader
+        // as it does in a loose project (see `is_build_file_source`).
+        if is_build_file_source(access_path) {
+            continue;
+        }
         let test_captured =
             test_authority.and_then(|authority| authority.captured_text_for(access_path));
         let (file_path, contents, uses_pcode_reader) = if let Some(text) = test_captured {

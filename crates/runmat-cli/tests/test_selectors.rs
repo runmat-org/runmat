@@ -225,16 +225,62 @@ assert(isscalar(g.paths) && endsWith(g.paths, "a.m"), 'glob paths');
 mixed = [g fc];
 assert(isequal(size(mixed), [1 3]), 'concatenation');
 assert(strcmp(class(mixed), 'matlab.buildtool.io.FileCollection'), 'heterogeneous class');
+assert(isequal(paths(fc), ["a.m" "b.m"]), 'paths of a File array');
+assert(isequal(fc.paths, ["a.m" "b.m"]), 'fc.paths of a File array');
+assert(isequal(replace(fc, ".m", ".p").paths, ["a.p" "b.p"]), 'replace of a File array');
+assert(numel(paths(mixed)) == 3, 'paths of a mixed array');
 fc
 disp('COLLECTIONS_OK')
 "#,
     );
     let (ok, text) = run(project, &["run", "collections.m"]);
     assert!(ok && text.contains("COLLECTIONS_OK"), "{text}");
-    // RunMat's object-array display names the class; MATLAB prints
-    // "1×2 File array with no properties.".
+    // MATLAB's display of a nonscalar built-in class array.
     assert!(
-        text.contains("1x2 matlab.buildtool.io.File array"),
+        text.contains("  1×2 File array with no properties."),
         "{text}"
     );
+    assert!(
+        !text.contains("1x2 matlab.buildtool.io.File array"),
+        "{text}"
+    );
+}
+
+/// Inside a running task, `context.Plan` lists group members inside their
+/// TaskGroup, as the Plan the BuildFile returns does.
+#[test]
+fn task_context_plan_lists_groups_as_the_build_file_returns_them() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path();
+    write(
+        &project.join("buildfile.m"),
+        r#"function plan = buildfile
+plan = buildplan(localfunctions);
+plan("g:x") = matlab.buildtool.Task(Actions=@showPlan);
+plan("g:y") = matlab.buildtool.Task(Actions=@(~) disp("y ran"));
+end
+function showPlan(context)
+p = context.Plan;
+names = taskNames(p.Tasks);
+assert(isequal(names, ["hello" "g"]), strjoin(names, ","));
+g = p.Tasks(names == "g");
+assert(isa(g, 'matlab.buildtool.TaskGroup'), class(g));
+members = taskNames(g.Tasks);
+assert(isequal(members, ["g:x" "g:y"]), strjoin(members, ","));
+assert(strcmp(context.Task.Name, "g:x"), context.Task.Name);
+disp('CONTEXT_PLAN_OK')
+end
+function names = taskNames(tasks)
+names = strings(1, numel(tasks));
+for k = 1:numel(tasks)
+    names(k) = tasks(k).Name;
+end
+end
+function helloTask(~)
+end
+"#,
+    );
+    write(&project.join("go.m"), "buildtool g:x\n");
+    let (ok, text) = run(project, &["run", "go.m"]);
+    assert!(ok && text.contains("CONTEXT_PLAN_OK"), "{text}");
 }

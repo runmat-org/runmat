@@ -106,11 +106,11 @@ async fn has_selector(
 macro_rules! has_builtin {
     ($fn:ident, $name:literal, $class:expr, $optional:expr) => {
         #[runmat_macros::runtime_builtin(
-                            name = $name,
-                            binding_variant = "default",
-                            context = true,
-                            builtin_path = "crate::builtins::testing::testsuite"
-                        )]
+                                    name = $name,
+                                    binding_variant = "default",
+                                    context = true,
+                                    builtin_path = "crate::builtins::testing::testsuite"
+                                )]
         async fn $fn(
             runtime: Option<RuntimeContext>,
             args: crate::call::BuiltinArguments,
@@ -262,11 +262,11 @@ async fn substring_constraint(
 macro_rules! substring_builtin {
     ($fn:ident, $name:literal, $class:expr, $property:literal) => {
         #[runmat_macros::runtime_builtin(
-                            name = $name,
-                            binding_variant = "default",
-                            context = true,
-                            builtin_path = "crate::builtins::testing::testsuite"
-                        )]
+                                    name = $name,
+                                    binding_variant = "default",
+                                    context = true,
+                                    builtin_path = "crate::builtins::testing::testsuite"
+                                )]
         async fn $fn(
             runtime: Option<RuntimeContext>,
             args: crate::call::BuiltinArguments,
@@ -452,11 +452,11 @@ async fn suite_from(
 macro_rules! suite_from_builtin {
     ($fn:ident, $name:literal, $method:literal) => {
         #[runmat_macros::runtime_builtin(
-                            name = $name,
-                            binding_variant = "default",
-                            context = true,
-                            builtin_path = "crate::builtins::testing::testsuite"
-                        )]
+                                    name = $name,
+                                    binding_variant = "default",
+                                    context = true,
+                                    builtin_path = "crate::builtins::testing::testsuite"
+                                )]
         async fn $fn(
             runtime: Option<RuntimeContext>,
             args: crate::call::BuiltinArguments,

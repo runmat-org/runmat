@@ -323,6 +323,25 @@ pub(super) fn precedes_builtin_subsref(
 ) -> bool {
     use super::super::ResolvedObjectMethodTarget;
     use runmat_types::{standard, CallableFallbackPolicy, CallableIdentity};
+    // A File/Glob array (one element per path) calls fc.paths() and
+    // fc.replace(old, new) with the whole array, as a scalar collection does.
+    if let (
+        Value::ObjectArray(array),
+        ResolvedObjectMethodTarget::Named(CallableIdentity::Builtin(index_builtin)),
+        [member, arguments, ..],
+    ) = (base, &subsref.target, steps)
+    {
+        return index_builtin.0 == "matlab.buildtool.io.FileCollection.subsref"
+            && array.builtin_family_for_projection()
+                == Some(runmat_value::BuiltinObjectArrayFamily::BuildFileCollection)
+            && subsref.fallback == CallableFallbackPolicy::None
+            && subsref.declaring_class.is(standard::BUILD_FILE_COLLECTION)
+            && member.origin() == ObjectSubscriptOrigin::DottedInvokeMember
+            && arguments.origin() == ObjectSubscriptOrigin::DottedInvokeArguments
+            && is_prefix(steps)
+            && matches!(member.selector(), ObjectIndexSelector::Member(name)
+                if matches!(name.as_str(), "paths" | "replace"));
+    }
     let (
         Value::Object(object),
         ResolvedObjectMethodTarget::Named(CallableIdentity::Builtin(index_builtin)),

@@ -1518,6 +1518,51 @@ disp('check ok');
 }
 
 #[test]
+fn buildfile_call_returns_plan_in_a_manifest_project() {
+    // `plan = buildfile` in a project with a runmat.toml package manifest
+    // returns the loaded Plan, as it does in a loose project.
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("runmat.toml"),
+        "[package]\nname = \"buildplan-manifest\"\nversion = \"1.0.0\"\n\n[sources]\nroots = [\".\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan(localfunctions);
+plan.DefaultTasks = "hello";
+end
+function helloTask(~)
+% Print a greeting
+disp("hello from the manifest project");
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+plan = buildfile;
+assert(isa(plan, 'matlab.buildtool.Plan'), class(plan));
+assert(isequal(plan.DefaultTasks, "hello"), 'default tasks');
+result = run(plan);
+assert(~result.Failed && numel(result.TaskResults) == 1, 'run(plan) runs hello');
+disp('check ok');
+"#,
+    )
+    .unwrap();
+    let (ok, text) = run_runmat_in(&project, &["check.m"]);
+    assert!(
+        ok && text.contains("check ok") && text.contains("hello from the manifest project"),
+        "{text}"
+    );
+}
+
+#[test]
 fn buildtool_mex_task_builds_mex_file_as_documented() {
     let workspace = tempfile::tempdir().unwrap();
     let project = workspace.path().join("project");
@@ -2008,7 +2053,10 @@ disp('props ok');
     );
     let cobertura = String::from_utf8(read("code-coverage/results.xml")).unwrap();
     assert!(
-        cobertura.contains("<coverage line-rate=") && cobertura.contains("quadraticSolver.m"),
+        cobertura.contains("<coverage ")
+            && cobertura.contains("filename=\"")
+            && cobertura.contains("quadraticSolver.m")
+            && cobertura.contains("<line number=\""),
         "{cobertura}"
     );
 

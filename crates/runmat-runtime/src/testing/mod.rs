@@ -25,6 +25,7 @@ pub use artifacts::{
 };
 #[doc(hidden)]
 pub use class_instance::SelectedTestClassInstance;
+pub(crate) use class_registry::ensure_testing_class_family;
 pub use class_registry::ensure_testing_classes;
 pub(crate) use class_registry::selected_test_case_class;
 pub(crate) use constraint_equality::constraint_values_equal;

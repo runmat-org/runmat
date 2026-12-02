@@ -475,3 +475,93 @@ pub(crate) fn graph_nodes(plan: &Value, show_all: bool) -> BuiltinResult<Vec<Gra
     }
     Ok(nodes)
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+/// The Plan with every `group:task` member inside its TaskGroup element (the
+/// shape of the Plan a BuildFile returns), from a Plan whose `Tasks` row lists
+/// the leaf tasks by full name. `None` when no task belongs to a group.
+pub(crate) fn grouped_plan(
+    runtime: &RuntimeContext,
+    plan: &Value,
+) -> BuiltinResult<Option<RootedValue>> {
+    let tasks = task_array(plan)?;
+    let mut entries = Vec::with_capacity(tasks.len());
+    for value in tasks.data() {
+        entries.push((task_name(task_object(value)?)?.to_owned(), value));
+    }
+    if !entries.iter().any(|(name, _)| name.contains(':')) {
+        return Ok(None);
+    }
+    let nested = nest_members(runtime, "", &entries)?;
+    let values = nested
+        .iter()
+        .map(|(_, value)| value.value())
+        .collect::<Vec<_>>();
+    let tasks = new_task_array(runtime, &values)?;
+    let object = super::plan_object(plan)?;
+    let property = |name: &str| {
+        object
+            .property(name)
+            .cloned()
+            .ok_or_else(|| invalid("a Plan lacks a stored property"))
+    };
+    super::plan_fields(
+        runtime,
+        property("RootFolder")?,
+        property("DefaultTasks")?,
+        tasks.value().clone(),
+        object.property("Project"),
+    )
+    .map(Some)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// The elements at one nesting level: a task named without a further colon
+/// stays as it is; the members of `g:...` become one TaskGroup `g`, in the
+/// order the group first appears.
+fn nest_members(
+    runtime: &RuntimeContext,
+    prefix: &str,
+    entries: &[(String, &Value)],
+) -> BuiltinResult<Vec<(String, RootedValue)>> {
+    let mut order: Vec<(String, Vec<(String, &Value)>, Option<&Value>)> = Vec::new();
+    for (name, value) in entries {
+        check_cancellation(runtime)?;
+        match split_member_name(name) {
+            None => order.push((name.clone(), Vec::new(), Some(*value))),
+            Some((group, rest)) => match order
+                .iter_mut()
+                .find(|(key, _, leaf)| key == group && leaf.is_none())
+            {
+                Some((_, members, _)) => members.push((rest.to_owned(), *value)),
+                None => order.push((group.to_owned(), vec![(rest.to_owned(), *value)], None)),
+            },
+        }
+    }
+    let mut out = Vec::with_capacity(order.len());
+    for (key, members, leaf) in order {
+        if let Some(leaf) = leaf {
+            out.push((key, RootedValue::in_context(leaf.clone(), runtime)?));
+            continue;
+        }
+        let full = if prefix.is_empty() {
+            key.clone()
+        } else {
+            format!("{prefix}:{key}")
+        };
+        let inner = nest_members(runtime, &full, &members)?;
+        let inner = inner
+            .iter()
+            .map(|(short, value)| (short.clone(), value.value()))
+            .collect::<Vec<_>>();
+        let group = materialize(
+            runtime,
+            &full,
+            &Value::string(""),
+            &string_row(&[])?,
+            &inner,
+        )?;
+        out.push((key, group));
+    }
+    Ok(out)
+}

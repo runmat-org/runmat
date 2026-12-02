@@ -187,6 +187,9 @@ struct CoverageSummary {
     statements_total: f64,
     functions_covered: f64,
     functions_total: f64,
+    /// The runner's per-file Cobertura report for this coverage, when the
+    /// TestResult carries one.
+    cobertura: Option<String>,
     value: Value,
 }
 
@@ -211,6 +214,13 @@ fn coverage_summary(results: &Value) -> Option<CoverageSummary> {
         statements_total: number("StatementsTotal"),
         functions_covered: number("FunctionsCovered"),
         functions_total: number("FunctionsTotal"),
+        cobertura: match coverage.property("Cobertura") {
+            Some(Value::String(text)) => text
+                .as_str()
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned),
+            _ => None,
+        },
         value,
     })
 }
@@ -415,6 +425,9 @@ fn rate(covered: f64, total: f64) -> f64 {
 }
 
 fn cobertura_xml(summary: &CoverageSummary, sources: &[String]) -> String {
+    if let Some(report) = &summary.cobertura {
+        return report.clone();
+    }
     let line_rate = rate(summary.statements_covered, summary.statements_total);
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -476,6 +489,7 @@ pub async fn write_test_task_reports(
         statements_total: 0.0,
         functions_covered: 0.0,
         functions_total: 0.0,
+        cobertura: None,
         value: Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])),
     });
     for file in &settings.code_coverage_results {

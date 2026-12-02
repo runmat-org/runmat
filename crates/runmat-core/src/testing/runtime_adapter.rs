@@ -741,7 +741,19 @@ fn result_value(
             let value = if let Some(coverage) = &coverage {
                 let statements = coverage.summary(runmat_test::coverage::CoverageMetric::Statement);
                 let functions = coverage.summary(runmat_test::coverage::CoverageMetric::Function);
+                // The per-file line report a TestTask writes as its Cobertura
+                // CodeCoverageResults file, from the same selected coverage.
+                let cobertura = runmat_test_runner::coverage::render_coverage_reports(
+                    coverage,
+                    &runmat_test::coverage::CoverageFilter::default(),
+                    &[runmat_test_runner::coverage::CoverageReportFormat::Cobertura],
+                )
+                .ok()
+                .and_then(|reports| reports.into_iter().next())
+                .map(|report| String::from_utf8_lossy(&report.bytes).into_owned())
+                .unwrap_or_default();
                 let fields = [
+                    ("Cobertura", projected_text(runtime, &cobertura)?),
                     ("StatementsCovered", Value::Num(statements.covered as f64)),
                     (
                         "StatementsTotal",

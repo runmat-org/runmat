@@ -135,6 +135,22 @@ async fn read_member_sequence_in_scope(
         Value::StructArray(array) => {
             crate::aggregate::structure::gather_member(context, array, &field)
         }
+        // fc.paths and fc.replace on a FileCollection array call the
+        // collection method once with the whole array, as MATLAB does.
+        Value::ObjectArray(array)
+            if context.is_some()
+                && array.builtin_family_for_projection()
+                    == Some(runmat_value::BuiltinObjectArrayFamily::BuildFileCollection)
+                && field.as_str() == "paths" =>
+        {
+            let context = context.expect("checked runtime context");
+            crate::dispatcher::call_builtin_sequence_async_in_context(
+                context,
+                "matlab.buildtool.io.FileCollection.paths",
+                &[Value::ObjectArray(array)],
+            )
+            .await
+        }
         Value::ObjectArray(array) => {
             super::read_array::gather_object_members(
                 context,

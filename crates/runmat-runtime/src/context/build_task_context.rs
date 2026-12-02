@@ -191,10 +191,17 @@ impl RuntimeContext {
             .get_linear(task)
             .ok_or_else(|| invalid("build task is absent from the selected plan"))?;
         let _guard = self.enter();
+        // The Plan a task sees lists group members inside their TaskGroup,
+        // as the Plan the BuildFile returned does.
+        #[cfg(not(target_arch = "wasm32"))]
+        let grouped = task_group::grouped_plan(self, plan.value())?;
+        #[cfg(target_arch = "wasm32")]
+        let grouped: Option<RootedValue> = None;
+        let context_plan = grouped.as_ref().unwrap_or(plan).value().clone();
         let context = fields(
             self,
             CONTEXT,
-            &[("Task", selected.clone()), ("Plan", plan.value().clone())],
+            &[("Task", selected.clone()), ("Plan", context_plan)],
         )?;
         let root = runmat_gc::gc_allocate_rooted(context.value().clone())
             .map_err(|error| invalid(format!("cannot allocate TaskContext handle: {error}")))?;

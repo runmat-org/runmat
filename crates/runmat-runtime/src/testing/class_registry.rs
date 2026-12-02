@@ -131,6 +131,21 @@ pub fn ensure_testing_classes() {
     });
 }
 
+/// Register the built-in classes of the testing family that own `class`
+/// (`matlab.unittest.*` and `matlab.automation.*`), so a value of one of them
+/// read from a MAT-file is issued in a session that has not run a test yet.
+/// Returns whether the testing family owns the class name.
+pub(crate) fn ensure_testing_class_family(class: &runmat_types::ClassIdentity) -> bool {
+    let name = class.display_name();
+    if !(name.starts_with("matlab.unittest.") || name.starts_with("matlab.automation.")) {
+        return false;
+    }
+    ensure_testing_classes();
+    super::runner_text::ensure_verbosity_class();
+    super::runner_text::ensure_scope_class();
+    true
+}
+
 fn register_standard_test_class(identity: runmat_types::StaticClassIdentity) {
     let definition = runmat_builtins::standard_class_declaration(&identity.owned())
         .expect("test class has a canonical declaration");
@@ -362,42 +377,25 @@ fn methods(name: &str, method_names: &[&str]) -> HashMap<runmat_types::MethodNam
         .collect()
 }
 
-fn register_plain_class(name: &str, parent: Option<&str>, property_names: &[&str]) {
+/// Every class the testing family registers is a built-in class, so a value
+/// of it (a TestResult, a diagnostic record, a selector) saved to a MAT-file
+/// is issued again in any later session.
+fn register_plain_class(name: &'static str, parent: Option<&str>, property_names: &[&str]) {
     register_class_with_methods(name, parent, property_names, &[]);
 }
 
 fn register_class_with_methods(
-    name: &str,
+    name: &'static str,
     parent: Option<&str>,
     property_names: &[&str],
     method_names: &[&str],
 ) {
-    crate::class_registry::register_class(RuntimeClass {
-        display: None,
-        events: Default::default(),
-        name: name.into(),
-        parent: parent.map(runmat_types::ClassIdentity::from),
-        properties: properties(property_names),
-        methods: method_names
-            .iter()
-            .map(|method_name| {
-                (
-                    (*method_name).into(),
-                    RuntimeMethod {
-                        display: None,
-                        name: (*method_name).into(),
-                        is_static: false,
-                        is_abstract: false,
-                        is_sealed: false,
-                        access: MemberAccess::Public,
-                        function_name: format!("{name}.{method_name}"),
-                        implicit_class_argument: None,
-                        role: runmat_types::ClassMethodRole::Ordinary,
-                    },
-                )
-            })
-            .collect(),
-    });
+    register_builtin_class_with_methods(
+        runmat_types::StaticClassIdentity::new(name),
+        parent,
+        property_names,
+        method_names,
+    );
 }
 
 fn properties(names: &[&str]) -> HashMap<runmat_types::MemberName, RuntimeProperty> {
