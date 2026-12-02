@@ -15,6 +15,27 @@ end\n";
 /// (doc page, script)
 pub const DOC_EXAMPLES: &[(&str, &str)] = &[
     (
+        // The imread/imresize steps of importONNXNetwork and importONNXLayers
+        // examples 2-3 (R2026a): a 384x512 RGB uint8 image resized to the
+        // 227x227 squeezenet input, displayed with imshow.
+        "imresize",
+        "I = uint8(mod(reshape(0:384*512*3-1, 384, 512, 3), 251));\n\
+         imwrite(I, 'peppers_fixture.png');\n\
+         I = imread('peppers_fixture.png');\n\
+         assert(isa(I,'uint8') && isequal(size(I), [384 512 3]));\n\
+         J = imresize(I,[227 227]);\n\
+         assert(isa(J,'uint8') && isequal(size(J), [227 227 3]));\n\
+         imshow(J);\n\
+         A = magic(8);\n\
+         assert(isequal(imresize(A,0.5,'nearest'), A(2:2:end,2:2:end)));\n\
+         assert(max(abs(imresize(A,1) - A), [], 'all') < 1e-12);\n\
+         C = imresize(ones(6,4)*7, [3 NaN], Method='bilinear');\n\
+         assert(isequal(size(C), [3 2]) && max(abs(C(:) - 7)) < 1e-12);\n\
+         B = imresize(A, 0.5);\n\
+         assert(isequal(size(B), [4 4]) && all(isfinite(B(:))));\n\
+         assert(max(abs(imresize(ones(9,5)*3, [4 11]) - 3), [], 'all') < 1e-12);\n",
+    ),
+    (
         // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/nnet.cnn.layer.inputlayer.html
         "inputLayer",
         "expectDisplay('inputSize = [64 3 NaN]; inputFormat = \"SCB\"; layer = inputLayer(inputSize,inputFormat)', { ...\n\

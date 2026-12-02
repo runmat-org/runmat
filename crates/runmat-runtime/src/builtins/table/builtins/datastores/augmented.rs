@@ -2,8 +2,8 @@
 //! images of an image datastore or a 4-D image array.
 //!
 //! Resizing follows the augmentedImageDatastore reference: bilinear
-//! interpolation with antialiasing, the triangle kernel widened by the
-//! shrink factor, and mirrored image borders, as `imresize` computes it.
+//! interpolation with antialiasing (`image::resize`, shared with
+//! `imresize`).
 
 use runmat_macros::runtime_builtin;
 use runmat_value::{ObjectInstance, Tensor, Value};
@@ -414,47 +414,9 @@ fn crop(
     out
 }
 
-/// Weights and source indices of each output sample along one axis
-/// (bilinear, antialiased when shrinking, mirrored borders).
-fn contributions(input: usize, output: usize) -> Vec<Vec<(usize, f64)>> {
-    let scale = output as f64 / input as f64;
-    let kernel_width = if scale < 1.0 { 2.0 / scale } else { 2.0 };
-    let triangle = |x: f64| (1.0 - x.abs()).max(0.0);
-    (1..=output)
-        .map(|x| {
-            let u = x as f64 / scale + 0.5 * (1.0 - 1.0 / scale);
-            let left = (u - kernel_width / 2.0).floor() as i64;
-            let taps = kernel_width.ceil() as i64 + 2;
-            let mut weights: Vec<(usize, f64)> = (0..taps)
-                .map(|p| {
-                    let j = left + p;
-                    let distance = u - j as f64;
-                    let weight = if scale < 1.0 {
-                        scale * triangle(scale * distance)
-                    } else {
-                        triangle(distance)
-                    };
-                    // Mirror out-of-range indices: 1..n, n..1, repeated.
-                    let n = input as i64;
-                    let period = 2 * n;
-                    let k = (j - 1).rem_euclid(period);
-                    let index = if k < n { k } else { period - 1 - k };
-                    (index as usize, weight)
-                })
-                .filter(|(_, weight)| *weight != 0.0)
-                .collect();
-            let total: f64 = weights.iter().map(|(_, w)| w).sum();
-            if total != 0.0 {
-                for (_, weight) in weights.iter_mut() {
-                    *weight /= total;
-                }
-            }
-            weights
-        })
-        .collect()
-}
-
-/// Resizes an `h`-by-`w`-by-`c` column-major image to `oh`-by-`ow`.
+/// Resizes an `h`-by-`w`-by-`c` column-major image to `oh`-by-`ow` with
+/// antialiased bilinear interpolation (the augmentedImageDatastore
+/// reference), through the resampler `imresize` uses.
 pub(crate) fn resize(
     values: &[f64],
     h: usize,
@@ -463,34 +425,14 @@ pub(crate) fn resize(
     oh: usize,
     ow: usize,
 ) -> Vec<f64> {
-    let rows = contributions(h, oh);
-    let cols = contributions(w, ow);
-    // Rows first (h -> oh), then columns (w -> ow), as imresize orders
-    // the dimensions by scale; both orders agree for separable kernels up
-    // to rounding.
-    let mut tall = vec![0.0; oh * w * c];
-    for k in 0..c {
-        for j in 0..w {
-            for (i, taps) in rows.iter().enumerate() {
-                tall[i + j * oh + k * oh * w] = taps
-                    .iter()
-                    .map(|(src, weight)| values[src + j * h + k * h * w] * weight)
-                    .sum();
-            }
-        }
+    crate::builtins::image::resize::Resize {
+        input: [h, w, c],
+        output: [oh, ow],
+        scale: [oh as f64 / h as f64, ow as f64 / w as f64],
+        method: crate::builtins::image::resize::Method::Bilinear,
+        antialias: true,
     }
-    let mut out = vec![0.0; oh * ow * c];
-    for k in 0..c {
-        for (j, taps) in cols.iter().enumerate() {
-            for i in 0..oh {
-                out[i + j * oh + k * oh * ow] = taps
-                    .iter()
-                    .map(|(src, weight)| tall[i + src * oh + k * oh * w] * weight)
-                    .sum();
-            }
-        }
-    }
-    out
+    .apply(values)
 }
 
 #[cfg(test)]
