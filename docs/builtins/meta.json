@@ -5841,6 +5841,68 @@
       }
     },
     {
+      "name": "addStyle",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "addStyle(uit, s)",
+          "inputs": [
+            {
+              "name": "uit",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live uitable in a uifigure."
+            },
+            {
+              "name": "s",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A Style created by uistyle in this session."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "addStyle(uit, s, tableTarget, tableIndex)",
+          "inputs": [
+            {
+              "name": "uit",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live uitable in a uifigure."
+            },
+            {
+              "name": "s",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A Style created by uistyle in this session."
+            },
+            {
+              "name": "tableTarget",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "'table', 'row', 'column' or 'cell'."
+            },
+            {
+              "name": "tableIndex",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Row or column numbers, column names, an n-by-2 array of cell subscripts, or '' for 'table'."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": []
+    },
+    {
       "name": "addTypeDetails",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -10013,6 +10075,42 @@
       ]
     },
     {
+      "name": "assembleNetwork",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "assembledNet = assembleNetwork(layers)",
+          "inputs": [
+            {
+              "name": "layers",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Layer array (connected in order) or LayerGraph whose learnable parameters are set."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "assembledNet",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "SeriesNetwork for a Layer array, DAGNetwork for a LayerGraph."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DEEP_LEARNING.INVALID_INPUT",
+          "identifier": "RunMat:deepLearning:InvalidInput",
+          "when": "The input count, layer collection, graph metadata, or a contained layer is invalid, or more than one output is requested.",
+          "message": "deep learning builtin received invalid input"
+        }
+      ]
+    },
+    {
       "name": "assert",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -13594,6 +13692,134 @@
           "identifier": "RunMat:bench:PhysicalClockUnavailable",
           "when": "The session has no physical performance clock.",
           "message": "selected host does not provide physical performance time"
+        }
+      ]
+    },
+    {
+      "name": "bert",
+      "output_mode": "ByRequestedOutputCount",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "[net, tokenizer] = bert",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Tokenizer, text or tokens, and name-value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "net",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Pretrained BERT dlnetwork."
+            },
+            {
+              "name": "tokenizer",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "bertTokenizer for the model."
+            }
+          ]
+        },
+        {
+          "label": "[net, tokenizer] = bert(Model=name)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Tokenizer, text or tokens, and name-value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "net",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Pretrained BERT dlnetwork."
+            },
+            {
+              "name": "tokenizer",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "bertTokenizer for the model."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.BERT.INVALID_INPUT",
+          "identifier": "RunMat:bert:InvalidInput",
+          "when": "Inputs do not match a documented call form.",
+          "message": "bert: invalid input"
+        }
+      ]
+    },
+    {
+      "name": "bertTokenizer",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "tokenizer = bertTokenizer(vocabulary)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Tokenizer, text or tokens, and name-value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "tokenizer",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "bertTokenizer object."
+            }
+          ]
+        },
+        {
+          "label": "tokenizer = bertTokenizer(vocabulary, Name=Value)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Tokenizer, text or tokens, and name-value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "tokenizer",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "bertTokenizer object."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.BERTTOKENIZER.INVALID_INPUT",
+          "identifier": "RunMat:bertTokenizer:InvalidInput",
+          "when": "Inputs do not match a documented call form.",
+          "message": "bertTokenizer: invalid input"
         }
       ]
     },
@@ -49411,6 +49637,42 @@
       ]
     },
     {
+      "name": "decode",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "str = decode(tokenizer, tokenCodes)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Tokenizer, text or tokens, and name-value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "str",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Decoded text."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DECODE.INVALID_INPUT",
+          "identifier": "RunMat:decode:InvalidInput",
+          "when": "Inputs do not match a documented call form.",
+          "message": "decode: invalid input"
+        }
+      ]
+    },
+    {
       "name": "decomposition",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -59015,7 +59277,7 @@
     },
     {
       "name": "encode",
-      "output_mode": "Fixed",
+      "output_mode": "ByRequestedOutputCount",
       "completion_policy": "Public",
       "signatures": [
         {
@@ -59050,6 +59312,34 @@
               "arity": "Required",
               "default": null,
               "description": "Sparse word or n-gram count matrix, optionally wrapped in a scalar cell."
+            }
+          ]
+        },
+        {
+          "label": "[tokenCodes, segments] = encode(tokenizer, str1, str2, AddSpecialTokens=tf)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "bertTokenizer, one or two text arrays, and AddSpecialTokens."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "tokenCodes",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of token code rows, one per input text."
+            },
+            {
+              "name": "segments",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of segment number rows."
             }
           ]
         }
@@ -59146,6 +59436,112 @@
           "backend": "GatherFallback",
           "overload": "ScalarOnly",
           "notes": "The compatibility-gated integer control selects sparse-double versus cell-of-sparse-double representation; it does not change count storage."
+        }
+      ]
+    },
+    {
+      "name": "encodeTokens",
+      "output_mode": "ByRequestedOutputCount",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "[tokenCodes, segments] = encodeTokens(tokenizer, tokens)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Tokenizer, text or tokens, and name-value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "tokenCodes",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of token code rows."
+            },
+            {
+              "name": "segments",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of segment rows."
+            }
+          ]
+        },
+        {
+          "label": "[tokenCodes, segments] = encodeTokens(tokenizer, tokens1, tokens2)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Tokenizer, text or tokens, and name-value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "tokenCodes",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of token code rows."
+            },
+            {
+              "name": "segments",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of segment rows."
+            }
+          ]
+        },
+        {
+          "label": "[tokenCodes, segments, idx] = encodeTokens(___, AddSpecialTokens=tf)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Tokenizer, text or tokens, and name-value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "tokenCodes",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of token code rows."
+            },
+            {
+              "name": "segments",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of segment rows."
+            },
+            {
+              "name": "idx",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Input token index of each code; NaN for special tokens."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.ENCODETOKENS.INVALID_INPUT",
+          "identifier": "RunMat:encodeTokens:InvalidInput",
+          "when": "Inputs do not match a documented call form.",
+          "message": "encodeTokens: invalid input"
         }
       ]
     },
@@ -114197,6 +114593,49 @@
       }
     },
     {
+      "name": "findPlaceholderLayers",
+      "output_mode": "ByRequestedOutputCount",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "[placeholderLayers,indices] = findPlaceholderLayers(importedLayers)",
+          "inputs": [
+            {
+              "name": "importedLayers",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Layer array, LayerGraph or dlnetwork returned by an importer."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "placeholderLayers",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The placeholder layers; a 0-by-1 Layer array when there are none."
+            },
+            {
+              "name": "indices",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Column vector of the placeholder layers' indices in the Layers property."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DEEP_LEARNING.INVALID_INPUT",
+          "identifier": "RunMat:deepLearning:InvalidInput",
+          "when": "The input count, layer collection, graph metadata, or a contained layer is invalid, or more than one output is requested.",
+          "message": "deep learning builtin received invalid input"
+        }
+      ]
+    },
+    {
       "name": "findedge",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -153592,7 +154031,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "One initial value per prompt as a string array or a cell array of character vectors."
+              "description": "One initial value per prompt as a string array or a cell array of character vectors. The default is an empty field."
             }
           ],
           "outputs": [
@@ -153634,7 +154073,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "One initial value per prompt as a string array or a cell array of character vectors."
+              "description": "One initial value per prompt as a string array or a cell array of character vectors. The default is an empty field."
             },
             {
               "name": "opts",
@@ -154035,6 +154474,45 @@
           "notes": "Integer source and replacement inputs are outside the public text domain and reject without numeric-to-text conversion."
         }
       ]
+    },
+    {
+      "name": "inspect",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "inspect",
+          "inputs": [],
+          "outputs": []
+        },
+        {
+          "label": "inspect(obj)",
+          "inputs": [
+            {
+              "name": "obj",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A graphics object or a vector of graphics objects, such as [ax1 ax2]."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "inspect -close",
+          "inputs": [
+            {
+              "name": "'-close'",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Close the Property Inspector."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": []
     },
     {
       "name": "int",
@@ -238082,6 +238560,47 @@
       }
     },
     {
+      "name": "removeStyle",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "removeStyle(uit)",
+          "inputs": [
+            {
+              "name": "uit",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live uitable in a uifigure."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "removeStyle(uit, ordernum)",
+          "inputs": [
+            {
+              "name": "uit",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live uitable in a uifigure."
+            },
+            {
+              "name": "ordernum",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Positions in the StyleConfigurations list of the styles to remove."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": []
+    },
+    {
       "name": "removeWords",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -266167,6 +266686,84 @@
       ]
     },
     {
+      "name": "subwordTokenize",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "subwords = subwordTokenize(tokenizer, str)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Tokenizer, text or tokens, and name-value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "subwords",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of subword string rows."
+            }
+          ]
+        },
+        {
+          "label": "subwords = subwordTokenize(tokenizer, str1, str2)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Tokenizer, text or tokens, and name-value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "subwords",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of subword string rows."
+            }
+          ]
+        },
+        {
+          "label": "subwords = subwordTokenize(___, AddSpecialTokens=tf)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Tokenizer, text or tokens, and name-value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "subwords",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of subword string rows."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.SUBWORDTOKENIZE.INVALID_INPUT",
+          "identifier": "RunMat:subwordTokenize:InvalidInput",
+          "when": "Inputs do not match a documented call form.",
+          "message": "subwordTokenize: invalid input"
+        }
+      ]
+    },
+    {
       "name": "successors",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -282530,6 +283127,55 @@
       }
     },
     {
+      "name": "uistyle",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "s = uistyle",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "s",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A matlab.ui.style.Style object to pass to addStyle."
+            }
+          ]
+        },
+        {
+          "label": "s = uistyle(Name, Value)",
+          "inputs": [
+            {
+              "name": "Name, Value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Style properties: BackgroundColor, FontColor, FontName, FontWeight, FontAngle, HorizontalAlignment, HorizontalClipping, Interpreter, Icon and IconAlignment."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "s",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A matlab.ui.style.Style object to pass to addStyle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.UISTYLE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:uistyle:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "uistyle: returns one Style"
+        }
+      ]
+    },
+    {
       "name": "uitab",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -291373,6 +292019,42 @@
           "backend": "HostOnly",
           "overload": "StructuralParameter",
           "notes": "The exact positive count truncates the ranked host vocabulary and does not enter floating arithmetic. Ordinary positive integer-valued double and positive Inf retain their documented behavior."
+        }
+      ]
+    },
+    {
+      "name": "wordTokenize",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "words = wordTokenize(tokenizer, str)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Tokenizer, text or tokens, and name-value arguments."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "words",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of word string rows."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.WORDTOKENIZE.INVALID_INPUT",
+          "identifier": "RunMat:wordTokenize:InvalidInput",
+          "when": "Inputs do not match a documented call form.",
+          "message": "wordTokenize: invalid input"
         }
       ]
     },
