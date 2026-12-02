@@ -761,6 +761,15 @@ pub(crate) async fn run_builtin_task(
                     })?,
                 );
             }
+            for (name, level) in [
+                ("OutputDetail", settings.output_detail),
+                ("LoggingLevel", settings.logging_level),
+            ] {
+                if let Some(level) = level {
+                    arguments.push(Value::string(name));
+                    arguments.push(Value::Num(f64::from(level)));
+                }
+            }
             let results = runmat_runtime::dispatcher::call_builtin_async_with_outputs_in_context(
                 runtime, "runtests", &arguments, 1,
             )

@@ -15,9 +15,11 @@ impl LoweringCtx {
         let Some(mut class_name) = self.unbound_qualified_member_base(base) else {
             return Ok(None);
         };
+        let mut imported_class = false;
         if let AstExpr::Ident(name, _) = base {
             if let Some(imported) = self.resolve_imported_class_name_target(name, base.span())? {
                 class_name = imported;
+                imported_class = true;
             }
         }
         if self.class_id_for_name(&class_name).is_some() {
@@ -32,6 +34,25 @@ impl LoweringCtx {
                     .find(|method| method.name.0 == name)
             })
         else {
+            // An imported standard class whose static method is a builtin
+            // named `<package>.<Class>.<method>` (for example
+            // `import matlab.buildtool.tasks.MexTask; MexTask.forEachFile(...)`)
+            // calls the same builtin as the fully qualified spelling.
+            let qualified = format!("{class_name}.{name}");
+            if imported_class && runmat_builtins::builtin_function_by_name(&qualified).is_some() {
+                let call_args = self.lower_call_arguments(args)?;
+                return Ok(Some(HirExpr {
+                    id: self.alloc_expr_id(),
+                    kind: HirExprKind::Call(self.call_for_name(
+                        &qualified,
+                        call_args,
+                        CallSyntax::Plain,
+                        requested_outputs,
+                        span,
+                    )?),
+                    span,
+                }));
+            }
             return Ok(None);
         };
         if !method.is_static || method.attributes.access != MemberAccess::Public {

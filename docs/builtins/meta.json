@@ -263996,7 +263996,7 @@
         {
           "id": "strjoin-rowwise",
           "mode": "RunMatOnly",
-          "description": "Explicit scalar delimiters preserve RunMat row-wise joining of string and character arrays.",
+          "description": "Explicit scalar delimiters join each row of a string matrix or character array; string vectors join whole, as in MATLAB.",
           "error_identifier": "RunMat:compatibility:StrjoinRowwiseExtension"
         }
       ],

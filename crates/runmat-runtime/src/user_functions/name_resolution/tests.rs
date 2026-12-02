@@ -103,6 +103,9 @@ fn native_observation_preserves_terminal_control_errors_and_refunds_original_own
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn dynamic_observation_places_only_scoped_private_semantic_before_native() {
+    // Path search probes name.p and name.m; keep another test's mock
+    // process-wide filesystem from answering those probes.
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     crate::builtins::wasm_registry::register_all();
     let runtime = crate::context::RuntimeContext::new(Rc::new(
         crate::execution::RuntimeExecutionService::new(),
@@ -211,6 +214,9 @@ fn dynamic_observation_places_only_scoped_private_semantic_before_native() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn registered_constructor_precedes_native_and_source_but_builtin_collision_wins() {
+    // Path search probes name.p and name.m; keep another test's mock
+    // process-wide filesystem from answering those probes.
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let temporary = tempfile::tempdir().expect("class collision root");
     std::fs::write(
         temporary.path().join("sin.m"),
@@ -291,6 +297,9 @@ fn registered_constructor_precedes_native_and_source_but_builtin_collision_wins(
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn registered_static_method_is_later_than_native_and_source_name_routes() {
+    // Path search probes name.p and name.m; keep another test's mock
+    // process-wide filesystem from answering those probes.
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let temporary = tempfile::tempdir().expect("static collision root");
     let package = temporary.path().join("+ObservedClass");
     std::fs::create_dir_all(&package).expect("package directory");
@@ -385,6 +394,9 @@ fn registered_static_method_is_later_than_native_and_source_name_routes() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn semantic_candidates_keep_selected_and_shadowed_order() {
+    // Path search probes name.p and name.m; keep another test's mock
+    // process-wide filesystem from answering those probes.
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     crate::builtins::wasm_registry::register_all();
     let _resolver =
         crate::user_functions::install_semantic_function_resolver(Some(Arc::new(|name| {
@@ -434,6 +446,9 @@ fn semantic_candidates_keep_selected_and_shadowed_order() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn resolver_without_invoker_never_selects_semantic_candidate() {
+    // Path search probes name.p and name.m; keep another test's mock
+    // process-wide filesystem from answering those probes.
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     crate::builtins::wasm_registry::register_all();
     let _resolver =
         crate::user_functions::install_semantic_function_resolver(Some(Arc::new(|name| {

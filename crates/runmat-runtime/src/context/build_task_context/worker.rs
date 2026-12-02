@@ -64,6 +64,14 @@ fn builtin_descriptor(builtin: Option<&BuiltInBuildTask>) -> BuiltinResult<Value
                 Value::Bool(settings.include_subfolders),
             ),
             ("Tag", strings(&settings.tags)?),
+            (
+                "OutputDetail",
+                Value::Num(settings.output_detail.map_or(-1.0, f64::from)),
+            ),
+            (
+                "LoggingLevel",
+                Value::Num(settings.logging_level.map_or(-1.0, f64::from)),
+            ),
         ]),
         Some(BuiltInBuildTask::Mex(settings)) => fields.extend([
             ("SourceFiles", strings(&settings.source_files)?),
@@ -177,6 +185,11 @@ fn field_cell<'a>(record: &'a Value, name: &str) -> BuiltinResult<&'a [Value]> {
 fn decode_builtin(record: &Value) -> BuiltinResult<Option<BuiltInBuildTask>> {
     let class = field_text(record, "Class")?;
     let include = || logical(field(record, "IncludeSubfolders")?, "IncludeSubfolders");
+    // TestTask verbosity levels travel as 0-4, or -1 for the runner default.
+    let level = |name: &str| -> BuiltinResult<Option<u8>> {
+        let level = field_number(record, name)?;
+        Ok((level >= 0.0).then_some(level as u8))
+    };
     Ok(Some(match class.as_str() {
         "" => return Ok(None),
         name if name == super::builtin_tasks::CLEAN.display_name() => BuiltInBuildTask::Clean,
@@ -195,6 +208,8 @@ fn decode_builtin(record: &Value) -> BuiltinResult<Option<BuiltInBuildTask>> {
                 source_files: field_strings(record, "SourceFiles")?,
                 include_subfolders: include()?,
                 tags: field_strings(record, "Tag")?,
+                output_detail: level("OutputDetail")?,
+                logging_level: level("LoggingLevel")?,
             })
         }
         name if name == super::builtin_tasks::MEX.display_name() => {
@@ -334,9 +349,20 @@ pub(crate) async fn run_worker_task_action(
     let mut values = Vec::with_capacity(arguments.len() + 1);
     values.push(context.value().clone());
     values.extend(arguments.iter().cloned());
-    callable
+    // Task actions run in the plan root folder, as on the client
+    // (`buildtool` runs serial actions in the BuildFile folder). The worker
+    // enters the root for this call and returns to its previous folder.
+    let previous = runmat_filesystem::current_dir().ok();
+    runmat_filesystem::set_current_dir_async(&root)
+        .await
+        .map_err(|error| invalid(format!("cannot enter plan root folder {root}: {error}")))?;
+    let result = callable
         .invoke_with_outputs_in_context(Some(runtime), &values, 0)
         .await
-        .map_err(call_error)?;
+        .map_err(call_error);
+    if let Some(previous) = previous {
+        let _ = runmat_filesystem::set_current_dir_async(&previous).await;
+    }
+    result?;
     Ok(())
 }

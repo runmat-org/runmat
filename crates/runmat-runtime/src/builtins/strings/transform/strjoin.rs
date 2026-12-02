@@ -27,14 +27,17 @@ pub async fn strjoin_builtin(
     }
     let explicit = !rest.is_empty();
     let delimiter = rest.first().cloned().unwrap_or_else(|| Value::string(" "));
-    // Preserve the established RunMat two-argument behavior, including column
-    // vectors and char rows. Strict mode uses MATLAB vector semantics instead.
+    // The RunMat two-argument extension joins each row of a string matrix or
+    // char array, inputs MATLAB rejects. String scalars and string vectors
+    // (row or column) keep MATLAB semantics: all elements join into one
+    // string scalar.
     if explicit
         && crate::compatibility::runmat_extensions_enabled()
-        && matches!(
-            &input,
-            Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
-        )
+        && match &input {
+            Value::StringArray(array) => !vector(&array.shape),
+            Value::CharArray(_) => true,
+            _ => false,
+        }
     {
         let legacy_delimiter = match &delimiter {
             Value::Int(integer) => Some(integer.decimal_string()),

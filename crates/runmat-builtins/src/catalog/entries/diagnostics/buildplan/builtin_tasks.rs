@@ -238,7 +238,7 @@ pub(super) const TEST_TASK_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.buildtool.tasks.TestTask",
     "matlab.buildtool.tasks.testtask",
     &TEST_DESCRIPTOR,
-    "Create a task that runs tests and fails when any test fails or is incomplete. `tests` defaults to the plan root folder. Options: SourceFiles, IncludeSubfolders (default true), Tag (run only the tests with one of these tags), Description and Dependencies. With nonempty SourceFiles the task declares the tests and source files as Inputs and skips as up to date when none of them changed; without SourceFiles it always runs.",
+    "Create a task that runs tests and fails when any test fails or is incomplete. `tests` defaults to the plan root folder. Options: SourceFiles, IncludeSubfolders (default true), Tag (run only the tests with one of these tags), OutputDetail and LoggingLevel (an integer from 0 to 4, a Verbosity name, or a `matlab.automation.Verbosity` member; the properties hold the Verbosity member, or `[]` for the runner default), Description and Dependencies. With nonempty SourceFiles the task declares the tests and source files as Inputs and skips as up to date when none of them changed; without SourceFiles it always runs.",
 );
 
 pub(super) const PCODE_TASK_ENTRY: BuiltinCatalogEntry = entry(

@@ -1522,19 +1522,22 @@ function plan = buildfile
 plan = buildplan;
 plan("all") = matlab.buildtool.tasks.TestTask("tests");
 plan("tagged") = matlab.buildtool.tasks.TestTask("tests", Tag="Unit");
+plan("quiet") = matlab.buildtool.tasks.TestTask("tests", Tag="Unit", OutputDetail="Verbose", LoggingLevel=2);
 end
 "#,
     )
     .unwrap();
     std::fs::write(
         project.join("check.m"),
-        "plan = buildfile;\nassert(plan(\"tagged\").Tag == \"Unit\" && isempty(plan(\"all\").Tag), 'Tag');\ndisp('check ok');\n",
+        "plan = buildfile;\nassert(plan(\"tagged\").Tag == \"Unit\" && isempty(plan(\"all\").Tag), 'Tag');\nq = plan(\"quiet\");\nassert(isequal(q.OutputDetail, matlab.automation.Verbosity.Verbose) && isequal(q.LoggingLevel, matlab.automation.Verbosity.Concise), 'verbosity');\nassert(isempty(plan(\"all\").OutputDetail) && isempty(plan(\"all\").LoggingLevel), 'default verbosity');\ndisp('check ok');\n",
     )
     .unwrap();
     let (ok, text) = run_runmat_in(&project, &["check.m"]);
     assert!(ok && text.contains("check ok"), "{text}");
     let (ok, tagged) = run_runmat_in(&project, &["buildtool", "tagged"]);
     assert!(ok && tagged.contains("** Finished tagged"), "{tagged}");
+    let (ok, quiet) = run_runmat_in(&project, &["buildtool", "quiet"]);
+    assert!(ok && quiet.contains("** Finished quiet"), "{quiet}");
     let (ok, all) = run_runmat_in(&project, &["buildtool", "all"]);
     assert!(!ok && all.contains("** Failed all"), "{all}");
 }

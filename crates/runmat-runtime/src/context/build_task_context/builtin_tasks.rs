@@ -59,6 +59,31 @@ pub struct TestTaskSettings {
     pub include_subfolders: bool,
     /// Run only the tests with one of these tags (all tests when empty).
     pub tags: Vec<String>,
+    /// `OutputDetail` level 0-4 (`matlab.automation.Verbosity`); the
+    /// runner default when absent.
+    pub output_detail: Option<u8>,
+    /// `LoggingLevel` level 0-4; the runner default when absent.
+    pub logging_level: Option<u8>,
+}
+
+/// A TestTask `OutputDetail`/`LoggingLevel` value: an integer from 0 to 4,
+/// a Verbosity member name, or a `matlab.automation.Verbosity` member.
+fn verbosity_level(value: &Value, name: &str) -> BuiltinResult<u8> {
+    crate::testing::TestVerbosity::from_option_value(None, value)?
+        .map(|level| level as u8)
+        .ok_or_else(|| {
+            invalid(format!(
+                "{name} must be an integer from 0 to 4, a Verbosity name, or a matlab.automation.Verbosity member"
+            ))
+        })
+}
+
+/// The stored property value: empty for the runner default.
+fn decode_verbosity_property(value: &Value, name: &str) -> BuiltinResult<Option<u8>> {
+    match value {
+        Value::Tensor(tensor) if tensor.is_empty() => Ok(None),
+        _ => verbosity_level(value, name).map(Some),
+    }
 }
 
 impl BuiltInBuildTask {
@@ -149,6 +174,40 @@ impl BuiltInBuildTask {
                 vec![files],
             ));
         }
+        if let Self::Test(settings) = self {
+            crate::testing::ensure_verbosity_class();
+            let class = runmat_types::standard::UNIT_TEST_VERBOSITY.owned();
+            let mut roots = Vec::new();
+            let mut level = |level: Option<u8>| -> BuiltinResult<Value> {
+                let Some(level) = level.and_then(crate::testing::TestVerbosity::from_level) else {
+                    return Ok(Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])));
+                };
+                let member = crate::object::resolve::enumeration_value_in(
+                    Some(runtime),
+                    &class,
+                    level.member(),
+                )?;
+                let value = member.value().clone();
+                roots.push(member);
+                Ok(value)
+            };
+            let output_detail = level(settings.output_detail)?;
+            let logging_level = level(settings.logging_level)?;
+            return Ok((
+                vec![
+                    ("Tests", string_column(&settings.tests)?),
+                    ("SourceFiles", string_column(&settings.source_files)?),
+                    (
+                        "IncludeSubfolders",
+                        Value::Bool(settings.include_subfolders),
+                    ),
+                    ("Tag", string_column(&settings.tags)?),
+                    ("OutputDetail", output_detail),
+                    ("LoggingLevel", logging_level),
+                ],
+                roots,
+            ));
+        }
         if let Self::Mex(settings) = self {
             let files = super::incremental::file_collection(
                 runtime,
@@ -181,16 +240,7 @@ impl BuiltInBuildTask {
                 ("WarningThreshold", Value::Num(settings.warning_threshold)),
                 ("InfoThreshold", Value::Num(settings.info_threshold)),
             ],
-            Self::Test(settings) => vec![
-                ("Tests", string_column(&settings.tests)?),
-                ("SourceFiles", string_column(&settings.source_files)?),
-                (
-                    "IncludeSubfolders",
-                    Value::Bool(settings.include_subfolders),
-                ),
-                ("Tag", string_column(&settings.tags)?),
-            ],
-            Self::Pcode(_) | Self::Mex(_) => Vec::new(),
+            Self::Test(_) | Self::Pcode(_) | Self::Mex(_) => Vec::new(),
         };
         Ok((values, Vec::new()))
     }
@@ -207,7 +257,14 @@ pub(super) fn added_properties(class: StaticClassIdentity) -> &'static [&'static
             "InfoThreshold",
         ]
     } else if class == TEST {
-        &["Tests", "SourceFiles", "IncludeSubfolders", "Tag"]
+        &[
+            "Tests",
+            "SourceFiles",
+            "IncludeSubfolders",
+            "Tag",
+            "OutputDetail",
+            "LoggingLevel",
+        ]
     } else if class == PCODE {
         &[
             "Source",
@@ -313,6 +370,14 @@ pub(super) fn decode(
             source_files: patterns("SourceFiles")?,
             include_subfolders: include()?,
             tags: super::decode_task_names(task_property(task, "Tag")?, "Tag")?,
+            output_detail: decode_verbosity_property(
+                task_property(task, "OutputDetail")?,
+                "OutputDetail",
+            )?,
+            logging_level: decode_verbosity_property(
+                task_property(task, "LoggingLevel")?,
+                "LoggingLevel",
+            )?,
         })
     }))
 }
@@ -341,6 +406,8 @@ pub(crate) fn parse_constructor<'a>(
                 "Filename",
                 "Options",
                 "Tag",
+                "OutputDetail",
+                "LoggingLevel",
             ]
             .iter()
             .any(|option| option.eq_ignore_ascii_case(&name))
@@ -369,6 +436,7 @@ pub(crate) fn parse_constructor<'a>(
     let mut source_files = None;
     let mut include_subfolders = None;
     let mut tags = None;
+    let (mut output_detail, mut logging_level) = (None, None);
     let mut thresholds = [None, None, None];
     for pair in options.chunks(2) {
         let name = value_text_scalar_string(&pair[0])
@@ -393,6 +461,12 @@ pub(crate) fn parse_constructor<'a>(
             }
             ("TestTask", "tag") if tags.is_none() => {
                 tags = Some(super::decode_task_names(value, "Tag")?);
+            }
+            ("TestTask", "outputdetail") if output_detail.is_none() => {
+                output_detail = Some(verbosity_level(value, "OutputDetail")?);
+            }
+            ("TestTask", "logginglevel") if logging_level.is_none() => {
+                logging_level = Some(verbosity_level(value, "LoggingLevel")?);
             }
             ("CodeIssuesTask", "errorthreshold") if thresholds[0].is_none() => {
                 thresholds[0] = Some(threshold(value, "ErrorThreshold")?);
@@ -429,6 +503,8 @@ pub(crate) fn parse_constructor<'a>(
             source_files: source_files.unwrap_or_default(),
             include_subfolders: include_subfolders.unwrap_or(true),
             tags: tags.unwrap_or_default(),
+            output_detail,
+            logging_level,
         }),
     };
     Ok((task, description, dependencies))
@@ -469,12 +545,12 @@ fn parse_pcode_constructor(
     let (mut description, mut dependencies) = (None, None);
     let mut seen = Vec::new();
     for pair in options.chunks(2) {
-        let name = value_text_scalar_string(&pair[0])
-            .ok_or_else(|| invalid("PcodeTask option names must be text"))?
-            .to_ascii_lowercase();
+        let given = value_text_scalar_string(&pair[0])
+            .ok_or_else(|| invalid("PcodeTask option names must be text"))?;
+        let name = given.to_ascii_lowercase();
         if seen.contains(&name) {
             return Err(invalid(format!(
-                "PcodeTask option '{name}' was given twice"
+                "PcodeTask option '{given}' was given twice"
             )));
         }
         let value = &pair[1];
@@ -498,7 +574,7 @@ fn parse_pcode_constructor(
             }
             _ => {
                 return Err(invalid(format!(
-                    "PcodeTask does not accept the option '{name}'"
+                    "PcodeTask does not accept the option '{given}'"
                 )))
             }
         }
@@ -543,11 +619,11 @@ fn parse_mex_constructor(
     let (mut description, mut dependencies) = (None, None);
     let mut seen = Vec::new();
     for pair in options.chunks(2) {
-        let name = value_text_scalar_string(&pair[0])
-            .ok_or_else(|| invalid("MexTask option names must be text"))?
-            .to_ascii_lowercase();
+        let given = value_text_scalar_string(&pair[0])
+            .ok_or_else(|| invalid("MexTask option names must be text"))?;
+        let name = given.to_ascii_lowercase();
         if seen.contains(&name) {
-            return Err(invalid(format!("MexTask option '{name}' was given twice")));
+            return Err(invalid(format!("MexTask option '{given}' was given twice")));
         }
         let value = &pair[1];
         match name.as_str() {
@@ -566,7 +642,7 @@ fn parse_mex_constructor(
             "options" => settings.options = super::decode_task_names(value, "Options")?,
             _ => {
                 return Err(invalid(format!(
-                    "MexTask does not accept the option '{name}'"
+                    "MexTask does not accept the option '{given}'"
                 )))
             }
         }

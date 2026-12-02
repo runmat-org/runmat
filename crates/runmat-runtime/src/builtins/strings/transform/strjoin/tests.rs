@@ -88,7 +88,7 @@ fn standard_vectors_cellstr_and_default_delimiters() {
     );
 }
 #[test]
-fn rowwise_extension_preserves_matrix_column_and_character_behavior() {
+fn rowwise_extension_joins_matrix_and_character_rows_and_columns_join_whole() {
     let _mode = crate::compatibility::push_runmat_extensions_enabled(true);
     let delimiter = || vec![Value::from("-")];
     let input = strings(&["a", "c", "b", "d"], vec![2, 2]);
@@ -96,10 +96,11 @@ fn rowwise_extension_preserves_matrix_column_and_character_behavior() {
         block_on(strjoin_builtin_source(input, delimiter())).unwrap(),
         strings(&["a-b", "c-d"], vec![2, 1])
     );
+    // A column string vector is a MATLAB vector: all elements join.
     let column = strings(&["a", "b"], vec![2, 1]);
     assert_eq!(
-        block_on(strjoin_builtin_source(column.clone(), delimiter())).unwrap(),
-        column
+        block_on(strjoin_builtin_source(column, delimiter())).unwrap(),
+        Value::string("a-b")
     );
     let chars =
         Value::CharArray(CharArray::from_unicode_scalars(vec!['a', 'b', 'c', 'd'], 2, 2).unwrap());
