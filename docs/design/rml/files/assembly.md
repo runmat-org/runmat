@@ -1,5 +1,5 @@
 ---
-description: An .assembly file places parts and other assemblies in RunMat Model Language (RML) and mates them.
+description: "An .assembly file places parts and other assemblies in RunMat Model Language (RML) and mates them."
 keywords: [RML, RunMat Model Language, .assembly, file kind]
 ---
 # .assembly files

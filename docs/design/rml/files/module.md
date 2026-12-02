@@ -1,5 +1,5 @@
 ---
-description: A .module file holds shared RunMat Model Language (RML) declarations that other files import: materials, inputs, feature definitions, profiles, tables, rules and circuit library entries.
+description: "A .module file holds shared RunMat Model Language (RML) declarations that other files import: materials, inputs, feature definitions, profiles, tables, rules and circuit library entries."
 keywords: [RML, RunMat Model Language, .module, file kind]
 ---
 # .module files

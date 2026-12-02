@@ -1,5 +1,5 @@
 ---
-description: A .drawing file lays out sheets, views of a part or an assembly, annotations and tables in RunMat Model Language (RML).
+description: "A .drawing file lays out sheets, views of a part or an assembly, annotations and tables in RunMat Model Language (RML)."
 keywords: [RML, RunMat Model Language, .drawing, file kind]
 ---
 # .drawing files

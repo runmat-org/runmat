@@ -1,5 +1,5 @@
 ---
-description: A .part file declares one part in RunMat Model Language (RML): inputs, sketches, a feature history, outputs, regions, materials and configurations.
+description: "A .part file declares one part in RunMat Model Language (RML): inputs, sketches, a feature history, outputs, regions, materials and configurations."
 keywords: [RML, RunMat Model Language, .part, file kind]
 ---
 # .part files

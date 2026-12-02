@@ -1,5 +1,5 @@
 ---
-description: A .circuit file declares a schematic in RunMat Model Language (RML): sheets, ports, components, nets, net classes, variants and simulation sections.
+description: "A .circuit file declares a schematic in RunMat Model Language (RML): sheets, ports, components, nets, net classes, variants and simulation sections."
 keywords: [RML, RunMat Model Language, .circuit, file kind]
 ---
 # .circuit files
