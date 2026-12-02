@@ -111,7 +111,10 @@ impl Property {
         // Classic uicontrol: Value is the numeric Min/Max endpoint of a
         // toggle (as get reports it) and String holds the label or the
         // committed edit text. A classic edit has no Value (get refuses it).
-        if let Some(range) = state.classic_range {
+        if state.classic {
+            // A classic control keeps a stored range only after Min/Max
+            // change; get reports the 0/1 defaults otherwise.
+            let range = state.classic_range.unwrap_or_default();
             match (self, frame.kind) {
                 (Self::Value, kind) => {
                     return kind
@@ -240,11 +243,18 @@ struct Observed<'a> {
     handle_visibility: GraphicsHandleVisibility,
     edit_field: Option<&'a super::edit_field::EditFieldState>,
     classic_range: Option<super::classic::ControlRange>,
+    /// The control's class is uicontrol (class never changes).
+    classic: bool,
 }
 
 impl<'a> Observed<'a> {
-    fn current(frame: &'a AppControlFrame, properties: &'a ControlProperties) -> Self {
+    fn current(
+        frame: &'a AppControlFrame,
+        properties: &'a ControlProperties,
+        classic: bool,
+    ) -> Self {
         Self {
+            classic,
             frame,
             tag: properties.tag.as_deref().unwrap_or_default(),
             handle_visibility: properties.handle_visibility(),
@@ -253,8 +263,9 @@ impl<'a> Observed<'a> {
         }
     }
 
-    fn before(frame: &'a AppControlFrame, snapshot: &'a LanguageSnapshot) -> Self {
+    fn before(frame: &'a AppControlFrame, snapshot: &'a LanguageSnapshot, classic: bool) -> Self {
         Self {
+            classic,
             frame,
             tag: snapshot.tag.as_deref().unwrap_or_default(),
             handle_visibility: snapshot.handle_visibility,
@@ -337,9 +348,10 @@ impl ControlWaiters {
         language_before: &LanguageSnapshot,
         after: &AppControlFrame,
         properties_after: &ControlProperties,
+        classic: bool,
     ) -> ControlWakeups {
-        let before = Observed::before(before, language_before);
-        let after = Observed::current(after, properties_after);
+        let before = Observed::before(before, language_before, classic);
+        let after = Observed::current(after, properties_after, classic);
         let mut ready = Vec::new();
         self.0.retain(|waiter| {
             let Some(watch) = waiter.upgrade() else {
@@ -518,7 +530,11 @@ impl AppControlWaitRequest {
             if let Some((property, expected)) = &condition {
                 let control = HierarchyControl::at(state, runtime.local_identity(), slot, NAME)?;
                 let current = property
-                    .read(Observed::current(control.frame, &control.entry.properties))
+                    .read(Observed::current(
+                        control.frame,
+                        &control.entry.properties,
+                        control.entry.class == runmat_types::standard::UI_CONTROL,
+                    ))
                     .ok_or_else(|| {
                         failure(NAME, "this control does not have the selected property")
                     })?;

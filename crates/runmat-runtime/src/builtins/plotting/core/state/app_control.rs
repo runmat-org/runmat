@@ -1367,9 +1367,13 @@ fn update_frame_with_properties<T>(
                 ))]
                 {
                     wakeups = before.map(|before| {
-                        entry
-                            .waiters
-                            .latch_commit(original, &before, original, &entry.properties)
+                        entry.waiters.latch_commit(
+                            original,
+                            &before,
+                            original,
+                            &entry.properties,
+                            entry.class == runmat_types::standard::UI_CONTROL,
+                        )
                     });
                 }
                 displaced
@@ -1489,9 +1493,13 @@ fn commit_control_update<T>(
             .iter()
             .find(|frame| frame.slot == slot);
         before.zip(after).map(|(before, after)| {
-            entry
-                .waiters
-                .latch_commit(before, &language_before, after, &entry.properties)
+            entry.waiters.latch_commit(
+                before,
+                &language_before,
+                after,
+                &entry.properties,
+                entry.class == runmat_types::standard::UI_CONTROL,
+            )
         })
     });
     drop(guard);
