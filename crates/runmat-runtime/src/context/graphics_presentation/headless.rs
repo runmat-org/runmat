@@ -41,7 +41,7 @@ impl RuntimeGraphicsPresentationService for HeadlessGraphicsPresentation {
 
     fn prepare_flush_in_context(
         &self,
-        runtime: &super::RuntimeContext,
+        runtime: &crate::context::RuntimeContext,
         request: GraphicsFlushRequest,
     ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
         Ok(Box::pin(HeadlessFlush {
@@ -62,7 +62,7 @@ type CallbackDrain = Pin<Box<dyn Future<Output = Result<(), RuntimeError>>>>;
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 fn session_callback_drain(
-    runtime: &super::RuntimeContext,
+    runtime: &crate::context::RuntimeContext,
     request: GraphicsFlushRequest,
 ) -> Option<CallbackDrain> {
     if request.callbacks != GraphicsCallbackPolicy::Process {
@@ -78,7 +78,7 @@ fn session_callback_drain(
         queue
             .process_selected_drawnow(&runtime)
             .await
-            .map_err(super::GraphicsCallbackDriveError::into_runtime_error)
+            .map_err(crate::context::GraphicsCallbackDriveError::into_runtime_error)
     }))
 }
 
@@ -87,7 +87,7 @@ fn session_callback_drain(
     all(feature = "plot-web", target_arch = "wasm32")
 )))]
 fn session_callback_drain(
-    _runtime: &super::RuntimeContext,
+    _runtime: &crate::context::RuntimeContext,
     _request: GraphicsFlushRequest,
 ) -> Option<CallbackDrain> {
     None
