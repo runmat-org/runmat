@@ -16,6 +16,7 @@ use runmat_macros::runtime_builtin;
 use runmat_value::{CellArray, NumericDType, ObjectInstance, StructValue, Tensor, Value};
 
 pub(in crate::builtins::deep_learning) mod admission;
+pub(in crate::builtins) mod bert;
 mod caffe;
 mod classification;
 mod construction;

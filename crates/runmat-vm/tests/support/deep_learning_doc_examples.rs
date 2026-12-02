@@ -1209,3 +1209,102 @@ classdef Counter
     end
 end
 "#;
+
+/// bertTokenizer and its methods: the R2026a doc examples
+/// (https://www.mathworks.com/help/textanalytics/ref/berttokenizer.html and
+/// the encode, decode, encodeTokens and subwordTokenize pages). The pages
+/// load BERT-Base with `bert`; these scripts build a tokenizer whose
+/// vocabulary holds the same subwords, so the codes are positions in it.
+/// `decode` captures its display with a script-level `evalc`, because the
+/// documented code reads `tokenizer` and `tokenCodes` from the script
+/// workspace, which `expectDisplay`'s function workspace cannot see.
+pub const BERT_TOKENIZER_EXAMPLES: &[(&str, &str)] = &[
+    (
+        "bertTokenizer",
+        "expectDisplay('vocabulary = [\"math\" \"science\" \"engineering\" \"[PAD]\" \"[CLS]\" \"[UNK]\" \"[SEP]\"]; tokenizer = bertTokenizer(vocabulary)', { ...\n\
+             '  bertTokenizer with properties:', '', ...\n\
+             '        IgnoreCase: 1', ...\n\
+             '      StripAccents: 1', ...\n\
+             '      PaddingToken: \"[PAD]\"', ...\n\
+             '       PaddingCode: 4', ...\n\
+             '        StartToken: \"[CLS]\"', ...\n\
+             '         StartCode: 5', ...\n\
+             '      UnknownToken: \"[UNK]\"', ...\n\
+             '       UnknownCode: 6', ...\n\
+             '    SeparatorToken: \"[SEP]\"', ...\n\
+             '     SeparatorCode: 7', ...\n\
+             '       ContextSize: 512', ...\n\
+             '         NumTokens: 7'});\n\
+         t = bertTokenizer({'a','[PAD]','[CLS]','[UNK]','[SEP]','<s>'}, IgnoreCase=false, StripAccents=false, ContextSize=64, StartToken=\"<s>\");\n\
+         assert(~t.IgnoreCase && ~t.StripAccents && t.ContextSize == 64 && t.StartCode == 6);\n\
+         try\n\
+             bertTokenizer([\"a\" \"[PAD]\" \"[CLS]\" \"[SEP]\"]);\n\
+             error('expected a missing-token error');\n\
+         catch err\n\
+             assert(strcmp(err.identifier, 'RunMat:bertTokenizer:InvalidVocabulary'), err.identifier);\n\
+         end\n\
+         try\n\
+             bertTokenizer([\"a\" \"a\" \"[PAD]\" \"[CLS]\" \"[UNK]\" \"[SEP]\"]);\n\
+             error('expected a repeated-entry error');\n\
+         catch err\n\
+             assert(contains(err.message, 'repeated'), err.message);\n\
+         end\n",
+    ),
+    (
+        "encode",
+        "vocabulary = [\"[PAD]\" \"[UNK]\" \"[CLS]\" \"[SEP]\" \"bid\" \"##ire\" \"##ction\" \"##al\" \"en\" \"##code\" \"##r\" \"representations\" \"from\" \"transformers\"];\n\
+         tokenizer = bertTokenizer(vocabulary);\n\
+         str = \"Bidirectional Encoder Representations from Transformers\";\n\
+         [tokenCodes,segments] = encode(tokenizer,str);\n\
+         assert(isequal(tokenCodes, {[3 5 6 7 8 9 10 11 12 13 14 4]}));\n\
+         assert(isequal(segments, {ones(1,12)}));\n\
+         [c, s] = tokenizer.encode([\"from\"; \"transformers\"], [\"bid\"; \"from\"]);\n\
+         assert(isequal(size(c), [2 1]) && isequal(c{2}, [3 14 4 13 4]) && isequal(s{1}, [1 1 1 2 2]));\n\
+         c = encode(tokenizer, 'from xyz', AddSpecialTokens=false);\n\
+         assert(isequal(c, {[13 2]}));\n",
+    ),
+    (
+        "decode",
+        "vocabulary = [\"[PAD]\" \"[UNK]\" \"[CLS]\" \"[SEP]\" \"bid\" \"##ire\" \"##ction\" \"##al\" \"en\" \"##code\" \"##r\" \"representations\" \"from\" \"transformers\"];\n\
+         tokenizer = bertTokenizer(vocabulary);\n\
+         tokenCodes = [3 5 6 7 8 9 10 11 12 13 14 4];\n\
+         text = evalc('str = decode(tokenizer,tokenCodes)');\n\
+         assert(contains(text, '\"[CLS] bidirectional encoder representations from transformers [SEP]\"'), text);\n\
+         assert(str == \"[CLS] bidirectional encoder representations from transformers [SEP]\");\n\
+         assert(decode(tokenizer, int32([13 14])) == \"from transformers\");\n\
+         s = decode(tokenizer, encode(tokenizer, [\"from\" \"bid\"]));\n\
+         assert(isequal(s, [\"[CLS] from [SEP]\" \"[CLS] bid [SEP]\"]));\n\
+         try\n\
+             decode(tokenizer, 99);\n\
+             error('expected an out-of-range error');\n\
+         catch err\n\
+             assert(strcmp(err.identifier, 'RunMat:decode:InvalidInput'), err.identifier);\n\
+         end\n",
+    ),
+    (
+        "subwordTokenize",
+        "vocabulary = [\"[PAD]\" \"[UNK]\" \"[CLS]\" \"[SEP]\" \"bid\" \"##ire\" \"##ction\" \"##al\" \"en\" \"##code\" \"##r\" \"representations\" \"from\" \"transformers\"];\n\
+         tokenizer = bertTokenizer(vocabulary);\n\
+         str = \"Bidirectional Encoder Representations from Transformers\";\n\
+         subwords = subwordTokenize(tokenizer,str);\n\
+         assert(isequal(subwords, {[\"[CLS]\" \"bid\" \"##ire\" \"##ction\" \"##al\" \"en\" \"##code\" \"##r\" \"representations\" \"from\" \"transformers\" \"[SEP]\"]}));\n\
+         subwords = subwordTokenize(tokenizer, \"from\", \"bid\", AddSpecialTokens=false);\n\
+         assert(isequal(subwords, {[\"from\" \"bid\"]}));\n\
+         words = wordTokenize(tokenizer, {'Hello, World!'; 'Résumé'});\n\
+         assert(isequal(words{1}, [\"hello\" \",\" \"world\" \"!\"]) && isequal(words{2}, \"resume\"));\n",
+    ),
+    (
+        "encodeTokens",
+        "vocabulary = [\"[PAD]\" \"[UNK]\" \"[CLS]\" \"[SEP]\" \"bid\" \"##ire\" \"##ction\" \"##al\" \"en\" \"##code\" \"##r\" \"representations\" \"from\" \"transformers\"];\n\
+         tokenizer = bertTokenizer(vocabulary);\n\
+         tokens = [\"Bidirectional\" \"Encoder\" \"Representations\" \"from\" \"Transformers\"];\n\
+         [tokenCodes,segments] = encodeTokens(tokenizer,tokens);\n\
+         assert(isequal(tokenCodes, {[3 5 6 7 8 9 10 11 12 13 14 4]}));\n\
+         assert(isequal(segments, {ones(1,12)}));\n\
+         [c, s, idx] = encodeTokens(tokenizer, [\"from\" \"Bidirectional\"], [\"transformers\"]);\n\
+         assert(isequal(c{1}, [3 13 5 6 7 8 4 14 4]) && isequal(s{1}, [1 1 1 1 1 1 1 2 2]));\n\
+         assert(isequaln(idx, [NaN 1 2 2 2 2 NaN 1 NaN]));\n\
+         c = encodeTokens(tokenizer, tokenizedDocument([\"from bid\"; \"transformers\"]), AddSpecialTokens=false);\n\
+         assert(isequal(c, {[13 5]; 14}));\n",
+    ),
+];

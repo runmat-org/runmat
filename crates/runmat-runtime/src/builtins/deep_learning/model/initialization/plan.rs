@@ -39,6 +39,8 @@ fn initializer_property(role: ParameterRole) -> &'static str {
         ParameterRole::Scale => "ScaleInitializer",
         ParameterRole::Offset => "OffsetInitializer",
         ParameterRole::Alpha => "AlphaInitializer",
+        ParameterRole::Attention(part) if part.is_bias() => "BiasInitializer",
+        ParameterRole::Attention(_) => "WeightsInitializer",
     }
 }
 
@@ -49,6 +51,7 @@ fn default_initializer(kind: DeepLearningLayerKind, role: ParameterRole) -> Buil
             I::UnitForget
         }
         (_, ParameterRole::Bias | ParameterRole::Offset | ParameterRole::Alpha) => I::Zeros,
+        (_, ParameterRole::Attention(part)) if part.is_bias() => I::Zeros,
         (_, ParameterRole::Scale) => I::Ones,
         (_, ParameterRole::RecurrentWeights) => I::Orthogonal,
         _ => I::Glorot,
@@ -103,6 +106,11 @@ fn parse_initializer(
         ParameterRole::Weights | ParameterRole::InputWeights | ParameterRole::RecurrentWeights => {
             !matches!(builtin, BuiltinInitializer::UnitForget)
         }
+        ParameterRole::Attention(part) if part.is_bias() => matches!(
+            builtin,
+            BuiltinInitializer::Zeros | BuiltinInitializer::Ones | BuiltinInitializer::NarrowNormal
+        ),
+        ParameterRole::Attention(_) => !matches!(builtin, BuiltinInitializer::UnitForget),
         ParameterRole::Bias
             if matches!(
                 kind,

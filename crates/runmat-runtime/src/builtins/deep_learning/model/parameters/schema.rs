@@ -11,6 +11,54 @@ pub(in crate::builtins::deep_learning) enum ParameterRole {
     Offset,
     /// PReLU scaling of nonpositive inputs.
     Alpha,
+    /// Self-attention projections.
+    Attention(AttentionParameter),
+}
+
+/// The learnables of a self-attention layer.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(in crate::builtins::deep_learning) enum AttentionParameter {
+    QueryWeights,
+    KeyWeights,
+    ValueWeights,
+    OutputWeights,
+    QueryBias,
+    KeyBias,
+    ValueBias,
+    OutputBias,
+}
+
+impl AttentionParameter {
+    pub(in crate::builtins::deep_learning) const ALL: [Self; 8] = [
+        Self::QueryWeights,
+        Self::KeyWeights,
+        Self::ValueWeights,
+        Self::OutputWeights,
+        Self::QueryBias,
+        Self::KeyBias,
+        Self::ValueBias,
+        Self::OutputBias,
+    ];
+
+    pub(in crate::builtins::deep_learning) fn name(self) -> &'static str {
+        match self {
+            Self::QueryWeights => "QueryWeights",
+            Self::KeyWeights => "KeyWeights",
+            Self::ValueWeights => "ValueWeights",
+            Self::OutputWeights => "OutputWeights",
+            Self::QueryBias => "QueryBias",
+            Self::KeyBias => "KeyBias",
+            Self::ValueBias => "ValueBias",
+            Self::OutputBias => "OutputBias",
+        }
+    }
+
+    pub(in crate::builtins::deep_learning) fn is_bias(self) -> bool {
+        matches!(
+            self,
+            Self::QueryBias | Self::KeyBias | Self::ValueBias | Self::OutputBias
+        )
+    }
 }
 
 impl ParameterRole {
@@ -23,6 +71,7 @@ impl ParameterRole {
             Self::Scale => "Scale",
             Self::Offset => "Offset",
             Self::Alpha => "Alpha",
+            Self::Attention(part) => part.name(),
         }
     }
 
@@ -35,7 +84,10 @@ impl ParameterRole {
             "Scale" => Some(Self::Scale),
             "Offset" => Some(Self::Offset),
             "Alpha" => Some(Self::Alpha),
-            _ => None,
+            other => AttentionParameter::ALL
+                .into_iter()
+                .find(|part| part.name() == other)
+                .map(Self::Attention),
         }
     }
 }
