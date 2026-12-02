@@ -251,6 +251,7 @@ async fn data_family_documented_forms_execute_in_browser() {
         ("extract_forms.m", EXTRACT_FORMS),
         ("extract_missing.m", EXTRACT_MISSING),
         ("writestruct_forms.m", WRITESTRUCT_FORMS),
+        ("parquetwrite_forms.m", PARQUETWRITE_FORMS),
         ("data_defects_round_four.m", DATA_DEFECTS_ROUND_FOUR),
         ("duration_forms.m", DURATION_FORMS),
         ("zoned_datetime_forms.m", ZONED_DATETIME_FORMS),

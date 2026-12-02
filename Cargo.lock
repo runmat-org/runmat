@@ -8581,6 +8581,7 @@ name = "runmat"
 version = "0.7.2"
 dependencies = [
  "anyhow",
+ "arboard",
  "atty",
  "base64 0.22.1",
  "chrono",

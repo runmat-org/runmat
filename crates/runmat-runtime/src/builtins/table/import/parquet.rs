@@ -18,9 +18,10 @@ pub(in crate::builtins::table) use selected::{
     ParquetParallelFile, PinnedParquetBatches, PreparedParquetInput, ReadSelection, ReadUnit,
 };
 mod timetable;
+mod write_axis;
 use super::parquet_category::{self, CategoryColumn};
 pub(in crate::builtins::table) use controls::ParquetReadOptions;
-pub(in crate::builtins::table) use timetable::{
+pub(in crate::builtins::table) use write_axis::{
     parquet_write_axis, parquet_write_row_names, ParquetWriteAxis, PARQUET_AXIS_METADATA,
 };
 

@@ -63,10 +63,34 @@ impl From<ClipboardWireResponse> for ClipboardResponse {
     }
 }
 
+/// A session clipboard selected by a local application, such as the CLI's
+/// operating-system clipboard. Installing it leaves console, interaction and
+/// document services unchanged. Workers never inherit it from a session.
+pub trait RuntimeClipboardService {
+    /// Start on first poll. A write the platform accepted is not undone by drop.
+    fn request_clipboard(
+        &self,
+        request: Rc<ClipboardRequest>,
+    ) -> super::RuntimeServiceFuture<Result<ClipboardResponse, RuntimeError>>;
+}
+
 pub(crate) async fn request(
     runtime: &RuntimeContext,
     request: Rc<ClipboardRequest>,
 ) -> Result<ClipboardResponse, RuntimeError> {
+    // A session port does not become worker authority through an invocation
+    // clone; a worker's separately installed host still applies.
+    if let Some(service) = runtime
+        .service_ports()
+        .clipboard()
+        .filter(|_| runtime.execution_assignment().is_none())
+    {
+        return runtime
+            .cpu_cooperation()
+            .await_cancellable(async { service.request_clipboard(request).await })
+            .await
+            .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
+    }
     let host = runtime.service_ports().host().ok_or_else(unavailable)?;
     runtime
         .cpu_cooperation()

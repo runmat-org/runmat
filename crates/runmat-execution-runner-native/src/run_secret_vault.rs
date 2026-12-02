@@ -131,6 +131,9 @@ pub(crate) struct RelayedSecretVault {
 struct RelayedShared {
     outgoing: tokio::sync::mpsc::Sender<SecretWire>,
     pending: Mutex<Option<oneshot::Sender<SecretWire>>>,
+    /// Blocking relay callers (local worker processes under this attempt)
+    /// take turns: the driver route carries one request at a time.
+    relay_turn: Mutex<()>,
 }
 
 impl RelayedSecretVault {
@@ -141,6 +144,7 @@ impl RelayedSecretVault {
                 shared: Arc::new(RelayedShared {
                     outgoing,
                     pending: Mutex::new(None),
+                    relay_turn: Mutex::new(()),
                 }),
             },
             receiver,
@@ -204,6 +208,28 @@ impl RuntimeSecretVault for RelayedSecretVault {
                 .map_err(|_| transport("the driver route stopped"))?;
             parse_reply(&request, &reply.0)
         })
+    }
+
+    fn relay(&self) -> Option<Arc<dyn SecretVaultRelay>> {
+        Some(Arc::new(self.clone()))
+    }
+}
+
+/// Local worker processes started under a remote attempt (a Graph attempt's
+/// isolated child, or a parfor pool inside it) reach the run owner's vault
+/// through the same driver route. Callers run this on a blocking thread.
+impl SecretVaultRelay for RelayedSecretVault {
+    fn request(&self, request: SecretVaultRequest) -> Result<SecretVaultReply, SecretVaultError> {
+        let _turn = self
+            .shared
+            .relay_turn
+            .lock()
+            .map_err(|_| transport("the relay is unavailable"))?;
+        futures::executor::block_on(RuntimeSecretVault::request(
+            self,
+            request,
+            CancellationToken::default(),
+        ))
     }
 }
 
@@ -318,6 +344,51 @@ mod tests {
         drop(outgoing);
         let stopped = RuntimeSecretVault::request(&vault, read_request("Team/Api"), token).await;
         assert!(matches!(stopped, Err(SecretVaultError::HostFailure(_))));
+    }
+
+    /// A worker process under a remote attempt (the Graph child, or a pool
+    /// inside it) asks through the attempt's blocking relay; the request goes
+    /// to the driver route and the driver's answer comes back.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn attempt_vault_relays_blocking_worker_requests_to_the_driver() {
+        let (vault, mut outgoing) = RelayedSecretVault::new();
+        let driver = vault.clone();
+        let source = runmat_runtime::context::MemorySecretVault::new();
+        source
+            .relay()
+            .unwrap()
+            .request(SecretVaultRequest::Write {
+                name: runmat_runtime::context::SecretName::parse("Team/Api").unwrap(),
+                value: runmat_runtime::context::SecretValue::new("value-3".into()).unwrap(),
+                overwrite: false,
+            })
+            .unwrap();
+        let relay = source.relay();
+        let served = tokio::spawn(async move {
+            for _ in 0..2 {
+                let request = outgoing.recv().await.expect("worker request");
+                driver
+                    .complete(answer(relay.as_ref(), &request))
+                    .expect("one live request");
+            }
+        });
+        let blocking = RuntimeSecretVault::relay(&vault).expect("attempt vault relays");
+        let replies = tokio::task::spawn_blocking(move || {
+            (
+                blocking.request(read_request("Team/Api")),
+                blocking.request(SecretVaultRequest::Exists(
+                    runmat_runtime::context::SecretName::parse("Team/Absent").unwrap(),
+                )),
+            )
+        })
+        .await
+        .unwrap();
+        match replies.0 {
+            Ok(SecretVaultReply::Value(value)) => assert_eq!(value.expose(), "value-3"),
+            other => panic!("unexpected reply kind: {}", other.is_ok()),
+        }
+        assert!(matches!(replies.1, Ok(SecretVaultReply::Exists(false))));
+        served.await.unwrap();
     }
 
     #[test]

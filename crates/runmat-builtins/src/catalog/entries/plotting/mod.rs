@@ -33,6 +33,7 @@ mod view;
 mod waitbar;
 mod drawnow;
 mod movegui;
+mod waitfor;
 mod app_controls;
 mod axes_controls;
 mod line;
@@ -180,6 +181,7 @@ pub use self::textscatter3::*;
 pub use self::triplot::*;
 pub use self::view::*;
 pub use self::waitbar::*;
+pub use self::waitfor::*;
 pub use self::wordcloud::*;
 pub use self::zoom::*;
 
@@ -216,6 +218,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(print::ENTRIES.iter().copied());
     values.extend(drawnow::ENTRIES.iter().copied());
     values.extend(movegui::ENTRIES.iter().copied());
+    values.extend(waitfor::ENTRIES.iter().copied());
     values.extend(app_controls::ENTRIES.iter().copied());
     axes_controls::extend_entries(values);
     line::extend_entries(values);

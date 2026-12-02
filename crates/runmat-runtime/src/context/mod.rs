@@ -327,7 +327,7 @@ pub use graphics_presentation::{
 pub(crate) use host_clipboard::{
     request as request_clipboard, unavailable as clipboard_unavailable,
 };
-pub use host_clipboard::{ClipboardRequest, ClipboardResponse};
+pub use host_clipboard::{ClipboardRequest, ClipboardResponse, RuntimeClipboardService};
 pub(crate) use host_dialog::{
     ask_question, input_unavailable, question_unavailable, request_input, select_directory,
     select_file_open, select_file_save,

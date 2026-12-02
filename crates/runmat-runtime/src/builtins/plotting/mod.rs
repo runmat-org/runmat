@@ -151,6 +151,8 @@ pub(crate) mod isgraphics;
 ))]
 #[path = "ops/waitfor.rs"]
 mod waitfor;
+#[path = "ops/waitfor_builtin.rs"]
+pub(crate) mod waitfor_builtin;
 #[path = "ops/ishandle.rs"]
 pub(crate) mod ishandle;
 #[path = "ops/legend.rs"]

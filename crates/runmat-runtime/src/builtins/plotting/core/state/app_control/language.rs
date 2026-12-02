@@ -1232,13 +1232,7 @@ fn edit<'a>(
                 classic_range_changed = true;
             }
             "tag" => edited.tag = Some(text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?),
-            "handlevisibility" => {
-                let value = text(value, 16, name)?;
-                edited.handle_visibility =
-                    Some(GraphicsHandleVisibility::parse(&value).ok_or_else(|| {
-                        failure(name, "HandleVisibility must be 'on', 'callback' or 'off'")
-                    })?);
-            }
+            "handlevisibility" => edited.handle_visibility = Some(handle_visibility(value, name)?),
             "text" if frame.kind.has_styled_text() => {
                 frame.text = label_text::display(value, name)?;
                 edited.label_text = Some(value);
@@ -1637,6 +1631,15 @@ pub(in super::super) fn parse_color(value: &Value, name: &'static str) -> Builti
     } else {
         Err(failure(name, "RGB components must be in [0, 1]"))
     }
+}
+
+pub(super) fn handle_visibility(
+    value: &Value,
+    name: &'static str,
+) -> BuiltinResult<GraphicsHandleVisibility> {
+    let value = text(value, 16, name)?;
+    GraphicsHandleVisibility::parse(&value)
+        .ok_or_else(|| failure(name, "HandleVisibility must be 'on', 'callback' or 'off'"))
 }
 
 pub(super) fn on_off(value: &Value, name: &'static str) -> BuiltinResult<bool> {

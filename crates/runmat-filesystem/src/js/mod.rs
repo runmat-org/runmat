@@ -9,6 +9,7 @@ mod convert;
 mod handle;
 mod provider;
 mod scratch;
+mod staged;
 mod workspace_streaming;
 
 pub use provider::JsFsProvider;

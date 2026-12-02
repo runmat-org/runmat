@@ -5,6 +5,7 @@ use runmat_runtime::context::{RuntimeGraphicsCallbackQueue, RuntimeStartupMode};
 use std::future::Future;
 
 pub(crate) mod future;
+pub(crate) mod clipboard;
 pub(crate) mod external_web;
 
 use crate::diagnostics::{parser_compat, resolved_error_namespace};

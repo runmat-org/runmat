@@ -59,6 +59,7 @@ pub(super) async fn execute(
             maximum_wall_millis: allocation.maximum_wall_millis,
             host: None,
             console_budget: None,
+            secret_relay: None,
         },
         CancellationInput::Watch(&mut cancellation),
     )
@@ -75,6 +76,7 @@ pub(in crate::remote) async fn execute_remote_attempt(
     task_resources: runmat_execution::resource::ResourceRequest,
     cancellation: CancellationToken,
     console_budget: Option<runmat_execution::console::ConsoleBudget>,
+    secret_vault: crate::run_secret_vault::RelayedSecretVault,
 ) -> NativeExecutionResult<RemotePoolExecutionOutcome> {
     let crate::remote::worker_execution::GraphAttemptContext {
         run_identity,
@@ -165,6 +167,10 @@ pub(in crate::remote) async fn execute_remote_attempt(
             maximum_wall_millis: task_resources.max_wall_millis,
             host: Some(host),
             console_budget,
+            // The isolated Graph process asks this attempt for secrets; the
+            // attempt relays each request to the driver, which answers from
+            // the run owner's vault.
+            secret_relay: Some(std::sync::Arc::new(secret_vault)),
         },
         CancellationInput::Token(cancellation),
     )
@@ -208,6 +214,7 @@ struct OwnedGraphAttempt {
     maximum_wall_millis: u64,
     host: Option<runmat_execution::host::ExecutionHostInventory>,
     console_budget: Option<runmat_execution::console::ConsoleBudget>,
+    secret_relay: Option<std::sync::Arc<dyn runmat_runtime::context::SecretVaultRelay>>,
 }
 
 async fn run_owned_attempt(
@@ -223,6 +230,7 @@ async fn run_owned_attempt(
         maximum_wall_millis,
         host,
         console_budget,
+        secret_relay,
     } = attempt;
     if cancellation.is_cancelled() {
         return Ok(Err(
@@ -272,6 +280,7 @@ async fn run_owned_attempt(
             request,
             retry: RetryPolicy::Never,
             task: None,
+            secret_relay,
         },
         None,
     )?;

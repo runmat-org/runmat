@@ -1660,6 +1660,12 @@ fn update_frame_with_properties<T>(
         if properties.has_replacement() {
             // Commit nonvisual values under the same selection and callback
             // authority as a scene edit, without publishing a new frame.
+            #[cfg(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            let wakeups;
             let displaced = {
                 let mut guard = registry();
                 let state = selection
@@ -1676,8 +1682,37 @@ fn update_frame_with_properties<T>(
                     .app_controls
                     .get_mut(&slot)
                     .expect("selected control exists under the registry guard");
-                properties.replace_present(&mut entry.properties)
+                #[cfg(any(
+                    test,
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                ))]
+                let before = entry.waiters.capture_language(&entry.properties);
+                let displaced = properties.replace_present(&mut entry.properties);
+                // Tag and HandleVisibility commit without a scene successor;
+                // their waiters latch here, under the same registry guard.
+                #[cfg(any(
+                    test,
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                ))]
+                {
+                    wakeups = before.map(|before| {
+                        entry
+                            .waiters
+                            .latch_commit(original, &before, original, &entry.properties)
+                    });
+                }
+                displaced
             };
+            #[cfg(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            if let Some(wakeups) = wakeups {
+                wakeups.wake();
+            }
             drop(displaced);
         } else {
             selection
@@ -1770,19 +1805,24 @@ fn commit_control_update<T>(
     // at publication without consulting the allocation provider again.
     work.check_invocation()?;
     let state = get_state_mut(&mut guard, figure);
-    let old = replace_entry(
-        state
-            .app_controls
-            .get_mut(&slot)
-            .expect("selected control exists under the registry guard"),
-    );
+    let entry = state
+        .app_controls
+        .get_mut(&slot)
+        .expect("selected control exists under the registry guard");
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    let language_before = entry.waiters.capture_language(&entry.properties);
+    let old = replace_entry(entry);
     let scene = publish_with_successor(state, candidate, figure, parent, mutation, &predecessor);
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
-    let wakeups = latch_control_waiters(state, source, scene.figure());
+    let wakeups = latch_control_waiters(state, source, scene.figure(), slot, language_before);
     drop(guard);
     #[cfg(any(
         test,
@@ -1804,6 +1844,8 @@ fn latch_control_waiters(
     state: &mut FigureState,
     before: &Figure,
     after: &Figure,
+    committed: u32,
+    mut committed_language: Option<wait::LanguageSnapshot>,
 ) -> Vec<wait::ControlWakeups> {
     let mut ready = Vec::new();
     let mut original = [None; runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE];
@@ -1811,14 +1853,32 @@ fn latch_control_waiters(
         original[frame.slot as usize] = Some(frame);
     }
     for frame in after.app_control_frames() {
-        if let Some(entry) = state
+        let Some(entry) = state
             .app_controls
             .get_mut(&frame.slot)
             .filter(|entry| entry.waiters.has_waiters())
-        {
-            if let Some(before) = original[frame.slot as usize].filter(|before| *before != frame) {
-                ready.push(entry.waiters.latch_commit(before, frame));
-            }
+        else {
+            continue;
+        };
+        let Some(previous) = original[frame.slot as usize] else {
+            continue;
+        };
+        // The committed control may change only language properties (Tag,
+        // HandleVisibility, edit-field Value); siblings change only frames
+        // (a grouped radio selection), so their language is unchanged.
+        let language = if frame.slot == committed {
+            committed_language.take()
+        } else if previous != frame {
+            entry.waiters.capture_language(&entry.properties)
+        } else {
+            None
+        };
+        if let Some(language) = language {
+            ready.push(
+                entry
+                    .waiters
+                    .latch_commit(previous, &language, frame, &entry.properties),
+            );
         }
     }
     ready

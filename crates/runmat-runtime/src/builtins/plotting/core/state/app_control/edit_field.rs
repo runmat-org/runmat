@@ -72,6 +72,22 @@ impl EditFieldState {
         Self::Numeric(NumericState::default())
     }
 
+    /// The numeric field's `Limits` endpoints, for `waitfor(field,'Limits')`.
+    #[cfg_attr(
+        not(any(
+            test,
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )),
+        allow(dead_code)
+    )] // read by the waitfor owners
+    pub(super) fn numeric_limits(&self) -> Option<[f64; 2]> {
+        match self {
+            Self::Numeric(state) => Some(state.bounds.endpoints),
+            Self::Text(_) => None,
+        }
+    }
+
     pub(super) fn value(&self) -> EditFieldValue {
         match self {
             Self::Text(state) => EditFieldValue::Text(state.value.clone()),
@@ -1068,7 +1084,7 @@ fn is_empty_numeric(value: &Value) -> bool {
     matches!(value, Value::Tensor(tensor) if tensor.shape() == [0, 0] && tensor.validate_shape().is_ok())
 }
 
-fn limit_pair(value: &Value) -> BuiltinResult<[f64; 2]> {
+pub(super) fn limit_pair(value: &Value) -> BuiltinResult<[f64; 2]> {
     let invalid = || {
         failure(
             NAME,

@@ -815,6 +815,21 @@ impl RunMatSession {
         Ok(())
     }
 
+    /// Select this session's clipboard (for example the operating-system
+    /// clipboard of a local CLI) without replacing console, interaction or
+    /// graphics. Worker invocations do not inherit it.
+    pub fn install_clipboard_service(
+        &mut self,
+        service: Rc<dyn runmat_runtime::context::RuntimeClipboardService>,
+    ) {
+        let ports = self
+            .runtime_context
+            .service_ports()
+            .clone()
+            .with_clipboard(service);
+        self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
+    }
+
     /// Select a browser launcher without replacing console, interaction or
     /// graphics. Local file launch still requires a separate filesystem grant.
     pub fn install_external_web_service(

@@ -1846,3 +1846,58 @@ async fn property_inspector_edits_from_the_page_reach_the_inspected_objects() {
         "{closed:?}"
     );
 }
+
+/// waitfor.html: the three documented forms return in the browser when the
+/// app-control property already matches (Text, edit-field Value, Limits and
+/// check-box Value), and immediately for a deleted control, a closed Figure
+/// or an invalid handle. These outcomes need no foreground app input; a wait
+/// that would have to suspend in a run without that input reports it.
+#[wasm_bindgen_test(async)]
+async fn waitfor_documented_forms_return_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let _bound = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Wait', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+lbl = uilabel(fig, 'Text', 'Done');
+waitfor(lbl, 'Text', 'Done');
+ef = uieditfield(fig, 'numeric', 'Value', 5, 'Limits', [0 10]);
+waitfor(ef, 'Value', 5);
+waitfor(ef, 'Limits', [0 10]);
+tf = uieditfield(fig, 'Value', 'ok');
+waitfor(tf, 'Value', 'ok');
+cb = uicheckbox(fig, 'Value', true);
+waitfor(cb, 'Value', 1);
+delete(lbl);
+waitfor(lbl);
+waitfor(lbl, 'Text');
+waitfor(lbl, 'Text', 'never');
+f = figure('Visible', 'off');
+close(f);
+waitfor(f);
+waitfor(f, 'Visible');
+waitfor(f, 'Visible', 'on');
+waitfor(98765);
+caught = false;
+try
+    waitfor(tf, 'Value', 'other');
+catch err
+    caught = strcmp(err.identifier, 'RunMat:waitfor:BrowserForegroundUnavailable');
+end
+assert(caught);
+caught = false;
+try
+    waitfor('not a handle');
+catch err
+    caught = strcmp(err.identifier, 'RunMat:waitfor:InvalidArguments');
+end
+assert(caught);
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+}

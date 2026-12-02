@@ -1,6 +1,7 @@
 //! Observe the original app-control entry across committed scene successors.
 
 use super::super::receiver_wait::FigureWaitOutcome;
+use super::edit_field::EditFieldValue;
 use super::*;
 use crate::execution::await_cancellable_with_token;
 use futures::future::poll_fn;
@@ -17,6 +18,10 @@ enum Property {
     Value,
     Visible,
     Enable,
+    Tag,
+    HandleVisibility,
+    Text,
+    Limits,
 }
 
 impl Property {
@@ -28,25 +33,195 @@ impl Property {
             Ok(Self::Visible)
         } else if name.eq_ignore_ascii_case("Enable") {
             Ok(Self::Enable)
+        } else if name.eq_ignore_ascii_case("Tag") {
+            Ok(Self::Tag)
+        } else if name.eq_ignore_ascii_case("HandleVisibility") {
+            Ok(Self::HandleVisibility)
+        } else if name.eq_ignore_ascii_case("Text") {
+            Ok(Self::Text)
+        } else if name.eq_ignore_ascii_case("Limits") {
+            Ok(Self::Limits)
         } else {
             Err(failure(NAME, "this control property is not observable"))
         }
     }
 
-    fn read(self, frame: &AppControlFrame) -> Option<bool> {
+    fn parse_target(self, value: &Value) -> BuiltinResult<Target> {
+        match self {
+            Self::Tag => language::text(
+                value,
+                runmat_plot::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES,
+                NAME,
+            )
+            .map(Target::Tag),
+            Self::HandleVisibility => {
+                language::handle_visibility(value, NAME).map(Target::HandleVisibility)
+            }
+            Self::Text => language::text(
+                value,
+                runmat_plot::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES,
+                NAME,
+            )
+            .map(Target::Text),
+            Self::Limits => super::edit_field::limit_pair(value).map(Target::Limits),
+            // A toggle's Value is logical, a text field's Value is text and a
+            // numeric field's Value is a number or []. The control kind is
+            // read under the registry lock, so keep every reading that parses.
+            Self::Value => {
+                let boolean = language::on_off(value, NAME).ok();
+                let text = matches!(value, Value::CharArray(_) | Value::String(_))
+                    .then(|| {
+                        language::text(
+                            value,
+                            runmat_plot::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES,
+                            NAME,
+                        )
+                    })
+                    .transpose()?;
+                let number = match value {
+                    Value::Tensor(tensor) if tensor.is_empty() => Some(None),
+                    Value::CharArray(_) | Value::String(_) => None,
+                    _ => language::number(value, NAME).ok().map(Some),
+                };
+                if boolean.is_none() && text.is_none() && number.is_none() {
+                    return Err(failure(
+                        NAME,
+                        "Value must be logical, text, a number, or []",
+                    ));
+                }
+                Ok(Target::Value {
+                    boolean,
+                    text,
+                    number,
+                })
+            }
+            Self::Visible | Self::Enable => language::on_off(value, NAME).map(Target::Boolean),
+        }
+    }
+
+    fn read<'a>(self, state: Observed<'a>) -> Option<PropertyValue<'a>> {
+        let frame = state.frame;
         match (self, frame.kind) {
-            (Self::Value, kind) => kind.value(),
-            (Self::Visible, kind) if kind != AppControlKind::Tab => Some(frame.visible),
+            (Self::Value, AppControlKind::TextEditField | AppControlKind::NumericEditField) => {
+                state
+                    .edit_field
+                    .map(|field| PropertyValue::Edit(field.value()))
+            }
+            (Self::Value, kind) => kind.value().map(PropertyValue::Boolean),
+            (
+                Self::Text,
+                AppControlKind::Label
+                | AppControlKind::PushButton
+                | AppControlKind::StateButton { .. }
+                | AppControlKind::CheckBox { .. },
+            ) => Some(PropertyValue::Text(&frame.text)),
+            (Self::Limits, AppControlKind::NumericEditField) => state
+                .edit_field
+                .and_then(|field| field.numeric_limits())
+                .map(PropertyValue::Limits),
+            (Self::Visible, kind) if kind != AppControlKind::Tab => {
+                Some(PropertyValue::Boolean(frame.visible))
+            }
             (Self::Enable, kind) if kind.is_pressable() || kind == AppControlKind::Label => {
-                Some(frame.enabled)
+                Some(PropertyValue::Boolean(frame.enabled))
+            }
+            (Self::Tag, _) => Some(PropertyValue::Tag(state.tag)),
+            (Self::HandleVisibility, _) => {
+                Some(PropertyValue::HandleVisibility(state.handle_visibility))
             }
             _ => None,
         }
     }
 }
 
+/// The value named by the three-argument form, parsed once at admission.
+#[derive(Clone)]
+enum Target {
+    Boolean(bool),
+    Tag(String),
+    HandleVisibility(GraphicsHandleVisibility),
+    Text(String),
+    Limits([f64; 2]),
+    Value {
+        boolean: Option<bool>,
+        text: Option<String>,
+        number: Option<Option<f64>>,
+    },
+}
+
+impl Target {
+    fn matches(&self, current: &PropertyValue<'_>) -> bool {
+        match (self, current) {
+            (Self::Boolean(expected), PropertyValue::Boolean(value)) => expected == value,
+            (Self::Tag(expected), PropertyValue::Tag(value)) => expected == value,
+            (Self::HandleVisibility(expected), PropertyValue::HandleVisibility(value)) => {
+                expected == value
+            }
+            (Self::Text(expected), PropertyValue::Text(value)) => expected == value,
+            (Self::Limits(expected), PropertyValue::Limits(value)) => expected == value,
+            (Self::Value { boolean, .. }, PropertyValue::Boolean(value)) => {
+                boolean.as_ref() == Some(value)
+            }
+            (Self::Value { text, .. }, PropertyValue::Edit(EditFieldValue::Text(value))) => {
+                text.as_ref() == Some(value)
+            }
+            (Self::Value { number, .. }, PropertyValue::Edit(EditFieldValue::Numeric(value))) => {
+                number.as_ref() == Some(value)
+            }
+            _ => false,
+        }
+    }
+}
+
+#[derive(PartialEq)]
+enum PropertyValue<'a> {
+    Boolean(bool),
+    Tag(&'a str),
+    HandleVisibility(GraphicsHandleVisibility),
+    Text(&'a str),
+    Limits([f64; 2]),
+    Edit(EditFieldValue),
+}
+
+/// Language properties of the control before a commit replaces them. Only
+/// captured while the control has waiters.
+pub(super) struct LanguageSnapshot {
+    tag: Option<String>,
+    handle_visibility: GraphicsHandleVisibility,
+    edit_field: Option<super::edit_field::EditFieldState>,
+}
+
+/// One committed view of the control: its scene frame and language entry.
+#[derive(Clone, Copy)]
+struct Observed<'a> {
+    frame: &'a AppControlFrame,
+    tag: &'a str,
+    handle_visibility: GraphicsHandleVisibility,
+    edit_field: Option<&'a super::edit_field::EditFieldState>,
+}
+
+impl<'a> Observed<'a> {
+    fn current(frame: &'a AppControlFrame, properties: &'a ControlProperties) -> Self {
+        Self {
+            frame,
+            tag: properties.tag.as_deref().unwrap_or_default(),
+            handle_visibility: properties.handle_visibility(),
+            edit_field: properties.edit_field.as_ref(),
+        }
+    }
+
+    fn before(frame: &'a AppControlFrame, snapshot: &'a LanguageSnapshot) -> Self {
+        Self {
+            frame,
+            tag: snapshot.tag.as_deref().unwrap_or_default(),
+            handle_visibility: snapshot.handle_visibility,
+            edit_field: snapshot.edit_field.as_ref(),
+        }
+    }
+}
+
 struct Watch {
-    condition: Option<(Property, Option<bool>)>,
+    condition: Option<(Property, Option<Target>)>,
     terminal: AtomicU8,
     waker: AtomicWaker,
 }
@@ -67,14 +242,17 @@ impl Watch {
             .is_ok()
     }
 
-    fn matches(&self, before: &AppControlFrame, after: &AppControlFrame) -> bool {
-        let Some((property, expected)) = self.condition else {
+    fn matches(&self, before: Observed<'_>, after: Observed<'_>) -> bool {
+        let Some((property, expected)) = &self.condition else {
             return false;
         };
         let (Some(old), Some(new)) = (property.read(before), property.read(after)) else {
             return false;
         };
-        old != new && expected.is_none_or(|expected| expected == new)
+        old != new
+            && expected
+                .as_ref()
+                .is_none_or(|expected| expected.matches(&new))
     }
 }
 
@@ -95,11 +273,28 @@ impl ControlWakeups {
 pub(super) struct ControlWaiters(Vec<Weak<Watch>>);
 
 impl ControlWaiters {
+    /// Capture the language properties a commit may replace, only when a
+    /// waiter could observe them.
+    pub(super) fn capture_language(
+        &self,
+        properties: &ControlProperties,
+    ) -> Option<LanguageSnapshot> {
+        self.has_waiters().then(|| LanguageSnapshot {
+            tag: properties.tag.clone(),
+            handle_visibility: properties.handle_visibility(),
+            edit_field: properties.edit_field.clone(),
+        })
+    }
+
     pub(super) fn latch_commit(
         &mut self,
         before: &AppControlFrame,
+        language_before: &LanguageSnapshot,
         after: &AppControlFrame,
+        properties_after: &ControlProperties,
     ) -> ControlWakeups {
+        let before = Observed::before(before, language_before);
+        let after = Observed::current(after, properties_after);
         let mut ready = Vec::new();
         self.0.retain(|waiter| {
             let Some(watch) = waiter.upgrade() else {
@@ -138,7 +333,7 @@ pub struct AppControlWaitRequest {
     runtime: RuntimeContextLocalId,
     generation: CancellationToken,
     selection: GraphicsPropertySelection,
-    condition: Option<(Property, Option<bool>)>,
+    condition: Option<(Property, Option<Target>)>,
     arguments: crate::call::BuiltinArguments,
 }
 
@@ -193,11 +388,12 @@ impl AppControlWaitRequest {
         let condition = arguments
             .get(1)
             .map(|property| {
+                let property = Property::parse(property)?;
                 Ok::<_, RuntimeError>((
-                    Property::parse(property)?,
+                    property,
                     arguments
                         .get(2)
-                        .map(|value| language::on_off(value, NAME))
+                        .map(|value| property.parse_target(value))
                         .transpose()?,
                 ))
             })
@@ -257,7 +453,7 @@ impl AppControlWaitRequest {
         work: &CoordinateWork<'_>,
     ) -> BuiltinResult<Observation> {
         let selection = &self.selection;
-        let condition = self.condition;
+        let condition = self.condition.clone();
         let watch = {
             let mut guard = registry();
             let state = match selection.validate(&guard) {
@@ -274,12 +470,17 @@ impl AppControlWaitRequest {
             };
             let slot = owned_slot(runtime, selection, state, NAME)?;
             work.check()?;
-            if let Some((property, expected)) = condition {
+            if let Some((property, expected)) = &condition {
                 let control = HierarchyControl::at(state, runtime.local_identity(), slot, NAME)?;
-                let current = property.read(control.frame).ok_or_else(|| {
-                    failure(NAME, "this control does not have the selected property")
-                })?;
-                if expected == Some(current) {
+                let current = property
+                    .read(Observed::current(control.frame, &control.entry.properties))
+                    .ok_or_else(|| {
+                        failure(NAME, "this control does not have the selected property")
+                    })?;
+                if expected
+                    .as_ref()
+                    .is_some_and(|expected| expected.matches(&current))
+                {
                     return Ok(Observation::Settled(FigureWaitOutcome::PropertySatisfied));
                 }
             }

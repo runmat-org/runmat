@@ -88,6 +88,9 @@ pub(crate) struct LocalGraphSubmission {
     pub(crate) request: GraphExecutionRequest,
     pub(crate) retry: RetryPolicy,
     pub(crate) task: Option<TaskSubmission>,
+    /// The store that answers the Graph process's getSecret requests. `None`
+    /// takes the submitting session's relayable store, if any.
+    pub(crate) secret_relay: Option<Arc<dyn runmat_runtime::context::SecretVaultRelay>>,
 }
 
 pub(crate) struct LocalPoolSubmission {
@@ -613,6 +616,7 @@ impl LocalDriver {
                             retry: submission.request.retry,
                             request: *request,
                             task: Some(submission),
+                            secret_relay: None,
                         },
                         None,
                     )?,
@@ -672,6 +676,7 @@ impl LocalDriver {
                     .max(runmat_execution::value::GRAPH_REQUEST_SCHEMA_V14);
             }
         }
+        let secret_relay = graph.secret_relay.clone();
         let admitted = graph
             .request
             .into_validated()
@@ -879,7 +884,7 @@ impl LocalDriver {
         recipe
             .validate_resource_request(&request.resources)
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
-        let completion = Arc::new(TaskCompletion::new_graph(GraphAttemptAuthority {
+        let mut completion = TaskCompletion::new_graph(GraphAttemptAuthority {
             artifact_id: stored.id,
             stored_digest: stored.digest,
             stored_length: stored.length,
@@ -894,7 +899,11 @@ impl LocalDriver {
             response: response_authority,
             invocation_controls,
             materialized_scratch_bytes,
-        }));
+        });
+        if secret_relay.is_some() {
+            completion.secret_relay = secret_relay;
+        }
+        let completion = Arc::new(completion);
         Ok((submission, completion))
     }
 

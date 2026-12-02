@@ -7,9 +7,10 @@ pub enum EffectKind {
     WorkspaceWrite,
     EnvironmentRead,
     EnvironmentWrite,
-    /// Reads one value from the session's secret store (getSecret). Nothing
-    /// else in the environment is observed, so the read may run on a parallel
-    /// worker whose host answers from the same store.
+    /// Reads the session's secret store (a value, a name's presence, the
+    /// name listing or metadata). Nothing else in the environment is
+    /// observed, so the read may run on a parallel worker whose host answers
+    /// from the same store.
     SecretRead,
     FilesystemRead,
     FilesystemWrite,

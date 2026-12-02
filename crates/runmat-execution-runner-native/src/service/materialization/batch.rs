@@ -163,6 +163,7 @@ pub(in crate::service) fn submit(
                         request: prepared.request,
                         retry: call.retry,
                         task: None,
+                        secret_relay: None,
                     },
                 )));
                 receipts.push(Some(prepared.receipt));
