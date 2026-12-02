@@ -36,6 +36,10 @@ impl NetworkCaller {
 pub(in crate::builtins::deep_learning) enum NetworkOutputLayout {
     Preserve,
     ObservationMajor,
+    /// Batch before channels for vector (channel-by-batch) results; image
+    /// and sequence results keep their axes (SeriesNetwork/DAGNetwork
+    /// predict returns N-by-K scores but H-by-W-by-C-by-N images).
+    VectorObservationMajor,
     /// Preserve the input axis order if the network preserves rank; otherwise
     /// present batch before the remaining axes for unformatted dlarray data.
     MatchInputRank,

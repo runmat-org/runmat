@@ -20,6 +20,16 @@ pub(super) fn target_axes(
         return Ok(source.clone());
     }
     let axes = source.layout().axes();
+    if presentation == NetworkOutputLayout::VectorObservationMajor
+        && axes.iter().any(|label| {
+            !matches!(
+                label,
+                DeepLearningAxisLabel::Batch | DeepLearningAxisLabel::Channel
+            )
+        })
+    {
+        return Ok(source.clone());
+    }
     let Some(batch) = source.layout().index(DeepLearningAxisLabel::Batch) else {
         return Ok(source.clone());
     };

@@ -166,9 +166,14 @@ async fn predict_prepared(
             caller: NetworkCaller::Predict,
             requested_outputs,
             // SeriesNetwork and DAGNetwork return one row per observation
-            // (N-by-K scores), as classify does; dlnetwork keeps the
-            // configured channel-by-batch axes.
-            output_layout: if formatted || configured_axes && !legacy_network {
+            // for vector results (N-by-K scores, as classify does) and keep
+            // image results H-by-W-by-C-by-N; dlnetwork keeps the configured
+            // axes.
+            output_layout: if formatted {
+                NetworkOutputLayout::Preserve
+            } else if configured_axes && legacy_network {
+                NetworkOutputLayout::VectorObservationMajor
+            } else if configured_axes {
                 NetworkOutputLayout::Preserve
             } else if unformatted_dlarray {
                 NetworkOutputLayout::MatchInputRank

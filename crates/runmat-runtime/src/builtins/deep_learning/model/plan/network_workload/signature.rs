@@ -402,6 +402,7 @@ impl NetworkWorkload<'_> {
             NetworkOutputLayout::Preserve => 0,
             NetworkOutputLayout::ObservationMajor => 1,
             NetworkOutputLayout::MatchInputRank => 2,
+            NetworkOutputLayout::VectorObservationMajor => 3,
         });
         match invocation.requested_outputs {
             Some(count) => {
