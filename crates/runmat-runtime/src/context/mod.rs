@@ -351,13 +351,13 @@ pub use host_dialog::{
 };
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
-pub use host_secret_vault::wire as secret_vault_wire;
 pub(crate) use host_inspector::{
     request as request_property_inspector, unavailable as property_inspector_unavailable,
 };
 pub use host_inspector::{
     PropertyInspectorRequest, PropertyInspectorResponse, PropertyInspectorRow,
 };
+pub use host_secret_vault::wire as secret_vault_wire;
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_secret_vault::NativeSecretVault;
 pub use host_secret_vault::SecretVaultRelay;

@@ -58,7 +58,9 @@ fn finite_runtime() -> RuntimeContext {
 
 /// Root a held handle through the finite captured path while `changes` roots
 /// are added to the shared registry inside the plan-to-publish window.
-fn root_with_racing_changes(changes: usize) -> Result<RootedValueHandles, RootedValueAdmissionError> {
+fn root_with_racing_changes(
+    changes: usize,
+) -> Result<RootedValueHandles, RootedValueAdmissionError> {
     let target = runmat_gc::gc_allocate_rooted(Value::Num(1.0)).expect("rooted target");
     let runtime = finite_runtime();
     let captured = CapturedHostAllocation::capture(&runtime).expect("capture");
@@ -72,9 +74,8 @@ fn root_with_racing_changes(changes: usize) -> Result<RootedValueHandles, Rooted
     let _hook = install_hook(move || {
         if remaining > 0 {
             remaining -= 1;
-            sink.borrow_mut().push(
-                runmat_gc::gc_allocate_rooted(Value::Num(2.0)).expect("racing root"),
-            );
+            sink.borrow_mut()
+                .push(runmat_gc::gc_allocate_rooted(Value::Num(2.0)).expect("racing root"));
         }
     });
     let result = RootedValueHandles::for_values_and_handles_iterator_captured(
@@ -90,8 +91,8 @@ fn root_with_racing_changes(changes: usize) -> Result<RootedValueHandles, Rooted
 #[test]
 fn root_plan_replans_after_a_root_change_in_the_publish_window() {
     runmat_gc::gc_test_context(|| {
-        let roots = root_with_racing_changes(1)
-            .expect("a stale plan must be re-planned, not reported");
+        let roots =
+            root_with_racing_changes(1).expect("a stale plan must be re-planned, not reported");
         assert!(!roots.is_empty());
     });
 }

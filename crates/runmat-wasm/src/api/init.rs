@@ -237,12 +237,7 @@ pub async fn init_runmat(options: JsValue) -> Result<RunMatWasm, JsValue> {
     // change) run at drawnow without a canvas.
     #[cfg(target_arch = "wasm32")]
     {
-        let gui = config
-            .runtime
-            .plotting
-            .gui
-            .clone()
-            .unwrap_or_default();
+        let gui = config.runtime.plotting.gui.clone().unwrap_or_default();
         session
             .install_web_session_graphics_callbacks(&gui)
             .map_err(|error| {

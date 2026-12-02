@@ -164,7 +164,9 @@ end
         .expect("inspect returned array class");
     assert_eq!(
         class_name.value,
-        Some(runmat_value::Value::CharArray(runmat_value::CharArray::new_row("uint64")))
+        Some(runmat_value::Value::CharArray(
+            runmat_value::CharArray::new_row("uint64")
+        ))
     );
     let object_value = execute_text_request_for_testing(&mut session, "fromObject")
         .expect("read Python object attribute");
@@ -176,7 +178,9 @@ end
         .expect("inspect source-level metadata callback result");
     assert_eq!(
         metadata_class.value,
-        Some(runmat_value::Value::CharArray(runmat_value::CharArray::new_row("fixture.Metadata73")))
+        Some(runmat_value::Value::CharArray(
+            runmat_value::CharArray::new_row("fixture.Metadata73")
+        ))
     );
     let metadata_answer = execute_text_request_for_testing(&mut session, "metadataAnswer")
         .expect("read opaque object after nested metadata callback");
