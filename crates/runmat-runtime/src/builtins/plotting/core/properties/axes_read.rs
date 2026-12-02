@@ -21,7 +21,7 @@ const AXES_DECORATIONS: &[PlotObjectKind] = &[
 
 fn selected_decorations(property: Option<&str>) -> &'static [PlotObjectKind] {
     match property.map(canonical_property_name).as_deref() {
-        None | Some("children") => AXES_DECORATIONS,
+        None => AXES_DECORATIONS,
         Some("title") => &[PlotObjectKind::Title],
         Some("subtitle") => &[PlotObjectKind::Subtitle],
         Some("xlabel") => &[PlotObjectKind::XLabel],
@@ -45,6 +45,7 @@ pub(super) fn get_compatibility(
         handle,
         index,
         selected_decorations(property.as_deref()),
+        reads_children(property.as_deref()),
         property.is_none(),
         derived_query(property.as_deref()),
     )
@@ -61,6 +62,7 @@ pub(super) fn get_selected(
     let snapshot = selection
         .axes_snapshot(
             selected_decorations(property.as_deref()),
+            reads_children(property.as_deref()),
             property.is_none(),
             derived_query(property.as_deref()),
         )
@@ -79,6 +81,12 @@ pub(super) fn get_selected(
         None
     };
     render(snapshot, property.as_deref(), typed_children, builtin)
+}
+
+/// Ordinary axes report their chart handles as `Children`; title, label and
+/// ruler text stay axes properties, as in MATLAB.
+fn reads_children(property: Option<&str>) -> bool {
+    matches!(property, None | Some("children"))
 }
 
 fn derived_query(property: Option<&str>) -> AxesDerivedQuery {
@@ -110,6 +118,7 @@ fn render(
         axes,
         derived,
         decorations,
+        children,
         prepared_automatic_ticks: [prepared_x_ticks, prepared_y_ticks],
     } = snapshot;
     let app_grid = meta.app_grid_placement.is_some();
@@ -174,19 +183,7 @@ fn render(
         if let Some(children) = &typed_children {
             return children.value().clone();
         }
-        handles_value(
-            [
-                PlotObjectKind::Title,
-                PlotObjectKind::Subtitle,
-                PlotObjectKind::XLabel,
-                PlotObjectKind::YLabel,
-                PlotObjectKind::ZLabel,
-                PlotObjectKind::Legend,
-            ]
-            .into_iter()
-            .filter_map(|kind| decorations[kind as usize])
-            .collect(),
-        )
+        handles_value(children.clone())
     };
     let parent = || -> BuiltinResult<Value> {
         if app_grid {

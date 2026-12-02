@@ -585,3 +585,45 @@ fn all_empty_locations_draw_nothing_and_return_an_empty_array() {
         assert_eq!(state::clone_figure(handle).unwrap().len(), 0);
     });
 }
+
+#[test]
+fn axes_children_are_the_slice_planes_newest_first_without_label_text() {
+    use crate::builtins::plotting::properties::{get_properties, PlotHandle};
+    runmat_gc::gc_test_context(|| {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        state::reset_plot_state();
+        let handle = hidden();
+        // R2026a "slice through volume": three x planes and one z plane draw
+        // four Surface children. Title, label and ruler text are axes
+        // properties, so they are not among the Children.
+        display(vec![
+            affine_volume(3, 4, 3),
+            tensor(vec![1.5, 2.5, 3.5], vec![1, 3]),
+            empty(),
+            Value::Num(2.0),
+        ])
+        .unwrap();
+        let children = |property: &str| match get_properties(
+            PlotHandle::Axes(handle, 0),
+            Some(property),
+            "get",
+        )
+        .unwrap()
+        {
+            Value::Tensor(children) => children.materialize_f64(),
+            Value::Num(child) => vec![child],
+            other => panic!("numeric Children, got {other:?}"),
+        };
+        let planes = children("Children");
+        assert_eq!(planes.len(), 4);
+        assert!(planes.windows(2).all(|pair| pair[0] > pair[1]));
+        let figure = state::clone_figure(handle).unwrap();
+        assert_eq!(figure.plots().count(), 4);
+        assert_eq!(state::plot_child_handles_for_axes(handle, 0), planes);
+        // A second slice without hold replaces the planes.
+        display(vec![volume(), Value::Num(1.5), empty(), empty()]).unwrap();
+        let replaced = children("children");
+        assert_eq!(replaced.len(), 1);
+        assert!(!planes.contains(&replaced[0]));
+    });
+}
