@@ -486,5 +486,6 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &PCODE_TASK_ENTRY,
     &MEX_TASK_ENTRY,
     &task_group::TASK_GROUP_ENTRY,
+    &task_group::MEX_FOR_EACH_FILE_ENTRY,
     &worker::WORKER_ACTION_ENTRY,
 ];

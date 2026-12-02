@@ -452,6 +452,115 @@ async fn buildtool_mex_task(
     )
 }
 
+/// `MexTask.forEachFile(sourceFiles, outputFolder, CommonSourceFiles=,
+/// Options=, Dependencies=, Description=)` (R2026a): a TaskGroup with one
+/// MexTask per source file, named and built after that file.
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.tasks.MexTask.forEachFile",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn buildtool_mex_task_for_each_file(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "TaskGroup construction",
+        "TaskGroup values require unrestricted workspace",
+    )?;
+    let invalid = || {
+        error(
+            "RunMat:buildplan:InvalidBuiltinTask",
+            "MexTask.forEachFile(sourceFiles, outputFolder) accepts the options CommonSourceFiles, Options, Dependencies and Description",
+        )
+    };
+    let values = arguments.iter().cloned().collect::<Vec<_>>();
+    if values.len() < 2 || values.len() % 2 != 0 {
+        return Err(invalid());
+    }
+    let mut common = Vec::new();
+    let mut options = None;
+    let mut dependencies = None;
+    let mut description = None;
+    for pair in values[2..].chunks(2) {
+        let name = value_text_scalar_string(&pair[0]).ok_or_else(invalid)?;
+        if name.eq_ignore_ascii_case("CommonSourceFiles") && common.is_empty() {
+            common = crate::context::decode_file_patterns(&pair[1], "CommonSourceFiles")?;
+        } else if name.eq_ignore_ascii_case("Options") && options.is_none() {
+            options = Some(pair[1].clone());
+        } else if name.eq_ignore_ascii_case("Dependencies") && dependencies.is_none() {
+            dependencies = Some(&pair[1]);
+        } else if name.eq_ignore_ascii_case("Description") && description.is_none() {
+            description = Some(value_text_scalar_string(&pair[1]).ok_or_else(invalid)?);
+        } else {
+            return Err(invalid());
+        }
+    }
+    let mut files = Vec::new();
+    for item in crate::context::decode_file_patterns(&values[0], "SourceFiles")? {
+        if item.contains(['*', '?']) {
+            files.extend(
+                crate::context::expand_file_patterns(std::path::Path::new(""), &[item])
+                    .await
+                    .into_iter()
+                    .map(|path| path.to_string_lossy().into_owned()),
+            );
+        } else {
+            files.push(item);
+        }
+    }
+    let mut names = Vec::with_capacity(files.len());
+    let mut tasks = Vec::with_capacity(files.len());
+    for file in files {
+        let stem = std::path::Path::new(&file)
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .ok_or_else(invalid)?;
+        let mut sources = vec![file];
+        sources.extend(common.iter().cloned());
+        let count = sources.len();
+        let mut task_arguments = vec![
+            Value::StringArray(
+                runmat_value::StringArray::new(sources, vec![1, count]).map_err(|_| invalid())?,
+            ),
+            values[1].clone(),
+            Value::string("Description"),
+            Value::string(format!("Build {stem} MEX file")),
+        ];
+        if let Some(options) = &options {
+            task_arguments.extend([Value::string("Options"), options.clone()]);
+        }
+        let (mut task, task_description, task_dependencies) =
+            crate::context::parse_builtin_task_constructor("MexTask", &task_arguments)?;
+        if let crate::context::BuiltInBuildTask::Mex(settings) = &mut task {
+            crate::context::complete_mex_settings(settings, false).await?;
+        }
+        tasks.push(
+            runtime.construct_selected_task(
+                &[],
+                task_description
+                    .as_deref()
+                    .unwrap_or(task.default_description()),
+                task_dependencies,
+                &task.declared_incremental(),
+                Some(&task),
+            )?,
+        );
+        names.push(stem);
+    }
+    crate::context::construct_task_group_members(
+        runtime,
+        tasks.iter().map(|task| task.value()).collect(),
+        Some(names),
+        description.as_deref().unwrap_or("Build MEX files"),
+        dependencies,
+    )
+}
+
 #[runmat_macros::runtime_builtin(
     name = "matlab.buildtool.Plan.files",
     binding_variant = "default",

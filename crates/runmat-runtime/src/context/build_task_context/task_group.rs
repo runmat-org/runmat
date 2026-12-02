@@ -4,10 +4,10 @@
 //! or orders tasks sees the members, with the group's `Dependencies` added to
 //! each member; `buildtool group` runs every member.
 
-use super::{
-    check_cancellation, decode_task_names, fields, invalid, new_task_array, string_row, task_array,
-    task_name, task_object, task_property, RuntimeContext,
-};
+#[cfg(not(target_arch = "wasm32"))]
+use super::{check_cancellation, fields, new_task_array, string_row, RuntimeContext};
+use super::{decode_task_names, invalid, task_array, task_name, task_object, task_property};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::execution::RootedValue;
 use crate::BuiltinResult;
 use runmat_types::StaticClassIdentity;
@@ -120,6 +120,19 @@ pub(crate) fn construct(
             ))
         }
     };
+    construct_members(runtime, values, names, description, dependencies)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// A TaskGroup of the given member Task values (`TaskGroup` and the
+/// `forEachFile` factories).
+pub(crate) fn construct_members(
+    runtime: &RuntimeContext,
+    values: Vec<&Value>,
+    names: Option<Vec<String>>,
+    description: &str,
+    dependencies: Option<&Value>,
+) -> BuiltinResult<RootedValue> {
     let names = match names {
         Some(names) if names.len() != values.len() => {
             return Err(crate::build_runtime_error(

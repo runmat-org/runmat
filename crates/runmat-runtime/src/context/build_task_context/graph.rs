@@ -1,7 +1,10 @@
 //! The task dependency graph of an authored Plan, for `plot(plan)`.
 
+#[cfg(not(target_arch = "wasm32"))]
 use super::task_property;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::BuiltinResult;
+#[cfg(not(target_arch = "wasm32"))]
 use runmat_value::Value;
 use std::path::{Component, Path, PathBuf};
 
@@ -19,6 +22,7 @@ pub(crate) struct PlanGraphTask {
 ///
 /// A task group is one node unless `show_all` is true, when its members are
 /// the nodes (`plot(plan, ShowAllTasks=true)`).
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn plan_dependency_graph(
     plan: &Value,
     show_all: bool,
@@ -121,6 +125,7 @@ fn normalize(path: &str) -> PathBuf {
 }
 
 /// Read the `ShowAllTasks` option of `plot(plan)`.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn decode_show_all_tasks(value: &Value) -> BuiltinResult<bool> {
     super::builtin_tasks::logical(value, "ShowAllTasks")
 }

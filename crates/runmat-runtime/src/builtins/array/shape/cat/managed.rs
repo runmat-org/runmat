@@ -12,6 +12,7 @@ use runmat_value::{ExactHostLogicalTensorAllocation, NumericScalar, Value};
 const CHECKPOINT_CHUNK: usize = 4096;
 
 mod authored_objects;
+mod build_tasks;
 mod character;
 mod complex;
 mod layers;
@@ -19,6 +20,7 @@ mod mapped;
 mod strings;
 mod testing_objects;
 pub(super) use authored_objects::{authored_object_class, authored_objects};
+pub(super) use build_tasks::{build_tasks, is_build_task_value};
 pub(super) use character::character;
 pub(super) use complex::complex;
 pub(super) use layers::{is_layer_value, layers};

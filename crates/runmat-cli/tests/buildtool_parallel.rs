@@ -241,3 +241,52 @@ fn buildtool_parallel_failures_stop_or_continue_the_build() {
     assert!(folder.join("b.done").exists() && folder.join("d.done").exists());
     assert!(!folder.join("c.done").exists());
 }
+
+/// A task whose `Inputs` are another task's `Outputs` depends on it (R2026a
+/// Plan.plot example), so `-parallel` starts `archive` only after `mex`
+/// finishes, as the serial run order does.
+#[test]
+fn buildtool_parallel_orders_tasks_by_inferred_output_dependencies() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path();
+    let folder = project(
+        root,
+        "inferred",
+        r#"function plan = buildfile
+plan = buildplan(localfunctions);
+plan("mex").Outputs = "out/lib.txt";
+plan("archive").Inputs = plan("mex").Outputs;
+plan("archive").Outputs = "out/archive.txt";
+plan.DefaultTasks = "archive";
+end
+function archiveTask(~)
+assert(isfile("out/lib.txt"), "archive ran before mex");
+copyfile("out/lib.txt", "out/archive.txt");
+end
+function mexTask(~)
+pause(1);
+if ~isfolder("out")
+    mkdir("out");
+end
+fid = fopen("out/lib.txt", "w");
+fprintf(fid, "lib");
+fclose(fid);
+end
+"#,
+    );
+    let output = run_script(
+        root,
+        &format!(
+            "pool = parpool(2);\ncd('{}');\nbuildtool -parallel\ndelete(pool);\nfprintf('BUILD_RETURNED\\n');\n",
+            folder.display()
+        ),
+    );
+    let (stdout, stderr) = text(&output);
+    assert!(
+        output.status.success() && stdout.contains("BUILD_RETURNED"),
+        "stdout {stdout} stderr {stderr}"
+    );
+    assert!(folder.join("out").join("archive.txt").is_file(), "{stdout}");
+    assert!(position(&stdout, "** Done mex") < position(&stdout, "== Scheduled archive ("));
+    position(&stdout, "    2 Tasks: 0 Failed, 0 Skipped");
+}

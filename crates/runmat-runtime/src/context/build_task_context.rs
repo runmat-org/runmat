@@ -2,7 +2,6 @@
 
 mod arguments;
 mod builtin_tasks;
-#[cfg(not(target_arch = "wasm32"))]
 mod graph;
 mod mex_task;
 mod pcode_task;
@@ -27,16 +26,18 @@ pub(crate) use graph::{decode_show_all_tasks, plan_dependency_graph, PlanGraphTa
 pub(crate) use incremental::{decode_disable_incremental, decode_file_patterns};
 pub use incremental::{expand_file_patterns, BuildTaskIncremental};
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use mex_task::complete_mex_settings;
 pub use mex_task::{run_mex_task, MexTaskSettings};
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use pcode_task::planned_pcode_files;
 pub use pcode_task::{run_pcode_task, PcodeTaskSettings};
 pub use result::{BuildTaskResultState, BuildTaskResultView};
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) use task_group::construct as construct_task_group;
 pub use task_group::AuthoredTaskGroup;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use task_group::{
+    construct as construct_task_group, construct_members as construct_task_group_members,
+};
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use worker::run_worker_task_action;
 
 use super::RuntimeContext;

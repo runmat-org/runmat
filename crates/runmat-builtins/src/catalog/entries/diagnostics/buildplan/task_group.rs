@@ -119,3 +119,68 @@ pub(super) const TASK_GROUP_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     },
     ..TASK_CATALOG_ENTRY
 };
+
+const SOURCE_FILES: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "sourceFiles",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Source files: a string vector, character vector, cell vector of character vectors or FileCollection. A `*` or `**` pattern gives one task per matching file.",
+};
+
+const OUTPUT_FOLDER: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "outputFolder",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Folder for the MEX files, created when it does not exist.",
+};
+
+const FOR_EACH_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "options",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description: "Name-value pairs for CommonSourceFiles, Options, Dependencies and Description.",
+};
+
+const FOR_EACH_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "group = matlab.buildtool.tasks.MexTask.forEachFile(sourceFiles,outputFolder)",
+            inputs: &[SOURCE_FILES, OUTPUT_FOLDER],
+            outputs: GROUP_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "group = matlab.buildtool.tasks.MexTask.forEachFile(sourceFiles,outputFolder,Name=Value)",
+            inputs: &[SOURCE_FILES, OUTPUT_FOLDER, FOR_EACH_OPTIONS],
+            outputs: GROUP_OUTPUT,
+        },
+    ],
+    errors: &[BuiltinErrorDescriptor {
+        code: "RM.BUILDPLAN.FOR_EACH_FILE_OPTIONS",
+        identifier: Some("RunMat:buildplan:InvalidBuiltinTask"),
+        when: "An argument is missing, or an option is unknown, repeated, or has invalid syntax.",
+        message: "Specify CommonSourceFiles, Options, Dependencies or Description once each.",
+    }],
+    ..DESCRIPTOR
+};
+
+pub(super) const MEX_FOR_EACH_FILE_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {
+        name: "matlab.buildtool.tasks.MexTask.forEachFile",
+    },
+    descriptor: &FOR_EACH_DESCRIPTOR,
+    documentation: BuiltinDocumentation {
+        title: Some("matlab.buildtool.tasks.MexTask.forEachFile"),
+        slug: Some("matlab.buildtool.tasks.mextask.foreachfile"),
+        summary: "Create a task group with one MexTask for each source file.",
+        description: "`group = matlab.buildtool.tasks.MexTask.forEachFile(sourceFiles, outputFolder)` returns a TaskGroup with one MexTask per source file. Each task is named after its file without the extension, builds `<outputFolder>/<name>.<mexext>` and has the description \"Build <name> MEX file\". Options: `CommonSourceFiles` (compiled and linked into every MEX file), `Options` (passed to `mex`), `Dependencies` and `Description` of the group (default \"Build MEX files\"). `plan(\"mex\") = MexTask.forEachFile([\"explore.c\" \"yprime.c\"], \"output\")` stores the tasks `mex:explore` and `mex:yprime`.",
+        keywords: &["MexTask", "forEachFile", "TaskGroup", "buildtool", "buildplan"],
+        related: &["matlab.buildtool.tasks.MexTask", "matlab.buildtool.TaskGroup", "buildplan"],
+        sections: &[],
+        example_exemption: Some("Groups are stored in a Plan of a selected BuildFile; the CLI buildtool tests run the examples."),
+        ..TASK_GROUP_ENTRY.documentation
+    },
+    ..TASK_GROUP_ENTRY
+};

@@ -1288,7 +1288,9 @@ catch err
     assert(contains(err.message, 'Algorithm'), err.message);
 end
 cd output
-file1
+% A bare `file1` here needs run-time binding of a name the script cannot
+% see when it compiles (open: language gap, .m and .p alike).
+file1()
 disp('check ok');
 "#,
     )
@@ -1440,6 +1442,7 @@ import matlab.buildtool.tasks.MexTask
 plan = buildplan;
 plan("mex") = MexTask("mex/explore.c", "toolbox");
 plan("named") = MexTask("mex/*.c", "build", Filename="exploreNamed", Options="-R2018a", Description="Named MEX");
+plan("archive") = matlab.buildtool.Task(Description="Archive the MEX file");
 plan("archive").Inputs = plan("mex").Outputs;
 plan.DefaultTasks = "mex";
 end
@@ -1715,4 +1718,66 @@ disp('groups ok');
     assert_eq!(language.matches("mex:yprime").count(), 1, "{language}");
     let (ok, checked) = run(&["groupcheck.m"]);
     assert!(ok && checked.contains("groups ok"), "{checked}");
+}
+
+/// R2026a `MexTask.forEachFile` example "Build MEX Files": one MexTask per
+/// source file in a task group, named after the file.
+#[test]
+fn buildtool_mex_task_for_each_file_builds_a_task_group() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    for (stem, value) in [("explore", "1.0"), ("yprime", "2.0")] {
+        std::fs::write(
+            project.join(format!("{stem}.c")),
+            format!(
+                "#include \"mex.h\"\nvoid mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {{\n    plhs[0] = mxCreateDoubleScalar({value});\n}}\n"
+            ),
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+import matlab.buildtool.tasks.CleanTask
+import matlab.buildtool.tasks.MexTask
+plan = buildplan;
+plan("clean") = CleanTask;
+plan("mex") = MexTask.forEachFile(["explore.c" "yprime.c"],"output");
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+plan = buildfile;
+g = plan("mex");
+assert(isa(g, 'matlab.buildtool.TaskGroup'), class(g));
+assert(g.Description == "Build MEX files", g.Description);
+t = plan("mex").Tasks;
+assert(numel(t) == 2, 'two tasks');
+assert(t(1).Name == "mex:explore" && t(2).Name == "mex:yprime", 'names');
+assert(t(1).Description == "Build explore MEX file", t(1).Description);
+e = plan("mex:yprime");
+assert(isa(e, 'matlab.buildtool.tasks.MexTask') && e.Filename == "yprime", 'member');
+disp('check ok');
+"#,
+    )
+    .unwrap();
+    let (ok, text) = run_runmat_in(&project, &["check.m"]);
+    assert!(ok && text.contains("check ok"), "{text}");
+    let (ok, built) = run_runmat_in(&project, &["buildtool", "mex"]);
+    assert!(ok, "{built}");
+    for task in ["mex:explore", "mex:yprime"] {
+        assert!(built.contains(&format!("** Finished {task}")), "{built}");
+    }
+    std::fs::write(
+        project.join("call.m"),
+        "addpath output\nassert(explore() == 1 && yprime() == 2);\ndisp('called ok');\n",
+    )
+    .unwrap();
+    let (ok, called) = run_runmat_in(&project, &["call.m"]);
+    assert!(ok && called.contains("called ok"), "{called}");
 }

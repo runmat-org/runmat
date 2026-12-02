@@ -63,6 +63,14 @@ fn builtin_descriptor(builtin: Option<&BuiltInBuildTask>) -> BuiltinResult<Value
                 "IncludeSubfolders",
                 Value::Bool(settings.include_subfolders),
             ),
+            ("Tag", strings(&settings.tags)?),
+        ]),
+        Some(BuiltInBuildTask::Mex(settings)) => fields.extend([
+            ("SourceFiles", strings(&settings.source_files)?),
+            ("OutputFolder", text(&settings.output_folder)),
+            ("Filename", text(&settings.filename)),
+            ("Options", strings(&settings.options)?),
+            ("MexFile", text(&settings.mex_file)),
         ]),
         Some(BuiltInBuildTask::Pcode(settings)) => fields.extend([
             ("Source", strings(&settings.source)?),
@@ -186,6 +194,16 @@ fn decode_builtin(record: &Value) -> BuiltinResult<Option<BuiltInBuildTask>> {
                 tests: field_strings(record, "Tests")?,
                 source_files: field_strings(record, "SourceFiles")?,
                 include_subfolders: include()?,
+                tags: field_strings(record, "Tag")?,
+            })
+        }
+        name if name == super::builtin_tasks::MEX.display_name() => {
+            BuiltInBuildTask::Mex(MexTaskSettings {
+                source_files: field_strings(record, "SourceFiles")?,
+                output_folder: field_text(record, "OutputFolder")?,
+                filename: field_text(record, "Filename")?,
+                options: field_strings(record, "Options")?,
+                mex_file: field_text(record, "MexFile")?,
             })
         }
         name if name == super::builtin_tasks::PCODE.display_name() => {
@@ -248,6 +266,7 @@ fn call_error(error: CallableCallError) -> RuntimeError {
 /// Worker side of `buildtool -parallel`: rebuild the Plan and TaskContext
 /// from `descriptor` and call action `action` (1-based) of the selected task
 /// with the context followed by `arguments`.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) async fn run_worker_task_action(
     runtime: &RuntimeContext,
     descriptor: &Value,
