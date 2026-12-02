@@ -280817,13 +280817,13 @@
         {
           "code": "RM.WAITFOR.PROPERTY",
           "identifier": "RunMat:waitfor:PropertyUnavailable",
-          "when": "The object has no observable property with that name.",
+          "when": "An Axes property value that the wait compares, such as a limit or tick label, cannot be read from a committed scene. An invalid property name does not raise this error: the wait stays blocked until the object is deleted or the run is cancelled.",
           "message": "waitfor: property unavailable"
         },
         {
           "code": "RM.WAITFOR.OBJECT",
           "identifier": "RunMat:waitfor:UnsupportedObject",
-          "when": "The object is a graphics object other than a Figure, Axes or app control.",
+          "when": "The object is a menu or grid layout option, which waitfor cannot observe yet.",
           "message": "waitfor: object type cannot be observed"
         }
       ]
