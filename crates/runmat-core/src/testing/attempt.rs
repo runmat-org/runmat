@@ -642,13 +642,13 @@ end"#,
     end
   end
   methods(TestClassSetup)
-    function prepare(testCase)
+    function prepareBase(testCase)
       assert(testCase.State == 7);
       testCase.State = 10;
     end
   end
   methods(TestClassTeardown)
-    function finish(testCase)
+    function finishBase(testCase)
       assert(testCase.State == 30);
       disp('portable-base-finish');
     end

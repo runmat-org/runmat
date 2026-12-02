@@ -538,6 +538,48 @@ async fn invoke_prepared_subsref<A: std::borrow::Borrow<super::ObjectAccessConte
     method: super::ResolvedObjectMethod,
     request: &SubscriptReadRequest<A>,
 ) -> Result<RootedValueSequence, RuntimeError> {
+    if host_subsref_reads_member_list(&base, &path, &method, request)? {
+        // A built-in class's subsref reads its own first level, as a property
+        // read does. The following member levels read like any other value, so
+        // `{plan.Tasks.Name}` lists the Name of every Task (MATLAB).
+        let mut steps = path.into_steps_in_context(runtime)?.into_iter();
+        let first = steps.next().ok_or_else(|| {
+            semantic_error("RunMat:MemberRead", "an object subscript path is empty")
+        })?;
+        let first = ObjectSubscriptPath::single_in_context(runtime, first)?;
+        let resolution = Some(method);
+        let selected = match runtime {
+            Some(runtime) => {
+                super::invoke_resolved_object_protocol_in_context(
+                    runtime,
+                    &resolution,
+                    base,
+                    first,
+                    1,
+                )
+                .await
+            }
+            None => super::invoke_resolved_object_protocol(&resolution, base, first, 1).await,
+        }?
+        .try_into_single()?;
+        let suffix = SubscriptReadRequest {
+            sequence_use: request.sequence_use,
+            sequence_context: request.sequence_context.clone(),
+            indexing_context: request.indexing_context,
+            access: request.access(),
+        };
+        return read_default_steps(
+            runtime,
+            selected.value().clone(),
+            steps,
+            suffix,
+            None,
+            ProtocolDispatch::Resolve,
+            PathOutputUse::Sequence,
+        )
+        .await
+        .and_then(require_path_sequence);
+    }
     let requested_outputs = match request.known_requested_outputs()? {
         Some(count) => count,
         None => match runtime {
@@ -580,6 +622,31 @@ async fn invoke_prepared_subsref<A: std::borrow::Borrow<super::ObjectAccessConte
             super::invoke_resolved_object_protocol(&resolution, base, path, requested_outputs).await
         }
     }
+}
+
+/// A built-in class subsref followed by a member level, read where more than
+/// one value may be requested (cell and bracket elements, call arguments,
+/// multiple destinations). A dotted method call (`obj.name(args)`) never
+/// qualifies: its second level is an argument list, not a member.
+fn host_subsref_reads_member_list<A: std::borrow::Borrow<super::ObjectAccessContext>>(
+    base: &Value,
+    path: &ObjectSubscriptPath,
+    method: &super::ResolvedObjectMethod,
+    request: &SubscriptReadRequest<A>,
+) -> Result<bool, RuntimeError> {
+    use crate::object::indexing::ObjectIndexKind;
+    let Value::Object(object) = base else {
+        return Ok(false);
+    };
+    let host_builtin = matches!(
+        method.target,
+        super::ResolvedObjectMethodTarget::Named(runmat_types::CallableIdentity::Builtin(_))
+    ) && object.selected_class().is_none();
+    let member_suffix = matches!(
+        path.steps(),
+        [_, second, ..] if second.kind() == ObjectIndexKind::Member
+    );
+    Ok(host_builtin && member_suffix && request.known_requested_outputs()? != Some(1))
 }
 
 fn resolve_single(sequence: RootedValueSequence) -> Result<RootedValue, RuntimeError> {

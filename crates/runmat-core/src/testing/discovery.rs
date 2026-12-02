@@ -201,13 +201,13 @@ end"#;
     MethodState = 0
   end
   methods(TestClassSetup)
-    function prepareClass(testCase)
+    function prepareBaseClass(testCase)
       assert(testCase.ClassState == 0 && testCase.MethodState == 0);
       testCase.ClassState = 7;
     end
   end
   methods(TestMethodSetup)
-    function prepareMethod(testCase)
+    function prepareBaseMethod(testCase)
       assert(testCase.ClassState == 41 && testCase.MethodState == 0);
       testCase.MethodState = 8;
     end
@@ -409,5 +409,77 @@ end"#,
             .expect("check the exact inherited suite revision");
             assert!(stale.error.is_none(), "{:?}", stale.error);
         }
+    }
+
+    #[test]
+    fn class_setup_runs_after_another_class_in_the_same_run() {
+        let _serial = runmat_filesystem::provider_override_lock();
+        let files = std::sync::Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir(
+            "/suite",
+        ));
+        let plain = r#"classdef APlainTest < matlab.unittest.TestCase
+  methods(Test)
+    function testPlain(testCase)
+      testCase.verifyEqual(1 + 1, 2);
+    end
+  end
+end"#;
+        let with_setup = r#"classdef BSetupTest < matlab.unittest.TestCase
+  properties
+    Prepared = 0
+  end
+  methods(TestClassSetup)
+    function prepareClass(testCase)
+      testCase.Prepared = 5;
+      disp('b-class-setup');
+    end
+  end
+  methods(Test)
+    function testPrepared(testCase)
+      testCase.verifyEqual(testCase.Prepared, 5);
+    end
+  end
+end"#;
+        let sources = [("APlainTest.m", plain), ("BSetupTest.m", with_setup)];
+        for (name, content) in sources {
+            files
+                .write_project_path(&format!("/suite/{name}"), content.as_bytes())
+                .unwrap();
+        }
+        let _selected = runmat_filesystem::replace_provider(files.clone());
+        let snapshot = FrozenTestRunSnapshot::freeze(
+            digest("two-class-graph"),
+            "sha256:two-class-sources",
+            crate::program_environment(crate::CompatMode::Matlab),
+            digest("config"),
+            sources
+                .into_iter()
+                .map(|(relative_path, content)| SavedRunSource {
+                    owner_identity: "path:workspace".into(),
+                    relative_path: relative_path.into(),
+                    content: content.into(),
+                })
+                .collect(),
+            Vec::new(),
+        )
+        .unwrap();
+        let mut session = RunMatSession::with_options(false, false).unwrap();
+        let run = futures::executor::block_on(
+            session.run_test_snapshot(&snapshot, &runmat_test::descriptor::TestSelector::default()),
+        )
+        .expect("run both classes");
+        assert_eq!(run.results.len(), 2);
+        assert!(
+            run.results.iter().all(|result| result.state.is_success()),
+            "{:?}",
+            run.results
+        );
+        let setup_runs = run
+            .results
+            .iter()
+            .flat_map(|result| &result.attempts)
+            .map(|attempt| attempt.output.matches("b-class-setup").count())
+            .sum::<usize>();
+        assert_eq!(setup_runs, 1, "BSetupTest's class setup runs once");
     }
 }
