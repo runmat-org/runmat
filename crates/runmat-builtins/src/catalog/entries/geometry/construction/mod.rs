@@ -72,9 +72,7 @@ const GEOMETRY_LANGUAGE: BuiltinDocumentationLink = BuiltinDocumentationLink {
 };
 const FUNCTION_INTEGRATION: BuiltinDocumentationLink = BuiltinDocumentationLink {
     label: "RunMat function integration",
-    target: BuiltinDocumentationLinkTarget::Documentation(
-        "/docs/rml/calling-matlab#in-a-fea-file",
-    ),
+    target: BuiltinDocumentationLinkTarget::Documentation("/docs/rml/calling-matlab#in-a-fea-file"),
 };
 pub(super) const LINKS: &[BuiltinDocumentationLink] =
     &[GEOMETRY_GUIDE, GEOMETRY_LANGUAGE, FUNCTION_INTEGRATION];
