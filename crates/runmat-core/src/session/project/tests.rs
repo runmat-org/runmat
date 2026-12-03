@@ -377,6 +377,9 @@ fn pure_handoff_preserves_unrelated_java_and_python_owners() {
 
 #[test]
 fn failed_project_retirement_preserves_revision_and_installed_mex_artifact() {
+    // The fixture is on the real filesystem; a parallel test that installs a
+    // memory provider would hide runmat.toml from the project loader.
+    let _filesystem = runmat_filesystem::provider_override_lock();
     if Command::new(if cfg!(windows) { "gcc" } else { "clang" })
         .arg("--version")
         .output()
