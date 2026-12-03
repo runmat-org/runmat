@@ -88,6 +88,16 @@ pub fn assign_scalar_indices_in_context(
     indices: &[usize],
     rhs: Value,
 ) -> Result<Value, RuntimeError> {
+    assign_scalar_indices_filling_in_context(context, base, indices, rhs, None)
+}
+
+fn assign_scalar_indices_filling_in_context(
+    context: Option<&crate::context::RuntimeContext>,
+    base: Value,
+    indices: &[usize],
+    rhs: Value,
+    default: Option<&Value>,
+) -> Result<Value, RuntimeError> {
     let shape = crate::object::indexing::class_name_from_base(&base)
         .and_then(|_| crate::indexing::value::shape_borrowed(&base))
         .ok_or_else(|| semantic_error("ObjectArrayIndexing", "value is not an object array"))?;
@@ -126,7 +136,7 @@ pub fn assign_scalar_indices_in_context(
         )?,
     };
     owner.check()?;
-    let result = assign_with_plan_in_context(context, base, &plan, rhs)?;
+    let result = assign_with_plan_filling_in_context(context, base, &plan, rhs, default)?;
     owner.check()?;
     Ok(result)
 }
@@ -191,12 +201,151 @@ pub fn assign_with_plan_in_context(
     plan: &IndexPlan,
     rhs: Value,
 ) -> Result<Value, RuntimeError> {
+    assign_with_plan_filling_in_context(context, base, plan, rhs, None)
+}
+
+fn assign_with_plan_filling_in_context(
+    context: Option<&crate::context::RuntimeContext>,
+    base: Value,
+    plan: &IndexPlan,
+    rhs: Value,
+    default: Option<&Value>,
+) -> Result<Value, RuntimeError> {
     if let Some(array) = half::payload(&base) {
         return super::write_slice::half::assign(context, array, plan, &rhs)
             .map(|selected| selected.unwrap_or(base));
     }
     let array = as_array_in_context(context, base)?;
-    growth::assign(context, &array, plan, &rhs)
+    growth::assign(context, &array, plan, &rhs, default)
+}
+
+/// Indexed assignment that grows an object array past unassigned slots,
+/// as MATLAB does: the class constructor runs once with no arguments and its
+/// result fills every slot the assignment does not cover. A class whose
+/// constructor fails without arguments reports that constructor's error.
+pub async fn assign_with_plan_constructing_in_context(
+    context: &crate::context::RuntimeContext,
+    base: Value,
+    plan: &IndexPlan,
+    rhs: Value,
+) -> Result<Value, RuntimeError> {
+    match assign_with_plan_in_context(Some(context), base.clone(), plan, rhs.clone()) {
+        Err(error) if needs_default_object(&error, &base) => {
+            let default = default_object(context, &base).await?;
+            assign_with_plan_filling_in_context(
+                Some(context),
+                base,
+                plan,
+                rhs,
+                Some(default.value()),
+            )
+        }
+        result => result,
+    }
+}
+
+/// Scalar-subscript form of [`assign_with_plan_constructing_in_context`].
+pub async fn assign_scalar_indices_constructing_in_context(
+    context: &crate::context::RuntimeContext,
+    base: Value,
+    indices: &[usize],
+    rhs: Value,
+) -> Result<Value, RuntimeError> {
+    match assign_scalar_indices_in_context(Some(context), base.clone(), indices, rhs.clone()) {
+        Err(error) if needs_default_object(&error, &base) => {
+            let default = default_object(context, &base).await?;
+            assign_scalar_indices_filling_in_context(
+                Some(context),
+                base,
+                indices,
+                rhs,
+                Some(default.value()),
+            )
+        }
+        result => result,
+    }
+}
+
+fn needs_default_object(error: &RuntimeError, base: &Value) -> bool {
+    error.identifier() == Some("RunMat:ObjectArrayDefaultConstructionRequired")
+        && !matches!(base, Value::ObjectArray(array) if array.builtin_family_for_projection().is_some())
+}
+
+async fn default_object(
+    context: &crate::context::RuntimeContext,
+    base: &Value,
+) -> Result<crate::execution::RootedValue, RuntimeError> {
+    let class = crate::object::indexing::class_name_from_base(base)
+        .ok_or_else(|| semantic_error("ObjectArrayIndexing", "value is not an object array"))?;
+    crate::call_feval_async_with_outputs_in_context(
+        context,
+        Value::String(class.display_name().into()),
+        &[],
+        1,
+    )
+    .await
+}
+
+/// `p(k) = obj` where `p` is undefined or `[]`. MATLAB treats a 0-by-0 double
+/// receiver as an empty array of the right-hand side's class, so the
+/// assignment creates an object array. Any other receiver is returned as is.
+pub fn empty_receiver_for_object_rhs(
+    context: Option<&crate::context::RuntimeContext>,
+    base: Value,
+    rhs: &Value,
+) -> Result<Value, RuntimeError> {
+    let empty_double = matches!(&base, Value::Tensor(tensor)
+        if tensor.shape() == [0, 0] && tensor.numeric_dtype() == runmat_value::NumericDType::F64);
+    if !empty_double {
+        return Ok(base);
+    }
+    let output = match rhs {
+        Value::Object(object) if object.half_array().is_none() => {
+            let mut output =
+                crate::execution::object_array::ObjectArrayConstruction::with_capacity(
+                    context,
+                    crate::execution::object_array::Class::Owner(object.class_name_owner()),
+                    0,
+                    &[0, 0],
+                    1,
+                    false,
+                )?;
+            match crate::object::protocol::selected_receiver_facts(rhs)? {
+                Some(facts) => output.push_provenance(facts)?,
+                None => output.mark_unselected(),
+            }
+            output
+        }
+        Value::HandleObject(handle) => {
+            let mut output =
+                crate::execution::object_array::ObjectArrayConstruction::with_capacity(
+                    context,
+                    crate::execution::object_array::Class::Owner(&handle.class_name),
+                    0,
+                    &[0, 0],
+                    1,
+                    false,
+                )?;
+            match crate::object::protocol::selected_receiver_facts(rhs)? {
+                Some(facts) => output.push_provenance(facts)?,
+                None => output.mark_unselected(),
+            }
+            output
+        }
+        Value::ObjectArray(array) => crate::execution::object_array::ObjectArrayConstruction::new(
+            context,
+            crate::execution::object_array::Class::from_array(array),
+            0,
+            &[0, 0],
+            array.selected_provenance().iter(),
+            array.has_unselected_provenance(),
+        )?,
+        _ => return Ok(base),
+    };
+    output.checkpoint()?;
+    output
+        .finish()
+        .map(|result| result.with_owned(|value| value))
 }
 
 pub fn delete_with_plan_in_context(

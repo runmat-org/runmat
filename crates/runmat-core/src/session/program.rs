@@ -23,6 +23,9 @@ pub(super) struct SessionProgramService {
     build_tool_frame: RefCell<Option<Rc<build_tool::ForegroundBuildToolFrame>>>,
     #[cfg(not(target_arch = "wasm32"))]
     build_tool_environment: RefCell<std::rc::Weak<super::dynamic::DynamicFunctionEnvironment>>,
+    /// Plans of the tasks whose actions are running, innermost last.
+    #[cfg(not(target_arch = "wasm32"))]
+    running_task_plans: RefCell<Vec<build_tool::RunningTaskPlan>>,
 }
 
 struct ActiveProgram {

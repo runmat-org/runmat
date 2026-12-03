@@ -47,7 +47,7 @@ Expected display: % a is removed from the workspace"####,
 x = 7;
 clear;
 x
-Expected display: Undefined variable: x"####,
+Expected display: Unrecognized function or variable 'x'."####,
                 r####"Clear one variable while leaving others intact
 x = 1;
 y = 2;

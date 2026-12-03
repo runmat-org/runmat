@@ -36,7 +36,10 @@ fn assert_class(handle: &GpuTensorHandle, expected: &str) {
         1,
     ))
     .unwrap();
-    assert_eq!(result, Value::from(expected));
+    assert_eq!(
+        result,
+        Value::CharArray(runmat_value::CharArray::new_row(expected))
+    );
     let args = [Value::GpuTensor(handle.clone()), Value::from(expected)];
     assert_eq!(
         block_on(runmat_runtime::call_builtin_async_with_outputs(

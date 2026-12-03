@@ -296,3 +296,35 @@ fn duplicate_same_root_sequence_targets_commit_in_source_order() {
     )
     .unwrap();
 }
+
+#[test]
+fn struct_array_member_list_builds_cells_rows_and_call_arguments() {
+    execute_source(
+        "s = struct('name', {'a', 'bb', 'ccc'}); c = {s.name}; assert(iscell(c)); assert(isequal(size(c), [1, 3])); assert(isequal(c, {'a', 'bb', 'ccc'})); r = [s.name]; assert(isequal(r, 'abbccc')); n = numel({s.name}); assert(n == 3); t = struct('v', {1; 2}); assert(isequal({t.v}, {1, 2})); assert(isequal(strcat(s.name), 'abbccc')); e = struct('v', {}); assert(isequal(size({e.v}), [1, 0]));",
+    )
+    .unwrap();
+}
+
+#[test]
+fn value_object_array_property_list_builds_cells_rows_and_call_arguments() {
+    execute_source(
+        "classdef CslValuePoint; properties; Name = ''; X = 0; end; methods; function obj = CslValuePoint(n, x); if nargin > 0; obj.Name = n; obj.X = x; end; end; end; end; p = [CslValuePoint('a', 1), CslValuePoint('bb', 2), CslValuePoint('ccc', 3)]; c = {p.Name}; assert(iscell(c)); assert(isequal(size(c), [1, 3])); assert(isequal(c, {'a', 'bb', 'ccc'})); assert(isequal([p.X], [1, 2, 3])); assert(isequal(horzcat(p.X), [1, 2, 3])); [a, b] = p.Name; assert(isequal(b, 'bb')); q = [CslValuePoint('x', 4), CslValuePoint('y', 5)]; assert(isequal({q.X}, {4, 5}));",
+    )
+    .unwrap();
+}
+
+#[test]
+fn handle_object_array_property_list_builds_cells_rows_and_call_arguments() {
+    execute_source(
+        "classdef CslHandlePoint < handle; properties; Name = ''; X = 0; end; methods; function obj = CslHandlePoint(n, x); obj.Name = n; obj.X = x; end; end; end; h = [CslHandlePoint('a', 1), CslHandlePoint('bb', 2)]; c = {h.Name}; assert(isequal(size(c), [1, 2])); assert(isequal(c, {'a', 'bb'})); assert(isequal([h.X], [1, 2])); assert(isequal(plus(h.X), 3)); holder = struct('Items', h); d = {holder.Items.Name}; assert(isequal(d, {'a', 'bb'})); assert(isequal([holder.Items.X], [1, 2]));",
+    )
+    .unwrap();
+}
+
+#[test]
+fn builtin_class_array_property_list_builds_cells_rows_and_call_arguments() {
+    execute_source(
+        "p = buildplan; p(\"alpha\") = matlab.buildtool.Task; p(\"beta\") = matlab.buildtool.Task; t = p.Tasks; assert(numel(t) == 2); c = {t.Name}; assert(isequal(size(c), [1, 2])); assert(isequal(sort(string(c)), [\"alpha\", \"beta\"])); d = {p.Tasks.Name}; assert(isequal(size(d), [1, 2])); assert(numel([p.Tasks.Name]) == numel([c{:}])); assert(numel(horzcat(p.Tasks.Name)) == numel([c{:}]));",
+    )
+    .unwrap();
+}

@@ -54,6 +54,11 @@ mod no_app_ui {
             match *self {}
         }
 
+        #[allow(dead_code)]
+        pub(in super::super) fn belongs_to(&self, _runtime: &RuntimeContext) -> bool {
+            match *self {}
+        }
+
         pub(in super::super) async fn invoke(
             &self,
             _runtime: &RuntimeContext,

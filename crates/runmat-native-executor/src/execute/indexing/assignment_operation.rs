@@ -21,6 +21,12 @@ pub(super) async fn assign_paren_owned(
     rhs: Value,
     delete: bool,
 ) -> NativeExecutorResult<Value> {
+    let base = if delete {
+        base
+    } else {
+        runmat_runtime::indexing::object::empty_receiver_for_object_rhs(Some(runtime), base, &rhs)
+            .map_err(NativeExecutorError::from)?
+    };
     if matches!(
         base,
         Value::Object(_) | Value::ObjectArray(_) | Value::HandleObject(_)
@@ -34,12 +40,10 @@ pub(super) async fn assign_paren_owned(
                     &rhs,
                 )
             } else {
-                runmat_runtime::indexing::object::assign_scalar_indices_in_context(
-                    Some(runtime),
-                    base,
-                    &indices,
-                    rhs,
+                runmat_runtime::indexing::object::assign_scalar_indices_constructing_in_context(
+                    runtime, base, &indices, rhs,
                 )
+                .await
             }
             .map_err(NativeExecutorError::from);
         }
@@ -160,12 +164,10 @@ pub(super) async fn assign_paren_owned(
                 &rhs,
             )
         } else {
-            runmat_runtime::indexing::object::assign_with_plan_in_context(
-                Some(runtime),
-                value,
-                &plan,
-                rhs,
+            runmat_runtime::indexing::object::assign_with_plan_constructing_in_context(
+                runtime, value, &plan, rhs,
             )
+            .await
         }
         .map_err(NativeExecutorError::from),
         Value::StringArray(value) if !delete => {

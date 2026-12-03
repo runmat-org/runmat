@@ -237277,6 +237277,97 @@
       ]
     },
     {
+      "name": "regexptranslate",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "newStr = regexptranslate(op, str)",
+          "inputs": [
+            {
+              "name": "op",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Operation: 'escape', 'wildcard' or 'flexible'."
+            },
+            {
+              "name": "str",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Text to translate: a character vector, a cell array of character vectors or a string array."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "newStr",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Translated text with the class and size of str."
+            }
+          ]
+        },
+        {
+          "label": "newStr = regexptranslate('flexible', str, expression)",
+          "inputs": [
+            {
+              "name": "op",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Operation: 'escape', 'wildcard' or 'flexible'."
+            },
+            {
+              "name": "str",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Text to translate: a character vector, a cell array of character vectors or a string array."
+            },
+            {
+              "name": "expression",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Regular expression whose matches in str are replaced with the expression text."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "newStr",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Translated text with the class and size of str."
+            }
+          ]
+        }
+      ],
+      "errors": [],
+      "integer_capabilities": [
+        {
+          "form": "newStr = regexptranslate(op, str)",
+          "inputs": [
+            {
+              "name": "op/str/expression",
+              "classes": [],
+              "availability": "Rejected",
+              "scalar_double": "NotApplicable",
+              "notes": "Every input is text; integer values are rejected."
+            }
+          ],
+          "computation_domain": "Structural",
+          "output_class": "NotApplicable",
+          "overflow": "NotApplicable",
+          "backend": "HostOnly",
+          "overload": "FunctionSpecific",
+          "notes": "Text translation only; no integer input form."
+        }
+      ]
+    },
+    {
       "name": "regress",
       "output_mode": "ByRequestedOutputCount",
       "completion_policy": "Public",
@@ -283578,7 +283669,7 @@
               "ty": "StringScalar",
               "arity": "Required",
               "default": null,
-              "description": "Host string scalar class name."
+              "description": "Class name as a 1-by-N char row."
             }
           ]
         }
@@ -283617,7 +283708,7 @@
           "overflow": "NotApplicable",
           "backend": "HostAndGpu",
           "overload": "FunctionSpecific",
-          "notes": "Returns a host string scalar from coherent exact dtype metadata without provider download."
+          "notes": "Returns a char row from coherent exact dtype metadata without provider download."
         }
       ]
     },

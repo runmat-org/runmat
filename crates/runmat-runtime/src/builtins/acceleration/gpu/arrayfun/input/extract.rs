@@ -27,7 +27,7 @@ impl ArrayData {
                     || arrayfun_flow("arrayfun: index out of bounds"),
                 )?))
             }
-            Self::Object(value) => value
+            Self::Objects(value) => value
                 .get_linear(index)
                 .cloned()
                 .ok_or_else(|| arrayfun_flow("arrayfun: index out of bounds")),

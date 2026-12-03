@@ -309,24 +309,19 @@ fn collect_stdout_stream(result: &SessionExecutionResult) -> String {
 fn assert_undefined_variable_identifier(
     result: Result<RootedResult<SessionExecutionResult>, RunError>,
 ) {
-    match result {
-        Err(RunError::Semantic(err)) => {
-            assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
-        }
-        Err(RunError::Runtime(err)) => {
-            assert_eq!(err.identifier(), Some("RunMat:UndefinedVariable"));
-        }
-        Err(other) => {
-            panic!("expected semantic/runtime undefined-variable error, got: {other:?}");
-        }
-        Ok(exec) => {
-            let err = exec
-                .error
-                .as_ref()
-                .expect("expected execution-level undefined-variable error");
-            assert_eq!(err.identifier(), Some("RunMat:UndefinedVariable"));
-        }
-    }
+    // MATLAB R2026a reports an undefined name when the statement runs.
+    let exec = result.expect("an undefined name is a run-time error");
+    let err = exec
+        .error
+        .as_ref()
+        .expect("expected execution-level undefined-name error");
+    assert_eq!(err.identifier(), Some("MATLAB:UndefinedFunction"));
+    assert!(
+        err.message()
+            .starts_with("Unrecognized function or variable '"),
+        "{}",
+        err.message()
+    );
 }
 
 #[test]

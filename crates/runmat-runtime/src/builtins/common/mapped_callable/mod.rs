@@ -1,5 +1,7 @@
 mod invoke;
+mod outputs;
 pub(crate) use invoke::prepend_rooted_argument;
+pub(crate) use outputs::split_outputs;
 mod parse;
 mod roots;
 pub(crate) use roots::root_callable_value;

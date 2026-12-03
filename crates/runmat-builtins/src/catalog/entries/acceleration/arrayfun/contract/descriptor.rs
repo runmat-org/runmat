@@ -8,9 +8,9 @@ use super::errors::ERRORS;
 const OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "B",
     ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Required,
+    arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "Uniform scalar results as an array, or nonuniform results as a cell array.",
+    description: "One mapped array for each requested callback output: uniform scalar results as an array, or nonuniform results as a cell array.",
 }];
 const BASE_INPUTS: [BuiltinParamDescriptor; 3] = [
     callable(),
@@ -43,12 +43,12 @@ const OPTION_INPUTS: [BuiltinParamDescriptor; 4] = [
 ];
 const SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
     BuiltinSignatureDescriptor {
-        label: "B = arrayfun(func, A1, An...)",
+        label: "[B1, B2, ...] = arrayfun(func, A1, An...)",
         inputs: &BASE_INPUTS,
         outputs: &OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "B = arrayfun(func, A1, An..., nameValue...)",
+        label: "[B1, B2, ...] = arrayfun(func, A1, An..., nameValue...)",
         inputs: &OPTION_INPUTS,
         outputs: &OUTPUT,
     },
@@ -76,7 +76,7 @@ const fn first_array() -> BuiltinParamDescriptor {
 
 pub const ARRAYFUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SIGNATURES,
-    output_mode: BuiltinOutputMode::Fixed,
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &ERRORS,
 };

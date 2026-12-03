@@ -31,7 +31,9 @@ pub(super) async fn execute(
         })
         .collect();
     let has_gpu_input = !resident_inputs.is_empty();
-    if uniform_output {
+    // One mapped array per requested callback output, as cellfun returns.
+    let requested = crate::current_requested_outputs();
+    if uniform_output && requested == 1 {
         if let Some(gpu_result) =
             gpu::try_fast_path(context, &callable, &inputs, error_handler.as_ref()).await?
         {
@@ -45,30 +47,15 @@ pub(super) async fn execute(
 
     let total_len = base_shape.iter().product();
 
-    if total_len == 0 {
-        if uniform_output {
-            let contract = OutputContract::infer(&callable, &prepared_inputs);
-            return RootedValue::new(maybe_upload_uniform(
-                empty_uniform(&base_shape, contract)?,
-                &resident_inputs,
-            )?)
-            .map_err(|error| error.into_runtime_error());
-        } else {
-            return RootedValue::new(
-                make_cell_with_shape(Vec::new(), base_shape)
-                    .map_err(|e| arrayfun_flow(format!("arrayfun: {e}")))?,
-            )
-            .map_err(|error| error.into_runtime_error());
-        }
-    }
-
-    let mut collector = if uniform_output {
-        Some(UniformCollector::Pending)
-    } else {
-        None
-    };
-
-    let mut cell_outputs = RootedValuesBuilder::with_capacity(total_len);
+    let mut collectors = (0..requested)
+        .map(|_| {
+            if uniform_output {
+                Collector::Uniform(UniformCollector::Pending)
+            } else {
+                Collector::Cell(RootedValuesBuilder::with_capacity(total_len))
+            }
+        })
+        .collect::<Vec<_>>();
 
     for idx in 0..total_len {
         let args = inputs
@@ -77,7 +64,10 @@ pub(super) async fn execute(
             })
             .await?;
 
-        let result = match callable.call_retained(context, args.fork()).await {
+        let result = match callable
+            .call_retained(context, args.fork(), requested)
+            .await
+        {
             Ok(value) => value,
             Err(err) => {
                 let handler = match error_handler.as_ref() {
@@ -96,35 +86,72 @@ pub(super) async fn execute(
                         &args, prefix, context,
                     )
                     .await?;
-                handler.call_retained(context, handler_args).await?
+                handler
+                    .call_retained(context, handler_args, requested)
+                    .await?
             }
         };
-
-        let host_result = gather_if_needed_async(result.value()).await?;
-
-        if let Some(collector) = collector.as_mut() {
-            collector.push(&host_result)?;
-        } else {
-            cell_outputs
-                .push(host_result)
-                .map_err(|error| error.into_runtime_error())?;
+        if requested == 0 {
+            continue;
+        }
+        let outputs = crate::builtins::common::mapped_callable::split_outputs(result, requested)?
+            .ok_or_else(|| {
+            arrayfun_flow("arrayfun: callback did not return the requested number of outputs")
+        })?;
+        for (collector, output) in collectors.iter_mut().zip(outputs) {
+            let host_result = gather_if_needed_async(output.value()).await?;
+            match collector {
+                Collector::Uniform(collector) => collector.push(&host_result)?,
+                Collector::Cell(values) => values
+                    .push(host_result)
+                    .map_err(|error| error.into_runtime_error())?,
+            }
         }
     }
 
-    if let Some(collector) = collector {
-        let uniform = collector.finish(&base_shape)?;
-        RootedValue::new(maybe_upload_uniform(uniform, &resident_inputs)?)
-            .map_err(|error| error.into_runtime_error())
-    } else {
-        cell_outputs
-            .finish()
-            .map_err(|error| error.into_runtime_error())?
-            .with_unbounded_values(|values| {
-                RootedValue::new(
-                    make_cell_with_shape(values, base_shape)
-                        .map_err(|e| arrayfun_flow(format!("arrayfun: {e}")))?,
-                )
-                .map_err(|error| error.into_runtime_error())
-            })?
+    let mut outputs = RootedValuesBuilder::with_capacity(collectors.len());
+    for collector in collectors {
+        let value = match collector {
+            Collector::Uniform(_) if total_len == 0 => {
+                let contract = OutputContract::infer(&callable, &prepared_inputs);
+                maybe_upload_uniform(empty_uniform(&base_shape, contract)?, &resident_inputs)?
+            }
+            Collector::Uniform(collector) => {
+                maybe_upload_uniform(collector.finish(&base_shape)?, &resident_inputs)?
+            }
+            Collector::Cell(values) => values
+                .finish()
+                .map_err(|error| error.into_runtime_error())?
+                .with_unbounded_values(|values| {
+                    make_cell_with_shape(values, base_shape.clone())
+                        .map_err(|e| arrayfun_flow(format!("arrayfun: {e}")))
+                })??,
+        };
+        outputs
+            .push(value)
+            .map_err(|error| error.into_runtime_error())?;
     }
+    outputs
+        .finish()
+        .map_err(|error| error.into_runtime_error())?
+        .with_owned_output_storage(|values| {
+            let value = if requested == 1 {
+                values
+                    .try_into_first()
+                    .map_err(|_| {
+                        crate::sequence::sequence_error_to_runtime(
+                            runmat_value::ValueSequenceError::SharedOutputStorage,
+                        )
+                    })?
+                    .expect("one output")
+            } else {
+                Value::OutputList(values)
+            };
+            RootedValue::new(value).map_err(|error| error.into_runtime_error())
+        })
+}
+
+enum Collector {
+    Uniform(UniformCollector),
+    Cell(RootedValuesBuilder),
 }

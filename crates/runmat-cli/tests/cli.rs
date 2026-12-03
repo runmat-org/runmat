@@ -182,7 +182,7 @@ fn authored_classdef_displays_properties_and_bare_name_constructs() {
     .unwrap();
     let point = "  ShowPoint with properties:\n\n             X: 1\n    LongerName: \"text\"";
     let expected = format!(
-        "p =\n{point}\nq =\n{point}\nh =\n  HPoint with properties:\n\n    Value: 4\n{point}\nans = 'ShowPoint'\ns = 7\n"
+        "p =\n{point}\nq =\n{point}\nh =\n  HPoint with properties:\n\n    Value: 4\n{point}\nans =\n    'ShowPoint'\ns = 7\n"
     );
     for jit in [false, true] {
         let mut args = Vec::new();
@@ -298,6 +298,47 @@ fn build_plan_and_task_display_their_properties() {
     assert!(
         stdout.contains("           Tasks: [1×1 matlab.buildtool.Task]"),
         "{stdout}"
+    );
+}
+
+/// A task action can load the Plan of the BuildFile that is running, as in
+/// MATLAB; the loaded Plan lists the same tasks as `context.Plan`.
+#[test]
+fn task_action_loads_the_running_build_plan() {
+    let directory = TempDir::new().unwrap();
+    fs::write(
+        directory.path().join("buildfile.m"),
+        r#"function plan = buildfile
+plan = buildplan(localfunctions);
+plan("show").Dependencies = "other";
+end
+function showTask(context)
+loaded = matlab.buildtool.Plan.load(context.Plan.RootFolder);
+assert(isa(loaded, 'matlab.buildtool.Plan'));
+assert(strcmp(loaded.RootFolder, context.Plan.RootFolder));
+names = sort(string(arrayfun(@(t) t.Name, loaded.Tasks, 'UniformOutput', false)));
+assert(isequal(names, ["other" "show"]), strjoin(names, ","));
+assert(isequal(loaded("show").Dependencies, context.Plan("show").Dependencies));
+again = matlab.buildtool.Plan.load();
+assert(numel(again.Tasks) == 2);
+file = matlab.buildtool.Plan.load("buildfile.m");
+assert(numel(file.Tasks) == 2);
+disp('PLAN_LOAD_OK')
+end
+function otherTask(~)
+end
+"#,
+    )
+    .unwrap();
+    fs::write(directory.path().join("go.m"), "buildtool show\n").unwrap();
+    let output = run_runmat_with(&["--no-jit", "run", "go.m"], |command| {
+        command.current_dir(directory.path());
+    });
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("PLAN_LOAD_OK"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
     );
 }
 

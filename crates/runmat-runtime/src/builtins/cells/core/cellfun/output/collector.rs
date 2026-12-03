@@ -57,30 +57,9 @@ pub(in crate::builtins::cells::core::cellfun) fn normalize(
     value: RootedValue,
     count: usize,
 ) -> BuiltinResult<Vec<RootedValue>> {
-    value.with_owned(|value| {
-        normalize_raw(value, count)?
-            .into_iter()
-            .map(|value| RootedValue::new(value).map_err(|error| error.into_runtime_error()))
-            .collect()
-    })
-}
-
-fn normalize_raw(value: Value, count: usize) -> BuiltinResult<runmat_value::OwnedOutputListValues> {
-    match value {
-        Value::OutputList(values) if values.len() == count => {
-            values.try_into_owned().map_err(|_| {
-                crate::sequence::sequence_error_to_runtime(
-                    runmat_value::ValueSequenceError::SharedOutputStorage,
-                )
-            })
-        }
-        value if count == 1 && !matches!(value, Value::OutputList(_)) => {
-            Ok(runmat_value::OutputListStorage::unbounded(vec![value])
-                .try_into_owned()
-                .expect("unique unbounded output"))
-        }
-        _ => Err(super::super::error::invalid(
+    crate::builtins::common::mapped_callable::split_outputs(value, count)?.ok_or_else(|| {
+        super::super::error::invalid(
             "cellfun: callback did not return the requested number of outputs",
-        )),
-    }
+        )
+    })
 }

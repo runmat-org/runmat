@@ -292,7 +292,12 @@ fn source_failure_preserves_its_type_and_rolls_back_before_root_publication() {
 }
 
 #[test]
-fn intervening_root_mutation_stales_the_prepared_generation() {
+fn intervening_root_mutation_publishes_while_the_planned_table_still_fits() {
+    // Another thread's root add or release between plan and publish moves
+    // the registry revision. The plan still publishes when the current table
+    // holds every new handle without growth; a plan whose table was retired
+    // (the final release takes the map) is stale, as the reacquisition test
+    // above checks.
     crate::gc_test_context(|| {
         let source_root = crate::gc_allocate_rooted(Value::Num(13.0)).expect("source root");
         let handle = source_root.handle();
@@ -310,10 +315,11 @@ fn intervening_root_mutation_stales_the_prepared_generation() {
         let permit = TestPermit {
             live: Arc::clone(&live),
         };
-        assert_eq!(
-            plan.prepare(&source, &permit).unwrap_err(),
-            RootAdmissionError::StalePlan
-        );
+        let lease = plan
+            .prepare(&source, &permit)
+            .expect("the planned table still holds the handle");
+        assert_eq!(crate::GC.root_ptrs.lock().get(&handle), Some(&3));
+        drop(lease);
         assert_eq!(crate::GC.root_ptrs.lock().get(&handle), Some(&2));
         crate::gc_remove_root(handle).expect("remove intervening root");
         assert_eq!(live.load(Ordering::SeqCst), 0);

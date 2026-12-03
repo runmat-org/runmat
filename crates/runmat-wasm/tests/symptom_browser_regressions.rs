@@ -393,6 +393,44 @@ p = BrowserShowPoint()
     runtime.dispose();
 }
 
+/// A bare name that is a function only after `cd` resolves when the
+/// statement runs (MATLAB R2026a), and a truly undefined name reports
+/// MATLAB's error.
+#[wasm_bindgen_test(async)]
+async fn bare_name_resolves_after_cd_when_the_statement_runs_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+home = pwd;
+mkdir(fullfile(home, 'bare_name_sub'));
+fid = fopen(fullfile(home, 'bare_name_sub', 'bare_name_fn.m'), 'w');
+fprintf(fid, 'function y = bare_name_fn()\n  y = 42;\nend\n');
+fclose(fid);
+cd(fullfile(home, 'bare_name_sub'));
+a = bare_name_fn;
+cd(home);
+try
+  b = bare_name_undefined_thing;
+catch err
+  fprintf('%s|%s\n', err.identifier, err.message);
+end
+disp(a)
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    let stdout = shared::stdout_text(&payload);
+    assert!(
+        stdout.contains(
+            "MATLAB:UndefinedFunction|Unrecognized function or variable 'bare_name_undefined_thing'."
+        ),
+        "{stdout:?}"
+    );
+    assert!(stdout.contains("42"), "{stdout:?}");
+    runtime.dispose();
+}
+
 /// Array property defaults, the static `empty` method, the struct statement
 /// header and bracketed nested object members in the browser.
 #[wasm_bindgen_test(async)]

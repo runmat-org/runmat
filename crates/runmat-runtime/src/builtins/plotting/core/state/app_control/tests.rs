@@ -3062,6 +3062,21 @@ fn selected_control_read_delete_and_slot_reuse_scenario() {
         assert!(assign(slider.value(), "SliderStep", row(&[0.5, 0.1])).is_err());
         assert!(assign(slider.value(), "SliderStep", row(&[0.0, 0.1])).is_err());
         assert!(assign(slider.value(), "SliderStep", Value::Num(0.1)).is_err());
+        // uicontrol('Style','slider') with no parent goes to the current
+        // figure and takes the R2026a defaults: Value 0, Min 0, Max 1,
+        // SliderStep [0.01 0.1].
+        let bare = make_classic(&[Value::from("Style"), Value::from("slider")])
+            .expect("uicontrol('Style','slider') constructs");
+        assert_eq!(property(bare.value(), "Style"), char_row("slider"));
+        assert_eq!(property(bare.value(), "Value"), Value::Num(0.0));
+        assert_eq!(property(bare.value(), "Min"), Value::Num(0.0));
+        assert_eq!(property(bare.value(), "Max"), Value::Num(1.0));
+        assert_eq!(property(bare.value(), "SliderStep"), row(&[0.01, 0.1]));
+        assign(bare.value(), "Value", Value::Num(0.75)).unwrap();
+        assert_eq!(property(bare.value(), "Value"), Value::Num(0.75));
+        assign(bare.value(), "Max", Value::Num(10.0)).unwrap();
+        assert_eq!(property(bare.value(), "Max"), Value::Num(10.0));
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), bare.value())).unwrap());
         assert!(renders(slider.value()));
         // A Value outside Min..Max is kept and the slider is not drawn.
         assign(slider.value(), "Value", Value::Num(5.0)).unwrap();

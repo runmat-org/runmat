@@ -58,6 +58,15 @@ pub fn semantic_error(identifier: &str, message: impl Into<String>) -> RuntimeEr
         .build()
 }
 
+/// MATLAB R2026a's error for a name that is neither a variable nor a function
+/// when the statement runs, including a variable read after `clear`.
+pub fn unrecognized_name_error(name: &str) -> RuntimeError {
+    build_runtime_error(format!("Unrecognized function or variable '{name}'."))
+        .with_identifier("MATLAB:UndefinedFunction")
+        .with_failure_origin(RuntimeFailureOrigin::LanguageEvaluation)
+        .build()
+}
+
 fn semantic_identifier(identifier: &str) -> String {
     let suffix = identifier
         .split_once(':')

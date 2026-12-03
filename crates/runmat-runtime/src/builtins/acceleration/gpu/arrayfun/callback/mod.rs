@@ -29,16 +29,17 @@ impl Callable {
         arguments: &[Value],
     ) -> BuiltinResult<RootedValue> {
         let arguments = crate::call::BuiltinArguments::from_borrowed(arguments, context)?;
-        self.call_retained(context, arguments).await
+        self.call_retained(context, arguments, 1).await
     }
 
     pub(in crate::builtins::acceleration::gpu::arrayfun) async fn call_retained(
         &self,
         context: Option<&crate::context::RuntimeContext>,
         arguments: crate::call::BuiltinArguments,
+        outputs: usize,
     ) -> BuiltinResult<RootedValue> {
         self.0
-            .invoke_retained(context, arguments, 1)
+            .invoke_retained(context, arguments, outputs)
             .await
             .map_err(error_map::call)
     }
