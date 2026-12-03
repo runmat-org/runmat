@@ -308,6 +308,15 @@ impl FsProvider for SelectedFsProvider {
         self.require_absolute(path)?;
         self.inner.open_bounded_input(path).await
     }
+    #[cfg(target_os = "linux")]
+    fn capture_scoped_input_directory(
+        &self,
+        directory: &Path,
+    ) -> io::Result<Option<Arc<crate::FsScopedInputDirectory>>> {
+        self.require_read()?;
+        self.require_absolute(directory)?;
+        self.inner.capture_scoped_input_directory(directory)
+    }
     fn managed_read_contract(&self) -> Option<FsManagedReadContract> {
         self.read
             .then(|| self.inner.managed_read_contract())

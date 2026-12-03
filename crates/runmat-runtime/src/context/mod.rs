@@ -389,6 +389,8 @@ pub use host_web::{
     RuntimeWebViewerTab, SelectedWebDocument, WebFileLocation, WebNavigation,
     WebViewerCommitOutcome, WebViewerContent, WebViewerOptions, WebViewerRequest, WebViewerTab,
 };
+#[cfg(target_os = "linux")]
+pub use host_web::{SelectedWebDocumentLease, WebDocumentResourcePath};
 pub(crate) use local_task_admission::LocalTaskCommandOrigin;
 #[cfg(target_arch = "wasm32")]
 pub use local_tasks::BrowserLocalTaskSupervisor;

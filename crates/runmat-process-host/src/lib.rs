@@ -22,6 +22,8 @@ mod local_bus_identity;
 #[cfg(all(target_os = "linux", feature = "private-session-bus-fixture"))]
 #[doc(hidden)]
 pub mod local_session_bus;
+#[cfg(target_os = "linux")]
+pub mod local_document;
 pub mod private_bytes;
 pub mod shared_memory;
 #[cfg(windows)]

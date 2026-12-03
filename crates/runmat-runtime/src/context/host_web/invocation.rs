@@ -137,6 +137,25 @@ impl RuntimeContext {
         if launcher.is_none() && host.is_none() {
             return Err(unavailable());
         }
+        #[cfg(all(target_os = "linux", feature = "linux-passive-web"))]
+        if let Some(launcher) = launcher.as_ref().filter(|launcher| {
+            launcher.supports_admitted_local_web_document() && is_html_location(location)
+        }) {
+            if let Some(document) = self.prepare_passive_web_document_or_file(location).await? {
+                let document = std::sync::Arc::new(document);
+                let status = self
+                    .cpu_cooperation()
+                    .await_cancellable(
+                        launcher.launch_admitted_local_web_document(self, document.clone()),
+                    )
+                    .await
+                    .map_err(|error| error.into_runtime_error_in_context(Some(self)))?;
+                if !matches!(status, Ok(ExternalWebLaunch::Opened)) {
+                    document.retire();
+                }
+                return status;
+            }
+        }
         let file = self
             .scope(async { ExternalWebFile::capture(location) })
             .await?;
@@ -171,6 +190,20 @@ impl RuntimeContext {
     ) -> Result<ExternalWebLaunch, RuntimeError> {
         Err(unavailable())
     }
+}
+
+/// `web(file)` serves `.html`/`.htm` documents from the passive local origin.
+#[cfg(all(target_os = "linux", feature = "linux-passive-web"))]
+fn is_html_location(location: &WebFileLocation<'_>) -> bool {
+    let path = match location {
+        WebFileLocation::Path(path) => std::path::Path::new(path).to_path_buf(),
+        WebFileLocation::AbsoluteFileUrl(url) => std::path::PathBuf::from(url.path()),
+    };
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("html") || extension.eq_ignore_ascii_case("htm")
+        })
 }
 
 /// Observe a browser submission only under the original invocation.
@@ -821,3 +854,6 @@ mod tests {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod native_files_tests;
+
+#[cfg(all(test, target_os = "linux", feature = "linux-passive-web"))]
+mod native_documents_tests;
