@@ -180836,6 +180836,42 @@
       ]
     },
     {
+      "name": "matlab.unittest.constraints.IsSubsetOf",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "constraint = matlab.unittest.constraints.IsSubsetOf(superset)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
       "name": "matlab.unittest.constraints.IsTrue",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -180860,6 +180896,42 @@
           "identifier": "RunMat:Testing:InvalidConstraint",
           "when": "The constructor receives an argument.",
           "message": "IsTrue and IsFalse accept no inputs"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.constraints.Matches",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "constraint = matlab.unittest.constraints.Matches(expression, IgnoringCase=tf)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
         }
       ]
     },

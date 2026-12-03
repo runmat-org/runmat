@@ -972,6 +972,9 @@ impl LoweringCtx {
         {
             return Ok(None);
         }
+        if self.explicit_import_call_target(name).is_some() {
+            return Ok(None);
+        }
         if let Some(semantics) = runmat_builtins::builtin_catalog_entry_by_name(name)
             .map(|entry| entry.legacy_semantics())
             .or_else(|| {
@@ -3837,6 +3840,14 @@ impl LoweringCtx {
                 HirCallableRef::Unresolved(qualified_call_name.clone()),
                 CallKind::Dynamic,
             )
+        } else if let Some(def_path) = self.explicit_import_call_target(name) {
+            // An explicit import (`import pkg.Matches`) names its leaf exactly,
+            // so it takes precedence over a builtin whose name differs only in
+            // case (`matches`), as MATLAB's import precedence requires.
+            (
+                HirCallableRef::Imported(def_path.clone()),
+                CallKind::PackageFunction(def_path),
+            )
         } else if is_builtin(name) {
             let builtin = runmat_builtins::builtin_id_by_name(name)
                 .unwrap_or_else(|| BuiltinId(name.to_string()));
@@ -4000,6 +4011,21 @@ impl LoweringCtx {
             .with_identifier(IDENT_IMPORT_AMBIGUOUS));
         }
         Ok(None)
+    }
+
+    /// The one resolvable explicit (non-wildcard) import whose leaf is `name`.
+    /// Ambiguity is left to `resolve_imported_call_target`, which reports it.
+    fn explicit_import_call_target(&self, name: &str) -> Option<DefPath> {
+        let mut matches = self.scoped_imports().iter().filter(|import| {
+            !import.wildcard
+                && import.path.0.last().map(|part| part.0.as_str()) == Some(name)
+                && self.wildcard_candidate_is_resolvable(&import.path)
+        });
+        let import = matches.next()?;
+        matches
+            .next()
+            .is_none()
+            .then(|| def_path_for_import_path(&import.path))
     }
 
     fn resolve_imported_call_target(
