@@ -1922,6 +1922,8 @@ pub struct RuntimeBuildPlanRunOptions {
     pub task_arguments: Option<super::RuntimeBuildTaskArguments>,
     /// Build output detail (`buildtool -verbosity`); `Concise` by default.
     pub verbosity: runmat_types::verbosity::Verbosity,
+    /// `buildtool -parallel`: run ready tasks on the current parallel pool.
+    pub parallel: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1929,6 +1931,8 @@ pub struct RuntimeBuildPlanRunOptions {
 pub struct RuntimeBuildToolTask {
     pub name: String,
     pub description: String,
+    /// A member of a task group, listed only by `buildtool -tasks all`.
+    pub group_member: bool,
 }
 
 /// Session-owned authority over the exact immutable executable active in an invocation.

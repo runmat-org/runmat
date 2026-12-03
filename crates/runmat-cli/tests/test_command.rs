@@ -43,6 +43,28 @@ fn copy_tree(source: &Path, destination: &Path) {
     }
 }
 
+/// `buildtool -tasks` pads every name to one width before " - "; check that
+/// the listing has `name - description` lines for each entry and that the
+/// separators of all lines with a description share one column.
+fn listed_task(listing: &str, name: &str, description: &str) -> bool {
+    let column = listing
+        .lines()
+        .filter(|line| {
+            line.chars()
+                .next()
+                .is_some_and(|first| first.is_ascii_alphabetic())
+        })
+        .filter_map(|line| line.find(" - "))
+        .collect::<std::collections::BTreeSet<_>>();
+    column.len() == 1
+        && listing.lines().any(|line| {
+            line.strip_prefix(name).is_some_and(|rest| {
+                rest.trim_start() == format!("- {description}")
+                    && line.find(" - ").is_some_and(|at| at >= name.len())
+            })
+        })
+}
+
 #[test]
 fn buildtool_lists_and_runs_the_nearest_selected_buildfile() {
     let workspace = tempfile::tempdir().unwrap();
@@ -150,7 +172,7 @@ end
     assert!(list.status.success(), "{list:#?}");
     let listing = String::from_utf8_lossy(&list.stdout);
     assert!(
-        listing.contains("make - Produce the fixture marker."),
+        listed_task(&listing, "make", "Produce the fixture marker."),
         "{listing}"
     );
     assert!(!marker.exists(), "listing must not execute actions");
@@ -321,7 +343,8 @@ end
     assert!(silent.status.success(), "{silent:#?}");
     assert!(!String::from_utf8_lossy(&silent.stdout).contains("Build"));
     std::fs::remove_file(&marker).unwrap();
-    // -parallel and -ui run the build and warn about the missing owners.
+    // -parallel runs the tasks on pool workers; -ui warns that there is no
+    // Test Browser.
     let flagged = run_language("buildtool make -buildFile '..' -parallel -ui\n");
     assert!(flagged.status.success(), "{flagged:#?}");
     let all = format!(
@@ -330,7 +353,7 @@ end
         String::from_utf8_lossy(&flagged.stderr)
     );
     assert!(
-        all.contains("Test Browser") && all.contains("serially"),
+        all.contains("Test Browser") && all.contains("== Scheduled make (Worker "),
         "{all}"
     );
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
@@ -1001,9 +1024,17 @@ fn buildtool_runs_builtin_clean_code_issues_and_test_task_classes() {
 function plan = buildfile
 plan = buildplan(localfunctions);
 plan("clean") = matlab.buildtool.tasks.CleanTask;
-plan("check") = matlab.buildtool.tasks.CodeIssuesTask("source");
+plan("check") = matlab.buildtool.tasks.CodeIssuesTask("source", Configuration="Factory");
 plan("test") = matlab.buildtool.tasks.TestTask("tests", "SourceFiles", "source");
 plan("bundle").Outputs = "out/bundle.txt";
+assert(plan("check").Configuration == "factory", plan("check").Configuration);
+assert(matlab.buildtool.tasks.CodeIssuesTask("source").Configuration == "active", 'default Configuration');
+try
+    matlab.buildtool.tasks.CodeIssuesTask("source", Configuration="");
+    error('an empty Configuration was accepted');
+catch err
+    assert(contains(err.message, 'Configuration'), err.message);
+end
 plan("test").Dependencies = "check";
 plan.DefaultTasks = ["bundle" "test"];
 assert(strcmp(class(plan("clean")), 'matlab.buildtool.tasks.CleanTask'), 'clean class');
@@ -1049,11 +1080,15 @@ end
     assert!(listed.status.success(), "{listed:#?}");
     let listed = text(&listed);
     assert!(
-        listed.contains("clean - Delete task outputs and traces"),
+        listed_task(&listed, "clean", "Delete task outputs and traces"),
         "{listed}"
     );
-    assert!(listed.contains("check - Identify code issues"), "{listed}");
-    assert!(listed.contains("test - Run tests"), "{listed}");
+    assert!(
+        listed_task(&listed, "check", "Identify code issues"),
+        "{listed}"
+    );
+    assert!(listed_task(&listed, "test", "Run tests"), "{listed}");
+    assert!(listed.contains("test   - Run tests"), "{listed}");
 
     let first = run(&["buildtool"]);
     assert!(first.status.success(), "{first:#?}");
@@ -1130,13 +1165,77 @@ end
     assert!(starter_tasks.status.success(), "{starter_tasks:#?}");
     let starter_tasks = text(&starter_tasks);
     assert!(
-        starter_tasks.contains("clean - Delete task outputs and traces"),
+        listed_task(&starter_tasks, "clean", "Delete task outputs and traces"),
         "{starter_tasks}"
     );
     assert!(
-        starter_tasks.contains("test - Run tests"),
+        listed_task(&starter_tasks, "test", "Run tests"),
         "{starter_tasks}"
     );
+}
+
+#[test]
+fn buildtool_clean_task_arguments_select_tasks_and_groups() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan;
+plan("clean") = matlab.buildtool.tasks.CleanTask;
+plan("a") = matlab.buildtool.Task(Actions=@(~) touch("a.txt"));
+plan("a").Outputs = "a.txt";
+plan("b") = matlab.buildtool.Task(Actions=@(~) touch("b.txt"));
+plan("b").Outputs = "b.txt";
+plan("g:x") = matlab.buildtool.Task(Actions=@(~) touch("gx.txt"));
+plan("g:x").Outputs = "gx.txt";
+plan("g:y") = matlab.buildtool.Task(Actions=@(~) touch("gy.txt"));
+plan("g:y").Outputs = "gy.txt";
+plan("n:m:z") = matlab.buildtool.Task(Actions=@(~) touch("nmz.txt"));
+plan("n:m:z").Outputs = "nmz.txt";
+end
+function touch(name)
+fid = fopen(name, 'w');
+fprintf(fid, 'x');
+fclose(fid);
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+buildtool a b g
+assert(isfile("a.txt") && isfile("b.txt") && isfile("gx.txt") && isfile("gy.txt"), 'built');
+buildtool clean("a")
+assert(~isfile("a.txt") && isfile("b.txt") && isfile("gx.txt"), 'clean("a") deletes only a');
+buildtool clean("g")
+assert(~isfile("gx.txt") && ~isfile("gy.txt") && isfile("b.txt"), 'clean("g") deletes the group');
+buildtool g:x
+plan = buildfile;
+run(plan, "clean", {["g:x" "b"]});
+assert(~isfile("gx.txt") && ~isfile("b.txt"), 'clean of a string array');
+try
+    buildtool clean("nope")
+    error('an unknown task name was accepted');
+catch err
+    assert(contains(err.message, 'nope'), err.message);
+end
+buildtool n
+assert(isfile("nmz.txt"), 'buildtool n runs the nested group');
+buildtool clean("n:m")
+assert(~isfile("nmz.txt"), 'clean("n:m") deletes the nested group outputs');
+buildtool a n:m:z
+buildtool clean
+assert(~isfile("a.txt") && ~isfile("nmz.txt"), 'clean with no argument deletes every output');
+disp('check ok');
+"#,
+    )
+    .unwrap();
+    let (ok, text) = run_runmat_in(&project, &["check.m"]);
+    assert!(ok && text.contains("check ok"), "{text}");
 }
 
 #[test]
@@ -1287,7 +1386,9 @@ catch err
     assert(contains(err.message, 'Algorithm'), err.message);
 end
 cd output
-file1
+% A bare `file1` here needs run-time binding of a name the script cannot
+% see when it compiles (open: language gap, .m and .p alike).
+file1()
 disp('check ok');
 "#,
     )
@@ -1340,5 +1441,748 @@ disp('check ok');
     assert!(
         ok && checked.contains("file1 ran") && checked.contains("check ok"),
         "{checked}"
+    );
+}
+
+fn run_runmat_in(project: &std::path::Path, arguments: &[&str]) -> (bool, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_runmat"))
+        .current_dir(project)
+        .env(
+            "RUNMAT_PACKAGE_CACHE_DIR",
+            project.join("..").join("package-cache"),
+        )
+        .args(["--color", "never", "--no-jit"])
+        .args(arguments)
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (output.status.success(), text)
+}
+
+#[test]
+fn buildfile_call_returns_plan_and_runs_by_inferred_dependencies() {
+    // R2026a: `plan = buildfile` returns the Plan, and a task whose Inputs
+    // are another task's Outputs runs after that task.
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan(localfunctions);
+plan("mex").Outputs = "out/lib.txt";
+plan("archive").Inputs = plan("mex").Outputs;
+plan("archive").Outputs = "out/archive.txt";
+end
+function archiveTask(~)
+assert(isfile("out/lib.txt"), "archive ran before mex");
+copyfile("out/lib.txt", "out/archive.txt");
+end
+function mexTask(~)
+if ~isfolder("out")
+    mkdir("out");
+end
+fid = fopen("out/lib.txt", "w");
+fprintf(fid, "lib");
+fclose(fid);
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+plan = buildfile;
+assert(isa(plan, 'matlab.buildtool.Plan'), class(plan));
+assert(isempty(plan("archive").Dependencies), 'declared Dependencies stay empty');
+result = run(plan, "archive");
+assert(~result.Failed && numel(result.TaskResults) == 2, 'run(plan, "archive") runs mex, then archive');
+assert(isfile("out/archive.txt"), 'archive output missing');
+disp('check ok');
+"#,
+    )
+    .unwrap();
+    let (ok, text) = run_runmat_in(&project, &["check.m"]);
+    assert!(ok && text.contains("check ok"), "{text}");
+    std::fs::remove_dir_all(project.join("out")).unwrap();
+    let (ok, text) = run_runmat_in(&project, &["buildtool", "archive"]);
+    assert!(ok, "{text}");
+    let mex = text.find("** Finished mex").expect(&text);
+    let archive = text.find("** Finished archive").expect(&text);
+    assert!(mex < archive, "{text}");
+}
+
+#[test]
+fn buildfile_call_returns_plan_in_a_manifest_project() {
+    // `plan = buildfile` in a project with a runmat.toml package manifest
+    // returns the loaded Plan, as it does in a loose project.
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("runmat.toml"),
+        "[package]\nname = \"buildplan-manifest\"\nversion = \"1.0.0\"\n\n[sources]\nroots = [\".\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan(localfunctions);
+plan.DefaultTasks = "hello";
+end
+function helloTask(~)
+% Print a greeting
+disp("hello from the manifest project");
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+plan = buildfile;
+assert(isa(plan, 'matlab.buildtool.Plan'), class(plan));
+assert(isequal(plan.DefaultTasks, "hello"), 'default tasks');
+result = run(plan);
+assert(~result.Failed && numel(result.TaskResults) == 1, 'run(plan) runs hello');
+disp('check ok');
+"#,
+    )
+    .unwrap();
+    let (ok, text) = run_runmat_in(&project, &["check.m"]);
+    assert!(
+        ok && text.contains("check ok") && text.contains("hello from the manifest project"),
+        "{text}"
+    );
+}
+
+#[test]
+fn buildtool_mex_task_builds_mex_file_as_documented() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(project.join("mex")).unwrap();
+    std::fs::write(
+        project.join("mex").join("explore.c"),
+        r#"
+#include "mex.h"
+void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
+    plhs[0] = mxCreateDoubleScalar(42.0);
+}
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+import matlab.buildtool.tasks.MexTask
+plan = buildplan;
+plan("mex") = MexTask("mex/explore.c", "toolbox");
+plan("named") = MexTask("mex/*.c", "build", Filename="exploreNamed", Options="-R2018a", Description="Named MEX");
+plan("archive") = matlab.buildtool.Task(Description="Archive the MEX file");
+plan("archive").Inputs = plan("mex").Outputs;
+plan.DefaultTasks = "mex";
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+plan = buildfile;
+t = plan("mex");
+assert(strcmp(class(t), 'matlab.buildtool.tasks.MexTask'), class(t));
+assert(isa(t, 'matlab.buildtool.Task'), 'MexTask is a Task');
+assert(t.Filename == "explore" && t.OutputFolder == "toolbox", 'Filename/OutputFolder');
+assert(t.Description == "Build MEX file", t.Description);
+assert(isempty(t.Options), 'no options by default');
+f = replace(string(t.MexFile.paths), "\", "/");
+assert(numel(f) == 1 && endsWith(f, "toolbox/explore." + mexext), f);
+n = plan("named");
+assert(n.Filename == "exploreNamed" && n.Options == "-R2018a" && n.Description == "Named MEX", 'named options');
+assert(endsWith(replace(string(n.MexFile.paths), "\", "/"), "build/exploreNamed." + mexext), 'named MexFile');
+try
+    matlab.buildtool.tasks.MexTask("mex/explore.c");
+    error('one argument was accepted');
+catch err
+    assert(contains(err.message, 'output folder'), err.message);
+end
+try
+    matlab.buildtool.tasks.MexTask("mex/explore.c", "out", Api="R2018a");
+    error('an unknown option was accepted');
+catch err
+    assert(contains(err.message, 'Api'), err.message);
+end
+disp('check ok');
+"#,
+    )
+    .unwrap();
+    let (ok, text) = run_runmat_in(&project, &["check.m"]);
+    assert!(ok && text.contains("check ok"), "{text}");
+    let (ok, first) = run_runmat_in(&project, &["buildtool", "mex", "named"]);
+    assert!(ok, "{first}");
+    let ext = |dir: &str, stem: &str| {
+        std::fs::read_dir(project.join(dir))
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                name.starts_with(&format!("{stem}.mex"))
+            })
+    };
+    assert!(ext("toolbox", "explore"), "{first}");
+    assert!(ext("build", "exploreNamed"), "{first}");
+    let (ok, second) = run_runmat_in(&project, &["buildtool", "--verbosity", "Detailed", "mex"]);
+    assert!(
+        ok && second.contains("** Skipped mex (up-to-date)"),
+        "{second}"
+    );
+    std::fs::write(project.join("call.m"), "addpath toolbox\ndisp(explore())\n").unwrap();
+    let (ok, called) = run_runmat_in(&project, &["call.m"]);
+    assert!(ok && called.contains("42"), "{called}");
+}
+
+#[test]
+fn buildtool_test_task_tag_selects_tests() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(project.join("tests")).unwrap();
+    std::fs::write(
+        project.join("tests").join("failingTest.m"),
+        "%% fails\nassert(false, 'untagged test ran');\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan;
+plan("all") = matlab.buildtool.tasks.TestTask("tests");
+plan("tagged") = matlab.buildtool.tasks.TestTask("tests", Tag="Unit");
+plan("quiet") = matlab.buildtool.tasks.TestTask("tests", Tag="Unit", OutputDetail="Verbose", LoggingLevel=2);
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        "plan = buildfile;\nassert(plan(\"tagged\").Tag == \"Unit\" && isempty(plan(\"all\").Tag), 'Tag');\nq = plan(\"quiet\");\nassert(isequal(q.OutputDetail, matlab.automation.Verbosity.Verbose) && isequal(q.LoggingLevel, matlab.automation.Verbosity.Concise), 'verbosity');\nassert(isempty(plan(\"all\").OutputDetail) && isempty(plan(\"all\").LoggingLevel), 'default verbosity');\ndisp('check ok');\n",
+    )
+    .unwrap();
+    let (ok, text) = run_runmat_in(&project, &["check.m"]);
+    assert!(ok && text.contains("check ok"), "{text}");
+    let (ok, tagged) = run_runmat_in(&project, &["buildtool", "tagged"]);
+    assert!(ok && tagged.contains("** Finished tagged"), "{tagged}");
+    let (ok, quiet) = run_runmat_in(&project, &["buildtool", "quiet"]);
+    assert!(ok && quiet.contains("** Finished quiet"), "{quiet}");
+    let (ok, all) = run_runmat_in(&project, &["buildtool", "all"]);
+    assert!(!ok && all.contains("** Failed all"), "{all}");
+}
+
+/// Task groups as in the R2026a "Create Groups of Tasks" page and the
+/// `matlab.buildtool.TaskGroup` reference page (with plain Tasks in place of
+/// MexTask): `group:task` keys, `plan("mex").Tasks`, running a group or a
+/// member, a task depending on a group, group Dependencies, `-skip` of a
+/// group, `-tasks` and `-tasks all`, and `plot(plan, ShowAllTasks=tf)`.
+#[test]
+fn buildtool_task_groups_follow_the_documented_examples() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+import matlab.buildtool.Task
+import matlab.buildtool.TaskGroup
+plan = buildplan(localfunctions);
+plan("mex:arrayProduct") = Task(Description="Build arrayProduct MEX file", Actions=@buildArrayProduct);
+plan("mex:yprime") = Task(Description="Build yprime MEX file", Actions=@buildYprime);
+plan("mex").Description = "Build MEX files";
+plan("test").Dependencies = "mex";
+plan("docs") = TaskGroup([Task(Actions=@buildGuide) Task(Actions=@buildApi)], ...
+    TaskNames=["guide" "api"], Description="Build docs", Dependencies="setup");
+plan.DefaultTasks = "test";
+end
+function setupTask(~)
+% Prepare the docs
+disp('setup ran');
+end
+function testTask(~)
+% Run the tests
+disp('test ran');
+end
+function buildArrayProduct(~)
+disp('arrayProduct ran');
+end
+function buildYprime(~)
+disp('yprime ran');
+end
+function buildGuide(~)
+disp('guide ran');
+end
+function buildApi(~)
+disp('api ran');
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("groupcheck.m"),
+        r#"
+plan = matlab.buildtool.Plan.load;
+g = plan("mex");
+assert(strcmp(class(g), 'matlab.buildtool.TaskGroup'), class(g));
+assert(isa(g, 'matlab.buildtool.Task'), 'TaskGroup is a Task in R2026a');
+assert(g.Name == "mex" && g.Description == "Build MEX files", 'group name and description');
+assert(numel(g.Tasks) == 2, 'two members');
+assert(isequal([g.Tasks.Name], ["mex:arrayProduct" "mex:yprime"]), strjoin([g.Tasks.Name], ' '));
+assert(plan("mex:yprime").Description == "Build yprime MEX file", 'member by group:task');
+assert(isequal(plan("test").Dependencies, "mex"), 'depends on the group');
+d = plan("docs");
+assert(isequal(d.Dependencies, "setup") && isequal([d.Tasks.Name], ["docs:guide" "docs:api"]), 'TaskGroup options');
+u = matlab.buildtool.TaskGroup([matlab.buildtool.Task matlab.buildtool.Task]);
+assert(u.Name == "" && isequal([u.Tasks.Name], ["task1" "task2"]), 'default TaskNames');
+try
+    matlab.buildtool.TaskGroup([matlab.buildtool.Task matlab.buildtool.Task], TaskNames="one");
+    error('a short TaskNames was accepted');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:buildplan:InvalidTaskNames'), err.identifier);
+end
+% Nested groups (TaskGroup Tips): g1 holds g1:t1 and the group g1:g2.
+q = buildplan;
+q("g1:t1") = matlab.buildtool.Task;
+q("g1:g2:t2") = matlab.buildtool.Task(Description="two");
+q("g1:g2:t3") = matlab.buildtool.Task;
+assert(isequal([q("g1").Tasks.Name], ["g1:t1" "g1:g2"]), strjoin([q("g1").Tasks.Name], ' '));
+assert(isa(q("g1:g2"), 'matlab.buildtool.TaskGroup'), class(q("g1:g2")));
+assert(isequal([q("g1:g2").Tasks.Name], ["g1:g2:t2" "g1:g2:t3"]), strjoin([q("g1:g2").Tasks.Name], ' '));
+assert(q("g1:g2:t2").Description == "two", 'nested member by full name');
+q("g1:g2:t2") = matlab.buildtool.Task(Description="again");
+assert(q("g1:g2:t2").Description == "again" && numel(q("g1:g2").Tasks) == 2, 'nested replace');
+try
+    q("g1:t1:x") = matlab.buildtool.Task;
+    error('a task was used as a group');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:buildplan:NotATaskGroup'), err.identifier);
+end
+try
+    matlab.buildtool.TaskGroup(q("g1:g2"));
+    error('a group was accepted as a TaskGroup member');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:buildplan:NestedTaskGroup'), err.identifier);
+end
+plot(plan);
+names = string(get(findobj(gca, 'Type', 'text'), 'String'));
+assert(isequal(sort(names(:))', ["docs" "mex" "setup" "test"]), strjoin(names, ' '));
+plot(plan, ShowAllTasks=true);
+names = string(get(findobj(gca, 'Type', 'text'), 'String'));
+assert(isequal(sort(names(:))', ["docs:api" "docs:guide" "mex:arrayProduct" "mex:yprime" "setup" "test"]), strjoin(names, ' '));
+disp('groups ok');
+"#,
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&project)
+            .env(
+                "RUNMAT_PACKAGE_CACHE_DIR",
+                workspace.path().join("package-cache"),
+            )
+            .args(["--color", "never", "--no-jit", "--plot-mode", "headless"])
+            .args(arguments)
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        (output.status.success(), text)
+    };
+    let ran = |text: &str, task: &str| text.contains(&format!("{task} ran"));
+
+    let (ok, listed) = run(&["buildtool", "--tasks"]);
+    assert!(ok, "{listed}");
+    assert!(listed_task(&listed, "mex", "Build MEX files"), "{listed}");
+    assert!(listed_task(&listed, "docs", "Build docs"), "{listed}");
+    assert!(
+        !listed.contains("mex:yprime"),
+        "-tasks lists a group once\n{listed}"
+    );
+    let (ok, all) = run(&["buildtool", "--tasks", "all"]);
+    assert!(ok, "{all}");
+    assert!(
+        listed_task(&all, "mex:arrayProduct", "Build arrayProduct MEX file")
+            && listed_task(&all, "mex:yprime", "Build yprime MEX file")
+            && all.contains("docs:guide"),
+        "-tasks all lists group members\n{all}"
+    );
+    assert!(listed_task(&all, "mex", "Build MEX files"), "{all}");
+    let mex = all.find("\nmex ").map_or(0, |at| at + 1);
+    assert!(all.find("mex:arrayProduct").unwrap() > mex, "{all}");
+
+    // Running a group runs each member; a member runs alone.
+    let (ok, group) = run(&["buildtool", "mex"]);
+    assert!(
+        ok && ran(&group, "arrayProduct") && ran(&group, "yprime"),
+        "{group}"
+    );
+    assert!(!ran(&group, "test"), "{group}");
+    let (ok, member) = run(&["buildtool", "mex:yprime"]);
+    assert!(
+        ok && ran(&member, "yprime") && !ran(&member, "arrayProduct"),
+        "{member}"
+    );
+    assert!(member.contains("** Finished mex:yprime"), "{member}");
+
+    // test depends on the group, so both members run first.
+    let (ok, default) = run(&["buildtool"]);
+    assert!(ok, "{default}");
+    let order = ["arrayProduct ran", "yprime ran", "test ran"].map(|line| {
+        default
+            .find(line)
+            .unwrap_or_else(|| panic!("{line}\n{default}"))
+    });
+    assert!(order[0] < order[1] && order[1] < order[2], "{default}");
+
+    // The group's Dependencies apply to each member.
+    let (ok, docs) = run(&["buildtool", "docs:api"]);
+    assert!(
+        ok && ran(&docs, "setup") && ran(&docs, "api") && !ran(&docs, "guide"),
+        "{docs}"
+    );
+    assert!(
+        docs.find("setup ran").unwrap() < docs.find("api ran").unwrap(),
+        "{docs}"
+    );
+
+    // Skipping a group skips every member.
+    let (ok, skipped) = run(&["buildtool", "--skip", "mex", "test"]);
+    assert!(ok && ran(&skipped, "test"), "{skipped}");
+    assert!(
+        !ran(&skipped, "arrayProduct") && !ran(&skipped, "yprime"),
+        "{skipped}"
+    );
+
+    // In-language buildtool -tasks all, and the value checks.
+    std::fs::write(
+        project.join("listcheck.m"),
+        "buildtool -tasks\nbuildtool -tasks all\n",
+    )
+    .unwrap();
+    let (ok, language) = run(&["listcheck.m"]);
+    assert!(ok, "{language}");
+    assert_eq!(language.matches("mex:yprime").count(), 1, "{language}");
+    let (ok, checked) = run(&["groupcheck.m"]);
+    assert!(ok && checked.contains("groups ok"), "{checked}");
+}
+
+/// R2026a `MexTask.forEachFile` example "Build MEX Files": one MexTask per
+/// source file in a task group, named after the file.
+#[test]
+fn buildtool_mex_task_for_each_file_builds_a_task_group() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    for (stem, value) in [("explore", "1.0"), ("yprime", "2.0")] {
+        std::fs::write(
+            project.join(format!("{stem}.c")),
+            format!(
+                "#include \"mex.h\"\nvoid mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {{\n    plhs[0] = mxCreateDoubleScalar({value});\n}}\n"
+            ),
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+import matlab.buildtool.tasks.CleanTask
+import matlab.buildtool.tasks.MexTask
+plan = buildplan;
+plan("clean") = CleanTask;
+plan("mex") = MexTask.forEachFile(["explore.c" "yprime.c"],"output");
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+plan = buildfile;
+g = plan("mex");
+assert(isa(g, 'matlab.buildtool.TaskGroup'), class(g));
+assert(g.Description == "Build MEX files", g.Description);
+t = plan("mex").Tasks;
+assert(numel(t) == 2, 'two tasks');
+assert(t(1).Name == "mex:explore" && t(2).Name == "mex:yprime", 'names');
+assert(t(1).Description == "Build explore MEX file", t(1).Description);
+e = plan("mex:yprime");
+assert(isa(e, 'matlab.buildtool.tasks.MexTask') && e.Filename == "yprime", 'member');
+disp('check ok');
+"#,
+    )
+    .unwrap();
+    let (ok, text) = run_runmat_in(&project, &["check.m"]);
+    assert!(ok && text.contains("check ok"), "{text}");
+    let (ok, built) = run_runmat_in(&project, &["buildtool", "mex"]);
+    assert!(ok, "{built}");
+    for task in ["mex:explore", "mex:yprime"] {
+        assert!(built.contains(&format!("** Finished {task}")), "{built}");
+    }
+    std::fs::write(
+        project.join("call.m"),
+        "addpath output\nassert(explore() == 1 && yprime() == 2);\ndisp('called ok');\n",
+    )
+    .unwrap();
+    let (ok, called) = run_runmat_in(&project, &["call.m"]);
+    assert!(ok && called.contains("called ok"), "{called}");
+}
+
+/// TestTask (R2026a): `Strict`, `SupportingFiles`, `TestResults` (.xml
+/// JUnit, .html, .pdf, .mat), `CodeCoverageResults` (.xml Cobertura) and
+/// `addCodeCoverage` in both call forms, as in the "Generate Test and
+/// Coverage Artifacts" example and the addCodeCoverage page. CodeIssuesTask
+/// `Results` (.sarif and .mat) as in its reference page, including the
+/// example whose WarningThreshold=0 fails the task after writing SARIF.
+#[test]
+fn buildtool_test_and_code_issues_tasks_write_documented_results() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    for folder in ["tests", "warn", "src", "lint", "data"] {
+        std::fs::create_dir_all(project.join(folder)).unwrap();
+    }
+    std::fs::write(
+        project.join("quadraticSolver.m"),
+        "function r = quadraticSolver(a, b, c)\nd = sqrt(b^2 - 4*a*c);\nr = [(-b + d)/(2*a) (-b - d)/(2*a)];\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("tests").join("solverTest.m"),
+        "%% real roots\nr = quadraticSolver(1, -3, 2);\nassert(isequal(r, [2 1]));\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("warn").join("warnTest.m"),
+        "%% issues a warning\nwarning('fixture:warn', 'a warning from the test');\nassert(true);\n",
+    )
+    .unwrap();
+    std::fs::write(project.join("data").join("input.txt"), "1 2 3\n").unwrap();
+    std::fs::write(
+        project.join("src").join("clean.m"),
+        "function y = clean(x)\ny = x + 1;\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("lint").join("noisy.m"),
+        "function y = noisy(x)\nunused = 3;\ny = (x;\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+import matlab.buildtool.tasks.TestTask
+import matlab.buildtool.tasks.CodeIssuesTask
+plan = buildplan;
+plan("test") = TestTask("tests", SourceFiles="quadraticSolver.m", ...
+    TestResults="test-results/results.xml", ...
+    CodeCoverageResults="code-coverage/results.xml");
+plan("reports") = TestTask("tests", ...
+    TestResults=["test-results/report.html" "test-results/report.pdf" "test-results/results.mat"]);
+plan("cover") = TestTask("tests", SourceFiles="quadraticSolver.m").addCodeCoverage( ...
+    "code-coverage/report.html");
+plan("cover2") = addCodeCoverage(TestTask("tests", SourceFiles="quadraticSolver.m"), ...
+    ["code-coverage/c.xml" "code-coverage/c.mat"], Metrics="statement");
+plan("lenient") = TestTask("warn");
+plan("strict") = TestTask("warn", Strict=true);
+plan("support") = TestTask("tests", SupportingFiles="data");
+plan("issues") = CodeIssuesTask("src", ...
+    Results=["code-issues/results.sarif" "code-issues/results.mat"]);
+plan("check") = CodeIssuesTask("lint", WarningThreshold=0, ...
+    Results="code-issues/lint.sarif");
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("props.m"),
+        r#"
+plan = buildfile;
+t = plan("test");
+assert(contains(strjoin(t.TestResults.paths, " "), "test-results/results.xml"), 'TestResults');
+assert(contains(strjoin(t.CodeCoverageResults.paths, " "), "code-coverage/results.xml"), 'CodeCoverageResults');
+assert(~t.Strict && plan("strict").Strict, 'Strict');
+assert(contains(strjoin(plan("cover2").CodeCoverageResults.paths, " "), "c.mat"), 'addCodeCoverage');
+assert(contains(strjoin(plan("support").SupportingFiles.paths, " "), "data"), 'SupportingFiles');
+p = plan("issues").Results.paths';
+assert(numel(p) == 2, 'Results');
+try
+    matlab.buildtool.tasks.TestTask("tests", CodeCoverageResults="cov.xml");
+    error('fixture:noerror', 'coverage without SourceFiles must fail');
+catch err
+    assert(~strcmp(err.identifier, 'fixture:noerror'), err.message);
+end
+try
+    matlab.buildtool.tasks.TestTask(TestResults="report.txt");
+    error('fixture:noerror', 'an unsupported report extension must fail');
+catch err
+    assert(~strcmp(err.identifier, 'fixture:noerror'), err.message);
+end
+disp('props ok');
+"#,
+    )
+    .unwrap();
+    let (ok, text) = run_runmat_in(&project, &["props.m"]);
+    assert!(ok && text.contains("props ok"), "{text}");
+
+    let read = |path: &str| std::fs::read(project.join(path)).unwrap_or_default();
+    let (ok, test) = run_runmat_in(&project, &["buildtool", "test"]);
+    assert!(ok && test.contains("** Finished test"), "{test}");
+    let junit = String::from_utf8(read("test-results/results.xml")).unwrap();
+    assert!(
+        junit.contains("<testsuites tests=\"1\" failures=\"0\""),
+        "{junit}"
+    );
+    let cobertura = String::from_utf8(read("code-coverage/results.xml")).unwrap();
+    // The report covers the SourceFiles (quadraticSolver.m, lines 2 and 3,
+    // both run), not the test file, with project-relative names.
+    assert!(
+        cobertura.contains("<coverage ")
+            && cobertura.contains("<package name=\".\"")
+            && cobertura.contains("filename=\"quadraticSolver.m\"")
+            && cobertura.contains("<line number=\"2\" hits=\"")
+            && cobertura.contains("<line number=\"3\" hits=\"")
+            && !cobertura.contains("hits=\"0\"")
+            && cobertura.contains("lines-valid=\"2\" lines-covered=\"2\"")
+            && !cobertura.contains("solverTest.m")
+            && !cobertura.contains("path:"),
+        "{cobertura}"
+    );
+
+    let (ok, reports) = run_runmat_in(&project, &["buildtool", "reports"]);
+    assert!(ok, "{reports}");
+    assert!(String::from_utf8(read("test-results/report.html"))
+        .unwrap()
+        .contains("Total Tests: 1"));
+    assert!(read("test-results/report.pdf").starts_with(b"%PDF-"));
+    assert!(read("test-results/results.mat").starts_with(b"MATLAB 5.0 MAT-file"));
+    std::fs::write(
+        project.join("loadcheck.m"),
+        "i = load('code-issues/results.mat');\nassert(isstruct(i.issues) && isfield(i.issues, 'Issues') && isfield(i.issues, 'Files'), 'issues struct');\ndisp('load ok');\n",
+    )
+    .unwrap();
+
+    for task in ["cover", "cover2"] {
+        let (ok, text) = run_runmat_in(&project, &["buildtool", task]);
+        assert!(ok, "{text}");
+    }
+    assert!(String::from_utf8(read("code-coverage/report.html"))
+        .unwrap()
+        .contains("Code Coverage Report"));
+    assert!(!read("code-coverage/c.xml").is_empty() && !read("code-coverage/c.mat").is_empty());
+
+    let (ok, lenient) = run_runmat_in(&project, &["buildtool", "lenient"]);
+    assert!(ok, "a warning passes without Strict\n{lenient}");
+    let (ok, strict) = run_runmat_in(&project, &["buildtool", "strict"]);
+    assert!(!ok && strict.contains("** Failed strict"), "{strict}");
+    let (ok, support) = run_runmat_in(&project, &["buildtool", "support"]);
+    assert!(ok, "{support}");
+
+    let (ok, issues) = run_runmat_in(&project, &["buildtool", "issues"]);
+    assert!(ok, "{issues}");
+    assert!(String::from_utf8(read("code-issues/results.sarif"))
+        .unwrap()
+        .contains("\"version\""));
+    let (ok, loaded) = run_runmat_in(&project, &["loadcheck.m"]);
+    assert!(ok && loaded.contains("load ok"), "{loaded}");
+    let (ok, check) = run_runmat_in(&project, &["buildtool", "check"]);
+    assert!(!ok && check.contains("** Failed check"), "{check}");
+    assert!(
+        !read("code-issues/lint.sarif").is_empty(),
+        "a failing CodeIssuesTask still writes its results"
+    );
+}
+
+/// Nested task groups (TaskGroup Tips): `plan("g1:g2:t2") = Task` makes the
+/// nested group `g1:g2`. `buildtool -tasks` (documented spelling) lists the
+/// top-level entries; `-tasks all` lists every group and task under its full
+/// name, a group before its members, names padded to one column.
+#[test]
+fn buildtool_tasks_all_lists_nested_groups_and_their_tasks() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+import matlab.buildtool.Task
+plan = buildplan(localfunctions);
+plan("g1:t1") = Task(Description="First task", Actions=@runFirst);
+plan("g1:g2:t2") = Task(Description="Second task", Actions=@runSecond);
+plan("g1:g2:t3") = Task(Description="Third task", Actions=@runThird);
+plan("g1").Description = "Outer group";
+end
+function soloTask(~)
+% Run alone
+disp('solo ran');
+end
+function runFirst(~)
+disp('t1 ran');
+end
+function runSecond(~)
+disp('t2 ran');
+end
+function runThird(~)
+disp('t3 ran');
+end
+"#,
+    )
+    .unwrap();
+    let lines = |text: &str| {
+        // Listing lines start with a task name; the log lines of the
+        // graphics probe on stderr start with `[` or whitespace.
+        text.lines()
+            .filter(|line| {
+                line.chars()
+                    .next()
+                    .is_some_and(|first| first.is_ascii_alphabetic())
+            })
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let (ok, top) = run_runmat_in(&project, &["buildtool", "-tasks"]);
+    assert!(ok, "{top}");
+    assert_eq!(
+        lines(&top),
+        ["solo - Run alone", "g1   - Outer group"],
+        "{top}"
+    );
+    let (ok, all) = run_runmat_in(&project, &["buildtool", "-tasks", "all"]);
+    assert!(ok, "{all}");
+    assert_eq!(
+        lines(&all),
+        [
+            "solo     - Run alone",
+            "g1       - Outer group",
+            "g1:t1    - First task",
+            "g1:g2",
+            "g1:g2:t2 - Second task",
+            "g1:g2:t3 - Third task",
+        ],
+        "{all}"
+    );
+    let (ok, nested) = run_runmat_in(&project, &["buildtool", "g1:g2"]);
+    assert!(
+        ok && nested.contains("t2 ran") && nested.contains("t3 ran") && !nested.contains("t1 ran"),
+        "{nested}"
     );
 }

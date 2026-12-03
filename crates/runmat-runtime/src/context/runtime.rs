@@ -2418,6 +2418,16 @@ impl RuntimeContext {
         self
     }
 
+    /// Make a warning issued by a test running in this session a
+    /// verification failure (`runtests(Strict=true)`).
+    pub fn set_strict_tests(&self, strict: bool) {
+        self.state().strict_tests.set(strict);
+    }
+
+    pub(crate) fn strict_tests(&self) -> bool {
+        self.state().strict_tests.get()
+    }
+
     pub(crate) fn observe_debugger_warning(&self, identifier: &str) {
         if let Some(capture) = &self.debugger_warning_capture {
             use crate::debug_context::breakpoints::DebuggerMessageEvent;

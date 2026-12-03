@@ -209,11 +209,17 @@ impl<'a> CoreTestExecutor<'a> {
         counts: &BTreeMap<u64, u64>,
     ) -> Vec<runmat_test::coverage::CoverageFragment> {
         let program_revision = self.catalog.revision().canonical_identity();
+        // Test units, then the path functions the tests called (the source
+        // files a coverage report is usually for).
+        let dynamic = self.session.dynamic_coverage_plans();
+        let mut seen = std::collections::BTreeSet::new();
         self.units
             .values()
-            .map(|unit| {
-                let unit_counts = unit
-                    .coverage_plan()
+            .map(|unit| unit.coverage_plan())
+            .chain(dynamic.iter().map(|plan| plan.as_ref()))
+            .filter(|plan| seen.insert(plan.revision()))
+            .map(|plan| {
+                let unit_counts = plan
                     .sites()
                     .iter()
                     .filter_map(|site| {
@@ -223,8 +229,7 @@ impl<'a> CoreTestExecutor<'a> {
                             .map(|count| (site.counter_key, count))
                     })
                     .collect();
-                unit.coverage_plan()
-                    .fragment(program_revision.clone(), unit_counts)
+                plan.fragment(program_revision.clone(), unit_counts)
             })
             .collect()
     }

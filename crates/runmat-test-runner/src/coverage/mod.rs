@@ -28,7 +28,7 @@ pub fn render_coverage_reports(
         let report = match format {
             CoverageReportFormat::Json => json::render(&coverage),
             CoverageReportFormat::Lcov => Ok(lcov::render(&coverage)),
-            CoverageReportFormat::Cobertura => Ok(cobertura::render(&coverage)),
+            CoverageReportFormat::Cobertura => Ok(cobertura::render(&coverage, None)),
             CoverageReportFormat::Html => Ok(html::render(&coverage)),
         }?;
         if !rendered
@@ -39,6 +39,16 @@ pub fn render_coverage_reports(
         }
     }
     Ok(rendered)
+}
+
+/// A Cobertura report whose packages and filenames are relative to the
+/// `root` folder (a TestTask writes it for its plan's root folder).
+pub fn render_cobertura_report(
+    coverage: &CoverageAggregate,
+    filter: &CoverageFilter,
+    root: &str,
+) -> RenderedReport {
+    cobertura::render(&view::filtered(coverage, filter), Some(root))
 }
 
 fn report(name: &str, media_type: &str, text: String) -> RenderedReport {

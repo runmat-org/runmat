@@ -35,6 +35,14 @@ pub(crate) async fn table_builtin(
         &TABLE_ERROR_INVALID_ARGUMENT,
         "table",
     )?;
+    // `table(results)` of TestResult values is the TestResult method.
+    if let (Some(results), Some(runtime), 1) = (args.first(), runtime.as_ref(), args.len()) {
+        if crate::builtins::testing::testsuite::is_test_result(results) {
+            return crate::builtins::testing::testsuite::test_result_table_of(runtime, results)
+                .await
+                .map(|table| table.value().clone());
+        }
+    }
     let work = UnboundedTabularWork::admit(runtime.as_ref(), "table")?;
     if args
         .iter()

@@ -71,6 +71,28 @@ async fn verify_true(
     .await
 }
 
+/// `verifyFail(testCase, diagnostic)`: an unconditional verification
+/// failure; the test continues to run.
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.TestCase.verifyFail",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::testing::qualifications::verify"
+)]
+async fn verify_fail(
+    receiver: Value,
+    diagnostics: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    shared::qualify_logical(
+        "verifyFail",
+        QualificationKind::VerificationFailed,
+        true,
+        receiver,
+        Value::Bool(false),
+        diagnostics,
+    )
+    .await
+}
+
 #[runmat_macros::runtime_builtin(
     name = "matlab.unittest.TestCase.verifyFalse",
     binding_variant = "default",

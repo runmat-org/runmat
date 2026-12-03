@@ -277,11 +277,11 @@ pub async fn observe_runtime_name(
         RuntimeNameFilter::Any | RuntimeNameFilter::File
     ) {
         let sources = if query.all {
-            find_all_files_with_extensions_with_origin(name, &[".m"], "which").await?
+            find_all_files_with_extensions_with_origin(name, &[".p", ".m"], "which").await?
         } else {
             crate::builtins::common::path_search::find_file_with_extensions_with_origin(
                 name,
-                &[".m"],
+                &[".p", ".m"],
                 "which",
             )
             .await?

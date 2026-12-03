@@ -399,11 +399,31 @@ async fn execute_command(
             skip,
             continue_on_failure,
             verbosity,
+            parallel,
             task_names,
         } => {
             use runmat_core::build_tool::BuildToolAction;
-            let action = if list {
-                BuildToolAction::List
+            if parallel {
+                // `buildtool -parallel` runs through the language command,
+                // which owns the parallel pool and worker task actions.
+                let statement = parallel_buildtool_statement(
+                    &task_names,
+                    build_file.as_deref(),
+                    &skip,
+                    continue_on_failure,
+                    verbosity,
+                );
+                return boxed_command(|| {
+                    script::execute_batch_statement(&statement, cli, config, graphics)
+                })
+                .await;
+            }
+            let action = if let Some(scope) = list {
+                if scope == "all" {
+                    BuildToolAction::ListAll
+                } else {
+                    BuildToolAction::List
+                }
             } else {
                 BuildToolAction::run_with_failure_policy(task_names, skip, continue_on_failure)
             };
@@ -435,3 +455,35 @@ async fn execute_command(
 #[cfg(test)]
 #[path = "dispatch/future_size_tests.rs"]
 mod future_size_tests;
+
+/// The language `buildtool` command equivalent to `runmat buildtool
+/// --parallel ...`: task names and options in command syntax, each argument
+/// quoted as a character vector.
+fn parallel_buildtool_statement(
+    task_names: &[String],
+    build_file: Option<&std::path::Path>,
+    skip: &[String],
+    continue_on_failure: bool,
+    verbosity: Option<runmat_types::verbosity::Verbosity>,
+) -> String {
+    let quote = |text: &str| format!("'{}'", text.replace('\'', "''"));
+    let mut words = vec!["buildtool".to_owned()];
+    words.extend(task_names.iter().map(|name| quote(name)));
+    words.push("-parallel".to_owned());
+    if let Some(path) = build_file {
+        words.push("-buildFile".to_owned());
+        words.push(quote(&path.to_string_lossy()));
+    }
+    for task in skip {
+        words.push("-skip".to_owned());
+        words.push(quote(task));
+    }
+    if continue_on_failure {
+        words.push("-continueOnFailure".to_owned());
+    }
+    if let Some(level) = verbosity {
+        words.push("-verbosity".to_owned());
+        words.push(level.name().to_owned());
+    }
+    words.join(" ")
+}

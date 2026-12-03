@@ -23,7 +23,7 @@ fn legacy_scalar_integer_delimiter_preserves_all_integer_classes_exactly() {
             vec![Value::Int(value.clone())],
         ))
         .unwrap();
-        assert_eq!(result, strings(&[&expected], vec![1, 1]));
+        assert_eq!(result, Value::string(expected));
         let _strict = crate::compatibility::push_runmat_extensions_enabled(false);
         let error = block_on(strjoin_builtin_source(
             strings(&["a", "b"], vec![1, 2]),
@@ -88,7 +88,7 @@ fn standard_vectors_cellstr_and_default_delimiters() {
     );
 }
 #[test]
-fn rowwise_extension_preserves_matrix_column_and_character_behavior() {
+fn rowwise_extension_joins_matrix_and_character_rows_and_columns_join_whole() {
     let _mode = crate::compatibility::push_runmat_extensions_enabled(true);
     let delimiter = || vec![Value::from("-")];
     let input = strings(&["a", "c", "b", "d"], vec![2, 2]);
@@ -96,10 +96,11 @@ fn rowwise_extension_preserves_matrix_column_and_character_behavior() {
         block_on(strjoin_builtin_source(input, delimiter())).unwrap(),
         strings(&["a-b", "c-d"], vec![2, 1])
     );
+    // A column string vector is a MATLAB vector: all elements join.
     let column = strings(&["a", "b"], vec![2, 1]);
     assert_eq!(
-        block_on(strjoin_builtin_source(column.clone(), delimiter())).unwrap(),
-        column
+        block_on(strjoin_builtin_source(column, delimiter())).unwrap(),
+        Value::string("a-b")
     );
     let chars =
         Value::CharArray(CharArray::from_unicode_scalars(vec!['a', 'b', 'c', 'd'], 2, 2).unwrap());
@@ -132,9 +133,11 @@ fn empty_modes_and_delimiter_length_are_distinct() {
         block_on(strjoin_builtin_source(input.clone(), vec![])).unwrap(),
         Value::String(String::new().into())
     );
+    // MATLAB: an empty string array joins to the empty string scalar "",
+    // with or without a delimiter.
     assert_eq!(
         block_on(strjoin_builtin_source(input, vec![Value::from("-")])).unwrap(),
-        strings(&[], vec![0, 0])
+        Value::String(String::new().into())
     );
     assert_eq!(
         block_on(strjoin_builtin_source(cellstr(&[], vec![0, 0]), vec![])).unwrap(),

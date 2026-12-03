@@ -24,13 +24,15 @@ use crate::ExecutableUnit;
 
 mod incremental;
 mod observation;
+mod parallel;
 mod plan;
 mod project;
 pub(crate) use observation::SerialBuildReporting;
 pub use observation::{BuildPlanRunReceipt, BuildTaskRunOutcome, BuildTaskRunReceipt};
+pub(crate) use parallel::BuildTaskPlacement;
 pub use plan::{
-    BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, SelectedBuildPlan,
-    SelectedBuildPlanAuthoring,
+    BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, ListedBuildTask,
+    SelectedBuildPlan, SelectedBuildPlanAuthoring,
 };
 pub(crate) use project::probe as probe_build_project;
 #[cfg(not(target_arch = "wasm32"))]
@@ -81,6 +83,8 @@ pub enum BuildToolOutcome {
 pub struct BuildToolListedTask {
     pub name: String,
     pub description: String,
+    /// A member of a task group, listed only by `buildtool -tasks all`.
+    pub group_member: bool,
 }
 
 /// A task name and description authored by one immutable local callable.
@@ -677,6 +681,48 @@ fn strip_task_suffix(name: &str) -> Option<&str> {
     suffix.eq_ignore_ascii_case("Task").then_some(stem)
 }
 
+/// The tasks a `CleanTask` invocation cleans: `None` (every other task) with
+/// no argument, else the tasks its first argument names (a string array,
+/// character vector or cell array of character vectors). A task group name
+/// selects every task in the group, nested groups included, as in
+/// `buildtool clean("mex")`.
+fn clean_task_targets(
+    plan: &SelectedBuildPlan,
+    clean: &str,
+    arguments: Option<runmat_runtime::context::RuntimeBuildTaskArgumentGroup<'_>>,
+) -> Result<Option<Vec<String>>, RuntimeError> {
+    let invalid = |message: String| {
+        runmat_runtime::build_runtime_error(message)
+            .with_identifier("RunMat:buildplan:InvalidRunInput")
+            .build()
+    };
+    let Some(names) = arguments
+        .map(|group| group.clean_task_names(clean))
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(None);
+    };
+    let mut selected = Vec::new();
+    for name in names {
+        let prefix = format!("{name}:");
+        let members = plan
+            .tasks()
+            .map(|other| other.name())
+            .filter(|other| *other == name || other.starts_with(&prefix))
+            .filter(|other| *other != clean)
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if members.is_empty() {
+            return Err(invalid(format!(
+                "task '{clean}': the plan has no task or task group named '{name}'"
+            )));
+        }
+        selected.extend(members);
+    }
+    Ok(Some(selected))
+}
+
 /// Run the action of a built-in task class. The runner calls this only for a
 /// task whose authored value has a runtime-registered built-in class; the
 /// class selects the action and no callable is involved. `TestTask` needs the
@@ -686,6 +732,7 @@ pub(crate) async fn run_builtin_task(
     plan: &SelectedBuildPlan,
     task: &str,
     builtin: &runmat_runtime::context::BuiltInBuildTask,
+    arguments: Option<runmat_runtime::context::RuntimeBuildTaskArgumentGroup<'_>>,
 ) -> Result<(), RuntimeError> {
     use runmat_runtime::context::BuiltInBuildTask;
     let failure = |identifier: &str, message: String| {
@@ -701,9 +748,15 @@ pub(crate) async fn run_builtin_task(
                     "the selected plan has no root folder".to_owned(),
                 )
             })?;
+            let selected = clean_task_targets(plan, task, arguments)?;
             let others = plan
                 .tasks()
                 .filter(|other| other.name() != task)
+                .filter(|other| {
+                    selected
+                        .as_ref()
+                        .is_none_or(|names| names.iter().any(|name| name == other.name()))
+                })
                 .map(|other| (other.name(), other.incremental()))
                 .collect::<Vec<_>>();
             incremental::clean(root, &others).await;
@@ -721,6 +774,15 @@ pub(crate) async fn run_builtin_task(
             })?;
             runmat_runtime::context::run_pcode_task(root, settings).await
         }
+        BuiltInBuildTask::Mex(settings) => {
+            let root = plan.root_folder().ok_or_else(|| {
+                failure(
+                    "RunMat:BuildTool:SelectedTask",
+                    "the selected plan has no root folder".to_owned(),
+                )
+            })?;
+            runmat_runtime::context::run_mex_task(root, settings).await
+        }
         BuiltInBuildTask::Test(settings) => {
             let tests = match settings.tests.as_slice() {
                 [one] => Value::string(one.as_str()),
@@ -730,15 +792,72 @@ pub(crate) async fn run_builtin_task(
                         failure("RunMat:buildtool:TestTaskFailed", error.to_string())
                     })?,
             };
-            let arguments = [
+            let mut arguments = vec![
                 tests,
                 Value::string("IncludeSubfolders"),
                 Value::Bool(settings.include_subfolders),
             ];
+            if !settings.tags.is_empty() {
+                arguments.push(Value::string("Tag"));
+                arguments.push(
+                    runmat_value::StringArray::new(
+                        settings.tags.clone(),
+                        vec![1, settings.tags.len()],
+                    )
+                    .map(Value::StringArray)
+                    .map_err(|error| {
+                        failure("RunMat:buildtool:TestTaskFailed", error.to_string())
+                    })?,
+                );
+            }
+            for (name, level) in [
+                ("OutputDetail", settings.output_detail),
+                ("LoggingLevel", settings.logging_level),
+            ] {
+                if let Some(level) = level {
+                    arguments.push(Value::string(name));
+                    arguments.push(Value::Num(f64::from(level)));
+                }
+            }
+            if settings.strict {
+                arguments.push(Value::string("Strict"));
+                arguments.push(Value::Bool(true));
+            }
+            // The selector object stays rooted until runtests returns.
+            let selector = settings
+                .selector
+                .as_ref()
+                .map(|selector| {
+                    runmat_runtime::testing::selectors::selector_value(runtime, selector)
+                })
+                .transpose()?;
+            if let Some(selector) = &selector {
+                arguments.push(Value::string("Selector"));
+                arguments.push(selector.value().clone());
+            }
+            // Coverage reports measure the SourceFiles only, as MATLAB's
+            // TestTask does, including functions the tests call from them.
+            if !settings.code_coverage_results.is_empty() {
+                arguments.push(Value::string("ReportCoverageFor"));
+                arguments.push(
+                    runmat_value::StringArray::new(
+                        settings.source_files.clone(),
+                        vec![1, settings.source_files.len()],
+                    )
+                    .map(Value::StringArray)
+                    .map_err(|error| {
+                        failure("RunMat:buildtool:TestTaskFailed", error.to_string())
+                    })?,
+                );
+            }
             let results = runmat_runtime::dispatcher::call_builtin_async_with_outputs_in_context(
                 runtime, "runtests", &arguments, 1,
             )
             .await?;
+            // Reports are written before the outcome is checked, so a failing
+            // run still leaves its test and coverage reports.
+            runmat_runtime::context::write_test_task_reports(runtime, settings, results.value())
+                .await?;
             let (total, failed) = runmat_runtime::context::failed_test_results(results.value())?;
             if failed > 0 {
                 return Err(failure(

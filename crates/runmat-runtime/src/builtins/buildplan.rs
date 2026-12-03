@@ -16,6 +16,7 @@ use crate::object::protocol::{self, ObjectAccessContext, SubscriptReadRequest};
 
 mod plot;
 mod run_options;
+mod worker;
 
 #[runmat_macros::runtime_builtin(
     name = "buildplan",
@@ -281,6 +282,61 @@ fn buildtool_task(
     )
 }
 
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.TaskGroup",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+fn buildtool_task_group(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "TaskGroup construction",
+        "TaskGroup values require unrestricted workspace",
+    )?;
+    let invalid_options = || {
+        error(
+            "RunMat:buildplan:InvalidTaskGroupOptions",
+            "TaskGroup(tasks) accepts the options TaskNames, Description and Dependencies",
+        )
+    };
+    let mut values = arguments.iter();
+    let tasks = values.next().ok_or_else(|| {
+        error(
+            "RunMat:buildplan:InvalidTaskGroupOptions",
+            "TaskGroup requires a row vector of matlab.buildtool.Task values",
+        )
+    })?;
+    let mut names = None;
+    let mut description = None;
+    let mut dependencies = None;
+    while let Some(name) = values.next() {
+        let name = value_text_scalar_string(name).ok_or_else(invalid_options)?;
+        let value = values.next().ok_or_else(invalid_options)?;
+        if name.eq_ignore_ascii_case("TaskNames") && names.is_none() {
+            names = Some(crate::context::decode_task_names(value, "TaskNames")?);
+        } else if name.eq_ignore_ascii_case("Description") && description.is_none() {
+            description = Some(value_text_scalar_string(value).ok_or_else(invalid_options)?);
+        } else if name.eq_ignore_ascii_case("Dependencies") && dependencies.is_none() {
+            dependencies = Some(value);
+        } else {
+            return Err(invalid_options());
+        }
+    }
+    crate::context::construct_task_group(
+        runtime,
+        tasks,
+        names,
+        description.as_deref().unwrap_or_default(),
+        dependencies,
+    )
+}
+
 /// Construct a task of a built-in class. Its action is selected by the class,
 /// so it holds no callable.
 fn builtin_task(
@@ -367,6 +423,162 @@ async fn buildtool_pcode_task(
 }
 
 #[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.tasks.MexTask",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn buildtool_mex_task(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    let values = arguments.iter().cloned().collect::<Vec<_>>();
+    let filename_given = values.iter().skip(2).step_by(2).any(|name| {
+        crate::builtins::common::validation::value_text_scalar_string(name)
+            .is_some_and(|name| name.eq_ignore_ascii_case("Filename"))
+    });
+    let (mut task, description, dependencies) =
+        crate::context::parse_builtin_task_constructor("MexTask", &values)?;
+    if let crate::context::BuiltInBuildTask::Mex(settings) = &mut task {
+        crate::context::complete_mex_settings(settings, filename_given).await?;
+    }
+    runtime.construct_selected_task(
+        &[],
+        description.as_deref().unwrap_or(task.default_description()),
+        dependencies,
+        &task.declared_incremental(),
+        Some(&task),
+    )
+}
+
+/// `task = addCodeCoverage(task, results, Metrics=metrics)` (TestTask
+/// method): the task with more CodeCoverageResults files.
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.tasks.TestTask.addCodeCoverage",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn buildtool_test_task_add_code_coverage(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    let values = arguments.iter().cloned().collect::<Vec<_>>();
+    crate::context::add_test_task_code_coverage(runtime, &values)
+}
+
+/// `MexTask.forEachFile(sourceFiles, outputFolder, CommonSourceFiles=,
+/// Options=, Dependencies=, Description=)` (R2026a): a TaskGroup with one
+/// MexTask per source file, named and built after that file.
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.tasks.MexTask.forEachFile",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn buildtool_mex_task_for_each_file(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "TaskGroup construction",
+        "TaskGroup values require unrestricted workspace",
+    )?;
+    let invalid = || {
+        error(
+            "RunMat:buildplan:InvalidBuiltinTask",
+            "MexTask.forEachFile(sourceFiles, outputFolder) accepts the options CommonSourceFiles, Options, Dependencies and Description",
+        )
+    };
+    let values = arguments.iter().cloned().collect::<Vec<_>>();
+    if values.len() < 2 || values.len() % 2 != 0 {
+        return Err(invalid());
+    }
+    let mut common = Vec::new();
+    let mut options = None;
+    let mut dependencies = None;
+    let mut description = None;
+    for pair in values[2..].chunks(2) {
+        let name = value_text_scalar_string(&pair[0]).ok_or_else(invalid)?;
+        if name.eq_ignore_ascii_case("CommonSourceFiles") && common.is_empty() {
+            common = crate::context::decode_file_patterns(&pair[1], "CommonSourceFiles")?;
+        } else if name.eq_ignore_ascii_case("Options") && options.is_none() {
+            options = Some(pair[1].clone());
+        } else if name.eq_ignore_ascii_case("Dependencies") && dependencies.is_none() {
+            dependencies = Some(&pair[1]);
+        } else if name.eq_ignore_ascii_case("Description") && description.is_none() {
+            description = Some(value_text_scalar_string(&pair[1]).ok_or_else(invalid)?);
+        } else {
+            return Err(invalid());
+        }
+    }
+    let mut files = Vec::new();
+    for item in crate::context::decode_file_patterns(&values[0], "SourceFiles")? {
+        if item.contains(['*', '?']) {
+            files.extend(
+                crate::context::expand_file_patterns(std::path::Path::new(""), &[item])
+                    .await
+                    .into_iter()
+                    .map(|path| path.to_string_lossy().into_owned()),
+            );
+        } else {
+            files.push(item);
+        }
+    }
+    let mut names = Vec::with_capacity(files.len());
+    let mut tasks = Vec::with_capacity(files.len());
+    for file in files {
+        let stem = std::path::Path::new(&file)
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .ok_or_else(invalid)?;
+        let mut sources = vec![file];
+        sources.extend(common.iter().cloned());
+        let count = sources.len();
+        let mut task_arguments = vec![
+            Value::StringArray(
+                runmat_value::StringArray::new(sources, vec![1, count]).map_err(|_| invalid())?,
+            ),
+            values[1].clone(),
+            Value::string("Description"),
+            Value::string(format!("Build {stem} MEX file")),
+        ];
+        if let Some(options) = &options {
+            task_arguments.extend([Value::string("Options"), options.clone()]);
+        }
+        let (mut task, task_description, task_dependencies) =
+            crate::context::parse_builtin_task_constructor("MexTask", &task_arguments)?;
+        if let crate::context::BuiltInBuildTask::Mex(settings) = &mut task {
+            crate::context::complete_mex_settings(settings, false).await?;
+        }
+        tasks.push(
+            runtime.construct_selected_task(
+                &[],
+                task_description
+                    .as_deref()
+                    .unwrap_or(task.default_description()),
+                task_dependencies,
+                &task.declared_incremental(),
+                Some(&task),
+            )?,
+        );
+        names.push(stem);
+    }
+    crate::context::construct_task_group_members(
+        runtime,
+        tasks.iter().map(|task| task.value()).collect(),
+        Some(names),
+        description.as_deref().unwrap_or("Build MEX files"),
+        dependencies,
+    )
+}
+
+#[runmat_macros::runtime_builtin(
     name = "matlab.buildtool.Plan.files",
     binding_variant = "default",
     context = true,
@@ -416,12 +628,25 @@ async fn file_collection_paths(
 /// Expand a collection's patterns through the selected filesystem now.
 async fn collection_paths(collection: &Value) -> BuiltinResult<RootedValue> {
     let (patterns, root) = crate::context::file_collection_parts(collection)?;
-    let expanded =
-        crate::context::expand_file_patterns(std::path::Path::new(&root), &patterns).await;
-    let names = expanded
-        .iter()
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect::<Vec<_>>();
+    let root = std::path::Path::new(&root);
+    // A relative pattern lists its paths relative to the collection root,
+    // as the caller wrote them (`files(plan, "src/*.m").paths` gives
+    // "src/a.m"); an absolute pattern lists absolute paths.
+    let mut names = Vec::new();
+    for pattern in &patterns {
+        let relative = !std::path::Path::new(pattern).is_absolute();
+        for path in crate::context::expand_file_patterns(root, std::slice::from_ref(pattern)).await
+        {
+            let shown = match path.strip_prefix(root) {
+                Ok(inner) if relative && !root.as_os_str().is_empty() => inner,
+                _ => path.as_path(),
+            };
+            let shown = shown.to_string_lossy().into_owned();
+            if !names.contains(&shown) {
+                names.push(shown);
+            }
+        }
+    }
     let count = names.len();
     let array = runmat_value::StringArray::new(names, vec![1, count])
         .map_err(|message| crate::build_runtime_error(message).build())?;

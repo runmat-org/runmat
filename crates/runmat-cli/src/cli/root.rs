@@ -613,9 +613,16 @@ pub enum Commands {
     /// List or run tasks from a local BuildFile
     #[command(name = "buildtool")]
     BuildTool {
-        /// List the authored tasks and descriptions without running the actions
-        #[arg(long = "tasks", conflicts_with = "task_names")]
-        list: bool,
+        /// List the authored tasks and descriptions without running the actions; `--tasks all` also lists the tasks in task groups
+        #[arg(
+            long = "tasks",
+            conflicts_with = "task_names",
+            num_args = 0..=1,
+            default_missing_value = "",
+            value_name = "all",
+            value_parser = ["", "all"]
+        )]
+        list: Option<String>,
         /// Select a .m BuildFile or a directory containing buildfile.m
         #[arg(long, value_name = "PATH")]
         build_file: Option<PathBuf>,
@@ -631,6 +638,9 @@ pub enum Commands {
         /// Task progress detail: none, terse, concise (default), detailed or verbose, or 0-4
         #[arg(long, value_name = "LEVEL", conflicts_with = "list", value_parser = parse_build_verbosity)]
         verbosity: Option<runmat_types::verbosity::Verbosity>,
+        /// Run task actions in parallel on the current parallel pool (`-parallel` also works)
+        #[arg(long, conflicts_with_all = ["list", "matlab_project_file"])]
+        parallel: bool,
         /// Task names in request order; omit them to run Plan.DefaultTasks
         #[arg(value_name = "TASK")]
         task_names: Vec<String>,

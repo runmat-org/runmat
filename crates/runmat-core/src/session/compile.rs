@@ -763,6 +763,11 @@ async fn compose_frozen_source_view_async(
             }
             continue;
         }
+        // `plan = buildfile` in a manifest project reaches the dynamic loader
+        // as it does in a loose project (see `is_build_file_source`).
+        if is_build_file_source(access_path) {
+            continue;
+        }
         let test_captured =
             test_authority.and_then(|authority| authority.captured_text_for(access_path));
         let (file_path, contents, uses_pcode_reader) = if let Some(text) = test_captured {
@@ -957,6 +962,20 @@ async fn shadowed_by_sibling_mex(_path: &Path) -> Result<bool, RuntimeError> {
     Ok(false)
 }
 
+/// A BuildFile authors its Plan only while it is the selected BuildFile
+/// (`buildplan(localfunctions)`), so `plan = buildfile` in a script must reach
+/// the dynamic loader, which returns the Plan `Plan.load` selects from it.
+/// The BuildFile is therefore not composed into the calling program.
+#[cfg(not(target_arch = "wasm32"))]
+fn is_build_file_source(path: &Path) -> bool {
+    path.file_name().and_then(|name| name.to_str()) == Some("buildfile.m")
+}
+
+#[cfg(target_arch = "wasm32")]
+fn is_build_file_source(_path: &Path) -> bool {
+    false
+}
+
 async fn compose_loose_project_async(
     context: &ProjectCompilationContext,
     source_index: &runmat_config::project::ProjectSourceIndex,
@@ -981,7 +1000,7 @@ async fn compose_loose_project_async(
         if is_primary {
             continue;
         }
-        if shadowed_by_sibling_mex(&path).await? {
+        if shadowed_by_sibling_mex(&path).await? || is_build_file_source(&path) {
             continue;
         }
         // The index lists name.p in place of a same-folder name.m.

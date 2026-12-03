@@ -26,28 +26,46 @@ pub async fn strjoin_builtin(
         return Err(error(&STRJOIN_ERROR_ARGUMENT_COUNT));
     }
     let explicit = !rest.is_empty();
-    let delimiter = rest.first().cloned().unwrap_or_else(|| Value::string(" "));
-    // Preserve the established RunMat two-argument behavior, including column
-    // vectors and char rows. Strict mode uses MATLAB vector semantics instead.
-    if explicit
-        && crate::compatibility::runmat_extensions_enabled()
-        && matches!(
-            &input,
-            Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
-        )
-    {
-        let legacy_delimiter = match &delimiter {
+    let mut delimiter = rest.first().cloned().unwrap_or_else(|| Value::string(" "));
+    // RunMat two-argument extensions: a numeric or logical scalar delimiter
+    // joins as its decimal text, and a string matrix or char array joins each
+    // row. MATLAB rejects both. String scalars and string vectors (row or
+    // column, including empty ones) otherwise keep MATLAB semantics: all
+    // elements join into one string scalar.
+    if explicit && crate::compatibility::runmat_extensions_enabled() {
+        let numeric_delimiter = match &delimiter {
             Value::Int(integer) => Some(integer.decimal_string()),
             Value::Num(number) => Some(number.to_string()),
             Value::Bool(logical) => Some(logical.to_string()),
-            _ => text_scalar(&delimiter, &STRJOIN_ERROR_INVALID_DELIMITER)?.map(Cow::into_owned),
+            _ => None,
         };
-        if let Some(delimiter) = legacy_delimiter {
-            crate::compatibility::ensure_builtin_extension_enabled(
-                &STRJOIN_ROWWISE_EXTENSION,
-                "strjoin",
-            )?;
-            return rowwise(input, &delimiter);
+        let rowwise_input = match &input {
+            Value::StringArray(array) => !vector(&array.shape),
+            Value::CharArray(_) => true,
+            _ => false,
+        };
+        if rowwise_input {
+            let legacy_delimiter = match numeric_delimiter {
+                Some(text) => Some(text),
+                None => {
+                    text_scalar(&delimiter, &STRJOIN_ERROR_INVALID_DELIMITER)?.map(Cow::into_owned)
+                }
+            };
+            if let Some(delimiter) = legacy_delimiter {
+                crate::compatibility::ensure_builtin_extension_enabled(
+                    &STRJOIN_ROWWISE_EXTENSION,
+                    "strjoin",
+                )?;
+                return rowwise(input, &delimiter);
+            }
+        } else if let Some(text) = numeric_delimiter {
+            if matches!(&input, Value::String(_) | Value::StringArray(_)) {
+                crate::compatibility::ensure_builtin_extension_enabled(
+                    &STRJOIN_ROWWISE_EXTENSION,
+                    "strjoin",
+                )?;
+                delimiter = Value::string(text);
+            }
         }
     }
     let (items, character_output) = match &input {

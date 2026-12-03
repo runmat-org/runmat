@@ -79,23 +79,21 @@ impl SessionProgramService {
                     "The Test Browser is not available; TestTask results are shown in the Command Window.",
                 )?;
             }
-            if command.options.parallel {
-                runmat_runtime::emit_command_warning(
-                    "buildtool",
-                    "RunMat:BuildTool:ParallelUnavailable",
-                    "Tasks cannot run on parallel pool workers yet; running the build serially.",
-                )?;
-            }
             let compiled = captured.await?.compile(runtime.clone())?.await?;
             let authored = compiled.author(runtime.clone(), intent)?.await?;
             let verbosity = command.options.verbosity.unwrap_or_default();
+            let list_all = matches!(command.action, BuildToolAction::ListAll);
             let (tasks, skip, continue_on_failure) = match command.action {
                 BuildToolAction::Run(tasks) => (tasks, Vec::new(), false),
                 BuildToolAction::RunWithSkip { task_names, skip } => (task_names, skip, false),
                 BuildToolAction::RunContinuing { task_names, skip } => (task_names, skip, true),
                 BuildToolAction::Init => unreachable!("-init does not select a BuildFile"),
-                BuildToolAction::List => {
-                    let tasks = authored.tasks(&runtime)?;
+                BuildToolAction::List | BuildToolAction::ListAll => {
+                    let tasks = authored
+                        .tasks(&runtime)?
+                        .into_iter()
+                        .filter(|task| list_all || !task.group_member)
+                        .collect::<Vec<_>>();
                     let width = tasks
                         .iter()
                         .map(|task| task.name.chars().count())
@@ -127,6 +125,7 @@ impl SessionProgramService {
                 continue_on_failure,
                 task_arguments,
                 verbosity,
+                parallel: command.options.parallel,
             };
             authored.run(runtime.clone(), tasks, options)?.await?;
             frame

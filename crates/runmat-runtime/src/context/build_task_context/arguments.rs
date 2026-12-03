@@ -22,9 +22,25 @@ pub struct RuntimeBuildTaskArgumentGroup<'a> {
     session: RuntimeContextLocalId,
 }
 
-impl RuntimeBuildTaskArgumentGroup<'_> {
+impl<'a> RuntimeBuildTaskArgumentGroup<'a> {
     pub fn is_empty(self) -> bool {
         self.values.data().is_empty()
+    }
+
+    /// The task names a `CleanTask` invocation receives: `None` with no
+    /// argument, else its one argument as a string array, character vector
+    /// or cell array of character vectors (`buildtool clean("mex")`).
+    pub fn clean_task_names(self, clean: &str) -> Result<Option<Vec<String>>, RuntimeError> {
+        match self.values.data() {
+            [] => Ok(None),
+            [names] => super::decode_task_names(names, &format!("the argument of task '{clean}'"))
+                .map(Some),
+            _ => Err(crate::build_runtime_error(format!(
+                "task '{clean}' takes one argument, the names of the tasks to clean"
+            ))
+            .with_identifier("RunMat:buildplan:InvalidRunInput")
+            .build()),
+        }
     }
 }
 

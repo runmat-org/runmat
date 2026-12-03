@@ -236,6 +236,15 @@ pub(super) fn select_instance_method(
         Value::ObjectArray(array) if crate::testing::admits_diagnostic_record_array(array) => {
             Some(array.class_name())
         }
+        // A FileCollection array (File and Glob elements, one per path) is
+        // the receiver of the collection methods as a whole: paths(fc) lists
+        // the paths of every element, as MATLAB does.
+        Value::ObjectArray(array)
+            if array.builtin_family_for_projection()
+                == Some(runmat_value::BuiltinObjectArrayFamily::BuildFileCollection) =>
+        {
+            Some(array.class_name())
+        }
         // An array of objects of one class defined in a class file calls that
         // class's methods with the whole array as the receiver, as MATLAB does
         // for disp(items) with items = [C(1), C(2)].

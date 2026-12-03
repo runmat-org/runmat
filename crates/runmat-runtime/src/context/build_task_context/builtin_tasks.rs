@@ -22,9 +22,10 @@ pub(super) const CLEAN: StaticClassIdentity = runmat_types::standard::BUILD_CLEA
 pub(super) const CODE_ISSUES: StaticClassIdentity = runmat_types::standard::BUILD_CODE_ISSUES_TASK;
 pub(super) const TEST: StaticClassIdentity = runmat_types::standard::BUILD_TEST_TASK;
 pub(super) const PCODE: StaticClassIdentity = runmat_types::standard::BUILD_PCODE_TASK;
+pub(super) const MEX: StaticClassIdentity = runmat_types::standard::BUILD_MEX_TASK;
 
 /// Every built-in task class, in registration order.
-pub(super) const CLASSES: [StaticClassIdentity; 4] = [CLEAN, CODE_ISSUES, TEST, PCODE];
+pub(super) const CLASSES: [StaticClassIdentity; 5] = [CLEAN, CODE_ISSUES, TEST, PCODE, MEX];
 
 /// The action a built-in task class runs, with the settings read from the
 /// task value when the plan was authored.
@@ -38,6 +39,8 @@ pub enum BuiltInBuildTask {
     Test(TestTaskSettings),
     /// Write one P-code file for each source file.
     Pcode(super::PcodeTaskSettings),
+    /// Build one MEX file from the source files.
+    Mex(super::MexTaskSettings),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +50,12 @@ pub struct CodeIssuesTaskSettings {
     pub error_threshold: f64,
     pub warning_threshold: f64,
     pub info_threshold: f64,
+    /// Code Analyzer configuration: `active`, `factory` or a configuration
+    /// file path.
+    pub configuration: String,
+    /// `Results` files: `.sarif` (SARIF report) or `.mat` (the report's
+    /// properties, saved as the struct `issues`).
+    pub results: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +63,88 @@ pub struct TestTaskSettings {
     pub tests: Vec<String>,
     pub source_files: Vec<String>,
     pub include_subfolders: bool,
+    /// Run only the tests with one of these tags (all tests when empty).
+    pub tags: Vec<String>,
+    /// `Selector`: run only the tests that satisfy it (and every `Tag`).
+    pub selector: Option<crate::testing::selectors::TestSelector>,
+    /// `OutputDetail` level 0-4 (`matlab.automation.Verbosity`); the
+    /// runner default when absent.
+    pub output_detail: Option<u8>,
+    /// `LoggingLevel` level 0-4; the runner default when absent.
+    pub logging_level: Option<u8>,
+    /// `Strict`: a warning a test issues is a verification failure.
+    pub strict: bool,
+    /// `SupportingFiles`: test data and helper files. They are task inputs
+    /// for incremental builds; coverage does not measure them.
+    pub supporting_files: Vec<String>,
+    /// `TestResults` files: `.html`, `.pdf`, `.xml` (JUnit) or `.mat`.
+    pub test_results: Vec<String>,
+    /// `CodeCoverageResults` files: `.html`, `.xml` (Cobertura) or `.mat`.
+    pub code_coverage_results: Vec<String>,
+}
+
+/// Report file extensions each results property accepts.
+pub(crate) const CODE_ISSUES_RESULT_FORMATS: &[&str] = &["sarif", "mat"];
+pub(crate) const TEST_RESULT_FORMATS: &[&str] = &["html", "pdf", "xml", "mat"];
+pub(crate) const COVERAGE_RESULT_FORMATS: &[&str] = &["html", "xml", "mat"];
+
+/// Check that every results file has one of the accepted extensions.
+pub(crate) fn validate_result_files(
+    files: &[String],
+    formats: &[&str],
+    property: &str,
+) -> BuiltinResult<()> {
+    for file in files {
+        let extension = std::path::Path::new(file)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(str::to_ascii_lowercase);
+        if !extension
+            .as_deref()
+            .is_some_and(|extension| formats.contains(&extension))
+        {
+            return Err(invalid(format!(
+                "{property} file '{file}' must have one of the extensions {}",
+                formats
+                    .iter()
+                    .map(|format| format!(".{format}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// A TestTask `OutputDetail`/`LoggingLevel` value: an integer from 0 to 4,
+/// a Verbosity member name, or a `matlab.automation.Verbosity` member.
+/// A TestTask `Selector`: a `matlab.unittest.selectors` object, or `[]`
+/// for none.
+fn decode_selector(
+    value: &Value,
+) -> BuiltinResult<Option<crate::testing::selectors::TestSelector>> {
+    match value {
+        Value::Tensor(tensor) if tensor.is_empty() => Ok(None),
+        other => crate::testing::selectors::TestSelector::from_value(other).map(Some),
+    }
+}
+
+fn verbosity_level(value: &Value, name: &str) -> BuiltinResult<u8> {
+    crate::testing::TestVerbosity::from_option_value(None, value)?
+        .map(|level| level as u8)
+        .ok_or_else(|| {
+            invalid(format!(
+                "{name} must be an integer from 0 to 4, a Verbosity name, or a matlab.automation.Verbosity member"
+            ))
+        })
+}
+
+/// The stored property value: empty for the runner default.
+fn decode_verbosity_property(value: &Value, name: &str) -> BuiltinResult<Option<u8>> {
+    match value {
+        Value::Tensor(tensor) if tensor.is_empty() => Ok(None),
+        _ => verbosity_level(value, name).map(Some),
+    }
 }
 
 impl BuiltInBuildTask {
@@ -63,6 +154,7 @@ impl BuiltInBuildTask {
             Self::CodeIssues(_) => CODE_ISSUES,
             Self::Test(_) => TEST,
             Self::Pcode(_) => PCODE,
+            Self::Mex(_) => MEX,
         }
     }
 
@@ -78,6 +170,7 @@ impl BuiltInBuildTask {
             Self::CodeIssues(_) => "Identify code issues",
             Self::Test(_) => "Run tests",
             Self::Pcode(_) => "Create P-code files",
+            Self::Mex(_) => "Build MEX file",
         }
     }
 
@@ -89,7 +182,7 @@ impl BuiltInBuildTask {
             Self::Clean => Default::default(),
             Self::CodeIssues(settings) => super::BuildTaskIncremental {
                 inputs: settings.source_files.clone(),
-                outputs: Vec::new(),
+                outputs: settings.results.clone(),
                 disabled: true,
             },
             Self::Test(settings) => super::BuildTaskIncremental {
@@ -97,14 +190,25 @@ impl BuiltInBuildTask {
                     .tests
                     .iter()
                     .chain(&settings.source_files)
+                    .chain(&settings.supporting_files)
                     .cloned()
                     .collect(),
-                outputs: Vec::new(),
+                outputs: settings
+                    .test_results
+                    .iter()
+                    .chain(&settings.code_coverage_results)
+                    .cloned()
+                    .collect(),
                 disabled: settings.source_files.is_empty(),
             },
             Self::Pcode(settings) => super::BuildTaskIncremental {
                 inputs: settings.source.clone(),
                 outputs: settings.pcode_files.clone(),
+                disabled: false,
+            },
+            Self::Mex(settings) => super::BuildTaskIncremental {
+                inputs: settings.source_files.clone(),
+                outputs: vec![settings.mex_file.clone()],
                 disabled: false,
             },
         }
@@ -137,29 +241,112 @@ impl BuiltInBuildTask {
                 vec![files],
             ));
         }
-        let values = match self {
-            Self::Clean => Vec::new(),
-            Self::CodeIssues(settings) => vec![
-                ("SourceFiles", string_column(&settings.source_files)?),
-                (
-                    "IncludeSubfolders",
-                    Value::Bool(settings.include_subfolders),
-                ),
-                ("ErrorThreshold", Value::Num(settings.error_threshold)),
-                ("WarningThreshold", Value::Num(settings.warning_threshold)),
-                ("InfoThreshold", Value::Num(settings.info_threshold)),
-            ],
-            Self::Test(settings) => vec![
-                ("Tests", string_column(&settings.tests)?),
-                ("SourceFiles", string_column(&settings.source_files)?),
-                (
-                    "IncludeSubfolders",
-                    Value::Bool(settings.include_subfolders),
-                ),
-            ],
-            Self::Pcode(_) => Vec::new(),
-        };
-        Ok((values, Vec::new()))
+        if let Self::Test(settings) = self {
+            crate::testing::ensure_verbosity_class();
+            let class = runmat_types::standard::UNIT_TEST_VERBOSITY.owned();
+            let mut roots = Vec::new();
+            let mut level = |level: Option<u8>| -> BuiltinResult<Value> {
+                let Some(level) = level.and_then(crate::testing::TestVerbosity::from_level) else {
+                    return Ok(Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])));
+                };
+                let member = crate::object::resolve::enumeration_value_in(
+                    Some(runtime),
+                    &class,
+                    level.member(),
+                )?;
+                let value = member.value().clone();
+                roots.push(member);
+                Ok(value)
+            };
+            let output_detail = level(settings.output_detail)?;
+            let logging_level = level(settings.logging_level)?;
+            let selector = match &settings.selector {
+                Some(selector) => {
+                    let value = crate::testing::selectors::selector_value(runtime, selector)?;
+                    let plain = value.value().clone();
+                    roots.push(value);
+                    plain
+                }
+                None => Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])),
+            };
+            let supporting =
+                super::incremental::file_collection(runtime, root, &settings.supporting_files)?;
+            let test_results =
+                super::incremental::file_collection(runtime, root, &settings.test_results)?;
+            let coverage = super::incremental::file_collection(
+                runtime,
+                root,
+                &settings.code_coverage_results,
+            )?;
+            let collections = [
+                supporting.value().clone(),
+                test_results.value().clone(),
+                coverage.value().clone(),
+            ];
+            roots.extend([supporting, test_results, coverage]);
+            let [supporting, test_results, coverage] = collections;
+            return Ok((
+                vec![
+                    ("Tests", string_column(&settings.tests)?),
+                    ("SourceFiles", string_column(&settings.source_files)?),
+                    (
+                        "IncludeSubfolders",
+                        Value::Bool(settings.include_subfolders),
+                    ),
+                    ("Tag", string_column(&settings.tags)?),
+                    ("Selector", selector),
+                    ("OutputDetail", output_detail),
+                    ("LoggingLevel", logging_level),
+                    ("Strict", Value::Bool(settings.strict)),
+                    ("SupportingFiles", supporting),
+                    ("TestResults", test_results),
+                    ("CodeCoverageResults", coverage),
+                ],
+                roots,
+            ));
+        }
+        if let Self::CodeIssues(settings) = self {
+            let results = super::incremental::file_collection(runtime, root, &settings.results)?;
+            return Ok((
+                vec![
+                    ("SourceFiles", string_column(&settings.source_files)?),
+                    (
+                        "IncludeSubfolders",
+                        Value::Bool(settings.include_subfolders),
+                    ),
+                    ("ErrorThreshold", Value::Num(settings.error_threshold)),
+                    ("WarningThreshold", Value::Num(settings.warning_threshold)),
+                    ("InfoThreshold", Value::Num(settings.info_threshold)),
+                    (
+                        "Configuration",
+                        Value::string(settings.configuration.as_str()),
+                    ),
+                    ("Results", results.value().clone()),
+                ],
+                vec![results],
+            ));
+        }
+        if let Self::Mex(settings) = self {
+            let files = super::incremental::file_collection(
+                runtime,
+                root,
+                std::slice::from_ref(&settings.mex_file),
+            )?;
+            return Ok((
+                vec![
+                    ("SourceFiles", string_column(&settings.source_files)?),
+                    (
+                        "OutputFolder",
+                        Value::string(settings.output_folder.as_str()),
+                    ),
+                    ("Filename", Value::string(settings.filename.as_str())),
+                    ("Options", string_column(&settings.options)?),
+                    ("MexFile", files.value().clone()),
+                ],
+                vec![files],
+            ));
+        }
+        Ok((Vec::new(), Vec::new()))
     }
 }
 
@@ -172,9 +359,23 @@ pub(super) fn added_properties(class: StaticClassIdentity) -> &'static [&'static
             "ErrorThreshold",
             "WarningThreshold",
             "InfoThreshold",
+            "Configuration",
+            "Results",
         ]
     } else if class == TEST {
-        &["Tests", "SourceFiles", "IncludeSubfolders"]
+        &[
+            "Tests",
+            "SourceFiles",
+            "IncludeSubfolders",
+            "Tag",
+            "Selector",
+            "OutputDetail",
+            "LoggingLevel",
+            "Strict",
+            "SupportingFiles",
+            "TestResults",
+            "CodeCoverageResults",
+        ]
     } else if class == PCODE {
         &[
             "Source",
@@ -182,6 +383,14 @@ pub(super) fn added_properties(class: StaticClassIdentity) -> &'static [&'static
             "Algorithm",
             "PreserveSourceFolder",
             "PcodeFiles",
+        ]
+    } else if class == MEX {
+        &[
+            "SourceFiles",
+            "OutputFolder",
+            "Filename",
+            "Options",
+            "MexFile",
         ]
     } else {
         &[]
@@ -234,6 +443,8 @@ pub(super) fn decode(
                 "WarningThreshold",
             )?,
             info_threshold: threshold(task_property(task, "InfoThreshold")?, "InfoThreshold")?,
+            configuration: code_analyzer_configuration(task_property(task, "Configuration")?)?,
+            results: patterns("Results")?,
         })
     } else if class == PCODE {
         let text = |name: &str| {
@@ -250,11 +461,41 @@ pub(super) fn decode(
             )?,
             pcode_files: patterns("PcodeFiles")?,
         })
+    } else if class == MEX {
+        let text = |name: &str| {
+            value_text(task_property(task, name)?)
+                .ok_or_else(|| invalid(format!("{name} must be a string scalar")))
+        };
+        let mex_file = match patterns("MexFile")?.as_slice() {
+            [one] => one.clone(),
+            _ => return Err(invalid("MexFile must name one file")),
+        };
+        BuiltInBuildTask::Mex(super::MexTaskSettings {
+            source_files: patterns("SourceFiles")?,
+            output_folder: text("OutputFolder")?,
+            filename: text("Filename")?,
+            options: super::decode_task_names(task_property(task, "Options")?, "Options")?,
+            mex_file,
+        })
     } else {
         BuiltInBuildTask::Test(TestTaskSettings {
             tests: patterns("Tests")?,
             source_files: patterns("SourceFiles")?,
             include_subfolders: include()?,
+            tags: super::decode_task_names(task_property(task, "Tag")?, "Tag")?,
+            selector: decode_selector(task_property(task, "Selector")?)?,
+            output_detail: decode_verbosity_property(
+                task_property(task, "OutputDetail")?,
+                "OutputDetail",
+            )?,
+            logging_level: decode_verbosity_property(
+                task_property(task, "LoggingLevel")?,
+                "LoggingLevel",
+            )?,
+            strict: logical(task_property(task, "Strict")?, "Strict")?,
+            supporting_files: patterns("SupportingFiles")?,
+            test_results: patterns("TestResults")?,
+            code_coverage_results: patterns("CodeCoverageResults")?,
         })
     }))
 }
@@ -278,8 +519,20 @@ pub(crate) fn parse_constructor<'a>(
                 "ErrorThreshold",
                 "WarningThreshold",
                 "InfoThreshold",
+                "Configuration",
                 "Algorithm",
                 "PreserveSourceFolder",
+                "Filename",
+                "Options",
+                "Tag",
+                "OutputDetail",
+                "LoggingLevel",
+                "Results",
+                "Strict",
+                "Selector",
+                "SupportingFiles",
+                "TestResults",
+                "CodeCoverageResults",
             ]
             .iter()
             .any(|option| option.eq_ignore_ascii_case(&name))
@@ -287,6 +540,9 @@ pub(crate) fn parse_constructor<'a>(
     };
     if class == "PcodeTask" {
         return parse_pcode_constructor(arguments, is_option_name);
+    }
+    if class == "MexTask" {
+        return parse_mex_constructor(arguments, is_option_name);
     }
     let (positional, options) = match arguments.first() {
         Some(first)
@@ -304,7 +560,16 @@ pub(crate) fn parse_constructor<'a>(
     let mut dependencies = None;
     let mut source_files = None;
     let mut include_subfolders = None;
+    let mut tags = None;
+    let (mut output_detail, mut logging_level) = (None, None);
     let mut thresholds = [None, None, None];
+    let mut configuration = None;
+    let mut results = None;
+    let mut strict = None;
+    let mut selector = None;
+    let mut supporting_files = None;
+    let mut test_results = None;
+    let mut coverage_results = None;
     for pair in options.chunks(2) {
         let name = value_text_scalar_string(&pair[0])
             .ok_or_else(|| invalid(format!("{class} option names must be text")))?;
@@ -326,6 +591,15 @@ pub(crate) fn parse_constructor<'a>(
             {
                 include_subfolders = Some(logical(value, "IncludeSubfolders")?);
             }
+            ("TestTask", "tag") if tags.is_none() => {
+                tags = Some(super::decode_task_names(value, "Tag")?);
+            }
+            ("TestTask", "outputdetail") if output_detail.is_none() => {
+                output_detail = Some(verbosity_level(value, "OutputDetail")?);
+            }
+            ("TestTask", "logginglevel") if logging_level.is_none() => {
+                logging_level = Some(verbosity_level(value, "LoggingLevel")?);
+            }
             ("CodeIssuesTask", "errorthreshold") if thresholds[0].is_none() => {
                 thresholds[0] = Some(threshold(value, "ErrorThreshold")?);
             }
@@ -334,6 +608,33 @@ pub(crate) fn parse_constructor<'a>(
             }
             ("CodeIssuesTask", "infothreshold") if thresholds[2].is_none() => {
                 thresholds[2] = Some(threshold(value, "InfoThreshold")?);
+            }
+            ("CodeIssuesTask", "configuration") if configuration.is_none() => {
+                configuration = Some(code_analyzer_configuration(value)?);
+            }
+            ("CodeIssuesTask", "results") if results.is_none() => {
+                let files = super::decode_file_patterns(value, "Results")?;
+                validate_result_files(&files, CODE_ISSUES_RESULT_FORMATS, "Results")?;
+                results = Some(files);
+            }
+            ("TestTask", "selector") if selector.is_none() => {
+                selector = decode_selector(value)?;
+            }
+            ("TestTask", "strict") if strict.is_none() => {
+                strict = Some(logical(value, "Strict")?);
+            }
+            ("TestTask", "supportingfiles") if supporting_files.is_none() => {
+                supporting_files = Some(super::decode_file_patterns(value, "SupportingFiles")?);
+            }
+            ("TestTask", "testresults") if test_results.is_none() => {
+                let files = super::decode_file_patterns(value, "TestResults")?;
+                validate_result_files(&files, TEST_RESULT_FORMATS, "TestResults")?;
+                test_results = Some(files);
+            }
+            ("TestTask", "codecoverageresults") if coverage_results.is_none() => {
+                let files = super::decode_file_patterns(value, "CodeCoverageResults")?;
+                validate_result_files(&files, COVERAGE_RESULT_FORMATS, "CodeCoverageResults")?;
+                coverage_results = Some(files);
             }
             _ => {
                 return Err(invalid(format!(
@@ -355,12 +656,31 @@ pub(crate) fn parse_constructor<'a>(
             error_threshold: thresholds[0].unwrap_or(0.0),
             warning_threshold: thresholds[1].unwrap_or(f64::INFINITY),
             info_threshold: thresholds[2].unwrap_or(f64::INFINITY),
+            configuration: configuration.unwrap_or_else(|| "active".to_owned()),
+            results: results.unwrap_or_default(),
         }),
-        _ => BuiltInBuildTask::Test(TestTaskSettings {
-            tests: positional.unwrap_or_else(|| vec![".".to_owned()]),
-            source_files: source_files.unwrap_or_default(),
-            include_subfolders: include_subfolders.unwrap_or(true),
-        }),
+        _ => {
+            let source_files = source_files.unwrap_or_default();
+            let code_coverage_results = coverage_results.unwrap_or_default();
+            if !code_coverage_results.is_empty() && source_files.is_empty() {
+                return Err(invalid(
+                    "CodeCoverageResults requires the SourceFiles of the code to measure",
+                ));
+            }
+            BuiltInBuildTask::Test(TestTaskSettings {
+                tests: positional.unwrap_or_else(|| vec![".".to_owned()]),
+                source_files,
+                include_subfolders: include_subfolders.unwrap_or(true),
+                tags: tags.unwrap_or_default(),
+                output_detail,
+                logging_level,
+                strict: strict.unwrap_or(false),
+                selector,
+                supporting_files: supporting_files.unwrap_or_default(),
+                test_results: test_results.unwrap_or_default(),
+                code_coverage_results,
+            })
+        }
     };
     Ok((task, description, dependencies))
 }
@@ -400,12 +720,12 @@ fn parse_pcode_constructor(
     let (mut description, mut dependencies) = (None, None);
     let mut seen = Vec::new();
     for pair in options.chunks(2) {
-        let name = value_text_scalar_string(&pair[0])
-            .ok_or_else(|| invalid("PcodeTask option names must be text"))?
-            .to_ascii_lowercase();
+        let given = value_text_scalar_string(&pair[0])
+            .ok_or_else(|| invalid("PcodeTask option names must be text"))?;
+        let name = given.to_ascii_lowercase();
         if seen.contains(&name) {
             return Err(invalid(format!(
-                "PcodeTask option '{name}' was given twice"
+                "PcodeTask option '{given}' was given twice"
             )));
         }
         let value = &pair[1];
@@ -429,13 +749,81 @@ fn parse_pcode_constructor(
             }
             _ => {
                 return Err(invalid(format!(
-                    "PcodeTask does not accept the option '{name}'"
+                    "PcodeTask does not accept the option '{given}'"
                 )))
             }
         }
         seen.push(name);
     }
     Ok((BuiltInBuildTask::Pcode(settings), description, dependencies))
+}
+
+/// `MexTask(sourceFiles, outputFolder, Name=Value)`. The caller fills in
+/// `Filename` (when not given) and `MexFile`; the bool reports whether
+/// `Filename` was given.
+#[cfg(not(target_arch = "wasm32"))]
+fn parse_mex_constructor(
+    arguments: &[Value],
+    is_option_name: impl Fn(&Value) -> bool,
+) -> BuiltinResult<(BuiltInBuildTask, Option<String>, Option<&Value>)> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let missing = || invalid("MexTask requires the source files and the output folder");
+    let (Some(source), Some(output)) = (arguments.first(), arguments.get(1)) else {
+        return Err(missing());
+    };
+    if is_option_name(source) && arguments.len().is_multiple_of(2) {
+        return Err(missing());
+    }
+    let options = &arguments[2..];
+    if !options.len().is_multiple_of(2) {
+        return Err(invalid("MexTask options must be name-value pairs"));
+    }
+    let mut settings = super::MexTaskSettings {
+        source_files: super::decode_file_patterns(source, "sourceFiles")?,
+        output_folder: match super::decode_file_patterns(output, "outputFolder")?.as_slice() {
+            [one] => one.clone(),
+            _ => return Err(invalid("outputFolder must name one folder")),
+        },
+        filename: String::new(),
+        options: Vec::new(),
+        mex_file: String::new(),
+    };
+    if settings.source_files.is_empty() {
+        return Err(missing());
+    }
+    let (mut description, mut dependencies) = (None, None);
+    let mut seen = Vec::new();
+    for pair in options.chunks(2) {
+        let given = value_text_scalar_string(&pair[0])
+            .ok_or_else(|| invalid("MexTask option names must be text"))?;
+        let name = given.to_ascii_lowercase();
+        if seen.contains(&name) {
+            return Err(invalid(format!("MexTask option '{given}' was given twice")));
+        }
+        let value = &pair[1];
+        match name.as_str() {
+            "description" => {
+                description = Some(
+                    value_text_scalar_string(value)
+                        .ok_or_else(|| invalid("Description must be a string scalar"))?,
+                )
+            }
+            "dependencies" => dependencies = Some(value),
+            "filename" => {
+                settings.filename = value_text_scalar_string(value)
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| invalid("Filename must be a nonempty string scalar"))?
+            }
+            "options" => settings.options = super::decode_task_names(value, "Options")?,
+            _ => {
+                return Err(invalid(format!(
+                    "MexTask does not accept the option '{given}'"
+                )))
+            }
+        }
+        seen.push(name);
+    }
+    Ok((BuiltInBuildTask::Mex(settings), description, dependencies))
 }
 
 /// Run the action of a code issues task: analyze the source files and fail
@@ -446,12 +834,19 @@ pub async fn run_code_issues_task(
     settings: &CodeIssuesTaskSettings,
 ) -> BuiltinResult<()> {
     use super::super::{AnalyzerConfiguration, AnalyzerSeverity};
+    // The Results files are written before the thresholds are checked, so a
+    // failing task still leaves its report.
+    super::reports::write_code_issues_results(runtime, settings).await?;
     let reports = runtime
         .analyze_m_targets_with_configuration(
             "codeIssues",
             &settings.source_files,
             settings.include_subfolders,
-            AnalyzerConfiguration::Active,
+            match settings.configuration.as_str() {
+                "active" => AnalyzerConfiguration::Active,
+                "factory" => AnalyzerConfiguration::Factory,
+                file => AnalyzerConfiguration::File(std::path::PathBuf::from(file)),
+            },
         )
         .await?;
     let mut counts = [0usize; 3];
@@ -566,4 +961,19 @@ fn threshold(value: &Value, name: &str) -> BuiltinResult<f64> {
     scalar(value)
         .filter(|number| *number >= 0.0 && (number.fract() == 0.0 || number.is_infinite()))
         .ok_or_else(|| invalid(format!("{name} must be a nonnegative integer or Inf")))
+}
+
+/// `CodeIssuesTask` `Configuration`: `"active"` (the default) or
+/// `"factory"`, matched without regard to case, or the path of a Code
+/// Analyzer configuration file.
+fn code_analyzer_configuration(value: &Value) -> BuiltinResult<String> {
+    let text = crate::builtins::common::validation::value_text_scalar_string(value)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| {
+            invalid("Configuration must be \"active\", \"factory\" or a configuration file path")
+        })?;
+    Ok(match text.to_ascii_lowercase().as_str() {
+        lower @ ("active" | "factory") => lower.to_owned(),
+        _ => text,
+    })
 }

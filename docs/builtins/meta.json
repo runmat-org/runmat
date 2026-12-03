@@ -180968,6 +180968,294 @@
       ]
     },
     {
+      "name": "matlab.unittest.TestCase.verifyFail",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "verifyFail(testCase, diagnostic)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.TestResult.table",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "rt = table(results)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.TestSuite.fromClass",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "suite = matlab.unittest.TestSuite.fromClass(?TestClass, selector)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.TestSuite.fromFile",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "suite = matlab.unittest.TestSuite.fromFile(file, selector)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.TestSuite.fromFolder",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "suite = matlab.unittest.TestSuite.fromFolder(folder, selector, IncludingSubfolders=tf)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.TestSuite.selectIf",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "suite = selectIf(suite, selector)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.constraints.ContainsSubstring",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "constraint = matlab.unittest.constraints.ContainsSubstring(substring, IgnoringCase=tf, IgnoringWhitespace=tf)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.constraints.EndsWithSubstring",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "constraint = matlab.unittest.constraints.EndsWithSubstring(suffix, IgnoringCase=tf, IgnoringWhitespace=tf)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
       "name": "matlab.unittest.constraints.IsEqualTo",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -181056,6 +181344,42 @@
           "identifier": "RunMat:Testing:InvalidConstraint",
           "when": "The constructor receives an argument.",
           "message": "IsTrue and IsFalse accept no inputs"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.constraints.StartsWithSubstring",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "constraint = matlab.unittest.constraints.StartsWithSubstring(prefix, IgnoringCase=tf, IgnoringWhitespace=tf)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
         }
       ]
     },
@@ -181288,6 +181612,258 @@
           "identifier": "RunMat:Testing:InvalidPlugin",
           "when": "The TestRunnerPlugin constructor receives any input.",
           "message": "TestRunnerPlugin: too many input arguments"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.selectors.HasBaseFolder",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "selector = matlab.unittest.selectors.HasBaseFolder(folder)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.selectors.HasName",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "selector = matlab.unittest.selectors.HasName(name)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.selectors.HasProcedureName",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "selector = matlab.unittest.selectors.HasProcedureName(name)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.selectors.HasTag",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "selector = matlab.unittest.selectors.HasTag(tag)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.selectors.Selector.and",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "selector = selector1 & selector2",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.selectors.Selector.not",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "selector = ~selector",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.selectors.Selector.or",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "selector = selector1 | selector2",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
         }
       ]
     },
@@ -244154,7 +244730,7 @@
           "form": "results = runtests(..., flag_name, integer_0_or_1, ...)",
           "inputs": [
             {
-              "name": "IncludeSubfolders, Coverage, or UseParallel",
+              "name": "IncludeSubfolders, Coverage, Strict, or UseParallel",
               "classes": [
                 "Int8",
                 "Int16",
@@ -264612,7 +265188,7 @@
         {
           "id": "strjoin-rowwise",
           "mode": "RunMatOnly",
-          "description": "Explicit scalar delimiters preserve RunMat row-wise joining of string and character arrays.",
+          "description": "Explicit scalar delimiters join each row of a string matrix or character array, and a numeric or logical scalar delimiter joins as its decimal text; string vectors join whole, as in MATLAB.",
           "error_identifier": "RunMat:compatibility:StrjoinRowwiseExtension"
         }
       ],

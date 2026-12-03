@@ -42,6 +42,11 @@ impl ResolvedTestTarget {
 pub struct ResolvedTestTargets {
     pub targets: Vec<ResolvedTestTarget>,
     pub coverage: bool,
+    /// `ReportCoverageFor`: absolute source files and folders the coverage
+    /// report covers. Empty reports every executed source.
+    pub report_coverage_for: Vec<String>,
+    /// `Strict`: a warning a test issues is a verification failure.
+    pub strict: bool,
     pub filters: MatlabTestFilters,
     pub runner_text: RunnerTextOutput,
 }
@@ -53,10 +58,25 @@ pub struct MatlabTestFilters {
     names: Vec<String>,
     procedures: Vec<String>,
     tags: Vec<String>,
+    /// `Selector` (a `matlab.unittest.selectors` object): the TestTask
+    /// `Selector` property, applied with the other filters.
+    selector: Option<crate::testing::selectors::TestSelector>,
 }
 
 impl MatlabTestFilters {
     pub fn matches(&self, test: &runmat_test::descriptor::TestDescriptor) -> bool {
+        if let Some(selector) = &self.selector {
+            let base_folder = crate::testing::selectors::test_base_folder(&test.procedure.source);
+            let subject = crate::testing::selectors::SelectorSubject {
+                name: &test.display_name,
+                procedure_name: test.procedure_name(),
+                base_folder: &base_folder,
+                tags: &test.tags,
+            };
+            if !selector.matches(&subject) {
+                return false;
+            }
+        }
         (self.names.is_empty()
             || self
                 .names
@@ -77,7 +97,7 @@ impl MatlabTestFilters {
 
 /// Full match with MATLAB's two documented metacharacters. Backtrack only
 /// to the last '*'; no recursion, pattern expansion or filesystem globbing.
-fn name_matches(pattern: &str, name: &str) -> bool {
+pub(crate) fn name_matches(pattern: &str, name: &str) -> bool {
     let mut pattern = pattern.chars().peekable();
     let mut name = name.chars().peekable();
     let mut star = None;
@@ -115,6 +135,8 @@ struct RunTestsOptions {
     base_folders: Vec<String>,
     filters: MatlabTestFilters,
     coverage: bool,
+    report_coverage_for: Vec<String>,
+    strict: bool,
     runner_text: RunnerTextOutput,
 }
 
@@ -212,7 +234,13 @@ pub async fn resolve_runtests_targets(
 
     Ok(ResolvedTestTargets {
         targets: cases,
-        coverage: options.coverage,
+        coverage: options.coverage || !options.report_coverage_for.is_empty(),
+        report_coverage_for: options
+            .report_coverage_for
+            .iter()
+            .map(|source| absolute_source_path(source))
+            .collect::<BuiltinResult<_>>()?,
+        strict: options.strict,
         filters: options.filters,
         runner_text: options.runner_text,
     })
@@ -283,6 +311,21 @@ fn parse_options_retained(
             Some(RuntestsOption::Coverage) => {
                 options.coverage = value_to_bool(value)?;
             }
+            Some(RuntestsOption::ReportCoverageFor) => {
+                options.report_coverage_for.extend(value_to_strings(value)?)
+            }
+            Some(RuntestsOption::Strict) => {
+                options.strict = value_to_bool(value)?;
+            }
+            Some(RuntestsOption::Selector) => {
+                options.filters.selector = Some(
+                    crate::testing::selectors::TestSelector::from_value(value).map_err(
+                        |error| {
+                            runtests_error_detail(&RUNTESTS_ERROR_INVALID_INPUT, error.to_string())
+                        },
+                    )?,
+                );
+            }
             None => {
                 return Err(runtests_error_detail(
                     &RUNTESTS_ERROR_INVALID_INPUT,
@@ -332,6 +375,19 @@ fn value_to_string_scalar(value: &Value) -> BuiltinResult<runmat_value::Utf8Text
             format!("expected a string scalar or character row, got {other:?}"),
         )),
     }
+}
+
+/// A `ReportCoverageFor` source as an absolute path; a relative one is
+/// relative to the current folder.
+fn absolute_source_path(source: &str) -> BuiltinResult<String> {
+    let path = std::path::Path::new(source);
+    if path.is_absolute() {
+        return Ok(path_to_string(path));
+    }
+    let current = runmat_filesystem::current_dir()
+        .map_err(|err| runtests_error_detail(&RUNTESTS_ERROR_TARGET_NOT_FOUND, err.to_string()))?;
+    let relative = source.trim_start_matches("./");
+    Ok(path_to_string(&current.join(relative)))
 }
 
 fn value_to_strings(value: &Value) -> BuiltinResult<Vec<String>> {
@@ -625,6 +681,9 @@ mod tests {
     fn parse_accepts_coverage_collection() {
         let options =
             parse_options(vec![Value::String("Coverage".into()), Value::Bool(true)]).unwrap();
+        assert!(!options.strict);
+        let strict = parse_options(vec![Value::String("Strict".into()), Value::Num(1.0)]).unwrap();
+        assert!(strict.strict);
         assert!(options.coverage);
     }
 

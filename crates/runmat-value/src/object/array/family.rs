@@ -14,6 +14,9 @@ pub enum BuiltinObjectArrayFamily {
     /// `matlab.buildtool.Task` and the built-in task classes, so one plan
     /// `Tasks` array can hold tasks of several classes.
     BuildTask,
+    /// `matlab.buildtool.io.FileCollection`: one File or Glob element per
+    /// path, so `[File Glob]` is a heterogeneous FileCollection array.
+    BuildFileCollection,
 }
 
 impl BuiltinObjectArrayFamily {
@@ -23,6 +26,7 @@ impl BuiltinObjectArrayFamily {
             Self::DiagnosticRecord,
             Self::GraphicsHandle,
             Self::BuildTask,
+            Self::BuildFileCollection,
         ]
         .into_iter()
         .find(|family| class.is(family.root()))
@@ -34,6 +38,7 @@ impl BuiltinObjectArrayFamily {
             Self::DiagnosticRecord => standard::UNIT_TEST_DIAGNOSTIC_RECORD,
             Self::GraphicsHandle => standard::GRAPHICS_HANDLE,
             Self::BuildTask => standard::BUILD_TASK,
+            Self::BuildFileCollection => standard::BUILD_FILE_COLLECTION,
         }
     }
 
@@ -46,9 +51,14 @@ impl BuiltinObjectArrayFamily {
                 standard::BUILD_CODE_ISSUES_TASK,
                 standard::BUILD_TEST_TASK,
                 standard::BUILD_PCODE_TASK,
+                standard::BUILD_MEX_TASK,
+                standard::BUILD_TASK_GROUP,
             ]
             .into_iter()
             .find(|&member| class.is(member)),
+            Self::BuildFileCollection => [standard::BUILD_FILE, standard::BUILD_GLOB]
+                .into_iter()
+                .find(|&member| class.is(member)),
             Self::Layer => standard::layer_array_leaf(class),
             Self::DiagnosticRecord => [
                 standard::UNIT_TEST_QUALIFICATION_RECORD,

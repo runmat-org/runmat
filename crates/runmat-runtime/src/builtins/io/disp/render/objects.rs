@@ -129,6 +129,9 @@ pub(crate) async fn default_object_display_lines(
 /// registration. Values are the stored fields: built-in registrations have no
 /// authored getters. `None` when any fact is missing.
 fn registered_builtin_display_lines(value: &Value) -> Option<Vec<String>> {
+    if let Value::ObjectArray(array) = value {
+        return registered_builtin_array_display_lines(array);
+    }
     let Value::Object(object) = value else {
         return None;
     };
@@ -173,6 +176,45 @@ fn registered_builtin_display_lines(value: &Value) -> Option<Vec<String>> {
     for (_, name, stored) in rows {
         append_member_lines(&mut lines, &format!("{name:>width$}"), stored);
     }
+    Some(lines)
+}
+
+/// A nonscalar array of a registered built-in class prints as MATLAB does:
+/// `  1×2 File array with no properties.`, or the header
+/// `  1×2 Task array with properties:` followed by the property names.
+fn registered_builtin_array_display_lines(
+    array: &runmat_value::ObjectArray,
+) -> Option<Vec<String>> {
+    if array.len() == 1
+        || array
+            .data()
+            .iter()
+            .any(|element| !matches!(element, Value::Object(object) if object.selected_class().is_none()))
+        || !crate::class_registry::is_registered_builtin_class(array.class_name())
+    {
+        return None;
+    }
+    let class = crate::class_registry::get_class(array.class_name())?;
+    let mut names = class
+        .properties
+        .values()
+        .filter(|property| !property.is_static && property.get_access == MemberAccess::Public)
+        .filter_map(|property| {
+            let facts = property.display?;
+            (!facts.is_hidden?).then_some((facts.declaration_index, property.name.display_name()))
+        })
+        .collect::<Vec<_>>();
+    names.sort_unstable_by_key(|(index, _)| *index);
+    let dimensions = super::dims_to_string(&super::canonical_dims(array.shape()));
+    let qualifier = format!(
+        "{dimensions} {} array",
+        header_class_name(array.class_name().display_name())
+    );
+    if names.is_empty() {
+        return Some(vec![format!("  {qualifier} with no properties.")]);
+    }
+    let mut lines = vec![format!("  {qualifier} with properties:"), String::new()];
+    lines.extend(names.into_iter().map(|(_, name)| format!("    {name}")));
     Some(lines)
 }
 

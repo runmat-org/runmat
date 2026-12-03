@@ -96,6 +96,22 @@ pub struct SelectedBuildPlan {
     primary: FunctionBindingOrigin,
     captured: Option<Rc<BuildFileAccess>>,
     source: SelectedProgramSourceOwner,
+    /// Task groups in plan order: name, description and member slots.
+    groups: Vec<TaskGroupNode>,
+}
+
+struct TaskGroupNode {
+    name: String,
+    description: String,
+    members: Vec<TaskIndex>,
+}
+
+/// One entry of `buildtool -tasks`: a task, a group, or (for
+/// `-tasks all`) a group member.
+pub struct ListedBuildTask<'a> {
+    pub name: &'a str,
+    pub description: &'a str,
+    pub group_member: bool,
 }
 
 /// Borrow one task and its admitted callback from this plan.
@@ -126,6 +142,16 @@ impl<'a> BuildTaskRef<'a> {
             .actions
             .iter()
             .map(AdmittedBuildTaskFunction::callable)
+    }
+
+    /// Whether a task invocation may carry task arguments: a task with one
+    /// action, or a `CleanTask`, whose argument names the tasks to clean.
+    pub fn accepts_task_arguments(self) -> bool {
+        self.node.actions.len() == 1
+            || matches!(
+                self.node.builtin,
+                Some(runmat_runtime::context::BuiltInBuildTask::Clean)
+            )
     }
 
     /// The built-in task class whose action this task runs, if any.
@@ -201,9 +227,27 @@ impl SelectedBuildPlanAuthoring {
                 }
             }
         }
+        // A dependency or default task that names a group stands for every
+        // member of the group.
+        let expand = |names: &[String]| -> Vec<String> {
+            let mut expanded = Vec::with_capacity(names.len());
+            for name in names {
+                match authored.groups.iter().find(|group| group.name == *name) {
+                    Some(group) => expanded.extend(group.members.iter().cloned()),
+                    None => expanded.push(name.clone()),
+                }
+            }
+            expanded
+        };
+        let expanded_dependencies = authored
+            .tasks
+            .iter()
+            .map(|task| expand(&task.dependencies))
+            .collect::<Vec<_>>();
+        let expanded_defaults = expand(&authored.defaults);
         let mut tasks = Vec::with_capacity(authored.tasks.len());
         let mut dependencies = Vec::with_capacity(authored.tasks.len());
-        for task in &authored.tasks {
+        for (task, task_dependencies) in authored.tasks.iter().zip(&expanded_dependencies) {
             super::check_task_admission(&runtime)?;
             let callbacks = task.callbacks.iter().map(|callback| {
                 super::check_task_admission(&runtime)?;
@@ -223,14 +267,13 @@ impl SelectedBuildPlanAuthoring {
                 builtin: task.builtin.clone(),
             });
             dependencies.push(
-                task.dependencies
+                task_dependencies
                     .iter()
                     .map(String::as_str)
                     .collect::<Vec<_>>(),
             );
         }
-        let defaults = authored
-            .defaults
+        let defaults = expanded_defaults
             .iter()
             .map(String::as_str)
             .collect::<Vec<_>>();
@@ -253,6 +296,7 @@ impl SelectedBuildPlanAuthoring {
                 dependencies: &dependencies,
             },
         )
+        .and_then(|plan| plan.with_groups(&authored.groups))
         .map_err(|error| authoring_error(error.to_string()))
         .and_then(|plan| {
             super::check_task_admission(&runtime)?;
@@ -401,7 +445,100 @@ impl SelectedBuildPlan {
             primary,
             captured,
             source,
+            groups: Vec::new(),
         })
+    }
+
+    /// Record the plan's task groups; each member must be a task of the plan
+    /// and no group may share a name with a task.
+    fn with_groups(
+        mut self,
+        groups: &[runmat_runtime::context::AuthoredTaskGroup],
+    ) -> Result<Self, BuildPlanError> {
+        for group in groups {
+            validate_name(&group.name)?;
+            if self.by_name.contains_key(&group.name)
+                || self.groups.iter().any(|other| other.name == group.name)
+            {
+                return Err(BuildPlanError::DuplicateTaskName(group.name.clone()));
+            }
+            let members = group
+                .members
+                .iter()
+                .map(|name| {
+                    self.by_name
+                        .get(name)
+                        .copied()
+                        .ok_or_else(|| BuildPlanError::UnknownTaskName(name.clone()))
+                })
+                .collect::<Result<_, _>>()?;
+            self.groups.push(TaskGroupNode {
+                name: group.name.clone(),
+                description: group.description.clone(),
+                members,
+            });
+        }
+        Ok(self)
+    }
+
+    /// The slots a requested name selects: one task, or every member of a
+    /// group.
+    fn named_slots(&self, name: &str) -> Option<Vec<TaskIndex>> {
+        if let Some(index) = self.by_name.get(name) {
+            return Some(vec![*index]);
+        }
+        self.groups
+            .iter()
+            .find(|group| group.name == name)
+            .map(|group| group.members.clone())
+    }
+
+    /// The `buildtool -tasks` listing in plan order: each task, and each group
+    /// as one entry; with `all`, each group's members follow the group.
+    pub fn listed_tasks(&self, all: bool) -> Vec<ListedBuildTask<'_>> {
+        // A task lists after each group that contains it, outermost first; a
+        // group lists once, before its first member. Nested groups
+        // (`g1:g2`) and group members list only for `-tasks all`, under
+        // their full colon-separated names.
+        let mut listed = Vec::with_capacity(self.tasks.len() + self.groups.len());
+        let mut shown = vec![false; self.groups.len()];
+        for (index, task) in self.tasks.iter().enumerate() {
+            let mut containing = self
+                .groups
+                .iter()
+                .enumerate()
+                .filter(|(_, group)| group.members.iter().any(|member| member.0 == index))
+                .collect::<Vec<_>>();
+            containing.sort_by_key(|(_, group)| group.name.matches(':').count());
+            for (slot, group) in &containing {
+                if shown[*slot] {
+                    continue;
+                }
+                shown[*slot] = true;
+                let nested = group.name.contains(':');
+                if all || !nested {
+                    listed.push(ListedBuildTask {
+                        name: &group.name,
+                        description: &group.description,
+                        group_member: nested,
+                    });
+                }
+            }
+            if containing.is_empty() {
+                listed.push(ListedBuildTask {
+                    name: task.name(),
+                    description: &task.description,
+                    group_member: false,
+                });
+            } else if all {
+                listed.push(ListedBuildTask {
+                    name: task.name(),
+                    description: &task.description,
+                    group_member: true,
+                });
+            }
+        }
+        listed
     }
 
     pub(crate) fn prepare_selected_task(
@@ -409,6 +546,34 @@ impl SelectedBuildPlan {
         runtime: RuntimeContext,
         name: &str,
     ) -> Result<(&[AdmittedBuildTaskFunction], RootedValue), runmat_runtime::RuntimeError> {
+        self.with_task_snapshot(runtime, name, |runtime, plan, slot| {
+            runtime.prepare_build_task_context(&self.source, self.primary, plan, slot)
+        })
+    }
+
+    /// The portable descriptor a pool worker turns back into the TaskContext
+    /// of `name` (`buildtool -parallel`): plain property values and the
+    /// task actions as function references into the selected BuildFile.
+    pub(crate) fn prepare_worker_task(
+        &self,
+        runtime: RuntimeContext,
+        name: &str,
+    ) -> Result<(&[AdmittedBuildTaskFunction], RootedValue), runmat_runtime::RuntimeError> {
+        self.with_task_snapshot(runtime, name, |runtime, plan, slot| {
+            runtime.build_task_worker_descriptor(plan, slot)
+        })
+    }
+
+    fn with_task_snapshot<R>(
+        &self,
+        runtime: RuntimeContext,
+        name: &str,
+        make: impl FnOnce(
+            &RuntimeContext,
+            BuildPlanSnapshot<'_>,
+            usize,
+        ) -> Result<R, runmat_runtime::RuntimeError>,
+    ) -> Result<(&[AdmittedBuildTaskFunction], R), runmat_runtime::RuntimeError> {
         let error = |message: &str| {
             runmat_runtime::build_runtime_error(message)
                 .with_identifier("RunMat:BuildTool:SelectedTask")
@@ -454,9 +619,8 @@ impl SelectedBuildPlan {
             })
             .collect::<Vec<_>>();
         let defaults = self.default_tasks().collect::<Vec<_>>();
-        let context = runtime.prepare_build_task_context(
-            &self.source,
-            self.primary,
+        let context = make(
+            &runtime,
             BuildPlanSnapshot {
                 root_folder: root,
                 defaults: &defaults,
@@ -564,12 +728,13 @@ impl SelectedBuildPlan {
             explicit = requested
                 .iter()
                 .map(|name| {
-                    self.by_name
-                        .get(*name)
-                        .copied()
+                    self.named_slots(name)
                         .ok_or_else(|| BuildPlanError::UnknownTaskName((*name).into()))
                 })
-                .collect::<Result<Vec<_>, _>>()?;
+                .collect::<Result<Vec<_>, _>>()?
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>();
             &explicit[..]
         };
         let mut ordered = Vec::new();
@@ -595,16 +760,17 @@ impl SelectedBuildPlan {
         Ok(ordered)
     }
 
+    /// Skipping a group skips every member.
     pub(crate) fn validate_skip_names<'a>(
-        &self,
+        &'a self,
         skip: &'a [String],
     ) -> Result<HashSet<&'a str>, BuildPlanError> {
         let mut skipped = HashSet::with_capacity(skip.len());
         for name in skip {
-            if !self.by_name.contains_key(name) {
-                return Err(BuildPlanError::UnknownSkippedTaskName(name.clone()));
-            }
-            skipped.insert(name.as_str());
+            let slots = self
+                .named_slots(name)
+                .ok_or_else(|| BuildPlanError::UnknownSkippedTaskName(name.clone()))?;
+            skipped.extend(slots.into_iter().map(|slot| self.tasks[slot.0].name()));
         }
         Ok(skipped)
     }
@@ -625,7 +791,13 @@ fn authoring_error(message: impl Into<String>) -> runmat_runtime::RuntimeError {
 }
 
 fn validate_name(name: &str) -> Result<(), BuildPlanError> {
-    // Ungrouped task names. Group paths need their own selected group owner.
+    // A group member is named `group:task`, and a task in a nested group
+    // `g1:g2:task`; each colon-separated segment is a task name.
+    if name.contains(':') {
+        return name.split(':').try_for_each(|segment| {
+            validate_name(segment).map_err(|_| BuildPlanError::InvalidTaskName(name.into()))
+        });
+    }
     if name.is_empty()
         || name.starts_with('-')
         || !name

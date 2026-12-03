@@ -93,6 +93,8 @@ pub(super) fn parse(
             continue_on_failure: continue_on_failure.unwrap_or_default(),
             task_arguments,
             verbosity: Default::default(),
+            // Plan.run has no Parallel option (R2026a run reference).
+            parallel: false,
         },
     ))
 }

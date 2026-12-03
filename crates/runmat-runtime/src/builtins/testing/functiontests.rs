@@ -107,6 +107,10 @@ fn build_function_suite(
                     ),
                     ("TestFile", Value::string(source_path.clone())),
                     (
+                        "BaseFolder",
+                        Value::string(crate::testing::selectors::base_folder_of_file(&source_path)),
+                    ),
+                    (
                         "Tags",
                         Value::StringArray(
                             runmat_value::StringArray::new(Vec::new(), vec![1, 0])

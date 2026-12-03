@@ -2,9 +2,11 @@ use crate::*;
 mod contract;
 mod documentation;
 mod inference;
+mod selectors;
 #[cfg(test)]
 mod tests;
 pub use contract::*;
+pub use selectors::*;
 pub const TESTSUITE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: BuiltinCatalogAudience::Public,
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
@@ -56,4 +58,24 @@ pub const TESTSUITE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&TESTSUITE_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &TESTSUITE_CATALOG_ENTRY,
+    &HAS_NAME_CATALOG_ENTRY,
+    &HAS_PROCEDURE_NAME_CATALOG_ENTRY,
+    &HAS_BASE_FOLDER_CATALOG_ENTRY,
+    &HAS_TAG_CATALOG_ENTRY,
+    &SELECTOR_AND_CATALOG_ENTRY,
+    &SELECTOR_OR_CATALOG_ENTRY,
+    &SELECTOR_NOT_CATALOG_ENTRY,
+    &SELECT_IF_CATALOG_ENTRY,
+    &FROM_FOLDER_CATALOG_ENTRY,
+    &FROM_FILE_CATALOG_ENTRY,
+    &FROM_CLASS_CATALOG_ENTRY,
+    &CONTAINS_SUBSTRING_CATALOG_ENTRY,
+    &STARTS_WITH_SUBSTRING_CATALOG_ENTRY,
+    &ENDS_WITH_SUBSTRING_CATALOG_ENTRY,
+    &MATCHES_CONSTRAINT_CATALOG_ENTRY,
+    &IS_SUBSET_OF_CATALOG_ENTRY,
+    &TEST_RESULT_TABLE_CATALOG_ENTRY,
+    &VERIFY_FAIL_CATALOG_ENTRY,
+];

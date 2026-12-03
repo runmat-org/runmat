@@ -60,6 +60,13 @@ pub fn test_suite_object_in_context(
             "TestFile",
             text(runtime, &test.procedure.source.relative_path)?,
         ),
+        (
+            "BaseFolder",
+            text(
+                runtime,
+                &crate::testing::selectors::test_base_folder(&test.procedure.source),
+            )?,
+        ),
         ("Tags", string_row(runtime, &test.tags)?),
         ("__runmat_test_id", text(runtime, test.id.as_str())?),
         (

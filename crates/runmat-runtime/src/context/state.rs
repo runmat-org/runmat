@@ -78,6 +78,9 @@ pub struct RuntimeContextState {
     pub(crate) profiler: RefCell<super::profiler::ProfilerSessionState>,
     pub(crate) debugger_breakpoints: RefCell<crate::debug_context::breakpoints::BreakpointState>,
     pub(crate) debugger_warnings_enabled: Cell<bool>,
+    /// `runtests(Strict=true)`: a warning a running test issues records a
+    /// verification failure for that test.
+    pub(crate) strict_tests: Cell<bool>,
     pub(crate) debugger_errors_enabled: Cell<bool>,
     pub(crate) debugger_nonfinite_enabled: Cell<bool>,
     pub(crate) scheduler_messages: super::scheduler_messages::SchedulerMessages,
@@ -159,6 +162,7 @@ impl RuntimeContextState {
                 crate::debug_context::breakpoints::BreakpointState::default(),
             ),
             debugger_warnings_enabled: Cell::new(false),
+            strict_tests: Cell::new(false),
             debugger_errors_enabled: Cell::new(false),
             debugger_nonfinite_enabled: Cell::new(false),
             scheduler_messages: super::scheduler_messages::SchedulerMessages::default(),

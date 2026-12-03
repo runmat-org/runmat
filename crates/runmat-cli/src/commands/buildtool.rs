@@ -55,12 +55,18 @@ pub(crate) async fn execute(
                 )
                 .await?
             {
+                // `buildtool -tasks` pads names to one width before " - ".
+                let width = tasks
+                    .iter()
+                    .map(|task| task.name.chars().count())
+                    .max()
+                    .unwrap_or(0);
                 let mut stdout = std::io::stdout().lock();
                 for task in tasks {
                     if task.description.is_empty() {
                         writeln!(stdout, "{}", task.name)?;
                     } else {
-                        writeln!(stdout, "{} - {}", task.name, task.description)?;
+                        writeln!(stdout, "{:<width$} - {}", task.name, task.description)?;
                     }
                 }
                 stdout.flush()?;

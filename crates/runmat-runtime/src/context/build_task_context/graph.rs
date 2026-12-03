@@ -1,7 +1,10 @@
 //! The task dependency graph of an authored Plan, for `plot(plan)`.
 
-use super::{decode_task_names, task_array, task_name, task_object, task_property};
+#[cfg(not(target_arch = "wasm32"))]
+use super::task_property;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::BuiltinResult;
+#[cfg(not(target_arch = "wasm32"))]
 use runmat_value::Value;
 use std::path::{Component, Path, PathBuf};
 
@@ -16,22 +19,60 @@ pub(crate) struct PlanGraphTask {
 /// Read every task name and its dependencies from a Plan value. A task
 /// depends on the tasks named in its `Dependencies` and, as in MATLAB, on
 /// every task whose `Outputs` its `Inputs` use.
-pub(crate) fn plan_dependency_graph(plan: &Value) -> BuiltinResult<Vec<PlanGraphTask>> {
+///
+/// A task group is one node unless `show_all` is true, when its members are
+/// the nodes (`plot(plan, ShowAllTasks=true)`).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn plan_dependency_graph(
+    plan: &Value,
+    show_all: bool,
+) -> BuiltinResult<Vec<PlanGraphTask>> {
     let mut tasks = Vec::new();
     let mut files = Vec::new();
-    for task in task_array(plan)?.data() {
-        let task = task_object(task)?;
+    for node in super::task_group::graph_nodes(plan, show_all)? {
+        let mut node_files = TaskFiles::default();
+        for task in &node.tasks {
+            node_files.inputs.extend(super::decode_file_patterns(
+                task_property(task, "Inputs")?,
+                "Inputs",
+            )?);
+            node_files.outputs.extend(super::decode_file_patterns(
+                task_property(task, "Outputs")?,
+                "Outputs",
+            )?);
+        }
         tasks.push(PlanGraphTask {
-            name: task_name(task)?.to_string(),
-            dependencies: decode_task_names(task_property(task, "Dependencies")?, "Dependencies")?,
+            name: node.name,
+            dependencies: node.dependencies,
         });
-        files.push(TaskFiles {
-            inputs: super::decode_file_patterns(task_property(task, "Inputs")?, "Inputs")?,
-            outputs: super::decode_file_patterns(task_property(task, "Outputs")?, "Outputs")?,
-        });
+        files.push(node_files);
     }
     add_output_dependencies(&mut tasks, &files);
     Ok(tasks)
+}
+
+/// Give the runner the same edges `plot(plan)` draws: `buildtool` and
+/// `Plan.run` order, skip and fail tasks by declared plus inferred
+/// dependencies. The Task values keep their declared `Dependencies`.
+pub(crate) fn add_authored_output_dependencies(tasks: &mut [super::AuthoredBuildTask<'_>]) {
+    let mut graph: Vec<PlanGraphTask> = tasks
+        .iter()
+        .map(|task| PlanGraphTask {
+            name: task.name.to_string(),
+            dependencies: task.dependencies.clone(),
+        })
+        .collect();
+    let files: Vec<TaskFiles> = tasks
+        .iter()
+        .map(|task| TaskFiles {
+            inputs: task.incremental.inputs.clone(),
+            outputs: task.incremental.outputs.clone(),
+        })
+        .collect();
+    add_output_dependencies(&mut graph, &files);
+    for (task, inferred) in tasks.iter_mut().zip(graph) {
+        task.dependencies = inferred.dependencies;
+    }
 }
 
 /// The declared `Inputs` and `Outputs` patterns of one task.
@@ -84,6 +125,7 @@ fn normalize(path: &str) -> PathBuf {
 }
 
 /// Read the `ShowAllTasks` option of `plot(plan)`.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn decode_show_all_tasks(value: &Value) -> BuiltinResult<bool> {
     super::builtin_tasks::logical(value, "ShowAllTasks")
 }

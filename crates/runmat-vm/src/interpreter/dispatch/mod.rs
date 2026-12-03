@@ -14,6 +14,7 @@ pub(super) mod route;
 mod sequence_captures;
 mod slot_authority;
 pub(crate) use parallel::encode_spmd_interpreter_output;
+pub use parallel::run_callable_on_pool_worker;
 mod stack;
 
 use crate::bytecode::Instr;

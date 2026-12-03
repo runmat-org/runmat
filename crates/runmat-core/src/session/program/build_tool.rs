@@ -32,6 +32,8 @@ mod command;
 #[path = "build_tool/running_task.rs"]
 mod running_task;
 pub(in crate::session) use running_task::RunningTaskPlan;
+#[path = "build_tool/parallel.rs"]
+mod parallel;
 
 const PRIMARY: ProgramSourceId = ProgramSourceId(0);
 
@@ -651,6 +653,7 @@ impl PreparedBuildToolChild {
                     plan,
                     task,
                     builtin,
+                    group,
                 )))
                 .await
                 .map_err(|error| build_file_error(error.to_string()))?;
@@ -773,10 +776,12 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
         self.check_selected(runtime)?;
         let tasks = self
             .plan
-            .tasks()
+            .listed_tasks(true)
+            .into_iter()
             .map(|task| RuntimeBuildToolTask {
-                name: task.name().to_owned(),
-                description: task.description().to_owned(),
+                name: task.name.to_owned(),
+                description: task.description.to_owned(),
+                group_member: task.group_member,
             })
             .collect();
         self.check_selected(runtime)?;
@@ -797,17 +802,30 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
         }
         Ok(Box::pin(async move {
             poll_in_frame(&self.frame, &runtime, async {
-                self.child
-                    .drive(
-                        &self.frame,
-                        &runtime,
-                        &self.file,
-                        &self.plan,
-                        &requested,
-                        &options,
-                        SerialBuildReporting::for_command(options.continue_on_failure),
-                    )
-                    .await?;
+                if options.parallel {
+                    self.child
+                        .drive_parallel(
+                            &self.frame,
+                            &runtime,
+                            &self.file,
+                            &self.plan,
+                            &requested,
+                            &options,
+                        )
+                        .await?;
+                } else {
+                    self.child
+                        .drive(
+                            &self.frame,
+                            &runtime,
+                            &self.file,
+                            &self.plan,
+                            &requested,
+                            &options,
+                            SerialBuildReporting::for_command(options.continue_on_failure),
+                        )
+                        .await?;
+                }
                 self.check_selected(&runtime)
             })
             .await
