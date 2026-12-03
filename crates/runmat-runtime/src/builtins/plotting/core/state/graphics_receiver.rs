@@ -3774,6 +3774,108 @@ mod tests {
                     ["drawnow_start", "drawnow_end", "busy_action_incoming"]
                 );
 
+                // A callback that deletes its own item keeps running: its
+                // drawnow processes the queue and its event completes. A
+                // click captured on the menu tree before the deletion names
+                // a tree that no longer exists, so it retires (as any stale
+                // menu tree selection does) instead of running.
+                let doomed = item("self_delete_drawnow", "queue");
+                let doomed_receiver = select(doomed.value()).receiver().clone();
+                *opening_context.borrow_mut() = Some(doomed_receiver.clone());
+                let before = commands.borrow().len();
+                let tickets = [submit(doomed.value()), submit(queued.value())];
+                futures::executor::block_on(queue.process()).unwrap();
+                assert_eq!(
+                    tickets.map(futures::executor::block_on),
+                    [
+                        Ok(GraphicsCallbackResult::Completed),
+                        Err(GraphicsCallbackHostFailure::Retired),
+                    ]
+                );
+                assert_eq!(
+                    &commands.borrow()[before..],
+                    ["self_deleted", "drawnow_end"]
+                );
+                // The surviving item still runs on a fresh click.
+                let ticket = submit(queued.value());
+                futures::executor::block_on(queue.process()).unwrap();
+                assert_eq!(
+                    futures::executor::block_on(ticket),
+                    Ok(GraphicsCallbackResult::Completed)
+                );
+                assert!(!graphics_receiver_valid(&doomed_receiver));
+
+                // The self-deleted item keeps the Interruptible it had when
+                // deleted: with 'off', its drawnow does not run queued input,
+                // and a queued BusyAction 'cancel' click is discarded. The
+                // queued click is on another Figure's menu bar, which the
+                // deletion leaves current.
+                let other_figure = new_figure_handle();
+                let other_parent = create(
+                    &runtime,
+                    Role::Item,
+                    &[
+                        Value::Num(f64::from(other_figure.as_u32())),
+                        Value::from("Text"),
+                        Value::from("Other policy"),
+                    ],
+                )
+                .unwrap();
+                let other_cancelled = create(
+                    &runtime,
+                    Role::Item,
+                    &[
+                        other_parent.value().clone(),
+                        Value::from("Text"),
+                        Value::from("busy_action_incoming"),
+                        Value::from("MenuSelectedFcn"),
+                        Value::from("busy_action_incoming"),
+                        Value::from("BusyAction"),
+                        Value::from("cancel"),
+                    ],
+                )
+                .unwrap();
+                let submit_other = || {
+                    let (ingress, payload) =
+                        app_menu::capture_bar_selection(&runtime, &select(other_cancelled.value()))
+                            .unwrap()
+                            .unwrap();
+                    ingress
+                        .request_menu_fixture(
+                            GraphicsCallbackHostEvent {
+                                figure: other_figure.as_u32(),
+                                kind: GraphicsCallbackKind::MenuSelected,
+                                position: None,
+                            },
+                            payload,
+                        )
+                        .unwrap()
+                };
+                let doomed = item("self_delete_drawnow", "queue");
+                set_menu(
+                    doomed.value(),
+                    &[Value::from("Interruptible"), Value::from("off")],
+                )
+                .unwrap();
+                let doomed_receiver = select(doomed.value()).receiver().clone();
+                *opening_context.borrow_mut() = Some(doomed_receiver.clone());
+                let before = commands.borrow().len();
+                let tickets = [submit(doomed.value()), submit_other()];
+                futures::executor::block_on(queue.process()).unwrap();
+                assert_eq!(
+                    tickets.map(futures::executor::block_on),
+                    [
+                        Ok(GraphicsCallbackResult::Completed),
+                        Err(GraphicsCallbackHostFailure::BusyActionCancelled),
+                    ]
+                );
+                assert_eq!(
+                    &commands.borrow()[before..],
+                    ["self_deleted", "drawnow_end"]
+                );
+                assert!(!graphics_receiver_valid(&doomed_receiver));
+                *opening_context.borrow_mut() = None;
+
                 #[cfg(feature = "app-ui")]
                 let check_lifecycle_yield = |before, interruptible, [first, second]: [_; 2]| {
                     assert_eq!(first, Ok(GraphicsCallbackResult::Completed));
@@ -4350,6 +4452,41 @@ mod tests {
                         _ => "<menu callback>",
                     }
                 );
+                #[cfg(any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                ))]
+                if request.source() == "self_delete_drawnow" {
+                    // The running item deletes itself, then processes queued
+                    // input and finishes, as a MATLAB callback does.
+                    let own = self
+                        .opening_context
+                        .borrow()
+                        .clone()
+                        .expect("exact running menu item");
+                    let commands = self.commands.clone();
+                    return Box::pin(async move {
+                        let target = graphics_receiver_object(own.clone()).unwrap().unwrap();
+                        assert!(
+                            crate::builtins::plotting::state::app_menu::try_delete(
+                                Some(&runtime),
+                                &target,
+                            )
+                            .await?
+                        );
+                        assert!(!graphics_receiver_valid(&own));
+                        commands.borrow_mut().push("self_deleted".into());
+                        crate::call_builtin_sequence_async_with_outputs_in_context(
+                            &runtime,
+                            "drawnow",
+                            &[],
+                            0,
+                        )
+                        .await?;
+                        commands.borrow_mut().push("drawnow_end".into());
+                        Ok(crate::execution::RootedValueSequence::empty())
+                    });
+                }
                 #[cfg(any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32")

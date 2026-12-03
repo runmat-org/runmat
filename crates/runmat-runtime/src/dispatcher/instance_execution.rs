@@ -112,22 +112,40 @@ async fn invoke(
         .get(selected.receiver_index)
         .expect("instance method has a receiver");
     let output_count = output_use.ordinary_count();
+    let automatic = matches!(output_use, OutputUse::AutomaticStatement);
+    // A statement `m(obj)` / `m(obj);` calls an authored method with
+    // nargout = 0, as MATLAB does; its first output, when the body assigned
+    // it, is the statement result. A method that returns nothing has none.
+    let statement_result = |result: RootedValueSequence| -> MethodCompletion {
+        Some((!result.value().is_empty()).then_some(result))
+    };
     for route in selected.routes {
         match route {
             selection::InstanceMethodRoute::Selected(method) => {
-                let suppress = matches!(output_use, OutputUse::AutomaticStatement)
-                    && crate::object::protocol::automatic_method_output_count(&method)? == 0;
                 // A selected destructor invalidates its handle receiver
                 // after it completes, as every other method route does.
+                if automatic {
+                    let _presentation = crate::output_context::push_output_count(0)?;
+                    let result =
+                        crate::object::protocol::invoke_resolved_object_method_for_statement(
+                            context,
+                            &method,
+                            args.fork(),
+                        )
+                        .await;
+                    return finalize_instance_method_result(
+                        context,
+                        &selected.method,
+                        receiver,
+                        result,
+                    )
+                    .map(statement_result);
+                }
                 let result = crate::object::protocol::invoke_resolved_object_method_retained(
                     context,
                     &method,
                     args.fork(),
-                    if suppress {
-                        0
-                    } else {
-                        output_count.unwrap_or(1)
-                    },
+                    output_count.unwrap_or(1),
                 )
                 .await;
                 return finalize_instance_method_result(
@@ -136,10 +154,14 @@ async fn invoke(
                     receiver,
                     result,
                 )
-                .map(|result| Some((!suppress).then_some(result)));
+                .map(|result| Some(Some(result)));
             }
             selection::InstanceMethodRoute::Bound(binding) => {
-                let requested = output_count.unwrap_or(1);
+                let requested = if automatic {
+                    0
+                } else {
+                    output_count.unwrap_or(1)
+                };
                 let invoked = match context {
                     Some(runtime) => {
                         crate::user_functions::try_call_rooted_bound_function_with_environment_in_context(
@@ -164,7 +186,13 @@ async fn invoke(
                     receiver,
                     result,
                 )
-                .map(|result| Some(Some(result)));
+                .map(|result| {
+                    if automatic {
+                        statement_result(result)
+                    } else {
+                        Some(Some(result))
+                    }
+                });
             }
             selection::InstanceMethodRoute::SemanticName(name) => {
                 if let std::ops::ControlFlow::Break(result) =
@@ -172,7 +200,11 @@ async fn invoke(
                         context,
                         &name,
                         args.fork().into_supplied_function_arguments(context)?,
-                        output_count.unwrap_or(1),
+                        if automatic {
+                            0
+                        } else {
+                            output_count.unwrap_or(1)
+                        },
                     )
                     .await
                 {
@@ -182,11 +214,16 @@ async fn invoke(
                         receiver,
                         result,
                     )
-                    .map(|result| Some(Some(result)));
+                    .map(|result| {
+                        if automatic {
+                            statement_result(result)
+                        } else {
+                            Some(Some(result))
+                        }
+                    });
                 }
             }
             selection::InstanceMethodRoute::BuiltinName(name) => {
-                let automatic = matches!(output_use, OutputUse::AutomaticStatement);
                 let suppress =
                     automatic && is_exact_void_method(receiver, &selected.method, &name)?;
                 let result = if automatic && !suppress {

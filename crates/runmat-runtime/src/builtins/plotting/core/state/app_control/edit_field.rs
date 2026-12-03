@@ -646,6 +646,7 @@ pub(super) async fn handle_selected_input(
             .and_then(|owner| owner.upgrade())
             .ok_or_else(|| failure(NAME, "terminal editor callback queue has retired"))?;
         let final_draft = queue.run_editor_final_draft(runtime, control, scene).await;
+        let draft_completed = final_draft.is_ok();
         let selected = final_draft
             .and_then(|()| work.check())
             .and_then(|()| reselect_after_changing(runtime, figure, scene, control, &field));
@@ -655,7 +656,17 @@ pub(super) async fn handle_selected_input(
                 // A callback can already have painted a different value or
                 // deleted the field. Present its admitted effects without
                 // letting this edit overwrite them or hide its failure.
-                let _ = activation::present_successor(runtime, &work, figure, scene).await;
+                let presented = activation::present_successor(runtime, &work, figure, scene).await;
+                // The changing callback deleted its own field and completed,
+                // as a MATLAB callback keeps running after deleting its
+                // source. The commit has no control left to change: it is
+                // dropped, and the draft was observed.
+                if draft_completed && work.check().is_ok() && !graphics_receiver_valid(control) {
+                    presented?;
+                    return Ok(GraphicsCallbackResult::AppEditor(
+                        GraphicsAppEditorOutcome::DraftObserved,
+                    ));
+                }
                 return Err(error);
             }
         };

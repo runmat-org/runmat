@@ -59,7 +59,7 @@ pub(crate) use figure::{
 #[path = "property_mutation/annotations.rs"]
 mod annotations;
 pub(crate) use annotations::{
-    set_text_annotation_properties_for_axes_for_property,
+    delete_decoration_for_property, set_text_annotation_properties_for_axes_for_property,
     set_text_properties_for_axes_for_property, update_text_annotation_position_source_for_property,
 };
 #[path = "property_mutation/axis_limits.rs"]

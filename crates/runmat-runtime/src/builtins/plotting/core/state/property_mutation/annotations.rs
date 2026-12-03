@@ -113,3 +113,69 @@ pub(crate) fn update_text_annotation_position_source_for_property(
     );
     Ok(())
 }
+
+/// `delete(h)` of a title, label, legend or ruler: the object's handle
+/// retires and the axes (or Figure, for `sgtitle`) returns to its state
+/// without that object. A title or label is removed with its style, a legend
+/// is turned off, and a ruler's tick format and rotation return to their
+/// defaults. A later `title`, `legend` or `ax.XAxis` creates a new object
+/// with a new handle.
+pub(crate) fn delete_decoration_for_property(
+    property: &PropertyMutationTarget,
+    handle: FigureHandle,
+    axes_index: usize,
+    kind: PlotObjectKind,
+) -> Result<(), FigureError> {
+    use runmat_plot::plots::AxesText;
+    let (_, figure_clone) = with_decoration_mut(
+        property,
+        handle,
+        axes_index,
+        kind,
+        DecorationTransition::Remove,
+        |state| {
+            let figure = &mut state.figure;
+            let text = match kind {
+                PlotObjectKind::Title => Some(AxesText::Title),
+                PlotObjectKind::Subtitle => Some(AxesText::Subtitle),
+                PlotObjectKind::XLabel => Some(AxesText::XLabel),
+                PlotObjectKind::YLabel => Some(AxesText::YLabel),
+                PlotObjectKind::ZLabel => Some(AxesText::ZLabel),
+                PlotObjectKind::SuperTitle => {
+                    figure.clear_sg_title();
+                    figure.set_sg_title_style(TextStyle::default());
+                    None
+                }
+                PlotObjectKind::Legend => {
+                    figure.set_axes_legend_enabled(axes_index, false);
+                    figure.set_axes_legend_style(axes_index, LegendStyle::default());
+                    None
+                }
+                PlotObjectKind::XAxis | PlotObjectKind::YAxis => {
+                    let meta = figure.axes_metadata(axes_index);
+                    let formats =
+                        meta.map(|meta| (meta.x_tick_format.clone(), meta.y_tick_format.clone()));
+                    let angles =
+                        meta.map(|meta| (meta.x_tick_label_rotation, meta.y_tick_label_rotation));
+                    if let (Some((x_format, y_format)), Some((x_angle, y_angle))) =
+                        (formats, angles)
+                    {
+                        if kind == PlotObjectKind::XAxis {
+                            figure.set_axes_tick_formats(axes_index, None, y_format);
+                            figure.set_axes_tick_label_rotations(axes_index, None, y_angle);
+                        } else {
+                            figure.set_axes_tick_formats(axes_index, x_format, None);
+                            figure.set_axes_tick_label_rotations(axes_index, x_angle, None);
+                        }
+                    }
+                    None
+                }
+            };
+            if let Some(text) = text {
+                figure.clear_axes_text(axes_index, text);
+            }
+        },
+    )?;
+    property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
+    Ok(())
+}

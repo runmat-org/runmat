@@ -342,6 +342,16 @@ impl GraphicsCallbackIngress {
         disposition
     }
 
+    /// Revoke because the callback's source object was deleted. A callback
+    /// already running from this ingress keeps running, as MATLAB keeps
+    /// running a callback that deletes its own source; no new one begins.
+    /// The running callback keeps the source's Interruptible value as it was
+    /// at deletion.
+    pub fn revoke_for_source_deletion(&self, interruptible: bool) {
+        self.live.retire_for_source_deletion(interruptible);
+        signal_waiters(&self.wait_wake);
+    }
+
     pub fn is_live(&self) -> bool {
         !self.closed.load(Ordering::Acquire)
             && !self.quarantined.load(Ordering::Acquire)
@@ -966,7 +976,7 @@ impl ActiveCallback {
     fn accepts_nested_dispatch(&self) -> bool {
         match &self.source {
             CallbackFrameSource::Host(envelope) => {
-                envelope.claim.is_live()
+                envelope.claim.authorizes_running_invocation()
                     && self
                         .mutation
                         .as_ref()
@@ -1060,7 +1070,10 @@ pub struct GraphicsCallbackRegistration {
 
 impl Drop for GraphicsCallbackRegistration {
     fn drop(&mut self) {
-        self.live.retire();
+        // The source object is gone. A callback it is running keeps going.
+        // Deleting the source revokes its ingress first with the source's
+        // Interruptible; this later retirement leaves that value in place.
+        self.live.retire_for_source_deletion(true);
         if let Some(owner) = self.owner.upgrade() {
             signal_waiters(&owner.wait_wake);
             let removed = { owner.registrations.borrow_mut().remove(&self.id) };
@@ -2003,22 +2016,26 @@ impl RuntimeGraphicsCallbackQueue {
                 }
             })
             .await;
-        let final_scene = mutation
+        let scope_final_scene = mutation
             .as_ref()
             .zip(receiver.as_ref())
             .zip(envelope.payload.as_ref())
-            .and_then(|(((scope, _), receiver), payload)| {
-                scope
-                    .final_scene(payload.figure_and_scene().0, payload.figure_and_scene().1)
-                    .filter(|scene| {
-                        crate::plotting_hooks::graphics_callback_payload_valid_at_scene(
-                            receiver,
-                            envelope.event.kind,
-                            payload,
-                            scene,
-                        )
-                    })
+            .and_then(|(((scope, _), _), payload)| {
+                scope.final_scene(payload.figure_and_scene().0, payload.figure_and_scene().1)
             });
+        let final_scene = scope_final_scene.clone().filter(|scene| {
+            receiver
+                .as_ref()
+                .zip(envelope.payload.as_ref())
+                .is_some_and(|(receiver, payload)| {
+                    crate::plotting_hooks::graphics_callback_payload_valid_at_scene(
+                        receiver,
+                        envelope.event.kind,
+                        payload,
+                        scene,
+                    )
+                })
+        });
         // A top-level app callback can close its own Figure. The registry
         // atomically retires its still-active claim before dropping the
         // control. A generic revoke or replacement is not proof of close.
@@ -2034,8 +2051,16 @@ impl RuntimeGraphicsCallbackQueue {
                 });
         #[cfg(not(feature = "plot-core"))]
         let closed_own_figure = false;
+        // The callback deleted its own source (or a callback it admitted
+        // did). Its payload no longer names a live object, but its scene
+        // successors are still exact and it ran to completion.
+        let deleted_own_source = claim.source_deleted_during_invocation()
+            && envelope.event.kind != GraphicsCallbackKind::ContextMenuOpening
+            && scope_final_scene.is_some();
         let authority_lost = callback.representation() == IngressRepresentation::Bound
-            && (!(closed_own_figure || (final_scene.is_some() && claim.is_live()))
+            && (!(closed_own_figure
+                || deleted_own_source
+                || (final_scene.is_some() && claim.is_live()))
                 || queue.is_closed()
                 || selected.is_cancelled());
         let authority_lost = authority_lost
@@ -2141,7 +2166,7 @@ impl RuntimeGraphicsCallbackQueue {
                 }
                 let local = error.failure_origin()
                     == crate::runtime_error::RuntimeFailureOrigin::LanguageEvaluation
-                    && if closed_own_figure {
+                    && if closed_own_figure || claim.source_deleted_during_invocation() {
                         !queue.is_closed() && !selected.is_cancelled()
                     } else {
                         queue.callback_scope_live(&selected, &claim, receiver.as_ref())

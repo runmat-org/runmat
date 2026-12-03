@@ -309,26 +309,6 @@ impl<'a> WorkspaceBuiltinArguments<'a> {
     }
 }
 
-/// Invoke the method selected for a bare source statement. A declared
-/// no-output method has no value to publish to `ans`; an ordinary method
-/// still owes the statement one scalar result. Explicit output requests must
-/// instead use `invoke_resolved_object_method_in_context` with their count.
-pub async fn invoke_resolved_object_method_for_statement_in_context(
-    runtime: &RuntimeContext,
-    method: &ResolvedObjectMethod,
-    arguments: Vec<Value>,
-) -> Result<Option<RootedValue>, RuntimeError> {
-    let requested_outputs = automatic_method_output_count(method)?;
-    let result =
-        invoke_resolved_object_method_in_context(runtime, method, arguments, requested_outputs)
-            .await?;
-    if requested_outputs == 0 {
-        Ok(None)
-    } else {
-        result.try_into_single().map(Some)
-    }
-}
-
 /// Read the selected callable's output contract, not its member spelling.
 /// Source-authored methods with the same name retain their scalar request.
 pub(crate) fn automatic_method_output_count(

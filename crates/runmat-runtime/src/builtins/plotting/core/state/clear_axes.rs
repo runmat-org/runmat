@@ -383,6 +383,8 @@ pub(crate) enum NumericDeleteTarget {
     Child(u64),
     /// An Axes and every plot it owns.
     Axes(FigureHandle, usize),
+    /// A title, label, legend or ruler of an Axes, or a Figure's sgtitle.
+    Decoration(FigureHandle, usize, PlotObjectKind),
 }
 
 /// `delete(h)` for a numeric plot child or Axes handle (`plot`, `line` and
@@ -393,12 +395,33 @@ pub(crate) fn delete_numeric_object_for_property(
     property: &PropertyMutationTarget,
     target: NumericDeleteTarget,
 ) -> Result<(), FigureError> {
+    if let NumericDeleteTarget::Decoration(handle, axes, kind) = target {
+        return super::property_mutation::delete_decoration_for_property(
+            property, handle, axes, kind,
+        );
+    }
+    if let NumericDeleteTarget::Child(id) = target {
+        let colorbar = match property
+            .registry(PropertyLocation::Child(id))?
+            .plot_children
+            .get(&id)
+        {
+            Some(PlotChildHandleState::ColorBar(bar)) => Some((bar.figure, bar.axes_index)),
+            _ => None,
+        };
+        if let Some((handle, axes)) = colorbar {
+            return set_colorbar_enabled_for_axes_for_property(property, handle, axes, false);
+        }
+    }
     let runtime = crate::context::legacy::active();
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let (handle, figure) = {
         let location = match target {
             NumericDeleteTarget::Child(id) => PropertyLocation::Child(id),
-            NumericDeleteTarget::Axes(handle, index) => PropertyLocation::Axes(handle, index),
+            NumericDeleteTarget::Axes(handle, index)
+            | NumericDeleteTarget::Decoration(handle, index, _) => {
+                PropertyLocation::Axes(handle, index)
+            }
         };
         let mut reg = property.registry(location)?;
         let handle = match target {
@@ -406,15 +429,13 @@ pub(crate) fn delete_numeric_object_for_property(
                 let child = reg
                     .plot_children
                     .get(&id)
-                    .ok_or(FigureError::InvalidPlotObjectHandle)?;
+                    .ok_or(FigureError::InvalidPlotObjectHandle)?
+                    .clone();
                 let handle = child.figure_axes().0;
-                let index = child
-                    .plot_index()
-                    .ok_or(FigureError::InvalidPlotObjectHandle)?;
-                clear_registered_plot(&mut reg, handle, index)
-                    .map_err(|_| FigureError::InvalidPlotObjectHandle)?;
+                delete_registered_child(&mut reg, id, &child)?;
                 handle
             }
+            NumericDeleteTarget::Decoration(..) => unreachable!("decorations returned above"),
             NumericDeleteTarget::Axes(handle, index) => {
                 let state = reg
                     .figures
@@ -434,6 +455,93 @@ pub(crate) fn delete_numeric_object_for_property(
     retirement.arm();
     property.notify(handle, &figure, FigureEventKind::Updated)?;
     Ok(())
+}
+
+/// Remove one plot child and everything it draws: its chart payload, the
+/// text annotations a `text`, `textscatter` or `wordcloud` object owns, or
+/// the axes of a `stackedplot`. Other objects keep their handles.
+fn delete_registered_child(
+    reg: &mut PlotRegistry,
+    id: u64,
+    child: &PlotChildHandleState,
+) -> Result<(), FigureError> {
+    let invalid = |_: String| FigureError::InvalidPlotObjectHandle;
+    let handle = child.figure_axes().0;
+    match child {
+        PlotChildHandleState::Text(text) => {
+            remove_registered_annotations(reg, handle, text.axes_index, &[text.annotation_index]);
+        }
+        PlotChildHandleState::WordCloud(cloud) => {
+            remove_registered_annotations(reg, handle, cloud.axes_index, &cloud.annotation_indices);
+        }
+        PlotChildHandleState::TextScatter(scatter) => {
+            remove_registered_annotations(
+                reg,
+                handle,
+                scatter.axes_index,
+                &scatter.annotation_indices,
+            );
+            if let Some(index) = scatter.marker_plot_index {
+                clear_registered_plot(reg, handle, index).map_err(invalid)?;
+            }
+        }
+        PlotChildHandleState::StackedPlot(stacked) => {
+            retire_registered_axes(reg, handle, &stacked.axes_indices);
+            let state = get_state_mut(reg, handle);
+            state.active_axes = state.figure.active_axes_index;
+        }
+        _ => {
+            let index = child
+                .plot_index()
+                .ok_or(FigureError::InvalidPlotObjectHandle)?;
+            clear_registered_plot(reg, handle, index).map_err(invalid)?;
+        }
+    }
+    reg.plot_children.remove(id);
+    Ok(())
+}
+
+/// Remove world text annotations from one axes and move the annotation
+/// indices of the surviving `text`, `textscatter` and `wordcloud` objects
+/// on that axes down to match.
+fn remove_registered_annotations(
+    reg: &mut PlotRegistry,
+    handle: FigureHandle,
+    axes: usize,
+    removed: &[usize],
+) {
+    get_state_mut(reg, handle)
+        .figure
+        .remove_axes_text_annotations(axes, removed);
+    let shift = |index: &mut usize| {
+        *index -= removed.iter().filter(|gone| **gone < *index).count();
+    };
+    reg.plot_children.retain_mut_where(
+        |child| child.figure_axes() == (handle, axes),
+        |_, child| {
+            match child {
+                PlotChildHandleState::Text(text) => {
+                    if removed.contains(&text.annotation_index) {
+                        return false;
+                    }
+                    shift(&mut text.annotation_index);
+                }
+                PlotChildHandleState::TextScatter(TextScatterHandleState {
+                    annotation_indices,
+                    ..
+                })
+                | PlotChildHandleState::WordCloud(WordCloudHandleState {
+                    annotation_indices,
+                    ..
+                }) => {
+                    annotation_indices.retain(|index| !removed.contains(index));
+                    annotation_indices.iter_mut().for_each(shift);
+                }
+                _ => {}
+            }
+            true
+        },
+    );
 }
 
 pub(super) fn reset_axes_state(state: &mut FigureState, index: usize) {

@@ -1048,8 +1048,10 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
         block_on(queue.process()).unwrap();
         assert_eq!(get_classic("String").unwrap(), chars("foreground edit"));
 
-        // Deleting the selected receiver during its final draft retires
-        // the started event and quarantines the queue. It is the last turn.
+        // A final-draft callback that deletes its own field completes, as a
+        // MATLAB callback keeps running after deleting its source. The Enter
+        // commit has no control left to change: it is dropped, the draft is
+        // observed and the queue keeps serving events.
         let removed = construct(&[parent.value().clone()]).unwrap();
         let original_removed = selected(removed.value()).receiver().clone();
         assign(removed.value(), "ValueChangingFcn", changing.clone());
@@ -1063,15 +1065,12 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
             None,
         );
         let (drive, outcome) = deleted.pop().unwrap();
-        assert!(drive.is_err());
-        assert_eq!(outcome, Err(GraphicsCallbackHostFailure::Indeterminate));
+        drive.unwrap();
+        assert_eq!(outcome, Ok(AppEditor(DraftObserved)));
         assert!(!graphics_receiver_valid(&original_removed));
         assert_eq!(calls.len(), commit_count);
         assert_eq!(drafts.borrow().len(), draft_count + 1);
-        assert_eq!(
-            block_on(queue.process()).unwrap_err().identifier(),
-            Some("RunMat:graphics:CallbackIndeterminate")
-        );
+        block_on(queue.process()).unwrap();
         reset_plot_state();
     });
 }
@@ -1324,8 +1323,11 @@ impl RuntimeGraphicsPresentationService for Host {
         request: GraphicsFlushRequest,
     ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
         use crate::context::GraphicsCallbackPolicy;
+        // A presentation that defers callbacks (`open` of a context menu
+        // presents before its popup) runs at any time; a flush that runs
+        // queued callbacks is expected only where the test enables it.
         assert!(
-            self.callback_flush.get(),
+            self.callback_flush.get() || request.callbacks == GraphicsCallbackPolicy::Defer,
             "unexpected conventional Figure flush"
         );
         let runtime = runtime.clone();

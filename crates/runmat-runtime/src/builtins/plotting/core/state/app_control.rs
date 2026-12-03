@@ -264,6 +264,35 @@ impl Entry {
         drop(self.receiver_lifetime.take());
     }
 
+    /// The control is deleted: a callback it is running keeps running, with
+    /// the control's Interruptible as it was at deletion, and none of its
+    /// actions can begin again.
+    fn revoke_actions_for_source_deletion(&self) {
+        let interruptible = self.callback_interruptible();
+        for action in [&self.action, &self.editor_draft]
+            .into_iter()
+            .chain(self.input_actions.iter())
+            .flatten()
+        {
+            action.revoke_for_source_deletion(interruptible);
+        }
+    }
+
+    /// The Interruptible the callback dispatcher applies to this control's
+    /// callbacks: the classic range or component field, else 'on'.
+    fn callback_interruptible(&self) -> bool {
+        if self.class == runmat_types::standard::UI_CONTROL {
+            self.properties
+                .classic_range
+                .unwrap_or_default()
+                .interruptible
+        } else if component_policy_applies(self.class) {
+            self.properties.interruptible.unwrap_or(true)
+        } else {
+            true
+        }
+    }
+
     pub(super) fn is_live_receiver(&self, receiver: &GraphicsReceiverRef) -> bool {
         self.receiver.shares_lease(receiver)
             && self.receiver_lifetime.is_some()
@@ -2091,6 +2120,7 @@ fn retire_subtree(
         .filter_map(|slot| {
             let mut entry = state.app_controls.remove(slot)?;
             entry.retire_receiver();
+            entry.revoke_actions_for_source_deletion();
             Some(entry)
         })
         .collect();

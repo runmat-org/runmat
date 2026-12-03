@@ -25,6 +25,24 @@ pub(super) struct RegisteredAction {
     ingress: GraphicsCallbackIngress,
 }
 
+impl RegisteredAction {
+    /// The control was deleted; a callback it is running keeps running.
+    pub(super) fn revoke_for_source_deletion(&self, interruptible: bool) {
+        #[cfg(any(
+            test,
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        self.ingress.revoke_for_source_deletion(interruptible);
+        #[cfg(not(any(
+            test,
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )))]
+        let _ = interruptible;
+    }
+}
+
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
