@@ -651,7 +651,7 @@ fn written_forms_and_diagnostics() {
     let refused = parse_board(PATH, &format!("use circuit ctl\n{}", file("")));
     assert_eq!(
         refused.diagnostics[0].message,
-        "`use` is replaced by `import` since 0.7.4: write `import { ctl } from \"./ctl.circuit\"`"
+        "`use` is replaced by `import` since 0.7.3: write `import { ctl } from \"./ctl.circuit\"`"
     );
 }
 

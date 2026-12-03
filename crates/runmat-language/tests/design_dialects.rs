@@ -56,7 +56,7 @@ fn a_part_parses_every_generic_form_without_diagnostics_and_keeps_every_byte() {
     assert!(syntax.diagnostics.is_empty(), "{:#?}", syntax.diagnostics);
     assert_eq!(syntax.syntax().text(), PART);
     let file = syntax.file();
-    // Design files carry no version header since 0.7.4.
+    // Design files carry no version header since 0.7.3.
     assert_eq!(file.version(false), None);
     assert_eq!(file.version(true), None);
     let items = file.items();

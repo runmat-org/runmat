@@ -83,7 +83,7 @@ impl FeaParser {
                             kind: FeaSyntaxDiagnosticKind::ExpectedDeclaration,
                             span,
                             message: format!(
-                                "design files have no version header since 0.7.4; remove this `{word}` line (the project's `runmat.toml` states its RunMat version)"
+                                "design files have no version header since 0.7.3; remove this `{word}` line (the project's `runmat.toml` states its RunMat version)"
                             ),
                         });
                         self.parse_version_header(&significant);

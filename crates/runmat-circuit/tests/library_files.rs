@@ -330,7 +330,7 @@ fn a_module_keeps_its_private_entries_and_a_circuit_file_is_no_library() {
     assert!(old.design.is_none());
     assert_eq!(
         old.diagnostics[0].message,
-        "library entries live in a `.module` file since 0.7.4: rename this file to `lib.module` and import from that path"
+        "library entries live in a `.module` file since 0.7.3: rename this file to `lib.module` and import from that path"
     );
     // A circuit's own declarations take no `private`.
     let circuit = format!("{private}\ncircuit c {{\n    sheet main {{\n    }}\n}}\n");

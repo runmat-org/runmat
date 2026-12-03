@@ -39,7 +39,7 @@ RunMat Model Language (RML) reads every file kind with one grammar (see [RML gra
 | `true` | A flag's value. |
 | `when` | Statements that apply only while a condition holds. |
 
-These words are errors since 0.7.4, and the message names what to write: `runmat` (a version header line: the project's `runmat.toml` states the RunMat version), `std` (a version header line: the project's `runmat.toml` states the RunMat version), `use` (write `import`).
+These words are errors since 0.7.3, and the message names what to write: `runmat` (a version header line: the project's `runmat.toml` states the RunMat version), `std` (a version header line: the project's `runmat.toml` states the RunMat version), `use` (write `import`).
 
 ## Words of each file kind
 

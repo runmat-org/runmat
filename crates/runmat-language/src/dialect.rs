@@ -86,7 +86,7 @@ impl GenericForm {
     pub const fn summary(self) -> &'static str {
         match self {
             GenericForm::VersionHeader => {
-                "Removed in 0.7.4: a project states its RunMat version once, in `runmat.toml`."
+                "Removed in 0.7.3: a project states its RunMat version once, in `runmat.toml`."
             }
             GenericForm::Use => {
                 "Brings in another design, a library or a folder of designs by path."

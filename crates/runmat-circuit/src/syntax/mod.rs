@@ -261,7 +261,7 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
         reader.diagnostics.push(diagnostic("circuit.declaration.invalid", 
             Span::default(),
             format!(
-                "library entries live in a `.module` file since 0.7.4: rename this file to `{}.module` and import from that path",
+                "library entries live in a `.module` file since 0.7.3: rename this file to `{}.module` and import from that path",
                 Dialect::Circuit.stem(path)
             ),
         ));

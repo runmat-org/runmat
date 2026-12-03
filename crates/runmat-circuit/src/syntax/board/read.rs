@@ -303,7 +303,7 @@ pub(crate) fn use_refused(u: &ast::UseDeclaration) -> FeaSyntaxDiagnostic {
     diagnostic(
         "circuit.board.invalid",
         u.span(),
-        format!("`use` is replaced by `import` since 0.7.4: write `{import}`"),
+        format!("`use` is replaced by `import` since 0.7.3: write `{import}`"),
     )
 }
 
@@ -862,7 +862,7 @@ impl Reader<'_> {
                         "circuit.board.invalid",
                         at,
                         format!(
-                            "a `{}` statement is replaced by its net's route since 0.7.4: write \
+                            "a `{}` statement is replaced by its net's route since 0.7.3: write \
                              `route{net} = {{ {list} = [{{ … }}] }}`, one route per net",
                             h.word
                         ),
