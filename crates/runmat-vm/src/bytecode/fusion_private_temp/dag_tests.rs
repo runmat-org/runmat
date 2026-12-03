@@ -54,7 +54,7 @@ fn private_chain_later_unassigned_and_missing_formal_reads_keep_ordinary_errors(
         (
             "",
             "if false; missing = 1; end;",
-            "RunMat:UndefinedVariable",
+            "MATLAB:UndefinedFunction",
         ),
         ("missing", "", "RunMat:NotEnoughInputs"),
     ] {
