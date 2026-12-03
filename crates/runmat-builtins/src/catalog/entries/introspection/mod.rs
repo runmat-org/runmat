@@ -63,6 +63,7 @@ mod object_serialization;
 mod overidx_fixture;
 mod input_parser;
 mod classref;
+mod metaclass_literal;
 mod make_anon;
 mod new_handle_object;
 mod register_test_classes;
@@ -118,6 +119,7 @@ pub use self::memoize_contract::{
 };
 pub use self::memoized_subsref::*;
 pub use self::metaclass::*;
+pub use self::metaclass_literal::*;
 pub use self::mfilename::*;
 pub use self::mislocked::*;
 pub use self::mlock::*;
@@ -201,6 +203,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     overidx_fixture::extend_entries(values);
     values.extend(input_parser::ENTRIES.iter().copied());
     values.extend(classref::ENTRIES.iter().copied());
+    values.extend(metaclass_literal::ENTRIES.iter().copied());
     values.extend(make_anon::ENTRIES.iter().copied());
     values.extend(new_handle_object::ENTRIES.iter().copied());
     values.extend(register_test_classes::ENTRIES.iter().copied());

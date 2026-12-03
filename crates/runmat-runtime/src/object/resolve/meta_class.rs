@@ -43,6 +43,37 @@ fn class_is_handle_compatible(class: &ClassIdentity) -> bool {
         .is_some_and(|chain| chain.iter().any(|parent| parent.display_name() == "handle"))
 }
 
+/// MATLAB refuses to read `DefaultValue` of a meta.property whose
+/// `HasDefault` is false; the stored `[]` is only a display placeholder.
+pub(crate) fn meta_property_default_read_error(
+    object: &runmat_value::ObjectInstance,
+    field: &str,
+) -> Option<crate::RuntimeError> {
+    if field != "DefaultValue"
+        || object.class_name().display_name() != META_PROPERTY.display_name()
+        || !matches!(object.property("HasDefault"), Some(Value::Bool(false)))
+    {
+        return None;
+    }
+    let name = match object.property("Name") {
+        Some(Value::CharArray(name)) => String::from_utf16_lossy(
+            &name
+                .data()
+                .iter()
+                .map(|unit| unit.raw())
+                .collect::<Vec<_>>(),
+        ),
+        _ => String::new(),
+    };
+    Some(
+        crate::build_runtime_error(format!(
+            "Property '{name}' has no default value; check HasDefault before reading DefaultValue."
+        ))
+        .with_identifier("RunMat:class:NoDefaultValue")
+        .build(),
+    )
+}
+
 /// Element classes of the meta.class list properties.
 const META_PROPERTY: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("meta.property");
@@ -364,23 +395,24 @@ fn enumeration_member_list(class: &ClassIdentity) -> Result<Value, String> {
 }
 
 /// Direct superclasses. A class with one superclass answers that class's
-/// meta.class value; none answers a 0x1 meta.class array.
+/// meta.class value; none answers a 0x1 meta.class array; several answer a
+/// column meta.class array in declaration order.
 fn superclass_list(class: &ClassIdentity) -> Result<Value, String> {
     let direct = crate::class_registry::get_class(class)
         .map(|definition| definition.parent.names)
         .unwrap_or_default();
+    let meta_class = runmat_types::standard::META_CLASS.display_name();
     match direct.as_slice() {
-        [] => runmat_value::ObjectArray::empty(
-            runmat_types::standard::META_CLASS.display_name(),
-            vec![0, 1],
+        [] => runmat_value::ObjectArray::empty(meta_class, vec![0, 1]).map(Value::ObjectArray),
+        [parent] => Ok(Value::ClassRef(parent.clone().into())),
+        parents => runmat_value::ObjectArray::new(
+            meta_class,
+            parents
+                .iter()
+                .map(|parent| Value::ClassRef(parent.clone().into()))
+                .collect(),
+            vec![parents.len(), 1],
         )
         .map(Value::ObjectArray),
-        [parent] => Ok(Value::ClassRef(parent.clone().into())),
-        _ => Err(format!(
-            "SuperclassList: '{}' has {} direct superclasses; RunMat cannot yet return \
-             an array of meta.class values",
-            class.display_name(),
-            direct.len()
-        )),
     }
 }

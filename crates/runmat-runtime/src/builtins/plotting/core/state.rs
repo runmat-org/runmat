@@ -4603,6 +4603,19 @@ pub fn reset_recent_figures() {
     }
 }
 
+/// Empties the plot registry when a test ends, including on panic. Tests
+/// that leave app figures behind use it so the next test that takes the plot
+/// lock does not find a uifigure as its current figure.
+#[cfg(test)]
+pub(crate) struct ResetPlotStateOnDrop;
+
+#[cfg(test)]
+impl Drop for ResetPlotStateOnDrop {
+    fn drop(&mut self) {
+        reset_plot_state();
+    }
+}
+
 pub fn reset_plot_state() {
     let runtime = crate::context::legacy::active();
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());

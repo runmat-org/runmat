@@ -30,9 +30,8 @@ fn dispatch_localfunctions_arguments(
             },
         )?));
     };
-    let handles = crate::user_functions::source_functions_for(source_id)
+    let handles = local_functions_of(source_id)
         .into_iter()
-        .filter(|info| info.role == runmat_types::FunctionSourceRole::Local)
         .map(crate::user_functions::bound_function_handle_from_source_info)
         .collect::<Vec<_>>();
     let len = handles.len();
@@ -43,6 +42,62 @@ fn dispatch_localfunctions_arguments(
                 .build()
         },
     )?))
+}
+
+/// The local functions of one source file, as MATLAB's `localfunctions`
+/// lists them: every top-level function of a script, and every top-level
+/// function except the primary of a function file. A file's roles say this
+/// directly. Functions submitted as text are all session-callable (role
+/// `Primary`), so there the text's shape decides whether its first function
+/// is the primary.
+fn local_functions_of(
+    source_id: runmat_types::SourceId,
+) -> Vec<crate::user_functions::SourceFunctionInfo> {
+    use runmat_types::FunctionSourceRole as Role;
+    let mut functions = crate::user_functions::source_functions_for(source_id)
+        .into_iter()
+        .filter(|info| matches!(info.role, Role::Local | Role::Primary))
+        .collect::<Vec<_>>();
+    functions.sort_by_key(|info| info.function);
+    if functions.iter().any(|info| info.role == Role::Local) {
+        functions.retain(|info| info.role == Role::Local);
+        return functions;
+    }
+    let function_file = crate::source_context::source_info(source_id)
+        .is_some_and(|source| starts_with_function_definition(&source.text));
+    if function_file && !functions.is_empty() {
+        functions.remove(0);
+    }
+    for info in &mut functions {
+        info.role = Role::Local;
+    }
+    functions
+}
+
+/// MATLAB treats a file as a function file when its first code (after blank
+/// lines and comments) is a `function` definition; otherwise it is a script.
+fn starts_with_function_definition(text: &str) -> bool {
+    let mut block_comment_depth = 0usize;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed == "%{" {
+            block_comment_depth += 1;
+            continue;
+        }
+        if block_comment_depth > 0 {
+            if trimmed == "%}" {
+                block_comment_depth -= 1;
+            }
+            continue;
+        }
+        if trimmed.is_empty() || trimmed.starts_with('%') {
+            continue;
+        }
+        return trimmed.strip_prefix("function").is_some_and(|rest| {
+            rest.is_empty() || !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+        });
+    }
+    false
 }
 
 #[runmat_macros::runtime_builtin(
@@ -222,5 +277,18 @@ mod tests {
         assert_eq!(handle.function, 10);
         assert_eq!(handle.source_file.as_deref(), Some("/old/file.m"));
         assert!(handle.authority.admits_local(&runtime.session_lease()));
+    }
+
+    #[test]
+    fn file_shape_follows_the_first_code_line() {
+        assert!(starts_with_function_definition(
+            "% header\n%{\nblock\n%}\n\nfunction y = f(x)\ny = x;\nend"
+        ));
+        assert!(starts_with_function_definition("function f\nend"));
+        assert!(!starts_with_function_definition(
+            "y = f(1);\nfunction y = f(x)\ny = x;\nend"
+        ));
+        assert!(!starts_with_function_definition("functions = 1;"));
+        assert!(!starts_with_function_definition("% only a comment"));
     }
 }

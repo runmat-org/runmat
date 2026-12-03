@@ -13332,7 +13332,7 @@ fn short_circuit_logical_ops_use_semantic_vm() {
 #[test]
 fn metaclass_literal_uses_semantic_vm() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    let source = "c = ?Point;";
+    let source = "c = ?handle;";
     let prepared = session
         .compile_input(source)
         .expect("compile metaclass literal");
@@ -13345,34 +13345,42 @@ fn metaclass_literal_uses_semantic_vm() {
     assert!(outcome_has_named_upsert(
         &outcome,
         "c",
-        &runmat_value::Value::ClassRef("Point".into())
+        &runmat_value::Value::ClassRef("handle".into())
     ));
 
     // `?Name` is a meta.class value with MATLAB's meta.class properties.
     let outcome = execute_text_request(
         &mut session,
-        "k = class(?Point); n = c.Name; h = c.HandleCompatible; e = c.Enumeration;",
+        "k = class(?handle); n = c.Name; h = c.HandleCompatible; e = c.Enumeration;",
     )
     .expect("meta.class properties");
+    for (name, expected) in [
+        ("k", mfilename_char("meta.class")),
+        ("n", mfilename_char("handle")),
+        ("h", runmat_value::Value::Bool(true)),
+        ("e", runmat_value::Value::Bool(false)),
+    ] {
+        assert!(
+            outcome_has_named_upsert(&outcome, name, &expected),
+            "{name} should be {expected:?}"
+        );
+    }
+
+    // MATLAB answers an empty meta.class array for a name that is not a class.
+    let outcome = execute_text_request(
+        &mut session,
+        "u = ?NoSuchMetaClassLiteral; ue = isempty(u); uk = class(u); us = size(u);",
+    )
+    .expect("unknown class literal");
     assert!(outcome_has_named_upsert(
         &outcome,
-        "k",
+        "ue",
+        &runmat_value::Value::Bool(true)
+    ));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "uk",
         &mfilename_char("meta.class")
-    ));
-    assert!(outcome_has_named_upsert(
-        &outcome,
-        "n",
-        &mfilename_char("Point")
-    ));
-    assert!(outcome_has_named_upsert(
-        &outcome,
-        "h",
-        &runmat_value::Value::Bool(false)
-    ));
-    assert!(outcome_has_named_upsert(
-        &outcome,
-        "e",
-        &runmat_value::Value::Bool(false)
     ));
 }
 
@@ -13439,6 +13447,63 @@ end
         ("en", mfilename_char("Resized")),
         ("sn", mfilename_char("handle")),
         ("ee", runmat_value::Value::Bool(true)),
+    ] {
+        assert!(
+            outcome_has_named_upsert(&outcome, name, &expected),
+            "{name} should be {expected:?}"
+        );
+    }
+}
+
+#[test]
+fn metaclass_lists_several_superclasses_and_refuses_absent_defaults() {
+    let _guard = cwd_lock();
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    for (file, source) in [
+        (
+            "MetaLeft.m",
+            "classdef MetaLeft < handle\n  properties\n    Plain\n  end\nend\n",
+        ),
+        (
+            "MetaRight.m",
+            "classdef MetaRight < handle\n  properties\n    Given = 3\n  end\nend\n",
+        ),
+        (
+            "MetaBoth.m",
+            "classdef MetaBoth < MetaLeft & MetaRight\nend\n",
+        ),
+    ] {
+        std::fs::write(tmp.path().join(file), source).expect("write class source");
+    }
+    std::fs::write(
+        tmp.path().join("main.m"),
+        concat!(
+            "mc = metaclass(MetaBoth());\n",
+            "sl = mc.SuperclassList; sk = class(sl); ns = numel(sl);\n",
+            "s1 = sl(1).Name; s2 = sl(2).Name;\n",
+            "p = mc.PropertyList;\n",
+            "plain = p(strcmp({p.Name}, 'Plain')); hd = plain.HasDefault;\n",
+            "derr = false;\n",
+            "try\n  v = plain.DefaultValue;\ncatch err\n  derr = true; did = err.identifier;\nend\n",
+            "given = p(strcmp({p.Name}, 'Given')); gv = given.DefaultValue;\n",
+        ),
+    )
+    .expect("write script source");
+
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let source_path = tmp.path().join("main.m");
+    let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
+        .expect("execute script");
+
+    for (name, expected) in [
+        ("sk", mfilename_char("meta.class")),
+        ("ns", runmat_value::Value::Num(2.0)),
+        ("s1", mfilename_char("MetaLeft")),
+        ("s2", mfilename_char("MetaRight")),
+        ("hd", runmat_value::Value::Bool(false)),
+        ("derr", runmat_value::Value::Bool(true)),
+        ("did", mfilename_char("RunMat:class:NoDefaultValue")),
+        ("gv", runmat_value::Value::Num(3.0)),
     ] {
         assert!(
             outcome_has_named_upsert(&outcome, name, &expected),

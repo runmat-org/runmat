@@ -9,6 +9,7 @@ pub mod call_method;
 pub mod class;
 pub(crate) mod class_identity;
 pub mod classref;
+pub mod metaclass_literal;
 pub mod clear;
 pub mod clearvars;
 pub mod debugging;

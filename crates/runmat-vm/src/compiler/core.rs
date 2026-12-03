@@ -3370,8 +3370,8 @@ impl Compiler {
                 Ok(())
             }
             MirRvalue::MetaClass(name) => {
-                // `?Name` is a meta.class value (MATLAB), built by the same
-                // runtime owner as `classref("Name")`.
+                // `?Name` is a meta.class value (MATLAB), or an empty
+                // meta.class array when no class of that name exists.
                 self.emit(Instr::LoadString(
                     name.0
                         .iter()
@@ -3379,7 +3379,11 @@ impl Compiler {
                         .collect::<Vec<_>>()
                         .join("."),
                 ));
-                self.emit(Instr::CallBuiltinMulti("classref".to_string(), 1, 1));
+                self.emit(Instr::CallBuiltinMulti(
+                    "metaclass_literal".to_string(),
+                    1,
+                    1,
+                ));
                 Ok(())
             }
             MirRvalue::Colon => {

@@ -364,8 +364,9 @@ fn local_vault_call_carries_source_intent_without_a_value_echo() {
         )));
 
     // A vault call that is a direct argument of a suppressed assignment
-    // (`n = strlength(getSecret(name));`) reads without echo; the unsuppressed
-    // form would display a value derived from the secret and does not compile.
+    // (`n = strlength(getSecret(name));`) reads without echo. The unsuppressed
+    // form compiles as an ordinary call, as in MATLAB: it displays only the
+    // outer call's result, never the secret.
     for (source, admitted) in [
         ("x = isempty(figure('fixture-name'));", true),
         ("x = isempty(figure('fixture-name'))", false),
@@ -390,7 +391,14 @@ fn local_vault_call_carries_source_intent_without_a_value_echo() {
                 Instr::CallLocalScriptSecret(LocalScriptSecretUse::ReadWithoutEcho)
             )));
         } else {
-            assert!(compiled.is_err(), "{source}");
+            let bytecode = compiled.expect("unsuppressed nested vault read compiles");
+            assert!(
+                !bytecode
+                    .instructions
+                    .iter()
+                    .any(|instruction| matches!(instruction, Instr::CallLocalScriptSecret(_))),
+                "{source}"
+            );
         }
     }
 }

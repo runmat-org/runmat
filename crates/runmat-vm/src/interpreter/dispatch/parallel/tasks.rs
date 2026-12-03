@@ -480,14 +480,19 @@ fn function_options(
     values: &[Value],
     explicit_cluster: bool,
 ) -> Result<script::ScriptOptions<'_>, RuntimeError> {
-    let options = script::script_options(values, explicit_cluster)?;
-    if options.workspace.is_some() {
+    // The function form has no Workspace option at all, so its signature
+    // error comes before any check of the option's value.
+    if values
+        .iter()
+        .step_by(2)
+        .any(|name| batch_option_name(name, "Workspace"))
+    {
         return Err(crate::interpreter::errors::mex(
             "RunMat:batch:UnsupportedSignature",
             "batch Workspace applies to Script and expression jobs; pass function inputs in the argument cell array",
         ));
     }
-    Ok(options)
+    script::script_options(values, explicit_cluster)
 }
 
 fn batch_profile_option(

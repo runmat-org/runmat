@@ -1310,7 +1310,26 @@ mod tests {
         let envelope_object = envelope.as_object_mut().expect("frozen envelope");
         assert!(!envelope_object.contains_key("dependency_products"));
         envelope_object.insert("dependency_products".into(), serde_json::json!([]));
-        serde_json::from_value(envelope).expect("dependency-free frozen envelope shape")
+        // Payload bytes were JSON number arrays before the base64 wire form;
+        // decode them here so the opaque bytes stay exactly as frozen.
+        let frozen_payloads = std::mem::replace(
+            envelope_object
+                .get_mut("payloads")
+                .expect("frozen payloads"),
+            serde_json::json!([]),
+        );
+        let mut envelope: runmat_execution::ExecutableUnitEnvelope =
+            serde_json::from_value(envelope).expect("dependency-free frozen envelope shape");
+        envelope.payloads = frozen_payloads
+            .as_array()
+            .expect("frozen payload list")
+            .iter()
+            .map(|payload| runmat_execution::ExecutableComponentPayload {
+                kind: serde_json::from_value(payload["kind"].clone()).expect("frozen kind"),
+                bytes: serde_json::from_value(payload["bytes"].clone()).expect("frozen bytes"),
+            })
+            .collect();
+        envelope
     }
 
     fn with_current_envelope_schema(frozen: &[u8]) -> Vec<u8> {
