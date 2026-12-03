@@ -142,6 +142,28 @@ jobs:
           python3 "${RUNMAT_CI_TOOL}" acquire runmat-wasm-bindings "runmat=${GITHUB_WORKSPACE}" \
             "--link=${GITHUB_WORKSPACE}/target@target" "--link=${GITHUB_WORKSPACE}/target-exact-cad-wasm@exact-cad"
 
+      - name: Drop cached CMake builds from another emsdk location
+        # The emsdk lives in RUNNER_TEMP, which differs between runners, while
+        # warm targets are shared. CMake cannot reconfigure a build whose cached
+        # toolchain file is gone, so remove those build directories.
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -d target-exact-cad-wasm ]] || exit 0
+          # List first: removing directories while find walks them makes find fail.
+          caches=()
+          while IFS= read -r -d '' cache; do caches+=("${cache}"); done \
+            < <(find -L target-exact-cad-wasm -name CMakeCache.txt -print0)
+          for cache in ${caches[@]+"${caches[@]}"}; do
+            build="$(dirname "${cache}")"
+            toolchain="$( { sed -n 's/^CMAKE_TOOLCHAIN_FILE:[A-Z]*=//p' "${cache}"; \
+              find "${build}/CMakeFiles" -maxdepth 2 -name CMakeSystem.cmake -exec sed -n 's/^include("\{0,1\}\([^")]*\)"\{0,1\})$/\1/p' {} + 2>/dev/null; } | awk 'NR == 1')"
+            if [[ -n "${toolchain}" && ! -f "${toolchain}" ]]; then
+              echo "Removing ${build} (toolchain ${toolchain} is gone)"
+              rm -rf "${build}"
+            fi
+          done
+
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
