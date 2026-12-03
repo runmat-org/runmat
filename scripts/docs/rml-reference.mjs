@@ -124,7 +124,7 @@ export function diagnosticCodes(source) {
     return [...codes.values()].sort((a, b) => a.code.localeCompare(b.code));
 }
 
-/** Shared forms the parser reports as errors since 0.7.4, with what replaces them (runmat-language src/parser/design.rs). */
+/** Shared forms the parser reports as errors since 0.7.3, with what replaces them (runmat-language src/parser/design.rs). */
 const REMOVED = new Map([
     ["runmat", "a version header line: the project's `runmat.toml` states the RunMat version"],
     ["std", "a version header line: the project's `runmat.toml` states the RunMat version"],
@@ -166,7 +166,7 @@ export function keywordsPage(source) {
     out.push(`| ${code("import")} | Brings in names from another file: \`import { plate } from "./plate.part"\`. |`);
     for (const word of [...new Set(sharedWords)].sort()) out.push(`| ${code(word)} | ${summaries.get(word) ?? ""} |`);
     out.push("");
-    out.push(`These words are errors since 0.7.4, and the message names what to write: ${[...REMOVED].map(([word, by]) => `${code(word)} (${by})`).join(", ")}.\n`);
+    out.push(`These words are errors since 0.7.3, and the message names what to write: ${[...REMOVED].map(([word, by]) => `${code(word)} (${by})`).join(", ")}.\n`);
     out.push("## Words of each file kind\n");
     out.push("Each file kind's declaration words head its file-level declarations; its statement words head the statements and blocks inside them. Operations are the calls a statement applies, such as a part's feature kinds.\n");
     for (const { entry, groups } of designs) {
