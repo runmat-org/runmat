@@ -1742,11 +1742,16 @@ impl MenuSubtree {
 
     fn retire(&self, children: &mut PlotChildRegistry, state: &mut FigureState) -> Vec<Entry> {
         super::context::detach_removed(children, state, |receiver| self.contains(receiver));
-        state
+        let removed: Vec<Entry> = state
             .app_menus
             .entries
             .extract_if(.., |entry| self.contains(&entry.receiver))
-            .collect()
+            .collect();
+        // A deleted item's running callback keeps running.
+        for callback in removed.iter().filter_map(|entry| entry.callback.as_ref()) {
+            callback.ingress.revoke_for_source_deletion();
+        }
+        removed
     }
 }
 

@@ -30,7 +30,7 @@ impl CallbackSuspension {
         !self.cancellation.is_cancelled()
             && self.cancellation.same_generation(&runtime.cancellation())
             && match &self.source {
-                SuspensionSource::Host { claim, .. } => claim.is_live(),
+                SuspensionSource::Host { claim, .. } => claim.authorizes_running_invocation(),
                 #[cfg(feature = "app-ui")]
                 SuspensionSource::Foreground { lifecycle, .. } => {
                     lifecycle.state(runtime).is_some()
@@ -169,7 +169,7 @@ impl RuntimeGraphicsCallbackQueue {
                     .mutation
                     .as_ref()
                     .filter(|mutation| mutation.same_scope(&selected))
-                    .filter(|_| envelope.claim.is_live())
+                    .filter(|_| envelope.claim.authorizes_running_invocation())
                     .ok_or_else(|| boundary.selection_lost())?;
                 let mutation = parked.suspend().ok_or_else(|| boundary.selection_lost())?;
                 SuspensionSource::Host {
@@ -218,15 +218,19 @@ impl RuntimeGraphicsCallbackQueue {
         let interruptible = match &suspension.source {
             #[cfg(feature = "app-ui")]
             SuspensionSource::Foreground { interruptible, .. } => *interruptible,
-            SuspensionSource::Host { .. }
+            SuspensionSource::Host { claim, .. }
                 if suspension.receiver.kind() == GraphicsReceiverKind::Menu =>
             {
-                crate::builtins::plotting::state::app_menu::callback_execution_policy(
+                match crate::builtins::plotting::state::app_menu::callback_execution_policy(
                     runtime,
                     &suspension.receiver,
-                )
-                .ok_or_else(|| boundary.selection_lost())?
-                .interruptible
+                ) {
+                    Some(policy) => policy.interruptible,
+                    // The callback deleted its own item and keeps running;
+                    // like a deleted control, it takes the default 'on'.
+                    None if claim.source_deleted_during_invocation() => true,
+                    None => return Err(boundary.selection_lost().into()),
+                }
             }
             SuspensionSource::Host { .. }
                 if matches!(

@@ -389,6 +389,16 @@ pub struct TextAnnotation {
     pub style: TextStyle,
 }
 
+/// The text decorations an axes owns besides its world annotations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AxesText {
+    Title,
+    Subtitle,
+    XLabel,
+    YLabel,
+    ZLabel,
+}
+
 pub struct AxesClearRemap {
     pub plots: Vec<Option<usize>>,
     pub retained_annotations: HashMap<(usize, usize), usize>,
@@ -1790,6 +1800,40 @@ impl Figure {
             annotation.style = style;
             self.dirty = true;
         }
+    }
+
+    /// Remove world text annotations from one axes. Later annotations on
+    /// that axes move down by the number removed before them.
+    pub fn remove_axes_text_annotations(&mut self, axes_index: usize, indices: &[usize]) {
+        if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
+            let mut position = 0;
+            meta.world_text_annotations.retain(|_| {
+                let keep = !indices.contains(&position);
+                position += 1;
+                keep
+            });
+            self.dirty = true;
+        }
+    }
+
+    /// Remove an axes title, subtitle or label together with its style.
+    pub fn clear_axes_text(&mut self, axes_index: usize, text: AxesText) {
+        let Some(meta) = self.axes_metadata.get_mut(axes_index) else {
+            return;
+        };
+        let (slot, style) = match text {
+            AxesText::Title => (&mut meta.title, &mut meta.title_style),
+            AxesText::Subtitle => (&mut meta.subtitle, &mut meta.subtitle_style),
+            AxesText::XLabel => (&mut meta.x_label, &mut meta.x_label_style),
+            AxesText::YLabel => (&mut meta.y_label, &mut meta.y_label_style),
+            AxesText::ZLabel => (&mut meta.z_label, &mut meta.z_label_style),
+        };
+        *slot = None;
+        *style = TextStyle::default();
+        if axes_index == self.active_axes_index {
+            self.sync_legacy_fields_from_active_axes();
+        }
+        self.dirty = true;
     }
 
     pub fn axes_text_annotations(&self, axes_index: usize) -> &[TextAnnotation] {

@@ -7,7 +7,8 @@ const RETIRED: usize = 1 << (usize::BITS - 1);
 const INDETERMINATE: usize = 1 << (usize::BITS - 2);
 const PUBLISHED: usize = 1 << (usize::BITS - 3);
 const SELECTED_FIGURE_CLOSED: usize = 1 << (usize::BITS - 4);
-const ACTIVE_MASK: usize = SELECTED_FIGURE_CLOSED - 1;
+const SOURCE_DELETED: usize = 1 << (usize::BITS - 5);
+const ACTIVE_MASK: usize = SOURCE_DELETED - 1;
 
 #[derive(Default)]
 pub(super) struct CallbackClaim(AtomicUsize);
@@ -32,6 +33,38 @@ impl CallbackClaim {
     #[cfg(any(test, feature = "plot-core"))]
     pub(super) fn selected_figure_closed(&self) -> bool {
         self.0.load(Ordering::Acquire) & SELECTED_FIGURE_CLOSED != 0
+    }
+
+    /// Retire the claim because its registration (the callback's source
+    /// object) was dropped. An invocation already running from this claim
+    /// keeps its authority for the rest of its run, as MATLAB keeps running
+    /// a callback after it deletes its own source; no later invocation can
+    /// begin. A prior retirement (replacement, close) keeps its meaning.
+    pub(super) fn retire_for_source_deletion(&self) {
+        let _ = self
+            .0
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                Some(if state & RETIRED == 0 && state & ACTIVE_MASK > 0 {
+                    state | RETIRED | SOURCE_DELETED
+                } else {
+                    state | RETIRED
+                })
+            });
+    }
+
+    /// Authority of an invocation that already began from this claim: the
+    /// claim is live, or its source was deleted while the invocation ran.
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    pub(super) fn authorizes_running_invocation(&self) -> bool {
+        self.is_live() || self.source_deleted_during_invocation()
+    }
+
+    pub(super) fn source_deleted_during_invocation(&self) -> bool {
+        self.0.load(Ordering::Acquire) & SOURCE_DELETED != 0
     }
 
     pub(super) fn begin(self: &Arc<Self>) -> Option<ActiveCallbackClaim> {
@@ -154,5 +187,44 @@ mod tests {
         );
         assert!(!replaced.retire_for_selected_figure_close());
         assert!(!replaced.selected_figure_closed());
+    }
+
+    #[test]
+    fn source_deletion_keeps_only_the_running_invocation_authorized() {
+        // Deleted while its callback runs: that run keeps its authority.
+        let claim = Arc::new(CallbackClaim::default());
+        let mut active = claim.begin().unwrap();
+        claim.retire_for_source_deletion();
+        assert!(!claim.is_live());
+        assert!(claim.source_deleted_during_invocation());
+        assert!(claim.authorizes_running_invocation());
+        assert!(claim.begin().is_none());
+        active.terminal();
+        drop(active);
+        assert_eq!(claim.retire(), GraphicsCallbackDisposition::Published);
+
+        // Deleted with no running callback: plain retirement.
+        let idle = Arc::new(CallbackClaim::default());
+        idle.retire_for_source_deletion();
+        assert!(!idle.authorizes_running_invocation());
+        assert!(idle.begin().is_none());
+
+        // A replacement before the deletion keeps its meaning.
+        let replaced = Arc::new(CallbackClaim::default());
+        let _active = replaced.begin().unwrap();
+        assert_eq!(
+            replaced.retire(),
+            GraphicsCallbackDisposition::Indeterminate
+        );
+        replaced.retire_for_source_deletion();
+        assert!(!replaced.authorizes_running_invocation());
+
+        // A close of the callback's own Figure keeps its own flag.
+        let closed = Arc::new(CallbackClaim::default());
+        let _active = closed.begin().unwrap();
+        assert!(closed.retire_for_selected_figure_close());
+        closed.retire_for_source_deletion();
+        assert!(closed.selected_figure_closed());
+        assert!(!closed.source_deleted_during_invocation());
     }
 }

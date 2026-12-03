@@ -3656,6 +3656,51 @@ fn member_get_set_and_method_call_skeleton() {
         .any(|v| matches!(v, runmat_value::Value::Num(n) if (*n - 9.0).abs() < f64::EPSILON)));
 }
 
+/// MATLAB calls a statement `m(obj)` / `m(obj);` with nargout = 0: a method
+/// that declares no outputs runs, also from an anonymous function body or a
+/// callback-shaped closure made inside a method; a method whose body assigns
+/// its first output still gives that value to ans.
+#[test]
+fn statement_method_calls_run_at_nargout_zero() {
+    let input = r#"
+        classdef StatementCounterFixture < handle
+            properties
+                N = 0
+            end
+            methods
+                function bump(obj)
+                    obj.N = obj.N + 1;
+                end
+                function n = current(obj)
+                    n = obj.N * 10;
+                end
+                function f = maker(obj)
+                    f = @(src, evt) bump(obj);
+                end
+            end
+        end
+        c = StatementCounterFixture();
+        bump(c);
+        bump(c)
+        h = @() bump(c);
+        h();
+        h()
+        g = c.maker();
+        g(1, 2);
+        g(1, 2)
+        current(c);
+        from_ans = ans;
+        bumped = c.N;
+    "#;
+    let vars = execute_source_with_extensions(input);
+    assert!(vars
+        .iter()
+        .any(|v| matches!(v, runmat_value::Value::Num(n) if (*n - 6.0).abs() < f64::EPSILON)));
+    assert!(vars
+        .iter()
+        .any(|v| matches!(v, runmat_value::Value::Num(n) if (*n - 60.0).abs() < f64::EPSILON)));
+}
+
 #[test]
 fn implicit_struct_creation_for_root_variable_assignment() {
     let input = "s.x = 10; s.y = 20; v = getfield(s, 'x') + getfield(s, 'y');";

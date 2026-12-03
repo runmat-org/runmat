@@ -1320,8 +1320,11 @@ impl RuntimeGraphicsPresentationService for Host {
         request: GraphicsFlushRequest,
     ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
         use crate::context::GraphicsCallbackPolicy;
+        // A presentation that defers callbacks (`open` of a context menu
+        // presents before its popup) runs at any time; a flush that runs
+        // queued callbacks is expected only where the test enables it.
         assert!(
-            self.callback_flush.get(),
+            self.callback_flush.get() || request.callbacks == GraphicsCallbackPolicy::Defer,
             "unexpected conventional Figure flush"
         );
         let runtime = runtime.clone();

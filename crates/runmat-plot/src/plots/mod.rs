@@ -42,7 +42,7 @@ pub use contour_fill::ContourFillPlot;
 pub use errorbar::ErrorBar;
 pub use export_error::PlotDataExportError;
 pub use figure::{
-    project_figure_for_persistence, AxesGridCell, AxesKind, AxesMetadata, Figure,
+    project_figure_for_persistence, AxesGridCell, AxesKind, AxesMetadata, AxesText, Figure,
     FigureAxesContainerSelection, FigureAxesPersistenceSelection, FigureAxesSelectionKind,
     FigureDecoration, FigurePersistenceProjection, FigurePersistenceProjectionError,
     FigurePersistenceSelection, FigureProjectionRemap, LegendEntry, LegendStyle, PlotElement,

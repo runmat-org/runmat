@@ -1012,7 +1012,8 @@ async fn write_browser_file(provider: &JsValue, path: &str, contents: &str) {
 
 /// waitfor.html: the program keeps processing callbacks while it waits, so
 /// a waitfor inside a callback blocks that callback while later input runs
-/// its own callbacks. The first click's callback waits on a Dependent
+/// its own callbacks. The first click's callback deletes its own button,
+/// adds the second in its place, and waits on a Dependent
 /// property whose get method reads another property; the second click's
 /// callback changes that property, the get method returns the target, and
 /// both clicks and the run complete.
@@ -1041,8 +1042,9 @@ async fn waitfor_inside_a_callback_blocks_while_later_clicks_run_and_rereads_get
         function bump(obj)
             obj.n = obj.n + 1;
         end
-        function firstClick(obj, fig, lbl)
-            uibutton(fig, 'Text', 'Second', 'Position', [321 1 320 480], ...
+        function firstClick(obj, button, fig, lbl)
+            delete(button);
+            uibutton(fig, 'Text', 'Second', 'Position', [1 1 640 480], ...
                 'ButtonPushedFcn', @(src, evt) bump(obj));
             drawnow;
             waitfor(obj, 'doubled', 2);
@@ -1058,8 +1060,8 @@ end
         "/waitnest/run.m",
         r#"c = Counter;
 lbl = uilabel(fig, 'Text', 'idle', 'Position', [1 1 10 10]);
-uibutton(fig, 'Text', 'First', 'Position', [1 1 320 480], ...
-    'ButtonPushedFcn', @(src, evt) firstClick(c, fig, lbl));
+uibutton(fig, 'Text', 'First', 'Position', [1 1 640 480], ...
+    'ButtonPushedFcn', @(src, evt) firstClick(c, src, fig, lbl));
 drawnow;
 waitfor(lbl, 'Text', 'nested done');
 assert(c.n == 1 && c.doubled == 2);
@@ -1085,9 +1087,9 @@ assert(c.n == 1 && c.doubled == 2);
     }
     // The first click's callback blocks in waitfor, so its click does not
     // settle and the run does not end.
-    // The First button fills the left half; its callback adds Second on the
-    // right half.
-    let mut first = Box::pin(try_click_running_app(&runtime, surface, 160.0, 240.0));
+    // The First callback deletes its own button and adds Second in its
+    // place; the callback keeps running after its source is gone.
+    let mut first = Box::pin(try_click_running_app(&runtime, surface, 320.0, 240.0));
     match select(
         select(first.as_mut(), execution.as_mut()),
         Box::pin(wait_for_frames(30)),
@@ -1108,7 +1110,7 @@ assert(c.n == 1 && c.doubled == 2);
         }
         Either::Right(_) => {}
     }
-    let second = Box::pin(try_click_running_app(&runtime, surface, 480.0, 240.0));
+    let second = Box::pin(try_click_running_app(&runtime, surface, 320.0, 240.0));
     let (first, second, ended) = futures::future::join3(first, second, execution).await;
     assert!(
         second.as_ref().is_ok_and(|hit| *hit),

@@ -2041,12 +2041,18 @@ mod tests {
                             Ok(crate::execution::RootedValueSequence::empty())
                         });
                     }
-                    let Value::Tensor(event) = &args[1] else {
-                        panic!(
-                            "ordinary menu selection should not fabricate context interaction data"
-                        );
+                    // An ordinary selection, or an opening without an
+                    // interaction target, gets ActionData with no
+                    // interaction information.
+                    let Value::Object(event) = &args[1] else {
+                        panic!("ordinary menu selection should carry ActionData");
                     };
-                    assert_eq!(event.shape(), &[0, 0]);
+                    assert_eq!(
+                        event.class_name().display_name(),
+                        "matlab.ui.eventdata.ActionData"
+                    );
+                    assert_eq!(event.property("Source"), Some(&args[0]));
+                    assert_eq!(event.property("InteractionInformation"), None);
                     assert_eq!(outputs, 0);
                     match function {
                         29_501 | 29_503 | 29_504 | 29_505 => assert_eq!(args.len(), 2),
@@ -3566,8 +3572,7 @@ mod tests {
             let closing_label = select(closing_label.value()).receiver().clone();
             assert_eq!(&commands.borrow()[before_label..], ["label_create"]);
             let before_close = commands.borrow().len();
-            // This is the raw builtin result. The caller's statement
-            // projection removes the fixed status when it requests no outputs.
+            // `close` called with no outputs returns no status value.
             let status = futures::executor::block_on(
                 crate::call_builtin_sequence_async_with_outputs_in_context(
                     &runtime,
@@ -3577,7 +3582,7 @@ mod tests {
                 ),
             )
             .unwrap();
-            assert_eq!(status.value().as_slice(), &[Value::Num(1.0)]);
+            assert!(status.value().is_empty());
             assert_eq!(
                 &commands.borrow()[before_close..],
                 ["lifecycle_delete", "label_delete"]
@@ -3754,6 +3759,38 @@ mod tests {
                     ["drawnow_start", "drawnow_end", "busy_action_incoming"]
                 );
 
+                // A callback that deletes its own item keeps running: its
+                // drawnow processes the queue and its event completes. A
+                // click captured on the menu tree before the deletion names
+                // a tree that no longer exists, so it retires (as any stale
+                // menu tree selection does) instead of running.
+                let doomed = item("self_delete_drawnow", "queue");
+                let doomed_receiver = select(doomed.value()).receiver().clone();
+                *opening_context.borrow_mut() = Some(doomed_receiver.clone());
+                let before = commands.borrow().len();
+                let tickets = [submit(doomed.value()), submit(queued.value())];
+                futures::executor::block_on(queue.process()).unwrap();
+                assert_eq!(
+                    tickets.map(futures::executor::block_on),
+                    [
+                        Ok(GraphicsCallbackResult::Completed),
+                        Err(GraphicsCallbackHostFailure::Retired),
+                    ]
+                );
+                assert_eq!(
+                    &commands.borrow()[before..],
+                    ["self_deleted", "drawnow_end"]
+                );
+                // The surviving item still runs on a fresh click.
+                let ticket = submit(queued.value());
+                futures::executor::block_on(queue.process()).unwrap();
+                assert_eq!(
+                    futures::executor::block_on(ticket),
+                    Ok(GraphicsCallbackResult::Completed)
+                );
+                assert!(!graphics_receiver_valid(&doomed_receiver));
+                *opening_context.borrow_mut() = None;
+
                 #[cfg(feature = "app-ui")]
                 let check_lifecycle_yield = |before, interruptible, [first, second]: [_; 2]| {
                     assert_eq!(first, Ok(GraphicsCallbackResult::Completed));
@@ -3900,11 +3937,8 @@ mod tests {
                         ))
                         .unwrap()
                         .unwrap();
-                    if close_parent {
-                        assert_eq!(output.value().as_slice(), &[Value::Num(1.0)]);
-                    } else {
-                        assert!(output.value().is_empty());
-                    }
+                    // `close` and `delete` called with no outputs return none.
+                    assert!(output.value().is_empty());
                     futures::executor::block_on(queue.process()).unwrap();
                     check_lifecycle_yield(
                         before,
@@ -4332,6 +4366,41 @@ mod tests {
                         _ => "<menu callback>",
                     }
                 );
+                #[cfg(any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                ))]
+                if request.source() == "self_delete_drawnow" {
+                    // The running item deletes itself, then processes queued
+                    // input and finishes, as a MATLAB callback does.
+                    let own = self
+                        .opening_context
+                        .borrow()
+                        .clone()
+                        .expect("exact running menu item");
+                    let commands = self.commands.clone();
+                    return Box::pin(async move {
+                        let target = graphics_receiver_object(own.clone()).unwrap().unwrap();
+                        assert!(
+                            crate::builtins::plotting::state::app_menu::try_delete(
+                                Some(&runtime),
+                                &target,
+                            )
+                            .await?
+                        );
+                        assert!(!graphics_receiver_valid(&own));
+                        commands.borrow_mut().push("self_deleted".into());
+                        crate::call_builtin_sequence_async_with_outputs_in_context(
+                            &runtime,
+                            "drawnow",
+                            &[],
+                            0,
+                        )
+                        .await?;
+                        commands.borrow_mut().push("drawnow_end".into());
+                        Ok(crate::execution::RootedValueSequence::empty())
+                    });
+                }
                 #[cfg(any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32")

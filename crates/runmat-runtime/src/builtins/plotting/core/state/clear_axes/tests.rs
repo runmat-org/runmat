@@ -343,3 +343,88 @@ fn numeric_delete_removes_one_line_and_rebases_its_neighbor() {
     }
     assert!(resolve_plot_handle(&Value::Num(removed), "get").is_err());
 }
+
+#[test]
+fn numeric_delete_removes_text_legend_ruler_and_colorbar_objects() {
+    let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+    reset_plot_state();
+    let mut figure = Figure::new();
+    let plot = figure.add_line_plot_on_axes(line(10.), 0);
+    let style = runmat_plot::plots::TextStyle::default();
+    let first = figure.add_axes_text_annotation(0, glam::Vec3::ZERO, "first", style.clone());
+    let second = figure.add_axes_text_annotation(0, glam::Vec3::ONE, "second", style);
+    let handle = import_figure(figure);
+    let line_handle = register_line_handle(handle, 0, plot);
+    let first_text = register_text_annotation_handle_with_source(handle, 0, first, None);
+    let second_text = register_text_annotation_handle_with_source(handle, 0, second, None);
+    let property = PropertyMutationTarget::alias();
+    let title = set_text_properties_for_axes_for_property(
+        &property,
+        handle,
+        0,
+        PlotObjectKind::Title,
+        Some("Title".into()),
+        None,
+    )
+    .unwrap();
+    let legend = set_legend_for_axes_for_property(
+        &property,
+        handle,
+        0,
+        LegendEdit::Upsert,
+        Some(&["data".to_string()]),
+        None,
+    )
+    .unwrap();
+    let ruler = decoration_handle(handle, 0, PlotObjectKind::XAxis)
+        .unwrap()
+        .expect("x ruler");
+    let colorbar = ensure_colorbar_for_axes(handle, 0).unwrap();
+    let delete = |number: f64| {
+        futures::executor::block_on(crate::call_builtin_async("delete", &[Value::Num(number)]))
+    };
+    let meta = || {
+        registry().figures[&handle]
+            .figure
+            .axes_metadata(0)
+            .unwrap()
+            .clone()
+    };
+
+    delete(first_text).unwrap();
+    assert!(resolve_plot_handle(&Value::Num(first_text), "get").is_err());
+    let texts = meta().world_text_annotations;
+    assert_eq!(texts.len(), 1);
+    assert_eq!(texts[0].text, "second");
+    let target = resolve_plot_handle(&Value::Num(second_text), "get").unwrap();
+    assert_eq!(
+        get_properties(target, Some("String"), "get").unwrap(),
+        Value::from("second")
+    );
+
+    delete(title).unwrap();
+    assert_eq!(meta().title, None);
+    assert!(resolve_plot_handle(&Value::Num(title), "get").is_err());
+
+    delete(legend).unwrap();
+    assert!(!meta().legend_enabled);
+    assert!(resolve_plot_handle(&Value::Num(legend), "get").is_err());
+
+    delete(ruler).unwrap();
+    assert!(resolve_plot_handle(&Value::Num(ruler), "get").is_err());
+    let fresh = decoration_handle(handle, 0, PlotObjectKind::XAxis)
+        .unwrap()
+        .expect("a new x ruler");
+    assert_ne!(fresh, ruler);
+
+    delete(colorbar).unwrap();
+    assert!(!meta().colorbar_enabled);
+    assert_eq!(colorbar_handle_for_axes(handle, 0), None);
+
+    assert!(delete(0.0).is_err());
+    assert!(
+        delete(title).is_err(),
+        "a deleted object is an invalid handle"
+    );
+    assert!(resolve_plot_handle(&Value::Num(line_handle), "get").is_ok());
+}

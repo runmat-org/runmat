@@ -167,7 +167,8 @@ pub(super) fn is_numeric_handle_input(value: &Value) -> bool {
 }
 
 /// `delete(h)` for numeric graphics handles: each element must be a live
-/// plot child, Axes or Figure. Plot children and Axes leave their Figure;
+/// graphics object other than the root. Plot children, text, colorbars and
+/// Axes leave their Figure; a title, label, legend or ruler leaves its Axes;
 /// a Figure closes.
 #[cfg(feature = "plot-core")]
 pub(super) fn delete_numeric_handles(
@@ -177,7 +178,7 @@ pub(super) fn delete_numeric_handles(
     use crate::builtins::plotting::properties::{resolve_plot_handle, PlotHandle};
     use crate::builtins::plotting::state::{
         close_figure_with_builtin, delete_numeric_object_for_property, NumericDeleteTarget,
-        PropertyMutationTarget,
+        PlotChildHandleState, PlotObjectKind, PropertyMutationTarget,
     };
     let mut handles = Vec::new();
     for value in values {
@@ -200,10 +201,28 @@ pub(super) fn delete_numeric_handles(
                 continue;
             }
             Ok(PlotHandle::Axes(handle, index)) => NumericDeleteTarget::Axes(handle, index),
-            Ok(PlotHandle::PlotChild(id, child)) if child.plot_index().is_some() => {
-                NumericDeleteTarget::Child(id as u64)
+            Ok(PlotHandle::Ruler(handle, index, kind))
+            | Ok(PlotHandle::Text(handle, index, kind)) => {
+                NumericDeleteTarget::Decoration(handle, index, kind)
             }
-            _ => return Err(invalid_graphics_handle()),
+            Ok(PlotHandle::Legend(handle, index)) => {
+                NumericDeleteTarget::Decoration(handle, index, PlotObjectKind::Legend)
+            }
+            Ok(PlotHandle::PlotChild(id, child)) => match *child {
+                PlotChildHandleState::Decoration(decoration) => NumericDeleteTarget::Decoration(
+                    decoration.figure,
+                    decoration.axes,
+                    decoration.kind,
+                ),
+                _ => NumericDeleteTarget::Child(id as u64),
+            },
+            Ok(PlotHandle::Root) => {
+                return Err(delete_error_with(
+                    &DELETE_ERROR_INVALID_HANDLE,
+                    "delete: the graphics root (0) cannot be deleted",
+                ))
+            }
+            Err(_) => return Err(invalid_graphics_handle()),
         };
         delete_numeric_object_for_property(&property, target).map_err(|error| {
             crate::builtins::plotting::properties::map_figure_error("delete", error)

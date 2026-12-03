@@ -264,6 +264,18 @@ impl Entry {
         drop(self.receiver_lifetime.take());
     }
 
+    /// The control is deleted: a callback it is running keeps running, and
+    /// none of its actions can begin again.
+    fn revoke_actions_for_source_deletion(&self) {
+        for action in [&self.action, &self.editor_draft]
+            .into_iter()
+            .chain(self.input_actions.iter())
+            .flatten()
+        {
+            action.revoke_for_source_deletion();
+        }
+    }
+
     pub(super) fn is_live_receiver(&self, receiver: &GraphicsReceiverRef) -> bool {
         self.receiver.shares_lease(receiver)
             && self.receiver_lifetime.is_some()
@@ -2091,6 +2103,7 @@ fn retire_subtree(
         .filter_map(|slot| {
             let mut entry = state.app_controls.remove(slot)?;
             entry.retire_receiver();
+            entry.revoke_actions_for_source_deletion();
             Some(entry)
         })
         .collect();
