@@ -4,10 +4,101 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
 
 ## v0.7.3 - December 2026
 
-### Runtime and Native Packaging
+_December 2, 2026_
+
+RunMat 0.7.3 brings one language for everything you model, RunMat Model Language (RML), and adds or completes about 100 MATLAB functions across data and file I/O, app UI and dialogs, developer tools, parallel computing, numerics and deep learning. It also brings the language closer to MATLAB. `.part`, `.assembly`, `.drawing`, `.circuit`, `.circuit.layout` and `.fea` files written for 0.7.2 need one pass of the converter; see Breaking Changes below.
+
+### RunMat Model Language (RML)
+
+#### Added
+
+* Parts, assemblies, drawings, circuits, boards, simulation studies and shared modules are now written in one language, RunMat Model Language (RML). Every file kind shares the same values, units, names, imports, comments and statement forms, so a rule learned in a `.part` file applies in a `.circuit` or `.fea` file. Math stays in `.m` files in MATLAB syntax.
+* Added the `.module` file kind for shared declarations that other files import: materials, inputs and constants, feature definitions, weldment profiles, gauge and bend tables, design rules and circuit library entries. Entries written `private` stay in the module.
+* Imports use one form in every file kind: `import { arm } from "./parts/arm.part"`, `import * as lib from "./lib"`, `import { buck as reg } from "./power"`. A study imports its geometry, materials and MATLAB functions the same way.
+* The project's `runmat.toml` states the RunMat version once, in `[package] runmat-version`. Files no longer carry a `runmat 0.7` / `std 1` header.
+* Any RML file can call a MATLAB function in its folder for a computed value, with named arguments and units across the boundary. When an input changes, RunMat calls the function again and regenerates what depends on it. The function can call other functions in its folder and `private/` helpers.
+* RML files reach Python, C and C++, Java and Fortran libraries through a short `.m` wrapper function. A study's signal generator may call interop code: RunMat evaluates each sampled chunk twice and fails the run with `fea.signal.generator_nondeterministic` when the two results differ bit for bit. Rebuilding a MEX binary, shared library or Python module that a wrapper uses recomputes the values that depend on it.
+* A `.fea` study outside a project can import MATLAB functions from its own folder.
 
 #### Fixed
 
+* Fixed `runmat check` hanging on a design value that calls a MATLAB function.
+* Fixed a design value failing when its folder held a MATLAB script or class file next to the functions it calls. Only function files are loaded for design values.
+
+### New and Completed MATLAB Functions
+
+#### Data, Text and File I/O
+
+* Tables and text: `clip`, `count`, `extract`, `summary`, `istabular`, `tail`, `struct2array`, `grouptransform`, `paddata`, `nominal`, `formattedDisplayText`, `corpusLanguage`, `ratioSentimentScores` and `regexptranslate` (`escape`, `wildcard` and `flexible`).
+* Dates and releases: `date`, `calendar`, `nweekdate`, `matlabRelease` and `isMATLABReleaseOlderThan`; `uminus` and `uplus` on durations and calendar durations.
+* Files: `parquetwrite` and `writestruct`. Table writers (`parquetwrite`, `writetable`, `writematrix`, `writecell`, `dlmwrite`) now work in the browser.
+* `save -v7.3` writes an HDF5-based MAT-file.
+* File functions read and write remote locations natively and in the browser: `s3://`, `gs://`, `wasbs://`, `hdfs://`, `runmat-server://` and read-only `http(s)://` URLs. In the browser, `s3://` and `gs://` requests are signed by the RunMat server with a storage connection that an organization admin adds in Settings ▸ Organization ▸ Storage; the page never holds the key.
+* Secrets: `getSecret`, `setSecret`, `isSecret`, `listSecrets` and `getSecretMetadata`. A run on cluster workers reads secrets from the run owner's vault through its driver.
+* `clipboard` copies and pastes text in Desktop, the command line and the browser.
+
+#### App UI, Graphics and Dialogs
+
+* App components: `uifigure`, `uiaxes`, `uibutton`, `uicheckbox`, `uieditfield`, `uilabel`, `uicontrol`, `uigridlayout`, `uitabgroup`, `uitab`, `uimenu`, `uicontextmenu` and `uistyle` (with `addStyle`). An app can open several `uifigure` windows.
+* Dialogs and window placement: `questdlg`, `inputdlg` and `movegui`.
+* `waitfor` pauses a script until a figure or component closes or a property reaches a value, including while the user clicks and types in the app. A `waitfor` inside a callback pauses that callback while later clicks run.
+* `theme` reads and sets a figure's light or dark theme, and `ThemeChangedFcn` runs when the theme changes, including in a browser session with no canvas attached.
+* `inspect` opens the Property Inspector for graphics and app objects (see Desktop below).
+* `getappdata` and `setappdata`.
+* `slice` draws volume slices on planes and surfaces.
+* `web` opens a page or a local HTML document. On Linux, the command line serves the document and its same-folder stylesheets and images from a private loopback address with an unguessable per-document token; no scripts are served.
+* `set(t, 'Data', v)` and `t.Data = v` replace the data of an app table.
+* `delete(h)` deletes a graphics object given its numeric handle, as returned by `plot` or `line`.
+
+#### Developer Tools and Build Tool
+
+* Build tool: `buildplan`, `buildtool` and `runmat buildtool`, with task groups (including nested groups written as `plan("g1:g2:t")`), the built-in task classes (`CleanTask`, `CodeIssuesTask`, `TestTask`, `PcodeTask` and `MexTask`), incremental builds from task inputs and outputs, `plot(plan)`, and `-parallel` runs on worker processes. `TestTask` writes JUnit, HTML and MAT test results and Cobertura coverage reports; `CodeIssuesTask` writes SARIF and MAT results.
+* Testing: `testrunner`; the `matlab.unittest.selectors` classes (`HasName`, `HasProcedureName`, `HasBaseFolder`, `HasTag`, combined with `&`, `|` and `~`) with the `ContainsSubstring`, `StartsWithSubstring`, `EndsWithSubstring`, `Matches` and `IsSubsetOf` constraints; `runtests` options `Strict` and `ReportCoverageFor`; `table(results)` on test results. A saved test result loads in a new session.
+* Code analysis and navigation: `checkcode`, `codeIssues`, `mtree` and `details`.
+* Profiling and debugging: `profile`, `profsave`, `dbstop` and `bench`.
+* `settings`, `demo`, `builddocsearchdb`, `libfunctionsview` and `perl`.
+
+#### Parallel Computing and GPU
+
+* Jobs: `batch`, `parcluster` (with saved and default profiles), `createJob`, `createTask` and `submit`, `getCurrentCluster`, `getAttachedFilesFolder`, `pctconfig`, `batchStartupOptionUsed`, and the `taskStartup` and `taskFinish` hooks.
+* Scheduler messages: `dctSchedulerMessage` and `setSchedulerMessageHandler`.
+* `maxNumCompThreads`, `canUseGPU`, `gpuDeviceCount` and `gpuDeviceTable`.
+* `parfeval` and `fetchOutputs` run in the browser.
+
+#### Numerics, Statistics and Finance
+
+* `mle`, `dist`, `hess`, `isapprox`, `nearest`, `half`, `tstat`, `lime` and `Portfolio`.
+
+#### Deep Learning
+
+* Layers and data: `inputLayer`, `dropoutLayer`, `gruLayer`, `softmax` and `minibatchqueue` (including custom datastores).
+* Importers: `importONNXNetwork`, `importONNXLayers`, `importKerasNetwork`, `importKerasLayers`, `importCaffeNetwork`, `importCaffeLayers` and `importTensorFlowNetwork`. An ONNX output that cannot be converted becomes a placeholder layer, and `findPlaceholderLayers` lists them.
+* `exportONNXNetwork` exports image and DAG networks. SqueezeNet exported and imported again gives the same scores.
+* `squeezenet` returns a pretrained SqueezeNet v1.1 ImageNet classifier after `runmat models install squeezenet`.
+* `bert` returns a pretrained BERT network after `runmat models install bert`, including `Head="document-classifier"`. `bertTokenizer` with its `encode`, `decode`, `encodeTokens`, `subwordTokenize` and `wordTokenize` methods.
+* `runmat models install` and `runmat models list` download and list pretrained models, each checked against a pinned SHA-256 digest.
+* `imresize` with nearest, bilinear and bicubic methods. `augmentedImageDatastore` uses the same resampler.
+
+### Language and Runtime
+
+#### Changed
+
+* Names are resolved when the code runs. A script that calls a function after `cd` or `addpath` finds it, as in MATLAB. An unknown name raises "Unrecognized function or variable 'x'." with the identifier `MATLAB:UndefinedFunction`.
+* `.p` files run by bare name, and a `.p` file takes precedence over a `.m` file with the same name in the same folder.
+* `class`, `underlyingType` and `evalc` return character vectors, as in MATLAB. Earlier versions returned strings, so `[class(x) '|']` built a string array.
+* A scalar string displays with double quotes, and a character vector displays on its own line below `name =`.
+* A function called as a statement runs with `nargout` 0.
+* `strjoin` joins a string column vector into one string.
+* Function definitions and anonymous functions accept ignored inputs, such as `function f(~, y)` and `@(~, y) y + 1`.
+
+#### Fixed
+
+* `arrayfun` applies the function to each element of an object array and returns one array per requested output.
+* Assigning an object to an element of an undefined variable or `[]`, such as `p(1) = obj` or `q(4:5) = obj`, creates an object array of that class. Unassigned elements are filled by calling the class constructor with no arguments.
+* A comma-separated list from a chained member of a built-in class, such as `{p.Tasks.Name}`, returns every value.
+* `sort`, `unique` and `issorted` accept cell arrays of character vectors.
+* `meshgrid(x)` with three outputs returns 3-D grids.
+* An axes' `Children` lists its charts, not its label text.
 * `save` and `load` now store the fields of struct arrays and object arrays in Level-5 MAT-files (`-v7`, `-v6`) element by element, as the MAT-file format specifies: every field of element 1, then every field of element 2. RunMat 0.7.1 and 0.7.2 stored them field by field. Their files load in other tools with values on the wrong elements, and other tools' files loaded in those releases the same way.
 
   **Affected files:** Level-5 MAT-files that RunMat 0.7.1 or 0.7.2 saved and that hold a struct array with more than one element and more than one field, at the top level or nested in a field or cell. Scalar structs, one-field struct arrays, `-v7.3` files and files written by other tools are not affected. RunMat 0.7.3 does not read the old order. RunMat 0.7.1 and 0.7.2 cannot build object arrays (concatenating objects and assigning an object to an indexed element both fail), so their files hold object arrays only when an object array loaded from another tool's file was saved again. Load the original file in RunMat 0.7.3 instead.
@@ -24,6 +115,60 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
   ```
 
   The loaded array has the right size and field names; only the values sit on the wrong elements, and the regrouping moves each one back. A struct array nested in a field or cell has the same fault: repair the array that holds it first, then repair the nested array with the same steps, for example `t(1).inner` after `t`.
+
+### Desktop
+
+#### Added
+
+* Added the Property Inspector. `inspect(h)` opens it in Desktop and in the browser; it shows the properties of one or more graphics or app objects, marks mixed and read-only values, and applies edits to every inspected object.
+
+#### Changed
+
+* An `inputdlg` dialog resizes horizontally only.
+* When the runtime worker exits unexpectedly, Desktop starts a new one.
+* When the agent fails to start, Desktop shows the download problem and a Retry button.
+
+### Mechanical and Electronic Design
+
+#### Fixed
+
+* In drawings, Edit reopens GD&T frames, datums, datum targets, surface finishes and toleranced dimensions from the part's annotations, and ordinate, baseline and chain dimensions. Confirm updates the part and the drawing in one change.
+* Delete removes a drawing sheet. Model edges can be selected on a sheet before a command starts.
+* In part and assembly commands, a preselected item fills a selection field that appears only after you choose an option. Commands that need several picks say how many.
+
+### Documentation
+
+* Added a shared Get started section: install RunMat, choose a first file (a math script, a part, a circuit or a simulation), and run the same files from Desktop, the command line and the agent. Projects and `runmat.toml` are documented once for every file kind.
+* Added the RML section: what RML is, Learn RML (values and units, names and selectors, imports and modules, calling MATLAB, checks and diagnostics, tools), one page per file kind, a reference with the grammar, keywords and diagnostic codes, and Converting from 0.7.2.
+* Added a top-level Interop section for Python, C and C++, MEX, Java and Fortran, with a page on using interop from RML files.
+* Most pages end with Read next links along their path.
+
+### Breaking Changes in 0.7.3
+
+* **RML replaces the 0.7.2 design and study syntax.** RunMat 0.7.3 reads only RML. `runmat check` reports each 0.7.2-format statement with the form to write instead. Convert a project once from a checkout of the RunMat repository, check it, and review the diff before you commit:
+
+  ```sh
+  node scripts/design/convert.mjs path/to/project
+  node scripts/fea/convert.mjs path/to/project
+  node scripts/design/convert.mjs --only=material_table path/to/project
+  runmat check path/to/project
+  ```
+
+  The third command is needed once for projects that name materials without declaring them; it writes them to the project's `materials.module` with the values 0.7.2 used. Conversion keeps what each file describes and computes. One form is left for you to write by hand: an override that replaces a part at a pinned revision. [Converting from 0.7.2](/docs/rml/converting-from-072) lists every change.
+* **Update Desktop to keep running cloud projects.** RunMat 0.7.3 retires the server route that Desktop 0.7.2 and earlier use to run cloud projects. Update Desktop to 0.7.3 to keep running them. From 0.7.3, Desktop shows an "Update RunMat" message when the server needs a newer version.
+* **Undefined-name errors use the MATLAB identifier.** Code that catches `RunMat:UndefinedVariable` should catch `MATLAB:UndefinedFunction`.
+* **`class`, `underlyingType` and `evalc` return character vectors.** Code that relied on the string result, for example with `==` or string functions, may need `string(...)`.
+* **Struct-array MAT-files saved by 0.7.1 and 0.7.2** need the repair shown under Language and Runtime.
+
+### Known Gaps (Planned for 0.7.4)
+
+* `waitfor`: a callback that deletes its own source component stops with an error at the next `drawnow`; MATLAB keeps running it. An anonymous callback that calls a method with no outputs can fail with `RunMat:TooManyOutputs` inside a nested wait.
+* Build tool: the `TaskGroup` constructor does not accept groups (nest groups with colon names instead); `addCodeCoverage` reports statement coverage only; loading a different build file from inside a running task raises `RunMat:BuildTool:ActiveInterpreter`.
+* `batch` script and expression jobs do not run in the browser.
+* Customizing a UI axes toolbar and its interactions is not supported yet.
+* ONNX import covers the operators the documented examples use. Others, such as ConvTranspose, GRU, LRN and InstanceNormalization, raise an unsupported-operator error.
+
+RunMat FEA, mechanical design, and electrical design are currently in beta. We will mark them as production-ready when development and validation are complete. Many capabilities are available; see the documentation for supported workflows and current limitations.
 
 ## v0.7.2 - November 2026
 
