@@ -17,14 +17,6 @@ The docs describe RunMat Model Language (RML) and the MCAD and ECAD features as 
 
 **Values with units across the .m boundary.** A design value function receives quantities for parameters declared quantity.&lt;Kind&gt; in its arguments block and may return a quantity, which the call converts and checks without `as`.
 
-### design.language.interop-values
-
-**Design values from .m wrappers that call interop libraries.** `runmat check` of a .part whose `let` calls a .m wrapper that calls Python (`py.*`) regenerates the part; today it fails with `invalid MIR expression region: MIR end expression is not enclosed by a contextual index component`.
-
-### design.language.interop-signals
-
-**.fea generated signals from .m wrappers that call MEX or other interop code.** `runmat check` admits a generated signal whose generator calls a MEX function the project declares deterministic; today it reports `signal generator must be pure; effectful functions are not admitted`.
-
 ## MCAD
 
 ### design.mcad.drawing.standards
