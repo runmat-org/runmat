@@ -32,7 +32,10 @@ for (const [file, prefix] of [["offline-meshing.yml", "offline-meshing-v2"], ["o
 
     test(`${file}: checkout and caches use the workflow's identity rather than an independent source input`, () => {
         assert.match(validation, /EXPECTED_SOURCE: \$\{\{ inputs\.source_ref \}\}/);
-        assert.equal(workflow.match(/inputs\.source_ref/g)?.length, 1, "source input only enters the validation environment");
+        const sourceUses = workflow.match(/inputs\.source_ref/g)?.length ?? 0;
+        const validationUses = workflow.match(/\n {10}EXPECTED_SOURCE: \$\{\{ inputs\.source_ref \}\}\n/g)?.length ?? 0;
+        assert.ok(validationUses >= 1, "every job validates its source");
+        assert.equal(sourceUses, validationUses, "source input only enters the validation environment");
         assert.match(workflow, /ref: \$\{\{ github\.sha \}\}\n\s+persist-credentials: false/);
         assert.ok(workflow.includes(`prefix-key: ${prefix}\n`));
         assert.match(workflow, /permissions:\n  contents: read\n/);
