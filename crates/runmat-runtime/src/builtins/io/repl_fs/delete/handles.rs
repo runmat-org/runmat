@@ -162,6 +162,7 @@ async fn process_handle_value(
 
 /// Numbers name graphics objects: `plot`, `line`, `axes` and `figure`
 /// return numeric handles. Text and cell arguments name files.
+#[cfg(feature = "plot-core")]
 pub(super) fn is_numeric_handle_input(value: &Value) -> bool {
     matches!(value, Value::Num(_) | Value::Int(_) | Value::Tensor(_))
 }

@@ -4,6 +4,9 @@ use runmat_value::Value;
 use crate::builtins::geometry::geometry_load_builtin;
 
 pub(super) fn load_stl_fixture(path: &std::path::Path, x: f64) -> Value {
+    // The fixture is on the real filesystem; a parallel test that installs a
+    // memory provider would hide it from geometry.load.
+    let _filesystem = runmat_filesystem::provider_override_lock();
     std::fs::write(
         path,
         format!(

@@ -6,6 +6,7 @@ use std::sync::Arc;
 const RETIRED: usize = 1 << (usize::BITS - 1);
 const INDETERMINATE: usize = 1 << (usize::BITS - 2);
 const PUBLISHED: usize = 1 << (usize::BITS - 3);
+#[cfg(any(test, feature = "plot-core"))]
 const SELECTED_FIGURE_CLOSED: usize = 1 << (usize::BITS - 4);
 const SOURCE_DELETED: usize = 1 << (usize::BITS - 5);
 /// With SOURCE_DELETED: the source's Interruptible was 'off' when deleted.
@@ -63,7 +64,8 @@ impl CallbackClaim {
 
     /// Authority of an invocation that already began from this claim: the
     /// claim is live, or its source was deleted while the invocation ran.
-    /// Every build uses it: the editor final-draft phase checks it too.
+    /// Every plot-core build uses it: the editor final-draft phase checks it too.
+    #[cfg(any(test, feature = "plot-core"))]
     pub(super) fn authorizes_running_invocation(&self) -> bool {
         self.is_live() || self.source_deleted_during_invocation()
     }

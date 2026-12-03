@@ -361,6 +361,7 @@ pub use host_dialog::{
 };
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
+#[cfg(feature = "plot-core")]
 pub(crate) use host_inspector::{
     request as request_property_inspector, unavailable as property_inspector_unavailable,
 };

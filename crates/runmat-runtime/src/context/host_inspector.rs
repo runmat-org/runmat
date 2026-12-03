@@ -1,8 +1,10 @@
 //! Property Inspector requests from `inspect` go to the selected application
 //! host. The host draws the panel; edits come back through
 //! `RuntimeContext::apply_property_inspector_edit`.
+#[cfg(feature = "plot-core")]
 use super::RuntimeContext;
 use crate::RuntimeError;
+#[cfg(feature = "plot-core")]
 use std::rc::Rc;
 
 /// One property row of the inspected objects. `value` is `None` when the
@@ -92,6 +94,7 @@ impl PropertyInspectorValue {
     }
 }
 
+#[cfg(feature = "plot-core")]
 pub(crate) async fn request(
     runtime: &RuntimeContext,
     request: Rc<PropertyInspectorRequest>,

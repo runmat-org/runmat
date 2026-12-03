@@ -14,9 +14,12 @@ use runmat_value::Value;
 #[cfg(feature = "plot-core")]
 const GRAPH_COLOR: [f64; 3] = [0.0, 0.447, 0.741];
 /// Distance an edge stops short of the node it points to.
+#[cfg(any(test, feature = "plot-core"))]
 const NODE_GAP: f64 = 0.06;
 /// Length and half-angle (radians) of an edge arrowhead.
+#[cfg(any(test, feature = "plot-core"))]
 const ARROW_LENGTH: f64 = 0.12;
+#[cfg(any(test, feature = "plot-core"))]
 const ARROW_ANGLE: f64 = 0.4;
 
 #[runmat_macros::runtime_builtin(
@@ -143,6 +146,7 @@ pub(super) fn layout(tasks: &[PlanGraphTask]) -> BuiltinResult<GraphLayout> {
 }
 
 /// Edge line segments and arrowheads as one NaN-separated polyline.
+#[cfg(any(test, feature = "plot-core"))]
 pub(super) fn edge_polyline(layout: &GraphLayout) -> (Vec<f64>, Vec<f64>) {
     let (mut xs, mut ys) = (Vec::new(), Vec::new());
     for &(from, to) in &layout.edges {
