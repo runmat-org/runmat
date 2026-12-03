@@ -193,7 +193,7 @@ pub(super) fn clear_registered_plot(
 ) -> Result<(), String> {
     let count = get_state_mut(reg, handle).figure.plot_axes_indices().len();
     if index >= count {
-        return Err("selected optimization chart index was retired".into());
+        return Err("selected chart index was retired".into());
     }
     let mapping: Vec<Option<usize>> = (0..count)
         .map(|old| {
@@ -370,6 +370,66 @@ pub(crate) fn clear_axes_target_for_property(
         }
         state.revision = state.revision.wrapping_add(1);
         state.figure.clone()
+    };
+    retirement.arm();
+    property.notify(handle, &figure, FigureEventKind::Updated)?;
+    Ok(())
+}
+
+/// A graphics object that `delete(h)` removes by its numeric handle.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NumericDeleteTarget {
+    /// A plot child (line, surface, scatter, ...) by its numeric id.
+    Child(u64),
+    /// An Axes and every plot it owns.
+    Axes(FigureHandle, usize),
+}
+
+/// `delete(h)` for a numeric plot child or Axes handle (`plot`, `line` and
+/// `axes` return numbers). The object leaves its Figure in one registry
+/// transaction: later plots on the Figure keep their handles, `isgraphics(h)`
+/// becomes false, and waits on the object end at this commit.
+pub(crate) fn delete_numeric_object_for_property(
+    property: &PropertyMutationTarget,
+    target: NumericDeleteTarget,
+) -> Result<(), FigureError> {
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
+    let (handle, figure) = {
+        let location = match target {
+            NumericDeleteTarget::Child(id) => PropertyLocation::Child(id),
+            NumericDeleteTarget::Axes(handle, index) => PropertyLocation::Axes(handle, index),
+        };
+        let mut reg = property.registry(location)?;
+        let handle = match target {
+            NumericDeleteTarget::Child(id) => {
+                let child = reg
+                    .plot_children
+                    .get(&id)
+                    .ok_or(FigureError::InvalidPlotObjectHandle)?;
+                let handle = child.figure_axes().0;
+                let index = child
+                    .plot_index()
+                    .ok_or(FigureError::InvalidPlotObjectHandle)?;
+                clear_registered_plot(&mut reg, handle, index)
+                    .map_err(|_| FigureError::InvalidPlotObjectHandle)?;
+                handle
+            }
+            NumericDeleteTarget::Axes(handle, index) => {
+                let state = reg
+                    .figures
+                    .get(&handle)
+                    .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
+                validate_axes_index(state, index)?;
+                retire_registered_axes(&mut reg, handle, &[index]);
+                let state = get_state_mut(&mut reg, handle);
+                state.active_axes = state.figure.active_axes_index;
+                handle
+            }
+        };
+        let state = get_state_mut(&mut reg, handle);
+        state.revision = state.revision.wrapping_add(1);
+        (handle, state.figure.clone())
     };
     retirement.arm();
     property.notify(handle, &figure, FigureEventKind::Updated)?;

@@ -300,13 +300,63 @@ fn selected_stored_property_wait_latches_a_transient_commit() {
             Poll::Ready(Err(error))
                 if error.identifier() == Some("RunMat:waitfor:StoredPropertyUnavailable")
         ));
-        for name in ["hiddenLevel", "computed"] {
-            assert!(matches!(
-                wait(name, None).as_mut().poll(&mut cx),
-                Poll::Ready(Err(error))
-                    if error.identifier() == Some("RunMat:waitfor:StoredPropertyUnavailable")
-            ));
+        // waitfor.html: an invalid property name keeps execution blocked.
+        // A private property is not a valid name outside the class.
+        let mut blocked: Vec<_> = ["hiddenLevel", "noSuchProperty"]
+            .map(|name| wait(name, None))
+            .into_iter()
+            .collect();
+        for waiting in &mut blocked {
+            assert!(waiting.as_mut().poll(&mut cx).is_pending());
         }
+        // A dependent property re-runs its getter after each object commit.
+        // This fixture has no get method, so the read is the stored value.
+        let publish_computed = |value: f64| {
+            let Value::HandleObject(handle) = &receiver else {
+                unreachable!("fixture receiver")
+            };
+            let mutation = crate::object::handle_mutation::SelectedHandleMutation::capture(
+                Some(&runtime),
+                handle,
+            )
+            .unwrap();
+            let mut successor = mutation.original().clone();
+            successor.replace_property_unbounded("computed".into(), Value::Num(value));
+            assert!(mutation.publish_object(successor, |_| Ok(())).is_ok());
+        };
+        publish_computed(1.0);
+        assert!(matches!(
+            wait("computed", Some(Value::Num(1.0)))
+                .as_mut()
+                .poll(&mut cx),
+            Poll::Ready(Ok(()))
+        ));
+        let mut computed_change = wait("computed", None);
+        let mut computed_value = wait("computed", Some(Value::Num(5.0)));
+        assert!(computed_change.as_mut().poll(&mut cx).is_pending());
+        assert!(computed_value.as_mut().poll(&mut cx).is_pending());
+        futures::executor::block_on(crate::object::resolve::store_member_traced_in_context(
+            &runtime,
+            receiver.clone(),
+            "level".into(),
+            Value::Int(IntValue::U64(initial)),
+            None,
+        ))
+        .unwrap();
+        // Another property's commit re-runs the getter; its value is unchanged.
+        assert!(computed_change.as_mut().poll(&mut cx).is_pending());
+        assert!(computed_value.as_mut().poll(&mut cx).is_pending());
+        publish_computed(4.0);
+        assert!(matches!(
+            computed_change.as_mut().poll(&mut cx),
+            Poll::Ready(Ok(()))
+        ));
+        assert!(computed_value.as_mut().poll(&mut cx).is_pending());
+        publish_computed(5.0);
+        assert!(matches!(
+            computed_value.as_mut().poll(&mut cx),
+            Poll::Ready(Ok(()))
+        ));
         let mut transient = wait("level", Some(Value::Num(exact_boundary as f64)));
         assert!(transient.as_mut().poll(&mut cx).is_pending());
         for level in [exact_boundary, initial] {
@@ -372,5 +422,12 @@ fn selected_stored_property_wait_latches_a_transient_commit() {
             retired.as_mut().poll(&mut cx),
             Poll::Ready(Ok(()))
         ));
+        // Deleting the object ends the waits on invalid property names.
+        for mut waiting in blocked {
+            assert!(matches!(
+                waiting.as_mut().poll(&mut cx),
+                Poll::Ready(Ok(()))
+            ));
+        }
     });
 }

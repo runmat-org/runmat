@@ -102,7 +102,9 @@ pub(super) async fn try_create(
     .map(Some)
 }
 
-fn project(id: u32, position: [f64; 4], data: &Value) -> BuiltinResult<Preview> {
+/// The bounded preview of `data` for table `id`; also used when `set` replaces
+/// a live table's Data.
+pub(crate) fn project(id: u32, position: [f64; 4], data: &Value) -> BuiltinResult<Preview> {
     if let Some((object, fields)) = live_table_columns(data)? {
         return project_table(id, position, object, fields);
     }

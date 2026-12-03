@@ -211,6 +211,33 @@ impl RuntimeGraphicsCallbackQueue {
             .cloned()
     }
 
+    /// The input lease a waitfor may block on: the foreground owner's, also
+    /// from inside one of its callbacks. A waitfor in a callback blocks on the
+    /// callback's stack (`drive_selected_graphics_wait`), which runs the
+    /// callbacks of later page input until the wait ends. An idle drain
+    /// outside any callback still has no input owner.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    pub(crate) fn selected_wait_host_input(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Option<GraphicsCallbackExecutionIngress> {
+        if (!self.has_active_callback() && self.drain_in_progress())
+            || !self.belongs_to(runtime.local_identity())
+            || !runtime
+                .service_ports()
+                .graphics_callback_queue()
+                .is_some_and(|queue| queue.points_to(self))
+        {
+            return None;
+        }
+        self.0
+            .active_host_input
+            .borrow()
+            .as_ref()
+            .filter(|flight| flight.matches_queue(self, runtime))
+            .cloned()
+    }
+
     #[cfg(any(test, all(feature = "plot-web", target_arch = "wasm32")))]
     pub(crate) async fn wait_for_foreground_host_input_retirement(
         &self,

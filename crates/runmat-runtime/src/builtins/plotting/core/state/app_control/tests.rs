@@ -538,6 +538,29 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
         );
         assert_eq!(read_value(text.value()), chars("beforeTyping"));
         assert!(calls.borrow().is_empty());
+        // waitfor.html: the program stays suspended while the session processes
+        // input. The user's commit ends waits on the edited field, and the
+        // ValueChangingFcn's set ends a wait on another control.
+        let mut commit_changes =
+            pending_control_wait(&runtime, &[text.value().clone(), Value::string("Value")]);
+        let mut commit_equals = pending_control_wait(
+            &runtime,
+            &[
+                text.value().clone(),
+                Value::string("Value"),
+                Value::string("new 🦀"),
+            ],
+        );
+        let mut callback_set = pending_control_wait(
+            &runtime,
+            &[preview_control.value().clone(), Value::string("Value")],
+        );
+        for wait in [&mut commit_changes, &mut commit_equals, &mut callback_set] {
+            assert!(
+                poll_control_wait(wait).is_pending(),
+                "the wait suspends before input"
+            );
+        }
         let before_paint = host.presented.get();
         assert_eq!(
             request_sequence(
@@ -564,6 +587,13 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
             read_value(preview_control.value()),
             chars("preview while typing")
         );
+        for wait in [&mut commit_changes, &mut commit_equals, &mut callback_set] {
+            assert!(
+                control_wait_satisfied(wait),
+                "the input resumes the waiting program"
+            );
+        }
+        drop((commit_changes, commit_equals, callback_set));
         {
             let drafts = drafts.borrow();
             assert_eq!(drafts.len(), 3);
@@ -642,6 +672,15 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
             assert_eq!(calls[3].1, Value::Num(3.5));
             assert_eq!(calls[3].2, empty);
         }
+        let mut redirect_wait = pending_control_wait(
+            &runtime,
+            &[
+                text.value().clone(),
+                Value::string("Value"),
+                chars("callback chose this"),
+            ],
+        );
+        assert!(poll_control_wait(&mut redirect_wait).is_pending());
         let mut redirected = drive_sequence(
             text.value(),
             &[("redirect", Some(GraphicsAppEditorCommit::Enter))],
@@ -656,6 +695,11 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
         assert_eq!(outcome, Err(GraphicsCallbackHostFailure::CallbackFailed));
         assert_eq!(read_value(text.value()), chars("callback chose this"));
         assert_eq!(calls.borrow().len(), 4);
+        assert!(
+            control_wait_satisfied(&mut redirect_wait),
+            "a callback's set during the user's commit resumes the wait"
+        );
+        drop(redirect_wait);
 
         let retire_changing = || assign(text.value(), "ValueChangingFcn", chars(""));
         let mut retired = drive_sequence(
@@ -3609,6 +3653,96 @@ fn selected_control_read_delete_and_slot_reuse_scenario() {
         ])
         .is_err());
         assert_eq!(current_figure_revision(ordinary_handle), Some(before));
+        // waitfor.html on classic uicontrols: Value is the numeric Min/Max
+        // endpoint that get reports, and String is observable. A classic edit
+        // has no Value.
+        {
+            let assign = |control: &Value, name: &str, value: Value| {
+                futures::executor::block_on(
+                    crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
+                        Some(&runtime),
+                        control,
+                        FunctionArgumentView::from_slice(&[Value::from(name), value]),
+                        "set",
+                    ),
+                )
+                .unwrap()
+                .unwrap();
+            };
+            let toggle = make_classic(&[
+                Value::from("Style"),
+                Value::from("togglebutton"),
+                Value::from("Min"),
+                Value::Num(-2.0),
+                Value::from("Max"),
+                Value::Num(7.0),
+                Value::from("Value"),
+                Value::Num(7.0),
+            ])
+            .unwrap();
+            let toggle = toggle.value().clone();
+            let edit = make_classic(&[
+                Value::from("Style"),
+                Value::from("edit"),
+                Value::from("String"),
+                Value::from("a"),
+            ])
+            .unwrap();
+            let edit = edit.value().clone();
+            assert!(control_wait_satisfied(&mut pending_control_wait(
+                &runtime,
+                &[toggle.clone(), Value::from("Value"), Value::Num(7.0)],
+            )));
+            let mut value_equals = pending_control_wait(
+                &runtime,
+                &[toggle.clone(), Value::from("Value"), Value::Num(-2.0)],
+            );
+            let mut value_changes =
+                pending_control_wait(&runtime, &[toggle.clone(), Value::from("Value")]);
+            let mut string_changes =
+                pending_control_wait(&runtime, &[toggle.clone(), Value::from("String")]);
+            let mut edit_equals = pending_control_wait(
+                &runtime,
+                &[edit.clone(), Value::from("String"), Value::from("typed")],
+            );
+            for wait in [
+                &mut value_equals,
+                &mut value_changes,
+                &mut string_changes,
+                &mut edit_equals,
+            ] {
+                assert!(poll_control_wait(wait).is_pending());
+            }
+            assign(&toggle, "Value", Value::Num(-2.0));
+            assert!(control_wait_satisfied(&mut value_equals));
+            assert!(control_wait_satisfied(&mut value_changes));
+            assign(&toggle, "String", Value::from("Go"));
+            assert!(control_wait_satisfied(&mut string_changes));
+            assign(&edit, "String", Value::from("typed"));
+            assert!(control_wait_satisfied(&mut edit_equals));
+            // get has no Value on a classic edit and no Text on a classic
+            // control: waitfor.html keeps an invalid name blocked until the
+            // control is deleted.
+            let mut invalid_names = [
+                pending_control_wait(&runtime, &[edit.clone(), Value::from("Value")]),
+                pending_control_wait(&runtime, &[toggle.clone(), Value::from("Text")]),
+                pending_control_wait(&runtime, &[toggle.clone(), Value::from("NoSuchName")]),
+            ];
+            assign(&toggle, "String", Value::from("Again"));
+            for wait in &mut invalid_names {
+                assert!(poll_control_wait(wait).is_pending());
+            }
+            drop((value_equals, value_changes, string_changes, edit_equals));
+            for control in [&toggle, &edit] {
+                assert!(futures::executor::block_on(try_delete(Some(&runtime), control)).unwrap());
+            }
+            for wait in &mut invalid_names {
+                assert!(matches!(
+                    poll_control_wait(wait),
+                    Poll::Ready(Ok(FigureWaitOutcome::Retired))
+                ));
+            }
+        }
         let classic_toggle = make_classic(&[
             Value::from("Value"),
             Value::Num(7.0),
@@ -7336,11 +7470,12 @@ fn app_control_text_value_and_limits_waits_latch_matching_commits() {
         assert!(poll_wait(limits_equal.as_mut()).is_pending());
         set_property(numeric.value(), "Limits", limits());
         assert!(satisfied(poll_wait(limits_equal.as_mut())));
-        // A label has no Limits.
-        assert!(matches!(
-            poll_wait(wait(&[label.value().clone(), Value::from("Limits")]).as_mut()),
-            Poll::Ready(Err(_))
-        ));
+        // A label has no Limits. waitfor.html: an invalid property name
+        // keeps execution blocked; deleting the control ends the wait below.
+        let mut no_limits = wait(&[label.value().clone(), Value::from("Limits")]);
+        assert!(poll_wait(no_limits.as_mut()).is_pending());
+        set_property(label.value(), "Text", Value::from("still no Limits"));
+        assert!(poll_wait(no_limits.as_mut()).is_pending());
 
         // The three-argument form returns when the control is deleted.
         let mut never = wait(&[
@@ -7354,5 +7489,47 @@ fn app_control_text_value_and_limits_waits_latch_matching_commits() {
             poll_wait(never.as_mut()),
             Poll::Ready(Ok(FigureWaitOutcome::Retired))
         ));
+        assert!(matches!(
+            poll_wait(no_limits.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::Retired))
+        ));
     })
+}
+
+type PendingControlWait<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = BuiltinResult<FigureWaitOutcome>> + 'a>>;
+
+/// Enter `waitfor(control, ...)` through the selected host the way the
+/// builtin does, without driving it: the caller polls it like a suspended
+/// program between host events.
+fn pending_control_wait<'a>(runtime: &'a RuntimeContext, args: &[Value]) -> PendingControlWait<'a> {
+    let args = crate::call::BuiltinArguments::from_borrowed(args, Some(runtime)).unwrap();
+    Box::pin(async move {
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        {
+            runtime.wait_for_selected_app_control_arguments(args).await
+        }
+        #[cfg(not(all(feature = "gui", not(target_arch = "wasm32"))))]
+        {
+            match wait::AppControlWaitRequest::prepare(runtime, args)? {
+                Some(request) => request.observe(runtime).await,
+                None => Ok(FigureWaitOutcome::Retired),
+            }
+        }
+    })
+}
+
+fn poll_control_wait(
+    wait: &mut PendingControlWait<'_>,
+) -> std::task::Poll<BuiltinResult<FigureWaitOutcome>> {
+    let waker = futures::task::noop_waker();
+    wait.as_mut()
+        .poll(&mut std::task::Context::from_waker(&waker))
+}
+
+fn control_wait_satisfied(wait: &mut PendingControlWait<'_>) -> bool {
+    matches!(
+        poll_control_wait(wait),
+        std::task::Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+    )
 }

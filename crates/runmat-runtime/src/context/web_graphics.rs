@@ -54,10 +54,17 @@ where
 {
     let (observer, complete) = prepare()?;
     if complete() {
-        Ok(Box::pin(observer))
-    } else {
-        Err(foreground_wait_unavailable())
+        return Ok(Box::pin(observer));
     }
+    // A plot child or uitable compares its admitted value after `get`
+    // reads it, so its first poll can settle without host input.
+    let mut observer = Box::pin(observer);
+    Ok(Box::pin(std::future::poll_fn(move |cx| {
+        match observer.as_mut().poll(cx) {
+            Poll::Ready(result) => Poll::Ready(result),
+            Poll::Pending => Poll::Ready(Err(foreground_wait_unavailable())),
+        }
+    })))
 }
 
 /// A newly mounted canvas issued by the selected embedding host. Its release
@@ -528,14 +535,16 @@ impl WebGraphicsAttachment {
                 .into_runtime_error_in_context(Some(runtime)));
         }
         self.0.check(runtime)?;
-        let driver = if !self.is_selected(runtime)
-            || runtime.execution_assignment().is_some()
-            || runtime.graphics_callback_mutation().is_some()
-        {
+        let driver = if !self.is_selected(runtime) || runtime.execution_assignment().is_some() {
             None
         } else {
             self.0.callbacks.upgrade().and_then(|queue| {
-                let flight = queue.selected_foreground_host_input(runtime)?;
+                // A callback's mutation scope is selected only while that
+                // callback runs on this queue.
+                if runtime.graphics_callback_mutation().is_some() && !queue.has_active_callback() {
+                    return None;
+                }
+                let flight = queue.selected_wait_host_input(runtime)?;
                 Some((queue, flight))
             })
         };
@@ -558,33 +567,41 @@ impl WebGraphicsAttachment {
         // of the owning registry observer, never host or user code.
         let surface = selected.port.watch_lifetime(runtime, figure, complete)?;
         Ok(Box::pin(async move {
-            let mut observer = std::pin::pin!(observer);
-            let observe = std::future::poll_fn(|cx| {
-                if runtime.is_cancelled() {
-                    return Poll::Ready(Err(crate::execution::ExecutionServiceError::Cancelled
-                        .into_runtime_error_in_context(Some(runtime))));
+            // Inside a callback the wait blocks on that callback's stack and
+            // runs the callbacks of later input (waitfor.html: the program
+            // keeps processing callbacks while it waits).
+            let wait = async {
+                let mut observer = std::pin::pin!(observer);
+                let observe = std::future::poll_fn(|cx| {
+                    if runtime.is_cancelled() {
+                        return Poll::Ready(Err(
+                            crate::execution::ExecutionServiceError::Cancelled
+                                .into_runtime_error_in_context(Some(runtime)),
+                        ));
+                    }
+                    if !flight.matches_queue(&queue, runtime) {
+                        return Poll::Ready(Err(foreground_wait_unavailable()));
+                    }
+                    if surface.poll_loss(cx).is_ready() {
+                        return Poll::Ready(Err(wait_error(
+                            "RunMat:waitfor:BrowserSurfaceRetired",
+                            "waitfor: the selected Browser canvas detached or changed binding",
+                        )));
+                    }
+                    observer.as_mut().poll(cx)
+                });
+                let retired = queue.wait_for_foreground_host_input_retirement(runtime, &flight);
+                futures::pin_mut!(observe, retired);
+                match select(observe, retired).await {
+                    Either::Left((result, _)) => result,
+                    Either::Right(((), _)) if runtime.is_cancelled() => {
+                        Err(crate::execution::ExecutionServiceError::Cancelled
+                            .into_runtime_error_in_context(Some(runtime)))
+                    }
+                    Either::Right(((), _)) => Err(foreground_wait_unavailable()),
                 }
-                if !flight.matches_queue(&queue, runtime) {
-                    return Poll::Ready(Err(foreground_wait_unavailable()));
-                }
-                if surface.poll_loss(cx).is_ready() {
-                    return Poll::Ready(Err(wait_error(
-                        "RunMat:waitfor:BrowserSurfaceRetired",
-                        "waitfor: the selected Browser canvas detached or changed binding",
-                    )));
-                }
-                observer.as_mut().poll(cx)
-            });
-            let retired = queue.wait_for_foreground_host_input_retirement(runtime, &flight);
-            futures::pin_mut!(observe, retired);
-            match select(observe, retired).await {
-                Either::Left((result, _)) => result,
-                Either::Right(((), _)) if runtime.is_cancelled() => {
-                    Err(crate::execution::ExecutionServiceError::Cancelled
-                        .into_runtime_error_in_context(Some(runtime)))
-                }
-                Either::Right(((), _)) => Err(foreground_wait_unavailable()),
-            }
+            };
+            queue.drive_selected_graphics_wait(runtime, wait).await
         }))
     }
 }
@@ -747,6 +764,18 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         &'a self,
         runtime: &'a RuntimeContext,
         request: AxesWaitRequest,
+    ) -> Result<WebGraphicsWait<'a>, RuntimeError> {
+        let (figure, scene) = request.parent_scene();
+        let (figure, scene) = (figure.clone(), scene.clone());
+        self.prepare_selected_wait(runtime, &figure, &scene, || {
+            request.prepare_browser(runtime)
+        })
+    }
+
+    fn prepare_web_child_wait<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        request: ChildWaitRequest,
     ) -> Result<WebGraphicsWait<'a>, RuntimeError> {
         let (figure, scene) = request.parent_scene();
         let (figure, scene) = (figure.clone(), scene.clone());

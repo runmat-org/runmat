@@ -1698,9 +1698,13 @@ fn update_frame_with_properties<T>(
                 ))]
                 {
                     wakeups = before.map(|before| {
-                        entry
-                            .waiters
-                            .latch_commit(original, &before, original, &entry.properties)
+                        entry.waiters.latch_commit(
+                            original,
+                            &before,
+                            original,
+                            &entry.properties,
+                            entry.class == runmat_types::standard::UI_CONTROL,
+                        )
                     });
                 }
                 displaced
@@ -1822,7 +1826,12 @@ fn commit_control_update<T>(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
-    let wakeups = latch_control_waiters(state, source, scene.figure(), Some(slot), language_before);
+    let wakeups = latch_control_waiters(
+        state,
+        source,
+        scene.figure(),
+        language_before.map(|language| (slot, language)),
+    );
     drop(guard);
     #[cfg(any(
         test,
@@ -1840,18 +1849,25 @@ fn commit_control_update<T>(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
+/// Latches the waiters of every control whose committed frame changed. The
+/// updated control's language properties were replaced before this call, so
+/// its caller passes the snapshot taken before the replacement; that control
+/// latches even when its frame is unchanged.
 fn latch_control_waiters(
     state: &mut FigureState,
     before: &Figure,
     after: &Figure,
-    committed: Option<u32>,
-    mut committed_language: Option<wait::LanguageSnapshot>,
+    updated: Option<(u32, wait::LanguageSnapshot)>,
 ) -> Vec<wait::ControlWakeups> {
     let mut ready = Vec::new();
     let mut original = [None; runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE];
     for frame in before.app_control_frames() {
         original[frame.slot as usize] = Some(frame);
     }
+    let (updated_slot, mut updated_language) = match updated {
+        Some((slot, language)) => (Some(slot), Some(language)),
+        None => (None, None),
+    };
     for frame in after.app_control_frames() {
         let Some(entry) = state
             .app_controls
@@ -1860,25 +1876,24 @@ fn latch_control_waiters(
         else {
             continue;
         };
-        let Some(previous) = original[frame.slot as usize] else {
+        let Some(before) = original[frame.slot as usize] else {
             continue;
         };
-        // The committed control may change only language properties (Tag,
-        // HandleVisibility, edit-field Value); siblings change only frames
-        // (a grouped radio selection), so their language is unchanged.
-        let language = if committed == Some(frame.slot) {
-            committed_language.take()
-        } else if previous != frame {
+        let language_before = if updated_slot == Some(frame.slot) {
+            updated_language.take()
+        } else if before != frame {
             entry.waiters.capture_language(&entry.properties)
         } else {
             None
         };
-        if let Some(language) = language {
-            ready.push(
-                entry
-                    .waiters
-                    .latch_commit(previous, &language, frame, &entry.properties),
-            );
+        if let Some(language_before) = language_before {
+            ready.push(entry.waiters.latch_commit(
+                before,
+                &language_before,
+                frame,
+                &entry.properties,
+                entry.class == runmat_types::standard::UI_CONTROL,
+            ));
         }
     }
     ready
@@ -2376,7 +2391,7 @@ impl Drop for UnreturnedControl<'_> {
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32")
             ))]
-            let wakeups = latch_control_waiters(state, &original, &restored, None, None);
+            let wakeups = latch_control_waiters(state, &original, &restored, None);
             #[cfg(not(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),

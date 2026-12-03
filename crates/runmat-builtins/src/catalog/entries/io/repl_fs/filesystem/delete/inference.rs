@@ -12,6 +12,7 @@ enum KnownRoute {
     Files,
     Handles,
     Pool,
+    GraphicsNumbers,
     Unknown,
     Invalid,
 }
@@ -27,6 +28,9 @@ fn route(kind: &ValueKindFact) -> KnownRoute {
         }
         ValueKindFact::Object(_) => KnownRoute::Unknown,
         ValueKindFact::Execution(ExecutionFact::Pool) => KnownRoute::Pool,
+        // Numbers are graphics handles (`plot`, `line`, `axes`, `figure`);
+        // the runtime checks that each one names a live object.
+        ValueKindFact::Numeric(_) => KnownRoute::GraphicsNumbers,
         ValueKindFact::Unknown | ValueKindFact::Composite(_) => KnownRoute::Unknown,
         _ => KnownRoute::Invalid,
     }
@@ -121,7 +125,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         if *route == KnownRoute::Invalid {
             diagnostics.push(argument_error(
                 "RM-CATALOG-DELETE-TARGET",
-                "delete accepts filenames, handle objects, listeners, or a pool",
+                "delete accepts filenames, handle objects, numeric graphics handles, listeners, or a pool",
                 index,
             ));
         }
@@ -146,7 +150,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
-    if routes.contains(&KnownRoute::Files) && routes.contains(&KnownRoute::Handles) {
+    if routes.contains(&KnownRoute::Files)
+        && (routes.contains(&KnownRoute::Handles) || routes.contains(&KnownRoute::GraphicsNumbers))
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-DELETE-MIXED",
             "delete cannot mix proven filename and handle inputs",

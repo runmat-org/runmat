@@ -354,17 +354,37 @@ async fn set_selected_properties_with_runtime(
             Ok(PropertySetOutcome::Complete)
         }
         GraphicsReceiverKind::UiTable { .. } => {
-            if args.len() == 2
-                && crate::builtins::common::arg_tokens::scalar_keyword_eq(
-                    &args[0], "Layout", builtin,
-                )?
-            {
-                super::super::state::app_table::reaccept_layout(
-                    runtime, &selection, &args[1], builtin,
-                )?;
-                return Ok(PropertySetOutcome::Complete);
+            use crate::builtins::common::arg_tokens::scalar_keyword_eq;
+            if args.is_empty() || !args.len().is_multiple_of(2) {
+                return Err(property_unavailable(builtin));
             }
-            Err(property_unavailable(builtin))
+            // Check every name before the first change.
+            for pair in (0..args.len()).step_by(2) {
+                if !scalar_keyword_eq(&args[pair], "Layout", builtin)?
+                    && !scalar_keyword_eq(&args[pair], "Data", builtin)?
+                {
+                    return Err(property_unavailable(builtin));
+                }
+            }
+            for pair in (0..args.len()).step_by(2) {
+                if scalar_keyword_eq(&args[pair], "Data", builtin)? {
+                    super::super::state::app_table::styles::set_data(
+                        runtime,
+                        &selection,
+                        &args[pair + 1],
+                        builtin,
+                    )
+                    .await?;
+                } else {
+                    super::super::state::app_table::reaccept_layout(
+                        runtime,
+                        &selection,
+                        &args[pair + 1],
+                        builtin,
+                    )?;
+                }
+            }
+            Ok(PropertySetOutcome::Complete)
         }
         #[cfg(not(any(test, feature = "app-ui")))]
         GraphicsReceiverKind::Menu => Err(property_unavailable(builtin)),

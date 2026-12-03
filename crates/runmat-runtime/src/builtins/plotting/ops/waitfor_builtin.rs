@@ -82,8 +82,38 @@ pub async fn waitfor_builtin(
             "waitfor: expected a graphics or handle object",
         ));
     }
+    // `plot`, `line`, `axes` and the other constructors return numbers in
+    // RunMat; a number that names a live child or Axes waits on that exact
+    // object. A Figure number keeps the Figure owner's numeric path.
+    let (kind, arguments) = match numeric_object(&arguments[0]) {
+        Some(object) => {
+            let kind = graphics_kind(&object);
+            let object = crate::execution::RootedValue::in_context(object, &runtime)?;
+            let mut arguments = arguments;
+            arguments.pop_front();
+            (kind, arguments.try_insert_in_context(0, object, &runtime)?)
+        }
+        None => (kind, arguments),
+    };
     route(&runtime, kind, graphics, arguments).await?;
     empty(&runtime)
+}
+
+/// The issued graphics object for a numeric plot child, decoration or Axes
+/// handle; `None` for Figure numbers, the root and non-numeric values.
+fn numeric_object(value: &Value) -> Option<Value> {
+    use super::properties::{resolve_plot_handle, PlotHandle};
+    use super::state;
+    let scalar = super::op_common::handles::numeric_handle_scalar(value)?;
+    let receiver = match resolve_plot_handle(value, BUILTIN).ok()? {
+        PlotHandle::PlotChild(..) if state::is_decoration_alias(scalar) => {
+            state::live_decoration_receiver(scalar)?
+        }
+        PlotHandle::PlotChild(id, _) => state::existing_plot_child_graphics_receiver(id as u64)?,
+        PlotHandle::Axes(figure, index) => state::axes_graphics_receiver(figure, index).ok()??,
+        _ => return None,
+    };
+    state::graphics_receiver_object(receiver).ok()?
 }
 
 fn empty(runtime: &RuntimeContext) -> BuiltinResult<Value> {
@@ -124,6 +154,12 @@ async fn route(
             .wait_for_selected_app_control_arguments(arguments)
             .await
             .map(|_| ()),
+        Some(GraphicsReceiverKind::PlotChild { .. } | GraphicsReceiverKind::UiTable { .. }) => {
+            runtime
+                .wait_for_selected_child_arguments(arguments)
+                .await
+                .map(|_| ())
+        }
         Some(_) => Err(unsupported_object()),
     }
 }
@@ -154,7 +190,7 @@ async fn route(
 fn unsupported_object() -> RuntimeError {
     error(
         "RunMat:waitfor:UnsupportedObject",
-        "waitfor: this graphics object type cannot be observed yet; use its Figure, Axes or app control",
+        "waitfor: menus and grid layout options cannot be observed yet; wait on their Figure",
     )
 }
 

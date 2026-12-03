@@ -129,6 +129,7 @@ fn axes_condition(
             )
         })
         .transpose()
+        .map(Option::flatten)
 }
 
 fn figure_arguments(
@@ -144,6 +145,42 @@ fn figure_arguments(
         Some(property) => figure_wait_condition(property, arguments.get(2))?,
     };
     Ok((selected, condition))
+}
+
+/// A plot child (line, surface, text, patch, image, ...) or a uitable.
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+fn is_child_or_table(value: &Value) -> bool {
+    handle_graphics_receiver_matches(value, |_, receiver| {
+        matches!(
+            receiver.kind(),
+            GraphicsReceiverKind::PlotChild { .. } | GraphicsReceiverKind::UiTable { .. }
+        )
+    })
+}
+
+/// `Ok(None)`: the object was deleted before the wait was admitted.
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+fn child_request(
+    runtime: &RuntimeContext,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<Option<crate::context::ChildWaitRequest>> {
+    require_argument_count(&arguments)?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        BUILTIN,
+        "waiting for a graphics object requires an unbounded workspace",
+    )?;
+    if runtime.is_cancelled() {
+        return Err(crate::execution::ExecutionServiceError::Cancelled
+            .into_runtime_error_in_context(Some(runtime)));
+    }
+    let Ok(Some(selected)) = select_graphics_property(&arguments[0], BUILTIN) else {
+        return Ok(None);
+    };
+    crate::context::ChildWaitRequest::prepare(runtime, selected, arguments).map(Some)
 }
 
 fn require_argument_count(arguments: &BuiltinArguments) -> BuiltinResult<()> {
@@ -193,6 +230,22 @@ impl RuntimeContext {
             .require_graphics_presentation(BUILTIN)
             .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
         host.prepare_native_axes_wait(self, request)?.await
+    }
+
+    /// Wait for a plot child or uitable through its parent native window.
+    #[doc(hidden)]
+    pub async fn wait_for_selected_child_arguments(
+        &self,
+        arguments: BuiltinArguments,
+    ) -> BuiltinResult<FigureWaitOutcome> {
+        let Some(request) = child_request(self, arguments)? else {
+            return Ok(FigureWaitOutcome::Retired);
+        };
+        let host = self
+            .service_ports()
+            .require_graphics_presentation(BUILTIN)
+            .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+        host.prepare_native_child_wait(self, request)?.await
     }
 
     /// Observe a control through its existing native window and callback lane.
@@ -295,6 +348,12 @@ impl RuntimeContext {
                 let request = crate::context::AxesWaitRequest::prepare(self, selected, arguments, condition)?;
                 return host()?.prepare_web_axes_wait(self, request)?.await.map(|_| ());
             }
+            if is_child_or_table(receiver) {
+                let Some(request) = child_request(self, arguments)? else {
+                    return Ok(());
+                };
+                return host()?.prepare_web_child_wait(self, request)?.await.map(|_| ());
+            }
             if handle_graphics_receiver_matches(receiver, |_, receiver| {
                 matches!(receiver.kind(), GraphicsReceiverKind::AppControl { .. })
             }) {
@@ -323,7 +382,7 @@ impl RuntimeContext {
             }
             if !self.service_ports().graphics_callback_queue()
                 .and_then(|queue| queue.upgrade())
-                .is_some_and(|queue| queue.selected_foreground_host_input(self).is_some())
+                .is_some_and(|queue| queue.selected_wait_host_input(self).is_some())
             {
                 return Err(build_runtime_error(
                     "waitfor: the original Browser foreground input driver is unavailable",
@@ -373,12 +432,13 @@ mod browser_tests {
             Some("RunMat:waitfor:BrowserSurfaceRetired")
         );
         assert!(!figure_receiver_retired(&receiver));
+        // An invalid property name waits for close, like `live` above.
         assert_eq!(
-            wait(&[object.clone(), Value::string("Color")])
+            wait(&[object.clone(), Value::string("NoSuchProperty")])
                 .await
                 .unwrap_err()
                 .identifier(),
-            Some("RunMat:waitfor:PropertyUnavailable")
+            Some("RunMat:waitfor:BrowserSurfaceRetired")
         );
         assert_eq!(
             wait(std::slice::from_ref(&axes))
@@ -591,12 +651,12 @@ mod tests {
                 .to_string()
                 .contains("4-element numeric vector")
         );
-        assert_eq!(
-            await_args(&[original.clone(), Value::string("Color")])
-                .unwrap_err()
-                .identifier(),
-            Some("RunMat:waitfor:PropertyUnavailable")
-        );
+        // waitfor.html: an invalid property name keeps execution blocked,
+        // so the Figure form waits only for the Figure to close.
+        assert!(matches!(
+            figure_wait_condition(&Value::string("NoSuchProperty"), Some(&Value::Num(1.0))),
+            Ok(FigureWaitCondition::Close)
+        ));
         let start_axes_wait = |args: &[Value]| {
             let arguments = BuiltinArguments::from_borrowed(args, Some(&runtime)).unwrap();
             runtime.wait_for_selected_axes_arguments(arguments)
@@ -604,12 +664,32 @@ mod tests {
         let wakes = Arc::new(Wakes::default());
         let waker = std::task::Waker::from(wakes.clone());
         let mut cx = Context::from_waker(&waker);
-        assert!(matches!(
-            Box::pin(start_axes_wait(&[axes.clone(), Value::string("Children")]))
-                .as_mut()
-                .poll(&mut cx),
-            Poll::Ready(Err(_))
-        ));
+        // waitfor.html: an invalid property name keeps execution blocked
+        // with no error. Cancelling the run (Ctrl-C, stop, run cancel) ends it.
+        {
+            let blocked = runmat_execution::CancellationSource::new();
+            let blocked_runtime = runtime.clone().with_cancellation_token(blocked.token());
+            let noop = &mut Context::from_waker(futures::task::noop_waker_ref());
+            let names = [
+                [axes.clone(), Value::string("NoSuchProperty")],
+                [axes.clone(), Value::string("Children")],
+            ];
+            let mut waits: Vec<_> = names
+                .iter()
+                .map(|args| {
+                    let args =
+                        BuiltinArguments::from_borrowed(args, Some(&blocked_runtime)).unwrap();
+                    Box::pin(blocked_runtime.wait_for_selected_axes_arguments(args))
+                })
+                .collect();
+            for wait in &mut waits {
+                assert!(wait.as_mut().poll(noop).is_pending());
+            }
+            blocked.cancel(runmat_execution::CancellationReason::User);
+            for wait in &mut waits {
+                assert!(matches!(wait.as_mut().poll(noop), Poll::Ready(Err(_))));
+            }
+        }
 
         // Observe the same normalized scalar as canonical get/set and latch
         // the first matching transaction even if it changes back before poll.
@@ -693,7 +773,8 @@ mod tests {
             .as_mut()
             .poll(property_cx)
             .is_pending());
-        assert_eq!(host.axes_calls.get(), 6);
+        // Two of these are the cancelled invalid-name waits above.
+        assert_eq!(host.axes_calls.get(), 8);
 
         // A held plot writes without clearing the Axes first. Its exact line
         // receipt must still pass through the same scene commit observer.
@@ -893,12 +974,13 @@ mod tests {
                 .unwrap(),
             )
         };
-        assert!(matches!(
-            Box::pin(start_axes_wait(&[axes.clone(), Value::string("YTickLabel")]))
-                .as_mut().poll(property_cx),
-            Poll::Ready(Err(error))
-                if error.identifier() == Some("RunMat:waitfor:PropertyUnavailable")
-        )); // automatic labels
+        // Automatic labels are formatted from the ticks of the same committed
+        // scene, so a change to manual labels ends the wait.
+        let mut y_automatic = Box::pin(start_axes_wait(&[
+            axes.clone(),
+            Value::string("YTickLabel"),
+        ]));
+        assert!(y_automatic.as_mut().poll(property_cx).is_pending());
         let mut x_changed = Box::pin(start_axes_wait(&[
             axes.clone(),
             Value::string("XTickLabel"),
@@ -920,6 +1002,11 @@ mod tests {
             Value::string("vertical"),
         ]);
         drop(previous_scene);
+        assert!(matches!(
+            y_automatic.as_mut().poll(property_cx),
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+        ));
+        drop(y_automatic);
         let read = |property| {
             futures::executor::block_on(super::super::properties::get_receiver_properties(
                 &axes,
@@ -961,11 +1048,9 @@ mod tests {
                 Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
             ));
         }
-        assert!(matches!(
-            x_lost.as_mut().poll(property_cx),
-            Poll::Ready(Err(error))
-                if error.identifier() == Some("RunMat:waitfor:PropertyUnavailable")
-        ));
+        // Returning to automatic labels formats new labels; they do not
+        // equal the never-committed value.
+        assert!(x_lost.as_mut().poll(property_cx).is_pending());
         drop((x_changed, x_match, y_changed, x_lost));
         assert!(
             ledger.snapshot().live_reserved_bytes > 0,
@@ -1199,3 +1284,7 @@ mod tests {
         close_figure(Some(figure)).unwrap();
     }
 }
+
+#[cfg(all(test, feature = "gui", not(target_arch = "wasm32")))]
+#[path = "waitfor/child_tests.rs"]
+mod child_tests;

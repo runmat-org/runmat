@@ -305,3 +305,41 @@ fn replacement_builder_rebases_other_axes_before_appending_new_plot() {
         Some(0)
     );
 }
+
+/// delete(h) with a numeric line handle removes that line only; a later
+/// line on the same axes keeps its handle and data at its new scene index.
+#[test]
+fn numeric_delete_removes_one_line_and_rebases_its_neighbor() {
+    let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+    reset_plot_state();
+    let mut figure = Figure::new();
+    let removed_index = figure.add_line_plot_on_axes(line(10.), 0);
+    let survivor_index = figure.add_line_plot_on_axes(line(20.), 0);
+    let handle = import_figure(figure);
+    let removed = register_line_handle(handle, 0, removed_index);
+    let survivor = register_line_handle(handle, 0, survivor_index);
+    let removed_receiver = plot_child_graphics_receiver(removed as u64)
+        .unwrap()
+        .expect("removed child");
+    delete_numeric_object_for_property(
+        &PropertyMutationTarget::alias(),
+        NumericDeleteTarget::Child(removed as u64),
+    )
+    .unwrap();
+    assert!(plot_child_handle_snapshot(removed).is_err());
+    assert!(!graphics_receiver_valid(&removed_receiver));
+    assert_eq!(
+        plot_child_handle_snapshot(survivor).unwrap().plot_index(),
+        Some(0)
+    );
+    let target = resolve_plot_handle(&Value::Num(survivor), "get").unwrap();
+    let Value::Tensor(y) = get_properties(target, Some("YData"), "get").unwrap() else {
+        panic!("YData");
+    };
+    assert_eq!(y.materialize_f64(), vec![20., 21.]);
+    {
+        let reg = registry();
+        assert_eq!(reg.figures[&handle].figure.plots().count(), 1);
+    }
+    assert!(resolve_plot_handle(&Value::Num(removed), "get").is_err());
+}

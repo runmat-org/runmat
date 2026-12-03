@@ -751,6 +751,387 @@ end
     assert!(run.error.is_none(), "{:?}", run.error);
 }
 
+/// waitfor.html: the three documented forms return in the browser when the
+/// app-control property already matches (Text, edit-field Value, Limits and
+/// check-box Value), and immediately for a deleted control or line, a closed Figure
+/// or an invalid handle. These outcomes need no foreground app input; a wait
+/// that would have to suspend in a run without that input reports it.
+#[wasm_bindgen_test(async)]
+async fn waitfor_documented_forms_return_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let _bound = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Wait', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+lbl = uilabel(fig, 'Text', 'Done');
+waitfor(lbl, 'Text', 'Done');
+ef = uieditfield(fig, 'numeric', 'Value', 5, 'Limits', [0 10]);
+waitfor(ef, 'Value', 5);
+waitfor(ef, 'Limits', [0 10]);
+tf = uieditfield(fig, 'Value', 'ok');
+waitfor(tf, 'Value', 'ok');
+cb = uicheckbox(fig, 'Value', true);
+waitfor(cb, 'Value', 1);
+ax = uiaxes(fig);
+ln = plot(ax, [1 2], [3 4]);
+waitfor(ln, 'YData', [3 4]);
+waitfor(ln, ' linewidth ', ln.LineWidth);
+t = uitable(fig, 'Data', [1 2; 3 4]);
+waitfor(t, 'Data', [1 2; 3 4]);
+set(t, 'Data', [5 6 7]);
+assert(isequal(t.Data, [5 6 7]));
+t.Data = [8; 9];
+waitfor(t, 'Data', [8; 9]);
+delete(ln);
+assert(~isgraphics(ln));
+assert(isempty(ax.Children));
+waitfor(ln);
+waitfor(ln, 'YData');
+waitfor(ln, 'NoSuchProperty', 1);
+delete(t);
+waitfor(t, 'Data');
+delete(lbl);
+waitfor(lbl);
+waitfor(lbl, 'Text');
+waitfor(lbl, 'Text', 'never');
+f = figure('Visible', 'off');
+close(f);
+waitfor(f);
+waitfor(f, 'Visible');
+waitfor(f, 'Visible', 'on');
+waitfor(98765);
+caught = false;
+try
+    waitfor(tf, 'Value', 'other');
+catch err
+    caught = strcmp(err.identifier, 'RunMat:waitfor:BrowserForegroundUnavailable');
+end
+assert(caught);
+% An invalid property name blocks (waitfor.html); without page input this
+% run cannot be unblocked, so it reports the missing input driver.
+caught = false;
+try
+    waitfor(cb, 'NoSuchProperty');
+catch err
+    caught = strcmp(err.identifier, 'RunMat:waitfor:BrowserForegroundUnavailable');
+end
+assert(caught);
+caught = false;
+try
+    waitfor('not a handle');
+catch err
+    caught = strcmp(err.identifier, 'RunMat:waitfor:InvalidArguments');
+end
+assert(caught);
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+}
+
+/// waitfor.html: "If the specified property name is invalid, execution
+/// remains blocked." The run stays in waitfor until it is cancelled.
+#[wasm_bindgen_test(async)]
+async fn waitfor_invalid_property_name_blocks_until_the_run_is_cancelled() {
+    use serde::Serialize as _;
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (_canvas, _surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Blocked', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let script = r#"
+ln = plot(uiaxes(fig), [1 2], [3 4]);
+drawnow;
+waitfor(ln, 'NoSuchProperty');
+error('waitfor returned for an invalid property name');
+"#;
+    let request = serde_json::json!({
+        "source": {"kind": "text", "name": "<waitfor-invalid-name>", "text": script},
+        "allowActiveAppGraphicsInput": true,
+    })
+    .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+    .unwrap();
+    let mut execution = Box::pin(runtime.execute_request_js(request));
+    use futures::future::{select, Either};
+    if let Either::Left((ended, _)) =
+        select(execution.as_mut(), Box::pin(wait_for_frames(30))).await
+    {
+        panic!("the run left waitfor before it was cancelled: {ended:?}")
+    }
+    runtime.cancel_execution();
+    let ended = execution.await;
+    let cancelled = match ended {
+        Err(_) => true,
+        Ok(value) => serde_wasm_bindgen::from_value::<FigureExecution>(value)
+            .map(|ended| ended.error.is_some())
+            .unwrap_or(true),
+    };
+    assert!(cancelled, "the cancelled run reports cancellation");
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ActivePointerSelection {
+    run_generation: u32,
+    surface_epoch: u32,
+}
+
+/// Deliver one left click to the running command through the page's active
+/// app-input sideband. Returns whether the click reached a control.
+async fn click_running_app(
+    runtime: &runmat_wasm::RunMatWasm,
+    surface: u32,
+    x: f64,
+    y: f64,
+) -> bool {
+    try_click_running_app(runtime, surface, x, y)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// The same click; an input the run refuses is returned as text.
+async fn try_click_running_app(
+    runtime: &runmat_wasm::RunMatWasm,
+    surface: u32,
+    x: f64,
+    y: f64,
+) -> Result<bool, String> {
+    let selection: ActivePointerSelection = serde_wasm_bindgen::from_value(
+        runtime
+            .capture_active_app_graphics_pointer_selection(surface)
+            .expect("the suspended run owns the selected app input"),
+    )
+    .unwrap();
+    use serde::Serialize as _;
+    let mut hit = false;
+    for kind in ["mouseMove", "mouseDown", "mouseUp"] {
+        let event = serde_json::json!({"kind": kind, "x": x, "y": y})
+            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+            .unwrap();
+        hit |= runtime
+            .handle_active_app_graphics_pointer(
+                surface,
+                selection.run_generation,
+                selection.surface_epoch,
+                event,
+            )
+            .await
+            .map_err(|error| format!("{kind} at ({x}, {y}): {error:?}"))?;
+    }
+    Ok(hit)
+}
+
+/// waitfor.html: the program stays blocked while the session processes GUI
+/// callbacks, and the wait ends when the property changes or matches. Here the
+/// page delivers the clicks while the script is suspended in waitfor: a check
+/// box click commits Value, and a button's ButtonPushedFcn sets a label's Text.
+#[wasm_bindgen_test(async)]
+async fn waitfor_ends_when_the_page_clicks_while_the_script_waits() {
+    use serde::Serialize as _;
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (_canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Wait for input', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let script = r#"
+cb = uicheckbox(fig, 'Text', 'Accept', 'Value', false, 'Position', [1 1 640 480]);
+drawnow;
+waitfor(cb, 'Value');
+assert(cb.Value == 1, 'the click committed Value before the wait ended');
+delete(cb);
+lbl = uilabel(fig, 'Text', 'Waiting', 'Position', [1 1 10 10]);
+btn = uibutton(fig, 'Text', 'Go', 'Position', [1 1 640 480], ...
+    'ButtonPushedFcn', @(src, evt) set(lbl, 'Text', 'Clicked'));
+drawnow;
+waitfor(lbl, 'Text', 'Clicked');
+assert(strcmp(lbl.Text, 'Clicked'));
+delete(btn);
+ax = uiaxes(fig, 'Position', [1 1 20 20]);
+ln = plot(ax, [1 2], [3 4]);
+btn = uibutton(fig, 'Text', 'Data', 'Position', [1 1 640 480], ...
+    'ButtonPushedFcn', @(src, evt) set(ln, 'YData', [7 8]));
+drawnow;
+waitfor(ln, 'YData', [7 8]);
+assert(isequal(ln.YData, [7 8]));
+delete(btn);
+t = uitable(fig, 'Data', [1 2; 3 4], 'Position', [1 1 20 20]);
+btn = uibutton(fig, 'Text', 'Table', 'Position', [1 1 640 480], ...
+    'ButtonPushedFcn', @(src, evt) set(t, 'Data', [5 6; 7 8]));
+drawnow;
+waitfor(t, 'Data');
+assert(isequal(t.Data, [5 6; 7 8]));
+"#;
+    let request = serde_json::json!({
+        "source": {"kind": "text", "name": "<waitfor-active-input>", "text": script},
+        "allowActiveAppGraphicsInput": true,
+    })
+    .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+    .unwrap();
+    let mut execution = Box::pin(runtime.execute_request_js(request));
+    use futures::future::{select, Either};
+    for phase in ["check box", "button", "line", "table"] {
+        // The run reaches waitfor and stays there: it has not ended after
+        // many presented frames.
+        if let Either::Left((ended, _)) =
+            select(execution.as_mut(), Box::pin(wait_for_frames(30))).await
+        {
+            panic!("the run ended before the {phase} click: {ended:?}")
+        }
+        // The click settles only after the run handles its callback, so the
+        // run keeps being polled while the page clicks.
+        wasm_bindgen_test::console_log!("waitfor click phase: {phase}");
+        let click = Box::pin(click_running_app(&runtime, surface, 320.0, 240.0));
+        match select(click, execution.as_mut()).await {
+            Either::Left((hit, _)) => assert!(hit, "the {phase} click reached the control"),
+            Either::Right((ended, click)) => {
+                assert_eq!(
+                    phase, "table",
+                    "the run ended during the {phase} click: {ended:?}"
+                );
+                assert!(click.await, "the {phase} click reached the control");
+                let ended: FigureExecution =
+                    serde_wasm_bindgen::from_value(ended.unwrap()).unwrap();
+                assert!(ended.error.is_none(), "{:?}", ended.error);
+                return;
+            }
+        }
+    }
+    let ended: FigureExecution = serde_wasm_bindgen::from_value(execution.await.unwrap()).unwrap();
+    assert!(ended.error.is_none(), "{:?}", ended.error);
+}
+
+async fn write_browser_file(provider: &JsValue, path: &str, contents: &str) {
+    let write: js_sys::Function = js_sys::Reflect::get(provider, &JsValue::from_str("writeFile"))
+        .expect("browser filesystem writeFile")
+        .dyn_into()
+        .expect("writeFile is a function");
+    let pending = write
+        .call2(
+            provider,
+            &JsValue::from_str(path),
+            &js_sys::Uint8Array::from(contents.as_bytes()).into(),
+        )
+        .expect("write through the browser filesystem");
+    JsFuture::from(js_sys::Promise::resolve(&pending))
+        .await
+        .expect("browser file saved");
+}
+
+/// waitfor.html: the program keeps processing callbacks while it waits, so
+/// a waitfor inside a callback blocks that callback while later input runs
+/// its own callbacks. The first click's callback waits on a Dependent
+/// property whose get method reads another property; the second click's
+/// callback changes that property, the get method returns the target, and
+/// both clicks and the run complete.
+#[wasm_bindgen_test(async)]
+async fn waitfor_inside_a_callback_blocks_while_later_clicks_run_and_rereads_get_methods() {
+    use futures::future::{select, Either};
+    use serde::Serialize as _;
+    let provider = shared::test_fs_provider();
+    let options = init_options();
+    js_sys::Reflect::set(&options, &"fsProvider".into(), &provider).unwrap();
+    let runtime = runmat_wasm::init_runmat(options).await.unwrap();
+    write_browser_file(
+        &provider,
+        "/waitnest/Counter.m",
+        r#"classdef Counter < handle
+    properties
+        n = 0
+    end
+    properties (Dependent)
+        doubled
+    end
+    methods
+        function value = get.doubled(obj)
+            value = 2 * obj.n;
+        end
+        function bump(obj)
+            obj.n = obj.n + 1;
+        end
+        function firstClick(obj, fig, lbl)
+            uibutton(fig, 'Text', 'Second', 'Position', [321 1 320 480], ...
+                'ButtonPushedFcn', @(src, evt) bump(obj));
+            drawnow;
+            waitfor(obj, 'doubled', 2);
+            lbl.Text = 'nested done';
+        end
+    end
+end
+"#,
+    )
+    .await;
+    write_browser_file(
+        &provider,
+        "/waitnest/run.m",
+        r#"c = Counter;
+lbl = uilabel(fig, 'Text', 'idle', 'Position', [1 1 10 10]);
+uibutton(fig, 'Text', 'First', 'Position', [1 1 320 480], ...
+    'ButtonPushedFcn', @(src, evt) firstClick(c, fig, lbl));
+drawnow;
+waitfor(lbl, 'Text', 'nested done');
+assert(c.n == 1 && c.doubled == 2);
+"#,
+    )
+    .await;
+    let (_canvas, surface) = bound_app_figure(
+        &runtime,
+        "addpath('/waitnest'); fig = uifigure('Name', 'Nested wait', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let request = serde_json::json!({
+        "source": {"kind": "path", "path": "/waitnest/run.m"},
+        "allowActiveAppGraphicsInput": true,
+    })
+    .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+    .unwrap();
+    let mut execution = Box::pin(runtime.execute_request_js(request));
+    if let Either::Left((ended, _)) =
+        select(execution.as_mut(), Box::pin(wait_for_frames(30))).await
+    {
+        panic!("the run ended before the first click: {ended:?}")
+    }
+    // The first click's callback blocks in waitfor, so its click does not
+    // settle and the run does not end.
+    // The First button fills the left half; its callback adds Second on the
+    // right half.
+    let mut first = Box::pin(try_click_running_app(&runtime, surface, 160.0, 240.0));
+    match select(
+        select(first.as_mut(), execution.as_mut()),
+        Box::pin(wait_for_frames(30)),
+    )
+    .await
+    {
+        Either::Left((Either::Left((hit, _)), _)) => {
+            // Report the run's own error with the refused click.
+            let ended = select(execution.as_mut(), Box::pin(wait_for_frames(30))).await;
+            let ended = match ended {
+                Either::Left((ended, _)) => format!("{ended:?}"),
+                Either::Right(_) => "the run is still waiting".into(),
+            };
+            panic!("the first click settled while its callback waits ({hit:?}); run: {ended}")
+        }
+        Either::Left((Either::Right((ended, _)), _)) => {
+            panic!("the run ended while the first callback waits: {ended:?}")
+        }
+        Either::Right(_) => {}
+    }
+    let second = Box::pin(try_click_running_app(&runtime, surface, 480.0, 240.0));
+    let (first, second, ended) = futures::future::join3(first, second, execution).await;
+    assert!(
+        second.as_ref().is_ok_and(|hit| *hit),
+        "the second click reached the Second button: {second:?}; first: {first:?}; run: {ended:?}"
+    );
+    assert!(first.unwrap(), "the first click reached the First button");
+    let ended: FigureExecution = serde_wasm_bindgen::from_value(ended.unwrap()).unwrap();
+    assert!(ended.error.is_none(), "{:?}", ended.error);
+}
+
 fn js_text(value: &JsValue) -> String {
     js_sys::JSON::stringify(value)
         .ok()
@@ -1858,59 +2239,4 @@ async fn property_inspector_edits_from_the_page_reach_the_inspected_objects() {
         format!("{closed:?}").contains("RunMat:inspect:NotOpen"),
         "{closed:?}"
     );
-}
-
-/// waitfor.html: the three documented forms return in the browser when the
-/// app-control property already matches (Text, edit-field Value, Limits and
-/// check-box Value), and immediately for a deleted control, a closed Figure
-/// or an invalid handle. These outcomes need no foreground app input; a wait
-/// that would have to suspend in a run without that input reports it.
-#[wasm_bindgen_test(async)]
-async fn waitfor_documented_forms_return_in_a_browser_figure() {
-    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
-    let _bound = bound_app_figure(
-        &runtime,
-        "fig = uifigure('Name', 'Wait', 'Visible', 'off', 'Position', [100 100 640 480]);",
-    )
-    .await;
-    let run = shared::execute_script_with_runtime(
-        &runtime,
-        r#"
-lbl = uilabel(fig, 'Text', 'Done');
-waitfor(lbl, 'Text', 'Done');
-ef = uieditfield(fig, 'numeric', 'Value', 5, 'Limits', [0 10]);
-waitfor(ef, 'Value', 5);
-waitfor(ef, 'Limits', [0 10]);
-tf = uieditfield(fig, 'Value', 'ok');
-waitfor(tf, 'Value', 'ok');
-cb = uicheckbox(fig, 'Value', true);
-waitfor(cb, 'Value', 1);
-delete(lbl);
-waitfor(lbl);
-waitfor(lbl, 'Text');
-waitfor(lbl, 'Text', 'never');
-f = figure('Visible', 'off');
-close(f);
-waitfor(f);
-waitfor(f, 'Visible');
-waitfor(f, 'Visible', 'on');
-waitfor(98765);
-caught = false;
-try
-    waitfor(tf, 'Value', 'other');
-catch err
-    caught = strcmp(err.identifier, 'RunMat:waitfor:BrowserForegroundUnavailable');
-end
-assert(caught);
-caught = false;
-try
-    waitfor('not a handle');
-catch err
-    caught = strcmp(err.identifier, 'RunMat:waitfor:InvalidArguments');
-end
-assert(caught);
-"#,
-    )
-    .await;
-    assert!(run.error.is_none(), "{:?}", run.error);
 }

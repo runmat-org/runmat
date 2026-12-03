@@ -81,6 +81,12 @@ mod web_graphics;
 ))]
 #[path = "web_graphics/routes.rs"]
 pub(crate) mod web_surface_routes;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+#[doc(hidden)]
+pub use crate::builtins::plotting::state::ChildWaitRequest;
 #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
 #[doc(hidden)]
 pub use crate::builtins::plotting::state::{app_control::AppControlWaitRequest, AxesWaitRequest};

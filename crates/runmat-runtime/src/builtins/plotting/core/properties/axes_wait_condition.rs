@@ -75,7 +75,10 @@ pub(crate) struct AxesWaitCondition {
 }
 
 impl AxesWaitCondition {
-    pub(crate) fn parse(name: &Value, target: Option<&Value>) -> BuiltinResult<Self> {
+    /// `Ok(None)`: not an Axes property name. waitfor.html: "If the
+    /// specified property name is invalid, execution remains blocked", so
+    /// the caller waits only for deletion or cancellation.
+    pub(crate) fn parse(name: &Value, target: Option<&Value>) -> BuiltinResult<Option<Self>> {
         const NAME: &str = "waitfor";
         let key = property_name(name, NAME)?;
         let property = match key.as_str() {
@@ -87,9 +90,10 @@ impl AxesWaitCondition {
             "ytick" => AxesWaitProperty::Ticks(AxisTickDimension::Y),
             "xticklabel" => AxesWaitProperty::ManualLabels(AxisTickDimension::X),
             "yticklabel" => AxesWaitProperty::ManualLabels(AxisTickDimension::Y),
-            name => AxesWaitProperty::Stored(
-                AxesStoredProperty::from_name(name).ok_or_else(|| unavailable(name))?,
-            ),
+            name => match AxesStoredProperty::from_name(name) {
+                Some(property) => AxesWaitProperty::Stored(property),
+                None => return Ok(None),
+            },
         };
         let target = target
             .map(|value| -> BuiltinResult<_> {
@@ -109,11 +113,11 @@ impl AxesWaitCondition {
                 }
             })
             .transpose()?;
-        Ok(Self {
+        Ok(Some(Self {
             key,
             property,
             target,
-        })
+        }))
     }
 
     pub(crate) fn read<'a>(
@@ -144,11 +148,34 @@ impl AxesWaitCondition {
                 }
             }
             AxesWaitProperty::ManualLabels(axis) => {
-                let labels = match axis {
-                    AxisTickDimension::X => meta.x_tick_labels.as_ref(),
-                    AxisTickDimension::Y => meta.y_tick_labels.as_ref(),
+                let (labels, ticks, format) = match axis {
+                    AxisTickDimension::X => (
+                        meta.x_tick_labels.as_ref(),
+                        meta.x_ticks.as_ref(),
+                        meta.x_tick_format.as_deref(),
+                    ),
+                    AxisTickDimension::Y => (
+                        meta.y_tick_labels.as_ref(),
+                        meta.y_ticks.as_ref(),
+                        meta.y_tick_format.as_deref(),
+                    ),
                 };
-                labels?.retain_prepared().map(ObservedAxesValue::Labels)
+                if let Some(labels) = labels {
+                    return labels.retain_prepared().map(ObservedAxesValue::Labels);
+                }
+                // Automatic labels: format the ticks of this same committed
+                // scene the way get(ax,'XTickLabel') does, so a short-lived
+                // label match is latched at the commit that produced it.
+                let formatter = runmat_plot::core::plot_utils::TickLabelFormatter::new(format);
+                let ticks: &[f64] = match ticks {
+                    Some(manual) => &manual[..],
+                    None => figure
+                        .committed_automatic_axis_ticks(index, axis)?
+                        .as_slice(),
+                };
+                let labels: Vec<String> =
+                    ticks.iter().map(|tick| formatter.format(*tick)).collect();
+                Some(ObservedAxesValue::Labels(labels.into()))
             }
         }
     }

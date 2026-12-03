@@ -22,27 +22,37 @@ enum Property {
     HandleVisibility,
     Text,
     Limits,
+    /// Classic `uicontrol` String; app components use Text.
+    String,
 }
 
 impl Property {
-    fn parse(value: &Value) -> BuiltinResult<Self> {
-        let name = language::text(value, 32, NAME)?;
+    /// `Ok(None)`: not an observable control property name. waitfor.html:
+    /// an invalid property name keeps execution blocked until the control
+    /// is deleted or the wait is cancelled.
+    fn parse(value: &Value) -> BuiltinResult<Option<Self>> {
+        // waitfor.html property names: case and surrounding spaces are
+        // ignored, as for the Figure and Axes forms.
+        let name = language::text(value, 64, NAME)?;
+        let name = name.trim();
         if name.eq_ignore_ascii_case("Value") {
-            Ok(Self::Value)
+            Ok(Some(Self::Value))
         } else if name.eq_ignore_ascii_case("Visible") {
-            Ok(Self::Visible)
+            Ok(Some(Self::Visible))
         } else if name.eq_ignore_ascii_case("Enable") {
-            Ok(Self::Enable)
+            Ok(Some(Self::Enable))
         } else if name.eq_ignore_ascii_case("Tag") {
-            Ok(Self::Tag)
+            Ok(Some(Self::Tag))
         } else if name.eq_ignore_ascii_case("HandleVisibility") {
-            Ok(Self::HandleVisibility)
+            Ok(Some(Self::HandleVisibility))
         } else if name.eq_ignore_ascii_case("Text") {
-            Ok(Self::Text)
+            Ok(Some(Self::Text))
         } else if name.eq_ignore_ascii_case("Limits") {
-            Ok(Self::Limits)
+            Ok(Some(Self::Limits))
+        } else if name.eq_ignore_ascii_case("String") {
+            Ok(Some(Self::String))
         } else {
-            Err(failure(NAME, "this control property is not observable"))
+            Ok(None)
         }
     }
 
@@ -57,7 +67,7 @@ impl Property {
             Self::HandleVisibility => {
                 language::handle_visibility(value, NAME).map(Target::HandleVisibility)
             }
-            Self::Text => language::text(
+            Self::Text | Self::String => language::text(
                 value,
                 runmat_plot::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES,
                 NAME,
@@ -101,6 +111,29 @@ impl Property {
 
     fn read<'a>(self, state: Observed<'a>) -> Option<PropertyValue<'a>> {
         let frame = state.frame;
+        // Classic uicontrol: Value is the numeric Min/Max endpoint of a
+        // toggle (as get reports it) and String holds the label or the
+        // committed edit text. A classic edit has no Value (get refuses it).
+        if state.classic {
+            // A classic control keeps a stored range only after Min/Max
+            // change; get reports the 0/1 defaults otherwise.
+            let range = state.classic_range.unwrap_or_default();
+            match (self, frame.kind) {
+                (Self::Value, kind) => {
+                    return kind
+                        .value()
+                        .map(|checked| PropertyValue::Number(range.value(checked)))
+                }
+                // A classic edit keeps no modern editor state: its String
+                // is the committed frame text, which user input and set
+                // both advance in the same commit.
+                (Self::String, _) => return Some(PropertyValue::Text(&frame.text)),
+                (Self::Text, _) => return None,
+                _ => {}
+            }
+        } else if matches!(self, Self::String) {
+            return None;
+        }
         match (self, frame.kind) {
             (Self::Value, AppControlKind::TextEditField | AppControlKind::NumericEditField) => {
                 state
@@ -158,6 +191,18 @@ impl Target {
                 expected == value
             }
             (Self::Text(expected), PropertyValue::Text(value)) => expected == value,
+            (Self::Text(expected), PropertyValue::Edit(EditFieldValue::Text(value))) => {
+                expected == value
+            }
+            (
+                Self::Value {
+                    number, boolean, ..
+                },
+                PropertyValue::Number(value),
+            ) => match number {
+                Some(Some(expected)) => expected == value,
+                _ => boolean.is_some_and(|expected| f64::from(u8::from(expected)) == *value),
+            },
             (Self::Limits(expected), PropertyValue::Limits(value)) => expected == value,
             (Self::Value { boolean, .. }, PropertyValue::Boolean(value)) => {
                 boolean.as_ref() == Some(value)
@@ -181,6 +226,7 @@ enum PropertyValue<'a> {
     Text(&'a str),
     Limits([f64; 2]),
     Edit(EditFieldValue),
+    Number(f64),
 }
 
 /// Language properties of the control before a commit replaces them. Only
@@ -189,6 +235,7 @@ pub(super) struct LanguageSnapshot {
     tag: Option<String>,
     handle_visibility: GraphicsHandleVisibility,
     edit_field: Option<super::edit_field::EditFieldState>,
+    classic_range: Option<super::classic::ControlRange>,
 }
 
 /// One committed view of the control: its scene frame and language entry.
@@ -198,24 +245,35 @@ struct Observed<'a> {
     tag: &'a str,
     handle_visibility: GraphicsHandleVisibility,
     edit_field: Option<&'a super::edit_field::EditFieldState>,
+    classic_range: Option<super::classic::ControlRange>,
+    /// The control's class is uicontrol (class never changes).
+    classic: bool,
 }
 
 impl<'a> Observed<'a> {
-    fn current(frame: &'a AppControlFrame, properties: &'a ControlProperties) -> Self {
+    fn current(
+        frame: &'a AppControlFrame,
+        properties: &'a ControlProperties,
+        classic: bool,
+    ) -> Self {
         Self {
+            classic,
             frame,
             tag: properties.tag.as_deref().unwrap_or_default(),
             handle_visibility: properties.handle_visibility(),
             edit_field: properties.edit_field.as_ref(),
+            classic_range: properties.classic_range,
         }
     }
 
-    fn before(frame: &'a AppControlFrame, snapshot: &'a LanguageSnapshot) -> Self {
+    fn before(frame: &'a AppControlFrame, snapshot: &'a LanguageSnapshot, classic: bool) -> Self {
         Self {
+            classic,
             frame,
             tag: snapshot.tag.as_deref().unwrap_or_default(),
             handle_visibility: snapshot.handle_visibility,
             edit_field: snapshot.edit_field.as_ref(),
+            classic_range: snapshot.classic_range,
         }
     }
 }
@@ -283,6 +341,7 @@ impl ControlWaiters {
             tag: properties.tag.clone(),
             handle_visibility: properties.handle_visibility(),
             edit_field: properties.edit_field.clone(),
+            classic_range: properties.classic_range,
         })
     }
 
@@ -292,9 +351,10 @@ impl ControlWaiters {
         language_before: &LanguageSnapshot,
         after: &AppControlFrame,
         properties_after: &ControlProperties,
+        classic: bool,
     ) -> ControlWakeups {
-        let before = Observed::before(before, language_before);
-        let after = Observed::current(after, properties_after);
+        let before = Observed::before(before, language_before, classic);
+        let after = Observed::current(after, properties_after, classic);
         let mut ready = Vec::new();
         self.0.retain(|waiter| {
             let Some(watch) = waiter.upgrade() else {
@@ -388,16 +448,19 @@ impl AppControlWaitRequest {
         let condition = arguments
             .get(1)
             .map(|property| {
-                let property = Property::parse(property)?;
-                Ok::<_, RuntimeError>((
+                let Some(property) = Property::parse(property)? else {
+                    return Ok(None);
+                };
+                Ok::<_, RuntimeError>(Some((
                     property,
                     arguments
                         .get(2)
                         .map(|value| property.parse_target(value))
                         .transpose()?,
-                ))
+                )))
             })
-            .transpose()?;
+            .transpose()?
+            .flatten();
         {
             let guard = registry();
             let state = selection
@@ -453,7 +516,7 @@ impl AppControlWaitRequest {
         work: &CoordinateWork<'_>,
     ) -> BuiltinResult<Observation> {
         let selection = &self.selection;
-        let condition = self.condition.clone();
+        let mut condition = self.condition.clone();
         let watch = {
             let mut guard = registry();
             let state = match selection.validate(&guard) {
@@ -472,16 +535,24 @@ impl AppControlWaitRequest {
             work.check()?;
             if let Some((property, expected)) = &condition {
                 let control = HierarchyControl::at(state, runtime.local_identity(), slot, NAME)?;
-                let current = property
-                    .read(Observed::current(control.frame, &control.entry.properties))
-                    .ok_or_else(|| {
-                        failure(NAME, "this control does not have the selected property")
-                    })?;
-                if expected
-                    .as_ref()
-                    .is_some_and(|expected| expected.matches(&current))
-                {
-                    return Ok(Observation::Settled(FigureWaitOutcome::PropertySatisfied));
+                let current = property.read(Observed::current(
+                    control.frame,
+                    &control.entry.properties,
+                    control.entry.class == runmat_types::standard::UI_CONTROL,
+                ));
+                match current {
+                    Some(current)
+                        if expected
+                            .as_ref()
+                            .is_some_and(|expected| expected.matches(&current)) =>
+                    {
+                        return Ok(Observation::Settled(FigureWaitOutcome::PropertySatisfied));
+                    }
+                    Some(_) => {}
+                    // This control does not have the property (for example
+                    // Value on a classic edit): the name is invalid for it,
+                    // so only deletion or cancellation ends the wait.
+                    None => condition = None,
                 }
             }
             let entry = guard

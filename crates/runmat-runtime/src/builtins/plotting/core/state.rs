@@ -58,6 +58,18 @@ mod axes_wait_property;
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
+#[path = "state/child_wait.rs"]
+mod child_wait;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+#[doc(hidden)]
+pub use child_wait::ChildWaitRequest;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 #[path = "state/axis_label_preparation.rs"]
 mod axis_label_preparation;
 pub(crate) use axes_modes::{
@@ -229,6 +241,7 @@ pub use clear_axes::clear_axes_target;
 pub(crate) use clear_axes::clear_axes_target_for_property;
 #[cfg(test)]
 pub use clear_axes::clear_current_axes;
+pub(crate) use clear_axes::{delete_numeric_object_for_property, NumericDeleteTarget};
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")
@@ -948,6 +961,11 @@ struct PlotRegistry {
     axes_aliases: HashMap<u64, (FigureHandle, usize)>,
     retired_axes_receivers: Vec<AxesReceiverEntry>,
     link_axes_groups: Vec<LinkAxesGroup>,
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    child_waiters: child_wait::Waiters,
 }
 
 #[derive(Clone, Debug)]
@@ -1617,6 +1635,11 @@ impl Default for PlotRegistry {
             axes_aliases: HashMap::new(),
             retired_axes_receivers: Vec::new(),
             link_axes_groups: Vec::new(),
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            child_waiters: child_wait::Waiters::default(),
         }
     }
 }
@@ -1764,6 +1787,11 @@ struct PlotRegistryGuard<'a> {
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
     axes_property_wakeups: axes_wait_property::Wakeups,
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    child_wakeups: child_wait::Wakeups,
 }
 
 impl<'a> PlotRegistryGuard<'a> {
@@ -1784,6 +1812,11 @@ impl<'a> PlotRegistryGuard<'a> {
                 all(feature = "plot-web", target_arch = "wasm32")
             ))]
             axes_property_wakeups: axes_wait_property::Wakeups::default(),
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            child_wakeups: child_wait::Wakeups::default(),
         }
     }
 
@@ -1800,6 +1833,11 @@ impl<'a> PlotRegistryGuard<'a> {
                 all(feature = "plot-web", target_arch = "wasm32")
             ))]
             axes_property_wakeups: axes_wait_property::Wakeups::default(),
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            child_wakeups: child_wait::Wakeups::default(),
         }
     }
 }
@@ -1825,6 +1863,15 @@ impl Drop for PlotRegistryGuard<'_> {
             {
                 self.axes_property_wakeups.latch_scene(state);
             }
+        }
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        if !self.inner.child_waiters.is_empty() {
+            // Plot child and uitable waits latch in the same pass. A deleted
+            // object or closed Figure retires its waits on any guard release.
+            self.child_wakeups.latch(&mut self.inner);
         }
         self._retired_plot_children = std::mem::take(&mut self.inner.plot_children.retired);
         self._retired_axes_receivers = std::mem::take(&mut self.inner.retired_axes_receivers);
@@ -4169,7 +4216,10 @@ pub fn update_plot_element(
 /// Commit a property update only against the figure snapshot that supplied its
 /// readback data. The child identity and revision are checked under the same
 /// registry lock as the update; no registry guard crosses an async readback.
+/// The update goes through the caller's property authority, so a running
+/// graphics callback records the scene successor it commits.
 pub fn update_plot_element_if_current(
+    property: &PropertyMutationTarget,
     child_handle: f64,
     figure_handle: FigureHandle,
     plot_index: usize,
@@ -4179,7 +4229,7 @@ pub fn update_plot_element_if_current(
     if !child_handle.is_finite() || child_handle <= 0.0 {
         return Err(FigureError::InvalidPlotObjectHandle);
     }
-    let mut reg = registry();
+    let mut reg = property.registry(PropertyLocation::Plot(figure_handle, plot_index))?;
     let child = reg
         .plot_children
         .get(&(child_handle.round() as u64))
