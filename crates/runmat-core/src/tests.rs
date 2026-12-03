@@ -1925,7 +1925,7 @@ end
     assert!(outcome_has_named_upsert(
         &outcome,
         "outside",
-        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row(""))
+        &runmat_value::Value::String(String::new().into())
     ));
 }
 
@@ -13345,7 +13345,7 @@ fn metaclass_literal_uses_semantic_vm() {
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
     assert!(outcome.workspace_delta.upserts.iter().any(|upsert| {
         matches!(&upsert.key, abi::WorkspaceBindingKey::Interactive { name, .. } if name.0 == "c")
-            && upsert.value.to_string() == "'Point'"
+            && upsert.value == runmat_value::Value::String("Point".into())
     }));
 }
 
