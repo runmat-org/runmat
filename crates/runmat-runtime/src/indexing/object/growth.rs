@@ -11,6 +11,7 @@ pub(super) fn assign(
     array: &ObjectArray,
     plan: &IndexPlan,
     rhs: &Value,
+    default: Option<&Value>,
 ) -> Result<Value, RuntimeError> {
     let source = Value::ObjectArray(array.clone());
     let _roots = match runtime {
@@ -165,6 +166,22 @@ pub(super) fn assign(
     } else {
         Class::Owner(array.class_name_owner())
     };
+    // MATLAB fills every unassigned slot from one default-constructed object.
+    let fills = match default {
+        Some(default) if !builtin_layers => {
+            let mut gaps = 0usize;
+            for chunk in positions.values().chunks(4096) {
+                positions.checkpoint()?;
+                gaps += chunk
+                    .iter()
+                    .filter(|&&position| position == usize::MAX)
+                    .count();
+            }
+            gap_fills(array.class_name(), default, gaps)?
+        }
+        _ => None,
+    };
+    let mut next_fill = 0usize;
     let mut output = ObjectArrayConstruction::new(
         runtime,
         class,
@@ -177,13 +194,16 @@ pub(super) fn assign(
         if index % 4096 == 0 {
             positions.checkpoint()?;
         }
-        let child = selected(position).ok_or_else(|| {
-            if position == usize::MAX {
-                default_required()
-            } else {
-                invalid_index()
-            }
-        })?;
+        let child = if position == usize::MAX {
+            let fill = fills
+                .as_ref()
+                .and_then(|fills| fills.get(next_fill))
+                .ok_or_else(default_required)?;
+            next_fill += 1;
+            fill
+        } else {
+            selected(position).ok_or_else(invalid_index)?
+        };
         output.push(child.clone())?;
     }
     let result = output.finish()?;
@@ -194,6 +214,61 @@ pub(super) fn assign(
         }
         value => value,
     }))
+}
+/// The values for `count` unassigned slots, all made from one default object.
+/// Value classes copy the object. Handle classes get a distinct handle for
+/// each slot, each holding a copy of the default object's property values.
+fn gap_fills(
+    class: &runmat_types::ClassIdentity,
+    default: &Value,
+    count: usize,
+) -> Result<Option<crate::execution::RootedValues>, RuntimeError> {
+    if count == 0 {
+        return Ok(None);
+    }
+    let default = match default {
+        Value::ObjectArray(array) if array.len() == 1 => &array.data()[0],
+        value => value,
+    };
+    if !matches!(default, Value::Object(_) | Value::HandleObject(_))
+        || crate::object::indexing::class_name_from_base(default) != Some(class)
+    {
+        return Err(semantic_error(
+            "ObjectArrayClassMismatch",
+            format!(
+                "The default constructor of class '{class}' must return a scalar '{class}' object"
+            ),
+        ));
+    }
+    let mut values = crate::execution::RootedValuesBuilder::with_capacity(count);
+    values
+        .push(default.clone())
+        .map_err(|error| error.into_runtime_error())?;
+    for _ in 1..count {
+        let value = match default {
+            Value::HandleObject(handle) => {
+                let state = runmat_gc::gc_clone_value(&handle.target).map_err(|error| {
+                    semantic_error("ObjectArrayConstruction", format!("handle copy: {error}"))
+                })?;
+                let target = runmat_gc::gc_allocate(state).map_err(|error| {
+                    semantic_error("ObjectArrayConstruction", format!("handle copy: {error}"))
+                })?;
+                Value::HandleObject(runmat_value::HandleRef {
+                    class_name: handle.class_name.clone(),
+                    target,
+                    valid: true,
+                })
+            }
+            value => value.clone(),
+        };
+        values
+            .push(value)
+            .map_err(|error| error.into_runtime_error())?;
+    }
+    values
+        .finish()
+        .map(Some)
+        .map_err(|error| error.into_runtime_error())
 }
 fn invalid_layer_assignment() -> RuntimeError {
     semantic_error(

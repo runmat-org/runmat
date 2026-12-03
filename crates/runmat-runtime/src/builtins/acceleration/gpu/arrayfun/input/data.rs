@@ -1,5 +1,7 @@
 use crate::BuiltinResult;
-use runmat_value::{CharArray, ComplexTensor, LogicalArray, StringArray, Tensor, Value};
+use runmat_value::{
+    CharArray, ComplexTensor, LogicalArray, ObjectArray, StringArray, Tensor, Value,
+};
 
 use super::super::error::arrayfun_flow;
 
@@ -9,6 +11,9 @@ pub(in crate::builtins::acceleration::gpu::arrayfun) enum ArrayData {
     Complex(ComplexTensor),
     Char(CharArray),
     String(StringArray),
+    /// Value, handle and built-in class object arrays: the callback receives
+    /// each element object.
+    Objects(ObjectArray),
     Scalar(Value),
 }
 
@@ -26,7 +31,10 @@ impl ArrayData {
             | Value::Bool(_)
             | Value::Int(_)
             | Value::Complex(_, _)
-            | Value::String(_) => Ok(Self::Scalar(value)),
+            | Value::String(_)
+            | Value::HandleObject(_) => Ok(Self::Scalar(value)),
+            Value::Object(ref object) if object.half_array().is_none() => Ok(Self::Scalar(value)),
+            Value::ObjectArray(value) => Ok(Self::Objects(value)),
             other => Err(arrayfun_flow(format!(
                 "arrayfun: unsupported input type {__vt_other} (expected numeric, logical, complex, char, or string arrays)", __vt_other = crate::value_text!(other)
             ))),
@@ -40,6 +48,7 @@ impl ArrayData {
             Self::Complex(value) => value.len(),
             Self::Char(value) => value.rows * value.cols,
             Self::String(value) => value.data().len(),
+            Self::Objects(value) => value.len(),
             Self::Scalar(_) => 1,
         }
     }
@@ -51,6 +60,7 @@ impl ArrayData {
             Self::Complex(value) => normalized_shape(value.shape()),
             Self::Char(value) => vec![value.rows, value.cols],
             Self::String(value) => normalized_shape(&value.shape),
+            Self::Objects(value) => normalized_shape(value.shape()),
             Self::Scalar(_) => vec![1, 1],
         }
     }
@@ -72,6 +82,9 @@ impl ArrayData {
                 runmat_types::ValueFact::scalar(runmat_types::ValueKindFact::Character)
             }
             Self::String(_) => runmat_types::ValueFact::scalar(runmat_types::ValueKindFact::String),
+            Self::Objects(value) => {
+                crate::call::catalog::scalarized_fact(&Value::ObjectArray(value.clone()))
+            }
             Self::Scalar(value) => crate::call::catalog::scalarized_fact(value),
         }
     }

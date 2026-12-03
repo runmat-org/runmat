@@ -63,6 +63,15 @@ pub(super) async fn dispatch(
                 "StackUnderflow",
                 "stack underflow",
             ))?;
+            let base = if delete {
+                base
+            } else {
+                runmat_runtime::indexing::object::empty_receiver_for_object_rhs(
+                    Some(runtime),
+                    base,
+                    &rhs,
+                )?
+            };
             if delete
                 && (matches!(
                     base,

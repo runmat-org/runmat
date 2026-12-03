@@ -49,7 +49,12 @@ pub(super) async fn dispatch(
                         value,
                     )?,
                 ),
-                other => other,
+                other if delete => other,
+                other => runmat_runtime::indexing::object::empty_receiver_for_object_rhs(
+                    Some(runtime),
+                    other,
+                    &rhs,
+                )?,
             };
             match base {
                 base @ (Value::Object(_) | Value::ObjectArray(_) | Value::HandleObject(_)) => {
@@ -81,8 +86,9 @@ pub(super) async fn dispatch(
                     } else {
                         let shape = runmat_runtime::indexing::value::shape_borrowed(&base)
                             .expect("object-like values have an object-array shape");
-                        let plan = if matches!(&base, Value::Object(object) if object.half_array().is_some())
-                        {
+                        // Assignment grows the array as for other classes;
+                        // deletion stays within the current bounds.
+                        let plan =
                             runmat_runtime::indexing::plan::build_indexed_store_plan_in_context(
                                 runtime,
                                 *dims,
@@ -92,25 +98,7 @@ pub(super) async fn dispatch(
                                 shape.as_slice(),
                                 plan_mode,
                             )
-                            .await?
-                        } else {
-                            let selectors =
-                                runmat_runtime::indexing::selectors::build_slice_selectors_in_context(
-                                    runtime,
-                                    *dims,
-                                    *colon_mask,
-                                    *end_mask,
-                                    numeric,
-                                    shape.as_slice(),
-                                )
-                                .await?;
-                            runmat_runtime::indexing::plan::build_index_plan_in_context(
-                                runtime,
-                                &selectors,
-                                *dims,
-                                shape.as_slice(),
-                            )?
-                        };
+                            .await?;
                         stack.try_push(if delete {
                             runmat_runtime::indexing::object::delete_with_plan_in_context(
                                 Some(runtime),
@@ -119,12 +107,13 @@ pub(super) async fn dispatch(
                                 &rhs,
                             )?
                         } else {
-                            runmat_runtime::indexing::object::assign_with_plan_in_context(
-                                Some(runtime),
+                            runmat_runtime::indexing::object::assign_with_plan_constructing_in_context(
+                                runtime,
                                 base,
                                 &plan,
                                 rhs,
-                            )?
+                            )
+                            .await?
                         })?;
                     }
                 }

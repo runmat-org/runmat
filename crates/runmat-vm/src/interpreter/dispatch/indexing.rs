@@ -317,12 +317,10 @@ async fn assign_object_scalar_indices(
         )
     } else {
         RootedValue::in_context(
-            runmat_runtime::indexing::object::assign_scalar_indices_in_context(
-                Some(runtime),
-                base,
-                indices,
-                rhs,
-            )?,
+            runmat_runtime::indexing::object::assign_scalar_indices_constructing_in_context(
+                runtime, base, indices, rhs,
+            )
+            .await?,
             runtime,
         )
     }

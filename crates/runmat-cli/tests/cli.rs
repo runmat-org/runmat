@@ -300,6 +300,47 @@ fn build_plan_and_task_display_their_properties() {
     );
 }
 
+/// A task action can load the Plan of the BuildFile that is running, as in
+/// MATLAB; the loaded Plan lists the same tasks as `context.Plan`.
+#[test]
+fn task_action_loads_the_running_build_plan() {
+    let directory = TempDir::new().unwrap();
+    fs::write(
+        directory.path().join("buildfile.m"),
+        r#"function plan = buildfile
+plan = buildplan(localfunctions);
+plan("show").Dependencies = "other";
+end
+function showTask(context)
+loaded = matlab.buildtool.Plan.load(context.Plan.RootFolder);
+assert(isa(loaded, 'matlab.buildtool.Plan'));
+assert(strcmp(loaded.RootFolder, context.Plan.RootFolder));
+names = sort(string(arrayfun(@(t) t.Name, loaded.Tasks, 'UniformOutput', false)));
+assert(isequal(names, ["other" "show"]), strjoin(names, ","));
+assert(isequal(loaded("show").Dependencies, context.Plan("show").Dependencies));
+again = matlab.buildtool.Plan.load();
+assert(numel(again.Tasks) == 2);
+file = matlab.buildtool.Plan.load("buildfile.m");
+assert(numel(file.Tasks) == 2);
+disp('PLAN_LOAD_OK')
+end
+function otherTask(~)
+end
+"#,
+    )
+    .unwrap();
+    fs::write(directory.path().join("go.m"), "buildtool show\n").unwrap();
+    let output = run_runmat_with(&["--no-jit", "run", "go.m"], |command| {
+        command.current_dir(directory.path());
+    });
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("PLAN_LOAD_OK"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 #[test]
 fn script_output_contract_verbose_result_is_diagnostic_only() {
     let output = run_output_contract_script("x = 42", true);

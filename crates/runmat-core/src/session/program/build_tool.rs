@@ -29,6 +29,9 @@ use crate::{ExecutableUnit, RunError};
 
 #[path = "build_tool/command.rs"]
 mod command;
+#[path = "build_tool/running_task.rs"]
+mod running_task;
+pub(in crate::session) use running_task::RunningTaskPlan;
 
 const PRIMARY: ProgramSourceId = ProgramSourceId(0);
 
@@ -45,6 +48,11 @@ pub(super) struct ForegroundBuildToolFrame {
 }
 
 impl ForegroundBuildToolFrame {
+    /// Whether `runtime` is the foreground interpreter this frame admits.
+    fn admits(&self, runtime: &RuntimeContext) -> bool {
+        self.check(runtime).is_ok()
+    }
+
     fn check(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
         self.check_frame(runtime)?;
         check_task_admission(runtime)?;
@@ -197,6 +205,9 @@ impl SessionProgramService {
         RuntimeServiceFuture<Result<runmat_runtime::execution::RootedValue, RuntimeError>>,
         RuntimeError,
     > {
+        if let Some(plan) = self.running_task_plan(&runtime, file_or_folder.as_deref())? {
+            return Ok(Box::pin(async move { Ok(plan) }));
+        }
         let captured = self.capture_from_foreground_build_tool(
             runtime.clone(),
             Some(file_or_folder.unwrap_or_else(|| PathBuf::from("."))),
@@ -609,8 +620,9 @@ impl PreparedBuildToolChild {
                 let filesystem = task_filesystem(file, runtime).await?;
                 check()?;
                 let start = runmat_time::Instant::now();
+                let service = frame.upgrade().and_then(|frame| frame.service.upgrade());
                 let result = self
-                    .task_effect(check, &filesystem, file, plan, task, group)
+                    .task_effect(check, service, &filesystem, file, plan, task, group)
                     .await?;
                 Ok((result.map_err(RunError::from), start.elapsed()))
             },
@@ -619,9 +631,11 @@ impl PreparedBuildToolChild {
         .map_err(capture_error)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn task_effect(
         &self,
         check: impl Fn() -> Result<(), RuntimeError>,
+        service: Option<Rc<SessionProgramService>>,
         filesystem: &runmat_filesystem::CapturedExecutionScope,
         file: &SelectedBuildFile,
         plan: &SelectedBuildPlan,
@@ -637,6 +651,12 @@ impl PreparedBuildToolChild {
         let (actions, context) = {
             let _scope = self.runtime.enter();
             plan.prepare_selected_task(self.runtime.clone(), task)?
+        };
+        let _running = match &service {
+            Some(service) => {
+                service.enter_running_task(&self.runtime, plan.root_folder(), context.value())?
+            }
+            None => None,
         };
         for action in actions {
             check()?;
