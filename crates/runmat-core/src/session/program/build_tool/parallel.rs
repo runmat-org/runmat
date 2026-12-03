@@ -91,7 +91,10 @@ impl PreparedBuildToolChild {
                     check()?;
                     let result = match placement {
                         BuildTaskPlacement::Client => {
-                            self.task_effect(check, &filesystem, file, plan, &task, group)
+                            // A client task's actions may call Plan.load, which
+                            // reads the running BuildFile through this service.
+                            let service = frame.upgrade().and_then(|frame| frame.service.upgrade());
+                            self.task_effect(check, service, &filesystem, file, plan, &task, group)
                                 .await?
                         }
                         BuildTaskPlacement::Worker => {
