@@ -396,8 +396,7 @@ impl<'a> Lowering<'a, '_> {
                     .all(|flow| matches!(flow.geometry, Geometry::Feature(_)))
                 {
                     // Rank-two features join on axis 1 (or -1), as a Keras
-                    // Concatenate after Flatten traces. MATLAB's Keras
-                    // importer maps this form to depthConcatenationLayer too.
+                    // Concatenate after Flatten traces.
                     if !matches!(axis, Some(1 | -1)) {
                         return Err(Unsupported(
                             "TensorFlow ConcatV2 supports the feature axis (1 or -1)",
@@ -413,8 +412,7 @@ impl<'a> Lowering<'a, '_> {
                     }
                     Geometry::Feature(width)
                 } else {
-                    // NHWC channels are axis 3 (or -1). MATLAB's importer
-                    // maps a channel concatenation to depthConcatenationLayer.
+                    // NHWC channels are axis 3 (or -1).
                     let mut channels = 0usize;
                     let mut extent = None;
                     for flow in &flows {
@@ -443,7 +441,15 @@ impl<'a> Lowering<'a, '_> {
                     let [height, width] = extent.expect("two or more operands");
                     Geometry::Image([height, width, channels])
                 };
-                self.append(Step::DepthConcat(flows.len()), &flows, geometry, dtype)?
+                self.append(
+                    Step::Concatenate {
+                        inputs: flows.len(),
+                        axis: axis.unwrap_or(-1),
+                    },
+                    &flows,
+                    geometry,
+                    dtype,
+                )?
             }
             _ => unreachable!("operator admitted above"),
         };

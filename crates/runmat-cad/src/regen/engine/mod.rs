@@ -55,6 +55,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod families;
 mod features;
+mod loft_profile;
 mod guided_sweep;
 mod patterns;
 mod split_dressup;

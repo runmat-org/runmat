@@ -577,6 +577,22 @@ pub enum AttemptReport {
     Cancelled,
 }
 
+impl AttemptReport {
+    /// The report for a cancelled attempt whose worker certified that it
+    /// retired. The certificate proves the worker is idle whatever the
+    /// program's outcome was, so success and failure both become `Retired`.
+    /// A failure report on a cancelled attempt is held as unverified and marks
+    /// its worker lost; later work queued for that pool would never start.
+    pub fn after_certified_cancellation(self) -> Self {
+        match self {
+            Self::Succeeded { .. } | Self::RuntimeFailed { .. } | Self::Failed { .. } => {
+                Self::Retired
+            }
+            other => other,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct AttemptRecord {
     pub request: AttemptRequest,
@@ -737,5 +753,33 @@ mod tests {
         let mut aggregate = AttemptResourceAggregate::new(vec![attempt], 10).unwrap();
         aggregate.summary.artifact_bytes += 1;
         assert!(aggregate.validate().is_err());
+    }
+}
+
+#[cfg(test)]
+mod certified_cancellation_tests {
+    use super::*;
+
+    #[test]
+    fn certified_cancelled_outcomes_retire_their_worker() {
+        let failed = AttemptReport::Failed {
+            kind: AttemptFailureKind::Execution,
+            message: "Index out of bounds".into(),
+        };
+        assert!(matches!(
+            failed.after_certified_cancellation(),
+            AttemptReport::Retired
+        ));
+        assert!(matches!(
+            AttemptReport::Started.after_certified_cancellation(),
+            AttemptReport::Started
+        ));
+        let lost = AttemptReport::Lost {
+            message: "worker crashed".into(),
+        };
+        assert!(matches!(
+            lost.after_certified_cancellation(),
+            AttemptReport::Lost { .. }
+        ));
     }
 }

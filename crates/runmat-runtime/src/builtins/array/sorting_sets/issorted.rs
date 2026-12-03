@@ -396,6 +396,13 @@ fn normalize_host_input(value: Value) -> crate::BuiltinResult<InputArray> {
             Ok(InputArray::Real(tensor))
         }
         Value::StringArray(sa) => Ok(InputArray::String(sa)),
+        Value::Cell(cell) => super::support::cellstr_as_strings(&cell)
+            .map(InputArray::String)
+            .ok_or_else(|| {
+                issorted_invalid_input(
+                    "issorted: a cell array input must contain only character vectors",
+                )
+            }),
         Value::String(s) => {
             let array =
                 StringArray::from_elements_unbounded(vec![s], vec![1, 1])

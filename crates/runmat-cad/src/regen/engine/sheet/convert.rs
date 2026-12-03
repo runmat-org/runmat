@@ -125,10 +125,16 @@ impl<'a, 'b> Run<'a, 'b> {
         let mine: Vec<usize> = (0..topo.edges.len())
             .filter(|&k| topo.edges[k].faces.contains(&(fi as _)))
             .collect();
-        let loops = match face_loops(&topo, fi, &mine, n, tol) {
+        let loops = match face_loops(&topo, fi, &mine, n, tol, "the fixed face") {
             Ok(l) => l,
             Err(m) => return Err(refuse(self, &m)),
         };
+        if matches!(loops.outer[0].piece, Piece::Circle { .. }) {
+            return Err(refuse(
+                self,
+                "the fixed face's outline is a single circle, so it has no straight edge to bend",
+            ));
+        }
         let loop_ = &loops.outer;
         let m = loop_.len();
         let pts: Vec<[f64; 3]> = loop_.iter().map(|e| e.from).collect();

@@ -15,10 +15,15 @@ use zeroize::Zeroizing;
 mod memory;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+#[cfg(not(target_arch = "wasm32"))]
+mod server;
+pub mod wire;
 
 pub use memory::MemorySecretVault;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::NativeSecretVault;
+#[cfg(not(target_arch = "wasm32"))]
+pub use server::{ServerAccountSecretVault, ServerSecretVaultAuthority};
 
 const MAX_VALUE_BYTES: usize = 1024 * 1024;
 
@@ -194,6 +199,20 @@ pub trait RuntimeSecretVault {
         request: SecretVaultRequest,
         cancellation: CancellationToken,
     ) -> RuntimeServiceFuture<Result<SecretVaultReply, SecretVaultError>>;
+
+    /// A handle that answers this store's requests from another thread. A
+    /// session that runs parfor on local worker processes answers their
+    /// getSecret requests through it, so a worker reads the same store as the
+    /// session. `None` when the store can only be reached from its own thread.
+    fn relay(&self) -> Option<std::sync::Arc<dyn SecretVaultRelay>> {
+        None
+    }
+}
+
+/// A secret store reachable from any thread. `request` blocks until the store
+/// answers; callers run it on a blocking thread.
+pub trait SecretVaultRelay: Send + Sync {
+    fn request(&self, request: SecretVaultRequest) -> Result<SecretVaultReply, SecretVaultError>;
 }
 
 impl RuntimeContext {

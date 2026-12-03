@@ -115,7 +115,7 @@ impl Default for ThresholdConfig {
 #[derive(Debug, Clone, Serialize)]
 pub struct AutoOffloadDecisionEntry {
     pub timestamp_ms: u128,
-    pub operation: String,
+    pub operation: std::borrow::Cow<'static, str>,
     pub elements: Option<usize>,
     pub flops: Option<usize>,
     pub batch: Option<usize>,
@@ -264,27 +264,28 @@ struct DecisionEvaluation {
     batch: Option<usize>,
 }
 
+/// The most recent decisions, oldest first. A ring buffer, so a full log
+/// drops its oldest entry without moving the others.
 struct DecisionLog {
-    entries: Vec<AutoOffloadDecisionEntry>,
+    entries: std::collections::VecDeque<AutoOffloadDecisionEntry>,
 }
 
 impl DecisionLog {
     fn new() -> Self {
         Self {
-            entries: Vec::new(),
+            entries: std::collections::VecDeque::new(),
         }
     }
 
     fn push(&mut self, entry: AutoOffloadDecisionEntry) {
-        self.entries.push(entry);
-        if self.entries.len() > DECISION_LOG_CAPACITY {
-            let overflow = self.entries.len() - DECISION_LOG_CAPACITY;
-            self.entries.drain(0..overflow);
+        while self.entries.len() >= DECISION_LOG_CAPACITY {
+            self.entries.pop_front();
         }
+        self.entries.push_back(entry);
     }
 
     fn snapshot(&self) -> Vec<AutoOffloadDecisionEntry> {
-        self.entries.clone()
+        self.entries.iter().cloned().collect()
     }
 
     fn clear(&mut self) {
@@ -298,7 +299,7 @@ static AUTO_STATE: OnceCell<Mutex<AutoOffloadState>> = OnceCell::new();
 fn record_decision(entry: AutoOffloadDecisionEntry) -> PlacementTraceContext {
     #[cfg(test)]
     tests::capture_decision(&entry);
-    let trace = crate::placement::begin_trace(&entry.operation, None);
+    let trace = crate::placement::begin_trace(entry.operation.clone(), None);
     let attributes = decision_attributes(&entry);
     trace.event(
         PlacementEventKind::Candidate,
@@ -357,7 +358,7 @@ fn decision_attributes(entry: &AutoOffloadDecisionEntry) -> Vec<PlacementAttribu
     .into_iter()
     .filter_map(|(key, value)| {
         value.map(|value| PlacementAttribute {
-            key: key.to_string(),
+            key: key.into(),
             value,
         })
     })
@@ -738,14 +739,14 @@ fn batch_dimension_from_values(values: &[&Value]) -> Option<usize> {
 }
 
 fn decision_entry(
-    operation: &str,
+    operation: impl Into<std::borrow::Cow<'static, str>>,
     elements: Option<usize>,
     flops: Option<usize>,
     eval: &DecisionEvaluation,
 ) -> AutoOffloadDecisionEntry {
     AutoOffloadDecisionEntry {
         timestamp_ms: now_millis(),
-        operation: operation.to_string(),
+        operation: operation.into(),
         elements,
         flops,
         batch: eval.batch,

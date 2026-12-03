@@ -29,12 +29,20 @@ pub(super) struct Dataset<'a> {
 
 impl<'a> Dataset<'a> {
     pub(super) fn admit(source: &'a Value, function: &'static str) -> BuiltinResult<Self> {
+        // The observations of a custom datastore, read at construction: one
+        // row per observation, one column per variable.
+        if let Value::Cell(cells) = source {
+            return Ok(Self {
+                data: source,
+                count: cells.rows,
+            });
+        }
         let array = matches!(source, Value::Object(object)
             if object.class_name().is(runmat_builtins::ARRAY_DATASTORE_CLASS));
         if !array && datastores::kind_of(source).is_none() {
             return Err(unsupported(
                 function,
-                "the source must be an arrayDatastore, imageDatastore, augmentedImageDatastore, or a combined or transformed datastore",
+                "the source must be an arrayDatastore, imageDatastore, augmentedImageDatastore, a combined or transformed datastore, or a custom datastore derived from matlab.io.Datastore",
             ));
         }
         let count = datastores::count(source, function)?;
@@ -51,6 +59,9 @@ impl<'a> Dataset<'a> {
     /// The number of variables one observation provides, when it is known
     /// without reading.
     pub(super) fn variables(&self) -> Option<usize> {
+        if let Value::Cell(cells) = self.data {
+            return Some(cells.cols);
+        }
         datastores::variable_count(self.data)
     }
 
@@ -66,6 +77,11 @@ impl<'a> Dataset<'a> {
                 .ok()
                 .filter(|&index| index < self.count)
                 .ok_or_else(|| fail("next", "stored observation index is not in the source"))?;
+            if let Value::Cell(cells) = self.data {
+                let start = index * cells.cols;
+                observations.push(cells.data()[start..start + cells.cols].to_vec());
+                continue;
+            }
             observations.push(
                 datastores::observation(runtime, self.data, index, "next")
                     .await?

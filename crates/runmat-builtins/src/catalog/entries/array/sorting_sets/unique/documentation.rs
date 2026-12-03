@@ -7,6 +7,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
             "`[C, IA] = unique(A)` also returns the indices of the selected occurrences (`IA`) so that `C = A(IA)`.",
             "`[C, IA, IC] = unique(A)` provides `IC`, the mapping from each element of `A` to the corresponding index in `C`.",
             "`unique(A, 'stable')` preserves the first appearance order rather than sorting.",
+            "`unique(C)` of a cell array of character vectors returns a cell array of the unique texts in code order (uppercase before lowercase), a row for a row vector and a column otherwise; IA and IC are columns. `'rows'` and cell arrays that hold anything but character vectors are errors.",
             "`unique(A, 'rows')` treats each row as an observation and returns a matrix (or char/string array) whose rows are unique.",
             "`unique(A, 'last')` or `'first'` controls which occurrence contributes to `IA` (defaults to `'first'`).",
             "Combinations such as `unique(A, 'rows', 'stable', 'last')` follow MATLAB's precedence rules; mutually exclusive flags (e.g. `'sorted'` with `'stable'`) are rejected.",

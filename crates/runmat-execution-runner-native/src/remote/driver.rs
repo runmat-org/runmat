@@ -521,6 +521,8 @@ async fn execute_local_direct(
                 .map(|argument| super::value_transfer::materialize(argument, &values))
                 .collect::<NativeExecutionResult<Vec<_>>>()?;
             let environment = bundle.manifest.portable_environment.clone();
+            let secret_vault =
+                crate::run_secret_vault::RunSecretVault::for_driver(authority).map_err(protocol)?;
             let (response, captured) = fea_admission
                 .run_future(
                     crate::test_workload::execute_host_program_request_with_console(
@@ -535,6 +537,7 @@ async fn execute_local_direct(
                             console_owner,
                             console_sink: None,
                             attachments: None,
+                            secret_vault: Some(secret_vault),
                         },
                     ),
                 )

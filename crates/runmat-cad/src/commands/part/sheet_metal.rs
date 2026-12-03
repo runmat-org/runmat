@@ -123,6 +123,8 @@ pub(super) fn sheet_metal_commands() -> Vec<CommandDescriptor> {
                 pick("line", "Sketch line", &[K::SketchEntity, K::Sketch]),
                 offset("offset", "Offset", 5.0),
                 angle("angle", "Angle", 90.0),
+                // The jog keeps this face where it is and moves the rest, as a sketched bend.
+                pick("fixed", "Fixed face", &[K::Face]),
             ],
         ),
         sm(

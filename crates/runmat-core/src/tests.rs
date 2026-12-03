@@ -324,6 +324,10 @@ static TIMER_CORE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(crate) struct CwdGuard {
     original: PathBuf,
+    // Changing the process working directory is global, so the change holds the
+    // filesystem provider lock until the directory is restored (dropped after
+    // `Drop::drop` has restored it).
+    _filesystem: runmat_filesystem::ProviderOverrideGuard,
 }
 
 struct PathStateGuard {
@@ -354,9 +358,13 @@ impl Drop for PathStateGuard {
 }
 
 pub(crate) fn push_cwd(path: &Path) -> CwdGuard {
+    let filesystem = cwd_lock();
     let original = std::env::current_dir().expect("read cwd");
     std::env::set_current_dir(path).expect("set cwd");
-    CwdGuard { original }
+    CwdGuard {
+        original,
+        _filesystem: filesystem,
+    }
 }
 
 fn push_path_state(path: &str) -> PathStateGuard {
@@ -433,6 +441,11 @@ fn system_executes_from_ordinary_core_without_a_tokio_caller() {
         "status",
         &runmat_value::Value::Num(0.0)
     ));
+}
+
+/// `class` returns a 1-by-N char row.
+fn class_char(name: &str) -> runmat_value::Value {
+    runmat_value::Value::CharArray(runmat_value::CharArray::new_row(name))
 }
 
 fn outcome_has_named_upsert(
@@ -2907,12 +2920,25 @@ fn execute_request_path_error_returns_resolved_source_context() {
         response.source_context.identity,
         Some(abi::SourceIdentity::PathAndContentHash { .. })
     ));
-    let err = response.result.expect_err("undefined name should fail");
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic error for undefined path source name");
-    };
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
-    assert!(err.span.is_some(), "semantic error should carry a span");
+    // MATLAB resolves the bare name when the statement runs, so the failure
+    // is a run-time diagnostic on the outcome.
+    let outcome = response
+        .result
+        .expect("runtime failures are returned as outcome diagnostics");
+    let diagnostic = outcome
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.severity == abi::DiagnosticSeverity::Error)
+        .expect("undefined name should fail");
+    assert_eq!(diagnostic.code, "MATLAB:UndefinedFunction");
+    assert_eq!(
+        diagnostic.message,
+        "Unrecognized function or variable 'missing_name_for_source_context'."
+    );
+    assert!(
+        diagnostic.span.is_some(),
+        "run-time error should carry a span"
+    );
 }
 
 #[test]
@@ -3128,7 +3154,7 @@ end
         .expect("execute script");
 
     assert!(
-        outcome_has_named_upsert(&outcome, "cls", &runmat_value::Value::String("Vec2".into())),
+        outcome_has_named_upsert(&outcome, "cls", &class_char("Vec2")),
         "expected class() result to be Vec2"
     );
     assert!(
@@ -3172,7 +3198,7 @@ end
     assert!(outcome_has_named_upsert(
         &outcome,
         "c",
-        &runmat_value::Value::String("geom.Point".into())
+        &class_char("geom.Point")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -3242,7 +3268,7 @@ end
     assert!(outcome_has_named_upsert(
         &outcome,
         "c",
-        &runmat_value::Value::String("geom.Point".into())
+        &class_char("geom.Point")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -3330,7 +3356,7 @@ amt = c.amount;
             assert!(outcome_has_named_upsert(
                 &outcome,
                 "cls",
-                &runmat_value::Value::String("Vec2".into())
+                &class_char("Vec2")
             ));
             assert!(outcome_has_named_upsert(
                 &outcome,
@@ -3410,7 +3436,7 @@ ux = u.x;
     assert!(outcome_has_named_upsert(
         &outcome,
         "cls",
-        &runmat_value::Value::String("Vec2".into())
+        &class_char("Vec2")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -3471,7 +3497,7 @@ v = c.amount;
             assert!(outcome_has_named_upsert(
                 &outcome,
                 "cls",
-                &runmat_value::Value::String("Money".into())
+                &class_char("Money")
             ));
             assert!(outcome_has_named_upsert(
                 &outcome,
@@ -3911,7 +3937,7 @@ end
     assert!(outcome_has_named_upsert(
         &outcome,
         "cls",
-        &runmat_value::Value::String("Color".into())
+        &class_char("Color")
     ));
 }
 
@@ -4359,11 +4385,7 @@ end
         "id",
         &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("RunMat:MethodPrivate"))
     ));
-    assert!(outcome_has_named_upsert(
-        &outcome,
-        "cb",
-        &runmat_value::Value::String("A".into())
-    ));
+    assert!(outcome_has_named_upsert(&outcome, "cb", &class_char("A")));
 }
 
 #[test]
@@ -4412,11 +4434,7 @@ end
         "id",
         &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("RunMat:MethodPrivate"))
     ));
-    assert!(outcome_has_named_upsert(
-        &outcome,
-        "cb",
-        &runmat_value::Value::String("B".into())
-    ));
+    assert!(outcome_has_named_upsert(&outcome, "cb", &class_char("B")));
 }
 
 #[test]
@@ -4697,11 +4715,7 @@ end
     let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
         .expect("execute script");
 
-    assert!(outcome_has_named_upsert(
-        &outcome,
-        "cls",
-        &runmat_value::Value::String("B".into())
-    ));
+    assert!(outcome_has_named_upsert(&outcome, "cls", &class_char("B")));
     assert!(outcome_has_named_upsert(
         &outcome,
         "isaA",
@@ -5108,7 +5122,7 @@ end
             for (name, expected) in [
                 ("x", runmat_value::Value::Num(5.0)),
                 ("y", runmat_value::Value::Num(10.0)),
-                ("cls", runmat_value::Value::String("B".to_string().into())),
+                ("cls", class_char("B")),
                 ("isaA", runmat_value::Value::Bool(true)),
             ] {
                 assert!(outcome_has_named_upsert(&outcome, name, &expected));
@@ -5461,7 +5475,7 @@ end
             assert!(outcome_has_named_upsert(
                 &outcome,
                 "cls",
-                &runmat_value::Value::String("Money".into())
+                &class_char("Money")
             ));
             assert!(outcome_has_named_upsert(
                 &outcome,
@@ -6062,11 +6076,7 @@ end
                     execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
                         .expect("execute script");
 
-                assert!(outcome_has_named_upsert(
-                    &outcome,
-                    "cls",
-                    &runmat_value::Value::String("C".into())
-                ));
+                assert!(outcome_has_named_upsert(&outcome, "cls", &class_char("C")));
                 assert!(outcome_has_named_upsert(
                     &outcome,
                     "isaA",
@@ -6443,11 +6453,7 @@ total = c.amount;
                     .expect("execute script");
 
             assert!(
-                outcome_has_named_upsert(
-                    &outcome,
-                    "t",
-                    &runmat_value::Value::String("Vec2".to_string().into())
-                ),
+                outcome_has_named_upsert(&outcome, "t", &class_char("Vec2")),
                 "class() should preserve source class identity"
             );
             assert!(
@@ -6521,11 +6527,7 @@ ux = u.x;
         .expect("execute script");
 
     assert!(
-        outcome_has_named_upsert(
-            &outcome,
-            "t",
-            &runmat_value::Value::String("pkg.Vec2".to_string().into())
-        ),
+        outcome_has_named_upsert(&outcome, "t", &class_char("pkg.Vec2")),
         "class() should preserve qualified source class identity"
     );
     assert!(
@@ -6601,7 +6603,7 @@ ok = isa(o,'pkg.sub.C');
     assert!(outcome_has_named_upsert(
         &outcome,
         "cls",
-        &runmat_value::Value::String("pkg.sub.C".into())
+        &class_char("pkg.sub.C")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -6907,12 +6909,15 @@ fn execute_path_request_bare_non_loader_identifier_does_not_probe_constructor_wi
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source_path = tmp.path().join("main.m");
-    let err = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
-        .expect_err("bare C should fail as an undefined variable, not import ambiguity");
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic undefined-variable error");
-    };
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
+        .expect("runtime failures are returned as outcome diagnostics");
+    let diagnostic = outcome
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.severity == abi::DiagnosticSeverity::Error)
+        .expect("bare C should fail as an undefined name, not import ambiguity");
+    assert_eq!(diagnostic.code, "MATLAB:UndefinedFunction");
+    assert_eq!(diagnostic.message, "Unrecognized function or variable 'C'.");
 }
 
 #[test]
@@ -7472,11 +7477,7 @@ p = Vec2(3, 4); c = class(p); m = p.magnitude(); ok = isa(p, 'Vec2');
     let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
         .expect("execute script");
 
-    assert!(outcome_has_named_upsert(
-        &outcome,
-        "c",
-        &runmat_value::Value::String("Vec2".to_string().into())
-    ));
+    assert!(outcome_has_named_upsert(&outcome, "c", &class_char("Vec2")));
     assert!(outcome_has_named_upsert(
         &outcome,
         "m",
@@ -7507,7 +7508,7 @@ fn execute_path_request_supports_new_object_builtin_for_registered_classes() {
     assert!(outcome_has_named_upsert(
         &outcome,
         "c",
-        &runmat_value::Value::String("Point".to_string().into())
+        &class_char("Point")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -11533,6 +11534,128 @@ fn dynamic_workspace_evalin_base_and_assignin_update_base_workspace() {
     assert_eq!(value.to_string(), "15");
 }
 
+fn read_base_expression(session: &mut RunMatSession, expression: &str) -> String {
+    execute_text_request(session, expression)
+        .expect("read workspace")
+        .flow
+        .durable_workspace_value()
+        .expect("base workspace value should be readable")
+        .to_string()
+}
+
+#[test]
+fn assignin_from_callback_inside_loop_is_seen_by_later_iterations() {
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let source = r#"
+        x = 1;
+        acc = 0;
+        seen = 0;
+        v = rand(1, 8);
+        for k = 1:3
+            x = x + 1;
+            y = v .* 2 + k;
+            feval(@(value) assignin('base', 'x', value * 10), x);
+            feval(@(value) assignin('base', 'seen', value), k);
+            acc = acc + seen;
+        end
+    "#;
+    execute_text_request(&mut session, source).expect("exec succeeds");
+    assert_eq!(read_base_expression(&mut session, "x"), "2110");
+    assert_eq!(read_base_expression(&mut session, "acc"), "6");
+}
+
+/// The statement right after `assignin('base', ...)` must read the new value,
+/// whichever frame made the call: the script itself, a callback, or a
+/// function. Each loop adds 1, 2 and 3, so a read that lags one statement
+/// gives 3 (or 0) instead of 6.
+#[test]
+fn assignin_base_is_seen_by_the_very_next_statement() {
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let source = r#"
+        q = 0; direct = 0;
+        for k = 1:3
+            assignin('base', 'q', k);
+            direct = direct + q;
+        end
+        q = 0; callback = 0;
+        for k = 1:3
+            feval(@(v) assignin('base', 'q', v), k);
+            callback = callback + q;
+        end
+        q = 0; handle = 0; f = @(v) assignin('base', 'q', v);
+        for k = 1:3
+            f(k);
+            handle = handle + q;
+        end
+        q = 0; fromfn = 0;
+        for k = 1:3
+            set_base_q(k);
+            fromfn = fromfn + q;
+        end
+        q = 0; caller = 0;
+        for k = 1:3
+            set_caller_q(k);
+            caller = caller + q;
+        end
+        q = 0; viaevalin = 0;
+        for k = 1:3
+            evalin('base', sprintf('q = %d;', k));
+            viaevalin = viaevalin + q;
+        end
+        function set_base_q(v)
+            assignin('base', 'q', v);
+        end
+        function set_caller_q(v)
+            assignin('caller', 'q', v);
+        end
+    "#;
+    execute_text_request(&mut session, source).expect("exec succeeds");
+    for name in [
+        "direct",
+        "callback",
+        "handle",
+        "fromfn",
+        "caller",
+        "viaevalin",
+    ] {
+        assert_eq!(read_base_expression(&mut session, name), "6", "{name}");
+    }
+}
+
+#[test]
+fn assignin_base_from_timer_callback_is_seen_after_wait() {
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let source = r#"
+        q = 0; s = 0;
+        for k = 1:3
+            t = timer('TimerFcn', @(~, ~) assignin('base', 'q', k), 'StartDelay', 0);
+            start(t);
+            wait(t);
+            s = s + q;
+            delete(t);
+        end
+    "#;
+    execute_text_request(&mut session, source).expect("exec succeeds");
+    assert_eq!(read_base_expression(&mut session, "s"), "6");
+}
+
+#[test]
+fn evalin_base_from_builtin_inside_loop_is_seen_by_the_next_statement() {
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let source = r#"
+        z = 0;
+        t = 0;
+        for k = 1:4
+            w = k + 1;
+            evalin('base', 'z = z + w;');
+            t = t + z;
+        end
+    "#;
+    execute_text_request(&mut session, source).expect("exec succeeds");
+    assert_eq!(read_base_expression(&mut session, "z"), "14");
+    assert_eq!(read_base_expression(&mut session, "t"), "30");
+}
+
 #[test]
 fn dynamic_workspace_assignin_session_delta_preserves_all_integer_classes() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -12271,6 +12394,107 @@ fn addpath_makes_function_callable_in_same_execution() {
 }
 
 #[test]
+fn bare_name_resolves_against_path_and_folder_when_the_statement_runs() {
+    let _cwd_lock = cwd_lock();
+    let temp = tempfile::TempDir::new().expect("tempdir");
+    for folder in ["on_path", "sub"] {
+        std::fs::create_dir_all(temp.path().join(folder)).expect("create folder");
+    }
+    std::fs::write(
+        temp.path().join("on_path").join("bare_path_fn.m"),
+        "function y = bare_path_fn()\n  y = 41;\nend\n",
+    )
+    .expect("write path function");
+    std::fs::write(
+        temp.path().join("sub").join("bare_cd_fn.m"),
+        "function y = bare_cd_fn()\n  y = 42;\nend\n",
+    )
+    .expect("write folder function");
+    let _cwd = push_cwd(temp.path());
+    let _path = push_path_state("");
+
+    // MATLAB resolves `bare_path_fn` and `bare_cd_fn` when each statement
+    // runs, after addpath and cd change the search; neither is visible when
+    // the script compiles.
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let outcome = execute_text_request(
+        &mut session,
+        "addpath('on_path'); a = bare_path_fn; cd('sub'); b = bare_cd_fn; cd('..'); \
+         try, c = bare_name_nowhere; catch err, id = err.identifier; msg = err.message; end",
+    )
+    .expect("bare names resolve at run time");
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "a",
+        &runmat_value::Value::Num(41.0)
+    ));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "b",
+        &runmat_value::Value::Num(42.0)
+    ));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "id",
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
+            "MATLAB:UndefinedFunction"
+        ))
+    ));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "msg",
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
+            "Unrecognized function or variable 'bare_name_nowhere'."
+        ))
+    ));
+}
+
+#[test]
+fn same_folder_pcode_function_runs_by_bare_name_before_its_m_file() {
+    use runmat_runtime::builtins::io::repl_fs::pcode::{encode_pcode_source, PcodeAlgorithm};
+    let temp = tempfile::TempDir::new().expect("tempdir");
+    std::fs::write(
+        temp.path().join("pcode_only_fn.p"),
+        encode_pcode_source(
+            "function y = pcode_only_fn()\n  y = 5;\nend\n",
+            "pcode_only_fn.m",
+            PcodeAlgorithm::R2022a,
+        ),
+    )
+    .expect("write p-code");
+    std::fs::write(
+        temp.path().join("both_fn.m"),
+        "function y = both_fn()\n  y = 1;\nend\n",
+    )
+    .expect("write m file");
+    std::fs::write(
+        temp.path().join("both_fn.p"),
+        encode_pcode_source(
+            "function y = both_fn()\n  y = 2;\nend\n",
+            "both_fn.m",
+            PcodeAlgorithm::R2022a,
+        ),
+    )
+    .expect("write p-code twin");
+    let main = temp.path().join("main.m");
+    std::fs::write(&main, "a = pcode_only_fn;\nb = both_fn;\n").expect("write script");
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let outcome = execute_path_request(&mut session, main.to_string_lossy().as_ref())
+        .expect("same-folder p-code functions run by bare name");
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "a",
+        &runmat_value::Value::Num(5.0)
+    ));
+    // MATLAB runs name.p before name.m in the same folder.
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "b",
+        &runmat_value::Value::Num(2.0)
+    ));
+}
+
+#[test]
 fn addpath_persists_for_later_repl_executions() {
     let _cwd_lock = cwd_lock();
     let temp = tempfile::TempDir::new().expect("tempdir");
@@ -12806,7 +13030,7 @@ fn run_missing_file_and_output_errors_are_catchable() {
         &outcome,
         "missing_after_run_err",
         &runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
-            "RunMat:UndefinedVariable"
+            "MATLAB:UndefinedFunction"
         ))
     ));
     assert!(

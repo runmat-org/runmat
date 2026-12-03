@@ -4,8 +4,9 @@ use crate::interpreter::errors::mex;
 use crate::interpreter::stack::pop_args;
 use crate::runtime::workspace::{
     base_target_authority, capture_workspace_target_in_context, has_workspace_target_in_context,
-    AdmittedDynamicInput, BaseTargetAuthority, WorkspaceAssignedReport, WorkspaceFrameFuture,
-    WorkspaceTarget, WorkspaceTargetIdentity, WorkspaceTargetSnapshot, WorkspaceValueSnapshot,
+    synchronize_workspace_target_in_context, AdmittedDynamicInput, BaseTargetAuthority,
+    WorkspaceAssignedReport, WorkspaceFrameFuture, WorkspaceTarget, WorkspaceTargetIdentity,
+    WorkspaceTargetSnapshot, WorkspaceValueSnapshot,
 };
 use runmat_builtins::DynamicWorkspaceBuiltin;
 use runmat_hir::{FunctionId, QualifiedName, SymbolName};
@@ -460,6 +461,11 @@ pub(crate) async fn execute_dynamic_workspace_builtin(
                 args,
                 requested_outputs,
             )?;
+            // `assignin('base', ...)` writes the canonical base projection.
+            // Bring the base VM frame up to date now, so the statement after
+            // the call (or after the callback that made it) reads the value.
+            // `assignin('caller', ...)` writes its VM frame directly.
+            synchronize_workspace_target_in_context(runtime, WorkspaceTarget::Base)?;
             runmat_runtime::execution::RootedValue::new(Value::Num(0.0))
                 .map_err(|error| error.into_runtime_error())
         }

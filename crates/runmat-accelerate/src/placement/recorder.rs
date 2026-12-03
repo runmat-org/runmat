@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
@@ -15,6 +16,9 @@ const EVENT_CAPACITY: usize = 64;
 const OPERATION_MAX_BYTES: usize = 128;
 const REASON_MAX_BYTES: usize = 128;
 const ATTRIBUTE_CAPACITY: usize = 16;
+/// Event buffers kept from retired traces for the next traces to reuse, so a
+/// loop that opens one trace per iteration stops allocating once warm.
+const SPARE_EVENT_BUFFERS: usize = 8;
 
 struct ActiveTrace {
     started: Instant,
@@ -26,6 +30,21 @@ struct RecorderState {
     active: HashMap<PlacementCorrelationId, ActiveTrace>,
     completed: VecDeque<PlacementTrace>,
     dropped_traces: u64,
+    spare_events: Vec<Vec<PlacementEvent>>,
+}
+
+impl RecorderState {
+    fn retire(&mut self, trace: PlacementTrace) {
+        if self.spare_events.len() < SPARE_EVENT_BUFFERS {
+            let mut events = trace.events;
+            events.clear();
+            self.spare_events.push(events);
+        }
+    }
+
+    fn event_buffer(&mut self) -> Vec<PlacementEvent> {
+        self.spare_events.pop().unwrap_or_default()
+    }
 }
 
 impl Default for RecorderState {
@@ -35,6 +54,7 @@ impl Default for RecorderState {
             active: HashMap::new(),
             completed: VecDeque::new(),
             dropped_traces: 0,
+            spare_events: Vec::new(),
         }
     }
 }
@@ -70,7 +90,7 @@ impl PlacementTraceContext {
         &self,
         kind: PlacementEventKind,
         variant: Option<PlacementVariant>,
-        reason: Option<&str>,
+        reason: Option<&'static str>,
         duration_ns: Option<u64>,
         bytes: Option<u64>,
         attributes: &[PlacementAttribute],
@@ -127,7 +147,7 @@ impl PlacementTraceContext {
     pub fn fallback(
         mut self,
         variant: Option<PlacementVariant>,
-        reason: &str,
+        reason: &'static str,
         duration_ns: Option<u64>,
     ) {
         if !self.enabled {
@@ -165,12 +185,16 @@ impl Drop for PlacementTraceContext {
     }
 }
 
-pub fn begin_trace(operation: &str, region: Option<RegionId>) -> PlacementTraceContext {
-    let operation = bounded_token(operation, OPERATION_MAX_BYTES, "unknown");
+pub fn begin_trace(
+    operation: impl Into<Cow<'static, str>>,
+    region: Option<RegionId>,
+) -> PlacementTraceContext {
+    let operation = bounded_token(operation.into(), OPERATION_MAX_BYTES, "unknown");
     with_recorder(|state| {
         while state.active.len().saturating_add(state.completed.len()) >= TRACE_CAPACITY {
-            if state.completed.pop_front().is_some() {
+            if let Some(evicted) = state.completed.pop_front() {
                 state.dropped_traces = state.dropped_traces.saturating_add(1);
+                state.retire(evicted);
             } else {
                 break;
             }
@@ -185,6 +209,7 @@ pub fn begin_trace(operation: &str, region: Option<RegionId>) -> PlacementTraceC
         }
         let correlation = PlacementCorrelationId(state.next_correlation.max(1));
         state.next_correlation = state.next_correlation.saturating_add(1).max(1);
+        let events = state.event_buffer();
         state.active.insert(
             correlation,
             ActiveTrace {
@@ -193,7 +218,7 @@ pub fn begin_trace(operation: &str, region: Option<RegionId>) -> PlacementTraceC
                     correlation,
                     region,
                     operation,
-                    events: Vec::new(),
+                    events,
                     dropped_events: 0,
                     complete: false,
                 },
@@ -212,7 +237,7 @@ pub fn record_event(
     correlation: PlacementCorrelationId,
     kind: PlacementEventKind,
     variant: Option<PlacementVariant>,
-    reason: Option<&str>,
+    reason: Option<&'static str>,
     duration_ns: Option<u64>,
     bytes: Option<u64>,
     attributes: &[PlacementAttribute],
@@ -231,7 +256,8 @@ pub fn record_event(
             elapsed_ns: duration_ns_saturating(active.started.elapsed()),
             kind,
             variant,
-            reason: reason.map(|reason| bounded_token(reason, REASON_MAX_BYTES, "unknown")),
+            reason: reason
+                .map(|reason| bounded_token(Cow::Borrowed(reason), REASON_MAX_BYTES, "unknown")),
             duration_ns,
             bytes,
             attributes: attributes
@@ -250,7 +276,9 @@ pub fn complete_trace(correlation: PlacementCorrelationId) {
         };
         active.trace.complete = true;
         while state.completed.len() >= TRACE_CAPACITY {
-            state.completed.pop_front();
+            if let Some(evicted) = state.completed.pop_front() {
+                state.retire(evicted);
+            }
             state.dropped_traces = state.dropped_traces.saturating_add(1);
         }
         state.completed.push_back(active.trace);
@@ -276,16 +304,35 @@ pub fn reset() {
     with_recorder(|state| *state = RecorderState::default());
 }
 
-fn bounded_token(value: &str, max_bytes: usize, fallback: &str) -> String {
-    let value = value.trim();
-    if value.is_empty() {
-        return fallback.to_string();
+/// Trim and bound a token. Static tokens (every reason and most operations)
+/// stay borrowed, so recording them does not allocate.
+fn bounded_token(
+    value: Cow<'static, str>,
+    max_bytes: usize,
+    fallback: &'static str,
+) -> Cow<'static, str> {
+    fn bound(value: &str, max_bytes: usize) -> Option<std::ops::Range<usize>> {
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let start = value.len() - value.trim_start().len();
+        let mut end = trimmed.len().min(max_bytes);
+        while !trimmed.is_char_boundary(end) {
+            end -= 1;
+        }
+        Some(start..start + end)
     }
-    let mut end = value.len().min(max_bytes);
-    while !value.is_char_boundary(end) {
-        end -= 1;
+    match value {
+        Cow::Borrowed(value) => {
+            Cow::Borrowed(bound(value, max_bytes).map_or(fallback, |range| &value[range]))
+        }
+        Cow::Owned(value) => match bound(&value, max_bytes) {
+            None => Cow::Borrowed(fallback),
+            Some(range) if range == (0..value.len()) => Cow::Owned(value),
+            Some(range) => Cow::Owned(value[range].to_owned()),
+        },
     }
-    value[..end].to_string()
 }
 
 #[cfg(test)]
@@ -329,7 +376,7 @@ mod tests {
             Some(7),
             None,
             &[PlacementAttribute {
-                key: "elements".to_string(),
+                key: "elements".into(),
                 value: 42,
             }],
         );

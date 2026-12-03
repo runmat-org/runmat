@@ -282,41 +282,69 @@ impl RootedValueHandles {
             }
             Ok(())
         };
-        let plan = PreparedRootPlan::try_for_traced(&mut trace)
-            .map_err(|error| trace_admission_error(error, &scratch))?;
-        scratch.checkpoint(runtime)?;
-        let quote = plan.quote();
-        let raw = u64::try_from(quote.raw_retained_bytes)
-            .map_err(|_| RootedValueAdmissionError::Host(HostAllocationError::Overflow))?;
-        let retained = HostAllocationPlan::retained_exact_output_bytes(raw, quote.retained_claims)?;
-        if retained == 0 {
-            // The authenticated plan has no root lease or registry growth.
-            // Re-trace under the same admitted scratch issuer without minting
-            // a zero-byte receipt or relaxing the finite allocation policy.
-            let roots = plan
-                .try_prepare(&mut trace, &scratch)
+        // A plan records the shared root registry's revision. A root added
+        // or released on another thread between planning and publication
+        // stales it; re-plan (and re-admit its exact quote) a bounded number
+        // of times before reporting the stale plan.
+        let mut attempt = 1;
+        loop {
+            let plan = PreparedRootPlan::try_for_traced(&mut trace)
                 .map_err(|error| trace_admission_error(error, &scratch))?;
             scratch.checkpoint(runtime)?;
-            captured.check(runtime)?;
-            return Ok(Self { _roots: roots });
+            #[cfg(test)]
+            tests::after_root_plan();
+            let quote = plan.quote();
+            let raw = u64::try_from(quote.raw_retained_bytes)
+                .map_err(|_| RootedValueAdmissionError::Host(HostAllocationError::Overflow))?;
+            let retained =
+                HostAllocationPlan::retained_exact_output_bytes(raw, quote.retained_claims)?;
+            if retained == 0 {
+                // The authenticated plan has no root lease or registry growth.
+                // Re-trace under the same admitted scratch issuer without minting
+                // a zero-byte receipt or relaxing the finite allocation policy.
+                match plan.try_prepare(&mut trace, &scratch) {
+                    Ok(roots) => {
+                        scratch.checkpoint(runtime)?;
+                        captured.check(runtime)?;
+                        return Ok(Self { _roots: roots });
+                    }
+                    Err(error) if is_stale_plan(&error) && attempt < ROOT_PLAN_ATTEMPTS => {
+                        scratch.checkpoint(runtime)?;
+                        attempt += 1;
+                        continue;
+                    }
+                    Err(error) => return Err(trace_admission_error(error, &scratch)),
+                }
+            }
+            let receipt = captured
+                .admit(runtime, HostAllocationPlan::new(0, retained)?)?
+                .ok_or(RootedValueAdmissionError::Host(
+                    HostAllocationError::StaleAuthority,
+                ))?;
+            let permit = receipt.output_permit(runtime)?;
+            match plan.try_prepare(&mut trace, &permit) {
+                Ok(roots) => {
+                    receipt.checkpoint(runtime)?;
+                    scratch.checkpoint(runtime)?;
+                    captured.check(runtime)?;
+                    return Ok(Self { _roots: roots });
+                }
+                Err(error) if is_stale_plan(&error) && attempt < ROOT_PLAN_ATTEMPTS => {
+                    receipt.checkpoint(runtime)?;
+                    scratch.checkpoint(runtime)?;
+                    drop(permit);
+                    drop(receipt);
+                    attempt += 1;
+                }
+                Err(error) => {
+                    return Err(receipt
+                        .checkpoint(runtime)
+                        .err()
+                        .map(RootedValueAdmissionError::Host)
+                        .unwrap_or_else(|| trace_admission_error(error, &scratch)))
+                }
+            }
         }
-        let receipt = captured
-            .admit(runtime, HostAllocationPlan::new(0, retained)?)?
-            .ok_or(RootedValueAdmissionError::Host(
-                HostAllocationError::StaleAuthority,
-            ))?;
-        let permit = receipt.output_permit(runtime)?;
-        let roots = plan.try_prepare(&mut trace, &permit).map_err(|error| {
-            receipt
-                .checkpoint(runtime)
-                .err()
-                .map(RootedValueAdmissionError::Host)
-                .unwrap_or_else(|| trace_admission_error(error, &scratch))
-        })?;
-        receipt.checkpoint(runtime)?;
-        scratch.checkpoint(runtime)?;
-        captured.check(runtime)?;
-        Ok(Self { _roots: roots })
     }
 
     pub(crate) fn for_values<'a>(values: impl Iterator<Item = &'a Value>) -> Result<Self, GcError> {
@@ -387,6 +415,21 @@ impl Trace for BorrowedValues<'_, '_> {
         }
     }
 }
+
+/// Plans tried before a stale root plan is reported. Each retry re-reads the
+/// registry revision; the bound keeps a hot registry from looping forever.
+pub(crate) const ROOT_PLAN_ATTEMPTS: usize = 4;
+
+pub(crate) fn is_stale_plan<E>(error: &RootTraceFailure<E>) -> bool {
+    matches!(
+        error,
+        RootTraceFailure::Admission(runmat_gc::RootAdmissionError::StalePlan)
+    )
+}
+
+#[cfg(test)]
+#[path = "roots/tests.rs"]
+mod tests;
 
 fn root_admission_error(error: runmat_gc::RootAdmissionError) -> GcError {
     GcError::RootRegistrationFailed(error.to_string())

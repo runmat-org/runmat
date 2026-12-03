@@ -106,6 +106,9 @@ pub(crate) async fn dispatch_explicit_context_open(
     coordinates: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<()> {
     use runmat_plot::plots::app_geometry::ProgrammaticPopupReceipt;
+    // The host opens the popup on the scene it presents: show pending
+    // changes (a new child, a moved control) first, as drawnow would.
+    crate::builtins::plotting::drawnow::present_without_callbacks(runtime, "open").await?;
     let receiver = {
         let _scope = runtime.enter();
         select_graphics_property(value, "open")?

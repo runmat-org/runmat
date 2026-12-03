@@ -81,6 +81,29 @@ fn statement_empty_char_output_describes_the_empty_array() {
 }
 
 #[test]
+fn statement_char_row_shows_quoted_below_its_name_and_string_scalar_uses_double_quotes() {
+    let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let _scope = runtime.enter();
+    let row = Value::CharArray(runmat_value::CharArray::new_row("ShowPoint"));
+    for (label, expected) in [
+        (Some("ans"), "ans =\n    'ShowPoint'\n"),
+        (None, "    'ShowPoint'\n"),
+    ] {
+        reset_thread_buffer();
+        record_value_output(label, &row).unwrap();
+        let entries = take_thread_buffer();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].text.as_str(), expected);
+    }
+    // A scalar string carrier displays like a 1x1 string array.
+    let scalar = Value::String("abc".into());
+    assert_eq!(scalar.to_string(), "\"abc\"");
+    let array =
+        Value::StringArray(runmat_value::StringArray::new(vec!["abc".into()], vec![1, 1]).unwrap());
+    assert_eq!(scalar.to_string(), array.to_string());
+}
+
+#[test]
 fn statement_cell_output_names_its_size_above_the_elements() {
     let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
     let _scope = runtime.enter();

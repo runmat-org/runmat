@@ -367,6 +367,13 @@ pub(super) fn precedes_builtin_subsref(
                 && !object.has_native_payload()
                 && subsref.declaring_class.is(standard::DURATION)
         }
+        ("calendarDuration.subsref", "uminus" | "uplus") => {
+            // calendarDuration's indexing builtin reads no members, so
+            // `c.uminus()` and `c.uplus()` are its declared unary methods.
+            object.is_class(standard::CALENDAR_DURATION)
+                && !object.has_native_payload()
+                && subsref.declaring_class.is(standard::CALENDAR_DURATION)
+        }
         ("matlab.buildtool.Plan.subsref", "run") => {
             // The stored Task indexing protocol cannot represent a method
             // invocation. Loaded Plans do carry a native source lease; the

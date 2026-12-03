@@ -198,13 +198,7 @@ impl HostState {
                 return self.arena.insert(constant, Some(&self.runtime));
             }
         }
-        let mut error = runmat_runtime::runtime_error::semantic_error(
-            "UndefinedVariable",
-            format!("Undefined variable: {name}"),
-        );
-        error.failure_origin =
-            runmat_runtime::runtime_error::RuntimeFailureOrigin::LanguageEvaluation;
-        Err(error.into())
+        Err(runmat_runtime::runtime_error::unrecognized_name_error(name).into())
     }
 
     fn replace_local_from_global(

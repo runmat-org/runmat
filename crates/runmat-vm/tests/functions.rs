@@ -4,6 +4,9 @@ mod test_helpers;
 #[path = "functions/lexical_environment.rs"]
 mod lexical_environment;
 
+#[path = "functions/runtime_name_lookup.rs"]
+mod runtime_name_lookup;
+
 #[path = "support/captured_arguments.rs"]
 mod captured_arguments;
 #[path = "support/captured_arguments/dotted.rs"]
@@ -3500,7 +3503,7 @@ fn compiled_set_functions_preserve_integer_double_result_classes() {
     assert!(
         vars.iter()
             .filter(
-                |value| matches!(value, runmat_value::Value::String(class) if class == "uint32")
+                |value| matches!(value, runmat_value::Value::CharArray(class) if class.row_string().as_deref() == Some("uint32"))
             )
             .count()
             >= 4
@@ -3508,7 +3511,7 @@ fn compiled_set_functions_preserve_integer_double_result_classes() {
     assert!(
         vars.iter()
             .filter(
-                |value| matches!(value, runmat_value::Value::String(class) if class == "double")
+                |value| matches!(value, runmat_value::Value::CharArray(class) if class.row_string().as_deref() == Some("double"))
             )
             .count()
             >= 5
@@ -5176,8 +5179,13 @@ fn unqualified_static_property_without_imports_errors() {
         __register_test_classes();
         v = staticValue;
     "#;
-    let err = compile_source(program).expect_err("expected missing static property error");
-    assert_eq!(err.identifier(), Some("RunMat:UndefinedVariable"));
+    // MATLAB resolves the bare name when the statement runs.
+    let err = execute_source_result(program).expect_err("expected missing static property error");
+    assert_eq!(err.identifier(), Some("MATLAB:UndefinedFunction"));
+    assert_eq!(
+        err.message(),
+        "Unrecognized function or variable 'staticValue'."
+    );
 }
 
 #[test]
@@ -5344,8 +5352,8 @@ fn underlying_type_script_surface() {
     for expected in ["double", "single", "logical", "char", "string", "Point"] {
         assert!(
             vars.iter()
-                .any(|v| matches!(v, runmat_value::Value::String(s) if s == expected)),
-            "expected underlyingType output {expected:?}; vars={vars:?}"
+                .any(|v| matches!(v, runmat_value::Value::CharArray(s) if s.rows == 1 && s.row_string().as_deref() == Some(expected))),
+            "expected underlyingType char-row output {expected:?}; vars={vars:?}"
         );
     }
     assert!(
@@ -5359,12 +5367,16 @@ fn typed_complex_integer_metadata_script_surface() {
     let vars = execute_source(
         "z = complex(uint64(9223372036854775808), uint64(1)); c = class(z); t = underlyingType(z); ok = isUnderlyingType(z, 'uint64');",
     );
+    assert!(vars.iter().any(|value| matches!(
+        value,
+        runmat_value::Value::CharArray(name) if name.row_string().as_deref() == Some("uint64")
+    )));
     assert!(
         vars.iter()
-            .filter(|value| matches!(value, runmat_value::Value::String(name) if name == "uint64"))
+            .filter(|value| matches!(value, runmat_value::Value::CharArray(name) if name.row_string().as_deref() == Some("uint64")))
             .count()
             >= 2,
-        "class and underlyingType must preserve typed complex integer class: {vars:?}"
+        "class and underlyingType must both return the typed complex integer class as char rows: {vars:?}"
     );
     assert!(
         vars.iter()
@@ -5409,7 +5421,7 @@ fn primes_script_surface_preserves_signed_and_unsigned_integer_classes() {
     for expected in ["int64", "uint64"] {
         assert!(
             vars.iter().any(
-                |value| matches!(value, runmat_value::Value::String(class) if class == expected)
+                |value| matches!(value, runmat_value::Value::CharArray(class) if class.row_string().as_deref() == Some(expected))
             ),
             "expected class {expected:?}; vars={vars:?}"
         );
@@ -5435,7 +5447,7 @@ fn randi_script_surface_preserves_explicit_and_like_integer_classes() {
     for expected in ["int64", "uint64"] {
         assert!(
             vars.iter().any(
-                |value| matches!(value, runmat_value::Value::String(class) if class == expected)
+                |value| matches!(value, runmat_value::Value::CharArray(class) if class.row_string().as_deref() == Some(expected))
             ),
             "expected class {expected:?}; vars={vars:?}"
         );
@@ -5493,7 +5505,7 @@ fn missing_integer_cast_names_are_registered_on_script_surface() {
     for expected in ["int32", "uint8", "uint16", "uint32"] {
         assert!(
             vars.iter().any(
-                |value| matches!(value, runmat_value::Value::String(class) if class == expected)
+                |value| matches!(value, runmat_value::Value::CharArray(class) if class.row_string().as_deref() == Some(expected))
             ),
             "expected class {expected:?}; vars={vars:?}"
         );
@@ -7238,7 +7250,7 @@ fn integer_type_class_static_method_zeros_preserves_integer_classes() {
     for expected in ["int8", "int32", "uint16", "uint64"] {
         assert!(
             vars.iter().any(
-                |value| matches!(value, runmat_value::Value::String(class) if class == expected)
+                |value| matches!(value, runmat_value::Value::CharArray(class) if class.row_string().as_deref() == Some(expected))
             ),
             "expected class {expected:?}; vars={vars:?}"
         );
@@ -7280,7 +7292,7 @@ fn eye_integer_class_strings_preserve_integer_storage_on_script_surface() {
     for expected in ["int16", "uint32", "uint64"] {
         assert!(
             vars.iter().any(
-                |value| matches!(value, runmat_value::Value::String(class) if class == expected)
+                |value| matches!(value, runmat_value::Value::CharArray(class) if class.row_string().as_deref() == Some(expected))
             ),
             "expected class {expected:?}; vars={vars:?}"
         );
@@ -7320,7 +7332,7 @@ fn diag_integer_class_strings_preserve_integer_storage_on_script_surface() {
     for expected in ["int16", "int64"] {
         assert!(
             vars.iter().any(
-                |value| matches!(value, runmat_value::Value::String(class) if class == expected)
+                |value| matches!(value, runmat_value::Value::CharArray(class) if class.row_string().as_deref() == Some(expected))
             ),
             "expected class {expected:?}; vars={vars:?}"
         );

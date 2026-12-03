@@ -15,6 +15,7 @@ mod collective;
 mod console;
 mod parquet;
 mod script;
+pub(crate) mod secret;
 pub(crate) use script::VerifiedStagedScriptGrant;
 pub(crate) mod bootstrap;
 
@@ -107,6 +108,7 @@ async fn run_program_worker(
     // validated its launch. Meshing uses the same bootstrap without GPU setup.
     runmat_accelerate::initialize_acceleration_provider();
     let channel = bootstrap.channel.clone();
+    secret::install(channel.clone());
     crate::analysis_progress::attach_worker_writer(
         channel.writer().clone(),
         WORKER_MAX_MESSAGE_BYTES,
@@ -434,6 +436,9 @@ async fn execute_staged_graph(
     );
     tokio::pin!(execution);
     let mut control_open = true;
+    // This loop owns the parent channel while the Graph runs; a secret reply
+    // reaches its waiting getSecret through it.
+    secret::set_routed(true);
     loop {
         tokio::select! {
             // Consume an already queued cancellation before polling the
@@ -446,6 +451,13 @@ async fn execute_staged_graph(
                             if received == attempt_id => {
                                 cancellation.cancel(reason);
                             }
+                        Ok(WorkerDriverMessage::SecretReply { reply }) => {
+                            // A reply nobody waits for is a protocol error.
+                            if !secret::deliver(reply) {
+                                cancellation.cancel(runmat_execution::CancellationReason::Shutdown);
+                                control_open = false;
+                            }
+                        }
                         _ => {
                             cancellation.cancel(runmat_execution::CancellationReason::Shutdown);
                             control_open = false;

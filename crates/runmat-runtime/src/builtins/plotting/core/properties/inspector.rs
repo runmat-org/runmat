@@ -367,7 +367,7 @@ impl SelectedFigureInspection {
             let args = [Value::string(property), value];
             receiver::set_selected_figure_properties(
                 runtime,
-                presenter.as_ref(),
+                Some(presenter.as_ref()),
                 data.properties,
                 crate::call::FunctionArgumentView::from_slice(&args),
                 INSPECT,

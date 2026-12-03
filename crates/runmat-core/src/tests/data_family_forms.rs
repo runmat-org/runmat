@@ -148,6 +148,7 @@ fn timetable_dimension_names() {
 /// back (www.mathworks.com/help/matlab/ref/parquetwrite.html).
 #[test]
 fn parquetwrite_documented_forms() {
+    let _serial = cwd_lock();
     let dir = tempfile::TempDir::new().expect("output folder");
     let folder = dir.path().to_string_lossy().replace('\'', "''");
     let mut session = RunMatSession::with_options(false, false).expect("session");
@@ -281,6 +282,14 @@ fn round_twenty_one_forms() {
 fn round_twenty_two_forms() {
     let mut session = RunMatSession::with_options(false, false).expect("session");
     run_clean(&mut session, ROUND_TWENTY_TWO_FORMS);
+}
+
+/// Round 31 forms: sort, unique and issorted of cell arrays of character
+/// vectors.
+#[test]
+fn round_thirty_one_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, ROUND_THIRTY_ONE_FORMS);
 }
 
 /// The getSecret family against a session-memory vault: getSecret resolves in

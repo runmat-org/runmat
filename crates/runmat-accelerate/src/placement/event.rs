@@ -1,5 +1,6 @@
 use runmat_types::RegionId;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 pub const PLACEMENT_REPORT_SCHEMA_VERSION: u16 = 1;
 
@@ -42,7 +43,7 @@ pub enum PlacementEventKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlacementAttribute {
-    pub key: String,
+    pub key: Cow<'static, str>,
     pub value: u64,
 }
 
@@ -53,7 +54,7 @@ pub struct PlacementEvent {
     pub elapsed_ns: u64,
     pub kind: PlacementEventKind,
     pub variant: Option<PlacementVariant>,
-    pub reason: Option<String>,
+    pub reason: Option<Cow<'static, str>>,
     pub duration_ns: Option<u64>,
     pub bytes: Option<u64>,
     pub attributes: Vec<PlacementAttribute>,
@@ -64,7 +65,7 @@ pub struct PlacementEvent {
 pub struct PlacementTrace {
     pub correlation: PlacementCorrelationId,
     pub region: Option<RegionId>,
-    pub operation: String,
+    pub operation: Cow<'static, str>,
     pub events: Vec<PlacementEvent>,
     pub dropped_events: u64,
     pub complete: bool,

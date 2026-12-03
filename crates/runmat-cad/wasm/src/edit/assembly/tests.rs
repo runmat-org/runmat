@@ -534,6 +534,25 @@ fn insert_from_a_folder_import_names_the_new_design() {
 }
 
 #[test]
+fn insert_refuses_a_file_the_project_does_not_have() {
+    let out: Value = serde_json::from_str(&edit_json(
+        "/p/rig.assembly",
+        RIG,
+        &files(),
+        &json!({ "command": "assembly.insert", "values": { "source": "part", "file": "bracket.part" } }).to_string(),
+    ))
+    .unwrap();
+    assert_eq!(out["ok"], false, "{out}");
+    assert!(
+        out["message"]
+            .as_str()
+            .unwrap()
+            .contains("`bracket.part` isn't in the project"),
+        "{out}"
+    );
+}
+
+#[test]
 fn move_adds_the_triads_translation_and_rotation() {
     let c = compile(RIG);
     let selection = [format!("occurrence:{}", c.uuid("block"))];

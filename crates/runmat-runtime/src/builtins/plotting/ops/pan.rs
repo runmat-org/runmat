@@ -136,6 +136,21 @@ enum PanTarget {
 }
 
 fn resolve_pan_target(value: &Value) -> BuiltinResult<PanTarget> {
+    // A uifigure or UIAxes object carries an exact receiver lease: select it
+    // through that lease. Numeric handles keep the legacy route.
+    if let Some(selected) =
+        crate::builtins::plotting::properties::select_graphics_property(value, BUILTIN_NAME)?
+    {
+        return match selected.receiver().kind() {
+            runmat_value::GraphicsReceiverKind::Figure { figure } => {
+                Ok(PanTarget::Figure(FigureHandle::from(figure)))
+            }
+            runmat_value::GraphicsReceiverKind::Axes { figure, index } => {
+                Ok(PanTarget::Axes(FigureHandle::from(figure), index))
+            }
+            _ => Err(invalid("target must be a figure or axes handle")),
+        };
+    }
     match resolve_plot_handle(value, BUILTIN_NAME).map_err(|err| invalid(err.message))? {
         PlotHandle::Figure(handle) => Ok(PanTarget::Figure(handle)),
         PlotHandle::Axes(handle, axes) => Ok(PanTarget::Axes(handle, axes)),

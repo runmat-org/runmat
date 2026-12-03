@@ -592,6 +592,15 @@ struct FigureState {
     tag: String,
     /// Figure UserData, rooted in the Runtime that set it.
     user_data: Option<callbacks::GraphicsValueToken>,
+    /// Figure ThemeChangedFcn, prepared in the Runtime that set it.
+    theme_changed: Option<axes_language::LifecycleAction>,
+    /// The callback-queue claim that lets a host palette change run
+    /// ThemeChangedFcn on a Figure with ThemeMode 'auto'.
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    theme_host: Option<figure_theme_callback::host::ThemeHostClaim>,
     /// Figure Units; Position is stored in pixels.
     units: FigureUnits,
     line_style_cycles: HashMap<usize, LineStyleCycle>,
@@ -616,8 +625,10 @@ struct FigureState {
 }
 
 impl FigureState {
-    /// App Figures and Figures that host callback-bearing app objects outlive
-    /// the request that created them.
+    /// App Figures, Figures that host callback-bearing app objects and
+    /// Figures with a ThemeChangedFcn outlive the request that created them.
+    /// A ThemeChangedFcn waits for a later host palette change, so closing
+    /// its Figure after the request would drop the callback before it runs.
     fn keeps_running(&self) -> bool {
         #[cfg(any(test, feature = "app-ui"))]
         let has_menus = self.app_menus.has_entries();
@@ -627,6 +638,10 @@ impl FigureState {
             || has_menus
             || !self.app_controls.is_empty()
             || !self.ui_table_receivers.is_empty()
+            || self
+                .theme_changed
+                .as_ref()
+                .is_some_and(axes_language::LifecycleAction::is_callable)
     }
 
     fn has_menu_discovery(&self) -> bool {
@@ -728,6 +743,12 @@ impl FigureState {
             active_axes: 0,
             tag: String::new(),
             user_data: None,
+            theme_changed: None,
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            theme_host: None,
             units: FigureUnits::Pixels,
             line_style_cycles: HashMap::new(),
             line_color_cycles: HashMap::new(),
@@ -1286,7 +1307,19 @@ pub(crate) use app_figure::SelectedAppFigure;
 pub(crate) mod app_axes;
 #[path = "state/axes_language.rs"]
 pub(crate) mod axes_language;
+#[path = "state/figure_theme_callback.rs"]
+mod figure_theme_callback;
 pub(crate) use app_axes::{create_app_axes, create_grid_app_axes};
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) use figure_theme_callback::host::{
+    request_host_palette_changed, sync_all_theme_host_requests, sync_theme_host_request,
+};
+pub(crate) use figure_theme_callback::{
+    figure_palette, run_theme_changed, set_figure_theme_changed_for_property, ThemeChangedCallback,
+};
 #[path = "state/app_table.rs"]
 pub(crate) mod app_table;
 #[path = "state/app_control.rs"]
@@ -4629,6 +4662,9 @@ fn publish_app_figure(
         .user_data
         .map(|value| callbacks::retain_value_in_context(runtime, value, builtin))
         .transpose()?;
+    if let Some(callback) = language.theme_changed {
+        callback.install(&mut state);
+    }
     #[cfg(any(test, feature = "app-ui"))]
     if let Some(runtime) = runtime {
         retirement.arm();
@@ -4660,6 +4696,13 @@ fn publish_app_figure(
         receiver: Some(&receiver),
         scene: Some(&scene),
     });
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    if let Some(runtime) = runtime {
+        figure_theme_callback::host::sync_theme_host_request(runtime, handle, builtin)?;
+    }
     Ok(rooted)
 }
 

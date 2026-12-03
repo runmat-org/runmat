@@ -42,6 +42,35 @@ pub(super) fn qualify_requested_source_classdef(
     Ok(())
 }
 
+/// A class file in a package folder (`+pkg/Class.m`) spells its classdef
+/// locally. A call by name (`feval('pkg.Class')`) selects the file through the
+/// qualified name, so the declaration takes that package identity here. The
+/// name used to find the source and the constructor is unchanged.
+pub(super) fn qualify_package_class_source(
+    name: &str,
+    phase: &runmat_runtime::user_functions::DynamicFunctionLoadPhase,
+    body: &mut [runmat_parser::Stmt],
+) {
+    if !matches!(
+        phase,
+        runmat_runtime::user_functions::DynamicFunctionLoadPhase::AfterSemantic
+    ) || !name.contains('.')
+    {
+        return;
+    }
+    let mut declarations = body.iter().filter_map(|stmt| match stmt {
+        runmat_parser::Stmt::ClassDef { name, .. } => Some(name),
+        _ => None,
+    });
+    let leaf = name.rsplit('.').next().unwrap_or(name);
+    match (declarations.next(), declarations.next()) {
+        (Some(declared), None) if declared == leaf => {
+            super::super::compile::qualify_companion_classdefs(body, name);
+        }
+        _ => {}
+    }
+}
+
 /// A cold `@name` may select a class file before that class is registered.
 /// Its source declaration must still match the selected typed path identity
 /// before we issue a constructor handle from the compiled body.

@@ -15,6 +15,7 @@ pub(crate) mod array;
 pub(crate) mod augmented;
 pub(crate) mod display;
 pub(crate) mod image;
+pub(crate) mod custom;
 mod observations;
 pub(crate) use observations::image_observations;
 
@@ -868,6 +869,9 @@ pub(crate) async fn readall_builtin(
 ) -> BuiltinResult<Value> {
     const READALL: &str = "readall";
     outputs(requested, 1, READALL)?;
+    if custom::custom(&ds).is_some() {
+        return custom::readall(runtime.as_ref(), &ds).await;
+    }
     let (handle, kind) = handle(&ds, READALL)?;
     let object = snapshot(handle, READALL)?;
     let total = count(&ds, READALL)?;
@@ -923,17 +927,38 @@ pub(crate) async fn readimage_builtin(
 
 #[runtime_builtin(
     name = "datastore.numpartitions",
+    context = true,
     requested_outputs = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::table::builtins::datastores"
 )]
 pub(crate) async fn numpartitions_builtin(
+    runtime: Option<RuntimeContext>,
     requested: Option<usize>,
     ds: Value,
     _rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     outputs(requested, 1, "numpartitions")?;
+    if custom::custom(&ds).is_some() {
+        return Ok(Value::Num(
+            custom::count(runtime.as_ref(), &ds, "numpartitions").await? as f64,
+        ));
+    }
     Ok(Value::Num(count(&ds, "numpartitions")? as f64))
+}
+
+/// The number of observations of any datastore, including a subsettable
+/// custom datastore (its `numobservations`).
+async fn observation_count(
+    runtime: Option<&RuntimeContext>,
+    ds: &Value,
+    function: &'static str,
+) -> BuiltinResult<usize> {
+    if custom::custom(ds).is_some() {
+        custom::count(runtime, ds, function).await
+    } else {
+        count(ds, function)
+    }
 }
 
 /// A new datastore that reads the observations `indices` (zero-based).
@@ -943,6 +968,9 @@ async fn select(
     indices: Vec<u64>,
     function: &'static str,
 ) -> BuiltinResult<RootedValue> {
+    if custom::custom(ds).is_some() {
+        return custom::select(runtime, ds, indices, function).await;
+    }
     let (handle, kind) = handle(ds, function)?;
     let object = snapshot(handle, function)?;
     if kind == Kind::Image && order(&object).is_none() {
@@ -969,7 +997,7 @@ pub(crate) async fn shuffle_builtin(
 ) -> BuiltinResult<RootedValue> {
     const SHUFFLE: &str = "shuffle";
     outputs(requested, 1, SHUFFLE)?;
-    let total = count(&ds, SHUFFLE)?;
+    let total = observation_count(runtime.as_ref(), &ds, SHUFFLE).await?;
     let permutation = permutation(runtime.as_ref(), total, SHUFFLE).await?;
     select(runtime.as_ref(), &ds, permutation, SHUFFLE).await
 }
@@ -1011,7 +1039,7 @@ pub(crate) async fn partition_builtin(
     if index >= parts {
         return Err(fail(PARTITION, "index exceeds the number of partitions"));
     }
-    let total = count(&ds, PARTITION)?;
+    let total = observation_count(runtime.as_ref(), &ds, PARTITION).await?;
     let extra = total % parts;
     let size = total / parts;
     let start = index * size + index.min(extra);
@@ -1040,7 +1068,7 @@ pub(crate) async fn subset_builtin(
 ) -> BuiltinResult<RootedValue> {
     const SUBSET: &str = "subset";
     outputs(requested, 1, SUBSET)?;
-    let total = count(&ds, SUBSET)?;
+    let total = observation_count(runtime.as_ref(), &ds, SUBSET).await?;
     let selected = match &indices {
         Value::LogicalArray(mask) => {
             if mask.data.len() != total {

@@ -514,7 +514,7 @@ fn native_named_workspace_read_prefers_the_slot_then_its_registered_constant() {
         let mut unknown = named_local_state_with(runtime, None, Vec::new(), "unassigned_name");
         assert!(
             matches!(materialize_operand(&mut unknown, &operand), Err(NativeExecutorError::Runtime(error))
-            if error.identifier() == Some("RunMat:UndefinedVariable"))
+            if error.identifier() == Some("MATLAB:UndefinedFunction"))
         );
     });
 }

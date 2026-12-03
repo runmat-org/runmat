@@ -210,6 +210,12 @@ pub(crate) fn selected_receiver_facts(
                     (Some(Some(previous)), Some(facts))
                         if Rc::ptr_eq(previous, &facts) || **previous == *facts => {}
                     (Some(None), None) => {}
+                    // A Layer array may hold built-in layers and custom
+                    // layers (classes derived from nnet.layer.Layer); its
+                    // receiver is the built-in Layer family.
+                    _ if array.class_name().is(runmat_types::standard::LAYER_CLASS) => {
+                        return Ok(None)
+                    }
                     _ => {
                         return Err(semantic_error(
                             "SelectedObjectReceiverInvalid",

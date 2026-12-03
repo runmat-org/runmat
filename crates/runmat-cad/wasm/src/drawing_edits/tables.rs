@@ -194,18 +194,15 @@ pub fn edit(
             }
             "table.bend" => {
                 let view = picked_view(&d, "view")?;
-                let v = d
-                    .document
-                    .views
-                    .iter_mut()
-                    .find(|v| v.name == view)
-                    .expect("checked");
-                match &mut v.kind {
+                match &d.view(&view)?.kind {
                     ViewKind::FlatPattern { bend_table, .. } => {
-                        if *bend_table {
+                        let listed =
+                            d.document.tables.iter().any(
+                                |t| matches!(&t.kind, TableKind::Bend { view: v } if *v == view),
+                            );
+                        if *bend_table || listed {
                             return Err(model(format!("{view} shows its bend table already")));
                         }
-                        *bend_table = true;
                     }
                     _ => {
                         return Err(model(
@@ -213,7 +210,15 @@ pub fn edit(
                         ))
                     }
                 }
-                format!("Added the bend table of {view}")
+                let sheet = d.view(&view)?.sheet.clone();
+                let name = fresh(&d.document, "bends");
+                d.document.tables.push(DrawingTable {
+                    name: name.clone(),
+                    sheet,
+                    kind: TableKind::Bend { view },
+                    at,
+                });
+                format!("Added bend table {name}")
             }
             "table.cut-list" => {
                 let view = picked_view(&d, "view")?;

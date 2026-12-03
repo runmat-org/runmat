@@ -108,6 +108,10 @@ pub fn doc_example_files() -> Vec<(&'static str, Vec<u8>)> {
         ("digitsDAGnet.weights.h5", digits_dag_net_weights_h5()),
         ("digitsDAGnetwithPReLU.h5", digits_dag_net_prelu_h5()),
         ("digitsDAGnet.zip", digits_dag_net_saved_model_zip()),
+        (
+            "digitsDAGnetwithnoise.zip",
+            digits_dag_net_with_noise_saved_model_zip(),
+        ),
     ]
 }
 
@@ -126,6 +130,86 @@ pub fn digits_dag_net_saved_model_zip() -> Vec<u8> {
         ("digitsDAGnet/saved_model.pb", &model),
         ("digitsDAGnet/variables/", &[]),
     ])
+}
+
+/// `digitsDAGnetwithnoise.zip` of importTensorFlowNetwork example 3: the
+/// digitsDAGnet branches with a Keras GaussianNoise layer after each branch
+/// activation. GaussianNoise acts only while training, so the serving graph
+/// is the digitsDAGnet graph; `keras_metadata.pb` names the noise layers.
+pub fn digits_dag_net_with_noise_saved_model_zip() -> Vec<u8> {
+    let model = digits_dag_net_saved_model();
+    let metadata = digits_dag_net_with_noise_keras_metadata();
+    saved_model::stored_zip(&[
+        ("digitsDAGnetwithnoise/", &[]),
+        ("digitsDAGnetwithnoise/saved_model.pb", &model),
+        ("digitsDAGnetwithnoise/keras_metadata.pb", &metadata),
+        ("digitsDAGnetwithnoise/variables/", &[]),
+    ])
+}
+
+/// `keras_metadata.pb`: a SavedMetadata message whose `root` SavedObject
+/// (node_path 3, identifier 4, metadata 5) holds the functional model
+/// configuration as JSON.
+pub fn digits_dag_net_with_noise_keras_metadata() -> Vec<u8> {
+    let layer = |class: &str, name: &str, inbound: &[&str], extra: &str| {
+        let edges = inbound
+            .iter()
+            .map(|source| format!("[\"{source}\", 0, 0, {{}}]"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let nodes = if inbound.is_empty() {
+            "[]".to_string()
+        } else {
+            format!("[[{edges}]]")
+        };
+        format!(
+            "{{\"class_name\": \"{class}\", \"config\": {{\"name\": \"{name}\"{extra}}}, \"name\": \"{name}\", \"inbound_nodes\": {nodes}}}"
+        )
+    };
+    let layers = [
+        layer("InputLayer", "input_1", &[], ""),
+        layer("Conv2D", "conv2d_1", &["input_1"], ""),
+        layer("Conv2D", "conv2d_2", &["input_1"], ""),
+        layer("Activation", "activation_2", &["conv2d_1"], ""),
+        layer("Activation", "activation_3", &["conv2d_2"], ""),
+        layer(
+            "GaussianNoise",
+            "gaussian_noise_1",
+            &["activation_2"],
+            ", \"stddev\": 0.1",
+        ),
+        layer(
+            "GaussianNoise",
+            "gaussian_noise_2",
+            &["activation_3"],
+            ", \"stddev\": 0.1",
+        ),
+        layer("MaxPooling2D", "max_pooling2d_1", &["gaussian_noise_1"], ""),
+        layer("MaxPooling2D", "max_pooling2d_2", &["gaussian_noise_2"], ""),
+        layer("Flatten", "flatten_1", &["max_pooling2d_1"], ""),
+        layer("Flatten", "flatten_2", &["max_pooling2d_2"], ""),
+        layer(
+            "Concatenate",
+            "concatenate_1",
+            &["flatten_1", "flatten_2"],
+            ", \"axis\": -1",
+        ),
+        layer("Dense", "dense_1", &["concatenate_1"], ""),
+        layer("Activation", "activation_1", &["dense_1"], ""),
+    ];
+    let json = format!(
+        "{{\"class_name\": \"Functional\", \"config\": {{\"name\": \"model_1\", \"layers\": [{}]}}}}",
+        layers.join(", ")
+    );
+    let mut record = Vec::new();
+    varint(2 << 3, &mut record);
+    varint(0, &mut record);
+    bytes(3, b"root", &mut record);
+    bytes(4, b"_tf_keras_network", &mut record);
+    bytes(5, json.as_bytes(), &mut record);
+    let mut out = Vec::new();
+    bytes(1, &record, &mut out);
+    out
 }
 
 /// `digitsDAGnet/saved_model.pb` of `digits_dag_net_saved_model_zip`.

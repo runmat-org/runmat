@@ -186,7 +186,7 @@ pub(in crate::session) async fn load_dynamic_function(
                 Some(source) => source.select(&name, &path, &primary_revision)?,
                 None => false,
             };
-            let parser = super::parallel_plugin_source::parser_profile(compat, staged_plugin);
+            let parser = super::parallel_plugin_source::parser_profile(compat);
             let cached_candidate = cache.get(&path).filter(|entry| {
                 // An implicit root constructor is a direct-call product,
                 // never proof of an unresolved authored constructor body.

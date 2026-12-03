@@ -275,6 +275,19 @@ pub trait RuntimeWorkspaceService {
         self.workspace_revision()
     }
 
+    /// Producer-side identity of the contents a publishing executor frame can
+    /// observe through this service, read without publishing, reconciling or
+    /// admitting a new effect. A frame that records the stamp right after its
+    /// own write and later reads the same stamp knows that no other writer
+    /// changed the workspace in between. Services that cannot attribute
+    /// writes return `None`, which keeps every caller on its full checkpoint.
+    fn workspace_effect_stamp_with_context(
+        &self,
+        _context: &RuntimeContext,
+    ) -> Result<Option<crate::workspace::WorkspaceEffectStamp>, RuntimeError> {
+        Ok(None)
+    }
+
     /// Names whose base-workspace identity resolves through the separate
     /// session-global value store. Canonical base services override this with
     /// their revisioned namespace authority. Executor frame services must
@@ -2293,6 +2306,13 @@ impl RuntimeServicePorts {
         Rc::make_mut(&mut self.shared).fea_run_admission = Some(admission);
         self
     }
+    /// Remove the session secret vault: the getSecret family then reports
+    /// `RunMat:<builtin>:Unavailable`.
+    pub fn without_secret_vault(mut self) -> Self {
+        Rc::make_mut(&mut self.shared).secret_vault = None;
+        self
+    }
+
     /// Omit the physical owned-CPU service. NeverYield embeddings execute
     /// supported kernels inline; cooperative native hosts require a CPU service.
     pub fn without_blocking_cpu(mut self) -> Self {

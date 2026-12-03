@@ -354,12 +354,16 @@ pub use host_dialog::{
 };
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
+pub use host_secret_vault::wire as secret_vault_wire;
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_secret_vault::NativeSecretVault;
+pub use host_secret_vault::SecretVaultRelay;
 pub use host_secret_vault::{
     MemorySecretVault, RuntimeSecretVault, SecretListing, SecretMetadata, SecretName, SecretValue,
     SecretVaultError, SecretVaultReply, SecretVaultRequest,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use host_secret_vault::{ServerAccountSecretVault, ServerSecretVaultAuthority};
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_web::ExternalWebFile;
 pub(crate) use host_web::{

@@ -276,7 +276,7 @@ impl NativeAutoOffload {
             },
         )?;
         let trace = record_decision(decision_entry(
-            &identity,
+            identity,
             workload.elements.and_then(|n| usize::try_from(n).ok()),
             workload.flops.and_then(|n| usize::try_from(n).ok()),
             &evaluation,

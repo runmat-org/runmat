@@ -1826,19 +1826,22 @@ fn branched_model(axis: i32) -> Vec<u8> {
 }
 
 /// Branched graphs: two consumers of the input, a BiasAdd folded into one
-/// branch, and ConcatV2 on NHWC channels published as
-/// depthConcatenationLayer with named connections.
+/// branch, and ConcatV2 on NHWC channels, which the importer generates as a
+/// custom Concatenate layer in +Namespace of the current folder. Without a
+/// session to load the generated class, the import stops after writing it;
+/// the session doc examples run the imported network.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn tensor_flow_saved_model_imports_branched_concat_graph() {
+fn tensor_flow_saved_model_generates_concatenate_layer_for_branched_graph() {
     use crate::dispatcher::call_builtin_async;
     use futures::executor::block_on;
-    use runmat_builtins::DeepLearningLayerKind as K;
-    use runmat_value::{Tensor, Value};
+    use runmat_value::Value;
 
     let _provider = runmat_filesystem::provider_override_lock();
-    let import = |axis: i32, target: &str| {
-        let directory = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let previous = runmat_filesystem::current_dir().unwrap();
+    block_on(runmat_filesystem::set_current_dir_async(directory.path())).unwrap();
+    let import = |axis: i32| {
         std::fs::write(
             directory.path().join("saved_model.pb"),
             branched_model(axis),
@@ -1850,63 +1853,42 @@ fn tensor_flow_saved_model_imports_branched_concat_graph() {
             &[
                 folder,
                 Value::string("TargetNetwork"),
-                Value::string(target),
-                Value::string("OutputLayerType"),
-                Value::string("classification"),
+                Value::string("dlnetwork"),
+                Value::string("Namespace"),
+                Value::string("branched"),
                 Value::string("Verbose"),
                 Value::Bool(false),
             ],
         ))
     };
-    let error = import(1, "dlnetwork").unwrap_err();
+    let error = import(1).unwrap_err();
     assert!(
         error.message().contains("channel axis"),
         "{}",
         error.message()
     );
-    // x = [1 -2; 3 -4]: branch 1 relu(2x+1) sums to 10, branch 2 relu(-x) to 6.
-    let image = Value::Tensor(Tensor::from_f32(vec![1., 3., -2., -4.], vec![2, 2, 1]).unwrap());
-    let expected = [
-        1. / (1. + (-4f64).exp()),
-        (-4f64).exp() / (1. + (-4f64).exp()),
-    ];
-    for (axis, target) in [(3, "dlnetwork"), (-1, "dagnetwork")] {
-        let net = import(axis, target).unwrap();
-        let Value::Object(network) = net.value() else {
-            panic!("typed network");
-        };
-        let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
-            panic!("typed layer column");
-        };
-        let concat = layers
-            .data()
-            .iter()
-            .position(|layer| {
-                matches!(layer, Value::Object(layer)
-                    if layer.class_name().is(K::DepthConcatenation.class()))
-            })
-            .expect("depth concatenation layer");
-        assert_eq!(concat, 5);
-        assert_eq!(
-            layers.data().len(),
-            if target == "dlnetwork" { 9 } else { 10 }
-        );
-        let output = block_on(call_builtin_async(
-            "predict",
-            &[net.value().clone(), image.clone()],
-        ))
-        .unwrap();
-        let Value::Tensor(scores) = output.value() else {
-            panic!("typed scores");
-        };
-        let scores = scores
-            .as_f32_slice()
-            .map(|values| values.iter().map(|&v| f64::from(v)).collect::<Vec<_>>())
-            .or_else(|| scores.as_f64_slice().map(<[f64]>::to_vec))
-            .expect("real scores");
-        assert_eq!(scores.len(), 2, "{target}");
-        for (score, expected) in scores.iter().zip(expected) {
-            assert!((score - expected).abs() < 1e-5, "{target}: {scores:?}");
-        }
+    let error = import(-1).unwrap_err();
+    block_on(runmat_filesystem::set_current_dir_async(previous)).unwrap();
+    assert!(
+        error
+            .message()
+            .contains("cannot construct the generated custom layer branched.kConcat"),
+        "{}",
+        error.message()
+    );
+    let generated = std::fs::read_dir(directory.path().join("+branched"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    assert_eq!(generated.len(), 1, "{generated:?}");
+    let source = std::fs::read_to_string(&generated[0]).unwrap();
+    for line in [
+        "< nnet.layer.Layer & nnet.layer.Formattable",
+        "obj.Type = 'Concatenate';",
+        "obj.NumInputs = 2;",
+        "obj.Axis = -1;",
+        "Z = dlarray(cat(dim, parts{:}), fmt);",
+    ] {
+        assert!(source.contains(line), "{line}\n{source}");
     }
 }

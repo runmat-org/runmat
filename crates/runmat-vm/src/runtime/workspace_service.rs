@@ -30,6 +30,11 @@ pub(crate) struct VmWorkspaceService {
     frame: WorkspaceFrameId,
     lifecycle: Rc<Cell<WorkspaceFrameLifecycle>>,
     delegate_revision: Cell<Option<runmat_runtime::workspace::WorkspaceRevision>>,
+    /// Delegate stamp at which this frame last matched the delegate: after a
+    /// full checkpoint, or after this frame's own write that started from a
+    /// matching stamp. Equal stamps at a later checkpoint mean no other writer
+    /// touched the workspace, so the frame needs no synchronization.
+    delegate_stamp: Cell<Option<runmat_runtime::workspace::WorkspaceEffectStamp>>,
     session_variables: runmat_runtime::workspace::session::SessionVariableAuthority,
 }
 
@@ -74,6 +79,7 @@ impl VmWorkspaceService {
             frame: pending.id,
             lifecycle: pending.lifecycle,
             delegate_revision: Cell::new(None),
+            delegate_stamp: Cell::new(None),
             session_variables,
         });
         let port: Rc<dyn RuntimeWorkspaceService> = service.clone();

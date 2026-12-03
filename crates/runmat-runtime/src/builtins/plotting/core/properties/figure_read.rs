@@ -133,6 +133,7 @@ fn render(
         has_menus: _,
         tag,
         user_data,
+        theme_changed_fcn,
         units,
         waitbar,
     } = snapshot;
@@ -172,6 +173,7 @@ fn render(
             st.insert("Tag", Value::string(tag));
             st.insert("UserData", user_data.unwrap_or_else(empty));
             st.insert("Units", Value::string(units.as_str()));
+            st.insert("ThemeChangedFcn", theme_changed_fcn?);
             if let Some(waitbar) = waitbar {
                 st.insert("WaitbarProgress", Value::Num(waitbar.progress));
                 st.insert("WaitbarMessage", Value::string(waitbar.message));
@@ -197,6 +199,7 @@ fn render(
             theme::admit_property_read(builtin)?;
             Ok(theme::mode_value(figure.theme_mode))
         }
+        Some("themechangedfcn") => theme_changed_fcn,
         Some("waitbarprogress") => Ok(Value::Num(
             waitbar.map(|state| state.progress).unwrap_or(f64::NAN),
         )),

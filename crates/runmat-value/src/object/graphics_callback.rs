@@ -37,6 +37,9 @@ pub enum GraphicsCallbackKind {
     /// An Axes ButtonDownFcn: a primary press on the presented plot box of
     /// an Axes while no pan, zoom or data cursor mode is on.
     AxesButtonDown,
+    /// The host palette changed while a Figure with ThemeMode 'auto' and a
+    /// ThemeChangedFcn shows it (ThemeChangedFcn).
+    FigureThemeChanged,
 }
 
 impl GraphicsCallbackKind {
@@ -301,6 +304,11 @@ pub enum GraphicsCallbackRolePayload {
         control: super::GraphicsReceiverRef,
         change: GraphicsAppEditorChange,
     },
+    /// The Figure whose host palette changed; the Figure is the source.
+    FigureTheme {
+        figure: super::GraphicsReceiverRef,
+        scene: super::GraphicsSceneLease,
+    },
 }
 
 impl GraphicsCallbackRolePayload {
@@ -314,6 +322,7 @@ impl GraphicsCallbackRolePayload {
             | Self::ContextMenuSelection { figure, scene, .. }
             | Self::ContextMenuOpening { figure, scene, .. }
             | Self::NativeFigureClose { figure, scene }
+            | Self::FigureTheme { figure, scene }
             | Self::AppEditor { figure, scene, .. } => (figure, scene),
         }
     }
@@ -353,6 +362,9 @@ impl GraphicsCallbackRolePayload {
             ) | (
                 Self::NativeFigureClose { .. },
                 GraphicsCallbackKind::NativeFigureClose
+            ) | (
+                Self::FigureTheme { .. },
+                GraphicsCallbackKind::FigureThemeChanged
             ) | (
                 Self::AppEditor {
                     change: GraphicsAppEditorChange::Draft(_)

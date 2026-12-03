@@ -182,7 +182,7 @@ fn authored_classdef_displays_properties_and_bare_name_constructs() {
     .unwrap();
     let point = "  ShowPoint with properties:\n\n             X: 1\n    LongerName: \"text\"";
     let expected = format!(
-        "p =\n{point}\nq =\n{point}\nh =\n  HPoint with properties:\n\n    Value: 4\n{point}\nans = 'ShowPoint'\ns = 7\n"
+        "p =\n{point}\nq =\n{point}\nh =\n  HPoint with properties:\n\n    Value: 4\n{point}\nans =\n    'ShowPoint'\ns = 7\n"
     );
     for jit in [false, true] {
         let mut args = Vec::new();

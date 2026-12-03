@@ -553,6 +553,15 @@ impl<'window> PlotWindow<'window> {
             .as_ref()
             .zip(scene.as_ref())
             .is_some_and(|(old, new)| old.figure.shares_lease(&new.figure));
+        // drawnow re-sends an unchanged scene: the presented frame, its
+        // input identity and an open popup stay as they are.
+        let same_scene = self
+            .app_geometry_scene
+            .as_ref()
+            .zip(scene.as_ref())
+            .is_some_and(|(old, new)| {
+                old.figure.shares_lease(&new.figure) && old.scene.shares_lease(&new.scene)
+            });
         let keeps_surface =
             self.context_opening.is_some() && context_popup.is_some() && continues_figure;
         let keep_editor =
@@ -562,7 +571,7 @@ impl<'window> PlotWindow<'window> {
                 .is_some_and(|(surface, scene)| {
                     surface.preserves_editor_on(&scene.figure, &scene.scene)
                 });
-        if keep_editor {
+        if keep_editor || same_scene {
             // The editor's prepared successor preserves its exact scene lease.
         } else if keeps_surface {
             if let Some((surface, old)) = self
@@ -580,7 +589,9 @@ impl<'window> PlotWindow<'window> {
         self.native_menu_key = None;
         self.on_app_gesture = None;
         self.context_popup = None;
-        self.plot_overlay.dismiss_context_popup(&self.egui_ctx);
+        if !same_scene {
+            self.plot_overlay.dismiss_context_popup(&self.egui_ctx);
+        }
         self.app_editor_bindings = Arc::from([]);
         // Use the unified plot renderer
         let access = self.plot_renderer.wgpu_renderer.access.clone();

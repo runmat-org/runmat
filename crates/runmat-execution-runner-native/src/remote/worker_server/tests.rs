@@ -174,6 +174,7 @@ async fn completed_attempt_releases_its_worker_reservation_once_inner() {
             cancellation: Default::default(),
             collective: None,
             fea_control,
+            secret_vault: crate::run_secret_vault::RelayedSecretVault::new().0,
             cooperative: true,
             finished,
             request_digest: runmat_execution::Digest::sha256(b"reservation-lifecycle-request"),

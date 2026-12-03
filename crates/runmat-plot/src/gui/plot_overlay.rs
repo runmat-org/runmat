@@ -1110,6 +1110,34 @@ impl PlotOverlay {
             .line_segment([Pos2::new(right, top), Pos2::new(right, bottom)], y_stroke);
     }
 
+    /// The opaque fill of a UIAxes with no visible data: its Color, or the
+    /// theme background when Color is unset. None for other axes, for
+    /// Color 'none', and for axes that draw data (the GPU pass fills those).
+    fn empty_ui_axes_fill(plot_renderer: &PlotRenderer, index: usize) -> Option<Color32> {
+        let figure = plot_renderer.last_figure.as_ref()?;
+        let meta = figure.axes_metadata(index)?;
+        if meta.presentation != crate::plots::figure::AxesPresentation::Ui
+            || figure
+                .plots()
+                .zip(figure.plot_axes_indices())
+                .any(|(plot, &owner)| owner == index && plot.is_visible())
+        {
+            return None;
+        }
+        let [r, g, b, a] = match plot_renderer.overlay_ruler_style_for_axes(index).color {
+            Some(color) => color,
+            None => plot_renderer
+                .theme
+                .build_theme()
+                .get_background_color()
+                .to_array(),
+        };
+        (a > 0.0).then(|| {
+            let byte = |channel: f32| (channel.clamp(0.0, 1.0) * 255.0).round() as u8;
+            Color32::from_rgba_unmultiplied(byte(r), byte(g), byte(b), byte(a))
+        })
+    }
+
     fn draw_plot_box_mask(&self, ui: &mut egui::Ui, plot_rect: Rect) {
         let mask = 2.0;
         let bg = self.theme_background_color();
@@ -1931,6 +1959,33 @@ impl PlotOverlay {
                 if !plot_renderer.figure_axes_is_live(i) {
                     continue;
                 }
+                if let (
+                    crate::core::camera::ProjectionType::Orthographic { .. },
+                    Some((l, rt, b, t)),
+                ) = (&cam.projection, plot_renderer.view_bounds_for_axes(i))
+                {
+                    // A reversed ruler draws its limits right-to-left (or
+                    // top-to-bottom), so the box maps them swapped.
+                    let oriented = |direction, lo: f64, hi: f64| {
+                        if direction == crate::plots::figure::YDirection::Reverse {
+                            [hi, lo]
+                        } else {
+                            [lo, hi]
+                        }
+                    };
+                    app_geometry.axes_data_frames.push((
+                        i,
+                        crate::plots::app_geometry::AxesDataFrame {
+                            plot: [r.min.x, r.min.y, r.max.x, r.max.y],
+                            x: oriented(plot_renderer.overlay_x_direction_for_axes(i), l, rt),
+                            y: oriented(plot_renderer.overlay_y_direction_for_axes(i), b, t),
+                            log: [
+                                plot_renderer.overlay_x_log_for_axes(i),
+                                plot_renderer.overlay_y_log_for_axes(i),
+                            ],
+                        },
+                    ));
+                }
                 let prior_clip = ui.clip_rect();
                 let capture = grid.map(|(_, clip, _)| {
                     ui.set_clip_rect(prior_clip.intersect(clip));
@@ -2024,8 +2079,25 @@ impl PlotOverlay {
                     }
                     continue;
                 }
+                // An empty UIAxes draws nothing on the GPU pass, so the axes
+                // behind it (their data below this layer, their rulers earlier
+                // in it) would show through. Its fill goes here, in paint
+                // order, and its own grid is drawn over that fill.
+                let empty_fill = Self::empty_ui_axes_fill(plot_renderer, i);
+                if let Some(fill) = empty_fill {
+                    ui.painter().rect_filled(r, 0.0, fill);
+                }
                 // `axis off` hides the box, grid, ticks and axis labels; the title stays.
                 let axes_visible = Self::axes_visible(plot_renderer, i);
+                if axes_visible
+                    && empty_fill.is_some()
+                    && !config.show_grid
+                    && (plot_renderer.overlay_show_grid_for_axes(i)
+                        || plot_renderer.overlay_show_minor_grid_for_axes(i))
+                {
+                    let b = plot_renderer.view_bounds_for_axes(i);
+                    self.draw_grid(ui, r, plot_renderer, b, Some(i));
+                }
                 // Frame (2D only; 3D uses the axes cube instead)
                 if axes_visible && plot_renderer.overlay_show_box_for_axes(i) {
                     self.draw_plot_box_mask(ui, r);

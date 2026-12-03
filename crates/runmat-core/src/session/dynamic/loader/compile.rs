@@ -204,7 +204,7 @@ async fn compile_dynamic_source(
         DynamicSourceInput::CapturedBuildFile(source) => &source.text,
     };
     let source_catalog = project_context.and_then(|context| context.source_catalog.clone());
-    let parser = super::super::parallel_plugin_source::parser_profile(compat, staged_plugin);
+    let parser = super::super::parallel_plugin_source::parser_profile(compat);
     let mut ast = parse_with_options(source_text, parser).map_err(|error| {
         build_runtime_error(format!(
             "Could not parse function source '{}': {error}",
@@ -225,6 +225,7 @@ async fn compile_dynamic_source(
             super::super::constructor::qualify_handle_source_classdef(name, &mut ast.body)?;
         } else {
             super::super::constructor::qualify_requested_source_classdef(phase, &mut ast.body)?;
+            super::super::constructor::qualify_package_class_source(name, phase, &mut ast.body);
         }
     }
     use runmat_runtime::user_functions::DynamicFunctionLoadPhase as Phase;
@@ -563,6 +564,13 @@ fn seal_dynamic_product(
                 Err("selected source has multiple constructor classes".into())
             }
         }
+        (None, Phase::AfterSemantic)
+            if package_constructor(&unit, name, primary_source).is_some() =>
+        {
+            let class = package_constructor(&unit, name, primary_source)
+                .expect("checked package class constructor");
+            unit.portable_envelope_for_constructor_source(&class, primary_source)
+        }
         (None, _) => unit.portable_envelope_for(Some(leaf_name)),
     };
     let unit_bytes = envelope
@@ -655,4 +663,28 @@ async fn canonical_companion_search_root(
             .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
             .build()
         })
+}
+
+/// A package class file that declares its own constructor, selected by its
+/// qualified name. The classdef was qualified with that name at admission.
+fn package_constructor(
+    unit: &crate::ExecutableUnit,
+    name: &str,
+    primary_source: runmat_types::ProgramSourceId,
+) -> Option<runmat_types::ClassIdentity> {
+    if !name.contains('.') {
+        return None;
+    }
+    let class = runmat_types::ClassIdentity::new(name).ok()?;
+    unit.mir()
+        .functions
+        .values()
+        .any(|metadata| {
+            metadata.source == primary_source
+                && metadata.class_method_owner.as_ref().is_some_and(|owner| {
+                    owner.declaring_class == class
+                        && owner.role == runmat_types::ClassMethodRole::Constructor
+                })
+        })
+        .then_some(class)
 }

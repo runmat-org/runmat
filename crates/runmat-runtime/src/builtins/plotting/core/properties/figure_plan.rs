@@ -18,6 +18,7 @@ enum FigurePropertyEdit {
     Tag(String),
     /// UserData is rooted when applied, in the Runtime that sets it.
     UserData(Value),
+    ThemeChangedFcn(super::super::state::ThemeChangedCallback),
     Units(super::super::state::FigureUnits),
     CurrentAxes {
         index: usize,
@@ -53,6 +54,14 @@ impl PreparedFigureProperties {
         Ok(Self { edits })
     }
 
+    /// Whether this plan sets Theme or ThemeMode, so the caller captures the
+    /// shown palette before the edit and runs ThemeChangedFcn after it.
+    pub(super) fn edits_theme(&self) -> bool {
+        self.edits
+            .iter()
+            .any(|edit| matches!(edit, FigurePropertyEdit::Theme(_)))
+    }
+
     pub(super) fn proposal(
         &self,
         selection: &super::super::state::GraphicsPropertySelection,
@@ -83,6 +92,7 @@ impl PreparedFigureProperties {
                     | FigurePropertyEdit::Color(_)
                     | FigurePropertyEdit::Theme(_)
                     | FigurePropertyEdit::UserData(_)
+                    | FigurePropertyEdit::ThemeChangedFcn(_)
                     | FigurePropertyEdit::Units(_)
                     | FigurePropertyEdit::Tag(_) => {}
                 }
@@ -208,6 +218,9 @@ impl FigurePropertyEdit {
                 plotting_error(builtin, format!("{builtin}: NumberTitle must be logical"))
             })?),
             "userdata" => Self::UserData(value.clone()),
+            "themechangedfcn" => Self::ThemeChangedFcn(
+                super::super::state::ThemeChangedCallback::prepare(value, builtin)?,
+            ),
             "units" => Self::Units(
                 value_as_string(value)
                     .ok()
@@ -337,6 +350,20 @@ impl FigurePropertyEdit {
                 state::set_figure_background_color_for_property(authority, handle, color)
             }
             Self::Theme(edit) => state::set_figure_theme_for_property(authority, handle, edit),
+            Self::ThemeChangedFcn(callback) => {
+                state::set_figure_theme_changed_for_property(authority, handle, callback)
+                    .map_err(|source| map_figure_error(builtin, source))?;
+                // A host palette change reaches the callback through the
+                // session's graphics callback queue.
+                #[cfg(any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                ))]
+                if let Some(runtime) = crate::context::legacy::active() {
+                    state::sync_theme_host_request(&runtime, handle, builtin)?;
+                }
+                Ok(())
+            }
             Self::CurrentAxes { index, receiver } => match receiver {
                 Some(receiver) => state::select_axes_receiver_for_property(authority, &receiver),
                 None => state::select_axes_for_figure_for_property(authority, handle, index),
@@ -350,6 +377,18 @@ impl FigurePropertyEdit {
         }
         .map_err(|source| map_figure_error(builtin, source))
     }
+}
+
+/// Whether property/value pairs name Theme or ThemeMode.
+pub(super) fn args_edit_theme(args: crate::call::FunctionArgumentView<'_>) -> bool {
+    args.chunks_exact(2).any(|pair| {
+        value_as_string(&pair[0])
+            .ok()
+            .flatten()
+            .is_some_and(|name| {
+                name.eq_ignore_ascii_case("theme") || name.eq_ignore_ascii_case("thememode")
+            })
+    })
 }
 
 pub(super) fn validate(
@@ -380,6 +419,9 @@ pub(crate) fn prepare_app_figure(
             FigurePropertyEdit::Name(value) => initial.set_name(value),
             FigurePropertyEdit::Tag(value) => tag = value,
             FigurePropertyEdit::UserData(value) => language.user_data = Some(value),
+            FigurePropertyEdit::ThemeChangedFcn(callback) => {
+                language.theme_changed = Some(callback)
+            }
             FigurePropertyEdit::Units(units) => language.units = units,
             FigurePropertyEdit::NumberTitle(value) => initial.set_number_title(value),
             FigurePropertyEdit::Visible(value) => initial.set_visible(value),

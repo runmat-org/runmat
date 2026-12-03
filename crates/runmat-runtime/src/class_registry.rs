@@ -380,6 +380,61 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RegisteredRuntimeClass> 
             },
         );
     }
+    for (name, parent, methods) in [
+        (
+            standard::IO_DATASTORE,
+            DirectSuperclasses::from(Some(standard::HANDLE.owned())),
+            &["readall", "preview"][..],
+        ),
+        (
+            standard::IO_DATASTORE_SUBSETTABLE,
+            DirectSuperclasses {
+                names: Vec::new(),
+                handle_compatible: Some(true),
+            },
+            &["subset", "partition", "numpartitions", "shuffle"][..],
+        ),
+    ] {
+        registry.insert(
+            name.owned(),
+            RuntimeClass {
+                display: None,
+                events: Default::default(),
+                name: name.owned(),
+                parent,
+                properties: HashMap::new(),
+                methods: custom_datastore_base_methods(methods),
+            },
+        );
+    }
+    // nnet.layer.Layer, the base class of custom deep learning layers, and
+    // nnet.layer.Formattable, the mixin of layers that take formatted
+    // dlarray inputs. The subclass defines predict (and optionally forward).
+    runmat_value::BuiltinObjectArrayFamily::set_custom_layer_class_test(|class| {
+        is_class_or_subclass(class, &standard::NNET_LAYER.owned())
+    });
+    registry.insert(
+        standard::NNET_LAYER.owned(),
+        RuntimeClass {
+            display: None,
+            events: Default::default(),
+            name: standard::NNET_LAYER.owned(),
+            parent: DirectSuperclasses::default(),
+            properties: nnet_layer_properties(),
+            methods: HashMap::new(),
+        },
+    );
+    registry.insert(
+        standard::NNET_FORMATTABLE.owned(),
+        RuntimeClass {
+            display: None,
+            events: Default::default(),
+            name: standard::NNET_FORMATTABLE.owned(),
+            parent: DirectSuperclasses::default(),
+            properties: HashMap::new(),
+            methods: HashMap::new(),
+        },
+    );
     for class_name in [standard::GPU_ARRAY, standard::PATTERN] {
         registry.insert(
             class_name.owned(),
@@ -444,9 +499,74 @@ pub fn has_intrinsic_implicit_constructor(name: &ClassIdentity) -> bool {
         standard::UNIT_TEST_CASE,
         standard::UNIT_TEST_RUNNER_PLUGIN,
         standard::UNIT_TEST_PARALLELIZABLE,
+        standard::IO_DATASTORE,
+        standard::IO_DATASTORE_SUBSETTABLE,
+        standard::NNET_LAYER,
+        standard::NNET_FORMATTABLE,
     ]
     .into_iter()
     .any(|class| name.is(class))
+}
+
+/// The `nnet.layer.Layer` properties and their defaults: an unnamed layer
+/// with one input `in` and one output `out`.
+fn nnet_layer_properties() -> HashMap<MemberName, RuntimeProperty> {
+    let text = |value: &str| Value::CharArray(runmat_value::CharArray::new_row(value));
+    let names = |value: &str| {
+        Value::Cell(runmat_value::CellArray::new(vec![text(value)], 1, 1).expect("one port name"))
+    };
+    runmat_builtins::NNET_LAYER_PROPERTIES
+        .into_iter()
+        .map(|name| {
+            let default = match name {
+                "NumInputs" | "NumOutputs" => Value::Num(1.0),
+                "InputNames" => names("in"),
+                "OutputNames" => names("out"),
+                _ => text(""),
+            };
+            let member = MemberName::from(name);
+            (
+                member.clone(),
+                RuntimeProperty {
+                    display: None,
+                    name: member,
+                    is_static: false,
+                    is_constant: false,
+                    is_dependent: false,
+                    get_access: MemberAccess::Public,
+                    set_access: MemberAccess::Public,
+                    default_value: Some(default),
+                },
+            )
+        })
+        .collect()
+}
+
+/// The concrete methods a custom datastore inherits from `matlab.io.Datastore`
+/// and `matlab.io.datastore.Subsettable`. They are the datastore methods,
+/// which call the subclass's own `read`, `hasdata`, `reset`,
+/// `numobservations` and `subsetByReadIndices`.
+fn custom_datastore_base_methods(names: &[&str]) -> HashMap<MethodName, RuntimeMethod> {
+    names
+        .iter()
+        .map(|&name| {
+            let method = MethodName::from(name);
+            (
+                method.clone(),
+                RuntimeMethod {
+                    display: None,
+                    name: method,
+                    is_static: false,
+                    is_abstract: false,
+                    is_sealed: false,
+                    access: MemberAccess::Public,
+                    function_name: format!("datastore.{name}"),
+                    implicit_class_argument: None,
+                    role: runmat_types::ClassMethodRole::Ordinary,
+                },
+            )
+        })
+        .collect()
 }
 
 pub fn register_class(def: RuntimeClass<impl Into<DirectSuperclasses>>) {

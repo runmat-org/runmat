@@ -4,13 +4,16 @@
 mod regexp;
 mod regexpi;
 mod regexprep;
+mod regexptranslate;
 
 pub use self::regexp::*;
 pub use self::regexpi::*;
 pub use self::regexprep::*;
+pub use self::regexptranslate::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
     values.extend(regexp::ENTRIES.iter().copied());
     values.extend(regexpi::ENTRIES.iter().copied());
     values.extend(regexprep::ENTRIES.iter().copied());
+    values.extend(regexptranslate::ENTRIES.iter().copied());
 }

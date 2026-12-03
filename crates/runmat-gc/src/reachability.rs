@@ -57,15 +57,43 @@ pub fn gc_with_registered_root_reachability<R>(
     excluded_temporary: &[RootId],
     decide: impl FnOnce(Option<RegisteredRootReachability>) -> R,
 ) -> R {
-    crate::safepoint::poll(Vec::new);
-    let world = crate::safepoint::stop_the_world(crate::StopKind::Explicit);
-    let _admission = crate::ROOT_ADMISSION.read();
-    let foreign_roots = world.as_ref().and_then(|world| world.foreign_roots.clone());
-    decide(
-        foreign_roots.and_then(|foreign| {
+    // A thread that holds the GC test lock shares the heap with tests on
+    // other threads; it waits for them to go quiet and retries an incomplete
+    // census until the test collection deadline, as its collections do.
+    // Without the test lock the first census is final.
+    #[cfg(not(target_arch = "wasm32"))]
+    let deadline =
+        crate::gc_test_lock_held().then(|| std::time::Instant::now() + crate::TEST_COLLECTION_WAIT);
+    let mut decide = Some(decide);
+    loop {
+        crate::safepoint::poll(Vec::new);
+        #[cfg(not(target_arch = "wasm32"))]
+        if deadline.is_some_and(|deadline| std::time::Instant::now() < deadline)
+            && crate::other_threads_block_collection()
+        {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            continue;
+        }
+        let world = crate::safepoint::stop_the_world(crate::StopKind::Explicit);
+        let admission = crate::ROOT_ADMISSION.read();
+        let foreign_roots = world.as_ref().and_then(|world| world.foreign_roots.clone());
+        let census = foreign_roots.and_then(|foreign| {
             snapshot(targets, source_registrations, excluded_temporary, foreign)
-        }),
-    )
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        if census.is_none() && deadline.is_some_and(|deadline| std::time::Instant::now() < deadline)
+        {
+            drop(admission);
+            drop(world);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            continue;
+        }
+        let decide = decide.take().expect("reachability decides once");
+        let decision = decide(census);
+        drop(admission);
+        drop(world);
+        return decision;
+    }
 }
 
 fn snapshot(

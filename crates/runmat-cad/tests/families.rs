@@ -2059,7 +2059,10 @@ fn solid_lofts_run_to_a_tilted_section() {
     d.features.push(Feature::new(
         "body",
         FeatureKind::Loft(Loft {
-            profiles: vec![ProfileRef::sketch("s0"), ProfileRef::sketch("s1")],
+            profiles: vec![
+                ProfileRef::sketch("s0").into(),
+                ProfileRef::sketch("s1").into(),
+            ],
             guides: Vec::new(),
             mode: BodyMode::New,
         }),

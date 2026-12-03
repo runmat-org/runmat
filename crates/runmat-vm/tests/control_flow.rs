@@ -222,8 +222,10 @@ fn range_variable_reassigned_scalar_iterates_one_column() {
 
 #[test]
 fn undefined_variable_raises_mex() {
-    let err = compile_source("y = x + 1;").err().unwrap();
-    assert_eq!(err.identifier(), Some("RunMat:UndefinedVariable"));
+    // MATLAB reports an undefined name when the statement runs.
+    let err = execute_source("y = x + 1;").err().unwrap();
+    assert_eq!(err.identifier(), Some("MATLAB:UndefinedFunction"));
+    assert_eq!(err.message(), "Unrecognized function or variable 'x'.");
 }
 
 #[test]

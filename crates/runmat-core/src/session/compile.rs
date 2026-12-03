@@ -784,13 +784,21 @@ async fn compose_frozen_source_view_async(
                 )
                 .into());
             }
-            let text = std::str::from_utf8(bytes).map_err(|_| {
-                format!(
-                    "captured MATLAB source is not UTF-8: {}",
-                    file_path.display()
-                )
-            })?;
-            (file_path, Cow::Borrowed(text), false)
+            if runmat_config::project::is_source_extension(&file_path, "p") {
+                let text = runmat_runtime::builtins::io::repl_fs::pcode::decode_pcode_bytes(bytes)
+                    .map_err(|error| {
+                        format!("invalid P-code source {}: {error}", file_path.display())
+                    })?;
+                (file_path, Cow::Owned(text), true)
+            } else {
+                let text = std::str::from_utf8(bytes).map_err(|_| {
+                    format!(
+                        "captured MATLAB source is not UTF-8: {}",
+                        file_path.display()
+                    )
+                })?;
+                (file_path, Cow::Borrowed(text), false)
+            }
         } else if verify {
             let bytes = runmat_filesystem::read_async(access_path)
                 .await
@@ -809,13 +817,22 @@ async fn compose_frozen_source_view_async(
                 )
                 .into());
             }
-            let contents = String::from_utf8(bytes).map_err(|_| {
-                format!(
-                    "frozen MATLAB source is not UTF-8: {}",
-                    access_path.display()
-                )
-            })?;
-            (access_path.to_path_buf(), Cow::Owned(contents), false)
+            if runmat_config::project::is_source_extension(access_path, "p") {
+                let contents =
+                    runmat_runtime::builtins::io::repl_fs::pcode::decode_pcode_bytes(&bytes)
+                        .map_err(|error| {
+                            format!("invalid P-code source {}: {error}", access_path.display())
+                        })?;
+                (access_path.to_path_buf(), Cow::Owned(contents), true)
+            } else {
+                let contents = String::from_utf8(bytes).map_err(|_| {
+                    format!(
+                        "frozen MATLAB source is not UTF-8: {}",
+                        access_path.display()
+                    )
+                })?;
+                (access_path.to_path_buf(), Cow::Owned(contents), false)
+            }
         } else {
             let file_path =
                 runmat_runtime::builtins::io::repl_fs::pcode::prefer_pcode_source_path(access_path)
@@ -986,14 +1003,28 @@ async fn compose_loose_project_async(
         if shadowed_by_sibling_mex(&path).await? || is_build_file_source(&path) {
             continue;
         }
-        let contents = runmat_filesystem::read_to_string_async(&path).await;
+        // The index lists name.p in place of a same-folder name.m.
+        let uses_pcode_reader = runmat_config::project::is_source_extension(&path, "p");
+        let contents = if uses_pcode_reader {
+            match runmat_runtime::builtins::io::repl_fs::pcode::read_source_text_async(&path).await
+            {
+                Ok(text) => Ok(text),
+                Err(runmat_runtime::builtins::io::repl_fs::pcode::PcodeSourceReadError::Io(
+                    source,
+                )) => Err(source),
+                // A .p file RunMat cannot decode is not a companion source.
+                Err(_) => continue,
+            }
+        } else {
+            runmat_filesystem::read_to_string_async(&path).await
+        };
         out.observed_sources.push(ObservedSourceRevision {
             access_path: path.clone(),
             content_revision: contents
                 .as_ref()
                 .ok()
                 .map(|text| runmat_execution::Digest::sha256(text.as_bytes())),
-            uses_pcode_reader: false,
+            uses_pcode_reader,
         });
         let contents = match contents {
             Ok(contents) => contents,

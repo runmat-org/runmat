@@ -34,9 +34,11 @@ use crate::builtins::deep_learning::{
 use crate::{context::RuntimeContext, execution::RootedValue, BuiltinResult};
 use ReadError::{Invalid, Unsupported};
 
+mod metadata;
 mod nodes;
 mod parameters;
 mod publish;
+pub(super) use metadata::{keras_layers, CustomLayer, METADATA_FILE, METADATA_MAX_FILE};
 
 type Result<T> = std::result::Result<T, ReadError>;
 const MAX_DEPENDENCY_DEPTH: usize = 96;
@@ -80,9 +82,18 @@ enum Step<'a> {
     Relu,
     Softmax,
     /// ConcatV2 of NHWC images on the channel axis or of features on the
-    /// feature axis, published as depthConcatenationLayer with one input
-    /// per operand.
-    DepthConcat(usize),
+    /// feature axis (a Keras Concatenate). From R2023a the importer
+    /// publishes it as a generated custom layer with one input per operand.
+    Concatenate {
+        inputs: usize,
+        axis: i64,
+    },
+    /// A Keras layer that traces to no operator at inference (named in
+    /// keras_metadata.pb), published as a generated pass-through layer.
+    Passthrough {
+        class: String,
+        config: serde_json::Value,
+    },
 }
 
 impl<'a> Step<'a> {
@@ -96,7 +107,8 @@ impl<'a> Step<'a> {
             Self::FlattenImage => "flatten",
             Self::Relu => "relu",
             Self::Softmax => "softmax",
-            Self::DepthConcat(_) => "concat",
+            Self::Concatenate { .. } => "concat",
+            Self::Passthrough { .. } => "layer",
         }
     }
 
@@ -125,7 +137,7 @@ pub(super) struct Plan<'a> {
     /// layer, step k is layer k + 1).
     inputs: Vec<Vec<usize>>,
     /// Per step, the name of the graph node that produced it.
-    nodes: Vec<&'a str>,
+    nodes: Vec<Cow<'a, str>>,
 }
 
 #[derive(Clone)]
@@ -271,7 +283,7 @@ pub(super) fn admit<'a>(
         output_geometry: tail.geometry,
         steps: lowering.steps,
         inputs: lowering.inputs,
-        nodes: lowering.nodes,
+        nodes: lowering.nodes.into_iter().map(Cow::Borrowed).collect(),
     })
 }
 

@@ -261,12 +261,23 @@ impl VmWorkspaceService {
             return Ok(());
         }
         frame.checkpoint_before_publication()?;
+        let mut own_write_stamp = None;
         if self.should_publish() {
             if let Some(delegate) = self.delegate() {
+                // The frame matched the delegate before this write only if
+                // the recorded stamp is still current; then the write below is
+                // the only change, and the frame holds the same value.
+                let matched = self.delegate_stamp.get().is_some()
+                    && Self::delegate_stamp_now(delegate.as_ref(), context)
+                        == self.delegate_stamp.get();
+                self.delegate_stamp.set(None);
                 match (global.is_some(), context) {
                     (true, Some(context)) => delegate.remove_with_context(context, name)?,
                     (true, None) => delegate.remove(name)?,
                     (false, _) => publish(delegate.as_ref(), context)?,
+                }
+                if matched {
+                    own_write_stamp = Self::delegate_stamp_now(delegate.as_ref(), context);
                 }
             }
         }
@@ -274,6 +285,9 @@ impl VmWorkspaceService {
             session.commit();
         }
         frame.commit();
+        if own_write_stamp.is_some() {
+            self.delegate_stamp.set(own_write_stamp);
+        }
         Ok(())
     }
 

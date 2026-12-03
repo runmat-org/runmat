@@ -11,7 +11,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ));
     }
 
-    let mut contract = CallContract::fixed(vec![ValueFact::scalar(ValueKindFact::String)]);
+    // underlyingType returns a 1-by-N character row, as in MATLAB.
+    let mut contract = CallContract::fixed(vec![ValueFact::proven(
+        ValueKindFact::Character,
+        ShapeFact::from(vec![Some(1), None]),
+        StorageFact::Dense,
+    )]);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

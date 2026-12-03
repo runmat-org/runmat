@@ -45,6 +45,18 @@ pub(in crate::builtins) async fn predict_deep_learning_object_in_runtime(
     xnew: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Vec<Value>> {
+    if super::custom_layers::has_custom_layers(&network) {
+        return super::custom_layers::predict(
+            runtime,
+            requested_outputs,
+            &network,
+            xnew,
+            rest.len(),
+            super::custom_layers::Pass::Predict,
+            "predict",
+        )
+        .await;
+    }
     let (ports, hidden_inputs, options) = ports::for_call(&network, rest.view(), "predict")?;
     let (observations, selector) = parse_options(options)?;
     let call = ports::bind(

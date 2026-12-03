@@ -10,6 +10,7 @@ use std::path::PathBuf;
 const SERVICE: &str = "runmat";
 const INDEX_VERSION: u32 = 1;
 
+#[derive(Clone)]
 pub struct NativeSecretVault {
     index_file: PathBuf,
 }
@@ -179,5 +180,15 @@ impl RuntimeSecretVault for NativeSecretVault {
         // file. The request completes before the future is first polled.
         let reply = self.apply(request);
         Box::pin(async move { reply })
+    }
+
+    fn relay(&self) -> Option<std::sync::Arc<dyn SecretVaultRelay>> {
+        Some(std::sync::Arc::new(self.clone()))
+    }
+}
+
+impl SecretVaultRelay for NativeSecretVault {
+    fn request(&self, request: SecretVaultRequest) -> Result<SecretVaultReply, SecretVaultError> {
+        self.apply(request)
     }
 }

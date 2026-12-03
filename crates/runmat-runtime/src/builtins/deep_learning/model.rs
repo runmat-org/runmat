@@ -19,6 +19,7 @@ pub(in crate::builtins::deep_learning) mod admission;
 mod caffe;
 mod classification;
 mod construction;
+pub(in crate::builtins::deep_learning) mod custom_layers;
 pub(in crate::builtins::deep_learning) mod execution;
 pub(in crate::builtins) mod file_input;
 pub(in crate::builtins::deep_learning) mod gpu;
@@ -339,22 +340,28 @@ async fn dlnetwork_in_scope(
             "dlnetwork: expected a layer collection or layerGraph object",
         ));
     };
-    let (layers, dag) = match layers_value {
+    let (raw_layers, graph_connections) = match layers_value {
         Value::Object(graph)
             if graph.class_name().is(LAYER_GRAPH_CLASS) && graph.property("Layers").is_some() =>
         {
-            let layers = layer_collection::stored_layers(graph, "dlnetwork")?;
-            // An uninitialized network may be disconnected: admission waits
-            // for the Initialize option.
-            let dag = topology::Topology::for_dlnetwork(
-                layers,
-                graph.property("Connections"),
-                "dlnetwork",
+            (
+                layer_collection::stored_layers(graph, "dlnetwork")?,
+                Some(graph.property("Connections")),
             )
-            .map(|(_, dag)| dag);
-            (layers, dag)
         }
-        other => (layers_from_network_ref(other, "dlnetwork")?, Ok(None)),
+        other => (layers_from_network_ref(other, "dlnetwork")?, None),
+    };
+    // Custom layers: admit and initialize the network with their stand-ins,
+    // then publish the caller's custom layers in their places.
+    let stand_ins = custom_layers::stand_in_values(raw_layers, "dlnetwork")?;
+    let layers: &[Value] = stand_ins.as_deref().unwrap_or(raw_layers);
+    let dag = match graph_connections {
+        // An uninitialized network may be disconnected: admission waits for
+        // the Initialize option.
+        Some(connections) => {
+            topology::Topology::for_dlnetwork(layers, connections, "dlnetwork").map(|(_, dag)| dag)
+        }
+        None => Ok(None),
     };
     let mut examples = Vec::new();
     while let Some((Value::Object(object), tail)) = rest.split_first() {
@@ -413,13 +420,29 @@ async fn dlnetwork_in_scope(
     } else {
         None
     };
-    let network = network_object_from_layer_graph(
+    let public = stand_ins.as_ref().map(|_| {
+        raw_layers
+            .iter()
+            .zip(layers.data())
+            .map(|(raw, initialized)| {
+                if custom_layers::is_custom_layer_value(raw) {
+                    raw.clone()
+                } else {
+                    initialized.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut network = network_object_from_layer_graph(
         DLNETWORK_CLASS,
         layers,
         connections,
         options.into_properties(),
         "dlnetwork",
     )?;
+    if let Some(public) = public {
+        network = custom_layers::publish(network, &public, "dlnetwork")?;
+    }
     RootedValue::new(network).map_err(|error| error.into_runtime_error())
 }
 
@@ -464,6 +487,19 @@ async fn forward_in_runtime(
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     let network_object = require_network_object(&network, "forward")?;
+    if custom_layers::has_custom_layers(network_object) {
+        let mut outputs = custom_layers::predict(
+            runtime,
+            requested_outputs,
+            network_object,
+            input,
+            rest.len(),
+            custom_layers::Pass::Forward,
+            "forward",
+        )
+        .await?;
+        return Ok(outputs.remove(0));
+    }
     let (ports, hidden_inputs, options) = ports::for_call(network_object, rest.view(), "forward")?;
     let selector = if options.is_empty() {
         None

@@ -16,9 +16,8 @@ fn compiled_text_introspection_preserves_wide_integer_passthrough() {
     .expect("execute compiled text/introspection cohort");
 
     let expected = IntegerStorage::U64(vec![1_u64 << 63, u64::MAX]);
-    assert!(vars
-        .iter()
-        .any(|value| value == &Value::String("uint64".into())));
+    assert!(vars.iter().any(|value| value
+        == &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("uint64"))));
     assert_eq!(
         vars.iter()
             .filter(|value| {
@@ -121,4 +120,26 @@ fn compiled_contains_integer_extensions_obey_compatibility_mode() {
             Some("RunMat:compatibility:ContainsPositionalIgnoreCaseExtension")
         );
     }
+}
+
+#[test]
+fn class_returns_char_row_for_concatenation_and_nested_queries() {
+    let vars = execute_source(
+        "joined = [class(1) '|']; nested = class(class(int8(1))); \
+         joinedClass = class(joined); joinedSize = size(joined);",
+    )
+    .expect("class char-row script");
+    let char_row = |text: &str| Value::CharArray(runmat_value::CharArray::new_row(text));
+    assert!(vars.contains(&char_row("double|")), "vars={vars:?}");
+    assert!(vars.contains(&char_row("char")), "vars={vars:?}");
+    assert!(
+        !vars
+            .iter()
+            .any(|value| matches!(value, Value::String(_) | Value::StringArray(_))),
+        "class must never produce a string carrier: {vars:?}"
+    );
+    assert!(vars.iter().any(|value| matches!(
+        value,
+        Value::Tensor(tensor) if tensor.shape() == vec![1, 2] && tensor.materialize_f64() == [1.0, 7.0]
+    )), "size([class(1) '|']) must be [1 7]: {vars:?}");
 }

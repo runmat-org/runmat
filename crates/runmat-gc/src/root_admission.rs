@@ -242,6 +242,8 @@ impl PreparedRootPlan {
         registry.validate_plan(
             self.revision
                 .expect("nonempty root plan has a registry revision"),
+            &owner.get().handles,
+            self.growth.map(|growth| growth.capacity),
         )?;
         for handle in &owner.get().handles {
             GC.validate_live_handle(handle)

@@ -98,6 +98,9 @@ pub(crate) struct HostProgramContext<'a> {
     pub console_owner: Option<HostConsoleOwner>,
     pub console_sink: Option<Rc<dyn runmat_runtime::context::PortableConsoleSink>>,
     pub attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
+    /// The account vault a cluster run answers getSecret from. Without it the
+    /// run's session has no secret store.
+    pub secret_vault: Option<crate::run_secret_vault::RunSecretVault>,
 }
 
 pub(crate) struct HostConsoleOwner {
@@ -268,6 +271,7 @@ async fn execute_host_program_request_inner(
         console_owner: _,
         console_sink: _,
         attachments,
+        secret_vault,
     } = context;
     let project = materialized.and_then(|materialized| materialized.handoff());
     if let Err(error) = request.validate_for_portable_host() {
@@ -388,6 +392,7 @@ async fn execute_host_program_request_inner(
             console_host,
             cancellation,
             attachments,
+            secret_vault,
         )
         .await;
     }
@@ -415,6 +420,7 @@ async fn execute_host_program_request_inner(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn execute_portable_request(
     request: ProgramExecutionRequest,
     materialized: Option<&crate::materialized_project::MaterializedProject>,
@@ -423,6 +429,7 @@ async fn execute_portable_request(
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
     cancellation: Option<Arc<AtomicBool>>,
     attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
+    secret_vault: Option<crate::run_secret_vault::RunSecretVault>,
 ) -> ProgramExecutionResponse {
     program_host::execute_host_unit_request_with_console(
         HostUnitRequest::Direct(Box::new(request)),
@@ -432,6 +439,7 @@ async fn execute_portable_request(
         console_host,
         cancellation,
         attachments,
+        secret_vault,
     )
     .await
 }
@@ -797,6 +805,10 @@ async fn execute_host_selected_graph_request(
         },
         None => None,
     };
+    // A local worker process reads secrets from its parent session's store.
+    if let Some(vault) = crate::worker::secret::current() {
+        session.install_secret_vault(vault);
+    }
     let runtime =
         session.execution_runtime_context(admitted.request().recipe.program_revision.clone());
     let runtime = if let Some(cancellation) = cancellation {

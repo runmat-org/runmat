@@ -3,9 +3,9 @@
 //! renderer.
 
 #[cfg(any(test, feature = "app-ui"))]
-use super::callbacks::lifecycle::LifecycleAction;
+pub(super) use super::callbacks::lifecycle::LifecycleAction;
 #[cfg(not(any(test, feature = "app-ui")))]
-use no_app_ui::LifecycleAction;
+pub(super) use no_app_ui::LifecycleAction;
 
 /// Builds without app UI have no graphics callbacks: Axes ButtonDownFcn,
 /// CreateFcn and DeleteFcn refuse a callable value and never run.
@@ -14,6 +14,9 @@ mod no_app_ui {
     use crate::context::RuntimeContext;
     use crate::BuiltinResult;
     use runmat_value::{GraphicsReceiverRef, Value};
+
+    pub(in super::super) type EventBuilder<'a> =
+        dyn Fn(&RuntimeContext, &Value) -> BuiltinResult<crate::execution::RootedValue> + 'a;
 
     #[derive(Clone)]
     pub(in super::super) enum LifecycleAction {}
@@ -51,10 +54,29 @@ mod no_app_ui {
             match *self {}
         }
 
+        #[allow(dead_code)]
+        pub(in super::super) fn belongs_to(&self, _runtime: &RuntimeContext) -> bool {
+            match *self {}
+        }
+
         pub(in super::super) async fn invoke(
             &self,
             _runtime: &RuntimeContext,
             _receiver: &GraphicsReceiverRef,
+            _validate: impl Fn(
+                &super::PlotRegistry,
+                &super::GraphicsPropertySelection,
+            ) -> BuiltinResult<()>,
+        ) -> BuiltinResult<()> {
+            match *self {}
+        }
+
+        #[allow(dead_code)]
+        pub(in super::super) async fn invoke_with_event(
+            &self,
+            _runtime: &RuntimeContext,
+            _receiver: &GraphicsReceiverRef,
+            _event: Option<&EventBuilder<'_>>,
             _validate: impl Fn(
                 &super::PlotRegistry,
                 &super::GraphicsPropertySelection,
@@ -71,7 +93,7 @@ use runmat_value::Value;
 #[cfg(any(test, feature = "app-ui"))]
 impl LifecycleAction {
     /// The action for a callback value; `None` when the value clears it.
-    fn prepare_optional(
+    pub(super) fn prepare_optional(
         runtime: &RuntimeContext,
         value: &Value,
         name: &'static str,
@@ -354,8 +376,8 @@ pub(crate) mod press {
             return Ok(());
         }
         let responder: Rc<GraphicsSelectedBoundCallbackResponder> =
-            Rc::new(|runtime, _event, payload| {
-                Box::pin(async move { run(&runtime, payload).await })
+            Rc::new(|runtime, event, payload| {
+                Box::pin(async move { run(&runtime, event.position, payload).await })
             });
         let old = queue.replace_selected_property_transaction(
             runtime.clone(),
@@ -375,6 +397,7 @@ pub(crate) mod press {
         figure: &GraphicsReceiverRef,
         scene: &GraphicsSceneLease,
         index: usize,
+        point: Option<[f64; 2]>,
     ) -> Option<(
         GraphicsCallbackIngress,
         GraphicsCallbackHostEvent,
@@ -417,7 +440,8 @@ pub(crate) mod press {
             GraphicsCallbackHostEvent {
                 figure: id,
                 kind: GraphicsCallbackKind::AxesButtonDown,
-                position: None,
+                // The data point under the press, for IntersectionPoint.
+                position: point.map(|[x, y]| (x, y)),
             },
             GraphicsCallbackRolePayload::Action {
                 figure: figure.clone(),
@@ -427,8 +451,34 @@ pub(crate) mod press {
         ))
     }
 
+    /// The Hit event MATLAB passes to an Axes ButtonDownFcn: Button 1 (the
+    /// primary button) and IntersectionPoint, the [x y z] data point under
+    /// the press (NaN when the press has no 2-D data point).
+    fn hit_event(
+        runtime: &RuntimeContext,
+        source: &Value,
+        point: Option<(f64, f64)>,
+    ) -> BuiltinResult<crate::execution::RootedValue> {
+        let (x, y, z) = point.map_or((f64::NAN, f64::NAN, f64::NAN), |(x, y)| (x, y, 0.0));
+        let intersection = runmat_value::Tensor::new(vec![x, y, z], vec![1, 3])
+            .map_err(|cause| error(NAME, &cause.to_string()))?;
+        let mut event = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+            "matlab.graphics.eventdata.Hit",
+            4,
+        );
+        event.insert("Button".into(), Value::Num(1.0));
+        event.insert("IntersectionPoint".into(), Value::Tensor(intersection));
+        event.insert("Source".into(), source.clone());
+        event.insert(
+            "EventName".into(),
+            Value::CharArray(runmat_value::CharArray::new_row("Hit")),
+        );
+        crate::execution::RootedValue::in_context(Value::Object(event.finish()), runtime)
+    }
+
     async fn run(
         runtime: &RuntimeContext,
+        point: Option<(f64, f64)>,
         payload: GraphicsCallbackRolePayload,
     ) -> BuiltinResult<GraphicsCallbackResult> {
         let GraphicsCallbackRolePayload::Action {
@@ -456,8 +506,13 @@ pub(crate) mod press {
             return Ok(GraphicsCallbackResult::Completed);
         };
         let work = CoordinateWork::admit(Some(runtime), NAME)?;
+        let event: &dyn Fn(
+            &RuntimeContext,
+            &Value,
+        ) -> BuiltinResult<crate::execution::RootedValue> =
+            &move |runtime: &RuntimeContext, source: &Value| hit_event(runtime, source, point);
         let callback = action
-            .invoke(runtime, axes, |guard, selection| {
+            .invoke_with_event(runtime, axes, Some(event), |guard, selection| {
                 selection
                     .validate(guard)
                     .map(|_| ())

@@ -12,34 +12,26 @@ impl Parser {
         self.consume(&Token::ClassDef);
         let attributes = self.parse_optional_attr_list();
         let name = self.parse_qualified_name()?;
-        let staged = self.options.staged_class_inheritance();
         let mut parents = Vec::new();
         if self.consume(&Token::Less) {
             parents.push(self.parse_qualified_name()?);
             while self.consume(&Token::And) {
-                if !staged {
-                    return Err(self.error("multiple class inheritance is not enabled"));
-                }
                 parents.push(self.parse_qualified_name()?);
             }
         }
         let mut handle_compatible = None;
-        if staged {
-            for attr in attributes
-                .iter()
-                .filter(|attr| attr.name.eq_ignore_ascii_case("HandleCompatible"))
-            {
-                if handle_compatible.is_some() {
-                    return Err(self.error("class repeats HandleCompatible"));
-                }
-                handle_compatible = Some(match attr.value.as_deref().map(str::trim) {
-                    None | Some("true" | "1") => true,
-                    Some("false" | "0") => false,
-                    _ => {
-                        return Err(self.error("HandleCompatible requires a literal logical value"))
-                    }
-                });
+        for attr in attributes
+            .iter()
+            .filter(|attr| attr.name.eq_ignore_ascii_case("HandleCompatible"))
+        {
+            if handle_compatible.is_some() {
+                return Err(self.error("class repeats HandleCompatible"));
             }
+            handle_compatible = Some(match attr.value.as_deref().map(str::trim) {
+                None | Some("true" | "1") => true,
+                Some("false" | "0") => false,
+                _ => return Err(self.error("HandleCompatible requires a literal logical value")),
+            });
         }
         let (super_class, direct_superclasses) = if parents.len() > 1 || handle_compatible.is_some()
         {

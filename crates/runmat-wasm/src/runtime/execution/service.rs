@@ -342,18 +342,112 @@ impl BrowserExecutionService {
     }
 
     fn dispatch(&self, actions: Vec<DriverAction>) {
-        for action in actions {
-            match action {
-                DriverAction::Launch(request) => self.launch(request),
-                DriverAction::Cancel(request) | DriverAction::Terminate(request) => {
-                    let _ = self.cancel_attempt(&request);
+        let mut actions = actions;
+        loop {
+            for action in actions {
+                match action {
+                    DriverAction::Launch(request) => self.launch(request),
+                    DriverAction::Cancel(request) | DriverAction::Terminate(request) => {
+                        let _ = self.cancel_attempt(&request);
+                    }
+                    DriverAction::ResizePool { .. }
+                    | DriverAction::Checkpoint
+                    | DriverAction::GarbageCollectResults { .. } => {}
                 }
-                DriverAction::ResizePool { .. }
-                | DriverAction::Checkpoint
-                | DriverAction::GarbageCollectResults { .. } => {}
+            }
+            actions = self.fail_stranded_work();
+            if actions.is_empty() {
+                break;
             }
         }
         self.refresh_driver_timer();
+    }
+
+    /// Queued work in a pool whose every worker is lost can never start. Each
+    /// such task fails with the error of the attempt that lost a worker (or
+    /// the loss diagnostic), so its waiter (a parfor, a Future fetch) reports
+    /// that error instead of waiting forever.
+    fn fail_stranded_work(&self) -> Vec<DriverAction> {
+        use runmat_execution_runner::pool::WorkerLifecycle;
+        let mut state = self.state.borrow_mut();
+        let stranded = {
+            let snapshot = state.driver.snapshot_ref();
+            let Some(pool) = snapshot.pools.get(&self.pool_id) else {
+                return Vec::new();
+            };
+            if pool.workers.is_empty()
+                || pool
+                    .workers
+                    .values()
+                    .any(|worker| worker.lifecycle != WorkerLifecycle::Lost)
+            {
+                return Vec::new();
+            }
+            let queued = snapshot
+                .tasks
+                .iter()
+                .filter(|(_, task)| {
+                    task.submission.request.pool_id == self.pool_id
+                        && matches!(
+                            task.state,
+                            runmat_execution::state::TaskState::Ready
+                                | runmat_execution::state::TaskState::Deferred
+                        )
+                        && task.active_attempt.is_none()
+                        && task.cancellation.is_none()
+                })
+                .map(|(task_id, task)| (*task_id, task.submission.request.scope_id))
+                .collect::<Vec<_>>();
+            if queued.is_empty() {
+                return Vec::new();
+            }
+            let cause = lost_pool_error(
+                snapshot
+                    .attempts
+                    .values()
+                    .filter(|attempt| attempt.request.task.pool_id == self.pool_id)
+                    .filter_map(|attempt| attempt.unverified_retirement.as_deref()),
+            );
+            (queued, cause)
+        };
+        let (queued, cause) = stranded;
+        let now_millis = self.clock.now_millis().max(state.driver.now_millis());
+        let mut actions = Vec::new();
+        let mut retired = Vec::new();
+        let mut woken = Vec::new();
+        for (task_id, scope_id) in queued {
+            if let Some(future_id) = state.tasks.get(&task_id).map(|task| task.future_id) {
+                if matches!(
+                    state.futures.get(&future_id),
+                    Some(FutureState::Scheduled { .. })
+                ) {
+                    retired.push(
+                        state
+                            .futures
+                            .insert(future_id, FutureState::Completed(Err(cause.clone()))),
+                    );
+                    record_browser_completion(&mut state, task_id);
+                }
+            }
+            state.requests.remove(&task_id);
+            woken.push(task_id);
+            actions.extend(
+                state
+                    .driver
+                    .handle(DriverCommand::CancelScope {
+                        scope_id,
+                        reason: CancellationReason::DependencyFailed,
+                        now_millis,
+                    })
+                    .unwrap_or_default(),
+            );
+        }
+        drop(state);
+        drop(retired);
+        for task_id in woken {
+            self.wake_callback(task_id);
+        }
+        actions
     }
 
     fn launch(&self, attempt: AttemptRequest) {
@@ -1621,6 +1715,26 @@ impl RuntimeExecutionServices for BrowserExecutionService {
         drop(state);
         self.settle_callback_cancellations();
         self.dispatch(actions);
+    }
+}
+
+/// The error for work stranded in a pool whose every worker is lost: the
+/// program error of the most recent attempt that lost a worker, or its loss
+/// diagnostic when the attempt reported no program error.
+fn lost_pool_error<'a>(
+    lost: impl Iterator<Item = &'a runmat_execution_runner::task::AttemptRetirementUnverified>,
+) -> ExecutionServiceError {
+    match lost.max_by_key(|lost| lost.observed_at_driver_millis) {
+        Some(lost) => match &lost.failure {
+            Some(failure) => ExecutionServiceError::RuntimeFailure(failure.clone()),
+            None => ExecutionServiceError::WorkerLost(format!(
+                "every worker in the parallel pool was lost: {}",
+                lost.diagnostic
+            )),
+        },
+        None => {
+            ExecutionServiceError::WorkerLost("every worker in the parallel pool was lost".into())
+        }
     }
 }
 

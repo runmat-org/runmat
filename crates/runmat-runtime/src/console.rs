@@ -478,6 +478,13 @@ pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), cra
             let text = crate::builtins::io::disp::format_for_display(value).join("\n");
             return record_value_text(label, value, format!("\n  {text}"));
         }
+        Value::CharArray(array) if array.rows == 1 && array.shape.len() <= 2 => {
+            // MATLAB shows a character row quoted below its name
+            // (`c =` then `    'abc'`).
+            let rendered = value.to_string();
+            let text = rendered.strip_prefix("\n  ").unwrap_or(&rendered);
+            return record_value_text(label, value, format!("\n    '{text}'"));
+        }
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
             crate::builtins::datetime::datetime_display_text(value)
                 .ok()

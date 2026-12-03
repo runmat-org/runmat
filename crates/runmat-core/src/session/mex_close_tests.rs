@@ -11,6 +11,10 @@ impl Drop for RestoreCwd {
 
 #[test]
 fn failing_cleanup_still_runs_real_mex_at_exit_before_host_closes() {
+    // onCleanup admission takes a GC reachability census; hold the provider
+    // and GC test locks so the census waits for other tests to go quiet.
+    let _filesystem = runmat_filesystem::provider_override_lock();
+    let _gc = runmat_gc::gc_test_guard();
     let _cwd_lock = runmat_filesystem::provider_override_lock();
     let directory = tempfile::tempdir().expect("temporary MEX lifecycle fixture");
     let _cwd = RestoreCwd(std::env::current_dir().expect("read working directory"));
@@ -107,6 +111,10 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {{
 
 #[test]
 fn cleanup_released_by_cpp_engine_unload_reports_its_original_error() {
+    // onCleanup admission takes a GC reachability census; hold the provider
+    // and GC test locks so the census waits for other tests to go quiet.
+    let _filesystem = runmat_filesystem::provider_override_lock();
+    let _gc = runmat_gc::gc_test_guard();
     let _cwd_lock = runmat_filesystem::provider_override_lock();
     let directory = tempfile::tempdir().expect("temporary retained-engine lifecycle fixture");
     let _cwd = RestoreCwd(std::env::current_dir().expect("read working directory"));
@@ -221,6 +229,10 @@ public:
 
 #[test]
 fn cleanup_republished_into_base_during_close_reports_its_original_error() {
+    // onCleanup admission takes a GC reachability census; hold the provider
+    // and GC test locks so the census waits for other tests to go quiet.
+    let _filesystem = runmat_filesystem::provider_override_lock();
+    let _gc = runmat_gc::gc_test_guard();
     let mut session = RunMatSession::with_options(false, false).expect("session");
     session
         .install_application_settings(Rc::new(IsolatedMemoryPreferenceService::new()))

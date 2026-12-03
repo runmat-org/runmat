@@ -914,19 +914,12 @@ fn dispatch_immediate(
         Instr::LoadLocal(offset) => {
             if context.call_stack.last().is_none() {
                 if !lexical::refresh(context, vars, *offset)? {
-                    let mut error = crate::interpreter::errors::mex(
-                        "UndefinedVariable",
-                        &format!(
-                            "Undefined variable: {}",
-                            var_names
-                                .get(offset)
-                                .map(String::as_str)
-                                .unwrap_or("<lexical binding>")
-                        ),
-                    );
-                    error.failure_origin =
-                        runmat_runtime::runtime_error::RuntimeFailureOrigin::LanguageEvaluation;
-                    return Err(error);
+                    return Err(runmat_runtime::runtime_error::unrecognized_name_error(
+                        var_names
+                            .get(offset)
+                            .map(String::as_str)
+                            .unwrap_or("<lexical binding>"),
+                    ));
                 }
                 persistent::refresh(
                     persistent_aliases,
@@ -959,19 +952,12 @@ fn dispatch_immediate(
                 *index,
             )?;
             if !lexical::refresh(context, vars, *index)? {
-                let mut error = crate::interpreter::errors::mex(
-                    "UndefinedVariable",
-                    &format!(
-                        "Undefined variable: {}",
-                        var_names
-                            .get(index)
-                            .map(String::as_str)
-                            .unwrap_or("<lexical binding>")
-                    ),
-                );
-                error.failure_origin =
-                    runmat_runtime::runtime_error::RuntimeFailureOrigin::LanguageEvaluation;
-                return Err(error);
+                return Err(runmat_runtime::runtime_error::unrecognized_name_error(
+                    var_names
+                        .get(index)
+                        .map(String::as_str)
+                        .unwrap_or("<lexical binding>"),
+                ));
             }
             if missing_input_slots.contains(index) {
                 return Err(crate::interpreter::errors::mex(
@@ -992,13 +978,9 @@ fn dispatch_immediate(
                             DispatchDecision::FallThrough,
                         )));
                     }
-                    let mut error = crate::interpreter::errors::mex(
-                        "UndefinedVariable",
-                        &format!("Undefined variable: {slot_name}"),
-                    );
-                    error.failure_origin =
-                        runmat_runtime::runtime_error::RuntimeFailureOrigin::LanguageEvaluation;
-                    return Err(error);
+                    return Err(runmat_runtime::runtime_error::unrecognized_name_error(
+                        &slot_name,
+                    ));
                 }
             }
             #[cfg(feature = "native-accel")]

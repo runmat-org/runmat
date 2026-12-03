@@ -163,12 +163,9 @@ impl InstructionWireRevision {
 
     fn validate_instructions(self, instructions: &[Instr]) -> Result<(), &'static str> {
         for instruction in instructions {
-            if matches!(
-                instruction,
-                Instr::CallLocalScriptSecret(..) | Instr::EmitLocalScriptSecretMask
-            ) {
-                return Err("interpreter transport cannot carry local script vault instructions");
-            }
+            // Local script vault instructions travel with the program: every
+            // worker kind answers getSecret from its own relayed session store,
+            // so the instruction runs wherever the program runs.
             if self < Self::AutomaticStatement
                 && matches!(
                     instruction,

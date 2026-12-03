@@ -7,6 +7,10 @@ pub enum EffectKind {
     WorkspaceWrite,
     EnvironmentRead,
     EnvironmentWrite,
+    /// Reads one value from the session's secret store (getSecret). Nothing
+    /// else in the environment is observed, so the read may run on a parallel
+    /// worker whose host answers from the same store.
+    SecretRead,
     FilesystemRead,
     FilesystemWrite,
     Network,
@@ -59,6 +63,7 @@ mod tests {
         for forbidden in [
             EffectKind::WorkspaceRead,
             EffectKind::FilesystemRead,
+            EffectKind::SecretRead,
             EffectKind::Randomness,
             EffectKind::Clock,
             EffectKind::HostCallback,
@@ -80,6 +85,7 @@ mod tests {
             EffectKind::WorkspaceWrite,
             EffectKind::EnvironmentRead,
             EffectKind::EnvironmentWrite,
+            EffectKind::SecretRead,
             EffectKind::FilesystemRead,
             EffectKind::FilesystemWrite,
             EffectKind::Network,

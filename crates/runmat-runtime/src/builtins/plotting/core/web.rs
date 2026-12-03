@@ -1015,8 +1015,10 @@ pub(crate) mod wasm {
             theme.variant,
             theme.custom_colors.is_some()
         );
-        ACTIVE_THEME.with(|slot| {
+        let previous = ACTIVE_THEME.with(|slot| {
+            let previous = slot.borrow().base_figure_palette();
             *slot.borrow_mut() = theme.clone();
+            previous
         });
         SURFACES.with(|slot| {
             let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
@@ -1048,8 +1050,15 @@ pub(crate) mod wasm {
                     None => {}
                 }
             }
-            Ok(())
-        })
+            Ok::<(), RuntimeError>(())
+        })?;
+        // Figures with ThemeMode 'auto' show the host palette; queue their
+        // ThemeChangedFcn when it changed.
+        crate::builtins::plotting::state::request_host_palette_changed(
+            previous,
+            theme.base_figure_palette(),
+        );
+        Ok(())
     }
 
     pub(super) fn current_theme_config_impl() -> PlotThemeConfig {
@@ -1258,6 +1267,22 @@ pub(crate) mod wasm {
                     .map_err(|err| web_error(format!("Plotting failed: {err}")))?;
                 return Ok(());
             };
+            // A surface presenting this Figure's selected app scene belongs to
+            // the selected presenter, which renders staged scene changes.
+            // Re-priming here would drop its app scene and acknowledged frame
+            // (measured positions, popups, input), so only repaint it.
+            let selected_app = entry.figure_receiver.as_ref().is_some_and(|figure| {
+                entry
+                    .renderer
+                    .owns_selected_app_geometry(|receiver, _| receiver.shares_lease(figure))
+            });
+            if selected_app {
+                entry
+                    .renderer
+                    .render_current_scene()
+                    .map_err(|err| web_error(format!("Plotting failed: {err}")))?;
+                return Ok(());
+            }
             // "Better" path: only re-prime render data when the figure revision changed.
             let current_rev = current_figure_revision(FigureHandle::from(handle));
             if entry.last_revision != current_rev {
@@ -1689,10 +1714,28 @@ pub(crate) mod wasm {
         Err(web_error(ERR_PLOTTING_UNAVAILABLE))
     }
 
+    /// Native hosts publish their palette here. Figures with ThemeMode
+    /// 'auto' follow it, and their ThemeChangedFcn runs when it changes.
     pub(super) fn set_theme_config_impl(
-        _theme: runmat_plot::styling::PlotThemeConfig,
+        theme: runmat_plot::styling::PlotThemeConfig,
     ) -> BuiltinResult<()> {
-        Err(web_error(ERR_PLOTTING_UNAVAILABLE))
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let previous =
+                runmat_plot::styling::current_native_plot_theme_config().base_figure_palette();
+            let current = theme.base_figure_palette();
+            runmat_plot::styling::publish_native_plot_theme_config(theme).map_err(web_error)?;
+            #[cfg(feature = "gui")]
+            crate::builtins::plotting::state::request_host_palette_changed(previous, current);
+            #[cfg(not(feature = "gui"))]
+            let _ = (previous, current);
+            Ok(())
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = theme;
+            Err(web_error(ERR_PLOTTING_UNAVAILABLE))
+        }
     }
 
     pub(super) fn current_theme_config_impl() -> runmat_plot::styling::PlotThemeConfig {

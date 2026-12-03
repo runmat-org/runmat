@@ -1,8 +1,17 @@
 use super::*;
 use runmat_types::*;
 use std::collections::BTreeSet;
+/// underlyingType returns a 1-by-N character row, as in MATLAB R2026a.
+fn char_row() -> ValueFact {
+    ValueFact::proven(
+        ValueKindFact::Character,
+        ShapeFact::from(vec![Some(1), None]),
+        StorageFact::Dense,
+    )
+}
+
 #[test]
-fn metadata_query_returns_host_string_scalar_and_diagnoses_arity() {
+fn metadata_query_returns_host_char_row_and_diagnoses_arity() {
     let request = |arguments| CallRequest {
         arguments,
         literals: LiteralContext::default(),
@@ -16,10 +25,7 @@ fn metadata_query_returns_host_string_scalar_and_diagnoses_arity() {
         "{:?}",
         inferred.diagnostics
     );
-    assert_eq!(
-        inferred.outputs[0],
-        ValueFact::scalar(ValueKindFact::String)
-    );
+    assert_eq!(inferred.outputs[0], char_row());
     assert!(
         !inference::infer(&request(vec![]), &UNDERLYING_TYPE_CATALOG_ENTRY)
             .diagnostics
@@ -28,7 +34,7 @@ fn metadata_query_returns_host_string_scalar_and_diagnoses_arity() {
 }
 
 #[test]
-fn underlying_type_output_selection_keeps_string_carrier() {
+fn underlying_type_output_selection_keeps_char_row() {
     let input = ValueFact::unknown(DynamicReason::RuntimeValue);
     let infer = |outputs| {
         inference::infer(
@@ -47,10 +53,7 @@ fn underlying_type_output_selection_keeps_string_carrier() {
         requested: RequestedOutputCount::One,
         discarded: BTreeSet::from([0]),
     });
-    assert_eq!(
-        selected.outputs,
-        vec![ValueFact::scalar(ValueKindFact::String)]
-    );
+    assert_eq!(selected.outputs, vec![char_row()]);
     assert_eq!(selected.discarded, vec![0]);
     let too_many = infer(OutputSelection::new(RequestedOutputCount::Exactly(2)));
     assert!(too_many

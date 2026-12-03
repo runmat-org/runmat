@@ -214,9 +214,9 @@ fn dynamic_observation_places_only_scoped_private_semantic_before_native() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn registered_constructor_precedes_native_and_source_but_builtin_collision_wins() {
-    // Path search probes name.p and name.m; keep another test's mock
-    // process-wide filesystem from answering those probes.
-    let _files = crate::builtins::common::test_support::filesystem::native_files();
+    // Source candidates are discovered through the process filesystem
+    // provider; hold it (and the shared global test state) for the lookup.
+    let _filesystem = crate::builtins::common::test_support::filesystem_state_test_guard();
     let temporary = tempfile::tempdir().expect("class collision root");
     std::fs::write(
         temporary.path().join("sin.m"),
@@ -297,9 +297,9 @@ fn registered_constructor_precedes_native_and_source_but_builtin_collision_wins(
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn registered_static_method_is_later_than_native_and_source_name_routes() {
-    // Path search probes name.p and name.m; keep another test's mock
-    // process-wide filesystem from answering those probes.
-    let _files = crate::builtins::common::test_support::filesystem::native_files();
+    // Source candidates are discovered through the process filesystem
+    // provider; hold it (and the shared global test state) for the lookup.
+    let _filesystem = crate::builtins::common::test_support::filesystem_state_test_guard();
     let temporary = tempfile::tempdir().expect("static collision root");
     let package = temporary.path().join("+ObservedClass");
     std::fs::create_dir_all(&package).expect("package directory");

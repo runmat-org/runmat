@@ -32,6 +32,8 @@ mod pool_values;
 mod pool_wait;
 mod program_staging;
 mod protocol;
+#[cfg(test)]
+pub(crate) use protocol::{RemoteWorkerCommand, RemoteWorkerOutcome};
 mod protocol_schema;
 mod quic_channel;
 mod recovery;

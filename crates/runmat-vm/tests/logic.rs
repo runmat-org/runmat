@@ -2994,6 +2994,9 @@ fn shiftdim_preserves_all_integer_classes_through_vm_dispatch() {
                 if tensor.shape() == vec![2, 2]
                     && tensor.integer_storage().is_some_and(|storage| storage.class_name() == expected_class)
         ));
-        assert_eq!(vars[2], Value::String(expected_class.into()));
+        assert_eq!(
+            vars[2],
+            runmat_value::Value::CharArray(runmat_value::CharArray::new_row(expected_class))
+        );
     }
 }

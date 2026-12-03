@@ -42,7 +42,14 @@ impl RuntimeGraphicsCallbackQueue {
             if selected.is_cancelled() {
                 return Err(crate::execution::ExecutionServiceError::Cancelled.into_runtime_error());
             }
-            prepared.commit()
+            prepared.commit()?;
+            // ThemeChangedFcn claims follow the session to its new queue.
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            crate::builtins::plotting::state::sync_all_theme_host_requests(selected)?;
+            Ok(())
         })();
         if result.is_err() {
             self.close();

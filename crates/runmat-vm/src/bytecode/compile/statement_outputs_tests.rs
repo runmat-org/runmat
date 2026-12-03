@@ -329,7 +329,7 @@ fn local_vault_call_carries_source_intent_without_a_value_echo() {
         assert!(bytecode
             .artifact_revision
             .validate_bytecode(&bytecode)
-            .is_err());
+            .is_ok());
     }
 
     let mut hir = lower_source("x = figure('fixture-name')\ndisp(x);");
@@ -499,4 +499,39 @@ fn nested_function_statement_call_carries_capture_slots() {
         "{:?}",
         local.instructions
     );
+}
+
+/// A program that reads a secret carries the secret's name and nothing else:
+/// the stored value never reaches the bytecode or its wire form.
+#[test]
+fn compiled_secret_programs_carry_the_name_and_never_the_value() {
+    const VALUE: &str = "wire-canary-value-7Q";
+    let vault = runmat_runtime::context::MemorySecretVault::new();
+    runmat_runtime::context::RuntimeSecretVault::relay(&vault)
+        .expect("memory store relays")
+        .request(runmat_runtime::context::SecretVaultRequest::Write {
+            name: runmat_runtime::context::SecretName::parse("Team/Api").unwrap(),
+            value: runmat_runtime::context::SecretValue::new(VALUE.into()).unwrap(),
+            overwrite: false,
+        })
+        .unwrap();
+    for source in [
+        "x = getSecret('Team/Api')\ndisp(strlength(x));",
+        "getSecret('Team/Api');\nparfor i = 1:2\n  y = getSecret('Team/Api');\nend",
+    ] {
+        let bytecode = compile_source(source);
+        let wire = serde_json::to_string(&bytecode).expect("bytecode wire form");
+        assert!(
+            wire.contains("Team/Api"),
+            "the name is the only secret input"
+        );
+        assert!(
+            !wire.contains(VALUE),
+            "the value must not enter the bytecode"
+        );
+        assert!(bytecode
+            .artifact_revision
+            .validate_bytecode(&bytecode)
+            .is_ok());
+    }
 }
