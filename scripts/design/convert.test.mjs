@@ -4,7 +4,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { materialTableProject, labelName, tableDensity, tableColor, tableLining, tableDeclaration, materialNames, addMaterialImport, configurationInputsRule, fieldWiringRule, noHoleRule, placeholdersRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule, instanceInputsRule, isMaterialLibrary, materialsRule, materialImportsRule } from './convert.mjs';
+import { withFolders, materialTableProject, labelName, tableDensity, tableColor, tableLining, tableDeclaration, materialNames, addMaterialImport, configurationInputsRule, fieldWiringRule, noHoleRule, placeholdersRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule, instanceInputsRule, isMaterialLibrary, materialsRule, materialImportsRule } from './convert.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
@@ -514,4 +514,52 @@ test('material_table: a project module with the table densities, imported where 
   // A second run changes nothing.
   assert.deepEqual(materialTableProject(root, [tube, plate, module]).changed, []);
   fs.rmSync(root, { recursive: true });
+});
+
+test('an interface frame written one entry per line names its design by import', () => {
+  const folders = { list: (f) => (f === 'w/skel' ? [['skeleton.part', 'part skeleton {\n}\n']] : []), isDir: (f) => f === 'w/skel', exists: () => false };
+  const source = [
+    'runmat 0.7',
+    'std 1',
+    '',
+    'assembly top {',
+    '    mate m = {',
+    '        a = {',
+    '            frame = interface,',
+    '            part = skeleton,',
+    '            from = "./skel",',
+    '            name = top,',
+    '        }',
+    '    }',
+    '}',
+    '',
+  ].join('\n');
+  const text = withFolders(folders, () => convertDesignSource(source, 'assembly', 'w/top.assembly').text);
+  assert.match(text, /^import \{ skeleton \} from "\.\/skel\/skeleton\.part"\n/);
+  assert.match(text, /frame = interface\n\s+part = skeleton\n\s+name = top/);
+  assert.doesNotMatch(text, /from = /);
+});
+
+test('converting a converted file changes nothing', () => {
+  const folders = { list: (f) => (f === 'w' ? [['plate.part', 'part plate {\n}\n']] : []), isDir: (f) => f === 'w', exists: () => false };
+  const once = withFolders(folders, () => convertDesignSource([
+    'runmat 0.7',
+    'std 1',
+    '',
+    'assembly top {',
+    '    use part plate as p',
+    '    mate m = { a = { frame = interface, part = plate, name = top } }',
+    '    mate n = {',
+    '        a = {',
+    '            frame = interface',
+    '            part = plate',
+    '            name = side',
+    '        }',
+    '    }',
+    '}',
+    '',
+  ].join('\n'), 'assembly', 'w/top.assembly').text);
+  assert.equal((once.match(/^import /gm) ?? []).length, 1);
+  const twice = withFolders(folders, () => convertDesignSource(once, 'assembly', 'w/top.assembly').text);
+  assert.equal(twice, once);
 });

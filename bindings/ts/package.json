@@ -63,6 +63,10 @@
       "types": "./dist/builtins.d.ts",
       "import": "./dist/builtins.js"
     },
+    "./convert": {
+      "types": "./dist/convert/index.d.ts",
+      "import": "./dist/convert/index.js"
+    },
     "./execution/program-terminal": {
       "types": "./dist/execution/program-terminal.d.ts",
       "import": "./dist/execution/program-terminal.js"
