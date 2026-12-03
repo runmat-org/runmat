@@ -24,11 +24,14 @@ use crate::ExecutableUnit;
 
 mod incremental;
 mod observation;
+// The parallel driver serves the native buildtool frame, which the browser build omits.
+#[cfg(not(target_arch = "wasm32"))]
 mod parallel;
 mod plan;
 mod project;
 pub(crate) use observation::SerialBuildReporting;
 pub use observation::{BuildPlanRunReceipt, BuildTaskRunOutcome, BuildTaskRunReceipt};
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use parallel::BuildTaskPlacement;
 pub use plan::{
     BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, ListedBuildTask,
