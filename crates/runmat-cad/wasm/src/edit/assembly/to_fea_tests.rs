@@ -96,7 +96,7 @@ fn the_hinge_loads_on_the_arm_go_to_the_guide_in_the_arms_axes() {
         "{summary}"
     );
     assert!(
-        summary.contains("has no rotational body load yet"),
+        summary.contains("has no rotational body load for .fea studies yet"),
         "{summary}"
     );
 
