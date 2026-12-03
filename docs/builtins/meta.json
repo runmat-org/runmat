@@ -9438,11 +9438,11 @@
     },
     {
       "name": "arrayfun",
-      "output_mode": "Fixed",
+      "output_mode": "ByRequestedOutputCount",
       "completion_policy": "Public",
       "signatures": [
         {
-          "label": "B = arrayfun(func, A1, An...)",
+          "label": "[B1, B2, ...] = arrayfun(func, A1, An...)",
           "inputs": [
             {
               "name": "func",
@@ -9470,14 +9470,14 @@
             {
               "name": "B",
               "ty": "Any",
-              "arity": "Required",
+              "arity": "Variadic",
               "default": null,
-              "description": "Uniform scalar results as an array, or nonuniform results as a cell array."
+              "description": "One mapped array for each requested callback output: uniform scalar results as an array, or nonuniform results as a cell array."
             }
           ]
         },
         {
-          "label": "B = arrayfun(func, A1, An..., nameValue...)",
+          "label": "[B1, B2, ...] = arrayfun(func, A1, An..., nameValue...)",
           "inputs": [
             {
               "name": "func",
@@ -9512,9 +9512,9 @@
             {
               "name": "B",
               "ty": "Any",
-              "arity": "Required",
+              "arity": "Variadic",
               "default": null,
-              "description": "Uniform scalar results as an array, or nonuniform results as a cell array."
+              "description": "One mapped array for each requested callback output: uniform scalar results as an array, or nonuniform results as a cell array."
             }
           ]
         }
@@ -152253,6 +152253,85 @@
       ]
     },
     {
+      "name": "imresize",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "B = imresize(A, scale_or_size, method, Name=Value)",
+          "inputs": [
+            {
+              "name": "A",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Image: M-by-N, M-by-N-by-C or more pages; numeric or logical."
+            },
+            {
+              "name": "scale",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Positive scale factor, or [numrows numcols] with at most one NaN."
+            },
+            {
+              "name": "method",
+              "ty": "StringScalar",
+              "arity": "Optional",
+              "default": "\"bicubic\"",
+              "description": "\"nearest\", \"bilinear\" or \"bicubic\"; then Name-Value arguments Method, Antialiasing, Scale, OutputSize."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "B",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Resized image of the class of A."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.IMRESIZE.INVALID_INPUT",
+          "identifier": "RunMat:imresize:InvalidInput",
+          "when": "The image, size, method or a Name-Value argument is invalid or unsupported.",
+          "message": "imresize: invalid input"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "B = imresize(integer_A, scale_or_size, ...)",
+          "inputs": [
+            {
+              "name": "A",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "Documented",
+              "scalar_double": "NotApplicable",
+              "notes": "Integer images are resampled in binary64 and converted back to their class (round to nearest, saturate)."
+            }
+          ],
+          "computation_domain": "FloatingPoint",
+          "output_class": "PreserveInput",
+          "overflow": "Saturate",
+          "backend": "GatherFallback",
+          "overload": "Multiple",
+          "notes": "Host resampling in binary64; the result rounds and saturates to the input class."
+        }
+      ]
+    },
+    {
       "name": "imshow",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -181320,6 +181399,42 @@
       ]
     },
     {
+      "name": "matlab.unittest.constraints.IsSubsetOf",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "constraint = matlab.unittest.constraints.IsSubsetOf(superset)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
+        }
+      ]
+    },
+    {
       "name": "matlab.unittest.constraints.IsTrue",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -181344,6 +181459,42 @@
           "identifier": "RunMat:Testing:InvalidConstraint",
           "when": "The constructor receives an argument.",
           "message": "IsTrue and IsFalse accept no inputs"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.constraints.Matches",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "constraint = matlab.unittest.constraints.Matches(expression, IgnoringCase=tf)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Positional inputs and name-value arguments as documented."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "result",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A selector, constraint or TestSuite value."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.SELECTOR_INPUT",
+          "identifier": "RunMat:Testing:InvalidSelector",
+          "when": "An argument is not text, a supported constraint, a selector or a TestSuite.",
+          "message": "invalid selector input"
         }
       ]
     },
@@ -260396,6 +260547,73 @@
           "backend": "HostAndGpu",
           "overload": "Multiple",
           "notes": "Only shape metadata changes. Host values retain authoritative storage and resident values retain the same provider buffer through reshape metadata."
+        }
+      ]
+    },
+    {
+      "name": "squeezenet",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "net = squeezenet",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "net",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Initialized DAGNetwork: 227-by-227-by-3 image input, 1000 ImageNet classes."
+            }
+          ]
+        },
+        {
+          "label": "net = squeezenet('Weights','imagenet')",
+          "inputs": [
+            {
+              "name": "'Weights','imagenet'",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": "'imagenet'",
+              "description": "Pretrained weights; 'imagenet' is the supported value."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "net",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Initialized DAGNetwork: 227-by-227-by-3 image input, 1000 ImageNet classes."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.SQUEEZENET.MODEL_NOT_INSTALLED",
+          "identifier": "RunMat:squeezenet:ModelNotInstalled",
+          "when": "The model files are not in the model folder; run `runmat models install squeezenet`.",
+          "message": "squeezenet: squeezenet is not installed"
+        },
+        {
+          "code": "RM.SQUEEZENET.INVALID_MODEL",
+          "identifier": "RunMat:squeezenet:InvalidModel",
+          "when": "An installed file has the wrong length or the class list is not 1000 distinct names.",
+          "message": "squeezenet: the installed model is not usable"
+        },
+        {
+          "code": "RM.SQUEEZENET.INVALID_INPUT",
+          "identifier": "RunMat:squeezenet:InvalidInput",
+          "when": "An option other than Weights, or a Weights value other than 'imagenet' or 'none'.",
+          "message": "squeezenet: invalid input"
+        },
+        {
+          "code": "RM.SQUEEZENET.UNSUPPORTED",
+          "identifier": "RunMat:squeezenet:Unsupported",
+          "when": "Weights 'none' (an untrained layer graph).",
+          "message": "squeezenet: unsupported option"
         }
       ]
     },
