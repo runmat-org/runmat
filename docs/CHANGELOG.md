@@ -2,7 +2,7 @@
 
 _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtime release binaries._
 
-## v0.7.3 - Unreleased
+## v0.7.3 - December 2026
 
 ### Runtime and Native Packaging
 

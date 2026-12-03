@@ -272,8 +272,9 @@ disp('COLLECTIONS_OK')
     );
 }
 
-/// Inside a running task, `context.Plan` lists group members inside their
-/// TaskGroup, as the Plan the BuildFile returns does.
+/// Inside a running task, `context.Plan` and `matlab.buildtool.Plan.load`
+/// list group members inside their TaskGroup, as the Plan the BuildFile
+/// returns does.
 #[test]
 fn task_context_plan_lists_groups_as_the_build_file_returns_them() {
     let workspace = tempfile::tempdir().unwrap();
@@ -294,6 +295,13 @@ assert(isa(g, 'matlab.buildtool.TaskGroup'), class(g));
 members = string({g.Tasks.Name});
 assert(isequal(members, ["g:x" "g:y"]), strjoin(members, ","));
 assert(strcmp(context.Task.Name, "g:x"), context.Task.Name);
+loaded = matlab.buildtool.Plan.load(p.RootFolder);
+assert(isa(loaded, 'matlab.buildtool.Plan'), class(loaded));
+loadedNames = string({loaded.Tasks.Name});
+assert(isequal(loadedNames, names), strjoin(loadedNames, ","));
+lg = loaded.Tasks(loadedNames == "g");
+assert(isa(lg, 'matlab.buildtool.TaskGroup'), class(lg));
+assert(isequal(string({lg.Tasks.Name}), members), 'Plan.load groups');
 disp('CONTEXT_PLAN_OK')
 end
 function helloTask(~)
