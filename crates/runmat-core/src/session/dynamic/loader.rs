@@ -380,7 +380,7 @@ pub(in crate::session) async fn load_dynamic_function(
                         super_dependency_origins,
                         dependencies,
                         has_implicit_constructor,
-                        coverage: Rc::new(unit.coverage_plan().clone()),
+                        coverage: Rc::new(located_coverage_plan(unit.coverage_plan(), path_origin)),
                     },
                 );
                 (
@@ -617,4 +617,33 @@ pub(in crate::session) struct DynamicFunctionEnvironment {
         Rc<super::super::source_evaluation::SessionSourceEvaluator>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::session) mex_runtime: std::rc::Rc<runmat_runtime::foreign::MexRuntimeSession>,
+}
+
+/// A path function's coverage plan with its search-root sites placed in the
+/// search folder, so a coverage report names the file where it lives. The
+/// unit's source identity stays portable (`dynamic-search-root:<n>`).
+fn located_coverage_plan(
+    plan: &crate::executable::CoveragePlan,
+    origin: &runmat_runtime::builtins::common::path_search::FileCandidateOrigin,
+) -> crate::executable::CoveragePlan {
+    let runmat_runtime::builtins::common::path_search::FileCandidateOrigin::SearchRoot {
+        ordinal,
+        access_root,
+        ..
+    } = origin
+    else {
+        return plan.clone();
+    };
+    let folder = if access_root.is_absolute() {
+        access_root.clone()
+    } else {
+        match runmat_filesystem::current_dir() {
+            Ok(current) => current.join(access_root),
+            Err(_) => return plan.clone(),
+        }
+    };
+    plan.located(
+        &format!("dynamic-search-root:{ordinal}"),
+        &folder.to_string_lossy().replace('\\', "/"),
+    )
 }

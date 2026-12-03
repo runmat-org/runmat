@@ -101,6 +101,19 @@ impl CoveragePlan {
         }
     }
 
+    /// This plan with the sites of one portable owner reported at a folder
+    /// (`path:<folder>`). Site identities and counter keys are unchanged, so
+    /// counts still match; only where a report places the file changes.
+    pub(crate) fn located(&self, owner_identity: &str, folder: &str) -> Self {
+        let mut sites = self.sites.clone();
+        for site in &mut sites {
+            if site.owner_identity == owner_identity {
+                site.owner_identity = format!("path:{folder}");
+            }
+        }
+        Self { sites }
+    }
+
     pub fn fragment(
         &self,
         program_revision: String,
