@@ -110,7 +110,7 @@ pub(super) struct Plan<'a> {
     input: InputSize,
     name: &'a str,
     steps: Vec<(&'a str, Step)>,
-    connections: Option<Vec<(&'a str, String)>>,
+    connections: Option<Vec<(String, String)>>,
     final_geometry: DenseInput,
 }
 
@@ -228,6 +228,16 @@ enum Step {
     Conv(Conv),
     Pool(pool::Spec),
     Sum(usize),
+    /// Caffe Concat on the channel axis of images: a DepthConcatenationLayer.
+    Concat(usize),
+}
+
+/// MATLAB layer names cannot hold the `/` that separates a layer from its
+/// input port in Connections, so Caffe names such as `fire2/squeeze1x1`
+/// become `fire2-squeeze1x1` (as in the layer names of MATLAB's pretrained
+/// Caffe-derived networks). Checkpoint records still bind by source name.
+pub(super) fn matlab_layer_name(name: &str) -> String {
+    name.replace('/', "-")
 }
 
 pub(super) fn admit<'a>(
@@ -275,15 +285,17 @@ pub(super) fn admit<'a>(
     // would need a separate singleton-axis alignment step.
     let mut produced = vec![(geometry, input.geometry.channels == 3, false)];
     let mut connections = is_dag.then(Vec::new);
-    let names = if is_dag {
-        graph
-            .nodes
-            .iter()
-            .map(|node| node.name.as_ref())
-            .collect::<std::collections::BTreeSet<_>>()
-    } else {
-        Default::default()
-    };
+    let names = graph
+        .nodes
+        .iter()
+        .map(|node| matlab_layer_name(&node.name))
+        .collect::<std::collections::BTreeSet<_>>();
+    if names.len() != graph.nodes.len() {
+        return Err(invalid(
+            function,
+            "two Caffe layer names map to the same layer name after '/' becomes '-'",
+        ));
+    }
     for node in rest {
         let route = |producer: &super::deployment::Producer| {
             produced
@@ -314,12 +326,21 @@ pub(super) fn admit<'a>(
             Op::Relu {
                 negative_slope: 0.0,
             } => Step::Relu,
-            Op::Dropout { probability } if !is_dag => Step::Dropout(f64::from(probability)),
+            Op::Dropout { probability } => Step::Dropout(f64::from(probability)),
             // SoftmaxLayer uses the channel label after H/W/C mapping.
             Op::Softmax { axis }
                 if !bgr_input
                     && (axis == 1 || axis == 1 - source_rank)
-                    && (!is_dag || matches!(geometry, DenseInput::Vector(_))) =>
+                    && (!is_dag
+                        || matches!(
+                            geometry,
+                            DenseInput::Vector(_)
+                                | DenseInput::Image {
+                                    height: 1,
+                                    width: 1,
+                                    ..
+                                }
+                        )) =>
             {
                 Step::Softmax
             }
@@ -441,6 +462,49 @@ pub(super) fn admit<'a>(
                 }
                 Step::Sum(node.inputs.len())
             }
+            Op::Concat { axis } if is_dag && (axis == 1 || axis == -3) => {
+                let DenseInput::Image {
+                    height,
+                    width,
+                    mut channels,
+                } = geometry
+                else {
+                    return Err(unsupported(
+                        function,
+                        format!(
+                            "layer '{}' cannot be imported in this profile: {operation}",
+                            node.name
+                        ),
+                    ));
+                };
+                for source in &node.inputs[1..] {
+                    let (source_geometry, source_bgr, _) = route(source)?;
+                    match source_geometry {
+                        DenseInput::Image {
+                            height: h,
+                            width: w,
+                            channels: c,
+                        } if (h, w) == (height, width) && !source_bgr && !bgr_input => {
+                            channels = channels.checked_add(c).ok_or_else(|| {
+                                invalid(function, "Concat channel count overflows")
+                            })?;
+                        }
+                        _ => {
+                            return Err(invalid(
+                                function,
+                                "Concat inputs must be images of the same height and width after a learned layer",
+                            ))
+                        }
+                    }
+                }
+                geometry = DenseInput::Image {
+                    height,
+                    width,
+                    channels,
+                };
+                materialized_channel = true;
+                Step::Concat(node.inputs.len())
+            }
             _ => {
                 return Err(unsupported(
                     function,
@@ -452,26 +516,30 @@ pub(super) fn admit<'a>(
             }
         };
         if let Some(edges) = &mut connections {
-            let destinations = if let Step::Sum(count) = &step {
+            let layer_name = matlab_layer_name(&node.name);
+            let destinations = if let Step::Sum(count) | Step::Concat(count) = &step {
                 numbered_input_names(*count, function)?
                     .into_iter()
-                    .map(|port| format!("{}/{port}", node.name))
+                    .map(|port| format!("{layer_name}/{port}"))
                     .collect::<Vec<_>>()
             } else {
-                vec![node.name.to_string()]
+                vec![layer_name]
             };
-            if matches!(&step, Step::Sum(_))
+            if matches!(&step, Step::Sum(_) | Step::Concat(_))
                 && destinations
                     .iter()
                     .any(|dest| names.contains(dest.as_str()))
             {
                 return Err(invalid(
                     function,
-                    "a layer name conflicts with a numbered Eltwise SUM endpoint",
+                    "a layer name conflicts with a numbered Eltwise SUM or Concat endpoint",
                 ));
             }
             for (source, destination) in node.inputs.iter().zip(destinations) {
-                edges.push((graph.nodes[source.node].name.as_ref(), destination));
+                edges.push((
+                    matlab_layer_name(&graph.nodes[source.node].name),
+                    destination,
+                ));
             }
         }
         produced.push((geometry, bgr_input, materialized_channel));
@@ -504,6 +572,7 @@ impl Plan<'_> {
                 Step::Conv(conv) => ("Convolution", Some(Learnables::Conv(conv))),
                 Step::Pool(_) => ("Pooling", None),
                 Step::Sum(_) => ("Eltwise", None),
+                Step::Concat(_) => ("Concat", None),
             };
             (*name, kind, dense)
         }))
@@ -526,12 +595,12 @@ impl Plan<'_> {
         let mut sources = Vec::with_capacity(count);
         let mut destinations = Vec::with_capacity(count);
         for (source, dest) in edges {
-            sources.push((*source).to_string());
+            sources.push(source.clone());
             destinations.push(dest.clone());
         }
         if let Some(name) = classification_output {
             let (last, _) = self.steps.last().expect("classification requires Softmax");
-            sources.push((*last).to_string());
+            sources.push(matlab_layer_name(last));
             destinations.push(name.to_string());
         }
         topology::connection_rows(sources, destinations, function).map(Some)
@@ -555,7 +624,12 @@ impl Plan<'_> {
             ));
         }
         match self.final_geometry {
-            DenseInput::Vector(width) => Ok(width),
+            DenseInput::Vector(width)
+            | DenseInput::Image {
+                height: 1,
+                width: 1,
+                channels: width,
+            } => Ok(width),
             _ => Err(unsupported(
                 function,
                 "Softmax must consume scores from a trained InnerProduct",
@@ -635,7 +709,7 @@ fn materialize(
     function: &'static str,
     mut parameters: impl FnMut(&str, bool) -> BuiltinResult<(Value, Option<Value>)>,
 ) -> BuiltinResult<Vec<Value>> {
-    let options = |name: &str| BTreeMap::from([(O::Name, Value::string(name))]);
+    let options = |name: &str| BTreeMap::from([(O::Name, Value::string(matlab_layer_name(name)))]);
     let mut values = Vec::with_capacity(plan.steps.len() + 1);
     let mut input_options = options(plan.name);
     if let Some(mean) = mean {
@@ -686,7 +760,7 @@ fn materialize(
                 values.push(convolution_2d(
                     conv.spec,
                     conv.channels,
-                    name,
+                    &matlab_layer_name(name),
                     weights,
                     bias,
                     function,
@@ -694,14 +768,28 @@ fn materialize(
                 continue;
             }
             Step::Pool(spec) => {
-                values.push(pooling_2d(spec, name, function)?);
+                values.push(pooling_2d(spec, &matlab_layer_name(name), function)?);
                 continue;
             }
             Step::Sum(count) => {
                 values.push(addition_layer(
                     count,
-                    name,
+                    &matlab_layer_name(name),
                     AdditionAccumulator::PositiveZero,
+                    function,
+                )?);
+                continue;
+            }
+            Step::Concat(count) => {
+                let properties =
+                    crate::builtins::deep_learning::graph::addition_ports(count, function)?
+                        .into_iter()
+                        .collect::<Vec<_>>();
+                values.push(layer_object(
+                    K::DepthConcatenation.class(),
+                    "Depth concatenation",
+                    properties,
+                    options(name),
                     function,
                 )?);
                 continue;

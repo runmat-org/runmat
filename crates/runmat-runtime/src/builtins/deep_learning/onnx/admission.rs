@@ -47,7 +47,7 @@ pub(super) async fn admit_export_call(
         validate_option(key, &option.value)?;
         options_map.insert(key, option.value);
     }
-    let layers = model::layers_from_network_ref(&args[0], EXPORT_ONNX)?;
+    let layers = export_layers(network, &args[0])?;
     preflight_layers(network, layers, &options_map)?;
 
     for value in options_map.values_mut() {
@@ -72,18 +72,20 @@ pub(super) async fn admit_export_call(
         let Value::Object(mut object) = layer else {
             unreachable!("preflight_layers verified object identity")
         };
-        if matches!(
+        let properties: &[&str] = if matches!(
             ForwardLayerKind::from_identity(object.class_name()),
             Some(ForwardLayerKind::FullyConnected)
         ) {
-            for property in ["Weights", "Bias"] {
-                let value = object
-                    .property(property)
-                    .cloned()
-                    .expect("preflight verified learnable property");
-                let gathered = gather_learnable(value).await?;
-                object.replace_dl_property(property, gathered)?;
-            }
+            &["Weights", "Bias"]
+        } else {
+            super::image_graph::learnable_properties(&object)
+        };
+        for &property in properties {
+            let Some(value) = object.property(property).cloned() else {
+                continue;
+            };
+            let gathered = gather_learnable(value).await?;
+            object.replace_dl_property(property, gathered)?;
         }
         prepared.push(Value::Object(object));
     }
@@ -95,11 +97,28 @@ pub(super) async fn admit_export_call(
     })
 }
 
+/// The stored layers of the exported network. A network that starts with an
+/// image input may be a DAG (squeezenet's fire modules join branches in
+/// depth concatenation layers); `image_graph::preflight` walks its
+/// Connections. Any other network must be a chain.
+fn export_layers<'a>(network: &'a ObjectInstance, value: &'a Value) -> BuiltinResult<&'a [Value]> {
+    if network.property("Layers").is_some() {
+        let layers = model::layer_collection::stored_layers(network, EXPORT_ONNX)?;
+        if super::image_graph::starts_with_image_input(layers) {
+            return Ok(layers);
+        }
+    }
+    model::layers_from_network_ref(value, EXPORT_ONNX)
+}
+
 fn preflight_layers(
     network: &ObjectInstance,
     layers: &[Value],
     options: &std::collections::BTreeMap<ExportOnnxOptionKey, Value>,
 ) -> BuiltinResult<()> {
+    if super::image_graph::starts_with_image_input(layers) {
+        return super::image_graph::preflight(network, layers);
+    }
     model::validate_sequential_connections(network, EXPORT_ONNX)?;
     if layers.is_empty() {
         return Err(deep_learning_error(

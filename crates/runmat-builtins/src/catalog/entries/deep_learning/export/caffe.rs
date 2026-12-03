@@ -10,10 +10,13 @@ use runmat_types::{
 
 const NAME: &str = "importCaffeLayers";
 mod network;
+mod squeezenet;
 pub use network::{IMPORT_CAFFE_NETWORK_CATALOG_ENTRY, IMPORT_CAFFE_NETWORK_DESCRIPTOR};
+pub use squeezenet::{SQUEEZENET_CATALOG_ENTRY, SQUEEZENET_DESCRIPTOR};
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &IMPORT_CAFFE_LAYERS_CATALOG_ENTRY,
     &IMPORT_CAFFE_NETWORK_CATALOG_ENTRY,
+    &SQUEEZENET_CATALOG_ENTRY,
 ];
 const FILE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "protofile",
@@ -129,7 +132,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Limits",
             paragraphs: &[
-                "An RGB deployment requires a Convolution or InnerProduct before any Softmax. Import rejects unsupported layers, transforms, stochastic or mask-output pooling, source losses, and conflicting overrides of declared dimensions. Branches with multiple inputs or results, Concat, nonunit SUM coefficients, Dropout, or spatial Softmax are outside the branch profile. Branch prediction uses real host data and does not support training or differentiation.",
+                "An RGB deployment requires a Convolution or InnerProduct before any Softmax. Import rejects unsupported layers, transforms, stochastic or mask-output pooling, source losses, and conflicting overrides of declared dimensions. A branch can join images on the channel axis with Concat (a DepthConcatenationLayer), contain Dropout, and end in Softmax on a 1-by-1 image after global pooling. Caffe names map '/' to '-'. Branches with multiple inputs or results, Concat on another axis, nonunit SUM coefficients, or Softmax on a larger image are outside the branch profile. Branch prediction uses real host data and does not support training or differentiation.",
                 "This profile requires an unmanaged host context. It reads architecture only. Use `importCaffeNetwork` with a checkpoint file for supported trained classifiers and their class metadata.",
             ],
         },

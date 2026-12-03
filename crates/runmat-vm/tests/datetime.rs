@@ -180,16 +180,27 @@ fn calendar_script_forms_select_display_or_matrix() {
     )
     .unwrap();
 
-    assert!(vars.iter().any(|value| matches!(
-        value,
-        Value::String(runmat_value::StringElement::Text(rendered))
-            if rendered.lines().count() == 8
-                && rendered.lines().next().is_some_and(|line| line.trim() == "Feb 2024")
-                && rendered.lines().nth(1).is_some_and(|line|
-                    line.split_whitespace().eq(["S", "M", "Tu", "W", "Th", "F", "S"]))
-                && rendered.lines().nth(2).is_some_and(|line|
-                    line.split_whitespace().eq(["0", "0", "0", "0", "1", "2", "3"]))
-    )));
+    // evalc returns a char row, as in MATLAB.
+    let char_text = |value: &Value| match value {
+        Value::CharArray(array) if array.rows == 1 => {
+            runmat_value::decode_utf16_code_units(array.data()).ok()
+        }
+        _ => None,
+    };
+    assert!(vars
+        .iter()
+        .filter_map(char_text)
+        .any(|rendered| rendered.lines().count() == 8
+            && rendered
+                .lines()
+                .next()
+                .is_some_and(|line| line.trim() == "Feb 2024")
+            && rendered.lines().nth(1).is_some_and(|line| line
+                .split_whitespace()
+                .eq(["S", "M", "Tu", "W", "Th", "F", "S"]))
+            && rendered.lines().nth(2).is_some_and(|line| line
+                .split_whitespace()
+                .eq(["0", "0", "0", "0", "1", "2", "3"]))));
 }
 
 #[test]

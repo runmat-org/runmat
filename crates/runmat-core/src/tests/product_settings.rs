@@ -313,8 +313,8 @@ fn save_uses_matfile_settings_and_version_options() {
             s.matlab.general.matfile.SaveFormat.TemporaryValue = "v6";
             save(fullfile(dir, 'setting_v6.mat'), 'x');
             s.matlab.general.matfile.SaveFormat.TemporaryValue = "v7.3";
-            save(fullfile(dir, 'setting_v73.mat'), 'x');
-            for name = ["factory", "v6", "plain", "setting_plain", "setting_v6", "setting_v73"]
+            save(fullfile(dir, 'v73.mat'), 'x');
+            for name = ["factory", "v6", "plain", "setting_plain", "setting_v6", "v73"]
                 loaded = load(fullfile(dir, name + ".mat"));
                 assert(isequal(loaded.x, x), name);
             end
@@ -326,6 +326,11 @@ fn save_uses_matfile_settings_and_version_options() {
         let bytes = std::fs::read(temp.path().join(name)).unwrap();
         u32::from_le_bytes(bytes[128..132].try_into().unwrap()) == 15
     };
+    // SaveFormat "v7.3" writes an HDF5-based MAT-file, as MATLAB does.
+    assert_eq!(
+        &std::fs::read(temp.path().join("v73.mat")).unwrap()[512..520],
+        b"\x89HDF\r\n\x1a\n"
+    );
     assert!(compressed_tag("factory.mat"));
     assert!(size("factory.mat") < size("v6.mat"));
     for plain in ["v6.mat", "plain.mat", "setting_plain.mat", "setting_v6.mat"] {

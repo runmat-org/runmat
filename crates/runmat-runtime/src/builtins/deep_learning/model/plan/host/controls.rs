@@ -66,6 +66,10 @@ pub(in crate::builtins::deep_learning) enum Controls {
         training: bool,
     },
     Softmax,
+    /// `Scale .* x + Offset`; the plan reads Offset from the layer.
+    ElementwiseAffine {
+        scale: f64,
+    },
     Output,
 }
 
@@ -364,9 +368,16 @@ pub(super) fn decode(
             Controls::Elu { alpha }
         }
         K::Softmax => Controls::Softmax,
-        // Imported ONNX layers that do not run: a placeholder must be
-        // replaced, and the Elementwise Affine layer has no executor yet.
-        K::OnnxElementwiseAffine | K::OnnxPlaceholder => {
+        K::OnnxElementwiseAffine => Controls::ElementwiseAffine {
+            scale: layer
+                .properties()
+                .get("Scale")
+                .map(|value| numeric_scalar(value, function, "Scale"))
+                .transpose()?
+                .unwrap_or(1.0),
+        },
+        // An imported placeholder must be replaced before it runs.
+        K::OnnxPlaceholder => {
             return Err(crate::builtins::deep_learning::unsupported_error(
                 function,
                 format!(
@@ -403,11 +414,20 @@ pub(super) fn decode(
                 .unwrap_or(runmat_builtins::DROPOUT_DEFAULT_PROBABILITY);
             Controls::Dropout {
                 probability,
-                training: function != "predict" && probability != 0.0,
+                training: !is_inference(function) && probability != 0.0,
             }
         }
         K::ClassificationOutput | K::RegressionOutput => Controls::Output,
     })
+}
+
+/// Prediction-time callers: dropout passes data unchanged, as in MATLAB.
+/// Training (`forward`, the trainers) samples a dropout mask.
+fn is_inference(function: &str) -> bool {
+    matches!(
+        function,
+        "predict" | "classify" | "activations" | "minibatchpredict"
+    )
 }
 
 fn padding_extents(value: &Value, function: &'static str) -> BuiltinResult<Vec<usize>> {

@@ -526,6 +526,7 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
                 | DeepLearningLayerKind::Gelu
                 | DeepLearningLayerKind::Dropout
                 | DeepLearningLayerKind::Softmax
+                | DeepLearningLayerKind::OnnxElementwiseAffine
                 | DeepLearningLayerKind::ClassificationOutput
                 | DeepLearningLayerKind::RegressionOutput,
             ) => {}
@@ -592,11 +593,7 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
                     ),
                 ));
             }
-            None
-            | Some(
-                DeepLearningLayerKind::OnnxElementwiseAffine
-                | DeepLearningLayerKind::OnnxPlaceholder,
-            ) => {
+            None | Some(DeepLearningLayerKind::OnnxPlaceholder) => {
                 return Err(deep_learning_error(
                     function,
                     format!(

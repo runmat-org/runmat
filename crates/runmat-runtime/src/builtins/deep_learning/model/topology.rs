@@ -53,11 +53,35 @@ pub(in crate::builtins::deep_learning) struct Topology {
 pub(in crate::builtins::deep_learning) struct HostDag {
     pub(super) inputs: Vec<Vec<usize>>,
     pub(super) users: Vec<usize>,
+    /// Results other than the last layer, in layer order: layers that feed
+    /// no other layer (the extra outputs of a multi-output network).
+    pub(super) outputs: Vec<usize>,
 }
 
 impl Topology {
     pub(super) fn source_for_hidden(&self, target: usize) -> Option<usize> {
         self.hidden_edges.get(&target).copied()
+    }
+
+    /// Layers other than the last that feed no layer through an explicit
+    /// data connection: the extra results of a multi-output graph.
+    pub(super) fn data_sinks(&self) -> Vec<usize> {
+        let Some(data) = self
+            .data_sources
+            .as_ref()
+            .filter(|_| self.hidden_edges.is_empty())
+        else {
+            return Vec::new();
+        };
+        let mut used = vec![false; data.len()];
+        for source in data.iter().flatten().flatten() {
+            if let Some(slot) = used.get_mut(source.layer) {
+                *slot = true;
+            }
+        }
+        (1..data.len().saturating_sub(1))
+            .filter(|&index| !used[index])
+            .collect()
     }
 
     pub(super) fn consumes_hidden(&self, source: usize) -> bool {
@@ -250,8 +274,7 @@ impl Topology {
             let kind = ForwardLayerKind::from_identity(layer.class_name());
             use ForwardLayerKind as K;
             if !(matches!(kind, Some(K::FeatureInput | K::ImageInput)) && index == 0
-                || matches!(kind, Some(K::ClassificationOutput | K::RegressionOutput))
-                    && index + 1 == data.len()
+                || matches!(kind, Some(K::ClassificationOutput | K::RegressionOutput)) && index > 0
                 || matches!(
                     kind,
                     Some(
@@ -259,6 +282,7 @@ impl Topology {
                             | K::DepthConcatenation
                             | K::KerasFlattenCStyle
                             | K::OnnxFlatten
+                            | K::OnnxElementwiseAffine
                             | K::BatchNormalization
                             | K::Prelu
                             | K::Relu
@@ -292,12 +316,26 @@ impl Topology {
             }
             inputs.push(sources);
         }
-        if !inputs[0].is_empty() || users[..users.len() - 1].contains(&0) {
-            return Err(fail(
-                "host DAG inference requires exactly one input layer and one result",
-            ));
+        if !inputs[0].is_empty() || users[0] == 0 {
+            return Err(fail("host DAG inference requires exactly one input layer"));
         }
-        Ok(HostDag { inputs, users })
+        // An output layer ends its branch; every other layer that feeds no
+        // layer is an extra network result, published in layer order.
+        for (layer, &count) in layers.iter().zip(&users) {
+            if count != 0
+                && matches!(layer, Value::Object(layer) if ForwardLayerKind::from_identity(layer.class_name()).is_some_and(ForwardLayerKind::is_output))
+            {
+                return Err(fail("output layers must be terminal layers"));
+            }
+        }
+        let outputs = (1..users.len() - 1)
+            .filter(|&index| users[index] == 0)
+            .collect();
+        Ok(HostDag {
+            inputs,
+            users,
+            outputs,
+        })
     }
 
     pub(in crate::builtins::deep_learning) fn inspect(
@@ -416,9 +454,28 @@ impl Topology {
                 "multi-input data layers require the DAG execution planner",
             ));
         }
+        // An output layer before the last one ends a branch of a
+        // multi-output graph. A layer array connects its layers in order,
+        // so there it is invalid input; with connections the host DAG
+        // planner takes the graph.
+        let early_output = layers.iter().rev().skip(1).any(|layer| {
+            matches!(layer, Value::Object(layer) if ForwardLayerKind::from_identity(layer.class_name()).is_some_and(ForwardLayerKind::is_output))
+        });
         let Some(data_sources) = &self.data_sources else {
+            if early_output {
+                return Err(deep_learning_error(
+                    function,
+                    format!("{function}: output layers must be terminal layers"),
+                ));
+            }
             return Ok(());
         };
+        if early_output {
+            return Err(connection_error(
+                function,
+                "output layers must be terminal layers",
+            ));
+        }
         let linear = data_sources.iter().enumerate().all(|(target, sources)| {
             if target == 0 {
                 sources.iter().all(Option::is_none)
@@ -659,7 +716,13 @@ pub(in crate::builtins) fn validate_sequential_topology(
                 format!("{function}: an input layer must be the first and only input layer"),
             ));
         }
-        if kind.is_output() && index + 1 != layers.len() {
+        // Several output layers trail the layer list of a multi-output
+        // graph; the connections decide that each one ends a branch.
+        if kind.is_output()
+            && !layers[index + 1..].iter().all(|layer| {
+                matches!(layer, Value::Object(layer) if ForwardLayerKind::from_identity(layer.class_name()).is_some_and(ForwardLayerKind::is_output))
+            })
+        {
             return Err(deep_learning_error(
                 function,
                 format!("{function}: output layers must be terminal layers"),

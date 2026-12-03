@@ -184,6 +184,19 @@ pub(super) fn admit(
                 .map_err(|error| fail(function, error))?;
             Ok(axes.clone())
         }
+        Controls::ElementwiseAffine { .. } => {
+            let offset = layer
+                .properties()
+                .get("Offset")
+                .ok_or_else(|| fail(function, "Elementwise Affine layer is missing Offset"))?;
+            let shape = crate::builtins::deep_learning::model::parameters::numeric_payload_shape(
+                offset, "Offset", function,
+            )?;
+            crate::builtins::deep_learning::model::execution::host::affine::admit(
+                axes, shape, precision,
+            )
+            .map_err(|error| fail(function, error))
+        }
         Controls::Softmax => {
             softmax::admit(axes, precision).map_err(|error| fail(function, error))?;
             Ok(axes.clone())

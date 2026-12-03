@@ -371,6 +371,10 @@ impl Encoder {
                 });
             }
             Controls::Softmax => self.tag(8),
+            Controls::ElementwiseAffine { scale } => {
+                self.tag(34);
+                self.count(scale.to_bits());
+            }
             Controls::Output => self.tag(9),
             Controls::ConfiguredInput => self.tag(10),
             Controls::ImageSplit => self.tag(15),
@@ -406,6 +410,7 @@ impl NetworkWorkload<'_> {
             NetworkOutputLayout::Preserve => 0,
             NetworkOutputLayout::ObservationMajor => 1,
             NetworkOutputLayout::MatchInputRank => 2,
+            NetworkOutputLayout::VectorObservationMajor => 3,
         });
         match invocation.requested_outputs {
             Some(count) => {

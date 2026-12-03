@@ -15,6 +15,27 @@ end\n";
 /// (doc page, script)
 pub const DOC_EXAMPLES: &[(&str, &str)] = &[
     (
+        // The imread/imresize steps of importONNXNetwork and importONNXLayers
+        // examples 2-3 (R2026a): a 384x512 RGB uint8 image resized to the
+        // 227x227 squeezenet input, displayed with imshow.
+        "imresize",
+        "I = uint8(mod(reshape(0:384*512*3-1, 384, 512, 3), 251));\n\
+         imwrite(I, 'peppers_fixture.png');\n\
+         I = imread('peppers_fixture.png');\n\
+         assert(isa(I,'uint8') && isequal(size(I), [384 512 3]));\n\
+         J = imresize(I,[227 227]);\n\
+         assert(isa(J,'uint8') && isequal(size(J), [227 227 3]));\n\
+         imshow(J);\n\
+         A = magic(8);\n\
+         assert(isequal(imresize(A,0.5,'nearest'), A(2:2:end,2:2:end)));\n\
+         assert(max(abs(imresize(A,1) - A), [], 'all') < 1e-12);\n\
+         C = imresize(ones(6,4)*7, [3 NaN], Method='bilinear');\n\
+         assert(isequal(size(C), [3 2]) && max(abs(C(:) - 7)) < 1e-12);\n\
+         B = imresize(A, 0.5);\n\
+         assert(isequal(size(B), [4 4]) && all(isfinite(B(:))));\n\
+         assert(max(abs(imresize(ones(9,5)*3, [4 11]) - 3), [], 'all') < 1e-12);\n",
+    ),
+    (
         // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/nnet.cnn.layer.inputlayer.html
         "inputLayer",
         "expectDisplay('inputSize = [64 3 NaN]; inputFormat = \"SCB\"; layer = inputLayer(inputSize,inputFormat)', { ...\n\
@@ -169,8 +190,9 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxnetwork.html
-        // Example 1 (simplenet.onnx from deep_learning_fixtures.rs). Examples 2-4
-        // need squeezenet, peppers.png and multi-output import (open).
+        // Example 1 (simplenet.onnx from deep_learning_fixtures.rs) and
+        // example 4 (digitsMIMO.onnx, "Import ONNX Network with Multiple
+        // Outputs"). Examples 2-3 need squeezenet and peppers.png.
         "importONNXNetwork",
         "expectDisplay('modelfile = \"simplenet.onnx\"; net = importONNXNetwork(modelfile)', { ...\n\
              '  DAGNetwork with properties:', '', ...\n\
@@ -191,7 +213,36 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
          assert(contains(text, '    Initialized: 1'), text);\n\
          prob = predict(dlnet, dlarray(rand(28,28,1,2,'single'),'SSCB'));\n\
          assert(strcmp(dims(prob), 'CB') && isequal(size(prob), [10 2]));\n\
-         assert(max(abs(sum(extractdata(prob),1) - 1)) < 1e-5);\n",
+         assert(max(abs(sum(extractdata(prob),1) - 1)) < 1e-5);\n\
+         expectDisplay('modelfile = \"digitsMIMO.onnx\"; net = importONNXNetwork(modelfile)', { ...\n\
+             '  DAGNetwork with properties:', '', ...\n\
+             '         Layers: [19×1 nnet.cnn.layer.Layer]', ...\n\
+             '    Connections: [19×2 table]', ...\n\
+             '     InputNames: {''input''}', ...\n\
+             '    OutputNames: {''ClassificationLayer_sm_1''  ''RegressionLayer_fc_1_Flatten''}'});\n\
+         net = importONNXNetwork(\"digitsMIMO.onnx\");\n\
+         assert(isa(net.Layers(18), 'nnet.cnn.layer.ClassificationOutputLayer'));\n\
+         assert(isa(net.Layers(19), 'nnet.cnn.layer.RegressionOutputLayer'));\n\
+         figure;\n\
+         plot(net)\n\
+         title('digitsMIMO Network Architecture')\n\
+         X = rand(28,28,1,3,'single');\n\
+         [scores, angles] = predict(net, X);\n\
+         assert(isequal(size(scores), [3 10]) && isequal(size(angles), [3 1]));\n\
+         assert(max(abs(sum(scores,2) - 1)) < 1e-5);\n\
+         [labels, angles2] = predict(net, X, ReturnCategorical=true);\n\
+         assert(iscategorical(labels) && isequal(size(labels), [3 1]));\n\
+         assert(isequal(angles2, angles));\n\
+         [~, best] = max(scores, [], 2);\n\
+         assert(isequal(double(labels), best));\n\
+         only = predict(net, X);\n\
+         assert(isequal(only, scores));\n\
+         dlnet = importONNXNetwork(\"digitsMIMO.onnx\", TargetNetwork=\"dlnetwork\");\n\
+         assert(isequal(dlnet.OutputNames, {'fc_1', 'sm'}));\n\
+         [Y1, Y2] = predict(dlnet, dlarray(X,'SSCB'));\n\
+         assert(isequal(size(Y1), [1 3]) && isequal(size(Y2), [10 3]));\n\
+         assert(max(max(abs(extractdata(Y2) - scores.'))) < 1e-5, 'dlnetwork and DAGNetwork scores differ');\n\
+         assert(max(abs(extractdata(Y1) - angles.')) < 1e-4, 'dlnetwork and DAGNetwork angles differ');\n",
     ),
     (
         // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/assemblenetwork.html
@@ -1285,5 +1336,85 @@ pub const BERT_TOKENIZER_EXAMPLES: &[(&str, &str)] = &[
          assert(isequaln(idx, [NaN 1 2 2 2 2 NaN 1 NaN]));\n\
          c = encodeTokens(tokenizer, tokenizedDocument([\"from bid\"; \"transformers\"]), AddSpecialTokens=false);\n\
          assert(isequal(c, {[13 5]; 14}));\n",
+    ),
+];
+
+/// Examples 2-3 of importONNXNetwork and importONNXLayers (R2026a): export
+/// the pretrained squeezenet to ONNX, import it back as a DAGNetwork, a
+/// LayerGraph, or a dlnetwork, and classify a 227x227 RGB image. The pages
+/// export "squeezeNet.onnx" and import "squeezenet.onnx", which name one file
+/// only on case-insensitive file systems; these scripts use one spelling.
+/// The suites install the SqueezeNet fixture files (deep_learning_fixtures.rs,
+/// `squeezenet_model_files`) in the model folder first; the fixture's conv10
+/// bias makes "bell pepper" the top class of every image.
+#[allow(dead_code)]
+pub const SQUEEZENET_DOC_EXAMPLES: &[(&str, &str)] = &[
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxnetwork.html
+        "importONNXNetwork",
+        "squeezeNet = squeezenet;\n\
+         assert(numel(squeezeNet.Layers) == 68, num2str(numel(squeezeNet.Layers)));\n\
+         exportONNXNetwork(squeezeNet,\"squeezenet.onnx\");\n\
+         ClassNames = squeezeNet.Layers(end).Classes;\n\
+         modelfile = \"squeezenet.onnx\";\n\
+         net = importONNXNetwork(modelfile,OutputLayerType=\"classification\",Classes=ClassNames);\n\
+         text = evalc('net');\n\
+         assert(contains(text, 'DAGNetwork with properties:'), text);\n\
+         assert(contains(text, '     InputNames: {''data''}'), text);\n\
+         assert(contains(text, '    OutputNames: {''ClassificationLayer_prob''}'), text);\n\
+         fprintf('squeezenet import: %d layers, %d connections\\n', numel(net.Layers), height(net.Connections));\n\
+         assert(numel(net.Layers) == 70 && height(net.Connections) == 77, 'expected 70 layers and 77 connections');\n\
+         assert(strcmp(net.Layers(1).Normalization, 'none'));\n\
+         assert(strcmp(net.Layers(2).Name, 'data_Sub'), net.Layers(2).Name);\n\
+         assert(isequal(size(net.Layers(2).Offset), [227 227 3]));\n\
+         assert(max(abs(net.Layers(2).Offset(:) + squeezeNet.Layers(1).Mean(:))) < 1e-4);\n\
+         assert(strcmp(net.Layers(end-2).Name, 'prob_flatten'), net.Layers(end-2).Name);\n\
+         I = uint8(mod(reshape(0:384*512*3-1, 384, 512, 3), 251));\n\
+         imwrite(I, 'peppers_fixture.png');\n\
+         I = imread('peppers_fixture.png');\n\
+         I = imresize(I,[227 227]);\n\
+         label = classify(net,I);\n\
+         assert(label == \"bell pepper\", char(label));\n\
+         [~, s0] = classify(squeezeNet, I);\n\
+         [~, s1] = classify(net, I);\n\
+         assert(max(abs(s0 - s1)) < 1e-5, 'exported scores differ');\n\
+         dlnet = importONNXNetwork(modelfile,TargetNetwork=\"dlnetwork\");\n\
+         assert(isa(dlnet,'dlnetwork'));\n\
+         assert(isequal(size(dlnet.Learnables), [52 3]), mat2str(size(dlnet.Learnables)));\n\
+         assert(isequal(size(dlnet.State), [0 3]), mat2str(size(dlnet.State)));\n\
+         assert(isequal(dlnet.InputNames, {'data'}));\n\
+         X = dlarray(single(I),\"SSCB\");\n\
+         prob = predict(dlnet,X);\n\
+         [~,label] = max(prob);\n\
+         assert(ClassNames(label) == \"bell pepper\", char(ClassNames(label)));\n",
+    ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxlayers.html
+        "importONNXLayers",
+        "squeezeNet = squeezenet;\n\
+         exportONNXNetwork(squeezeNet,\"squeezenet.onnx\");\n\
+         ClassNames = squeezeNet.Layers(end).Classes;\n\
+         modelfile = \"squeezenet.onnx\";\n\
+         lgraph = importONNXLayers(modelfile,OutputLayerType=\"classification\");\n\
+         assert(numel(lgraph.Layers) == 70 && height(lgraph.Connections) == 77, 'expected 70 layers and 77 connections');\n\
+         text = evalc('lgraph');\n\
+         assert(contains(text, 'LayerGraph with properties:'), text);\n\
+         assert(contains(text, '     InputNames: {''data''}'), text);\n\
+         assert(contains(text, '    OutputNames: {''ClassificationLayer_prob''}'), text);\n\
+         cLayer = lgraph.Layers(end);\n\
+         cLayer.Classes = ClassNames;\n\
+         lgraph = replaceLayer(lgraph,lgraph.Layers(end).Name,cLayer);\n\
+         net = assembleNetwork(lgraph);\n\
+         I = uint8(mod(reshape(0:384*512*3-1, 384, 512, 3), 251));\n\
+         I = imresize(I,[227 227]);\n\
+         label = classify(net,I);\n\
+         assert(label == \"bell pepper\", char(label));\n\
+         lgraph = importONNXLayers(modelfile,TargetNetwork=\"dlnetwork\");\n\
+         assert(isa(lgraph,'nnet.cnn.LayerGraph'), class(lgraph));\n\
+         assert(isempty(lgraph.OutputNames));\n\
+         dlnet = dlnetwork(lgraph);\n\
+         prob = predict(dlnet,dlarray(single(I),\"SSCB\"));\n\
+         [~,label] = max(prob);\n\
+         assert(ClassNames(label) == \"bell pepper\", char(ClassNames(label)));\n",
     ),
 ];

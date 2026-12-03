@@ -112,6 +112,18 @@ pub(super) async fn import_caffe_network_builtin(
 }
 
 #[runtime_builtin(
+    name = "squeezenet",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::deep_learning::model"
+)]
+pub(super) async fn squeezenet_builtin(
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let args: Vec<Value> = args.iter().cloned().collect();
+    caffe::squeezenet::pretrained(&args).await
+}
+
+#[runtime_builtin(
     name = "importKerasLayers",
     binding_variant = "default",
     context = true,

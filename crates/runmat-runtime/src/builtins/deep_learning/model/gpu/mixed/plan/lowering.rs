@@ -448,6 +448,7 @@ fn lower_for_purpose(
             | Controls::FlattenImage(_)
             | Controls::BatchNormalization { .. }
             | Controls::Prelu
+            | Controls::ElementwiseAffine { .. }
             | Controls::Addition(_)
             | Controls::DepthConcatenation => {
                 let Value::Object(layer) = &layers[step.index] else {

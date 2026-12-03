@@ -65,6 +65,7 @@ pub(super) fn present_ports(
     let NetworkExecutionOutcome {
         data,
         output_axes,
+        sinks,
         state_updates,
         trace,
         runtime,
@@ -130,6 +131,7 @@ pub(super) fn present_ports(
                 axes: output_axes.clone(),
                 trace: Some(trace),
                 next_state: state_updates,
+                sinks: Vec::new(),
             };
             let nodes = autodiff::record_network_execution(
                 network,
@@ -188,18 +190,40 @@ pub(super) fn present_ports(
             output_axes.layout().labels()
         }
     };
-    let prediction = if wrap {
-        object(
-            "dlarray",
-            vec![
-                ("Data", data),
-                ("Format", Value::string(format.clone())),
-                ("Labels", Value::string(format)),
-            ],
-        )?
-    } else {
-        data
+    let present = |data: Value, format: String| {
+        if wrap {
+            object(
+                "dlarray",
+                vec![
+                    ("Data", data),
+                    ("Format", Value::string(format.clone())),
+                    ("Labels", Value::string(format)),
+                ],
+            )
+        } else {
+            Ok(data)
+        }
     };
+    let sink_format = |axes: &super::plan::axes::AxisPlan| {
+        if format.is_empty() {
+            String::new()
+        } else {
+            axes.layout().labels()
+        }
+    };
+    let mut sink_values = std::collections::HashMap::new();
+    for (index, value, axes) in sinks {
+        if ports.outputs.contains(&Port::Sink(index)) {
+            if has_prediction_node {
+                return Err(deep_learning_error(
+                    function,
+                    format!("{function}: differentiating through several network outputs is not supported"),
+                ));
+            }
+            sink_values.insert(index, present(value, sink_format(&axes))?);
+        }
+    }
+    let prediction = present(data, format.clone())?;
     let state = canonical_updates
         .map(|updates| state::publish_updates(network, updates, function))
         .transpose()?;
@@ -227,10 +251,16 @@ pub(super) fn present_ports(
         .outputs
         .iter()
         .map(|port| match *port {
-            Port::Data => prediction.take().expect("unique data output"),
-            Port::Hidden(index) => hidden.remove(&index).expect("unique hidden output"),
+            Port::Data => Ok(prediction.take().expect("unique data output")),
+            Port::Hidden(index) => Ok(hidden.remove(&index).expect("unique hidden output")),
+            Port::Sink(index) => sink_values.remove(&index).ok_or_else(|| {
+                deep_learning_error(
+                    function,
+                    format!("{function}: execution did not produce the selected network output"),
+                )
+            }),
         })
-        .collect::<Vec<_>>();
+        .collect::<BuiltinResult<Vec<_>>>()?;
     if let Some(state) = state {
         output.push(state);
     }

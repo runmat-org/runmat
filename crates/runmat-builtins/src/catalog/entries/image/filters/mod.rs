@@ -4,13 +4,16 @@
 mod filter2;
 mod fspecial;
 mod imfilter;
+mod imresize;
 
 pub use self::filter2::*;
 pub use self::fspecial::*;
 pub use self::imfilter::*;
+pub use self::imresize::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
     values.extend(filter2::ENTRIES.iter().copied());
     values.extend(fspecial::ENTRIES.iter().copied());
     values.extend(imfilter::ENTRIES.iter().copied());
+    values.extend(imresize::ENTRIES.iter().copied());
 }

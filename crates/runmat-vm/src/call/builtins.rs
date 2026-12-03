@@ -594,7 +594,10 @@ fn evalc_output_value(
     }
 
     let mut outputs = Vec::with_capacity(requested_outputs.max(1));
-    outputs.push(Value::String(captured.into()));
+    // MATLAB returns the captured text as a character row vector.
+    outputs.push(Value::CharArray(runmat_value::CharArray::new_row(
+        &captured,
+    )));
     if requested_outputs > 1 {
         match result {
             Value::OutputList(values) => {

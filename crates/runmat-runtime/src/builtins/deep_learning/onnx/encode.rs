@@ -59,6 +59,13 @@ fn encode_attribute(attribute: &Attribute) -> Vec<u8> {
             put_varint_field(&mut out, 3, *value as u64);
             put_varint_field(&mut out, 20, 2);
         }
+        Attribute::Ints { name, values } => {
+            put_string_field(&mut out, 1, name);
+            for value in values {
+                put_varint_field(&mut out, 8, *value as u64);
+            }
+            put_varint_field(&mut out, 20, 7);
+        }
     }
     out
 }
@@ -119,7 +126,9 @@ fn encode_shape(info: &ValueInfo) -> Vec<u8> {
         1,
         &encode_dimension(info.batch_size, Some("batch")),
     );
-    put_message_field(&mut out, 1, &encode_dimension(Some(info.features), None));
+    for &extent in &info.dims {
+        put_message_field(&mut out, 1, &encode_dimension(Some(extent), None));
+    }
     out
 }
 
