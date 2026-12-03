@@ -443,7 +443,7 @@ end"#;
         let sources = [("APlainTest.m", plain), ("BSetupTest.m", with_setup)];
         for (name, content) in sources {
             files
-                .write_project_path(&format!("/suite/{name}"), content.as_bytes())
+                .write_project_path(format!("/suite/{name}"), content.as_bytes())
                 .unwrap();
         }
         let _selected = runmat_filesystem::replace_provider(files.clone());
