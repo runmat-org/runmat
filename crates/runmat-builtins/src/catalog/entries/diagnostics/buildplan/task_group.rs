@@ -99,7 +99,7 @@ pub(super) const TASK_GROUP_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         summary: "Group tasks under one name so that a build runs, skips or depends on all of them together.",
         description: "`group = matlab.buildtool.TaskGroup(tasks)` groups a row vector of tasks. Options: `TaskNames` (one name per task; default \"task1\" ... \"taskN\"), `Description` and `Dependencies`. Store the group in a plan with `plan(\"mex\") = group`; each member is then named `mex:<taskName>`. Assigning `plan(\"mex:explore\") = task` adds a member to the group `mex`, and creates the group when the plan has none.",
         keywords: &["TaskGroup", "buildtool", "buildplan", "task group"],
-        related: &["buildplan", "buildtool", "matlab.buildtool.Task"],
+        related: &["buildplan", "matlab.buildtool.Task"],
         sections: &[BuiltinDocumentationSection {
             heading: "Running and listing groups",
             paragraphs: &[
