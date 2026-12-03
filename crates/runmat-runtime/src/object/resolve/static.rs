@@ -63,6 +63,9 @@ pub(super) fn load_static_member_with_caller(
         runmat_value::ObjectArray::empty(cls.clone(), vec![0, 0])
             .map(Value::ObjectArray)
             .map_err(Into::into)
+    } else if let Some(value) = super::meta_class::meta_class_property(cls, field) {
+        // A class reference is a meta.class value (`?Name`, `metaclass`).
+        Ok(value)
     } else {
         let qualified = external_qualified_display_name(cls.display_name(), field);
         if let Some(builtin) = crate::dispatcher::observed_dispatch_builtin_name(&qualified) {

@@ -12,7 +12,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
             "`mfilename` inside the executed script reports the executed file name and full path, matching the script source context.",
             "`run(script)` has no outputs. Requesting an output raises `RunMat:run:TooManyOutputs` before executing the file.",
             "If the script throws an error, the error is catchable by the caller and assignments performed before that error remain in the caller workspace.",
-            "Names that may be introduced by a script are tracked as dynamic workspace bindings. Bare reads of names the script did not assign raise `RunMat:UndefinedVariable` at runtime unless the name is a builtin constant; call syntax such as `name(...)` checks the caller workspace first, then falls back to normal function or builtin resolution.",
+            "Names that may be introduced by a script are tracked as dynamic workspace bindings. Bare reads of names the script did not assign raise `MATLAB:UndefinedFunction` at runtime unless the name is a builtin constant; call syntax such as `name(...)` checks the caller workspace first, then falls back to normal function or builtin resolution.",
         ],
     },
     BuiltinDocumentationSection {

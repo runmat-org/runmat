@@ -30,13 +30,16 @@ end
     let script = format!(
         "addpath('{root}'); plugin = SelectedRunnerPlugin(false); supports = plugin.supportsParallel(); runnerBase = isa(plugin,'matlab.unittest.plugins.TestRunnerPlugin'); parallelBase = isa(plugin,'matlab.unittest.plugins.Parallelizable');"
     );
+    // MATLAB accepts a class with both framework parents; the ordinary
+    // loader runs it too (direct superclass lists, 2026-11-29).
     let mut ordinary = RunMatSession::with_options(false, false).expect("ordinary session");
-    let denied = crate::execute_text_request_for_testing(&mut ordinary, &script)
-        .expect("ordinary evaluator reports rejection");
-    assert!(
-        denied.error.is_some(),
-        "ordinary parser must reject the class"
-    );
+    let ordinary_outcome = crate::execute_text_request_for_testing(&mut ordinary, &script)
+        .expect("ordinary evaluator");
+    assert!(ordinary_outcome.error.is_none(), "{ordinary_outcome:?}");
+    let ordinary_vars = ordinary.get_variables().expect("ordinary workspace");
+    assert_eq!(ordinary_vars.get("supports"), Some(&Value::Bool(false)));
+    assert_eq!(ordinary_vars.get("runnerBase"), Some(&Value::Bool(true)));
+    assert_eq!(ordinary_vars.get("parallelBase"), Some(&Value::Bool(true)));
 
     let mut selected = RunMatSession::with_options(false, false).expect("selected session");
     selected

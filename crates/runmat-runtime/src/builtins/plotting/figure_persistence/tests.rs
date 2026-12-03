@@ -7,12 +7,24 @@ use crate::builtins::plotting::{
 };
 use futures::executor::block_on;
 
-fn setup() -> crate::builtins::plotting::state::PlotTestLockGuard {
-    let guard = lock_plot_registry();
+/// Plot registry and native filesystem for one persistence test. These tests
+/// write real files through the Runtime filesystem, so a mock provider that
+/// another test installs process-wide must not redirect them.
+struct PersistenceTestGuard {
+    _files: crate::builtins::common::test_support::filesystem::NativeFilesGuard,
+    _plot: crate::builtins::plotting::state::PlotTestLockGuard,
+}
+
+fn setup() -> PersistenceTestGuard {
+    let plot = lock_plot_registry();
+    let files = crate::builtins::common::test_support::filesystem::native_files();
     ensure_plot_test_env();
     reset_hold_state_for_run();
     let _ = clear_figure(None);
-    guard
+    PersistenceTestGuard {
+        _files: files,
+        _plot: plot,
+    }
 }
 
 fn tensor(data: &[f64]) -> Tensor {

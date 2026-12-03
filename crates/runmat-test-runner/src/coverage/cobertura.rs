@@ -67,8 +67,10 @@ fn lines_for_file(
             && site.owner_identity == owner_identity
             && site.relative_path == relative_path
     }) {
+        // A line's hits are the times it ran: the most-executed statement
+        // that starts on it, not the sum over the statements it holds.
         let hits = lines.entry(site.start_line).or_default();
-        *hits = hits.saturating_add(coverage.count(site));
+        *hits = (*hits).max(coverage.count(site));
     }
     lines
 }

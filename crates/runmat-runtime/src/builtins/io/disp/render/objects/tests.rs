@@ -1905,7 +1905,12 @@ fn details_reports_service_and_reference_values_through_their_owners() {
         ),
         (
             class_ref,
-            vec!["meta.class with supported properties:", "Name", "pkg.Point"],
+            vec![
+                "meta.class with supported properties:",
+                "Name",
+                "'pkg.Point'",
+                "HandleCompatible",
+            ],
         ),
         (
             Value::Future(future.into()),

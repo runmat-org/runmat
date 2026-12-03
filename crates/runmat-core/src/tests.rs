@@ -533,6 +533,11 @@ fn outcome_named_upsert_value<'a>(
         .map(|upsert| &upsert.value)
 }
 
+/// A MATLAB character row (`''` is 0x0), as `mfilename` and `class` return.
+fn mfilename_char(text: &str) -> runmat_value::Value {
+    runmat_value::Value::CharArray(runmat_value::CharArray::literal(text))
+}
+
 fn comparable_path_text(path: &str) -> String {
     let path = Path::new(path);
     let canonical = std::fs::canonicalize(path).ok().or_else(|| {
@@ -1873,17 +1878,17 @@ fn execute_path_request_supports_mfilename_name_and_fullpath() {
     assert!(outcome_has_named_upsert(
         &outcome,
         "name",
-        &runmat_value::Value::String("named_source".into())
+        &mfilename_char("named_source")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
         "fallback",
-        &runmat_value::Value::String("named_source".into())
+        &mfilename_char("named_source")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
         "full",
-        &runmat_value::Value::String(expected_full.to_string_lossy().to_string().into())
+        &mfilename_char(&expected_full.to_string_lossy().to_string())
     ));
 }
 
@@ -1920,12 +1925,12 @@ end
     assert!(outcome_has_named_upsert(
         &outcome,
         "cls",
-        &runmat_value::Value::String("C".into())
+        &mfilename_char("C")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
         "outside",
-        &runmat_value::Value::String(String::new().into())
+        &mfilename_char("")
     ));
 }
 
@@ -2003,8 +2008,8 @@ roots = ["."]
     let assert_named_path = |name: &str, expected: PathBuf| {
         let actual = outcome_named_upsert_value(&outcome, name)
             .and_then(|value| {
-                if let runmat_value::Value::String(text) = value {
-                    text.as_str()
+                if let runmat_value::Value::CharArray(text) = value {
+                    text.row_string()
                 } else {
                     None
                 }
@@ -2017,7 +2022,7 @@ roots = ["."]
             });
         let expected = expected.to_string_lossy().to_string();
         assert_eq!(
-            comparable_path_text(actual),
+            comparable_path_text(&actual),
             comparable_path_text(&expected),
             "expected {name} path {expected:?}, got {actual:?}; upserts={:?}; diagnostics={:?}",
             outcome.workspace_delta.upserts,
@@ -2025,17 +2030,11 @@ roots = ["."]
         );
     };
 
-    assert_named(
-        "private_name",
-        runmat_value::Value::String("private_where".into()),
-    );
+    assert_named("private_name", mfilename_char("private_where"));
     assert_named_path("private_full", source_root.join("./private/private_where"));
-    assert_named(
-        "package_name",
-        runmat_value::Value::String("whereami".into()),
-    );
+    assert_named("package_name", mfilename_char("whereami"));
     assert_named_path("package_full", source_root.join("./+pkg/whereami"));
-    assert_named("class_name", runmat_value::Value::String("whereami".into()));
+    assert_named("class_name", mfilename_char("whereami"));
     assert_named_path("class_full", source_root.join("./@C/whereami"));
 }
 
@@ -11829,7 +11828,7 @@ fn dynamic_workspace_eval_preserves_source_context_in_path_source() {
         outcome_has_named_upsert(
             &outcome,
             "eval_name",
-            &runmat_value::Value::String("dynamic_workspace_mfilename".into())
+            &mfilename_char("dynamic_workspace_mfilename")
         ),
         "eval should inherit the active file identity; outcome={outcome:?}"
     );
@@ -11837,8 +11836,8 @@ fn dynamic_workspace_eval_preserves_source_context_in_path_source() {
     let assert_named_path = |name: &str, expected: PathBuf| {
         let actual = outcome_named_upsert_value(&outcome, name)
             .and_then(|value| {
-                if let runmat_value::Value::String(text) = value {
-                    text.as_str()
+                if let runmat_value::Value::CharArray(text) = value {
+                    text.row_string()
                 } else {
                     None
                 }
@@ -11851,7 +11850,7 @@ fn dynamic_workspace_eval_preserves_source_context_in_path_source() {
             });
         let expected = expected.to_string_lossy().to_string();
         assert_eq!(
-            comparable_path_text(actual),
+            comparable_path_text(&actual),
             comparable_path_text(&expected),
             "expected {name} path {expected:?}, got {actual:?}; upserts={:?}; diagnostics={:?}",
             outcome.workspace_delta.upserts,
@@ -12864,13 +12863,13 @@ fn run_preserves_script_source_context() {
     assert!(outcome_has_named_upsert(
         &outcome,
         "run_name",
-        &runmat_value::Value::String("context_worker".into())
+        &mfilename_char("context_worker")
     ));
 
     let actual = outcome_named_upsert_value(&outcome, "run_full")
         .and_then(|value| {
-            if let runmat_value::Value::String(text) = value {
-                text.as_str()
+            if let runmat_value::Value::CharArray(text) = value {
+                text.row_string()
             } else {
                 None
             }
@@ -12882,7 +12881,7 @@ fn run_preserves_script_source_context() {
         .to_string_lossy()
         .to_string();
     assert_eq!(
-        comparable_path_text(actual),
+        comparable_path_text(&actual),
         comparable_path_text(&expected),
         "run_full should point at the executed script"
     );
@@ -13343,10 +13342,38 @@ fn metaclass_literal_uses_semantic_vm() {
     );
 
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
-    assert!(outcome.workspace_delta.upserts.iter().any(|upsert| {
-        matches!(&upsert.key, abi::WorkspaceBindingKey::Interactive { name, .. } if name.0 == "c")
-            && upsert.value == runmat_value::Value::String("Point".into())
-    }));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "c",
+        &runmat_value::Value::ClassRef("Point".into())
+    ));
+
+    // `?Name` is a meta.class value with MATLAB's meta.class properties.
+    let outcome = execute_text_request(
+        &mut session,
+        "k = class(?Point); n = c.Name; h = c.HandleCompatible; e = c.Enumeration;",
+    )
+    .expect("meta.class properties");
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "k",
+        &mfilename_char("meta.class")
+    ));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "n",
+        &mfilename_char("Point")
+    ));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "h",
+        &runmat_value::Value::Bool(false)
+    ));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "e",
+        &runmat_value::Value::Bool(false)
+    ));
 }
 
 #[test]

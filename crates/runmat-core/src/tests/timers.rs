@@ -151,7 +151,7 @@ fn delayed_timer_text_callback_uses_the_committed_session_function_registry() {
     assert!(outcome_has_named_upsert(
         &completed,
         "observed_origin",
-        &runmat_value::Value::String("foreground_callback_owner".into())
+        &mfilename_char("foreground_callback_owner")
     ));
 }
 

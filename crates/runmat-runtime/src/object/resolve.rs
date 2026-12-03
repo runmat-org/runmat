@@ -51,6 +51,9 @@ pub(crate) use read::{
     read_default_member_sequence_text_with_optional_access,
     read_member_sequence_text_with_optional_access,
 };
+#[path = "resolve/meta_class.rs"]
+mod meta_class;
+pub(crate) use meta_class::{meta_class_property, META_CLASS_SCALAR_PROPERTIES};
 #[path = "resolve/static.rs"]
 mod static_member;
 pub use static_member::load_static_member;

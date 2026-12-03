@@ -201,7 +201,11 @@ async fn publish_value(
             runtime,
             allocation,
             value,
-            [("Name", Value::string(name.display_name().to_owned()))],
+            crate::object::resolve::META_CLASS_SCALAR_PROPERTIES.map(|property| {
+                let member = crate::object::resolve::meta_class_property(name, property)
+                    .unwrap_or_else(|| Value::CharArray(runmat_value::CharArray::literal("")));
+                (property, member)
+            }),
         ),
         Value::Future(_) | Value::Task(_) => {
             let members = crate::parallel::introspection::selected_execution_display_properties(

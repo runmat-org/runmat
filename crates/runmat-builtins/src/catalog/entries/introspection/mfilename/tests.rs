@@ -2,7 +2,7 @@ use super::*;
 use runmat_types::*;
 
 #[test]
-fn source_modes_have_string_carrier_and_fixed_output_count() {
+fn source_modes_have_character_carrier_and_fixed_output_count() {
     for arguments in [
         vec![],
         vec![ValueFact::scalar(ValueKindFact::String)],
@@ -18,10 +18,7 @@ fn source_modes_have_string_carrier_and_fixed_output_count() {
         };
         let result = inference::infer(&request, &MFILENAME_CATALOG_ENTRY);
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
-        assert_eq!(
-            result.outputs,
-            vec![ValueFact::scalar(ValueKindFact::String)]
-        );
+        assert_eq!(result.outputs, vec![inference::mfilename_output()]);
     }
     let request = CallRequest {
         arguments: vec![],

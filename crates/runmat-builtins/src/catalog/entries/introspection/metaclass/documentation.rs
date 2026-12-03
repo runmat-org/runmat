@@ -20,7 +20,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "Explicit gpuArray inputs return metadata for `gpuArray`; internal automatic residency returns metadata for the underlying host class without gathering provider buffers.",
                 "Numeric, logical, cell, struct, function-handle, listener, and MException values return metadata for their RunMat runtime class.",
                 "Every integer scalar and array reports its exact signed class and width (`int8` through `uint64`) from value or coherent resident metadata without reading or converting payload elements.",
-                "RunMat does not yet materialize full MATLAB `matlab.metadata.Class` object properties such as `PropertyList`, `MethodList`, or `SuperclassList`; those remain part of the broader metadata-object work."]
+                "The result answers the scalar `matlab.metadata.Class` properties `Name`, `Description`, `DetailedDescription`, `Hidden`, `Sealed`, `Abstract`, `Enumeration`, `ConstructOnLoad`, `HandleCompatible` and `RestrictsSubclassing`. The list properties `PropertyList`, `MethodList`, `EventList`, `EnumerationMemberList` and `SuperclassList` are not yet available."]
         },
         BuiltinDocumentationSection {
             heading: "Execution and placement",
@@ -96,7 +96,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationFaq {
             question: "Is the result a full MATLAB metadata object?",
-            answer: "Not yet. RunMat returns its existing `ClassRef` metadata token. Static member and method dispatch already use this token, but full metadata property enumeration is still tracked by the object/type-introspection umbrella."
+            answer: "Partly. `mc.Name`, `mc.Sealed`, `mc.Abstract`, `mc.HandleCompatible` and the other scalar properties read as in MATLAB, and `?Point` returns the same value. The list properties such as `PropertyList` and `MethodList` are not yet available."
         }
     ],
     links: &[BuiltinDocumentationLink {
