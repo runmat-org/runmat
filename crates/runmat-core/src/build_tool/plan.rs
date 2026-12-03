@@ -554,6 +554,7 @@ impl SelectedBuildPlan {
     /// The portable descriptor a pool worker turns back into the TaskContext
     /// of `name` (`buildtool -parallel`): plain property values and the
     /// task actions as function references into the selected BuildFile.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn prepare_worker_task(
         &self,
         runtime: RuntimeContext,
