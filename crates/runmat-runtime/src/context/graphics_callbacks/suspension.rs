@@ -226,25 +226,30 @@ impl RuntimeGraphicsCallbackQueue {
                     &suspension.receiver,
                 ) {
                     Some(policy) => policy.interruptible,
-                    // The callback deleted its own item and keeps running;
-                    // like a deleted control, it takes the default 'on'.
-                    None if claim.source_deleted_during_invocation() => true,
-                    None => return Err(boundary.selection_lost().into()),
+                    // The callback deleted its own item and keeps running
+                    // with the item's Interruptible at deletion.
+                    None => match claim.interruptible_at_source_deletion() {
+                        Some(interruptible) => interruptible,
+                        None => return Err(boundary.selection_lost().into()),
+                    },
                 }
             }
-            SuspensionSource::Host { .. }
+            SuspensionSource::Host { claim, .. }
                 if matches!(
                     suspension.receiver.kind(),
                     GraphicsReceiverKind::AppControl { .. }
                 ) =>
             {
-                // A classic uicontrol's Interruptible; other controls keep
-                // the default 'on'.
+                // A classic uicontrol's or component's Interruptible (as it
+                // was at deletion if the callback deleted its own control);
+                // other controls keep the default 'on'.
                 crate::builtins::plotting::state::app_control::callback_execution_policy(
                     runtime,
                     &suspension.receiver,
                 )
-                .is_none_or(|policy| policy.interruptible)
+                .map(|policy| policy.interruptible)
+                .or_else(|| claim.interruptible_at_source_deletion())
+                .unwrap_or(true)
             }
             SuspensionSource::Host { .. } => true,
         };

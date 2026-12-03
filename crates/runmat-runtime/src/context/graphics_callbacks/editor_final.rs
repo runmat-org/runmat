@@ -144,11 +144,16 @@ impl RuntimeGraphicsCallbackQueue {
         };
         let mut invocation = draft.claim.begin().ok_or_else(retired)?;
         let cancellation = runtime.cancellation();
+        // A changing callback that deletes its own field keeps running (as
+        // MATLAB keeps running a callback after deleting its source), so
+        // both claims keep the authority of their running invocations.
         let still_active = || {
-            self.callback_scope_live(runtime, &active.claim, None)
+            !self.is_closed()
+                && !runtime.is_cancelled()
+                && active.claim.authorizes_running_invocation()
                 && !cancellation.is_cancelled()
                 && cancellation.same_generation(&runtime.cancellation())
-                && draft.claim.is_live()
+                && draft.claim.authorizes_running_invocation()
                 && receipt.is_queued_or_dispatching()
                 && self
                     .0
@@ -189,7 +194,10 @@ impl RuntimeGraphicsCallbackQueue {
             }))
             .await
             .unwrap_or_else(|error| Err(error.into_runtime_error()));
-        if !still_active() || !crate::plotting_hooks::graphics_receiver_valid(control) {
+        if !still_active()
+            || !(crate::plotting_hooks::graphics_receiver_valid(control)
+                || draft.claim.source_deleted_during_invocation())
+        {
             return result.and(Err(retired()));
         }
         invocation.terminal();

@@ -345,8 +345,10 @@ impl GraphicsCallbackIngress {
     /// Revoke because the callback's source object was deleted. A callback
     /// already running from this ingress keeps running, as MATLAB keeps
     /// running a callback that deletes its own source; no new one begins.
-    pub fn revoke_for_source_deletion(&self) {
-        self.live.retire_for_source_deletion();
+    /// The running callback keeps the source's Interruptible value as it was
+    /// at deletion.
+    pub fn revoke_for_source_deletion(&self, interruptible: bool) {
+        self.live.retire_for_source_deletion(interruptible);
         signal_waiters(&self.wait_wake);
     }
 
@@ -1069,7 +1071,9 @@ pub struct GraphicsCallbackRegistration {
 impl Drop for GraphicsCallbackRegistration {
     fn drop(&mut self) {
         // The source object is gone. A callback it is running keeps going.
-        self.live.retire_for_source_deletion();
+        // Deleting the source revokes its ingress first with the source's
+        // Interruptible; this later retirement leaves that value in place.
+        self.live.retire_for_source_deletion(true);
         if let Some(owner) = self.owner.upgrade() {
             signal_waiters(&owner.wait_wake);
             let removed = { owner.registrations.borrow_mut().remove(&self.id) };

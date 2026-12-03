@@ -8,7 +8,9 @@ const INDETERMINATE: usize = 1 << (usize::BITS - 2);
 const PUBLISHED: usize = 1 << (usize::BITS - 3);
 const SELECTED_FIGURE_CLOSED: usize = 1 << (usize::BITS - 4);
 const SOURCE_DELETED: usize = 1 << (usize::BITS - 5);
-const ACTIVE_MASK: usize = SOURCE_DELETED - 1;
+/// With SOURCE_DELETED: the source's Interruptible was 'off' when deleted.
+const DELETED_UNINTERRUPTIBLE: usize = 1 << (usize::BITS - 6);
+const ACTIVE_MASK: usize = DELETED_UNINTERRUPTIBLE - 1;
 
 #[derive(Default)]
 pub(super) struct CallbackClaim(AtomicUsize);
@@ -40,12 +42,19 @@ impl CallbackClaim {
     /// keeps its authority for the rest of its run, as MATLAB keeps running
     /// a callback after it deletes its own source; no later invocation can
     /// begin. A prior retirement (replacement, close) keeps its meaning.
-    pub(super) fn retire_for_source_deletion(&self) {
+    /// `interruptible` is the source's Interruptible at deletion; the running
+    /// invocation keeps that policy after its source is gone.
+    pub(super) fn retire_for_source_deletion(&self, interruptible: bool) {
+        let deleted = if interruptible {
+            SOURCE_DELETED
+        } else {
+            SOURCE_DELETED | DELETED_UNINTERRUPTIBLE
+        };
         let _ = self
             .0
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
                 Some(if state & RETIRED == 0 && state & ACTIVE_MASK > 0 {
-                    state | RETIRED | SOURCE_DELETED
+                    state | RETIRED | deleted
                 } else {
                     state | RETIRED
                 })
@@ -65,6 +74,18 @@ impl CallbackClaim {
 
     pub(super) fn source_deleted_during_invocation(&self) -> bool {
         self.0.load(Ordering::Acquire) & SOURCE_DELETED != 0
+    }
+
+    /// The Interruptible value the source had when it was deleted during
+    /// the running invocation; None while the source is not deleted.
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    pub(super) fn interruptible_at_source_deletion(&self) -> Option<bool> {
+        let state = self.0.load(Ordering::Acquire);
+        (state & SOURCE_DELETED != 0).then_some(state & DELETED_UNINTERRUPTIBLE == 0)
     }
 
     pub(super) fn begin(self: &Arc<Self>) -> Option<ActiveCallbackClaim> {
@@ -194,18 +215,30 @@ mod tests {
         // Deleted while its callback runs: that run keeps its authority.
         let claim = Arc::new(CallbackClaim::default());
         let mut active = claim.begin().unwrap();
-        claim.retire_for_source_deletion();
+        assert_eq!(claim.interruptible_at_source_deletion(), None);
+        claim.retire_for_source_deletion(true);
         assert!(!claim.is_live());
         assert!(claim.source_deleted_during_invocation());
+        assert_eq!(claim.interruptible_at_source_deletion(), Some(true));
         assert!(claim.authorizes_running_invocation());
         assert!(claim.begin().is_none());
         active.terminal();
         drop(active);
         assert_eq!(claim.retire(), GraphicsCallbackDisposition::Published);
 
+        // The running invocation keeps Interruptible 'off' from deletion,
+        // and a later retirement does not change it.
+        let off = Arc::new(CallbackClaim::default());
+        let _active = off.begin().unwrap();
+        off.retire_for_source_deletion(false);
+        assert!(off.authorizes_running_invocation());
+        off.retire_for_source_deletion(true);
+        assert_eq!(off.interruptible_at_source_deletion(), Some(false));
+
         // Deleted with no running callback: plain retirement.
         let idle = Arc::new(CallbackClaim::default());
-        idle.retire_for_source_deletion();
+        idle.retire_for_source_deletion(true);
+        assert_eq!(idle.interruptible_at_source_deletion(), None);
         assert!(!idle.authorizes_running_invocation());
         assert!(idle.begin().is_none());
 
@@ -216,14 +249,14 @@ mod tests {
             replaced.retire(),
             GraphicsCallbackDisposition::Indeterminate
         );
-        replaced.retire_for_source_deletion();
+        replaced.retire_for_source_deletion(true);
         assert!(!replaced.authorizes_running_invocation());
 
         // A close of the callback's own Figure keeps its own flag.
         let closed = Arc::new(CallbackClaim::default());
         let _active = closed.begin().unwrap();
         assert!(closed.retire_for_selected_figure_close());
-        closed.retire_for_source_deletion();
+        closed.retire_for_source_deletion(true);
         assert!(closed.selected_figure_closed());
         assert!(!closed.source_deleted_during_invocation());
     }

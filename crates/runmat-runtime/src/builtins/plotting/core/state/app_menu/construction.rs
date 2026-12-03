@@ -1747,9 +1747,14 @@ impl MenuSubtree {
             .entries
             .extract_if(.., |entry| self.contains(&entry.receiver))
             .collect();
-        // A deleted item's running callback keeps running.
-        for callback in removed.iter().filter_map(|entry| entry.callback.as_ref()) {
-            callback.ingress.revoke_for_source_deletion();
+        // A deleted item's running callback keeps running, with the item's
+        // Interruptible as it was at deletion.
+        for entry in &removed {
+            if let Some(callback) = &entry.callback {
+                callback
+                    .ingress
+                    .revoke_for_source_deletion(entry.fields.interruptible);
+            }
         }
         removed
     }
