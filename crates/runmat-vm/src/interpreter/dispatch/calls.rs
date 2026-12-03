@@ -452,12 +452,16 @@ async fn handle_prepared_user_call_with_output_use(
     }
 }
 
-/// Keeps the call's source span on MATLAB's unrecognized-name error.
+/// Keeps the call's source span, call context and resolver cause (for
+/// example `MissingCallableTarget`, which `str2num` reads as a failed
+/// conversion) on MATLAB's unrecognized-name error.
 fn unrecognized_name_error(error: RuntimeError, name: &str) -> RuntimeError {
     let mut unrecognized = runmat_runtime::runtime_error::unrecognized_name_error(name);
     if unrecognized.span.is_none() {
         unrecognized.span = error.span;
     }
+    unrecognized.source = error.source;
+    unrecognized.context = error.context;
     unrecognized
 }
 
