@@ -151,13 +151,20 @@ jobs:
           set -euo pipefail
           [[ -d target-exact-cad-wasm ]] || exit 0
           # List first: removing directories while find walks them makes find fail.
-          caches=()
-          while IFS= read -r -d '' cache; do caches+=("${cache}"); done \
-            < <(find -L target-exact-cad-wasm -name CMakeCache.txt -print0)
-          for cache in ${caches[@]+"${caches[@]}"}; do
-            build="$(dirname "${cache}")"
-            toolchain="$( { sed -n 's/^CMAKE_TOOLCHAIN_FILE:[A-Z]*=//p' "${cache}"; \
-              find "${build}/CMakeFiles" -maxdepth 2 -name CMakeSystem.cmake -exec sed -n 's/^include("\{0,1\}\([^")]*\)"\{0,1\})$/\1/p' {} + 2>/dev/null; } | awk 'NR == 1')"
+          # A failed configure can leave CMakeFiles/<version>/CMakeSystem.cmake
+          # without a CMakeCache.txt, so check both records of the toolchain.
+          records=()
+          while IFS= read -r -d '' record; do records+=("${record}"); done \
+            < <(find -L target-exact-cad-wasm \( -name CMakeCache.txt -o -path '*/CMakeFiles/*/CMakeSystem.cmake' \) -print0)
+          for record in ${records[@]+"${records[@]}"}; do
+            [[ -f "${record}" ]] || continue
+            if [[ "$(basename "${record}")" == CMakeCache.txt ]]; then
+              build="$(dirname "${record}")"
+              toolchain="$(sed -n 's/^CMAKE_TOOLCHAIN_FILE:[A-Z]*=//p' "${record}" | awk 'NR == 1')"
+            else
+              build="$(dirname "$(dirname "$(dirname "${record}")")")"
+              toolchain="$(sed -n 's/^include("\{0,1\}\([^")]*\)"\{0,1\})$/\1/p' "${record}" | awk 'NR == 1')"
+            fi
             if [[ -n "${toolchain}" && ! -f "${toolchain}" ]]; then
               echo "Removing ${build} (toolchain ${toolchain} is gone)"
               rm -rf "${build}"
