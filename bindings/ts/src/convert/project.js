@@ -254,19 +254,68 @@ export function materialTablePass(project, root = '/') {
   return design.materialTableProject(root, project);
 }
 
+/** The RunMat version a converted project's `runmat.toml` states. */
+export const RUNMAT_VERSION = '0.7.3';
+
+/**
+ * A `[package] name` for the project folder `folder`: lower case, runs of characters other than
+ * letters, digits, `_` and `-` become one `-`, and `project` when nothing is left.
+ * @param {string | null | undefined} folder
+ * @returns {string}
+ */
+export function packageName(folder) {
+  const name = String(folder ?? '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '');
+  return name || 'project';
+}
+
+/**
+ * The smallest `runmat.toml` RunMat 0.7.3 accepts for a project: the package name, the RunMat
+ * version and the project folder as the source root.
+ * @param {string} name
+ * @returns {string}
+ */
+export function minimalManifest(name) {
+  return `[package]\nname = "${packageName(name)}"\nrunmat-version = "${RUNMAT_VERSION}"\n\n[sources]\nroots = ["."]\n`;
+}
+
+/**
+ * Rule `manifest`: a project needs a `runmat.toml` (or `runmat.json`) at its root to state its
+ * RunMat version and for the whole-project check to run. When `root` has neither, the pass adds
+ * the minimal `runmat.toml`, named after `name` (default: the root folder's name). An existing
+ * manifest is left as it is. Returns the path written, or null.
+ * @param {ConvertProject} project
+ * @param {{ root?: string, name?: string | null }} [options]
+ * @returns {string | null}
+ */
+export function manifestPass(project, { root = '/', name = null } = {}) {
+  const toml = path.join(root, 'runmat.toml');
+  if (project.read(toml) !== undefined || project.read(path.join(root, 'runmat.json')) !== undefined) return null;
+  project.write(toml, minimalManifest(name ?? path.basename(root)));
+  return toml;
+}
+
 /**
  * Converts the model files of one project: the design pass, the study pass and the material
- * table, in that order, as the guide's command-line steps run them. `files` maps absolute
- * `/`-separated paths (the project root is `root`) to text. Returns the `ConvertProject`;
- * `changes()` lists what to write and `oldFormatFiles` the files the design and study passes
- * changed, which are the files written for 0.7.2.
+ * table, in that order, as the guide's command-line steps run them, then adds a `runmat.toml`
+ * when the project has none (`manifestPass`). `files` maps absolute `/`-separated paths (the
+ * project root is `root`) to text; pass the root's `runmat.toml` or `runmat.json` when it has
+ * one, so the pass leaves it alone. `name` names a new manifest's package (default: the root
+ * folder's name). Returns the `ConvertProject`; `changes()` lists what to write and
+ * `oldFormatFiles` the files the design and study passes changed, which are the files written
+ * for 0.7.2.
  */
 /**
  * @param {Iterable<[string, string]>} files
- * @param {{ root?: string }} [options]
+ * @param {{ root?: string, name?: string | null, manifest?: boolean }} [options]
  * @returns {ConvertProject}
  */
-export function convertProject(files, { root = '/' } = {}) {
+export function convertProject(files, { root = '/', name = null, manifest = true } = {}) {
   const project = new ConvertProject(files);
   designPass(project);
   feaPass(project);
@@ -276,5 +325,6 @@ export function convertProject(files, { root = '/' } = {}) {
     ...afterLanguage.removed.map((r) => r.path),
   ].filter(isModelFile).sort();
   if (project.oldFormatFiles.length) materialTablePass(project, root);
+  if (manifest) manifestPass(project, { root, name });
   return project;
 }
