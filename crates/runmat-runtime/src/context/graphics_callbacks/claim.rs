@@ -63,11 +63,7 @@ impl CallbackClaim {
 
     /// Authority of an invocation that already began from this claim: the
     /// claim is live, or its source was deleted while the invocation ran.
-    #[cfg(any(
-        test,
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
-    ))]
+    /// Every build uses it: the editor final-draft phase checks it too.
     pub(super) fn authorizes_running_invocation(&self) -> bool {
         self.is_live() || self.source_deleted_during_invocation()
     }
