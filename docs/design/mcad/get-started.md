@@ -2,9 +2,9 @@
 description: Start designing mechanical parts in RunMat. Create a part file, set its inputs, check it, place it in an assembly, and export STEP, in the Desktop, with the agent or from the command line.
 keywords: [get started, RunMat MCAD, first part, CAD tutorial, parametric part, text CAD, export STEP]
 ---
-# Get started with MCAD
+# First part
 
-RunMat MCAD designs live in a project folder as text files: a `.part` per part, a `.assembly` per assembly and a `.drawing` per drawing. The Desktop edits them in a 3D canvas and a source view side by side; the agent and the command line read and write the same files.
+RunMat MCAD designs live in a project folder as text files written in RunMat Model Language (RML): a `.part` per part, a `.assembly` per assembly and a `.drawing` per drawing. The Desktop edits them in a 3D canvas and a source view side by side; the agent and the command line read and write the same files.
 
 ## 1. A part
 
@@ -27,7 +27,7 @@ part plate {
 - `feature body = extrude(…)` makes it 6 mm thick.
 - `output plate` declares the part: its body and its part number.
 
-The canvas regenerates on every change, and problems show in the source view at the line that causes them. See [Checks and diagnostics](/docs/design-language/checks-and-diagnostics).
+The canvas regenerates on every change, and problems show in the source view at the line that causes them. See [Checks and diagnostics](/docs/rml/checks-and-diagnostics).
 
 ## 2. Inputs
 
@@ -92,9 +92,9 @@ runmat design export base.assembly --format step --out exports
 runmat design export plate.part --format dxf --out exports
 ```
 
-The agent runs the same tools: ask it to check the assembly, change an input, or export STEP for a study, and it proposes each change as a diff you keep or undo. See [Agent tools and the command line](/docs/design-language/agent-and-cli).
+The agent runs the same tools: ask it to check the assembly, change an input, or export STEP for a study, and it proposes each change as a diff you keep or undo. See [Formatting, editor and agent tools](/docs/rml/tools).
 
-## Next
+## Read next
 
 - Guides: [Model a part](/docs/mcad/guides/model-a-part), [Build an assembly](/docs/mcad/guides/build-an-assembly), [Make a drawing](/docs/mcad/guides/make-a-drawing), [Sheet metal](/docs/mcad/guides/sheet-metal) and [Product families and configurations](/docs/mcad/guides/configurations).
 - [MCAD file reference](/docs/mcad/files): every statement in `.part`, `.assembly` and `.drawing` files.

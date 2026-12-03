@@ -588,3 +588,8 @@ bilateral normal condition with frictionless contact.
 
 Further reading: [structural studies](../physics/structural), [structural loads](../loads/structural),
 and [geometry regions](../geometry).
+
+## Read next
+
+- [Thermal constraints](./thermal.md)
+- [Electromagnetic constraints](./electromagnetic.md)

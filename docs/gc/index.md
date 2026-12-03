@@ -182,3 +182,8 @@ The CLI and session APIs use the same stats object. `summary_report()` formats a
 The GC is responsible for `GcHandle` lifetimes, not every byte used by the runtime. It does not replace Rust ownership for ordinary tensors, strings, cell elements, vectors, or host-side buffers. GPU buffers are provider-owned and are released through registered finalizers when a GC-managed `Value::GpuTensor` is collected.
 
 This design keeps MATLAB identity-bearing values stable while letting Rust continue to own the bulk storage for ordinary value payloads.
+
+## Read next
+
+- [GPU Acceleration & Fusion Engine](/docs/runtime/gpu)
+- [Fusion Engine & Residency Management](/docs/runtime/gpu/fusion)

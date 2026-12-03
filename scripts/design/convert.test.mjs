@@ -1,10 +1,10 @@
-// node --test scripts/design/convert-074.test.mjs
+// node --test scripts/design/convert.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { materialTableProject, labelName, tableDensity, tableColor, tableLining, tableDeclaration, materialNames, addMaterialImport, configurationInputsRule, fieldWiringRule, noHoleRule, placeholdersRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule, instanceInputsRule, isMaterialLibrary, materialsRule, materialImportsRule } from './convert-074.mjs';
+import { materialTableProject, labelName, tableDensity, tableColor, tableLining, tableDeclaration, materialNames, addMaterialImport, configurationInputsRule, fieldWiringRule, noHoleRule, placeholdersRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule, instanceInputsRule, isMaterialLibrary, materialsRule, materialImportsRule } from './convert.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;

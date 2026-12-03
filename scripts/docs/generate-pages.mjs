@@ -22,7 +22,7 @@ const PROCEDURE = {
     prestressed_harmonic: "prestressed harmonic", response_spectrum: "response spectrum", random_response: "random response", nonlinear: "nonlinear", adaptive: "adaptive", line_parameters: "line parameters",
 };
 const HEADER = (description, keywords, docType, title) => [
-    "---", `description: ${description}`, `keywords: [${keywords.join(", ")}]`, `doc_type: ${docType}`, `generated: ${COMMAND}`, "---",
+    "---", `description: ${JSON.stringify(description)}`, `keywords: [${keywords.join(", ")}]`, `doc_type: ${docType}`, `generated: ${COMMAND}`, "---",
     `# ${title}`, "", "<!-- Generated from docs/simulation/ledger.json by scripts/docs/generate-pages.mjs; do not edit by hand. -->", "",
 ];
 
@@ -78,6 +78,13 @@ function resultLine(evidence) {
     return parts.join(" ") || "Not yet in the evidence catalog; run `evidence_report`.";
 }
 
+/** "Read next" on a generated family page: the next family's validation page (the last one goes back to Status). */
+function familyReadNext(area) {
+    const areas = Object.keys(VALIDATION_AREAS);
+    const next = areas[areas.indexOf(area) + 1];
+    return ["## Read next", "", next ? `- [${VALIDATION_AREAS[next]} validation](./${next}.md)` : "- [Validation status](./status.md)", "- [Validation methodology](./methodology.md)", ""];
+}
+
 export function familyPage(source, area) {
     const root = join(source, "docs/simulation");
     const { ledger } = loadLedger(source);
@@ -92,6 +99,7 @@ export function familyPage(source, area) {
         "validation", `${label} validation`);
     if (!checks.length) {
         lines.push(`No reference check yet. Planned: ${planned.map(check => check.title).join("; ") || "none named"}.`, "");
+        lines.push(...familyReadNext(area));
         return lines.join("\n");
     }
     lines.push(
@@ -113,6 +121,7 @@ export function familyPage(source, area) {
         }
     }
     if (planned.length) lines.push("## Planned", "", ...planned.map(check => `- ${check.title}: ${check.reference}`), "");
+    lines.push(...familyReadNext(area));
     return lines.join("\n");
 }
 
@@ -141,6 +150,7 @@ export function statusPage(source, tests = countTests(source)) {
         lines.push(`| [${label}](./${area}.md) | ${analyses || `None yet; planned: ${planned.join("; ")}`} | ${checks.length} | ${formatCount(tests[area] ?? 0)} | ${last ?? "none"} |`);
     }
     lines.push("", "Which procedures each family runs in this release is in the [procedure reference](../language/reference/procedures.md#families-and-procedures).", "");
+    lines.push("## Read next", "", `- [${VALIDATION_AREAS.structural} validation](./structural.md)`, "- [Validation methodology](./methodology.md)", "");
     return lines.join("\n");
 }
 

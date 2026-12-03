@@ -329,3 +329,8 @@ Validate a reduced model against the full domain or known modal parity, comparin
 pressure phase, and power after applying the symmetry scale factor.
 
 Further reading: [acoustic studies](../physics/acoustic) and [geometry regions](../geometry).
+
+## Read next
+
+- [Fluid constraints](./fluid.md)
+- [Connectors](./connectors.md)

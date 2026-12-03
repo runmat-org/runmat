@@ -64,4 +64,9 @@ This is why `subplot`, `hold`, `legend`, `title`, `view`, `get`, and `set` all n
 | [Replay & Export](/docs/runtime/plotting/replay-and-export) | How RunMat preserves a live scene versus exporting a fixed image. |
 | [Host Integration](/docs/runtime/plotting/host-integration) | How web, native, and headless hosts present figures and preserve camera state. |
 
-For the public plotting builtin surface, see [Builtins](/docs/runtime/builtins). For GPU tensor residency and shared WGPU provider context, see [GPU Acceleration & Fusion Engine](/docs/runtime/gpu).
+For the public plotting builtin surface, see [Builtins](/docs/reference/builtins). For GPU tensor residency and shared WGPU provider context, see [GPU Acceleration & Fusion Engine](/docs/runtime/gpu).
+
+## Read next
+
+- [Figure State & Handles](/docs/runtime/plotting/state-and-handles)
+- [Rendering Pipeline](/docs/runtime/plotting/rendering)

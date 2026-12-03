@@ -10,7 +10,7 @@ Buffer transfer is ownership-explicit. ABI 1.1 extensions use `borrow_buffer_lea
 
 ## C MEX modules
 
-For an end-to-end guide with C and modern C++ examples, build options, packaging, isolation policy, troubleshooting, and verification commands, see [C, C++, and MEX Extensions](/docs/runtime/execution/mex). This section describes the adapter and memory contracts beneath that workflow.
+For an end-to-end guide with C and modern C++ examples, build options, packaging, isolation policy, troubleshooting, and verification commands, see [C, C++, and MEX Extensions](/docs/interop/mex). This section describes the adapter and memory contracts beneath that workflow.
 
 Native RunMat sessions can build and call C MEX source through the MATLAB-facing `mex` function or the shell command:
 
@@ -128,3 +128,8 @@ Both contracts use the shared foreign value, callback, `RuntimeContext`, excepti
 The public query symbol is `runmat_extension_query_v1`. Both host and extension vtables begin with an ABI version and structure size so later compatible revisions can append fields. ABI 1.1 appends the leased-buffer callbacks after the complete 1.0 host-vtable prefix; the original `borrow_buffer` slot remains in place for binary layout compatibility. Extension code should use the constants and layouts in the public header and must treat every context, instance, cancellation token, value handle, buffer lease, and foreign-resource handle as opaque.
 
 The Rust crate contains layout, version, query-symbol, header-parity, and capability-negotiation tests. The repository architecture check also keeps the ABI crate dependency-free and prevents references to runtime, value, VM, JIT, or AOT internals from entering the public boundary.
+
+## Read next
+
+- [Development](/docs/runtime/development)
+- [Build System](/docs/runtime/development/build-system)

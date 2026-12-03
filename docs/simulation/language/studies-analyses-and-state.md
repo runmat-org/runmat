@@ -113,3 +113,8 @@ analysis spectrum after analysis.modes {
 ## What a study publishes
 
 A run publishes every `output` the study declares, every assessment verdict, and the provenance of the run: source digests, mesh, solver settings, execution provider and diagnostics. Outputs name fields as `analysis.<step>.field.<location>.<quantity>` and reductions of them; see [outputs, fields and observations](./outputs-fields-and-observations.md). A sweep runs the study once per case; see [inputs, sweeps and cases](./inputs-sweeps-and-cases.md).
+
+## Read next
+
+- [Initial conditions](../constraints/initial-conditions.md)
+- [Loads](../loads/index.md)

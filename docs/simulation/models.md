@@ -67,7 +67,7 @@ excitation impact {
 load_case impact { include excitation.impact }
 ```
 
-Signals own physical quantity, domain, interpolation, extrapolation, discontinuity, and frame rules. Standard time waveforms include step, ramp, sine, half-sine, triangular, and rectangular pulses. Pure imported `.m` functions may generate time histories or spectral data through the bounded materialization contract described in [RunMat function integration](./language/runmat-function-integration).
+Signals own physical quantity, domain, interpolation, extrapolation, discontinuity, and frame rules. Standard time waveforms include step, ramp, sine, half-sine, triangular, and rectangular pulses. Pure imported `.m` functions may generate time histories or spectral data through the bounded materialization contract described in [Calling MATLAB from RML](/docs/rml/calling-matlab#in-a-fea-file).
 
 ## Sections, Layups, And Orientations
 
@@ -237,3 +237,8 @@ A study binds every required parameter when selecting the model. `include model.
 ## Validation Boundary
 
 `runmat check` validates authored types, units, references, topology roles, composition, procedure compatibility, and required capabilities. Exact execution adds geometry realization, region binding, mesh projection, complete property coverage, solver well-posedness checks, and numerical evidence. A valid source file is necessary but does not by itself validate a formulation for a given use.
+
+## Read next
+
+- [Geometry, models and assignments](./language/geometry-models-and-assignments.md)
+- [Studies, analyses and state](./language/studies-analyses-and-state.md)

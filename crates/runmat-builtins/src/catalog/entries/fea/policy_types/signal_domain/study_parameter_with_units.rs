@@ -42,7 +42,7 @@ const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(Constru
         "Can I pass millimeters?",
         "No. Give the canonical unit (m) and convert the sample coordinates to it first.",
     )],
-    links: &[page("RunMat function integration", "/docs/simulation/language/runmat-function-integration")],
+    links: &[page("RunMat function integration", "/docs/rml/calling-matlab#in-a-fea-file")],
     implementation: &[source(
         "Runtime implementation",
         "https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/fea/generator_policies.rs",

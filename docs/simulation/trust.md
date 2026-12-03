@@ -105,3 +105,8 @@ Before treating a result as reliable, ask:
 8. Are artifacts available for review and reproduction?
 
 Use [Evidence & Artifacts](/docs/simulation/evidence) for the record flow, [Verification & Validation](/docs/simulation/validation) for correctness criteria, and [Status](/docs/simulation/validation/status) for what the current release runs.
+
+## Read next
+
+- [Simulation usage accounting](./usage-accounting.md)
+- [How each operation is counted](./usage-accounting-reference.md)

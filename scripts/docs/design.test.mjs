@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import Ajv from "ajv";
-import { collectDesign, designDocsProblems, designStatusPage, loadDesign } from "./design.mjs";
+import { DESIGN_PREFIXES, collectDesign, designDocsProblems, designStatusPage, loadDesign } from "./design.mjs";
 
 const source = resolve(import.meta.dirname, "../..");
 
@@ -27,7 +27,7 @@ test("the design docs lint clean and the manual and ledger match their schemas",
     const validate = validator();
     validate("design-manual", manual);
     validate("design-ledger", ledger);
-    for (const topic of manual.topics) assert.match(topic.route, /^\/docs\/(design-language|mcad|ecad)(\/|$)/);
+    for (const topic of manual.topics) assert.ok(DESIGN_PREFIXES.some(prefix => topic.route === prefix || topic.route.startsWith(prefix + "/")), topic.route);
 });
 
 test("the export writes design/manual.json, design/ledger.json and every page", () => {
@@ -46,7 +46,7 @@ test("the export writes design/manual.json, design/ledger.json and every page", 
 test("unknown flags, unlisted pages, broken links, Rust fences and a stale status page are problems", () => {
     const root = fixture();
     try {
-        const page = join(root, "docs/design/language/overview.md");
+        const page = join(root, "docs/design/rml/overview.md");
         writeFileSync(page, readFileSync(page, "utf8") + [
             "", "A thing [not yet in the current release](pending:design.nothing.such).",
             "See [nowhere](/docs/mcad/no-such-page).", "```rust", "fn main() {}", "```", "",
@@ -82,7 +82,7 @@ test("ledger prose renders as MDX-safe text on the status page", async () => {
 test("a clip marker names a clip in clips.json, and each clip has its alt text, size, length and files", () => {
     const root = fixture();
     try {
-        const page = join(root, "docs/design/language/overview.md");
+        const page = join(root, "docs/design/rml/overview.md");
         writeFileSync(page, readFileSync(page, "utf8") + "\n<!-- design:clip:mcad/no-such-clip -->\n");
         const clipsPath = join(root, "docs/design/clips.json");
         const clips = JSON.parse(readFileSync(clipsPath));

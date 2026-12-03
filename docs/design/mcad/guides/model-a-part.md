@@ -139,7 +139,7 @@ The source view marks each problem at its line as you type. A feature that fails
 
 Replacing `feature.body.face.end` with `feature.body.face.start` in the motor plate's `bore` changes the face it starts from, and nothing else:
 
-```
+```text
 feature bore = hole(face = feature.body.face.start, at = { c = point(input.size / 2, input.size / 2, input.thickness) }, diameter = 22 mm, through_all)
 ```
 
@@ -153,7 +153,7 @@ Evaluate's Mass properties command weighs the plate from its material's density:
 
 **Document settings** on the Manage tab writes one line in the part:
 
-```
+```text
 settings = { units = ips, standard = asme, tolerance = medium, decimals = 3 }
 ```
 

@@ -1,5 +1,5 @@
 ---
-description: Reference checks for RunMat electrothermal analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result.
+description: "Reference checks for RunMat electrothermal analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result."
 keywords: [electrothermal validation, verification, reference solution, mesh convergence, FEA accuracy]
 doc_type: validation
 generated: node scripts/docs/generate-pages.mjs
@@ -39,3 +39,8 @@ Tests: `two_way_joule_heating_matches_the_closed_form_bar`.
 **Result.** Passed (2 tests) in the evidence run of 2026-11-08.
 
 Tests: `retained_conduction_drives_independent_quadratic_thermal_patch_and_power`, `tet4_refinement_and_voltage_sign_gauge_preserve_independent_heat_and_power`.
+
+## Read next
+
+- [Conjugate heat transfer validation](./conjugate-heat-transfer.md)
+- [Validation methodology](./methodology.md)

@@ -162,3 +162,8 @@ Fields and histories are content-addressed, partitioned result objects. Each par
 ## Outputs across a sweep
 
 Inside a sweep, `case.output.<name>` refers to one case's output of the study. `collect`, case `min` and `max`, and `retain_each` gather outputs across cases; see [inputs, sweeps and cases](./inputs-sweeps-and-cases.md).
+
+## Read next
+
+- [Overview](../physics/index.md)
+- [Structural](../physics/structural.md)

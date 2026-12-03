@@ -54,3 +54,8 @@ material steel_hot = { extends = steel, elastic = { youngs_modulus = 180 GPa } }
 The checker validates physical dimensions and admissible ranges. A study cannot satisfy a mechanical formulation with only thermal conductivity, or invent a missing density for dynamics.
 
 AP242 material/property candidates can be adopted explicitly from imported geometry. The declaration identifies each property to use, its evidence environment, and conflict policy; source confidence remains provenance and never scales a coefficient.
+
+## Read next
+
+- [Models](./models.md)
+- [Geometry, models and assignments](./language/geometry-models-and-assignments.md)

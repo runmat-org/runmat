@@ -1,4 +1,4 @@
-# Installation
+# Install RunMat
 
 The quickest way to get started with RunMat is to use RunMat Desktop: [Download RunMat Desktop](/download/latest)
 
@@ -17,7 +17,7 @@ sudo apt-get update
 sudo apt-get install -y curl libopenblas0 libhdf5-103-1 libssl3 libstdc++6
 ```
 
-Other distributions use their corresponding ABI-compatible packages. Building executables with `runmat compile` also requires a system linker and native development libraries; see [Native Compilation](/docs/runtime/compiler/native-compilation).
+Other distributions use their corresponding ABI-compatible packages. Building executables with `runmat compile` also requires a system linker and native development libraries; see [Native Compilation](/docs/runtime/getting-started/cli#compile).
 
 ### Automated Installers
 
@@ -38,4 +38,8 @@ Note: Building from source requires the Rust toolchain. The `gui` feature enable
 
 ### Next Steps
 
-Read the [Configuration Reference](/docs/runtime/getting-started/config) to learn how to configure RunMat, or the [Hello World](/docs/runtime/getting-started/hello-world) example to get started with RunMat.
+Read the [Configuration Reference](/docs/runtime/getting-started/config) to learn how to configure RunMat, or the [Hello World](/docs/get-started/first-math-script) example to get started with RunMat.
+
+## Read next
+
+- [Choose your first file](/docs/get-started/choose-your-first-file)

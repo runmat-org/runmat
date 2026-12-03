@@ -60,7 +60,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation =
         faqs: &[BuiltinDocumentationFaq { question: "Does list order define execution order?", answer: "No. Only dependencies order steps; independent steps may run concurrently." }, BuiltinDocumentationFaq { question: "Can I pass a single step without a cell array?", answer: "Yes. Each list argument accepts one typed object or a cell array." }],
         links: &[
             BuiltinDocumentationLink { label: "Procedure sequences, observations, and accuracy", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/study-contracts") },
-            BuiltinDocumentationLink { label: "Studies, analyses, and state", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/language/studies-analyses-and-state") },
+            BuiltinDocumentationLink { label: "Studies, analyses, and state", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/studies/studies-analyses-and-state") },
             BuiltinDocumentationLink { label: "FEA models", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/models") },
         ],
         implementation: &[BuiltinDocumentationLink { label: "Implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/fea/sequences.rs") }],

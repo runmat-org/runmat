@@ -270,3 +270,8 @@ The compiler validates MIR and HIR contracts before emitting bytecode. Stable er
 Bytecode, MIR, analysis, compiler, and Native IR schemas are versioned with these contracts. Artifacts produced before the typed sequence instructions and verifier rules are not reinterpreted under the new semantics: execution admission rejects the stale form or component revisions and asks the caller to rebuild with the current RunMat version. This guarantee currently covers compiler, VM, and native executable admission; it does not by itself claim closure of browser, foreign-runtime, or general value-transport versioning.
 
 From here, bytecode execution continues in [Interpreter Dispatch & Execution Loop](/docs/runtime/vm/interpreter).
+
+## Read next
+
+- [Interpreter Dispatch & Execution Loop](/docs/runtime/vm/interpreter)
+- [Indexing Subsystem](/docs/runtime/vm/indexing)

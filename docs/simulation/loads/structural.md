@@ -547,3 +547,8 @@ fretting, or peak stress drives the decision.
 
 Further reading: [structural constraints](../constraints/structural) and
 [structural studies](../physics/structural).
+
+## Read next
+
+- [Thermal loads](./thermal.md)
+- [Electromagnetic loads](./electromagnetic.md)

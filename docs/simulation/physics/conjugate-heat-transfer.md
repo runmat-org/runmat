@@ -114,3 +114,8 @@ closure. Laminar flow only: turbulent coolant is not modelled.
 See [heat transfer](./thermal), [fluid flow](./fluid),
 [interfaces](../constraints/interfaces), [thermal loads](../loads/thermal), and
 [current status](../validation/status.md).
+
+## Read next
+
+- [Fluid–structure](./fluid-structure-interaction.md)
+- [Solves and studies](../solves.md)

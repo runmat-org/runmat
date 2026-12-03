@@ -43,7 +43,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation =
         faqs: &[BuiltinDocumentationFaq { question: "Why must the conflict policy be `reject`?", answer: "Initial conditions are the only source here; the replace and augment policies are for reconciling an upstream state with authored conditions." }],
         links: &[
             BuiltinDocumentationLink { label: "Procedure sequences, observations, and accuracy", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/study-contracts") },
-            BuiltinDocumentationLink { label: "Studies, analyses, and state", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/language/studies-analyses-and-state") },
+            BuiltinDocumentationLink { label: "Studies, analyses, and state", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/studies/studies-analyses-and-state") },
         ],
         implementation: &[BuiltinDocumentationLink { label: "Implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/fea/sequences.rs") }],
         verification: &[

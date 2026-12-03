@@ -9,7 +9,7 @@ This page defines RunMat-specific terms and abbreviations used across the runtim
 | ABI | The structured boundary between RunMat layers or between RunMat and a host. Session requests, workspace deltas, WASM payloads, and builtin descriptors are ABI surfaces because external callers depend on their shape. | [Session Engine](/docs/runtime/session) |
 | Accelerate | RunMat's acceleration layer for GPU execution, provider hooks, and fusion-aware operations. In Cargo features and docs, `wgpu` is the currently wired backend while other backend feature names describe future or platform-specific integration points. | [GPU Acceleration & Fusion Engine](/docs/runtime/gpu) |
 | Analysis store | The MIR analysis result container. It holds facts such as definite assignment, type and shape information, spawn safety, and async behavior that later compiler or runtime layers can query. | [MIR & Static Analysis](/docs/runtime/compiler/static-analysis) |
-| AOT | Ahead-of-time compilation. `runmat compile` lowers a composed program through verified Native IR, emits a host-native object, and links it with the matching RunMat runtime before the program is launched. | [Native Compilation](/docs/runtime/compiler/native-compilation) |
+| AOT | Ahead-of-time compilation. `runmat compile` lowers a composed program through verified Native IR, emits a host-native object, and links it with the matching RunMat runtime before the program is launched. | [Native Compilation](/docs/runtime/getting-started/cli#compile) |
 | AST | Abstract syntax tree. The parser produces the source-shaped representation before HIR lowering resolves scopes and bindings. | [Lexer & Parser](/docs/runtime/compiler/lexer-and-parser) |
 | Async execution | RunMat's execution model for operations that may wait on host interaction, runtime futures, providers, or external I/O while preserving the session request boundary. | [Async Execution](/docs/runtime/execution/async) |
 
@@ -20,8 +20,8 @@ This page defines RunMat-specific terms and abbreviations used across the runtim
 | Backend | A concrete implementation behind a higher-level runtime surface, such as WGPU for GPU execution, BLAS/LAPACK for linear algebra, or a filesystem provider for storage. | [Build System](/docs/runtime/development/build-system) |
 | Basic block | A linear MIR block ending in a terminator. MIR uses basic blocks to make control flow explicit for analysis and bytecode compilation. | [Mid-Level IR (MIR)](/docs/runtime/compiler/mir) |
 | Binding | A resolved source name. HIR assigns binding IDs, MIR and bytecode carry those identities forward, and the session maps interactive workspace bindings to stable host-visible keys. | [High-Level IR (HIR)](/docs/runtime/compiler/hir) |
-| BLAS/LAPACK | Native numerical libraries used by selected builtin linear algebra paths. They are build-time dependencies when the relevant Cargo features are enabled. | [Builtins](/docs/runtime/builtins) |
-| Builtin | A MATLAB-visible function implemented by RunMat's Rust runtime. Builtins are registered with metadata so the VM, JIT, LSP, docs, and validation paths can reason about them consistently. | [Builtins](/docs/runtime/builtins) |
+| BLAS/LAPACK | Native numerical libraries used by selected builtin linear algebra paths. They are build-time dependencies when the relevant Cargo features are enabled. | [Builtins](/docs/reference/builtins) |
+| Builtin | A MATLAB-visible function implemented by RunMat's Rust runtime. Builtins are registered with metadata so the VM, JIT, LSP, docs, and validation paths can reason about them consistently. | [Builtins](/docs/reference/builtins) |
 | Builtin descriptor | Structured metadata for a builtin: signatures, output behavior, completion policy, known errors, documentation text, and acceleration tags. | [Authoring Builtins](/docs/runtime/builtins/authoring) |
 | Bytecode | The compact instruction form executed by the VM interpreter. It is emitted from analyzed MIR and retained in the executable unit alongside the products used by native compilation. | [Bytecode Compilation](/docs/runtime/vm/bytecode) |
 
@@ -32,7 +32,7 @@ This page defines RunMat-specific terms and abbreviations used across the runtim
 | Callable descriptor | The runtime value used by the VM to invoke a resolved call target. It can represent builtins, bytecode functions, closures, handles, object methods, or fallback names. | [Callable Resolution & Function Dispatch](/docs/runtime/vm/dispatch) |
 | Callable identity | The compiler-side description of what a call refers to. It records whether the target is already known, name-shaped, anonymous, local, external, or method-like. | [Callable Resolution & Function Dispatch](/docs/runtime/vm/dispatch) |
 | Cell array | MATLAB container whose elements can hold independent values. RunMat cells own their element `Value`s directly; individual elements may still contain GC handles when identity or sharing must be preserved. | [Memory Management](/docs/runtime/gc) |
-| CLI | The native `runmat` command-line interface. It hosts script execution, the REPL, configuration loading, telemetry setup, plotting integration, and developer commands. | [Installation](/docs/runtime/getting-started/install) |
+| CLI | The native `runmat` command-line interface. It hosts script execution, the REPL, configuration loading, telemetry setup, plotting integration, and developer commands. | [Installation](/docs/get-started/install) |
 | Compatibility mode | A runtime or request setting that selects MATLAB compatibility behavior. The session passes it into compilation and execution so diagnostics and lowering decisions can match the requested mode. | [Configuration](/docs/runtime/getting-started/config) |
 | Completion | An LSP feature that offers names such as builtins, local variables, project functions, keywords, and properties from the current document context. | [Editor Features](/docs/runtime/lsp/features) |
 | Control-flow graph | The graph formed by MIR basic blocks and terminators. It is the representation used for dataflow analysis and structured lowering into bytecode. | [Mid-Level IR (MIR)](/docs/runtime/compiler/mir) |
@@ -126,7 +126,7 @@ This page defines RunMat-specific terms and abbreviations used across the runtim
 
 | Term | Definition | More |
 | --- | --- | --- |
-| Native compilation | Compilation of a composed RunMat program into a host-native executable before launch. The output contains native program code and a matching compiler-free runtime. | [Native Compilation](/docs/runtime/compiler/native-compilation) |
+| Native compilation | Compilation of a composed RunMat program into a host-native executable before launch. The output contains native program code and a matching compiler-free runtime. | [Native Compilation](/docs/runtime/getting-started/cli#compile) |
 | Native IR | The verified, target-bound intermediate representation consumed by RunMat's Cranelift JIT and object emitter. It retains runtime sites, effects, source identities, guards, and materializable continuation state. | [Mid-Level IR (MIR)](/docs/runtime/compiler/mir#verified-native-ir-boundary) |
 
 ## O
@@ -199,3 +199,8 @@ This page defines RunMat-specific terms and abbreviations used across the runtim
 | Workspace handle | Stable request/session identity used to build interactive binding keys and associate source execution with a particular workspace. | [Execution Requests](/docs/runtime/session/execution-requests) |
 | Workspace replay | Exporting and importing live workspace variables through a bounded payload. Replay replaces the current workspace with restored variables; it does not merge into the existing workspace. | [Workspace Replay](/docs/runtime/session/workspace-replay) |
 | Write barrier | GC bookkeeping used when an older object is updated to reference a younger object. It keeps minor collections correct by adding remembered-set roots. | [Memory Management](/docs/runtime/gc) |
+
+## Read next
+
+- [Module Composition](/docs/runtime/compiler/modules)
+- [Packages](/docs/runtime/packages)

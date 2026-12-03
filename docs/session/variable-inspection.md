@@ -61,3 +61,8 @@ If no provider is registered for a GPU handle, materialization fails instead of 
 ## Host Guidance
 
 Use `workspaceSnapshot` to populate variable lists and small previews. Use `materializeVariable` only when a user expands a value, opens a viewer, or requests a larger slice. Large data-file previews are a separate WASM API and should not be confused with live session workspace materialization.
+
+## Read next
+
+- [Workspace Replay](/docs/runtime/session/workspace-replay)
+- [Interaction & Streams](/docs/runtime/session/interaction-and-streams)

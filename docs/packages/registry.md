@@ -55,3 +55,8 @@ An immutable finalized version cannot be overwritten. Repeating an operation wit
 ## Official And Wrapper Labels
 
 An official label is registry-controlled and indicates a package maintained or endorsed under RunMat’s official-package policy. A wrapper label identifies a package whose primary purpose is to integrate an external native/service/toolbox dependency. Package owners cannot self-assert either label through artifact metadata. Labels are presentation and policy metadata, not a substitute for signatures, provenance, capability declarations, or advisories.
+
+## Read next
+
+- [Publishing Packages](/docs/runtime/packages/publishing)
+- [Package Security](/docs/runtime/packages/security)

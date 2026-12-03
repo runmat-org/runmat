@@ -95,3 +95,8 @@ Not every visual change has the same cost.
 | Figure revision unchanged | Reuse prepared scene where possible. |
 
 This distinction is why the runtime tracks figure revisions and the web host tracks the last revision presented on a surface. Redraws are cheap relative to rebuilding a figure from new graphics state.
+
+## Read next
+
+- [Replay & Export](/docs/runtime/plotting/replay-and-export)
+- [Host Integration](/docs/runtime/plotting/host-integration)

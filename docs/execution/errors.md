@@ -160,3 +160,8 @@ Initialization failures are separate JavaScript `Error` values with codes such a
 Runtime errors are data-rich, but not every failure has a source span or call stack. Parser, HIR, and compiler errors are often attached to source spans before execution begins. Runtime builtin errors may only know the builtin name and message unless the VM call site or session source pool can attach more context.
 
 Host integrations should display identifiers and messages prominently, preserve structured fields for programmatic handling, and include formatted diagnostics when a text console view is appropriate.
+
+## Read next
+
+- [Parallel Execution](/docs/runtime/execution/parallel)
+- [Remote Execution](/docs/runtime/execution/remote)

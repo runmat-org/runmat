@@ -1,5 +1,5 @@
 ---
-description: Choose .fea outputs for large studies: field outputs publish a manifest with partitions read independently, and reductions publish a compact value with evidence.
+description: "Choose .fea outputs for large studies: field outputs publish a manifest with partitions read independently, and reductions publish a compact value with evidence."
 keywords: [large results, field output, partitions, manifest, reductions, result reading]
 doc_type: guide
 ---
@@ -41,3 +41,8 @@ For each published object, retain the study, analysis, field, sample, mesh, work
 receipt identities. A result is not complete merely because its data array exists. Verify terminal
 status, formulation identity, convergence and balance, recovery method, partition completeness,
 and source attribution before downstream use.
+
+## Read next
+
+- [Geometry](../../geometry.md)
+- [Meshing](../../meshing.md)

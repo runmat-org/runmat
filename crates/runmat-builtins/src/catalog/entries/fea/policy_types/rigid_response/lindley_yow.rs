@@ -61,7 +61,7 @@ const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(Constru
         ),
     ],
     links: &[
-        page("Build a modal response-spectrum study", "/docs/simulation/language/guides/modal-and-response-spectrum-study"),
+        page("Build a modal response-spectrum study", "/docs/simulation/guides/modal-and-response-spectrum-study"),
         page("Procedure sequences, observations, and accuracy", "/docs/simulation/study-contracts"),
     ],
     implementation: &[source(

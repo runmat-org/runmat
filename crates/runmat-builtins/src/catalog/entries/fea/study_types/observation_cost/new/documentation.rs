@@ -43,7 +43,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation =
         faqs: &[BuiltinDocumentationFaq { question: "What happens if my estimate is too low?", answer: "Planning rejects the study before the solve starts instead of overrunning the declared budget." }, BuiltinDocumentationFaq { question: "Can I pass byte counts as `int64`?", answer: "Yes. All eight integer classes are accepted exactly." }],
         links: &[
             BuiltinDocumentationLink { label: "Procedure sequences, observations, and accuracy", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/study-contracts") },
-            BuiltinDocumentationLink { label: "Outputs, fields, and observations", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/language/outputs-fields-and-observations") },
+            BuiltinDocumentationLink { label: "Outputs, fields, and observations", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/studies/outputs-fields-and-observations") },
         ],
         implementation: &[BuiltinDocumentationLink { label: "Implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/fea/observations/storage.rs") }],
         verification: &[

@@ -67,3 +67,8 @@ The session derives display behavior from HIR statements and VM layout:
 - Some builtins suppress automatic output even without a semicolon.
 
 This policy lives above the VM. The VM executes bytecode and mutates slots; the session decides what becomes display output, what updates `ans`, and what is hidden from the public `RuntimeFlow`.
+
+## Read next
+
+- [Variable Inspection](/docs/runtime/session/variable-inspection)
+- [Workspace Replay](/docs/runtime/session/workspace-replay)

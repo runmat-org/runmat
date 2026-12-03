@@ -146,3 +146,8 @@ An assembly feature takes a closed region of an assembly sketch as its profile, 
   - Right-click a sketch for **Edit sketch**, **Suppress** and **Delete**.
 
 The agent and the command line run the same commands: `assembly.sketch` with `values.plane`, then each `sketch.*` tool with `values.sketch` naming the sketch.
+
+## Read next
+
+- [Assembly features](/docs/mcad/assembly/features)
+- [Exploded views](/docs/mcad/assembly/exploded-views)

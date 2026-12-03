@@ -58,7 +58,7 @@ assembly hinge {
 
 ## Occurrences
 
-`instance <occurrence> : <design> = { … }` places a part or assembly that an import at the top of the file gives; see [Folders, modules and imports](/docs/design-language/modules). The record holds the occurrence's fields:
+`instance <occurrence> : <design> = { … }` places a part or assembly that an import at the top of the file gives; see [Imports, modules and materials](/docs/rml/imports-and-modules). The record holds the occurrence's fields:
 
 | Field | Meaning |
 |---|---|
@@ -106,7 +106,7 @@ Publishing frames from the parts (`mate_connector` features) keeps an assembly's
 
 The command writes, for example:
 
-```
+```text
 connector mount = { occurrence = [{ name = block }], anchor = { anchor = published, name = mate_face1 }, offset = { translation = [0 mm, 0 mm, 5 mm], rotation = { rotation = axis_angle, axis = [0, 0, 1], angle = 90 deg } }, flip = true }
 ```
 
@@ -116,7 +116,7 @@ The Outline lists the connectors under **Mate connectors**, each with its compon
 
 An assembly publishes frames for the assemblies that use it, as a part does. A parent mates to a published name with `{ anchor = published, name = <name> }` on a connector of the sub-assembly occurrence, so the parent keeps working when the sub-assembly's insides change.
 
-```
+```text
 publish mount = { target = { publishes = connector, connector = flange_c1 } }
 publish body = { target = { publishes = occurrence, path = [{ name = housing }] } }
 ```
@@ -215,3 +215,8 @@ mate cross = { kind = { mate = universal_joint }, a = input_yoke, b = output_yok
 | `cad.asm.limit_active` | a mate rests on its range limit |
 | `cad.asm.mate_not_converged` | the solve could not satisfy the mates around one |
 | `cad.asm.unknown_connector` | a mate uses a connector the assembly does not declare |
+
+## Read next
+
+- [Patterns, mirrors and fasteners](/docs/mcad/assembly/patterns-and-mirrors)
+- [Sketches in an assembly](/docs/mcad/assembly/sketches)

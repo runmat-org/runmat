@@ -44,7 +44,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation =
         faqs: &[BuiltinDocumentationFaq { question: "What if the event happens several times?", answer: "Each occurrence is a separate sample with its own attribution." }, BuiltinDocumentationFaq { question: "Can I take the maximum over event samples?", answer: "Not with a series reduction, because the inventory may be empty. Reduce a separate, nonempty history instead." }],
         links: &[
             BuiltinDocumentationLink { label: "Procedure sequences, observations, and accuracy", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/study-contracts") },
-            BuiltinDocumentationLink { label: "Outputs, fields, and observations", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/language/outputs-fields-and-observations") },
+            BuiltinDocumentationLink { label: "Outputs, fields, and observations", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/studies/outputs-fields-and-observations") },
         ],
         implementation: &[BuiltinDocumentationLink { label: "Implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/fea/observations/sampling.rs") }],
         verification: &[

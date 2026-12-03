@@ -213,3 +213,8 @@ IPC-2141A forms inside their stated ranges.
 The parameters are quasi-static. They hold while the cross-section is small compared with
 the wavelength in the dielectric, which covers board traces well into the gigahertz range;
 dispersion of $\varepsilon_\text{eff}$ at higher frequencies and loss are not included.
+
+## Read next
+
+- [Acoustics](./acoustic.md)
+- [Fluid flow](./fluid.md)

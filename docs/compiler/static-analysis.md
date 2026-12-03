@@ -132,3 +132,8 @@ Key Builder Functions:
 - `lower_function_body`: Entry point that initializes the `BlockLoweringEnv` and creates the first `BasicBlock`
 - `lower_block_from`: Recursive function that handles statement-by-statement lowering. When it encounters control-flow (like `If` or `Await`), it splits the current block and creates continuations
 - `lower_continuation_target`: Manages the "continuation-passing" style of the builder, ensuring that the code following a block (like the code after an `if/end`) is correctly linked via a `Goto` terminator
+
+## Read next
+
+- [Virtual Machine (VM)](/docs/runtime/vm)
+- [Bytecode Compilation](/docs/runtime/vm/bytecode)

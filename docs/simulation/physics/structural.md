@@ -5,7 +5,7 @@ forced vibration, shock response, buckling, and nonlinear load paths. RunMat kee
 model independent from meshing and execution: geometry defines regions, the mesh discretizes them,
 the model assigns materials, sections, supports, and loads, and the study chooses a procedure graph.
 
-The typed `.fea` language covers the complete structural procedure set described on this page, and
+A `.fea` study, written in RunMat Model Language (RML), covers the complete structural procedure set described on this page, and
 the native `.fea` execution path runs it. Each result records the actual formulation, operator
 identities, backend, convergence, residual, and recovery evidence.
 
@@ -384,3 +384,8 @@ decision.
 
 Continue with [meshing](../meshing), [study contracts](../study-contracts),
 [verification and validation](../validation), and [result evidence](../evidence).
+
+## Read next
+
+- [Thermal](./thermal.md)
+- [Electromagnetic](./electromagnetic.md)

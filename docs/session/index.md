@@ -63,3 +63,8 @@ flowchart TD
 | [Host Integration](/docs/runtime/session/host-integration) | CLI, WASM/TypeScript, notebook, editor, and lifecycle responsibilities. |
 
 For the compiler stages inside `compile_input`, see [Compilation Pipeline](/docs/runtime/compiler). For bytecode execution details, see [VM Interpreter & Bytecode](/docs/runtime/vm). For native execution, see [JIT Compiler](/docs/runtime/jit).
+
+## Read next
+
+- [Execution Requests](/docs/runtime/session/execution-requests)
+- [Workspace State](/docs/runtime/session/workspace)

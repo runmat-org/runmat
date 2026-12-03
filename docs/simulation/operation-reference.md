@@ -96,3 +96,8 @@ Typed `.fea` source checking and native root execution use their public source/r
 Source/module revision, exact geometry, mesh request, compiled properties, procedure workloads, generated inputs, outputs, and execution artifacts each have separate canonical identities. Physical paths, process ids, worker ids, queue names, retry attempts, and timings do not enter the placement-neutral study identity.
 
 Errors are structured by phase and stable code. Syntax/type/topology/model errors are distinct from unavailable capabilities, exact-geometry admission, meshing quality/budget failures, scheduler failures, numerical failures, cancelled work, and result-publication or reconstruction failures. Callers should branch on the stable code/status and present the accompanying message and source span or evidence witness.
+
+## Read next
+
+- [Geometry features and AP242](./language/reference/geometry-features-and-ap242.md)
+- [Constraints, loads and interfaces](./language/reference/constraints-loads-and-interfaces.md)

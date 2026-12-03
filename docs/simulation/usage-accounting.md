@@ -136,3 +136,8 @@ not a guarantee about every house model or a measured release claim.
 The per-algorithm schedules (meshing predicates, sparse LLT and LDLT, iterative
 solvers, structural result recovery and transient integration) are in
 [How each operation is counted](./usage-accounting-reference.md).
+
+## Read next
+
+- [How each operation is counted](./usage-accounting-reference.md)
+- [Declarations](./language/reference/declarations.md)

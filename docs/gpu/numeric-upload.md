@@ -17,3 +17,8 @@ The default raw hook adapts legacy real-double and real-integer uploads. It reje
 `InvalidNumericUploadResult` identifies a malformed result or borrowed alias. `is_invalid_numeric_upload_result` recognizes that error through an `anyhow::Error`. It is an execution failure, not an unsupported-operation signal, and must not be swallowed by a host fallback. `NumericUploadError::Provider` retains the platform-aware execution error and its original cause through automatic placement.
 
 Only a certified pre-effect `UnsupportedProviderOperation` permits numerical fallback. Call `after_effect()` when an error follows allocation, staging or submission; call `with_unproven_effects()` when a delegated hook does not establish whether effects occurred. Both dispositions prevent replay even if a nested cause requests fallback. Unknown timing remains distinct from a known completed effect. In WGPU, numeric uploads mark the actual buffer-creation boundary and preserve terminal failures from the observed completion fence.
+
+## Read next
+
+- [Plotting System](/docs/runtime/plotting)
+- [Figure State & Handles](/docs/runtime/plotting/state-and-handles)

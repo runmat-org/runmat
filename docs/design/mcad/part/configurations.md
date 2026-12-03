@@ -52,4 +52,9 @@ A configuration that names an input, a feature or a parameter the part does not 
 
 ## Configurations and runs
 
-A configuration is part of the design. To try input values without adding one, use a run: `design.inspect` with `set` regenerates the part with input values for one run and leaves the file unchanged. See [Agent tools and the command line](/docs/design-language/agent-and-cli#inputs-for-one-run).
+A configuration is part of the design. To try input values without adding one, use a run: `design.inspect` with `set` regenerates the part with input values for one run and leaves the file unchanged. See [Formatting, editor and agent tools](/docs/rml/tools#inputs-for-one-run).
+
+## Read next
+
+- [Occurrences and mates](/docs/mcad/assembly/mates)
+- [Patterns, mirrors and fasteners](/docs/mcad/assembly/patterns-and-mirrors)

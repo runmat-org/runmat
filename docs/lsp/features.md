@@ -86,3 +86,8 @@ The native server advertises incremental text sync, hover, definition, reference
 The WASM API exposes the same core operations as direct functions: `open_document`, `change_document`, `close_document`, `diagnostics`, `completion`, `hover`, `definition`, `references`, `signature_help`, `semantic_tokens`, `document_symbols`, `workspace_symbols_all`, `formatting`, and `setCompatMode`.
 
 Neither host exposes rename, code actions, inlay hints, or range semantic tokens.
+
+## Read next
+
+- [Authoring Builtins](/docs/runtime/builtins/authoring)
+- [Native Extension ABI](/docs/runtime/development/extensions)

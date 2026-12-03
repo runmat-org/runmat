@@ -285,3 +285,8 @@ Errors list first, then warnings, then notes. A note is something the layout set
 ## Not yet built
 
 - **Drawing standards:** ISO and ASME presets for line weights, text, arrowheads and tolerance display [not yet in the current release](pending:design.mcad.drawing.standards).
+
+## Read next
+
+- [Evaluate](/docs/mcad/evaluate)
+- [Import and export](/docs/mcad/import-export)

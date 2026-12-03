@@ -95,3 +95,8 @@ its Joule power matches $I^2R(T)$ integrated along the bar.
 See [electromagnetics](./electromagnetic), [heat transfer](./thermal),
 [electromagnetic loads](../loads/electromagnetic), [thermal loads](../loads/thermal), and
 [current status](../validation/status.md).
+
+## Read next
+
+- [Conjugate heat transfer](./conjugate-heat-transfer.md)
+- [Fluid–structure](./fluid-structure-interaction.md)

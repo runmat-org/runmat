@@ -30,3 +30,8 @@ RUST_TEST_THREADS=1 cargo test --all-targets --all-features
 ```
 
 For narrow changes, run the focused crate or integration test first, then expand to the baseline when the change touches shared runtime behavior.
+
+## Read next
+
+- [Build System](/docs/runtime/development/build-system)
+- [Supported Architectures](/docs/runtime/development/supported-architectures)

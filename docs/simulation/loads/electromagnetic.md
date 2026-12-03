@@ -419,3 +419,8 @@ current.
 Further reading: [electromagnetic constraints](../constraints/electromagnetic),
 [electromagnetic studies](../physics/electromagnetic), and
 [electrothermal analysis](../physics/electrothermal).
+
+## Read next
+
+- [Acoustic loads](./acoustic.md)
+- [Fluid loads](./fluid.md)

@@ -1,7 +1,7 @@
 # Telemetry
 
 User-owned OpenTelemetry collector export is a separate facility configured by
-`[logging.otel]`; see [the logging host contract](../../crates/runmat-logging/README.md).
+`[logging.otel]`; see [collector export in Configuration](/docs/runtime/getting-started/config#runtimeloggingotel).
 Its traces/logs switch and this product-telemetry switch do not affect each other.
 
 RunMat telemetry exists to answer a small set of product and runtime health questions: whether installs are succeeding by OS and architecture, how often acceleration and JIT execution are active, and where parser, compiler, runtime, GPU, or fusion failures happen often enough to prioritize.
@@ -169,3 +169,8 @@ For browser hosts, pass `telemetryConsent: false` to `initRunMat`.
 For source builds, leaving `RUNMAT_TELEMETRY_KEY` unset and keeping `require_ingestion_key = true` prevents delivery to the hosted collector. To remove the local anonymous ID, delete `~/.runmat/telemetry_id`.
 
 Telemetry can be re-enabled by setting `enabled = true`, passing `telemetryConsent: true`, or building with an ingestion key when hosted delivery is intended.
+
+## Read next
+
+- [Changelog](/docs/changelog)
+- [Terms of Service](/docs/terms)

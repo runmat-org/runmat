@@ -2,7 +2,7 @@
 
 RunMat reads project metadata and runtime settings from `runmat.toml` or `runmat.json`. User settings supply defaults for fields a project leaves unset; environment variables and CLI arguments can override them.
 
-For a user-facing guide to project layout, source roots, dependencies, and named entrypoints, see [Projects](/docs/runtime/getting-started/projects). This page is the reference for manifest and runtime settings.
+For a user-facing guide to project layout, source roots, dependencies, and named entrypoints, see [Projects](/docs/get-started/projects). This page is the reference for manifest and runtime settings.
 
 ## Configuration Resolution Order
 
@@ -213,7 +213,7 @@ The table name must match the module name recorded by the manifest. The filename
 | `timeout_ms` | positive integer | unset | — | Terminates the isolated native-library host when one invocation exceeds the configured duration. An unset value applies no automatic invocation deadline; cancellation still terminates the host. |
 | `timeout` | table | unset | `{ secs = ..., nanos = ... }` | An exact-duration alternative to `timeout_ms`. The duration must be positive and `nanos` must be below 1,000,000,000. Specify only one timeout representation. |
 
-Process isolation contains native crashes and hangs but does not reduce the library's operating-system permissions. Packaged standalone programs and distributed workers always use the process boundary. See [Native Library Interfaces](/docs/execution/native-libraries) for preparation, packaging, callbacks, and pointer lifetime behavior.
+Process isolation contains native crashes and hangs but does not reduce the library's operating-system permissions. Packaged standalone programs and distributed workers always use the process boundary. See [Native Library Interfaces](/docs/interop/c-and-cpp) for preparation, packaging, callbacks, and pointer lifetime behavior.
 
 ### `[runtime.foreign.java]`
 
@@ -227,7 +227,7 @@ Process isolation contains native crashes and hangs but does not reduce the libr
 
 RunMat starts Java lazily on the first operation that needs the JVM. `jenv` reports the selected installation and load state without starting it, and `javaclasspath` can inspect the configured project and dynamic layers. A process can host only one JVM configuration; a later session must use the same installation and startup options once Java has started.
 
-The Desktop host enables `javaObjectEDT` and `javaMethodEDT` for synchronous AWT Event Dispatch Thread calls. CLI, server, and browser sessions reject EDT operations explicitly. See [Java Interoperability](/docs/runtime/execution/java) for value conversion, classloader, callback, and EDT behavior.
+The Desktop host enables `javaObjectEDT` and `javaMethodEDT` for synchronous AWT Event Dispatch Thread calls. CLI, server, and browser sessions reject EDT operations explicitly. See [Java Interoperability](/docs/interop/java) for value conversion, classloader, callback, and EDT behavior.
 
 Use `[java-artifacts.<name>]` for JARs that are part of the project rather than local machine configuration. Each entry has one project-relative `path`; RunMat freezes its exact bytes for package, native compilation, and remote execution:
 
@@ -258,7 +258,7 @@ path = "python/analysis-1.0-py3-none-any.whl"
 module = "analysis"
 ```
 
-RunMat freezes and revalidates declared wheels, carries them through packages, native compilation, and remote execution, and materializes them into a session-owned import root. Native wheels remain target-specific. Browser/WASM products reject native CPython requirements before execution. See [Python Interoperability](/docs/runtime/execution/python) for value conversion, isolation, callbacks, datetime behavior, and packaging details.
+RunMat freezes and revalidates declared wheels, carries them through packages, native compilation, and remote execution, and materializes them into a session-owned import root. Native wheels remain target-specific. Browser/WASM products reject native CPython requirements before execution. See [Python Interoperability](/docs/interop/python) for value conversion, isolation, callbacks, datetime behavior, and packaging details.
 
 The isolated extension host contains crashes and can be terminated on cancellation or timeout, but it is not an operating-system security sandbox. An admitted native module has the extension-host process's permissions. Use `unmanifested = "deny"` when only exact, manifest-bound RunMat artifacts should be allowed.
 
@@ -580,3 +580,8 @@ require_ingestion_key = true
 level = "warn"
 debug = false
 ```
+
+## Read next
+
+- [Values & Type Model](/docs/runtime/values)
+- [Functions](/docs/runtime/functions)

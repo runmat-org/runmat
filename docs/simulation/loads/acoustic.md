@@ -517,3 +517,8 @@ sign convention.
 Further reading: [acoustic constraints](../constraints/acoustic),
 [acoustic studies](../physics/acoustic), and
 [fluid–structure interaction](../physics/fluid-structure-interaction).
+
+## Read next
+
+- [Fluid loads](./fluid.md)
+- [Constraints](../constraints/index.md)

@@ -1,5 +1,5 @@
 ---
-description: Reference checks for RunMat electromagnetics analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result.
+description: "Reference checks for RunMat electromagnetics analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result."
 keywords: [electromagnetics validation, verification, reference solution, mesh convergence, FEA accuracy]
 doc_type: validation
 generated: node scripts/docs/generate-pages.mjs
@@ -185,3 +185,8 @@ Tests: `microstrip_and_stripline_agree_with_ipc_2141a_inside_their_ranges`.
 **Result.** Passed (1 test) in the evidence run of 2026-11-19.
 
 Tests: `microstrip_impedance_converges_with_the_mesh_and_enclosure`.
+
+## Read next
+
+- [Acoustics validation](./acoustic.md)
+- [Validation methodology](./methodology.md)

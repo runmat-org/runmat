@@ -8,7 +8,7 @@ syntax you would in MATLAB.
 A class is defined in its own file named after the class: a class `Vec2` lives in
 `Vec2.m`. RunMat discovers class files from your project's source roots, so once `Vec2.m`
 is on the path you can construct and use `Vec2` from any script or function. See
-[Projects](/docs/runtime/getting-started/projects) for how source roots and packages are
+[Projects](/docs/get-started/projects) for how source roots and packages are
 resolved.
 
 ## A first class
@@ -508,3 +508,8 @@ For how `classdef` fits into RunMat's broader MATLAB compatibility, see
 [MATLAB Language Compatability](/docs/runtime/matlab-compatibility). For the
 runtime internals of object dispatch, see
 [Callable Resolution & Function Dispatch](/docs/runtime/vm/dispatch).
+
+## Read next
+
+- [Glossary](/docs/runtime/glossary)
+- [Module Composition](/docs/runtime/compiler/modules)

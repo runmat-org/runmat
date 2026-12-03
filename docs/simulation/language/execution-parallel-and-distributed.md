@@ -153,3 +153,8 @@ The same classifier serves compilation and classification validation; validation
 the complete rows merely to recompute rank. The profile covers requested Rust heap slots, not
 allocator overhead, process RSS, diagnostic strings, authored constraint expansion or observation
 resolution. Whole-task admission must compose those remaining costs before claiming closure.
+
+## Read next
+
+- [Evidence and artifacts](../evidence.md)
+- [Results and trust](../trust.md)

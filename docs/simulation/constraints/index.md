@@ -40,7 +40,7 @@ directly prescribing the primary unknown.
 
 ## Complete essential-constraint catalog
 
-The `.fea` language accepts the following closed set. Family pages provide complete field syntax,
+A `.fea` file accepts the following closed set. Family pages provide complete field syntax,
 equations, examples, conflicts, and verification evidence. If a kind is absent from this table,
 `runmat check` rejects it; RunMat does not reinterpret an unknown constraint as a generic
 penalty.
@@ -339,3 +339,8 @@ identity, invalid quantity or frame, incomplete pair transform, self-pair, nonph
 conflicting ownership, and a procedure that cannot consume the constraint kind. Geometry-dependent
 pair coverage and operator nullspaces are resolved later, but they still fail closed before a result
 is admitted. Solver regularization is not a substitute for a missing physical reference.
+
+## Read next
+
+- [Structural constraints](./structural.md)
+- [Thermal constraints](./thermal.md)

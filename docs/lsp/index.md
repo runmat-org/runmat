@@ -77,3 +77,8 @@ This keeps editor feedback aligned with runtime semantics while keeping idle ana
 | [Editor Features](/docs/runtime/lsp/features) | Hover, completion, signature help, navigation, symbols, formatting, and native/WASM host behavior. |
 
 For compiler internals, see [Compilation Pipeline](/docs/runtime/compiler). For execution after compilation, see [VM Interpreter & Bytecode](/docs/runtime/vm). For browser embedding, see [WASM & TypeScript/JavaScript](/docs/runtime/wasm).
+
+## Read next
+
+- [Diagnostics & Highlighting](/docs/runtime/lsp/diagnostics-and-highlighting)
+- [Editor Features](/docs/runtime/lsp/features)

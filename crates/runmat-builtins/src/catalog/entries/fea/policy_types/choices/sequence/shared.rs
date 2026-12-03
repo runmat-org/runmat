@@ -37,7 +37,7 @@ pub(super) const LINKS: &[BuiltinDocumentationLink] = &[
     ),
     page(
         "Studies, analyses, and state",
-        "/docs/simulation/language/studies-analyses-and-state",
+        "/docs/simulation/studies/studies-analyses-and-state",
     ),
 ];
 pub(super) const IMPLEMENTATION: &[BuiltinDocumentationLink] = &[

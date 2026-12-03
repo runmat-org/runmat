@@ -178,6 +178,32 @@
       "area": "ecad",
       "status": "pending",
       "acceptance": "A board study solves each controlled line's cross-section (from the pcb source's lines) for Z0, Zdiff, delay and per-length L and C, and the layer-stack view shows the solved value beside the closed form."
+    },
+    {
+      "id": "design.tools.desktop-convert",
+      "title": "Desktop Convert for 0.7.2 projects",
+      "kind": "tooling",
+      "area": "tooling",
+      "status": "pending",
+      "acceptance": "Opening a project with 0.7.2-format files offers Convert; Desktop converts every file in one pass, shows the pass as one reviewable change, and checks the project."
+    },
+    {
+      "id": "design.language.interop-values",
+      "title": "Design values from .m wrappers that call interop libraries",
+      "kind": "language",
+      "area": "language",
+      "status": "release",
+      "acceptance": "`runmat check` of a .part whose `let` calls a .m wrapper that calls Python (`py.*`) regenerates the part.",
+      "landed_in": "0.7.3"
+    },
+    {
+      "id": "design.language.interop-signals",
+      "title": ".fea generated signals from .m wrappers that call MEX or other interop code",
+      "kind": "language",
+      "area": "language",
+      "status": "release",
+      "acceptance": "`runmat check` admits a generated signal whose generator is a .m wrapper that calls a MEX function, and each sampling evaluates every chunk twice and fails with `fea.signal.generator_nondeterministic` when the results differ.",
+      "landed_in": "0.7.3"
     }
   ]
 }

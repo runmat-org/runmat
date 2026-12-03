@@ -47,7 +47,7 @@ study bracket_static {
 ```
 
 The corresponding object constructors below expose the canonical contract in more detail. See the
-[`.fea` language guide](./language) when editing a study file and use this page when you need the
+[`.fea` file guide](./language) when editing a study file and use this page when you need the
 exact sequence, observation, accuracy, or restart objects.
 
 ## Complete Static Sequence
@@ -526,7 +526,7 @@ fails when a resource ceiling is reached. A residual bound is not a field-error 
 temporal or reference criteria when a result needs that evidence.
 Structural modal and prestressed modal steps replace that bound with a backward-error bound of
 1e-12 on every mode, and publish both the backward error and the relative residual of each mode.
-The [algebraic accuracy](language/reference/procedures.md#algebraic-accuracy) section of the
+The [algebraic accuracy](./language/reference/procedures.md#algebraic-accuracy) section of the
 procedures reference lists the measure each procedure checks and the numbers it publishes.
 Response-spectrum and random-response steps evaluate their typed whole-result evidence at the
 portable execution boundary. A blocked accuracy gate prevents terminal semantic-state
@@ -631,3 +631,8 @@ ordered terminal statuses, and complete reference inventory without reading succ
 closures. A consumer may then materialize one study by authored index; only that study's mesh,
 fields, observations, histories, and evidence are fetched. Full sweep materialization is an explicit
 convenience operation over the same selective interface, not a requirement imposed by the driver.
+
+## Read next
+
+- [Inputs, sweeps and cases](./language/inputs-sweeps-and-cases.md)
+- [Outputs, fields and observations](./language/outputs-fields-and-observations.md)

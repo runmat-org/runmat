@@ -185,3 +185,8 @@ Generated C-to-Fortran gateways are tracked separately because a successful link
 | Macro changes | `cargo test -p runmat-macros --test compile` | Full macro crate tests |
 
 Before merging a broad runtime change, run the full baseline or let CI confirm it on the target runners.
+
+## Read next
+
+- [Benchmarking](/docs/runtime/development/benchmarking)
+- [Telemetry](/docs/runtime/development/telemetry)

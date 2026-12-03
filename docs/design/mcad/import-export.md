@@ -26,7 +26,7 @@ Direct edits (`direct.move_faces`, `direct.replace_faces`, `direct.delete_faces`
 
 For a 60 x 40 x 10 mm plate with two holes and two rounded corners, the import
 
-```
+```text
 feature step = import(source = "supplier/plate.step", digest = sha256_9f2c…)
 ```
 
@@ -72,3 +72,8 @@ Region labels become STEP face names, which is how a study selects them: a regio
 ## Studies of a design
 
 A study reads a part or an assembly's exported STEP today. A `.fea` geometry that names the design directly, `geometry arm { part = arm, inputs = { length = 92 mm } }`, regenerates it at the given inputs with no export step [not yet in the current release](pending:design.fea.part-geometry).
+
+## Read next
+
+- [Scripting and sweeps](/docs/mcad/scripting)
+- [Draw a schematic](/docs/ecad/guides/draw-a-schematic)

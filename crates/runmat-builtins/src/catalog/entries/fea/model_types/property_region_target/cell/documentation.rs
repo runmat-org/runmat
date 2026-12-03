@@ -47,7 +47,7 @@ const LINKS: &[BuiltinDocumentationLink] = &[
     BuiltinDocumentationLink {
         label: "Geometry, models, and assignments",
         target: BuiltinDocumentationLinkTarget::Documentation(
-            "/docs/simulation/language/geometry-models-and-assignments",
+            "/docs/simulation/studies/geometry-models-and-assignments",
         ),
     },
     BuiltinDocumentationLink {

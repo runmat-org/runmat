@@ -77,3 +77,8 @@ For a representative workflow:
 7. Test intentional unsupported capability paths and verify they fail at resolution rather than later execution.
 
 Large-toolbox validation should record the upstream repository and commit, source/test file counts, exact root mapping, selected clean analysis and execution probes, lock/graph/source revisions, cache restoration result, browser result, and known language compatibility exclusions. Do not claim the entire upstream test suite is supported based on one smoke function.
+
+## Read next
+
+- [Packages in CI](/docs/runtime/packages/ci)
+- [Compilation Pipeline](/docs/runtime/compiler)

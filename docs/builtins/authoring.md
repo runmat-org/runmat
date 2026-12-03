@@ -184,3 +184,8 @@ When adding or changing a builtin:
 4. Run catalog validation, the affected example inventory, native/WASM parity, and any declared provider or host harness.
 5. Regenerate product documentation and confirm that a second generation has no diff.
 6. Update broader runtime guides only when the change affects concepts beyond the builtin reference page.
+
+## Read next
+
+- [Native Extension ABI](/docs/runtime/development/extensions)
+- [Development](/docs/runtime/development)

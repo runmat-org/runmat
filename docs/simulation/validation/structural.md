@@ -1,5 +1,5 @@
 ---
-description: Reference checks for RunMat structural mechanics analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result.
+description: "Reference checks for RunMat structural mechanics analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result."
 keywords: [structural mechanics validation, verification, reference solution, mesh convergence, FEA accuracy]
 doc_type: validation
 generated: node scripts/docs/generate-pages.mjs
@@ -230,3 +230,8 @@ Tests: `physical_newton_matches_independent_uniaxial_plastic_bar_and_cold_restar
 **Result.** Passed (3 tests) in the evidence run of 2026-11-08.
 
 Tests: `fresh_tet10_integration_trajectories_meet_original_eight_step_exactness`, `manufactured_fully_yielded_cube_refines_and_checks_load_step_sensitivity`, `manufactured_fully_yielded_tet10_cube_is_exact_on_both_load_schedules`.
+
+## Read next
+
+- [Heat transfer validation](./thermal.md)
+- [Validation methodology](./methodology.md)

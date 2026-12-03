@@ -138,3 +138,8 @@ Object call and indexing paths use the same callable machinery once they have pr
 Instance method dispatch checks class metadata, rejects invalid static/private access, and prepends the receiver when invoking the resolved method. If metadata lookup does not produce a method, the VM can try a qualified `Class.member` external identity, a bare-name fallback, or a `getfield`-style member access path depending on the receiver and policy.
 
 This is why callable dispatch and indexing are linked: object `subsref`/`subsasgn`, method handles, member access, and cell/object argument expansion all converge on `CallableDescriptor`, semantic hooks, and runtime built-in invocation.
+
+## Read next
+
+- [JIT Compiler](/docs/runtime/jit)
+- [JIT Pipeline](/docs/runtime/jit/pipeline)

@@ -112,3 +112,8 @@ because field retention can dominate storage.
 Independent sweep cases may execute concurrently locally or as cluster fan-out. That is different
 from partitioning one numerical operator across workers. The sweep definition remains the same in
 both placements, and results are restored to canonical case order before publication.
+
+## Read next
+
+- [Outputs, fields and observations](./outputs-fields-and-observations.md)
+- [Overview](../physics/index.md)

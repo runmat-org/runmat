@@ -645,7 +645,7 @@ A major compiler and runtime revision. RunMat now resolves MATLAB language seman
 ### Runtime
 
 #### Added
-- Add [project composition](https://runmat.com/docs/runtime/getting-started/projects) — `runmat.toml` and `runmat.json` manifests declare the package, source roots, local dependencies, and named entrypoints runnable through `runmat run <name>`, with source-root, package-folder (`+pkg`), class-folder (`@Class`), and private-helper discovery
+- Add [project composition](https://runmat.com/docs/get-started/projects) — `runmat.toml` and `runmat.json` manifests declare the package, source roots, local dependencies, and named entrypoints runnable through `runmat run <name>`, with source-root, package-folder (`+pkg`), class-folder (`@Class`), and private-helper discovery
 - Add source [`classdef`](https://runmat.com/docs/runtime/classes) objects — class source now produces real runtime objects with constructors, properties, methods, inheritance, access rules, value vs handle behavior, static members, super calls, and custom indexing hooks (`subsref`/`subsasgn`) instead of a struct-like fallback
 - Expand [function](https://runmat.com/docs/runtime/functions) semantics — requested-output-aware calls observable through `nargin`/`nargout`, `varargin`/`varargout`, local functions, nested functions that share parent scope, anonymous functions, captures, recursion, function handles, `feval`, and a supported `arguments` validation subset
 - Add explicit indexing context — reads, assignment targets, deletions, `end`, comma-list reads, function-argument expansion, and overloaded object indexing are resolved as distinct operations before bytecode
@@ -1049,7 +1049,7 @@ _[Fusion engine](https://runmat.com/docs/runtime/gpu/fusion):_
 _August 25, 2025_
 
 #### Added
-- Add [PowerShell installer](https://runmat.com/docs/runtime/getting-started/install) for Windows
+- Add [PowerShell installer](https://runmat.com/docs/get-started/install) for Windows
 
 ---
 

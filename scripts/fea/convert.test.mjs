@@ -1,11 +1,11 @@
-// node --test scripts/fea/convert-074.test.mjs
+// node --test scripts/fea/convert.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { convertFeaSource, convertFile, convertMarkdown, convertRust, declaredDesign, extractMaterials, materialLibraryModule, materialRecord, RULES } from './convert-074.mjs';
+import { convertFeaSource, convertFile, convertMarkdown, convertRust, declaredDesign, extractMaterials, materialLibraryModule, materialRecord, RULES } from './convert.mjs';
 
 test('`none` settings take their named words', () => {
   const { text, rules } = convertFeaSource([
@@ -223,7 +223,7 @@ test('design imports go after the other imports and merge with one of the same p
 });
 
 test('a `.fea` file takes the name its design file declares', () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-074-'));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'rml-convert-'));
   fs.mkdirSync(path.join(folder, 'parts'));
   fs.writeFileSync(path.join(folder, 'parts', 'arm.part'), '// Arm.\npart arm_study {\n}\n');
   const study = path.join(folder, 'study.fea');
@@ -331,7 +331,7 @@ test('a material library becomes a `.module` and its importers name it', () => {
     materialLibraryModule('import { base } from "./base.fea"\nmaterial steel {\n    elastic { youngs_modulus = 200 GPa }\n}\n'),
     'import { base } from "./base.module"\nmaterial steel = {\n    elastic = { youngs_modulus = 200 GPa }\n}\n',
   );
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-074-materials-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rml-convert-materials-'));
   try {
     fs.mkdirSync(path.join(root, 'lib'));
     fs.mkdirSync(path.join(root, 'two'));
@@ -339,7 +339,7 @@ test('a material library becomes a `.module` and its importers name it', () => {
     fs.writeFileSync(path.join(root, 'study.fea'), 'import { aluminum } from "./lib/aluminum.fea"\n\nmaterial steel { mass_density = 7850 kg/m^3 }\n\nmodel m {}\n');
     fs.writeFileSync(path.join(root, 'two/a.fea'), 'model mx {}\nmaterial x { mass_density = 1 kg/m^3 }\n');
     fs.writeFileSync(path.join(root, 'two/b.fea'), 'geometry g {}\nmaterial y { mass_density = 2 kg/m^3 }\n');
-    const script = path.join(path.dirname(new URL(import.meta.url).pathname), 'convert-074.mjs');
+    const script = path.join(path.dirname(new URL(import.meta.url).pathname), 'convert.mjs');
     const check = () => {
       try {
         execFileSync('node', [script, '--check', root], { stdio: 'pipe' });

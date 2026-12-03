@@ -370,3 +370,8 @@ feature lift = direct.move_faces(faces = [feature.body.face.side(s1.l2)], motion
 ```part fragment
 feature pull = direct.move_faces(faces = [feature.body.face.end], motion = offset(distance = 5 mm), keep = [{ keep = parallel, a = feature.body.face.end, b = feature.body.face.start }])
 ```
+
+## Read next
+
+- [Outputs, regions and published values](/docs/mcad/part/regions-and-publish)
+- [Configurations](/docs/mcad/part/configurations)

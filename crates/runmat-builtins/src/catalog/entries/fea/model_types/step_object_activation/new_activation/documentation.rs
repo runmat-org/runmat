@@ -44,7 +44,7 @@ const FAQS: &[BuiltinDocumentationFaq] = &[];
 const LINKS: &[BuiltinDocumentationLink] = &[BuiltinDocumentationLink {
     label: "Studies, analyses, and state",
     target: BuiltinDocumentationLinkTarget::Documentation(
-        "/docs/simulation/language/studies-analyses-and-state",
+        "/docs/simulation/studies/studies-analyses-and-state",
     ),
 }];
 

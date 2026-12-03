@@ -1,4 +1,4 @@
-# Native Library Interfaces
+# C and C++ libraries
 
 RunMat can call functions in native shared libraries through the legacy `loadlibrary` and `calllib` APIs or the modern `clib.*` namespace. Both surfaces use the same normalized prototype metadata, value conversions, callback machinery, pointer lifetime tracking, and session-owned loader.
 
@@ -94,3 +94,8 @@ isolation = "in_process"
 In-process libraries and their pointer resources belong to a dedicated native host thread. Calls use the same bounded value and callback protocol as the process host, with an in-memory transport. The protocol limits each encoded value to 512 MiB. The evaluator remains available to execute callbacks, including callbacks that suspend; no evaluator workspace or GC-owned value is sent to the native thread.
 
 A faulty in-process library can corrupt or terminate RunMat. Cancellation closes its transport and retirement waits for the native thread to exit, including its thread-local destructors. RunMat cannot safely kill a thread stuck in noncooperative C code; an unverified retirement retains its library and private bytes rather than reporting successful cleanup. Use process isolation when calls need crash containment or forcible termination. Exact digests provide identity and tamper detection in both modes; they do not make library code safe. Standalone compiled programs and distributed workers retain process isolation for packaged native interfaces.
+
+## Read next
+
+- [MEX functions](/docs/interop/mex)
+- [Fortran](/docs/interop/fortran)

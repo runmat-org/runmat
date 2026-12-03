@@ -52,3 +52,8 @@ Local writes and runtime workspace effects update invocation-owned state. Only s
 ## WebAssembly
 
 The portable executable manifest and Native IR schema are target-neutral and validated in WASM builds. The Cranelift JIT module and executable-memory lifecycle are native-only. Browser execution keeps the VM/platform executor as its semantic path while sharing compiler facts, runtime services, portable identities, and artifact validation.
+
+## Read next
+
+- [Memory Management](/docs/runtime/gc)
+- [GPU Acceleration & Fusion Engine](/docs/runtime/gpu)

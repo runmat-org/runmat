@@ -1,5 +1,5 @@
 ---
-description: Reference checks for RunMat fluid flow analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result.
+description: "Reference checks for RunMat fluid flow analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result."
 keywords: [fluid flow validation, verification, reference solution, mesh convergence, FEA accuracy]
 doc_type: validation
 generated: node scripts/docs/generate-pages.mjs
@@ -111,3 +111,8 @@ Tests: `original_uniform_acceleration_has_exact_inertia_pressure_and_cold_bindin
 **Result.** Passed (1 test) in the evidence run of 2026-11-08.
 
 Tests: `exponential_translation_pressure_shows_first_order_time_convergence`.
+
+## Read next
+
+- [Thermomechanical validation](./thermomechanical.md)
+- [Validation methodology](./methodology.md)

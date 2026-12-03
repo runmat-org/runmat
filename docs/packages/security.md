@@ -27,3 +27,8 @@ Revoking remote access cannot erase plaintext already lawfully delivered to a na
 ## Reporting Security Issues
 
 Do not publish exploit details, credentials, private artifacts, or recipient material in package metadata or advisories. Use the project’s private security-reporting channel. Preserve the exact package ID, release ID, version, registry origin, lock digest, artifact/tree/release digests, client version, and non-secret diagnostic correlation IDs needed to reproduce the issue.
+
+## Read next
+
+- [Migrating Existing Toolboxes](/docs/runtime/packages/migration)
+- [Packages in CI](/docs/runtime/packages/ci)

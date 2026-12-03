@@ -91,3 +91,8 @@ The amount of parallelism available to `spawn` is determined by the active execu
 Native local filesystem, native remote filesystem, and native HTTP code expose async-shaped APIs but can block internally. The remote filesystem path is still designed for throughput: large reads can be split across worker threads and issued in parallel chunks.
 
 Cancellation is cooperative. `RunMatSession` owns an interrupt flag, resets it for each execution, and installs it into the runtime interrupt hook. Long native calls, provider kernels, filesystem work, or JIT code stop only after control reaches a polling boundary.
+
+## Read next
+
+- [Errors & Diagnostics](/docs/runtime/execution/errors)
+- [Parallel Execution](/docs/runtime/execution/parallel)

@@ -1,5 +1,5 @@
 ---
-description: Reference checks for RunMat thermomechanical analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result.
+description: "Reference checks for RunMat thermomechanical analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result."
 keywords: [thermomechanical validation, verification, reference solution, mesh convergence, FEA accuracy]
 doc_type: validation
 generated: node scripts/docs/generate-pages.mjs
@@ -42,3 +42,8 @@ Each check compares a RunMat result with an independent reference: a closed-form
 **Result.** Passed (2 tests) in the evidence run of 2026-11-08.
 
 Tests: `solved_linear_temperature_recovers_pointwise_stress_and_integrated_energy`, `thermal_eigenstrain_recovery_is_stress_free_for_free_expansion_and_compressive_when_fixed`.
+
+## Read next
+
+- [Electrothermal validation](./electrothermal.md)
+- [Validation methodology](./methodology.md)

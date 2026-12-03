@@ -250,3 +250,8 @@ coefficient. Expansion counts the reference coefficient products and sums plus
 the affine offsets that it applies. Fixed-DOF selection and vector copies have
 no floating-point arithmetic charge. Input validation remains outside these
 numerical batches.
+
+## Read next
+
+- [Declarations](./language/reference/declarations.md)
+- [Procedures](./language/reference/procedures.md)

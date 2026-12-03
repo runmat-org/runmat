@@ -201,3 +201,8 @@ Fallback has two separate correctness obligations:
 Handle metadata distinguishes explicit `gpuArray` construction from automatic promotion. Automatically promoted values may transparently return to the shared runtime path after a feasibility rejection; explicit GPU values retain their user-visible residency contract and are not silently reclassified as automatic values.
 
 For how the VM decides when to invoke provider execution, see [Fusion Engine & Residency Management](/docs/runtime/gpu/fusion).
+
+## Read next
+
+- [Plotting System](/docs/runtime/plotting)
+- [Figure State & Handles](/docs/runtime/plotting/state-and-handles)

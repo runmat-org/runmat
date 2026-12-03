@@ -1,5 +1,5 @@
 ---
-description: Reference checks for RunMat heat transfer analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result.
+description: "Reference checks for RunMat heat transfer analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result."
 keywords: [heat transfer validation, verification, reference solution, mesh convergence, FEA accuracy]
 doc_type: validation
 generated: node scripts/docs/generate-pages.mjs
@@ -111,3 +111,8 @@ Tests: `uniform_ramp_heating_has_continuum_backward_euler_time_convergence`.
 **Result.** Passed (1 test) in the evidence run of 2026-11-08.
 
 Tests: `manufactured_continuum_cooling_retains_first_order_backward_euler_and_power_closure`.
+
+## Read next
+
+- [Electromagnetics validation](./electromagnetic.md)
+- [Validation methodology](./methodology.md)

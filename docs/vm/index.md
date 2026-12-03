@@ -59,3 +59,8 @@ The VM relies on several key structures to manage program data and layout:
 | Bytecode | The top-level container for instructions, spans, and metadata. | crates/runmat-vm/src/bytecode/program.rs |
 | FunctionRegistry | Maps FunctionId to FunctionBytecode for semantic calls. | crates/runmat-vm/src/bytecode/program.rs |
 | VmAssemblyLayout | Maps MIR local IDs to physical VM stack/variable slots. | crates/runmat-vm/src/layout/mod.rs |
+
+## Read next
+
+- [Bytecode Compilation](/docs/runtime/vm/bytecode)
+- [Interpreter Dispatch & Execution Loop](/docs/runtime/vm/interpreter)

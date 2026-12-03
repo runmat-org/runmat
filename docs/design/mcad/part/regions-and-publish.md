@@ -70,7 +70,7 @@ part bracket {
 
 ## Regions
 
-A region names a selection and checks its count. The selection forms and `expect` values are in [Names and selectors](/docs/design-language/names-and-selectors#regions). Regions travel with the geometry: a STEP export names the faces by the region's `label` (or its name), so a study writes `select name "Mounting bores"` and keeps working when the part changes.
+A region names a selection and checks its count. The selection forms and `expect` values are in [Names and selectors](/docs/rml/names-and-selectors#regions). Regions travel with the geometry: a STEP export names the faces by the region's `label` (or its name), so a study writes `select name "Mounting bores"` and keeps working when the part changes.
 
 To add a region in the editor, run **Simulate › Region**. Give it a name, choose the kind (faces, edges, bodies or vertices), pick the items in the viewport and choose how many the region expects. The command writes one `region` line into the part and the region appears in the Outline's Regions folder. Picks of another kind, a name the part already uses, or a count that `expect = exactly_one` does not allow are refused in the bottom strip, and nothing is written.
 
@@ -144,7 +144,7 @@ The check resolves every attachment against the regenerated part and checks the 
 
 A part shows its PMI in the 3D model, with notes and weld symbols beside it (model-based definition). Each annotation is an `annotation` statement in the drawing's annotation form, placed in the model instead of on a sheet. A datum symbol, GD&T frame, dimension, finish or coating names the PMI item it shows, so the part keeps one declaration that its drawings, its model view and STEP AP242 all read. Annotations attach to the part's face and edge names and follow the geometry through every rebuild; one whose reference stops resolving is an error on the annotation.
 
-```runmat
+```text
 part plate {
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
@@ -215,3 +215,8 @@ Select an annotation in the Outline or the model to edit its definition in Prope
 | `supplier_doc` | The target is the supplier's document for the item. |
 
 The item is a feature (`feature.body`), a region, a published name or an output.
+
+## Read next
+
+- [Configurations](/docs/mcad/part/configurations)
+- [Occurrences and mates](/docs/mcad/assembly/mates)

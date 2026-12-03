@@ -1,10 +1,10 @@
 ---
-description: How RunMat design files name faces, edges, bodies, occurrences, pins and nets so references survive edits. Generation names, relational selectors, regions, published names and canonical IDs.
-keywords: [topological naming, face selection, edge selection, canonical names, regions, published names, occurrence paths, designators, pin references, net names]
+description: How RunMat Model Language (RML) files name faces, edges, bodies, occurrences, pins and nets so references survive edits. Generation names, relational selectors, regions, published names and canonical IDs.
+keywords: [.fea references, namespaces, topological naming, face selection, edge selection, canonical names, regions, published names, occurrence paths, designators, pin references, net names]
 ---
-# Names and selectors
+# Names, references and selectors
 
-A reference names what it points at by how the design made it, never by a number the kernel happened to assign. `feature.body.face.end` is the face the `body` extrude made at the end of its extent; `feature.body.face.side(outline.l1)` is the side face the sketch line `l1` swept. When the sketch gains a line or an earlier feature changes, these names still point at the same faces, and a reference that can no longer resolve is an error at the reference, with the features that depend on it.
+In RunMat Model Language (RML), a reference names what it points at by how the design made it, never by a number the kernel happened to assign. `feature.body.face.end` is the face the `body` extrude made at the end of its extent; `feature.body.face.side(outline.l1)` is the side face the sketch line `l1` swept. When the sketch gains a line or an earlier feature changes, these names still point at the same faces, and a reference that can no longer resolve is an error at the reference, with the features that depend on it.
 
 ## Kinds and heads
 
@@ -136,6 +136,34 @@ A circuit names connections by component and pin:
 
 A net inside a repeated sheet takes its instance path: the `FBK` net of the first copy of `ch` is `/ch[0]/FBK` on the board.
 
+## References in .fea files
+
+A `.fea` reference names a declaration and, where it applies, an owned member. Every segment is checked:
+
+```fea fragment
+geometry.bracket
+geometry.bracket.region.support
+material.aluminum
+model.bracket.constraint.fixed_support
+model.response_spectrum.design
+load_case.service
+analysis.static.state.basis
+analysis.static.field.node.displacement
+output.peak_stress
+input.service_load
+```
+
+Namespaces are explicit in references. `mesh.bracket` cannot be confused with the geometry `geometry.bracket` it meshes, or with a model that happens to use the same local name. Nested declarations use their owning namespace, such as `geometry.bracket.region.mounting_face` or `model.bracket.constraint.fixed_support`.
+
+References resolve through lexical scope and the module's imports. An unresolved or ambiguous reference is a check error; nothing is looked up by string at solve time.
+
+Names are identities, not display labels. Rename a declaration through the language server so its references change with it; see [Renaming](/docs/rml/tools#renaming).
+
 ## Canonical IDs
 
 The editor, the agent and the 3D view select items by one canonical ID each, such as `feature.boss`, `mate.m1`, `occurrence.wing/rib@ribs[2]`, `net:GND` or `component:U3`. A selection made in one view is the same selection in every other: picking `U3` on the schematic lights its pads on the board and its body in 3D. Diagnostics name their subject with the same IDs.
+
+## Read next
+
+- [Imports, modules and materials](/docs/rml/imports-and-modules)
+- [Values, units and expressions](/docs/rml/values-and-units)

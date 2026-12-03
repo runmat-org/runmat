@@ -154,3 +154,8 @@ Missing overloads are normalized into stable errors before falling back to nativ
 The indexing layer intentionally separates compile-time plan validation from runtime value validation. Malformed MIR plans fail during bytecode compilation with MIR-specific identifiers such as `RunMat:MirSliceIndexPlanInvalid`. Runtime selector and shape failures are normalized in the interpreter as indexing errors such as invalid selector plans, unsupported selector syntax, shape mismatch, or unsupported base values.
 
 Some MATLAB behaviors are intentionally explicit at these boundaries. Cell brace deletion is rejected through a dedicated unsupported-cell deletion error, and string slice deletion is currently unsupported. GPU slice reads prefer provider-side gather operations but may fall back through host materialization when a direct GPU plan cannot be used.
+
+## Read next
+
+- [Callable Resolution & Function Dispatch](/docs/runtime/vm/dispatch)
+- [JIT Compiler](/docs/runtime/jit)

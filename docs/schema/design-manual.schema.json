@@ -20,7 +20,7 @@
           },
           "route": {
             "type": "string",
-            "pattern": "^/docs/(design-language|mcad|ecad)(/[a-z0-9-]+)*$"
+            "pattern": "^/docs/(rml|mcad|ecad|get-started/first-part|get-started/first-circuit)(/[a-z0-9-]+)*$"
           },
           "title": {
             "type": "string",

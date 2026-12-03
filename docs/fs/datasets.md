@@ -226,3 +226,8 @@ Each path-level call captures the active filesystem provider and working directo
 Datasets are for persistent numeric arrays and metadata. They are not a table format, a general object database, or a replacement for every MAT-file workflow.
 
 For short scripts that need to save and reload a few variables, `save` and `load` are usually the right tool. For arrays that are long-lived, named, sliced, shared, or updated in batches, use a dataset.
+
+## Read next
+
+- [Language Server Protocol (LSP)](/docs/runtime/lsp)
+- [Diagnostics & Highlighting](/docs/runtime/lsp/diagnostics-and-highlighting)

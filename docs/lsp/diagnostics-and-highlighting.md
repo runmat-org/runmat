@@ -82,3 +82,8 @@ When a document URI points into a RunMat project, the server discovers the neare
 - reanalysis of dependent open documents when exported functions change.
 
 If project discovery is unavailable, the server still analyzes the open document and builtins, but cross-file feedback is limited.
+
+## Read next
+
+- [Editor Features](/docs/runtime/lsp/features)
+- [Authoring Builtins](/docs/runtime/builtins/authoring)

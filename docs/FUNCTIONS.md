@@ -37,7 +37,7 @@ A function defined in its own file should be named after the file: `square` live
 `square.m`. Once that file is on a source root, you can call `square` from any script or
 function. RunMat does **not** auto-run a function file when you execute it the way it runs
 a script — the file defines the function, and you call it by name. See
-[Projects](/docs/runtime/getting-started/projects) for how source roots are resolved.
+[Projects](/docs/get-started/projects) for how source roots are resolved.
 
 You can also define **local functions** in the same file, after the code that uses them.
 A script file or a function file may end with a list of additional functions that are
@@ -291,3 +291,8 @@ For how functions fit into RunMat's broader MATLAB compatibility, see
 [MATLAB Language Compatability](/docs/runtime/matlab-compatibility). For how calls
 are resolved and dispatched at runtime, see
 [Callable Resolution & Function Dispatch](/docs/runtime/vm/dispatch).
+
+## Read next
+
+- [Classes (classdef)](/docs/runtime/classes)
+- [Glossary](/docs/runtime/glossary)

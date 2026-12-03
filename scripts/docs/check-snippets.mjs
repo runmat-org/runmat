@@ -1,4 +1,5 @@
-// Runs `runmat check` on every ```fea block in docs/simulation (METHOD §2.4, E-DOC-1).
+// Runs `runmat check` on every ```fea block in docs/simulation and in the shared RunMat Model Language (RML)
+// pages, docs/design/rml, which hold the rules `.fea` shares with every RML file kind (METHOD §2.4, E-DOC-1).
 //
 //   node scripts/docs/check-snippets.mjs --runmat <path-to-runmat> [--legacy-fea] [--only <doc-prefix>] [--json <report>]
 //
@@ -15,7 +16,7 @@
 // Complete snippets resolve relative file paths (CAD files, `.m` generators, imports) against a
 // private copy of docs/simulation/examples, the canonical example package.
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +24,9 @@ import { fencedBlocks, markdownFiles, readText } from "./markdown-scan.mjs";
 
 export function collectSnippets(root, { only } = {}) {
     const snippets = [];
-    for (const file of markdownFiles(root, { skip: ["examples", ".artifacts", "qualification"] })) {
+    const shared = join(root, "../design/rml");
+    const sharedFiles = existsSync(shared) ? markdownFiles(shared).map(file => `../design/rml/${file}`) : [];
+    for (const file of [...markdownFiles(root, { skip: ["examples", ".artifacts", "qualification"] }), ...sharedFiles]) {
         if (only && !file.startsWith(only)) continue;
         for (const block of fencedBlocks(readText(join(root, file)))) {
             if (block.language === "module" && typeof block.attributes.file === "string") {

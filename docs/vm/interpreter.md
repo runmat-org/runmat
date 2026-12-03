@@ -133,3 +133,8 @@ Before entering the loop, the interpreter installs scoped semantic invoker and r
 Those ports are scoped by guards. Bound semantic calls depend on the exact-definition port and retained callable generation being active; an ordinary numeric semantic callback cannot confer that authority. Without the interpreter-installed invoker, a semantic function ID cannot be executed by the runtime layer. Legacy context-free embedding callbacks use distinct `Unscoped*` aliases and unbounded-only adapters, not the selected-context admission route.
 
 From here, call-specific behavior is covered in [Callable Resolution & Function Dispatch](/docs/runtime/vm/dispatch), and indexing-specific behavior is covered in [Indexing Subsystem](/docs/runtime/vm/indexing).
+
+## Read next
+
+- [Indexing Subsystem](/docs/runtime/vm/indexing)
+- [Callable Resolution & Function Dispatch](/docs/runtime/vm/dispatch)

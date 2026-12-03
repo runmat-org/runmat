@@ -1,5 +1,5 @@
 //! The 0.7.4 syntax conversion keeps every design's meaning: each design file in the corpus
-//! resolves to the same model after `scripts/design/convert-074.mjs` rewrote it.
+//! resolves to the same model after `scripts/design/convert.mjs` rewrote it.
 //!
 //! `syntax_074/equivalence.tsv` holds one line per file: its path under its corpus root and a
 //! digest of its resolved model, recorded with the 0.7.2 parser before the conversion. Each

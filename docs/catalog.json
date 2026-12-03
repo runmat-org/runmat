@@ -15,11 +15,15 @@
     },
     {
       "id": "doc:runtime/getting-started/hello-world",
-      "path": "docs/getting-started/hello-world.md"
+      "path": "docs/getting-started/first-math-script.md"
     },
     {
       "id": "doc:runtime/getting-started/config",
       "path": "docs/getting-started/config.md"
+    },
+    {
+      "id": "doc:math",
+      "path": "docs/math.md"
     },
     {
       "id": "doc:runtime/matlab-compatibility",
@@ -100,6 +104,10 @@
     {
       "id": "doc:runtime/gpu/wgpu",
       "path": "docs/gpu/wgpu.md"
+    },
+    {
+      "id": "doc:runtime/gpu/numeric-upload",
+      "path": "docs/gpu/numeric-upload.md"
     },
     {
       "id": "doc:runtime/plotting",
@@ -298,14 +306,6 @@
       "path": "docs/simulation/language/index.md"
     },
     {
-      "id": "doc:fea/language/files-modules-and-imports",
-      "path": "docs/simulation/language/files-modules-and-imports.md"
-    },
-    {
-      "id": "doc:fea/language/types-units-and-expressions",
-      "path": "docs/simulation/language/types-units-and-expressions.md"
-    },
-    {
       "id": "doc:fea/language/geometry-models-and-assignments",
       "path": "docs/simulation/language/geometry-models-and-assignments.md"
     },
@@ -324,18 +324,6 @@
     {
       "id": "doc:fea/language/execution-parallel-and-distributed",
       "path": "docs/simulation/language/execution-parallel-and-distributed.md"
-    },
-    {
-      "id": "doc:fea/language/runmat-function-integration",
-      "path": "docs/simulation/language/runmat-function-integration.md"
-    },
-    {
-      "id": "doc:fea/language/diagnostics-and-tooling",
-      "path": "docs/simulation/language/diagnostics-and-tooling.md"
-    },
-    {
-      "id": "doc:fea/language/converting-to-074",
-      "path": "docs/simulation/language/converting-to-074.md"
     },
     {
       "id": "doc:fea/language/guides/first-static-study",
@@ -364,10 +352,6 @@
     {
       "id": "doc:fea/language/guides/publishing-and-reading-large-results",
       "path": "docs/simulation/language/guides/publishing-and-reading-large-results.md"
-    },
-    {
-      "id": "doc:fea/language/reference/grammar",
-      "path": "docs/simulation/language/reference/grammar.md"
     },
     {
       "id": "doc:fea/language/reference/declarations",
@@ -526,6 +510,10 @@
       "path": "docs/development/testing.md"
     },
     {
+      "id": "doc:runtime/development/parquet-decode-admission",
+      "path": "docs/development/parquet-decode-admission.md"
+    },
+    {
       "id": "doc:runtime/development/benchmarking",
       "path": "docs/development/benchmarking.md"
     },
@@ -563,19 +551,19 @@
     },
     {
       "id": "doc:runtime/interop/python",
-      "path": "docs/execution/python.md"
+      "path": "docs/interop/python.md"
     },
     {
       "id": "doc:runtime/interop/mex",
-      "path": "docs/execution/mex.md"
+      "path": "docs/interop/mex.md"
     },
     {
       "id": "doc:runtime/interop/java",
-      "path": "docs/execution/java.md"
+      "path": "docs/interop/java.md"
     },
     {
       "id": "doc:runtime/interop/native-libraries",
-      "path": "docs/execution/native-libraries.md"
+      "path": "docs/interop/c-and-cpp.md"
     },
     {
       "id": "doc:runtime/execution/parallel",
@@ -588,6 +576,26 @@
     {
       "id": "doc:runtime/execution/remote",
       "path": "docs/execution/remote.md"
+    },
+    {
+      "id": "doc:get-started/choose-your-first-file",
+      "path": "docs/getting-started/choose-your-first-file.md"
+    },
+    {
+      "id": "doc:get-started/one-set-of-files",
+      "path": "docs/getting-started/one-set-of-files.md"
+    },
+    {
+      "id": "doc:interop",
+      "path": "docs/interop/index.md"
+    },
+    {
+      "id": "doc:interop/fortran",
+      "path": "docs/interop/fortran.md"
+    },
+    {
+      "id": "doc:interop/from-rml",
+      "path": "docs/interop/from-rml.md"
     }
   ]
 }

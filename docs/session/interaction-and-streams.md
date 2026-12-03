@@ -37,3 +37,8 @@ Warnings are also surfaced as diagnostics with warning severity. A request can t
 ## Reentrancy
 
 `ActiveExecutionGuard` prevents two simultaneous executions on the same `RunMatSession`. This protects shared fields such as `workspace_values`, `variable_array`, input hooks, and source context. Hosts that need concurrency should use multiple sessions.
+
+## Read next
+
+- [Host Integration](/docs/runtime/session/host-integration)
+- [Execution](/docs/runtime/execution)

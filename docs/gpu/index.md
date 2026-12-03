@@ -83,3 +83,8 @@ Provider implementors should also read [Numeric upload ownership](/docs/runtime/
 The `WgpuProvider` owns the active `wgpu::Device`, `wgpu::Queue`, adapter metadata, pipeline caches, buffer table, and operation modules. It implements the `AccelProvider` trait and exposes provider-owned buffers for zero-copy consumers such as plotting when the backend supports it.
 
 For backend organization, dispatch flow, and operation categories, see [wgpu Backend & Accelerate Provider](/docs/runtime/gpu/wgpu).
+
+## Read next
+
+- [Fusion Engine & Residency Management](/docs/runtime/gpu/fusion)
+- [WGPU Backend & Accelerate Provider](/docs/runtime/gpu/wgpu)
