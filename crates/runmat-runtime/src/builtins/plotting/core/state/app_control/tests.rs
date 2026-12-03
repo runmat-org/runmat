@@ -6539,9 +6539,21 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
             ),
         );
         let alias = encode_axes_handle(original.figure_handle(), index);
+        // MATLAB: axes Children are the charts drawn in the axes. Title and
+        // label text are axes properties whose handles stay out of Children.
+        let alias_children = children(&Value::Num(alias)).unwrap();
         assert!(
-            matches!(children(&Value::Num(alias)).unwrap(), Value::Tensor(array)
-            if array.shape() == [1, 5])
+            matches!(&alias_children, Value::Tensor(array) if array.len() == 1),
+            "{alias_children:?}"
+        );
+        assert_eq!(
+            alias_children,
+            search(&[
+                numeric_figure.clone(),
+                Value::from("Type"),
+                Value::from("surface")
+            ])
+            .unwrap()
         );
         assert_eq!(
             children(&numeric_figure).unwrap(),

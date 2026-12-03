@@ -366,6 +366,7 @@ pub(crate) use host_inspector::{
 };
 pub use host_inspector::{
     PropertyInspectorRequest, PropertyInspectorResponse, PropertyInspectorRow,
+    PropertyInspectorValue,
 };
 pub use host_secret_vault::wire as secret_vault_wire;
 #[cfg(not(target_arch = "wasm32"))]
