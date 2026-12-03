@@ -13,7 +13,8 @@
     "strict": true,
     "skipLibCheck": true,
     "types": ["node"],
-    "allowSyntheticDefaultImports": true
+    "allowSyntheticDefaultImports": true,
+    "allowJs": true
   },
   "include": ["src"],
   "exclude": ["dist", "pkg", "node_modules", "src/**/*.spec.ts"]

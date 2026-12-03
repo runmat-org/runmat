@@ -10,7 +10,7 @@ Conversion changes how a file is written, never what it describes or computes. E
 
 ## Run the converter
 
-In RunMat Desktop, open the project and choose **Convert** when RunMat reports files in the 0.7.2 format. Desktop converts every file in one pass, shows the whole pass as one change to review, and then checks the project [not yet in the current release](pending:design.tools.desktop-convert).
+In RunMat Desktop, open the project and run **Convert project**. Desktop offers it in a notice when a project holds 0.7.2 files, on each 0.7.2-format problem, and in the command bar. Desktop reads every model file in the project, converts them together in memory, and lists the files it will change. Choose **Convert** to write them all at once; if a write fails, Desktop restores every file it wrote. For a project on RunMat Server, Desktop saves a snapshot named "Before converting to 0.7.3" before writing and one named "After converting to 0.7.3" after, so the project history holds both versions. A local folder project gets no snapshots. Desktop then checks the project and lists any file that still has errors [not yet in the current release](pending:design.tools.desktop-convert).
 
 From the command line, run the two converter scripts from a checkout of the RunMat repository, one for design files and one for studies:
 
