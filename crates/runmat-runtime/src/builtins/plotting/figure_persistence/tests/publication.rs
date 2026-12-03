@@ -29,7 +29,7 @@ fn selected_figure() -> f64 {
 fn public_savefig_retains_one_scene_snapshot_across_pending_write() {
     // Provider lock first, then the plot fixture's global test state.
     let _fs = fs::provider_override_lock();
-    let _plot = setup();
+    let _plot = setup_with_installed_provider();
     let figure = selected_figure();
     let fixture = StageFixture::new(PausePoint::Write);
     let _selected = fs::replace_provider(fixture.provider.clone());
@@ -59,7 +59,7 @@ fn public_savefig_retains_one_scene_snapshot_across_pending_write() {
 fn revoked_authority_during_flush_prevents_publication() {
     // Provider lock first, then the plot fixture's global test state.
     let _fs = fs::provider_override_lock();
-    let _plot = setup();
+    let _plot = setup_with_installed_provider();
     let figure = selected_figure();
     let fixture = StageFixture::new(PausePoint::Flush);
     let _selected = fs::replace_provider(fixture.provider.clone());
@@ -80,7 +80,7 @@ fn revoked_authority_during_flush_prevents_publication() {
 fn cancellation_drops_a_pending_private_stage_without_publication() {
     // Provider lock first, then the plot fixture's global test state.
     let _fs = fs::provider_override_lock();
-    let _plot = setup();
+    let _plot = setup_with_installed_provider();
     let figure = selected_figure();
     let fixture = StageFixture::new(PausePoint::Write);
     let _selected = fs::replace_provider(fixture.provider.clone());
@@ -112,7 +112,7 @@ fn cancellation_drops_a_pending_private_stage_without_publication() {
 fn cancellation_after_remote_commit_reports_indeterminate_lost_ack() {
     // Provider lock first, then the plot fixture's global test state.
     let _fs = fs::provider_override_lock();
-    let _plot = setup();
+    let _plot = setup_with_installed_provider();
     let figure = selected_figure();
     let fixture = StageFixture::new(PausePoint::Published);
     let _selected = fs::replace_provider(fixture.provider.clone());

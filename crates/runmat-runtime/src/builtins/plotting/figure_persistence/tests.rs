@@ -16,15 +16,27 @@ struct PersistenceTestGuard {
 }
 
 fn setup() -> PersistenceTestGuard {
-    let plot = lock_plot_registry();
+    let plot = setup_plot_state();
     let files = crate::builtins::common::test_support::filesystem::native_files();
-    ensure_plot_test_env();
-    reset_hold_state_for_run();
-    let _ = clear_figure(None);
     PersistenceTestGuard {
         _files: files,
         _plot: plot,
     }
+}
+
+/// Plot registry only, for tests that hold the provider override lock and
+/// install their own filesystem provider. A thread-pinned native filesystem
+/// would take precedence over that provider.
+fn setup_with_installed_provider() -> crate::builtins::plotting::state::PlotTestLockGuard {
+    setup_plot_state()
+}
+
+fn setup_plot_state() -> crate::builtins::plotting::state::PlotTestLockGuard {
+    let guard = lock_plot_registry();
+    ensure_plot_test_env();
+    reset_hold_state_for_run();
+    let _ = clear_figure(None);
+    guard
 }
 
 fn tensor(data: &[f64]) -> Tensor {

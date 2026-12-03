@@ -28,8 +28,8 @@ fn saveas_rejects_unsupported_extensions_and_explicit_format_wins() {
 #[cfg(not(feature = "plot-core"))]
 #[test]
 fn saveas_png_uses_shared_renderer_capability_before_file_effects() {
-    let _guard = setup();
     let _filesystem_lock = runmat_filesystem::provider_override_lock();
+    let _guard = setup_with_installed_provider();
     let filesystem = std::sync::Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir(
         "/figures",
     ));

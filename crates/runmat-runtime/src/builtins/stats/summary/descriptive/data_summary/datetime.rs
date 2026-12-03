@@ -32,7 +32,8 @@ pub(super) fn shape(value: &Value) -> BuiltinResult<Vec<usize>> {
     )
 }
 
-/// `TimeZone` follows `Type` in a datetime summary; civil datetimes have ''.
+/// `TimeZone` follows `Type` in a datetime summary; civil datetimes have ''
+/// (0x0, the value of the datetime TimeZone property).
 pub(super) fn time_zone(
     runtime: Option<&RuntimeContext>,
     value: &Value,
@@ -40,7 +41,7 @@ pub(super) fn time_zone(
     let zone = zoned(value)?
         .map(|zoned| zoned.zone().to_owned())
         .unwrap_or_default();
-    RootedValue::in_optional_context(Value::CharArray(CharArray::new_row(&zone)), runtime)
+    RootedValue::in_optional_context(Value::CharArray(CharArray::literal(&zone)), runtime)
 }
 
 fn component(value: &Value) -> BuiltinResult<Component> {

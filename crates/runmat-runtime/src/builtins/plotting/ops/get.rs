@@ -504,10 +504,8 @@ mod tests {
         assert_eq!(st.fields.get("CurrentAxes"), Some(&Value::Num(ax)));
         assert!(matches!(st.fields.get("Children"), Some(Value::Tensor(_))));
         let parent = st.fields.get("Parent").expect("parent property");
-        let Value::Num(v) = parent else {
-            panic!("expected numeric parent");
-        };
-        assert!(v.is_nan());
+        // MATLAB: a figure's Parent is the graphics root (groot, handle 0).
+        assert_eq!(parent, &Value::Num(0.0));
         let sgtitle = get_builtin(vec![Value::Num(fig), Value::String("SGTitle".into())]).unwrap();
         assert!(matches!(sgtitle, Value::Tensor(array) if array.shape() == [0, 0]));
         let sgtitle = super::super::sgtitle::sgtitle_builtin(

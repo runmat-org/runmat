@@ -66,6 +66,8 @@ pub(super) fn load_static_member_with_caller(
     } else if let Some(value) = super::meta_class::meta_class_property(cls, field) {
         // A class reference is a meta.class value (`?Name`, `metaclass`).
         Ok(value)
+    } else if let Some(list) = super::meta_class::meta_class_list_property(cls, field) {
+        list.map_err(Into::into)
     } else {
         let qualified = external_qualified_display_name(cls.display_name(), field);
         if let Some(builtin) = crate::dispatcher::observed_dispatch_builtin_name(&qualified) {

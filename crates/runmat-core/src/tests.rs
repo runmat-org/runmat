@@ -1888,7 +1888,7 @@ fn execute_path_request_supports_mfilename_name_and_fullpath() {
     assert!(outcome_has_named_upsert(
         &outcome,
         "full",
-        &mfilename_char(&expected_full.to_string_lossy().to_string())
+        &mfilename_char(expected_full.to_string_lossy().as_ref())
     ));
 }
 
@@ -13377,6 +13377,77 @@ fn metaclass_literal_uses_semantic_vm() {
 }
 
 #[test]
+fn metaclass_list_properties_describe_sibling_classdef_members() {
+    let _guard = cwd_lock();
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    std::fs::write(
+        tmp.path().join("MetaShape.m"),
+        r#"
+classdef MetaShape < handle
+  properties
+    Width = 2
+  end
+  properties (SetAccess = private)
+    Height
+  end
+  events
+    Resized
+  end
+  methods
+    function area = computeArea(obj)
+      area = obj.Width;
+    end
+  end
+end
+"#,
+    )
+    .expect("write class source");
+    std::fs::write(
+        tmp.path().join("main.m"),
+        concat!(
+            "s = MetaShape(); mc = metaclass(s);\n",
+            "p = mc.PropertyList; pk = class(p); np = numel(p);\n",
+            "names = strjoin(sort({p.Name}), ',');\n",
+            "w = p(strcmp({p.Name}, 'Width'));\n",
+            "wd = w.HasDefault; wv = w.DefaultValue; wc = w.DefiningClass.Name;\n",
+            "h = p(strcmp({p.Name}, 'Height')); hs = h.SetAccess;\n",
+            "m = mc.MethodList; mk = class(m);\n",
+            "hasArea = any(strcmp({m.Name}, 'computeArea'));\n",
+            "e = mc.EventList; ek = class(e); en = e(1).Name;\n",
+            "sup = mc.SuperclassList; sn = sup.Name;\n",
+            "em = mc.EnumerationMemberList; ee = isempty(em);\n",
+        ),
+    )
+    .expect("write script source");
+
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let source_path = tmp.path().join("main.m");
+    let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
+        .expect("execute script");
+
+    for (name, expected) in [
+        ("pk", mfilename_char("meta.property")),
+        ("np", runmat_value::Value::Num(2.0)),
+        ("names", mfilename_char("Height,Width")),
+        ("wd", runmat_value::Value::Bool(true)),
+        ("wv", runmat_value::Value::Num(2.0)),
+        ("wc", mfilename_char("MetaShape")),
+        ("hs", mfilename_char("private")),
+        ("mk", mfilename_char("meta.method")),
+        ("hasArea", runmat_value::Value::Bool(true)),
+        ("ek", mfilename_char("meta.event")),
+        ("en", mfilename_char("Resized")),
+        ("sn", mfilename_char("handle")),
+        ("ee", runmat_value::Value::Bool(true)),
+    ] {
+        assert!(
+            outcome_has_named_upsert(&outcome, name, &expected),
+            "{name} should be {expected:?}"
+        );
+    }
+}
+
+#[test]
 fn builtin_function_handle_call_uses_semantic_vm() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source = "A = [0, pi/2]; B = arrayfun(@sin, A);";
@@ -15203,10 +15274,11 @@ fn session_function_handle_uses_semantic_registry() {
         matches!(&upsert.key, abi::WorkspaceBindingKey::Interactive { name, .. } if name.0 == "y")
             && upsert.value.to_string() == "3"
     }));
+    // MATLAB: func2str returns a character row.
     assert!(outcome_has_named_upsert(
         &outcome,
         "name",
-        &runmat_value::Value::String("inc".to_string().into())
+        &mfilename_char("inc")
     ));
 }
 
