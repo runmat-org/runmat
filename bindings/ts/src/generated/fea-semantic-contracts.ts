@@ -1957,6 +1957,7 @@ export type GeneratorDomain = "time_seconds"
 
 export type GeneratorEffectPolicy = "pure"
   | "declared_immutable_artifacts"
+  | "opaque_audited"
   | { seeded_random: {
   seed: WireU64;
   distribution: RandomDistribution;
@@ -2286,6 +2287,7 @@ export interface ImportedFunctionIdentity {
   module_path: string;
   symbol: string;
   source_digest: string;
+  interop_digest?: string;
 }
 
 export interface ImportedGeometryDefinition {
