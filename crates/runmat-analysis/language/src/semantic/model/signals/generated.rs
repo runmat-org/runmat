@@ -150,8 +150,7 @@ fn validate_callable(
         .0
         .iter()
         .filter(|effect| {
-            !admitted(effect)
-                && !(allow_opaque && facts.effects.admits_under_opaque_audit(**effect))
+            !(admitted(effect) || allow_opaque && facts.effects.admits_under_opaque_audit(**effect))
         })
         .copied()
         .collect::<Vec<_>>();
