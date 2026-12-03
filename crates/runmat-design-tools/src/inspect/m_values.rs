@@ -43,6 +43,16 @@ impl MRunner for SessionRunner {
     fn runtime_version(&self) -> String {
         env!("CARGO_PKG_VERSION").into()
     }
+
+    /// Workspace paths are native paths here ([`crate::workspace::source_path`]).
+    fn file_digest(&self, path: &str) -> Option<String> {
+        use sha2::Digest;
+        let bytes = std::fs::read(path).ok()?;
+        Some(format!(
+            "sha256:{}",
+            hex::encode(sha2::Sha256::digest(&bytes))
+        ))
+    }
 }
 
 /// The stack of the thread a value function's session runs on (as the CLI's command thread).

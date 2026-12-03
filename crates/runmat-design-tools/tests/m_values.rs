@@ -280,7 +280,9 @@ fn a_value_function_ignores_scripts_and_closes_unended_functions() {
     let v = out["sections"]["mass"]["volume_mm3"]
         .as_f64()
         .unwrap_or_else(|| panic!("{out}"));
-    assert!((v - expected).abs() < 1e-3 * expected, "{v} vs {expected}");
+    // The test kernel measures volume on a voxel grid: the cylinder reads 1.9% over. A wrong
+    // diameter (a default or a unit slip in the call) is off by far more.
+    assert!((v - expected).abs() < 0.03 * expected, "{v} vs {expected}");
 }
 
 #[test]

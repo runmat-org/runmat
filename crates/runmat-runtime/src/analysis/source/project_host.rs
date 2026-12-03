@@ -137,6 +137,7 @@ mod tests {
             outputs: Vec::new(),
             effects: EffectSet::default(),
             cooperative_suspension: false,
+            interop_digest: None,
             capabilities: CapabilitySet::default(),
         };
         let profile_id = ExecutionProfileIdentity::new("engineering").unwrap();

@@ -47,20 +47,41 @@ impl EffectSet {
         self.0.iter().all(|effect| effect.is_side_effect_free())
     }
 
+    /// Whether the function calls code the analysis cannot see through
+    /// ([`EffectKind::is_opaque`]), such as an `.m` wrapper that calls a MEX function.
+    pub fn has_opaque_call(&self) -> bool {
+        self.0.iter().any(|effect| effect.is_opaque())
+    }
+
+    /// Whether a generator under the audited opaque policy admits `effect` in this set: the
+    /// effects of a pure evaluation, the opaque effects themselves, and suspension when the set
+    /// has an opaque call. An opaque call suspends the caller while the interop code runs (the
+    /// interpreter awaits the MEX lane, the Python host or the native library call), and the
+    /// analysis cannot tell that wait from one inside the hidden callee. The suspension names
+    /// no clock, file, network, environment or workspace access; the policy's double evaluation
+    /// checks that the result depends on the arguments alone.
+    pub fn admits_under_opaque_audit(&self, effect: EffectKind) -> bool {
+        effect.is_side_effect_free()
+            || effect.is_opaque()
+            || (effect == EffectKind::MaySuspend && self.has_opaque_call())
+    }
+
+    /// A function the analysis treats as an opaque function of its arguments: it has an opaque
+    /// call, and every effect is one the audited opaque policy admits
+    /// ([`EffectSet::admits_under_opaque_audit`]). Analysis generators admit it under that
+    /// policy: every realization is evaluated twice and two results that differ bit for bit
+    /// fail.
+    pub fn is_opaque_value_function(&self) -> bool {
+        self.has_opaque_call()
+            && self
+                .0
+                .iter()
+                .all(|effect| self.admits_under_opaque_audit(*effect))
+    }
+
     /// A deterministic function of its inputs: it may reject them or suspend while awaiting
     /// its own computation (for example an accelerator readback), but it neither observes nor
     /// changes external state. Analysis generators (signals, spectra, geometry) require this.
-    /// A function the analysis treats as an opaque function of its arguments: besides the
-    /// effects of a deterministic value function, it has only opaque effects
-    /// ([`EffectKind::is_opaque`]), such as an `.m` wrapper that calls a MEX function. Analysis
-    /// generators admit it under an audited policy: every realization is evaluated twice and
-    /// two results that differ bit for bit fail.
-    pub fn is_opaque_value_function(&self) -> bool {
-        self.0.iter().all(|effect| {
-            matches!(effect, EffectKind::MayThrow | EffectKind::MaySuspend) || effect.is_opaque()
-        })
-    }
-
     pub fn is_deterministic_value_function(&self) -> bool {
         self.0
             .iter()
@@ -92,6 +113,32 @@ mod tests {
                 !EffectSet(BTreeSet::from([EffectKind::MaySuspend, forbidden]))
                     .is_deterministic_value_function()
             );
+        }
+    }
+
+    #[test]
+    fn opaque_calls_admit_their_suspension_but_no_named_effect() {
+        let opaque = EffectSet(BTreeSet::from([
+            EffectKind::Unknown,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ]));
+        assert!(opaque.is_opaque_value_function());
+        // Suspension alone is not opaque: without an opaque call it needs the cooperative proof.
+        let suspending = EffectSet(BTreeSet::from([EffectKind::MaySuspend]));
+        assert!(!suspending.admits_under_opaque_audit(EffectKind::MaySuspend));
+        assert!(!suspending.is_opaque_value_function());
+        for named in [
+            EffectKind::Clock,
+            EffectKind::Randomness,
+            EffectKind::FilesystemRead,
+            EffectKind::Network,
+            EffectKind::WorkspaceRead,
+            EffectKind::EnvironmentRead,
+        ] {
+            let mut effects = opaque.clone();
+            effects.0.insert(named);
+            assert!(!effects.is_opaque_value_function(), "{named:?}");
         }
     }
 

@@ -263,6 +263,7 @@ impl RunMatSession {
                     source_path.display()
                 )
             })?;
+            let interop = interop_digest(&source_path, &source_text, captured).await;
             let executable_source =
                 crate::ExecutableSource::new("root", source_path.to_string_lossy(), source_text);
             let interface = self
@@ -275,7 +276,7 @@ impl RunMatSession {
                     )
                 })?
                 .primary_function_interface(request.symbol.as_str())?;
-            facts.push(function_facts(request, &source_digest, interface));
+            facts.push(function_facts(request, &source_digest, interop, interface));
         }
         Ok(facts)
     }
@@ -338,6 +339,7 @@ impl RunMatSession {
                     source_path.display()
                 )
             })?;
+            let interop = interop_digest(&source_path, &source_text, captured).await;
             let executable_source = crate::ExecutableSource::frozen(
                 source_id.package_instance.to_string(),
                 source_id.relative_path.as_str(),
@@ -367,7 +369,7 @@ impl RunMatSession {
                     )
                 })?
                 .primary_function_interface(request.symbol.as_str())?;
-            facts.push(function_facts(request, &source_digest, interface));
+            facts.push(function_facts(request, &source_digest, interop, interface));
         }
         Ok(facts)
     }
@@ -377,6 +379,7 @@ impl RunMatSession {
 fn function_facts(
     request: FunctionRequest,
     source_digest: &runmat_execution::Digest,
+    interop_digest: Option<[u8; 32]>,
     interface: crate::ExecutableFunctionInterface,
 ) -> FunctionFacts {
     FunctionFacts {
@@ -404,7 +407,35 @@ fn function_facts(
         effects: interface.effects,
         cooperative_suspension: interface.cooperative_suspension,
         capabilities: interface.capabilities,
+        interop_digest: interop_digest.map(runmat_runtime::analysis::SourceDigest),
     }
+}
+
+/// The digest of the interop files (MEX binaries, shared libraries, Python modules) the
+/// imported function's file reaches from its folder, read from the capture when it holds them.
+/// A generator's identity includes it, so rebuilding a library realizes the signal again.
+async fn interop_digest(
+    source_path: &Path,
+    source_text: &str,
+    captured: Option<&std::collections::BTreeMap<PathBuf, Vec<u8>>>,
+) -> Option<[u8; 32]> {
+    let folder = source_path.parent()?;
+    let mut files = Vec::new();
+    for relative in runmat_language::m_calls::interop_candidates(source_text) {
+        let path = folder.join(&relative);
+        let bytes = match captured.and_then(|captured| captured.get(&path)) {
+            Some(bytes) => Some(bytes.clone()),
+            None => runmat_filesystem::read_async(&path).await.ok(),
+        };
+        if let Some(bytes) = bytes {
+            files.push((relative, bytes));
+        }
+    }
+    runmat_language::m_calls::interop_files_digest(
+        files
+            .iter()
+            .map(|(relative, bytes)| (relative.as_str(), bytes.as_slice())),
+    )
 }
 
 fn source_identity(

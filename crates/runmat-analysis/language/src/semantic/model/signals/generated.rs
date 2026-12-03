@@ -106,6 +106,7 @@ pub(super) fn lower(
         module_path: facts.module_path.as_str().to_string(),
         symbol: facts.symbol.as_str().to_string(),
         source_digest: hex_digest(facts.source_digest.0),
+        interop_digest: facts.interop_digest.map(|digest| hex_digest(digest.0)),
     }));
     Some(wrap(Signal {
         signal_id: SignalId(id.into()),
@@ -148,7 +149,10 @@ fn validate_callable(
         .effects
         .0
         .iter()
-        .filter(|effect| !admitted(effect) && !(allow_opaque && effect.is_opaque()))
+        .filter(|effect| {
+            !admitted(effect)
+                && !(allow_opaque && facts.effects.admits_under_opaque_audit(**effect))
+        })
         .copied()
         .collect::<Vec<_>>();
     if !observable.is_empty() {
@@ -377,6 +381,7 @@ pub(in crate::semantic::model) fn lower_numerical_invocation(
             module_path: facts.module_path.as_str().to_string(),
             symbol: facts.symbol.as_str().to_string(),
             source_digest: hex_digest(facts.source_digest.0),
+            interop_digest: facts.interop_digest.map(|digest| hex_digest(digest.0)),
         })),
         arguments,
         effects,

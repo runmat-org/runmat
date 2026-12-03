@@ -78,8 +78,10 @@ A generator can be a `.m` wrapper that calls a MEX function, Python, a native li
 The analysis can't see inside those calls, so RunMat treats the wrapper as an opaque function of
 its arguments:
 
-- **Admitted:** a wrapper whose only effects beyond computation are interop calls. The check
-  passes, and the signal records the audited policy.
+- **Admitted:** a wrapper whose only effects beyond computation are interop calls. The
+  interop call may suspend the wrapper while the library runs (a MEX call waits for the MEX
+  thread), and that wait is admitted with the call. The check passes, and the signal records
+  the audited policy.
 - **Audited:** each sampling evaluates every chunk twice with the same arguments. Results that
   differ bit for bit fail with `fea.signal.generator_nondeterministic`, so a cached or remote
   realization always equals a fresh one.
@@ -88,11 +90,14 @@ its arguments:
   samples depend on more than the arguments, and the check reports `signal generator must be
   pure` with the effects it found.
 
-The realization is identified, and cached, by the wrapper's source digest, the program revision,
-the arguments and the sample contract. A library the wrapper loads is outside that identity, so
-rebuilding a MEX function or changing a Python module does not by itself start a new
-realization; edit or touch the wrapper to start one. Generated spectra and geometry admit pure
-functions only.
+The realization is identified, and cached, by the wrapper's source digest, the digest of the
+interop files it reaches, the program revision, the arguments and the sample contract. The
+interop files are found beside the wrapper: the MEX binary of each function it calls
+(`times_two.mexa64`), the Python module files of each `py.<module>` path (`<module>.py`,
+`<package>/__init__.py`), and the libraries and headers named in `loadlibrary` and `calllib`.
+Rebuilding the MEX function or editing the Python module starts a new realization. A library
+loaded under a computed name (`loadlibrary(name)`) is not found; name it in the wrapper as a
+quoted string. Generated spectra and geometry admit pure functions only.
 
 This shaker force comes from `times_two`, a Fortran MEX function:
 

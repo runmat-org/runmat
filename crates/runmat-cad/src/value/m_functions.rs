@@ -17,7 +17,8 @@
 //!   as `design.value.nondeterministic`.
 //! - **Cache:** results are kept by the cache key ([`dynamic_cache_key`]): the function file's
 //!   digest, the digests of the folder functions it calls (directly or through each other), the
-//!   SI arguments bit for bit and the runtime version.
+//!   digests of the interop files they reach (MEX binaries, shared libraries, Python modules;
+//!   [`MRunner::file_digest`]), the SI arguments bit for bit and the runtime version.
 //!
 //! The host runs the code through an [`MRunner`]: the native tools run it in a RunMat session,
 //! and the Desktop in its runtime.
@@ -48,6 +49,14 @@ pub trait MRunner {
     ) -> Result<Vec<f64>, String>;
     /// The runtime version, part of every cache key.
     fn runtime_version(&self) -> String;
+
+    /// The content digest of the file at workspace path `path`, if the host can read it: the
+    /// interop files a function reaches (MEX binaries, shared libraries, Python modules) are
+    /// part of its cache key, so rebuilding one recomputes the value. A host that cannot run
+    /// interop code (the browser) reads none.
+    fn file_digest(&self, _path: &str) -> Option<String> {
+        None
+    }
 }
 
 /// A resolved `.m` function: its file and the files it reaches.
@@ -139,6 +148,22 @@ impl<'a> MFunctions<'a> {
         })
     }
 
+    /// The interop files the sources reach from their folders (MEX binaries, shared libraries,
+    /// Python module files) that the host can read, with their digests, sorted by path.
+    fn interop_reads(&self, sources: &[(String, String)]) -> Vec<(String, String)> {
+        let mut reads = BTreeMap::new();
+        for (path, text) in sources {
+            let folder = folder_of(path);
+            for candidate in runmat_language::m_calls::interop_candidates(text) {
+                let file = join(folder, &candidate);
+                if let Some(digest) = self.runner.file_digest(&file) {
+                    reads.insert(file, digest);
+                }
+            }
+        }
+        reads.into_iter().collect()
+    }
+
     fn package_file(&self, folder: &str, package: &str, name: &str) -> Option<String> {
         let rel = package
             .split('.')
@@ -221,22 +246,32 @@ impl DynamicValueEvaluator for MFunctions<'_> {
 
     fn contract(&self, call: &DynamicCall) -> DynamicContract {
         let resolved = self.resolve(&call.function);
-        let (function_digest, callees, effect) = match &resolved {
+        let (function_digest, callees, reads, effect) = match &resolved {
             Ok(f) => {
                 let sources = reachable(self.sources(f));
                 let callees = sources[1..].iter().map(|(p, t)| digest(p, t)).collect();
                 let effect = sources
                     .iter()
                     .find_map(|(p, t)| effect_of(t).map(|e| format!("{e} in `{p}`")));
-                (digest(&f.file, &sources[0].1), callees, effect)
+                (
+                    digest(&f.file, &sources[0].1),
+                    callees,
+                    self.interop_reads(&sources),
+                    effect,
+                )
             }
             // Resolution fails again in evaluate, with its message.
-            Err(_) => (format!("unresolved:{}", call.function), Vec::new(), None),
+            Err(_) => (
+                format!("unresolved:{}", call.function),
+                Vec::new(),
+                Vec::new(),
+                None,
+            ),
         };
         DynamicContract {
             function_digest,
             callees,
-            reads: Vec::new(),
+            reads,
             runtime_version: self.runner.runtime_version(),
             effect,
             randomness: Randomness::None,

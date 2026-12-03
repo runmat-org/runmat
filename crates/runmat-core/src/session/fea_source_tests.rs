@@ -479,3 +479,48 @@ end
     );
     assert!(result.status.is_valid(), "{messages:?}");
 }
+
+/// An imported generator that calls a MEX function takes the binary's digest into its facts, so
+/// the generator identity, and with it every cached realization, changes when the binary is
+/// rebuilt. A function without interop files has none.
+#[test]
+fn rebuilding_a_mex_binary_changes_the_imported_function_facts() {
+    let _guard = runmat_filesystem::provider_override_lock();
+    let wrapper = "function force = shakerForce(time, peak)
+  arguments
+      time (:,1) double
+      peak (1,1) double
+  end
+  force = peak .* times_two(sin(2 * pi * 5 .* time)) ./ 2;
+end
+";
+    let facts = |binary: Option<&[u8]>| {
+        let mut files: Vec<(&str, &[u8])> =
+            vec![("/project/shaker/shakerForce.m", wrapper.as_bytes())];
+        if let Some(binary) = binary {
+            files.push(("/project/shaker/times_two.mexa64", binary));
+        }
+        runmat_filesystem::with_provider_override(project(&files), || {
+            let mut session = RunMatSession::with_options(false, false).unwrap();
+            let request = runmat_runtime::analysis::FunctionRequest {
+                module_path: LogicalSourcePath::new("shakerForce.m").unwrap(),
+                symbol: runmat_language::semantic::SourceSymbol::new("shakerForce").unwrap(),
+            };
+            let mut facts = futures::executor::block_on(session.compile_fea_folder_function_facts(
+                Path::new("/project/shaker"),
+                vec![request],
+                None,
+            ))
+            .unwrap();
+            facts.pop().unwrap()
+        })
+    };
+    let without = facts(None);
+    assert_eq!(without.interop_digest, None);
+    let first = facts(Some(b"build 1"));
+    let rebuilt = facts(Some(b"build 2"));
+    assert!(first.interop_digest.is_some());
+    assert_ne!(first.interop_digest, rebuilt.interop_digest);
+    // The wrapper's own text is unchanged.
+    assert_eq!(first.source_digest, rebuilt.source_digest);
+}

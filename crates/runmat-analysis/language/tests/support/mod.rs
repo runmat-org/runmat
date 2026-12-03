@@ -123,6 +123,7 @@ impl TestHost {
                 outputs,
                 effects,
                 cooperative_suspension: false,
+                interop_digest: None,
                 capabilities: CapabilitySet::default(),
             },
         );
@@ -160,6 +161,7 @@ impl RunMatFunctionSource for TestHost {
             outputs: Vec::new(),
             effects: EffectSet::default(),
             cooperative_suspension: false,
+            interop_digest: None,
             capabilities: CapabilitySet::default(),
         })
     }
