@@ -13,6 +13,20 @@ fn check_effects(
     members: &str,
     effects: runmat_types::EffectSet,
 ) -> CheckedFeaProgram {
+    check_effects_returning(
+        domain,
+        members,
+        effects,
+        runmat_types::OperationTypePattern::NumericArray,
+    )
+}
+
+fn check_effects_returning(
+    domain: &str,
+    members: &str,
+    effects: runmat_types::EffectSet,
+    output: runmat_types::OperationTypePattern,
+) -> CheckedFeaProgram {
     let host = TestHost::default().with_effectful_function(
         "project/response.m",
         "response",
@@ -22,7 +36,7 @@ fn check_effects(
             arity: runmat_types::OperationParameterArity::Required,
             default: None,
         }],
-        vec![runmat_types::OperationTypePattern::NumericArray],
+        vec![output],
         effects,
     );
     let source = format!(
@@ -106,13 +120,68 @@ fn generated_signal_purity_agrees_with_callable_admission() {
         EffectSet(BTreeSet::from([EffectKind::MayThrow]))
     )
     .is_valid());
+    // Interop calls (a MEX function, Python, a native library) are opaque to the analysis:
+    // the generator is admitted as a function of its arguments, under the audited policy.
+    for opaque in [EffectKind::Unknown, EffectKind::HostCallback] {
+        let program = check_effects(
+            "frequency",
+            members,
+            EffectSet(BTreeSet::from([EffectKind::MayThrow, opaque])),
+        );
+        assert!(program.is_valid(), "{opaque:?}: {:?}", program.diagnostics);
+        assert!(
+            format!("{program:?}").contains("OpaqueAudited"),
+            "{opaque:?}"
+        );
+    }
+    // An interop call suspends its caller while the interop code runs (a MEX call awaits the
+    // MEX lane). The suspension is admitted with the opaque call; without one it still needs
+    // the cooperative-suspension proof.
+    let mex_wrapper = check_effects(
+        "frequency",
+        members,
+        EffectSet(BTreeSet::from([
+            EffectKind::MayThrow,
+            EffectKind::MaySuspend,
+            EffectKind::Unknown,
+        ])),
+    );
+    assert!(mex_wrapper.is_valid(), "{:?}", mex_wrapper.diagnostics);
+    assert!(format!("{mex_wrapper:?}").contains("OpaqueAudited"));
+    let suspending = check_effects(
+        "frequency",
+        members,
+        EffectSet(BTreeSet::from([
+            EffectKind::MayThrow,
+            EffectKind::MaySuspend,
+        ])),
+    );
+    assert!(!suspending.is_valid());
+    // An interop call's result type is unknown; an opaque generator may return it (sampling
+    // checks the numbers), a pure one may not.
+    use runmat_types::OperationTypePattern;
+    let opaque_any = check_effects_returning(
+        "frequency",
+        members,
+        EffectSet(BTreeSet::from([EffectKind::Unknown])),
+        OperationTypePattern::Any,
+    );
+    assert!(opaque_any.is_valid(), "{:?}", opaque_any.diagnostics);
+    let pure_any = check_effects_returning(
+        "frequency",
+        members,
+        EffectSet(BTreeSet::from([EffectKind::MayThrow])),
+        OperationTypePattern::Any,
+    );
+    assert!(!pure_any.is_valid());
+    // Effects that name the clock, randomness, files, the network or the workspace stay
+    // refused: they make samples depend on more than the arguments.
     for forbidden in [
-        EffectKind::Unknown,
         EffectKind::Network,
         EffectKind::Randomness,
         EffectKind::WorkspaceRead,
         EffectKind::FilesystemRead,
-        EffectKind::HostCallback,
+        EffectKind::Clock,
         EffectKind::MaySuspend,
     ] {
         let program = check_effects(
@@ -121,6 +190,18 @@ fn generated_signal_purity_agrees_with_callable_admission() {
             EffectSet(BTreeSet::from([EffectKind::MayThrow, forbidden])),
         );
         assert!(!program.is_valid(), "{forbidden:?}");
+        let opaque_too = check_effects(
+            "frequency",
+            members,
+            EffectSet(BTreeSet::from([EffectKind::Unknown, forbidden])),
+        );
+        // The suspension of an opaque call is admitted with it (checked above); the named
+        // effects are not.
+        assert_eq!(
+            opaque_too.is_valid(),
+            forbidden == EffectKind::MaySuspend,
+            "Unknown + {forbidden:?}"
+        );
         assert!(program
             .diagnostics
             .iter()

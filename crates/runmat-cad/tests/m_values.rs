@@ -203,3 +203,85 @@ fn signatures_and_effects_read_from_the_text() {
     assert_eq!(effect_of("s = 'tic toc'; % rand"), None);
     assert_eq!(effect_of("y = opts.load + x';"), None);
 }
+
+/// A runner whose function calls a MEX binary: the "binary" is a file on a simulated disk
+/// holding the factor the function multiplies by, as a rebuilt library changes its result.
+struct Interop {
+    disk: std::cell::RefCell<BTreeMap<String, String>>,
+    calls: Cell<usize>,
+}
+
+impl MRunner for Interop {
+    fn call(
+        &self,
+        _sources: &[(String, String)],
+        _function: &str,
+        args: &[f64],
+    ) -> Result<Vec<f64>, String> {
+        self.calls.set(self.calls.get() + 1);
+        let factor: f64 = self.disk.borrow()["gear/scale.mexa64"].parse().unwrap();
+        Ok(vec![args[0] * factor])
+    }
+    fn runtime_version(&self) -> String {
+        "test".into()
+    }
+    fn file_digest(&self, path: &str) -> Option<String> {
+        self.disk
+            .borrow()
+            .get(path)
+            .map(|bytes| format!("bytes:{bytes}"))
+    }
+}
+
+/// Rebuilding the MEX binary a value function calls gives the value a new cache key: the next
+/// evaluation runs the function again and returns the rebuilt library's result.
+#[test]
+fn rebuilding_a_mex_binary_recomputes_the_value() {
+    let files: BTreeMap<String, String> = [
+        ("runmat.toml", "[project]\n"),
+        (
+            "gear/gear.part",
+            "part gear {\n    let pitch = gearPitch(module = 0.002) as m\n}\n",
+        ),
+        (
+            "gear/gearPitch.m",
+            "function p = gearPitch(module)\n% The pitch from a MEX scale.\np = scale(module);\nend\n",
+        ),
+    ]
+    .into_iter()
+    .map(|(p, t)| (p.to_string(), t.to_string()))
+    .collect();
+    let scope = scope(&files);
+    let runner = Interop {
+        disk: std::cell::RefCell::new(BTreeMap::from([(
+            "gear/scale.mexa64".to_string(),
+            "3".to_string(),
+        )])),
+        calls: Cell::new(0),
+    };
+    let m = MFunctions::new(&scope, &files, "gear/gear.part", &runner);
+    let doc = parse_part("gear/gear.part", &files["gear/gear.part"])
+        .document
+        .unwrap();
+    let ev = Evaluator {
+        units: &Units,
+        dynamic: &m,
+    };
+    let pitch = |ev: &Evaluator| {
+        let env = ev.evaluate_env(&doc.inputs, &doc.lets, &BTreeMap::new());
+        assert!(env.failed.is_empty(), "{:?}", env.failed);
+        env.lets[&LetName::new("pitch")].si
+    };
+    assert!((pitch(&ev) - 0.006).abs() < 1e-15);
+    let ran = runner.calls.get();
+    // Unchanged binary: the cached value.
+    assert!((pitch(&ev) - 0.006).abs() < 1e-15);
+    assert_eq!(runner.calls.get(), ran);
+    // Rebuilt binary: a new key, so the function runs again with the new library.
+    runner
+        .disk
+        .borrow_mut()
+        .insert("gear/scale.mexa64".into(), "5".into());
+    assert!((pitch(&ev) - 0.010).abs() < 1e-15);
+    assert!(runner.calls.get() > ran);
+}

@@ -141,6 +141,11 @@ pub struct FunctionFacts {
     #[serde(default)]
     pub cooperative_suspension: bool,
     pub capabilities: CapabilitySet,
+    /// The digest of the interop files the function reaches (MEX binaries, shared libraries and
+    /// headers, Python module files: `m_calls::interop_digest`), when any exists. Rebuilding
+    /// one gives a generator that calls the function a new identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interop_digest: Option<SourceDigest>,
 }
 
 pub trait RunMatFunctionSource {

@@ -71,6 +71,9 @@ pub(crate) fn validate_generator_invocation(
                     .source_digest
                     .bytes()
                     .all(|byte| byte.is_ascii_hexdigit())
+                || identity.interop_digest.as_ref().is_some_and(|digest| {
+                    digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
             {
                 return Err(
                     "imported generator requires a module path, function symbol, and SHA-256 source digest"

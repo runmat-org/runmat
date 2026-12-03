@@ -147,6 +147,45 @@ pub struct PreparedSignalMaterialization {
     pub input_admissions: Vec<SignalInputAdmission>,
 }
 
+impl PreparedSignalMaterialization {
+    /// Whether the generator runs under the audited opaque policy
+    /// ([`GeneratorEffectPolicy::OpaqueAudited`]): its chunks are evaluated twice and compared
+    /// with [`audit_generator_outputs`].
+    pub fn audited(&self) -> bool {
+        self.authored.generator().is_some_and(|generator| {
+            generator.invocation.effects
+                == runmat_analysis_core::GeneratorEffectPolicy::OpaqueAudited
+        })
+    }
+}
+
+/// The second evaluation of an audited generator chunk: the same submission under its own task
+/// identity, so the scheduler runs the generator again instead of reusing the first result.
+pub fn audit_task_submission(submission: &TaskSubmission) -> TaskSubmission {
+    let mut audit = submission.clone();
+    audit.request.id = TaskId::derive(&[
+        submission.request.id.bytes().as_slice(),
+        b"generator-determinism-audit".as_slice(),
+    ]);
+    audit
+}
+
+/// Fails when two evaluations of an audited generator's chunks differ bit for bit: the
+/// generator's results depend on more than its arguments, so its samples can't be reproduced
+/// or cached.
+pub fn audit_generator_outputs(
+    signal: &str,
+    first: &[crate::GeneratorChunkOutput],
+    second: &[crate::GeneratorChunkOutput],
+) -> AnalysisBridgeResult<()> {
+    if first == second {
+        return Ok(());
+    }
+    Err(AnalysisBridgeError::Invalid(format!(
+        "fea.signal.generator_nondeterministic: the generator of signal `{signal}` returned different samples for the same arguments; a generator that calls interop code must return the same result for the same arguments"
+    )))
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignalMaterializationExpectation {

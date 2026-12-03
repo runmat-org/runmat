@@ -679,19 +679,21 @@ fn validate_static_contract(
             "seeded-random generators require a task-scoped deterministic RNG context".into(),
         ));
     }
-    if !function.effects.0.iter().all(|effect| {
+    // An audited opaque generator may also have effects the analysis cannot see through
+    // (interop calls) and the suspension of those calls; its sampling evaluates it twice and
+    // fails on a bitwise difference.
+    let opaque = matches!(invocation.effects, GeneratorEffectPolicy::OpaqueAudited);
+    let admitted = |effect: &runmat_types::EffectKind| {
         effect.is_side_effect_free()
             || (*effect == runmat_types::EffectKind::MaySuspend && function.cooperative_suspension)
-    }) {
+            || (opaque && function.effects.admits_under_opaque_audit(*effect))
+    };
+    if !function.effects.0.iter().all(admitted) {
         let forbidden = function
             .effects
             .0
             .iter()
-            .filter(|effect| {
-                !effect.is_side_effect_free()
-                    && (**effect != runmat_types::EffectKind::MaySuspend
-                        || !function.cooperative_suspension)
-            })
+            .filter(|effect| !admitted(effect))
             .copied()
             .collect::<Vec<_>>();
         return Err(AnalysisBridgeError::Invalid(format!(
@@ -1422,6 +1424,33 @@ mod tests {
                 &BTreeSet::new()
             )
             .is_err());
+        }
+        // Under the audited opaque policy, interop calls are admitted; named effects are not.
+        let mut opaque = generator.invocation.clone();
+        opaque.effects = GeneratorEffectPolicy::OpaqueAudited;
+        for (effect, admitted) in [
+            (EffectKind::HostCallback, true),
+            (EffectKind::Unknown, true),
+            (EffectKind::Clock, false),
+            (EffectKind::Network, false),
+        ] {
+            let mut ambient = facts.clone();
+            ambient.effects.0.insert(effect);
+            // An interop call suspends its caller while the interop code runs.
+            ambient.effects.0.insert(EffectKind::MaySuspend);
+            ambient.cooperative_suspension = false;
+            assert_eq!(
+                validate_static_contract(
+                    &opaque,
+                    &ambient,
+                    0,
+                    GeneratorOutputDomain::Real,
+                    &BTreeSet::new()
+                )
+                .is_ok(),
+                admitted,
+                "{effect:?}"
+            );
         }
     }
 

@@ -177,6 +177,8 @@ fn function_facts(
         effects: semantic.effects.clone(),
         cooperative_suspension: semantic.cooperative_suspension,
         capabilities: semantic.capabilities.clone(),
+        // Editor diagnostics realize no signal, so they need no library identity.
+        interop_digest: None,
     })
 }
 

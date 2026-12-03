@@ -566,11 +566,12 @@ pub use signal_materialization::{
     GeneratorChunkOutput, PlannedGenerator,
 };
 pub use signal_program::{
-    build_generator_task_submission, generator_chunk_output_from_success, generator_task_id,
-    prepare_generator_descriptor, prepare_generator_program, prepare_signal_materialization,
-    GeneratorExecutionContext, GeneratorProgramAdmission, GeneratorProgramAdmissionRef,
-    PreparedGeneratorChunk, PreparedGeneratorProgram, PreparedSignalMaterialization,
-    SignalMaterializationExpectation, GENERATOR_EXECUTION_MODE, GENERATOR_TARGET_PROFILE,
+    audit_generator_outputs, audit_task_submission, build_generator_task_submission,
+    generator_chunk_output_from_success, generator_task_id, prepare_generator_descriptor,
+    prepare_generator_program, prepare_signal_materialization, GeneratorExecutionContext,
+    GeneratorProgramAdmission, GeneratorProgramAdmissionRef, PreparedGeneratorChunk,
+    PreparedGeneratorProgram, PreparedSignalMaterialization, SignalMaterializationExpectation,
+    GENERATOR_EXECUTION_MODE, GENERATOR_TARGET_PROFILE,
 };
 pub use spectral_materialization::{
     canonical_materialized_random_spectrum_bytes, canonical_materialized_response_spectrum_bytes,

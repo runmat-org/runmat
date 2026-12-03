@@ -184,8 +184,31 @@ fn execute_compiled_materializations(
             ));
         }
     }
+    // An audited opaque generator runs each chunk a second time; the results must agree.
+    let primary_count = submissions.len();
+    {
+        let mut cursor = 0_usize;
+        let mut audit_submissions = Vec::new();
+        let mut audit_identities = Vec::new();
+        for materialization in unique.values() {
+            let count = materialization.program.chunks.len();
+            if materialization.audited() {
+                for offset in cursor..cursor + count {
+                    let (request, submission) = &submissions[offset];
+                    audit_submissions.push((
+                        request.clone(),
+                        runmat_analysis_execution::audit_task_submission(submission),
+                    ));
+                    audit_identities.push(chunk_identities[offset]);
+                }
+            }
+            cursor += count;
+        }
+        submissions.extend(audit_submissions);
+        chunk_identities.extend(audit_identities);
+    }
     let tasks = session.submit_workers(submissions)?;
-    let outputs = wait_for_outputs(
+    let mut outputs = wait_for_outputs(
         &session,
         tasks,
         &chunk_identities,
@@ -195,6 +218,22 @@ fn execute_compiled_materializations(
             maximum_parallel_tasks,
         )?,
     )?;
+    let audit_outputs = outputs.split_off(primary_count);
+    {
+        let (mut cursor, mut audit_cursor) = (0_usize, 0_usize);
+        for materialization in unique.values() {
+            let count = materialization.program.chunks.len();
+            if materialization.audited() {
+                runmat_analysis_execution::audit_generator_outputs(
+                    materialization.authored.signal_id().0.as_str(),
+                    &outputs[cursor..cursor + count],
+                    &audit_outputs[audit_cursor..audit_cursor + count],
+                )?;
+                audit_cursor += count;
+            }
+            cursor += count;
+        }
+    }
     let limits = ObjectInventoryLimits::default();
     let mut persistent_store =
         FilesystemObjectStore::open(input_store_root()?, limits.max_object_bytes)?;

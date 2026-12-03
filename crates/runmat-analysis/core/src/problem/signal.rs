@@ -445,6 +445,11 @@ pub struct ImportedFunctionIdentity {
     pub module_path: String,
     pub symbol: String,
     pub source_digest: String,
+    /// The SHA-256 of the interop files the function reaches (MEX binaries, shared libraries,
+    /// Python module files), when any exists. It is part of the generator identity, so a
+    /// rebuilt library gives new samples instead of a cached realization.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interop_digest: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -506,6 +511,11 @@ pub enum SignalSamplingPolicy {
 pub enum GeneratorEffectPolicy {
     Pure,
     DeclaredImmutableArtifacts,
+    /// The generator calls code the analysis cannot see through (an `.m` wrapper around a MEX
+    /// function, Python, a native library or Java) and names no clock, randomness, file, network,
+    /// environment or workspace effect. It runs as an opaque function of its arguments: each
+    /// realization is evaluated twice, and results that differ bit for bit fail.
+    OpaqueAudited,
     SeededRandom {
         #[serde(with = "runmat_types::wire_integer")]
         seed: u64,

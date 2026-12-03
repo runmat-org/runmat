@@ -92,7 +92,7 @@ pub(super) fn lower(
         );
         return None;
     };
-    validate_callable(declaration, facts, "signal", diagnostics);
+    let effects = validate_callable(declaration, facts, "signal", true, diagnostics);
     let arguments = arguments(declaration, facts, statements, "signal", diagnostics)?;
     let (sampling, tolerance) =
         sampled::sampling(declaration, domain, quantity_kind, statements, diagnostics)?;
@@ -106,6 +106,7 @@ pub(super) fn lower(
         module_path: facts.module_path.as_str().to_string(),
         symbol: facts.symbol.as_str().to_string(),
         source_digest: hex_digest(facts.source_digest.0),
+        interop_digest: facts.interop_digest.map(|digest| hex_digest(digest.0)),
     }));
     Some(wrap(Signal {
         signal_id: SignalId(id.into()),
@@ -115,7 +116,7 @@ pub(super) fn lower(
             invocation: GeneratorInvocation {
                 callable,
                 arguments,
-                effects: GeneratorEffectPolicy::Pure,
+                effects,
             },
             domain,
             sampling,
@@ -137,16 +138,36 @@ fn validate_callable(
     declaration: &CheckedFeaDeclaration,
     facts: &crate::FunctionFacts,
     label: &str,
+    allow_opaque: bool,
     diagnostics: &mut Vec<FeaDiagnostic>,
-) {
-    if !facts.effects.0.iter().all(|effect| {
+) -> GeneratorEffectPolicy {
+    let admitted = |effect: &runmat_types::EffectKind| {
         effect.is_side_effect_free()
             || (*effect == runmat_types::EffectKind::MaySuspend && facts.cooperative_suspension)
-    }) {
+    };
+    let observable = facts
+        .effects
+        .0
+        .iter()
+        .filter(|effect| {
+            !admitted(effect)
+                && !(allow_opaque && facts.effects.admits_under_opaque_audit(**effect))
+        })
+        .copied()
+        .collect::<Vec<_>>();
+    if !observable.is_empty() {
         error(
             declaration,
             declaration.span,
-            format!("{label} generator must be pure; effectful functions are not admitted"),
+            format!(
+                "{label} generator must be pure: `{}` has effects that make its results depend on more than its arguments ({}); a generator's samples must be reproducible",
+                facts.symbol.as_str(),
+                observable
+                    .iter()
+                    .map(|effect| format!("{effect:?}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             diagnostics,
         );
     }
@@ -165,13 +186,25 @@ fn validate_callable(
             diagnostics,
         );
     }
-    if facts.outputs.as_slice() != [OperationTypePattern::NumericArray] {
+    let opaque = allow_opaque && !facts.effects.0.iter().all(admitted);
+    // An interop call's result type is unknown to the analysis; sampling decodes and checks
+    // each chunk's numeric result instead.
+    let output_known = facts.outputs.as_slice() == [OperationTypePattern::NumericArray];
+    let output_opaque = opaque && facts.outputs.as_slice() == [OperationTypePattern::Any];
+    if !output_known && !output_opaque {
         error(
             declaration,
             declaration.span,
             format!("{label} generator must return exactly one numeric array"),
             diagnostics,
         );
+    }
+    if !opaque {
+        GeneratorEffectPolicy::Pure
+    } else {
+        // Interop calls (MEX, Python, native libraries, Java) are opaque to the analysis: the
+        // generator runs as a function of its arguments, audited for determinism at sampling.
+        GeneratorEffectPolicy::OpaqueAudited
     }
 }
 
@@ -341,16 +374,17 @@ pub(in crate::semantic::model) fn lower_numerical_invocation(
         );
         return None;
     }
-    validate_callable(declaration, facts, label, diagnostics);
+    let effects = validate_callable(declaration, facts, label, false, diagnostics);
     let arguments = arguments(declaration, facts, statements, label, diagnostics)?;
     Some(GeneratorInvocation {
         callable: GeneratorCallable::ImportedFunction(Box::new(ImportedFunctionIdentity {
             module_path: facts.module_path.as_str().to_string(),
             symbol: facts.symbol.as_str().to_string(),
             source_digest: hex_digest(facts.source_digest.0),
+            interop_digest: facts.interop_digest.map(|digest| hex_digest(digest.0)),
         })),
         arguments,
-        effects: GeneratorEffectPolicy::Pure,
+        effects,
     })
 }
 

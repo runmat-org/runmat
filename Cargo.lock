@@ -9176,6 +9176,7 @@ dependencies = [
  "runmat-hir",
  "runmat-java",
  "runmat-jit",
+ "runmat-language",
  "runmat-lexer",
  "runmat-meshing-core",
  "runmat-mex",
