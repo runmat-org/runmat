@@ -184,8 +184,9 @@
       "title": "Desktop Convert for 0.7.2 projects",
       "kind": "tooling",
       "area": "tooling",
-      "status": "pending",
-      "acceptance": "Opening a project with 0.7.2-format files offers Convert; Desktop converts every file in one pass, shows the pass as one reviewable change, and checks the project."
+      "status": "release",
+      "acceptance": "Opening a project with 0.7.2-format files offers Convert; Desktop converts every file in one pass, shows the pass as one reviewable change, and checks the project.",
+      "landed_in": "0.7.3"
     },
     {
       "id": "design.language.interop-values",
