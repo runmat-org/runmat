@@ -2052,11 +2052,18 @@ disp('props ok');
         "{junit}"
     );
     let cobertura = String::from_utf8(read("code-coverage/results.xml")).unwrap();
+    // The report covers the SourceFiles (quadraticSolver.m, lines 2 and 3,
+    // both run), not the test file, with project-relative names.
     assert!(
         cobertura.contains("<coverage ")
-            && cobertura.contains("filename=\"")
-            && cobertura.contains("quadraticSolver.m")
-            && cobertura.contains("<line number=\""),
+            && cobertura.contains("<package name=\".\"")
+            && cobertura.contains("filename=\"quadraticSolver.m\"")
+            && cobertura.contains("<line number=\"2\" hits=\"")
+            && cobertura.contains("<line number=\"3\" hits=\"")
+            && !cobertura.contains("hits=\"0\"")
+            && cobertura.contains("lines-valid=\"2\" lines-covered=\"2\"")
+            && !cobertura.contains("solverTest.m")
+            && !cobertura.contains("path:"),
         "{cobertura}"
     );
 

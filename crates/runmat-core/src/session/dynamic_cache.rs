@@ -88,6 +88,14 @@ impl DynamicFunctionCache {
         drop(retired);
     }
 
+    pub(super) fn coverage_plans(&self) -> Vec<std::rc::Rc<crate::executable::CoveragePlan>> {
+        self.entries
+            .borrow()
+            .values()
+            .map(|entry| std::rc::Rc::clone(&entry.coverage))
+            .collect()
+    }
+
     #[cfg(test)]
     pub(super) fn len(&self) -> usize {
         self.entries.borrow().len()

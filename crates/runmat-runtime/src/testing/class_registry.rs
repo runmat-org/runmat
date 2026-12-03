@@ -207,6 +207,9 @@ fn register_selectors() {
             &[text, "IgnoreCase", "IgnoreWhitespace"],
         );
     }
+    let constraint = Some(runmat_types::standard::UNIT_TEST_CONSTRAINT.display_name());
+    register_plain_class(MATCHES, constraint, &["Expression", "IgnoreCase"]);
+    register_plain_class(IS_SUBSET_OF, constraint, &["Superset"]);
 }
 
 fn register_test_records() {

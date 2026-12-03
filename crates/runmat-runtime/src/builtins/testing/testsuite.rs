@@ -36,7 +36,7 @@ fn logical(value: &Value) -> Option<bool> {
 }
 
 /// A text scalar, string array or cell array of character vectors.
-fn texts(value: &Value) -> Option<Vec<String>> {
+pub(crate) fn texts(value: &Value) -> Option<Vec<String>> {
     use crate::builtins::common::validation::value_text_scalar_string;
     match value {
         Value::StringArray(array) => array
@@ -106,11 +106,11 @@ async fn has_selector(
 macro_rules! has_builtin {
     ($fn:ident, $name:literal, $class:expr, $optional:expr) => {
         #[runmat_macros::runtime_builtin(
-                                    name = $name,
-                                    binding_variant = "default",
-                                    context = true,
-                                    builtin_path = "crate::builtins::testing::testsuite"
-                                )]
+                                            name = $name,
+                                            binding_variant = "default",
+                                            context = true,
+                                            builtin_path = "crate::builtins::testing::testsuite"
+                                        )]
         async fn $fn(
             runtime: Option<RuntimeContext>,
             args: crate::call::BuiltinArguments,
@@ -262,11 +262,11 @@ async fn substring_constraint(
 macro_rules! substring_builtin {
     ($fn:ident, $name:literal, $class:expr, $property:literal) => {
         #[runmat_macros::runtime_builtin(
-                                    name = $name,
-                                    binding_variant = "default",
-                                    context = true,
-                                    builtin_path = "crate::builtins::testing::testsuite"
-                                )]
+                                            name = $name,
+                                            binding_variant = "default",
+                                            context = true,
+                                            builtin_path = "crate::builtins::testing::testsuite"
+                                        )]
         async fn $fn(
             runtime: Option<RuntimeContext>,
             args: crate::call::BuiltinArguments,
@@ -294,6 +294,82 @@ substring_builtin!(
     sel::ENDS_WITH_SUBSTRING,
     "Suffix"
 );
+
+/// `Matches(expression)` and `Matches(expression, IgnoringCase=tf)`: a
+/// constraint satisfied by text the regular expression matches.
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.constraints.Matches",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::testsuite"
+)]
+async fn matches_constraint(
+    runtime: Option<RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let runtime = selector_runtime(runtime)?;
+    let invalid = || {
+        crate::build_runtime_error(
+            "Matches requires a nonempty regular expression, then the IgnoringCase name-value argument",
+        )
+        .with_identifier("RunMat:Testing:InvalidConstraint")
+        .build()
+    };
+    let expression = args
+        .first()
+        .filter(|value| value_text_scalar_string(value).is_some_and(|text| !text.is_empty()))
+        .ok_or_else(invalid)?;
+    if args.len() % 2 != 1 {
+        return Err(invalid());
+    }
+    let mut ignore_case = false;
+    for pair in 0..(args.len() - 1) / 2 {
+        let name = value_text_scalar_string(&args[1 + 2 * pair]).ok_or_else(invalid)?;
+        if !name.eq_ignore_ascii_case("IgnoringCase") {
+            return Err(invalid());
+        }
+        ignore_case = logical(&args[2 + 2 * pair]).ok_or_else(invalid)?;
+    }
+    let value = object(
+        &runtime,
+        sel::MATCHES,
+        &[
+            ("Expression", expression.clone()),
+            ("IgnoreCase", Value::Bool(ignore_case)),
+        ],
+    )?;
+    // Reject an invalid expression when the constraint is made.
+    TextCondition::from_constraint(value.value())?;
+    Ok(value)
+}
+
+/// `IsSubsetOf(superset)`: a constraint satisfied by a value whose elements
+/// all occur in `superset`. A selector applies it to one name, folder or tag.
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.constraints.IsSubsetOf",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::testsuite"
+)]
+async fn is_subset_of_constraint(
+    runtime: Option<RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = selector_runtime(runtime)?;
+    let (Some(superset), 1) = (args.first(), args.len()) else {
+        return Err(
+            crate::build_runtime_error("IsSubsetOf requires one superset")
+                .with_identifier("RunMat:Testing:InvalidConstraint")
+                .build(),
+        );
+    };
+    object(
+        &runtime,
+        sel::IS_SUBSET_OF,
+        &[("Superset", superset.clone())],
+    )
+}
 
 /// The elements of a suite that satisfy a selector, as a TestSuite row
 /// (a scalar for one element, `1×0` for none).
@@ -452,11 +528,11 @@ async fn suite_from(
 macro_rules! suite_from_builtin {
     ($fn:ident, $name:literal, $method:literal) => {
         #[runmat_macros::runtime_builtin(
-                                    name = $name,
-                                    binding_variant = "default",
-                                    context = true,
-                                    builtin_path = "crate::builtins::testing::testsuite"
-                                )]
+                                            name = $name,
+                                            binding_variant = "default",
+                                            context = true,
+                                            builtin_path = "crate::builtins::testing::testsuite"
+                                        )]
         async fn $fn(
             runtime: Option<RuntimeContext>,
             args: crate::call::BuiltinArguments,

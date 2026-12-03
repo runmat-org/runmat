@@ -141,6 +141,32 @@ assert(numel(named) == 4, 'either substring');
 byValue = suite.selectIf("ProcedureName", "default*");
 assert(numel(byValue) == 2, 'name-value wildcard');
 
+% Matches and IsSubsetOf constraints (their MATLAB pages' semantics)
+import matlab.unittest.constraints.Matches
+import matlab.unittest.constraints.IsSubsetOf
+m = Matches("^som", IgnoringCase=true);
+assert(isa(m, 'matlab.unittest.constraints.Matches') && m.IgnoreCase && m.Expression == "^som", 'Matches properties');
+anchored = suite.selectIf(HasName(Matches("^Feature1Test/")));
+assert(numel(anchored) == 2 && all(startsWith(string({anchored.Name}), "Feature1Test")), 'anchored Matches');
+pattern = suite.selectIf(HasProcedureName(Matches("[dD]efault")));
+assert(numel(pattern) == 2, 'unanchored Matches');
+assert(isempty(suite.selectIf(HasName(Matches("^feature")))), 'case-sensitive Matches');
+assert(numel(suite.selectIf(HasName(Matches("^feature", IgnoringCase=true)))) == 4, 'IgnoringCase Matches');
+notOther = suite.selectIf(~HasProcedureName(Matches("^other")));
+assert(numel(notOther) == 2, 'negated Matches');
+tagged = testsuite("ExampleTest");
+subset = tagged.selectIf(HasTag(IsSubsetOf(["System" "FeatureA"])));
+assert(numel(subset) == 2 && all(ismember(string({subset.ProcedureName}), ["testD" "testE"])), 'IsSubsetOf tags');
+s = IsSubsetOf({'c','a','b'});
+assert(isa(s, 'matlab.unittest.constraints.IsSubsetOf') && isequal(s.Superset, {'c','a','b'}), 'IsSubsetOf property');
+assert(numel(suite.selectIf(HasProcedureName(IsSubsetOf({'otherBehavior'})))) == 2, 'IsSubsetOf cell');
+try
+    Matches("(");
+    error('fixture:noerror', 'an invalid expression must fail');
+catch err
+    assert(~strcmp(err.identifier, 'fixture:noerror'), err.message);
+end
+
 % table(results) and a saved TestResult
 results = runtests("ExampleTest");
 rt = table(results);
@@ -261,20 +287,14 @@ plan("g:y") = matlab.buildtool.Task(Actions=@(~) disp("y ran"));
 end
 function showPlan(context)
 p = context.Plan;
-names = taskNames(p.Tasks);
+names = string({p.Tasks.Name});
 assert(isequal(names, ["hello" "g"]), strjoin(names, ","));
 g = p.Tasks(names == "g");
 assert(isa(g, 'matlab.buildtool.TaskGroup'), class(g));
-members = taskNames(g.Tasks);
+members = string({g.Tasks.Name});
 assert(isequal(members, ["g:x" "g:y"]), strjoin(members, ","));
 assert(strcmp(context.Task.Name, "g:x"), context.Task.Name);
 disp('CONTEXT_PLAN_OK')
-end
-function names = taskNames(tasks)
-names = strings(1, numel(tasks));
-for k = 1:numel(tasks)
-    names(k) = tasks(k).Name;
-end
 end
 function helloTask(~)
 end

@@ -390,6 +390,9 @@ struct DynamicFunctionCacheEntry {
     super_dependency_origins: HashSet<DynamicDependencyIdentity>,
     dependencies: Arc<[DynamicFunctionDependency]>,
     has_implicit_constructor: bool,
+    /// Coverage sites of the loaded function, so a test run that measures
+    /// coverage can report the source files its tests call.
+    coverage: Rc<crate::executable::CoveragePlan>,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -491,6 +494,13 @@ mod dynamic_source_cache_tests {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "dynamic_source_product_tests.rs"]
 mod dynamic_source_product_tests;
+
+impl RunMatSession {
+    /// The coverage plans of the functions this session loaded from the path.
+    pub(crate) fn dynamic_coverage_plans(&self) -> Vec<Rc<crate::executable::CoveragePlan>> {
+        self.dynamic_function_cache.coverage_plans()
+    }
+}
 
 #[cfg(test)]
 impl RunMatSession {

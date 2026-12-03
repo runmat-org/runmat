@@ -238,7 +238,15 @@ pub(super) const TEST_TASK_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.buildtool.tasks.TestTask",
     "matlab.buildtool.tasks.testtask",
     &TEST_DESCRIPTOR,
-    "Create a task that runs tests and fails when any test fails or is incomplete. `tests` defaults to the plan root folder. Options: SourceFiles, IncludeSubfolders (default true), Tag (run only the tests with one of these tags), OutputDetail and LoggingLevel (an integer from 0 to 4, a Verbosity name, or a `matlab.automation.Verbosity` member; the properties hold the Verbosity member, or `[]` for the runner default), Strict (default false; a warning a test issues is a verification failure), SupportingFiles (test data and helper files, also task Inputs), TestResults (`.xml` JUnit, `.html`, `.pdf`, or `.mat` with the TestResult array as `results`), CodeCoverageResults (`.xml` Cobertura, `.html`, or `.mat` with the coverage summary as `coverage`; requires SourceFiles; `addCodeCoverage(task, results)` adds more), Description and Dependencies. Result files are task Outputs. With nonempty SourceFiles the task declares the tests, source files and supporting files as Inputs and skips as up to date when none of them changed; without SourceFiles it always runs.",
+    concat!(
+        "Create a task that runs tests and fails when any test fails or is incomplete. `tests` defaults to the plan root folder. ",
+        "Options: SourceFiles, IncludeSubfolders (default true), Tag (run only the tests with one of these tags), ",
+        "OutputDetail and LoggingLevel (an integer from 0 to 4, a Verbosity name, or a `matlab.automation.Verbosity` member; the properties hold the Verbosity member, or `[]` for the runner default), ",
+        "Strict (default false; a warning a test issues is a verification failure), SupportingFiles (test data and helper files, also task Inputs), ",
+        "TestResults (`.xml` JUnit, `.html`, `.pdf`, or `.mat` with the TestResult array as `results`), ",
+        "CodeCoverageResults (`.xml` Cobertura, `.html`, or `.mat` with the coverage summary as `coverage`; requires SourceFiles; `addCodeCoverage(task, results)` adds more), Description and Dependencies. ",
+        "Result files are task Outputs. With nonempty SourceFiles the task declares the tests, source files and supporting files as Inputs and skips as up to date when none of them changed; without SourceFiles it always runs.",
+    ),
 );
 
 pub(super) const PCODE_TASK_ENTRY: BuiltinCatalogEntry = entry(

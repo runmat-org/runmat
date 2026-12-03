@@ -383,6 +383,7 @@ pub(in crate::session) async fn load_dynamic_function(
                         super_dependency_origins,
                         dependencies,
                         has_implicit_constructor,
+                        coverage: Rc::new(unit.coverage_plan().clone()),
                     },
                 );
                 (

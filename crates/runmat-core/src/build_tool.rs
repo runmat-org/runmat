@@ -835,9 +835,20 @@ pub(crate) async fn run_builtin_task(
                 arguments.push(Value::string("Selector"));
                 arguments.push(selector.value().clone());
             }
+            // Coverage reports measure the SourceFiles only, as MATLAB's
+            // TestTask does, including functions the tests call from them.
             if !settings.code_coverage_results.is_empty() {
-                arguments.push(Value::string("Coverage"));
-                arguments.push(Value::Bool(true));
+                arguments.push(Value::string("ReportCoverageFor"));
+                arguments.push(
+                    runmat_value::StringArray::new(
+                        settings.source_files.clone(),
+                        vec![1, settings.source_files.len()],
+                    )
+                    .map(Value::StringArray)
+                    .map_err(|error| {
+                        failure("RunMat:buildtool:TestTaskFailed", error.to_string())
+                    })?,
+                );
             }
             let results = runmat_runtime::dispatcher::call_builtin_async_with_outputs_in_context(
                 runtime, "runtests", &arguments, 1,

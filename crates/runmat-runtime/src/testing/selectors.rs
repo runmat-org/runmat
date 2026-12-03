@@ -23,6 +23,8 @@ pub const NOT_SELECTOR: &str = "matlab.unittest.selectors.NotSelector";
 pub const CONTAINS_SUBSTRING: &str = "matlab.unittest.constraints.ContainsSubstring";
 pub const STARTS_WITH_SUBSTRING: &str = "matlab.unittest.constraints.StartsWithSubstring";
 pub const ENDS_WITH_SUBSTRING: &str = "matlab.unittest.constraints.EndsWithSubstring";
+pub const MATCHES: &str = "matlab.unittest.constraints.Matches";
+pub const IS_SUBSET_OF: &str = "matlab.unittest.constraints.IsSubsetOf";
 
 /// A condition on one text value (a name, folder or tag).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +35,14 @@ pub enum TextCondition {
     Contains(SubstringCondition),
     StartsWith(SubstringCondition),
     EndsWith(SubstringCondition),
+    /// `Matches(expression)`: the regular expression matches somewhere in
+    /// the text (anchors such as `^` restrict where).
+    Matches {
+        expression: String,
+        ignore_case: bool,
+    },
+    /// `IsSubsetOf(superset)`: the text is one of the superset elements.
+    SubsetOf(Vec<String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,8 +89,26 @@ impl TextCondition {
                 let (actual, text) = condition.normalize(actual);
                 actual.ends_with(&text)
             }
+            Self::Matches {
+                expression,
+                ignore_case,
+            } => matches_expression(expression, *ignore_case)
+                .is_ok_and(|regex| regex.is_match(actual)),
+            Self::SubsetOf(superset) => superset.iter().any(|element| element == actual),
         }
     }
+}
+
+/// The regular expression of a `Matches` constraint.
+fn matches_expression(expression: &str, ignore_case: bool) -> BuiltinResult<regex::Regex> {
+    regex::RegexBuilder::new(expression)
+        .case_insensitive(ignore_case)
+        .build()
+        .map_err(|error| {
+            invalid(format!(
+                "Matches expression '{expression}' is not a valid regular expression: {error}"
+            ))
+        })
 }
 
 /// The selection condition of a selector object.
@@ -209,9 +237,24 @@ impl TextCondition {
             CONTAINS_SUBSTRING => Self::Contains(substring("Substring")?),
             STARTS_WITH_SUBSTRING => Self::StartsWith(substring("Prefix")?),
             ENDS_WITH_SUBSTRING => Self::EndsWith(substring("Suffix")?),
+            MATCHES => {
+                let expression = text("Expression")?;
+                let ignore_case = flag("IgnoreCase");
+                matches_expression(&expression, ignore_case)?;
+                Self::Matches {
+                    expression,
+                    ignore_case,
+                }
+            }
+            IS_SUBSET_OF => Self::SubsetOf(
+                object
+                    .property("Superset")
+                    .and_then(crate::builtins::testing::testsuite::texts)
+                    .ok_or_else(|| invalid(format!("{class} needs a text Superset")))?,
+            ),
             _ => {
                 return Err(invalid(format!(
-                    "{class} is not a constraint a selector supports (IsEqualTo, ContainsSubstring, StartsWithSubstring, EndsWithSubstring)"
+                    "{class} is not a constraint a selector supports (IsEqualTo, ContainsSubstring, StartsWithSubstring, EndsWithSubstring, Matches, IsSubsetOf)"
                 )))
             }
         })
@@ -331,6 +374,32 @@ pub fn selector_value(
                     ],
                 )
             }
+            TextCondition::Matches {
+                expression,
+                ignore_case,
+            } => object(
+                MATCHES,
+                vec![
+                    ("Expression", text(expression)?),
+                    ("IgnoreCase", flag(*ignore_case)?),
+                ],
+            ),
+            TextCondition::SubsetOf(superset) => object(
+                IS_SUBSET_OF,
+                vec![(
+                    "Superset",
+                    crate::execution::RootedValue::in_context(
+                        Value::StringArray(
+                            runmat_value::StringArray::new(
+                                superset.clone(),
+                                vec![1, superset.len()],
+                            )
+                            .map_err(|error| invalid(error.to_string()))?,
+                        ),
+                        runtime,
+                    )?,
+                )],
+            ),
         }
     };
     match selector {

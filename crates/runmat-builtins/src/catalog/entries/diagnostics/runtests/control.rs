@@ -10,6 +10,9 @@ pub enum RuntestsOption {
     LoggingLevel,
     Tag,
     Coverage,
+    /// `ReportCoverageFor`: the source files and folders to report coverage
+    /// for. It turns coverage on; the report lists only those sources.
+    ReportCoverageFor,
     /// `Strict`: a warning issued by a test is a qualification failure.
     Strict,
     /// `Selector`: a `matlab.unittest.selectors` object. MATLAB's runtests
@@ -35,6 +38,7 @@ impl RuntestsOption {
             "logginglevel" => Self::LoggingLevel,
             "tag" => Self::Tag,
             "coverage" => Self::Coverage,
+            "reportcoveragefor" => Self::ReportCoverageFor,
             "strict" => Self::Strict,
             "selector" => Self::Selector,
             _ => return None,

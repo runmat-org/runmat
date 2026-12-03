@@ -156,7 +156,7 @@ const fn class(name: &'static str) -> Option<StaticClassIdentity> {
 selector_entry!(HAS_NAME_CATALOG_ENTRY, HAS_NAME_DESCRIPTOR, "matlab.unittest.selectors.HasName",
     "selector = matlab.unittest.selectors.HasName(name)",
     "Select tests by name.",
-    "`HasName(name)` selects the TestSuite elements whose `Name` satisfies the constraint. Text becomes an `IsEqualTo` constraint; `ContainsSubstring`, `StartsWithSubstring` and `EndsWithSubstring` match parts of the name.",
+    "`HasName(name)` selects the TestSuite elements whose `Name` satisfies the constraint. Text becomes an `IsEqualTo` constraint; `ContainsSubstring`, `StartsWithSubstring` and `EndsWithSubstring` match parts of the name, `Matches` a regular expression, and `IsSubsetOf` a set of names.",
     "https://www.mathworks.com/help/matlab/ref/matlab.unittest.selectors.hasname-class.html",
     class("matlab.unittest.selectors.HasName"), PURE);
 selector_entry!(HAS_PROCEDURE_NAME_CATALOG_ENTRY, HAS_PROCEDURE_NAME_DESCRIPTOR, "matlab.unittest.selectors.HasProcedureName",
@@ -252,6 +252,18 @@ selector_entry!(ENDS_WITH_SUBSTRING_CATALOG_ENTRY, ENDS_WITH_SUBSTRING_DESCRIPTO
     "`EndsWithSubstring(suffix)` is satisfied by text that ends with `suffix`.",
     "https://www.mathworks.com/help/matlab/ref/matlab.unittest.constraints.endswithsubstring-class.html",
     class("matlab.unittest.constraints.EndsWithSubstring"), PURE);
+selector_entry!(MATCHES_CONSTRAINT_CATALOG_ENTRY, MATCHES_CONSTRAINT_DESCRIPTOR, "matlab.unittest.constraints.Matches",
+    "constraint = matlab.unittest.constraints.Matches(expression, IgnoringCase=tf)",
+    "Construct a constraint satisfied by text that matches a regular expression.",
+    "`Matches(expression)` is satisfied by text in which the regular expression `expression` finds a match; use `^` and `$` to anchor it. `IgnoringCase=true` ignores case. Selectors use it to match names, tags or folders by pattern.",
+    "https://www.mathworks.com/help/matlab/ref/matlab.unittest.constraints.matches-class.html",
+    class("matlab.unittest.constraints.Matches"), PURE);
+selector_entry!(IS_SUBSET_OF_CATALOG_ENTRY, IS_SUBSET_OF_DESCRIPTOR, "matlab.unittest.constraints.IsSubsetOf",
+    "constraint = matlab.unittest.constraints.IsSubsetOf(superset)",
+    "Construct a constraint satisfied by a value whose elements are all in a superset.",
+    "`IsSubsetOf(superset)` is satisfied by a value whose elements all occur in `superset`. A selector applies it to one name, folder or tag, so `HasTag(IsSubsetOf([\"Unit\" \"System\"]))` selects tests with a tag that is `Unit` or `System`.",
+    "https://www.mathworks.com/help/matlab/ref/matlab.unittest.constraints.issubsetof-class.html",
+    class("matlab.unittest.constraints.IsSubsetOf"), PURE);
 selector_entry!(TEST_RESULT_TABLE_CATALOG_ENTRY, TEST_RESULT_TABLE_DESCRIPTOR, "matlab.unittest.TestResult.table",
     "rt = table(results)",
     "Convert test results to a table.",

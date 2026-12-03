@@ -515,6 +515,11 @@ pub(crate) fn grouped_plan(
     .map(Some)
 }
 
+/// One element at a nesting level: its short name, the members of a group
+/// (empty for a task), and the task value for a task (`None` for a group).
+#[cfg(not(target_arch = "wasm32"))]
+type NestedEntry<'a> = (String, Vec<(String, &'a Value)>, Option<&'a Value>);
+
 #[cfg(not(target_arch = "wasm32"))]
 /// The elements at one nesting level: a task named without a further colon
 /// stays as it is; the members of `g:...` become one TaskGroup `g`, in the
@@ -524,7 +529,7 @@ fn nest_members(
     prefix: &str,
     entries: &[(String, &Value)],
 ) -> BuiltinResult<Vec<(String, RootedValue)>> {
-    let mut order: Vec<(String, Vec<(String, &Value)>, Option<&Value>)> = Vec::new();
+    let mut order: Vec<NestedEntry<'_>> = Vec::new();
     for (name, value) in entries {
         check_cancellation(runtime)?;
         match split_member_name(name) {

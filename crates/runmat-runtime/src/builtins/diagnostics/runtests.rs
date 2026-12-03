@@ -42,6 +42,9 @@ impl ResolvedTestTarget {
 pub struct ResolvedTestTargets {
     pub targets: Vec<ResolvedTestTarget>,
     pub coverage: bool,
+    /// `ReportCoverageFor`: absolute source files and folders the coverage
+    /// report covers. Empty reports every executed source.
+    pub report_coverage_for: Vec<String>,
     /// `Strict`: a warning a test issues is a verification failure.
     pub strict: bool,
     pub filters: MatlabTestFilters,
@@ -132,6 +135,7 @@ struct RunTestsOptions {
     base_folders: Vec<String>,
     filters: MatlabTestFilters,
     coverage: bool,
+    report_coverage_for: Vec<String>,
     strict: bool,
     runner_text: RunnerTextOutput,
 }
@@ -230,7 +234,12 @@ pub async fn resolve_runtests_targets(
 
     Ok(ResolvedTestTargets {
         targets: cases,
-        coverage: options.coverage,
+        coverage: options.coverage || !options.report_coverage_for.is_empty(),
+        report_coverage_for: options
+            .report_coverage_for
+            .iter()
+            .map(|source| absolute_source_path(source))
+            .collect::<BuiltinResult<_>>()?,
         strict: options.strict,
         filters: options.filters,
         runner_text: options.runner_text,
@@ -302,6 +311,9 @@ fn parse_options_retained(
             Some(RuntestsOption::Coverage) => {
                 options.coverage = value_to_bool(value)?;
             }
+            Some(RuntestsOption::ReportCoverageFor) => {
+                options.report_coverage_for.extend(value_to_strings(value)?)
+            }
             Some(RuntestsOption::Strict) => {
                 options.strict = value_to_bool(value)?;
             }
@@ -363,6 +375,19 @@ fn value_to_string_scalar(value: &Value) -> BuiltinResult<runmat_value::Utf8Text
             format!("expected a string scalar or character row, got {other:?}"),
         )),
     }
+}
+
+/// A `ReportCoverageFor` source as an absolute path; a relative one is
+/// relative to the current folder.
+fn absolute_source_path(source: &str) -> BuiltinResult<String> {
+    let path = std::path::Path::new(source);
+    if path.is_absolute() {
+        return Ok(path_to_string(path));
+    }
+    let current = runmat_filesystem::current_dir()
+        .map_err(|err| runtests_error_detail(&RUNTESTS_ERROR_TARGET_NOT_FOUND, err.to_string()))?;
+    let relative = source.trim_start_matches("./");
+    Ok(path_to_string(&current.join(relative)))
 }
 
 fn value_to_strings(value: &Value) -> BuiltinResult<Vec<String>> {

@@ -335,9 +335,7 @@ async fn run_arguments(
     if let Some(error) = reporting_error {
         return Err(error);
     }
-    let coverage = options
-        .coverage
-        .or_else(|| requested_coverage.then(MatlabCoverageSelection::default));
+    let coverage = options.coverage.or(requested_coverage);
     junit::write_reports(report_targets, &run, &runtime).await?;
     let value = result_value(
         &runtime,
@@ -466,7 +464,7 @@ async fn snapshot_from_arguments(
 ) -> runmat_runtime::BuiltinResult<(
     FrozenTestRunSnapshot,
     MatlabTestFilters,
-    (bool, bool),
+    (Option<MatlabCoverageSelection>, bool),
     RunnerTextOutput,
 )> {
     use runmat_runtime::builtins::diagnostics::runtests::{
@@ -478,6 +476,7 @@ async fn snapshot_from_arguments(
         ResolvedTestTargets {
             targets: Vec::new(),
             coverage: false,
+            report_coverage_for: Vec::new(),
             strict: false,
             filters: MatlabTestFilters::default(),
             runner_text: RunnerTextOutput::default(),
@@ -490,7 +489,10 @@ async fn snapshot_from_arguments(
     }
     let mut sources = BTreeMap::new();
     let filters = resolved.filters;
-    let coverage = resolved.coverage;
+    let coverage = resolved.coverage.then(|| MatlabCoverageSelection {
+        sources: resolved.report_coverage_for.clone(),
+        ..MatlabCoverageSelection::default()
+    });
     let strict = resolved.strict;
     for case in resolved.targets {
         // Runtime read each selected source once. Freeze those exact bytes;
@@ -742,16 +744,20 @@ fn result_value(
                 let statements = coverage.summary(runmat_test::coverage::CoverageMetric::Statement);
                 let functions = coverage.summary(runmat_test::coverage::CoverageMetric::Function);
                 // The per-file line report a TestTask writes as its Cobertura
-                // CodeCoverageResults file, from the same selected coverage.
-                let cobertura = runmat_test_runner::coverage::render_coverage_reports(
-                    coverage,
-                    &runmat_test::coverage::CoverageFilter::default(),
-                    &[runmat_test_runner::coverage::CoverageReportFormat::Cobertura],
+                // CodeCoverageResults file, from the same selected coverage,
+                // with folders relative to the current folder.
+                let root = runmat_filesystem::current_dir()
+                    .map(|folder| folder.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let cobertura = String::from_utf8_lossy(
+                    &runmat_test_runner::coverage::render_cobertura_report(
+                        coverage,
+                        &runmat_test::coverage::CoverageFilter::default(),
+                        &root,
+                    )
+                    .bytes,
                 )
-                .ok()
-                .and_then(|reports| reports.into_iter().next())
-                .map(|report| String::from_utf8_lossy(&report.bytes).into_owned())
-                .unwrap_or_default();
+                .into_owned();
                 let fields = [
                     ("Cobertura", projected_text(runtime, &cobertura)?),
                     ("StatementsCovered", Value::Num(statements.covered as f64)),
@@ -819,6 +825,9 @@ fn case_record_events(
 struct MatlabCoverageSelection {
     folders: Vec<String>,
     including_subfolders: bool,
+    /// `ReportCoverageFor`: absolute source files, and folders that include
+    /// their subfolders.
+    sources: Vec<String>,
 }
 
 fn coverage_plugin_selection(value: &Value) -> Option<MatlabCoverageSelection> {
@@ -846,6 +855,7 @@ fn coverage_plugin_selection(value: &Value) -> Option<MatlabCoverageSelection> {
     Some(MatlabCoverageSelection {
         folders,
         including_subfolders,
+        sources: Vec::new(),
     })
 }
 
@@ -853,7 +863,7 @@ fn filter_matlab_coverage(
     mut coverage: runmat_test::coverage::CoverageAggregate,
     selection: &MatlabCoverageSelection,
 ) -> runmat_test::coverage::CoverageAggregate {
-    if selection.folders.is_empty() {
+    if selection.folders.is_empty() && selection.sources.is_empty() {
         return coverage;
     }
     coverage.sites.retain(|site| selection.includes(site));
@@ -880,18 +890,53 @@ impl MatlabCoverageSelection {
                 format!("{owner}/{relative}")
             });
         }
-        self.folders.iter().any(|folder| {
-            let root = normalize_coverage_path(folder);
+        let source = self.sources.iter().any(|source| {
+            let source = normalize_coverage_path(source);
             candidates.iter().any(|candidate| {
-                let parent = candidate.rsplit_once('/').map_or("", |(parent, _)| parent);
-                if self.including_subfolders {
-                    parent == root || parent.starts_with(&(root.clone() + "/"))
-                } else {
-                    parent == root
-                }
+                candidate == &source
+                    || candidate.starts_with(&(source.clone() + "/"))
+                    || (source.contains(['*', '?']) && wildcard_path_match(&source, candidate))
             })
-        })
+        });
+        source
+            || self.folders.iter().any(|folder| {
+                let root = normalize_coverage_path(folder);
+                candidates.iter().any(|candidate| {
+                    let parent = candidate.rsplit_once('/').map_or("", |(parent, _)| parent);
+                    if self.including_subfolders {
+                        parent == root || parent.starts_with(&(root.clone() + "/"))
+                    } else {
+                        parent == root
+                    }
+                })
+            })
     }
+}
+
+/// A SourceFiles glob against a path: `*` and `?` match within one folder
+/// name, `**` matches any number of folders.
+fn wildcard_path_match(pattern: &str, path: &str) -> bool {
+    fn matches(pattern: &[u8], path: &[u8]) -> bool {
+        match pattern {
+            [] => path.is_empty(),
+            [b'*', b'*', b'/', rest @ ..] => {
+                matches(rest, path)
+                    || path
+                        .iter()
+                        .position(|byte| *byte == b'/')
+                        .is_some_and(|slash| matches(pattern, &path[slash + 1..]))
+            }
+            [b'*', b'*', rest @ ..] => (0..=path.len()).any(|skip| matches(rest, &path[skip..])),
+            [b'*', rest @ ..] => (0..=path.len())
+                .take_while(|skip| *skip == 0 || path[skip - 1] != b'/')
+                .any(|skip| matches(rest, &path[skip..])),
+            [b'?', rest @ ..] => path
+                .first()
+                .is_some_and(|byte| *byte != b'/' && matches(rest, &path[1..])),
+            [byte, rest @ ..] => path.first() == Some(byte) && matches(rest, &path[1..]),
+        }
+    }
+    matches(pattern.as_bytes(), path.as_bytes())
 }
 
 fn normalize_coverage_path(path: &str) -> String {
@@ -1324,6 +1369,7 @@ mod tests {
             &MatlabCoverageSelection {
                 folders: vec!["/workspace/src".into()],
                 including_subfolders: false,
+                ..MatlabCoverageSelection::default()
             },
         );
         assert_eq!(immediate_only.sites, vec![immediate]);
@@ -1334,6 +1380,7 @@ mod tests {
             &MatlabCoverageSelection {
                 folders: vec!["/workspace/src".into()],
                 including_subfolders: true,
+                ..MatlabCoverageSelection::default()
             },
         );
         assert_eq!(
@@ -1344,5 +1391,39 @@ mod tests {
             ]
         );
         assert_eq!(recursive.counts.len(), 2);
+    }
+
+    #[test]
+    fn report_coverage_for_keeps_only_the_named_source_files() {
+        let solver = site("solver", "path:/workspace", "quadraticSolver.m");
+        let helper = site("helper", "path:/workspace/src/util", "helper.m");
+        let test = site("test", "path:/workspace/tests", "solverTest.m");
+        let coverage = CoverageAggregate {
+            program_revision: Some("program".into()),
+            sites: vec![solver.clone(), helper.clone(), test],
+            counts: BTreeMap::from([
+                (solver.id.clone(), 1),
+                (helper.id.clone(), 2),
+                ("test".into(), 1),
+            ]),
+        };
+        let select = |sources: &[&str]| {
+            filter_matlab_coverage(
+                coverage.clone(),
+                &MatlabCoverageSelection {
+                    sources: sources.iter().map(|source| (*source).to_owned()).collect(),
+                    ..MatlabCoverageSelection::default()
+                },
+            )
+            .sites
+        };
+        assert_eq!(
+            select(&["/workspace/quadraticSolver.m"]),
+            vec![solver.clone()]
+        );
+        assert_eq!(select(&["/workspace/src"]), vec![helper.clone()]);
+        assert_eq!(select(&["/workspace/src/**/*.m"]), vec![helper.clone()]);
+        assert_eq!(select(&["/workspace/*.m"]), vec![solver]);
+        assert_eq!(select(&["/workspace/src/*.m"]), Vec::<CoverageSite>::new());
     }
 }
