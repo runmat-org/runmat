@@ -241,6 +241,7 @@ pub use clear_axes::clear_axes_target;
 pub(crate) use clear_axes::clear_axes_target_for_property;
 #[cfg(test)]
 pub use clear_axes::clear_current_axes;
+pub(crate) use clear_axes::{delete_numeric_object_for_property, NumericDeleteTarget};
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")
@@ -4215,7 +4216,10 @@ pub fn update_plot_element(
 /// Commit a property update only against the figure snapshot that supplied its
 /// readback data. The child identity and revision are checked under the same
 /// registry lock as the update; no registry guard crosses an async readback.
+/// The update goes through the caller's property authority, so a running
+/// graphics callback records the scene successor it commits.
 pub fn update_plot_element_if_current(
+    property: &PropertyMutationTarget,
     child_handle: f64,
     figure_handle: FigureHandle,
     plot_index: usize,
@@ -4225,7 +4229,7 @@ pub fn update_plot_element_if_current(
     if !child_handle.is_finite() || child_handle <= 0.0 {
         return Err(FigureError::InvalidPlotObjectHandle);
     }
-    let mut reg = registry();
+    let mut reg = property.registry(PropertyLocation::Plot(figure_handle, plot_index))?;
     let child = reg
         .plot_children
         .get(&(child_handle.round() as u64))

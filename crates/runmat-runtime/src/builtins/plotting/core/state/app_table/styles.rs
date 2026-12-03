@@ -830,6 +830,16 @@ async fn commit(
     let (entry, replaced) = {
         let mut guard = registry();
         selected.validate_original(&guard, runtime, builtin)?;
+        // A table set inside a graphics callback commits that callback's
+        // scene successor.
+        let mutation = {
+            let state = selected
+                .selection
+                .validate(&guard)
+                .map_err(|cause| map_figure_error(builtin, cause))?;
+            app_control::admitted_mutation(runtime, &selected.selection, state, builtin)?
+                .map(|scope| (scope, state.scene_lease.clone()))
+        };
         let state = get_state_mut(&mut guard, owner);
         let table = state
             .ui_table_receivers
@@ -839,6 +849,10 @@ async fn commit(
         let replaced = data.map(|data| std::mem::replace(&mut table.data, data));
         state.figure = candidate.into();
         state.revision = state.revision.wrapping_add(1);
+        if let Some((scope, predecessor)) = mutation {
+            let recorded = scope.record_successor(&parent, &predecessor, &state.scene_lease);
+            debug_assert!(recorded);
+        }
         (
             FigureSnapshotEntry {
                 handle: owner,

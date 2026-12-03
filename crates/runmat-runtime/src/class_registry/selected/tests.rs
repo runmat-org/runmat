@@ -315,16 +315,20 @@ fn selected_stored_property_wait_latches_a_transient_commit() {
             let Value::HandleObject(handle) = &receiver else {
                 unreachable!("fixture receiver")
             };
-            let mutation =
-                crate::object::handle_mutation::SelectedHandleMutation::capture(Some(&runtime), handle)
-                    .unwrap();
+            let mutation = crate::object::handle_mutation::SelectedHandleMutation::capture(
+                Some(&runtime),
+                handle,
+            )
+            .unwrap();
             let mut successor = mutation.original().clone();
             successor.replace_property_unbounded("computed".into(), Value::Num(value));
             assert!(mutation.publish_object(successor, |_| Ok(())).is_ok());
         };
         publish_computed(1.0);
         assert!(matches!(
-            wait("computed", Some(Value::Num(1.0))).as_mut().poll(&mut cx),
+            wait("computed", Some(Value::Num(1.0)))
+                .as_mut()
+                .poll(&mut cx),
             Poll::Ready(Ok(()))
         ));
         let mut computed_change = wait("computed", None);
@@ -420,7 +424,10 @@ fn selected_stored_property_wait_latches_a_transient_commit() {
         ));
         // Deleting the object ends the waits on invalid property names.
         for mut waiting in blocked {
-            assert!(matches!(waiting.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
+            assert!(matches!(
+                waiting.as_mut().poll(&mut cx),
+                Poll::Ready(Ok(()))
+            ));
         }
     });
 }

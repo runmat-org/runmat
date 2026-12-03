@@ -68,6 +68,12 @@ mod web_graphics;
 ))]
 #[path = "web_graphics/routes.rs"]
 pub(crate) mod web_surface_routes;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+#[doc(hidden)]
+pub use crate::builtins::plotting::state::ChildWaitRequest;
 #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
 #[doc(hidden)]
 pub use crate::builtins::plotting::state::{app_control::AppControlWaitRequest, AxesWaitRequest};
@@ -84,12 +90,6 @@ pub use web_graphics::{WebAppEditorCommit, WebAppEditorFocus, WebAppEditorInput}
 pub use web_graphics::{
     WebAppSurfaceMode, WebAppSurfaceOpener, WebGraphicsAttachment, WebMountedAppSurface,
 };
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
-))]
-#[doc(hidden)]
-pub use crate::builtins::plotting::state::ChildWaitRequest;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 mod native_graphics;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]

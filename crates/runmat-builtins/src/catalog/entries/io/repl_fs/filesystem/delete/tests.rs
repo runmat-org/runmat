@@ -109,3 +109,26 @@ fn empty_file_and_extra_output_reject() {
     let result = inference::infer(&call, &DELETE_CATALOG_ENTRY);
     assert!(result.diagnostics.len() >= 2);
 }
+
+#[test]
+fn numeric_graphics_handles_are_accepted_and_not_mixed_with_files() {
+    let numeric = || {
+        ValueFact::scalar(ValueKindFact::Numeric(runmat_types::NumericFact {
+            class: runmat_types::NumericClass::Double,
+            domain: runmat_types::NumericDomain::Real,
+        }))
+    };
+    let handles = inference::infer(
+        &request(vec![numeric(), numeric()], Vec::new()),
+        &DELETE_CATALOG_ENTRY,
+    );
+    assert!(handles.diagnostics.is_empty());
+    let mixed = inference::infer(
+        &request(
+            vec![numeric(), ValueFact::scalar(ValueKindFact::String)],
+            Vec::new(),
+        ),
+        &DELETE_CATALOG_ENTRY,
+    );
+    assert!(!mixed.diagnostics.is_empty());
+}

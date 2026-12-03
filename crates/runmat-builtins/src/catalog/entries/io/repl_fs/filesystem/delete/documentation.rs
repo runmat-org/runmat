@@ -13,7 +13,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         heading: "Links and handles",
         paragraphs: &[
             "`delete(filename, 'ResolveSymbolicLinks', tf)` accepts logical `tf` or exact numeric zero/one, including every built-in integer class. False removes the link itself; true removes its resolved file or empty-folder target and leaves the link.",
-            "`delete(obj)` invalidates handle objects and event listeners without filesystem access. A handle cannot be mixed with filename targets, and `ResolveSymbolicLinks` does not apply to handles. A pool is accepted only as the sole argument and closes through the active parallel runtime.",
+            "`delete(obj)` invalidates handle objects and event listeners without filesystem access. `delete(h)` with numeric graphics handles (from `plot`, `line`, `axes` or `figure`) deletes those objects: a line or other plot leaves its axes, an Axes leaves its Figure with its plots, and a Figure closes. Every number must name a live graphics object; text and cell arguments are file names. A handle cannot be mixed with filename targets, and `ResolveSymbolicLinks` does not apply to handles. A pool is accepted only as the sole argument and closes through the active parallel runtime.",
         ],
     },
     BuiltinDocumentationSection {
@@ -139,7 +139,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("delete"),
     slug: Some("delete"),
     summary: "Remove files or invalidate handles.",
-    description: "`delete(filename)` removes files without a MATLAB-facing output; `delete(obj)` invalidates a handle or listener. The `ResolveSymbolicLinks` control selects link or target deletion.",
+    description: "`delete(filename)` removes files without a MATLAB-facing output; `delete(obj)` invalidates a handle or listener, and `delete(h)` deletes the graphics objects that numeric handles name. The `ResolveSymbolicLinks` control selects link or target deletion.",
     keywords: &["delete", "remove file", "wildcard delete", "cleanup", "temporary files", "MATLAB delete"],
     related: &["copyfile", "movefile", "rmdir", "dir", "pwd", "addpath", "cd", "exist", "fullfile", "genpath", "getenv", "ls", "mkdir", "path", "rmpath", "savepath", "setenv", "tempdir", "tempname"],
     sections: SECTIONS,

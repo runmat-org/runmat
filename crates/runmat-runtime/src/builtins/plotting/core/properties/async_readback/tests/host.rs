@@ -174,6 +174,7 @@ fn stale_snapshot_refuses_atomic_property_update() {
         .expect("intervening mutation");
     let mut called = false;
     let error = crate::builtins::plotting::state::update_plot_element_if_current(
+        &crate::builtins::plotting::state::PropertyMutationTarget::alias(),
         handle,
         figure,
         plot_index,

@@ -93,6 +93,20 @@ async fn delete_impl(
         return Ok(result);
     }
 
+    #[cfg(feature = "plot-core")]
+    if operands.iter().all(is_numeric_handle_input) {
+        if resolve_symbolic_links.is_some() {
+            return Err(delete_error_with(
+                &DELETE_ERROR_INVALID_INPUT,
+                "delete: ResolveSymbolicLinks is only valid for filename inputs",
+            ));
+        }
+        cooperation.completed(0).await?;
+        delete_numeric_handles(context.as_ref(), operands)?;
+        cooperation.completed(0).await?;
+        return Ok(Value::Num(0.0));
+    }
+
     if operands.iter().any(contains_handle_input) {
         return Err(delete_error_with(
             &DELETE_ERROR_INVALID_HANDLE,

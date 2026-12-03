@@ -5753,6 +5753,7 @@ fn update_property_plot(
 ) -> BuiltinResult<()> {
     let result = match guard {
         Some(guard) => super::state::update_plot_element_if_current(
+            authority,
             guard.child_handle,
             figure,
             plot_index,

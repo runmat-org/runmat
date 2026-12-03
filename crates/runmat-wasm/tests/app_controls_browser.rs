@@ -740,7 +740,7 @@ end
 
 /// waitfor.html: the three documented forms return in the browser when the
 /// app-control property already matches (Text, edit-field Value, Limits and
-/// check-box Value), and immediately for a deleted control, a closed Figure
+/// check-box Value), and immediately for a deleted control or line, a closed Figure
 /// or an invalid handle. These outcomes need no foreground app input; a wait
 /// that would have to suspend in a run without that input reports it.
 #[wasm_bindgen_test(async)]
@@ -773,6 +773,12 @@ set(t, 'Data', [5 6 7]);
 assert(isequal(t.Data, [5 6 7]));
 t.Data = [8; 9];
 waitfor(t, 'Data', [8; 9]);
+delete(ln);
+assert(~isgraphics(ln));
+assert(isempty(ax.Children));
+waitfor(ln);
+waitfor(ln, 'YData');
+waitfor(ln, 'NoSuchProperty', 1);
 delete(t);
 waitfor(t, 'Data');
 delete(lbl);
@@ -870,6 +876,18 @@ async fn click_running_app(
     x: f64,
     y: f64,
 ) -> bool {
+    try_click_running_app(runtime, surface, x, y)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// The same click; an input the run refuses is returned as text.
+async fn try_click_running_app(
+    runtime: &runmat_wasm::RunMatWasm,
+    surface: u32,
+    x: f64,
+    y: f64,
+) -> Result<bool, String> {
     let selection: ActivePointerSelection = serde_wasm_bindgen::from_value(
         runtime
             .capture_active_app_graphics_pointer_selection(surface)
@@ -890,9 +908,9 @@ async fn click_running_app(
                 event,
             )
             .await
-            .unwrap_or_else(|error| panic!("{kind} at ({x}, {y}): {error:?}"));
+            .map_err(|error| format!("{kind} at ({x}, {y}): {error:?}"))?;
     }
-    hit
+    Ok(hit)
 }
 
 /// waitfor.html: the program stays blocked while the session processes GUI
@@ -954,6 +972,7 @@ assert(isequal(t.Data, [5 6; 7 8]));
         }
         // The click settles only after the run handles its callback, so the
         // run keeps being polled while the page clicks.
+        wasm_bindgen_test::console_log!("waitfor click phase: {phase}");
         let click = Box::pin(click_running_app(&runtime, surface, 320.0, 240.0));
         match select(click, execution.as_mut()).await {
             Either::Left((hit, _)) => assert!(hit, "the {phase} click reached the control"),
@@ -1022,9 +1041,8 @@ async fn waitfor_inside_a_callback_blocks_while_later_clicks_run_and_rereads_get
         function bump(obj)
             obj.n = obj.n + 1;
         end
-        function firstClick(obj, button, fig, lbl)
-            delete(button);
-            uibutton(fig, 'Text', 'Second', 'Position', [1 1 640 480], ...
+        function firstClick(obj, fig, lbl)
+            uibutton(fig, 'Text', 'Second', 'Position', [321 1 320 480], ...
                 'ButtonPushedFcn', @(src, evt) bump(obj));
             drawnow;
             waitfor(obj, 'doubled', 2);
@@ -1040,8 +1058,8 @@ end
         "/waitnest/run.m",
         r#"c = Counter;
 lbl = uilabel(fig, 'Text', 'idle', 'Position', [1 1 10 10]);
-uibutton(fig, 'Text', 'First', 'Position', [1 1 640 480], ...
-    'ButtonPushedFcn', @(src, evt) firstClick(c, src, fig, lbl));
+uibutton(fig, 'Text', 'First', 'Position', [1 1 320 480], ...
+    'ButtonPushedFcn', @(src, evt) firstClick(c, fig, lbl));
 drawnow;
 waitfor(lbl, 'Text', 'nested done');
 assert(c.n == 1 && c.doubled == 2);
@@ -1067,7 +1085,9 @@ assert(c.n == 1 && c.doubled == 2);
     }
     // The first click's callback blocks in waitfor, so its click does not
     // settle and the run does not end.
-    let mut first = Box::pin(click_running_app(&runtime, surface, 320.0, 240.0));
+    // The First button fills the left half; its callback adds Second on the
+    // right half.
+    let mut first = Box::pin(try_click_running_app(&runtime, surface, 160.0, 240.0));
     match select(
         select(first.as_mut(), execution.as_mut()),
         Box::pin(wait_for_frames(30)),
@@ -1075,17 +1095,26 @@ assert(c.n == 1 && c.doubled == 2);
     .await
     {
         Either::Left((Either::Left((hit, _)), _)) => {
-            panic!("the first click settled while its callback waits (hit {hit})")
+            // Report the run's own error with the refused click.
+            let ended = select(execution.as_mut(), Box::pin(wait_for_frames(30))).await;
+            let ended = match ended {
+                Either::Left((ended, _)) => format!("{ended:?}"),
+                Either::Right(_) => "the run is still waiting".into(),
+            };
+            panic!("the first click settled while its callback waits ({hit:?}); run: {ended}")
         }
         Either::Left((Either::Right((ended, _)), _)) => {
             panic!("the run ended while the first callback waits: {ended:?}")
         }
         Either::Right(_) => {}
     }
-    let second = Box::pin(click_running_app(&runtime, surface, 320.0, 240.0));
+    let second = Box::pin(try_click_running_app(&runtime, surface, 480.0, 240.0));
     let (first, second, ended) = futures::future::join3(first, second, execution).await;
-    assert!(first, "the first click reached the First button");
-    assert!(second, "the second click reached the Second button");
+    assert!(
+        second.as_ref().is_ok_and(|hit| *hit),
+        "the second click reached the Second button: {second:?}; first: {first:?}; run: {ended:?}"
+    );
+    assert!(first.unwrap(), "the first click reached the First button");
     let ended: FigureExecution = serde_wasm_bindgen::from_value(ended.unwrap()).unwrap();
     assert!(ended.error.is_none(), "{:?}", ended.error);
 }

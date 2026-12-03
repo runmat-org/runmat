@@ -1,13 +1,9 @@
 //! Parquet logical TIME/TIMESTAMP conversions at the I/O boundary.
 
-use runmat_value::zoned_datetime::PosixInstant;
-#[cfg(not(target_arch = "wasm32"))]
-use runmat_value::zoned_datetime::NANOS_PER_SECOND;
+use runmat_value::zoned_datetime::{PosixInstant, NANOS_PER_SECOND};
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) const MILLIS_PER_DAY: i64 = 86_400_000;
 pub(in crate::builtins::table) const MICROS_PER_DAY: i64 = 86_400_000_000;
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) const NANOS_PER_DAY: i64 = 86_400_000_000_000;
 
 pub(in crate::builtins::table) fn instant_to_micros(instant: PosixInstant) -> Option<i64> {
@@ -15,7 +11,6 @@ pub(in crate::builtins::table) fn instant_to_micros(instant: PosixInstant) -> Op
     i64::try_from(i128::from(seconds) * 1_000_000 + i128::from(nanos / 1_000)).ok()
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn timestamp_to_instant(ticks: i64, per_second: i64) -> Option<PosixInstant> {
     let seconds = ticks.div_euclid(per_second);
     let nanos = ticks.rem_euclid(per_second) * (i64::from(NANOS_PER_SECOND) / per_second);

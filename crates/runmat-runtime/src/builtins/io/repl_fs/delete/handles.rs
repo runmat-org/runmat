@@ -160,6 +160,66 @@ async fn process_handle_value(
     }
 }
 
+/// Numbers name graphics objects: `plot`, `line`, `axes` and `figure`
+/// return numeric handles. Text and cell arguments name files.
+pub(super) fn is_numeric_handle_input(value: &Value) -> bool {
+    matches!(value, Value::Num(_) | Value::Int(_) | Value::Tensor(_))
+}
+
+/// `delete(h)` for numeric graphics handles: each element must be a live
+/// plot child, Axes or Figure. Plot children and Axes leave their Figure;
+/// a Figure closes.
+#[cfg(feature = "plot-core")]
+pub(super) fn delete_numeric_handles(
+    context: Option<&crate::context::RuntimeContext>,
+    values: crate::call::FunctionArgumentView<'_>,
+) -> BuiltinResult<()> {
+    use crate::builtins::plotting::properties::{resolve_plot_handle, PlotHandle};
+    use crate::builtins::plotting::state::{
+        close_figure_with_builtin, delete_numeric_object_for_property, NumericDeleteTarget,
+        PropertyMutationTarget,
+    };
+    let mut handles = Vec::new();
+    for value in values {
+        match value {
+            Value::Num(number) => handles.push(*number),
+            Value::Tensor(tensor) => {
+                handles.extend(crate::builtins::common::tensor::tensor_values_f64(tensor))
+            }
+            other => handles.push(
+                crate::builtins::plotting::op_common::handles::numeric_handle_scalar(other)
+                    .ok_or_else(|| invalid_graphics_handle())?,
+            ),
+        }
+    }
+    let property = PropertyMutationTarget::alias().with_runtime(context);
+    for number in handles {
+        let target = match resolve_plot_handle(&Value::Num(number), "delete") {
+            Ok(PlotHandle::Figure(handle)) => {
+                close_figure_with_builtin("delete", Some(handle))?;
+                continue;
+            }
+            Ok(PlotHandle::Axes(handle, index)) => NumericDeleteTarget::Axes(handle, index),
+            Ok(PlotHandle::PlotChild(id, child)) if child.plot_index().is_some() => {
+                NumericDeleteTarget::Child(id as u64)
+            }
+            _ => return Err(invalid_graphics_handle()),
+        };
+        delete_numeric_object_for_property(&property, target).map_err(|error| {
+            crate::builtins::plotting::properties::map_figure_error("delete", error)
+        })?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "plot-core")]
+fn invalid_graphics_handle() -> RuntimeError {
+    delete_error_with(
+        &DELETE_ERROR_INVALID_HANDLE,
+        "delete: invalid or deleted graphics object",
+    )
+}
+
 pub(super) fn is_handle_input(value: &Value) -> bool {
     match value {
         Value::HandleObject(_) | Value::Listener(_) => true,
