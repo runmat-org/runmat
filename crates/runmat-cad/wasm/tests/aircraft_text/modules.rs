@@ -58,6 +58,88 @@ pub fn into_folders(flat: Vec<(String, String)>) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Each material's density, display color and section lining.
+const MATERIALS: &[(&str, &str)] = &[
+    (
+        "aluminum_2024",
+        "{ mass_density = 2780 kg/m^3, color = \"#c7ccd4\" }",
+    ),
+    (
+        "aluminum_2117",
+        "{ mass_density = 2700 kg/m^3, color = \"#c7ccd4\" }",
+    ),
+    (
+        "aluminum_6061",
+        "{ mass_density = 2700 kg/m^3, color = \"#c7ccd4\" }",
+    ),
+    (
+        "aluminum_7075",
+        "{ mass_density = 2810 kg/m^3, color = \"#c7ccd4\" }",
+    ),
+    (
+        "composite",
+        "{ mass_density = 1850 kg/m^3, color = \"#e0e3e6\" }",
+    ),
+    (
+        "glass",
+        "{ mass_density = 2500 kg/m^3, color = \"#8cadc759\" }",
+    ),
+    ("leather", "{}"),
+    (
+        "polycarbonate",
+        "{ mass_density = 1200 kg/m^3, color = \"#e6e6e0\" }",
+    ),
+    (
+        "rubber",
+        "{ mass_density = 1200 kg/m^3, color = \"#242426\" }",
+    ),
+    (
+        "steel_300m",
+        "{ mass_density = 7850 kg/m^3, color = \"#9ea3ab\", section_lining = steel }",
+    ),
+    (
+        "titanium",
+        "{ mass_density = 4500 kg/m^3, color = \"#99999e\" }",
+    ),
+    ("wool_fabric", "{}"),
+];
+
+/// The materials `text` names (`material = aluminum_2024` in a part's output), in order.
+fn materials_named(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (at, key) in text.match_indices("material = ") {
+        let name: String = text[at + key.len()..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// The project's `materials.module`: every material the files name, each declared once.
+pub fn materials(files: &[(String, String)]) -> String {
+    let named: Vec<String> = files.iter().flat_map(|(_, t)| materials_named(t)).collect();
+    let mut out = String::new();
+    for (name, record) in MATERIALS {
+        if named.iter().any(|n| n == name) {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out += &format!("material {name} = {record}\n");
+        }
+    }
+    for name in &named {
+        assert!(
+            MATERIALS.iter().any(|(m, _)| m == name),
+            "no record for the material `{name}`"
+        );
+    }
+    out
+}
+
 /// The path a file in `here` imports the design `name` of `kind` by.
 fn import_path(here: &str, name: &str, kind: &str) -> String {
     let there = folder(name);
@@ -136,6 +218,18 @@ fn with_imports(text: &str, here: &str) -> String {
     // Interface frames name the skeleton through its import.
     if body.contains("frame = interface, part = airliner_skeleton") {
         import("airliner_skeleton", "part");
+    }
+    // The materials a part names come from the project's `materials.module`.
+    for material in materials_named(&body) {
+        let path = if here.is_empty() {
+            "./materials.module".to_string()
+        } else {
+            "../materials.module".to_string()
+        };
+        let entry = (material, path);
+        if !imports.contains(&entry) {
+            imports.push(entry);
+        }
     }
     if imports.is_empty() {
         return body;

@@ -14,6 +14,8 @@
 //! - `empennage/`, `landing_gear/`, `engine/`: fin, rudder, stabilizers and elevators; the gear
 //!   legs; the nacelle on its pylon.
 //! - `+hardware/`: the flush rivet every folder places (`use part rivet from hardware`).
+//! - `materials.module` at the root: every material a part names, each file importing the ones
+//!   it names.
 //!
 //! Handed parts (wing pieces, stabilizers, cockpit panes, doors) are one file each, built to
 //! starboard; their `side` input of -1 is the opposite hand a mirror places to port.
@@ -77,7 +79,7 @@ fn skeleton() -> String {
     }
     s += "\n";
     for (name, ..) in frames() {
-        s += &format!("    publish {name} = datum(datum = feature(feature = {name}))\n");
+        s += &format!("    export {name} = datum(datum = feature(feature = {name}))\n");
     }
     for input in [
         "span",
@@ -87,7 +89,7 @@ fn skeleton() -> String {
         "frame_pitch",
         "rib_pitch",
     ] {
-        s += &format!("    publish {input} = value(input = {input})\n");
+        s += &format!("    export {input} = value(input = {input})\n");
     }
     s += "}\n";
     s
@@ -173,7 +175,9 @@ pub fn files() -> Vec<(String, String)> {
         ),
     ));
     out.push(("airliner.assembly".into(), airliner()));
-    modules::into_folders(out)
+    let mut out = modules::into_folders(out);
+    out.push(("materials.module".into(), modules::materials(&out)));
+    out
 }
 
 mod modules;

@@ -158,7 +158,7 @@ pub fn part(
         .map(|c| format!(", color = \"{c}\""))
         .unwrap_or_default();
     format!(
-        "{HEADER}// {comment}\npart {name} {{\n{body}\n    output {name} = {{ body = feature.{last}.body, part_number = \"{number}\", material = \"{material}\"{color} }}\n}}\n"
+        "{HEADER}// {comment}\npart {name} {{\n{body}\n    output {name} = {{ body = feature.{last}.body, part_number = \"{number}\", material = {material}{color} }}\n}}\n"
     )
 }
 
@@ -278,7 +278,7 @@ pub fn with_port_configuration(part: &str, number: &str) -> String {
     let end = part.rfind('}').expect("a part block");
     format!(
         "{}
-    configuration port = {{ side = -1, part_number = \"{number}\" }}
+    configuration port = {{ inputs = {{ side = -1 }}, part_number = \"{number}\" }}
 }}
 ",
         part[..end].trim_end()

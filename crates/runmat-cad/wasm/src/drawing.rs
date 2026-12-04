@@ -350,6 +350,10 @@ pub fn compile_json_in(
         severity: "warning".into(),
         message,
     };
+    let fail = |code: &str, message: String| Diagnostic {
+        severity: "error".into(),
+        ..warn(code, message)
+    };
     for file in model_files(path, text, files) {
         let at = resolve_path(path, &file, files);
         let Some(source) = files.get(&at) else {
@@ -380,9 +384,27 @@ pub fn compile_json_in(
                 Ok(CompiledAssemblyWithIndentedBom {
                     index,
                     display,
-                    diagnostics: _,
+                    diagnostics,
                     indented_bom: indented,
                 }) => {
+                    // The assembly's errors leave its views without what failed to build: the
+                    // drawing says so, with the first error, the way the assembly's editor does.
+                    let errors: Vec<&Diagnostic> = diagnostics
+                        .iter()
+                        .filter(|d| d.severity == "error")
+                        .collect();
+                    if let Some(first) = errors.first() {
+                        problems.push(fail(
+                            "cad.xref.publisher_broken",
+                            format!(
+                                "{file} has {} error{}, so its views leave out what didn't build; the first, in {}: {}",
+                                errors.len(),
+                                if errors.len() == 1 { "" } else { "s" },
+                                first.path,
+                                first.message
+                            ),
+                        ));
+                    }
                     models.indented.insert(file.clone(), indented);
                     let occ = index["occurrences"]
                         .as_array()
@@ -607,6 +629,13 @@ pub fn compile_json_in(
                     crate::runtime::part_cache::want(key);
                 }
                 continue;
+            }
+            // A model with nothing to draw projects no lines: an error, not an empty view.
+            if draws_nothing(full) {
+                problems.push(fail(
+                    "cad.drawing.view",
+                    format!("view `{name}` draws nothing: {file} has no geometry to project"),
+                ));
             }
             let shows_hidden =
                 !matches!(view["display"].as_str(), Some("visible_lines" | "shaded"));
@@ -1412,6 +1441,26 @@ fn section_entry(
 #[cfg(test)]
 mod tests;
 
+/// Whether a model's display holds no geometry a view could project: an assembly none of whose
+/// occurrences places a meshed or boxed prototype, or a part with no bodies.
+fn draws_nothing(display: &Value) -> bool {
+    let data = &display["data"];
+    if display["kind"] == "assembly" {
+        let prototypes = data["prototypes"].as_array();
+        let drawn = |i: Option<u64>| {
+            i.and_then(|i| prototypes?.get(i as usize))
+                .is_some_and(|p| matches!(p["shape"].as_str(), Some("mesh" | "box")))
+        };
+        !data["occurrences"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|o| drawn(o["prototype"].as_u64()))
+    } else {
+        data["bodies"].as_array().is_none_or(Vec::is_empty)
+    }
+}
+
 /// An assembly display without the occurrences at these paths or under them; `None` when the
 /// view leaves nothing out.
 fn without_occurrences(display: &Value, paths: &[String]) -> Option<Value> {
@@ -1434,8 +1483,27 @@ mod cut_list_tests;
 
 #[cfg(test)]
 mod exclude_tests {
-    use super::without_occurrences;
+    use super::{draws_nothing, without_occurrences};
     use serde_json::json;
+
+    #[test]
+    fn a_model_whose_occurrences_place_no_geometry_draws_nothing() {
+        let assembly = |shape: &str| {
+            json!({ "kind": "assembly", "data": {
+                "prototypes": [{ "shape": "empty" }, { "shape": shape }],
+                "occurrences": [{ "path": "a", "prototype": 0 }, { "path": "b", "prototype": 1 }]
+            } })
+        };
+        assert!(draws_nothing(&assembly("empty")));
+        assert!(!draws_nothing(&assembly("mesh")));
+        assert!(!draws_nothing(&assembly("box")));
+        assert!(draws_nothing(
+            &json!({ "kind": "part", "data": { "bodies": [] } })
+        ));
+        assert!(!draws_nothing(
+            &json!({ "kind": "part", "data": { "bodies": [{ "faces": [] }] } })
+        ));
+    }
 
     #[test]
     fn a_view_leaves_out_excluded_occurrences_and_everything_under_them() {

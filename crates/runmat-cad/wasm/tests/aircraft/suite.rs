@@ -46,7 +46,11 @@ fn the_aircraft_compiles_part_by_part_and_as_one_assembly() {
         }
     }
     let mut failures = Vec::new();
-    for path in all.keys() {
+    // Each part and assembly; `materials.module` is read by the files that import it.
+    for path in all
+        .keys()
+        .filter(|p| p.ends_with(".part") || p.ends_with(".assembly"))
+    {
         let v = compile(path, &all);
         let errs = errors(&v);
         if !errs.is_empty() {
