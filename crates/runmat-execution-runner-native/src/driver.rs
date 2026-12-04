@@ -1501,7 +1501,7 @@ impl LocalDriver {
         });
     }
 
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     pub(crate) fn fail_next_checkpoint_for_test(&self) {
         self.fail_next_checkpoint.store(true, Ordering::Release);
     }
