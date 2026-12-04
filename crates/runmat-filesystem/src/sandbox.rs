@@ -308,7 +308,9 @@ impl FsProvider for SandboxFsProvider {
         }
         let target = self.resolve(root);
         let mount_guard = if let Some(staging_root) = &self.private_staging_root {
-            if &target != staging_root {
+            // The stage owns its whole tree: a result store opens its own
+            // root and the meshes and study folders inside it.
+            if !target.starts_with(staging_root) {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     "workspace access escapes its private staging root",

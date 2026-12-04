@@ -222,7 +222,9 @@ impl Files {
             let path_relative = path
                 .strip_prefix(&self.root)
                 .map_err(|_| invalid("workspace staging path escaped its root"))?;
-            if self.skip_journal && path_relative == Path::new(crate::workspace_native::JOURNAL) {
+            // Each scope opened inside the stage keeps its journal under its
+            // own root. Journals are local bookkeeping, never published.
+            if self.skip_journal && path_relative.ends_with(crate::workspace_native::JOURNAL) {
                 continue;
             }
             let relative = path_relative
