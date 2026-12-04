@@ -62,7 +62,7 @@ part plate {
 
 ## The RunMat version
 
-An RML file has no version header. The project states the RunMat version it needs once, in `runmat.toml`:
+A project states the RunMat version it needs once, in `runmat.toml`:
 
 ```toml
 [package]
