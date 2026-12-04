@@ -44,6 +44,19 @@ struct ForeignHostRoute<'a> {
     attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
 }
 
+/// What a host unit runs with besides its request: the materialized project, the services and
+/// the run's console, cancellation, pool attachments and secrets. A default host has none.
+#[derive(Default)]
+pub(super) struct HostUnitContext<'a> {
+    pub(super) materialized: Option<&'a MaterializedProject>,
+    pub(super) collective: Option<Rc<dyn runmat_runtime::context::RuntimeCollectiveService>>,
+    pub(super) bundle: Option<Arc<ExecutionBundle>>,
+    pub(super) console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
+    pub(super) cancellation: Option<Arc<std::sync::atomic::AtomicBool>>,
+    pub(super) attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
+    pub(super) secret_vault: Option<crate::run_secret_vault::RunSecretVault>,
+}
+
 type HostResponseFuture<'a> =
     std::pin::Pin<Box<dyn std::future::Future<Output = ProgramExecutionResponse> + 'a>>;
 
@@ -69,17 +82,13 @@ pub(super) fn execute_host_unit_request_with_graphics<'a>(
     bundle: Option<Arc<ExecutionBundle>>,
     graphics: &runmat_core::SessionGraphicsHost,
 ) -> HostResponseFuture<'a> {
-    match prepare_host_unit_route(
-        request,
+    let context = HostUnitContext {
         materialized,
         collective,
         bundle,
-        graphics,
-        None,
-        None,
-        None,
-        None,
-    ) {
+        ..HostUnitContext::default()
+    };
+    match prepare_host_unit_route(request, context, graphics) {
         Ok(execution) => execution,
         Err(error) => Box::pin(std::future::ready(ProgramExecutionResponse::Failure {
             message: error.message,
@@ -87,27 +96,14 @@ pub(super) fn execute_host_unit_request_with_graphics<'a>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn execute_host_unit_request_with_console<'a>(
     request: HostUnitRequest,
-    materialized: Option<&'a MaterializedProject>,
-    collective: Option<Rc<dyn runmat_runtime::context::RuntimeCollectiveService>>,
-    bundle: Option<Arc<ExecutionBundle>>,
-    console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
-    cancellation: Option<Arc<std::sync::atomic::AtomicBool>>,
-    attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
-    secret_vault: Option<crate::run_secret_vault::RunSecretVault>,
+    context: HostUnitContext<'a>,
 ) -> HostResponseFuture<'a> {
     match prepare_host_unit_route(
         request,
-        materialized,
-        collective,
-        bundle,
+        context,
         &runmat_core::SessionGraphicsHost::Unavailable,
-        console_host,
-        cancellation,
-        attachments,
-        secret_vault.as_ref(),
     ) {
         Ok(execution) => execution,
         Err(error) => Box::pin(std::future::ready(ProgramExecutionResponse::Failure {
@@ -117,18 +113,21 @@ pub(super) fn execute_host_unit_request_with_console<'a>(
 }
 
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 fn prepare_host_unit_route<'a>(
     request: HostUnitRequest,
-    materialized: Option<&'a MaterializedProject>,
-    collective: Option<Rc<dyn runmat_runtime::context::RuntimeCollectiveService>>,
-    bundle: Option<Arc<ExecutionBundle>>,
+    context: HostUnitContext<'a>,
     graphics: &runmat_core::SessionGraphicsHost,
-    console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
-    cancellation: Option<Arc<std::sync::atomic::AtomicBool>>,
-    attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
-    secret_vault: Option<&crate::run_secret_vault::RunSecretVault>,
 ) -> Result<HostResponseFuture<'a>, HostPreparationError> {
+    let HostUnitContext {
+        materialized,
+        collective,
+        bundle,
+        console_host,
+        cancellation,
+        attachments,
+        secret_vault,
+    } = context;
+    let secret_vault = secret_vault.as_ref();
     let failure = |message| HostPreparationError { message };
     let runtime_config = match &request {
         HostUnitRequest::Graph(graph) if graph.project_runtime_policy.is_some() => Some(

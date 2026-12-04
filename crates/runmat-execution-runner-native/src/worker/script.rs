@@ -61,14 +61,13 @@ impl VerifiedStagedScriptGrant {
         })
     }
 
-    #[allow(clippy::result_large_err)]
     pub(crate) fn admit(
         self,
         runtime: &RuntimeContext,
         admitted: &ArchiveAdmittedGraphExecutionRequest,
         console: Option<Rc<PortableConsoleHost>>,
         attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
-    ) -> Result<runmat_vm::SelectedScriptWorkerAdmission, runmat_runtime::RuntimeError> {
+    ) -> Result<runmat_vm::SelectedScriptWorkerAdmission, Box<runmat_runtime::RuntimeError>> {
         runmat_runtime::context::host_allocation::require_unbounded_workspace(
             Some(runtime),
             "batch",
@@ -89,7 +88,7 @@ impl VerifiedStagedScriptGrant {
         if digest(admitted.request()).map_err(|_| invalid())? != self.assigned_graph_digest
             || staged != self.attachment_digest.is_some()
         {
-            return Err(invalid());
+            return Err(Box::new(invalid()));
         }
         // This fixed supported set is selected only by the verified private
         // parent receipt. An arbitrary incoming ResourceRequest cannot issue it.
@@ -109,7 +108,9 @@ impl VerifiedStagedScriptGrant {
             None => admission,
         };
         match console {
-            Some(console) => admission.with_console(runtime, admitted, console),
+            Some(console) => admission
+                .with_console(runtime, admitted, console)
+                .map_err(Box::new),
             None => Ok(admission),
         }
     }

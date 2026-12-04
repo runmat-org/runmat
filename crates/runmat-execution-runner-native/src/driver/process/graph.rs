@@ -88,37 +88,36 @@ impl Drop for Quarantine {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What a durable Graph attempt holds besides its request: the task hooks attached to it, the
+/// physical lease grant of a retained Script workspace and, on Linux, the authorized shared
+/// directory transfer.
+#[derive(Default)]
+pub(crate) struct GraphAttemptGrants<'a> {
+    pub(crate) attached_task_hooks: Option<crate::supervisor::ExplicitGraphTaskHooks>,
+    pub(crate) script_grant: Option<&'a crate::supervisor::DurableScriptWorkerGrant<'a>>,
+    #[cfg(target_os = "linux")]
+    pub(crate) shared_roots:
+        Option<&'a crate::shared_root_transfer::AuthorizedSharedRootTransfer<'a>>,
+}
+
 pub(crate) async fn execute_attempt(
     provider: &crate::process_provider::NativeProcessProvider<'_>,
     request: &AttemptRequest,
     original: &runmat_execution_runner::TaskSubmission,
     graph: runmat_execution_artifact::GraphExecutionRequest,
     job_id: runmat_execution::JobId,
-    attached_task_hooks: Option<crate::supervisor::ExplicitGraphTaskHooks>,
     control: &dyn ProcessControl,
-    script_grant: Option<&crate::supervisor::DurableScriptWorkerGrant<'_>>,
-    #[cfg(target_os = "linux")] shared_roots: Option<
-        &crate::shared_root_transfer::AuthorizedSharedRootTransfer<'_>,
-    >,
+    grants: GraphAttemptGrants<'_>,
 ) -> LocalAttemptObservation {
+    #[cfg(target_os = "linux")]
+    let shared_roots = grants.shared_roots;
     let mut evidence = ProcessAttemptEvidence::new();
     let quarantine = Quarantine::default();
     let result = if control.cancellation().load(Ordering::Acquire) {
         // No staging or child ownership exists for this attempt yet.
         Err(TransferFailure::Cancelled)
     } else {
-        match prepare_graph(
-            provider,
-            request,
-            original,
-            graph,
-            job_id,
-            attached_task_hooks,
-            script_grant,
-            #[cfg(target_os = "linux")]
-            shared_roots,
-        ) {
+        match prepare_graph(provider, request, original, graph, job_id, grants) {
             Ok((launch, authority)) => {
                 let owner = ProcessOwner {
                     attempt: request,
@@ -170,26 +169,28 @@ pub(crate) fn prepare(
         original,
         graph,
         job_id,
-        attached_task_hooks,
-        script_grant,
-        #[cfg(target_os = "linux")]
-        None,
+        GraphAttemptGrants {
+            attached_task_hooks,
+            script_grant,
+            ..GraphAttemptGrants::default()
+        },
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_graph(
     provider: &crate::process_provider::NativeProcessProvider<'_>,
     request: &AttemptRequest,
     original: &runmat_execution_runner::TaskSubmission,
     mut graph: runmat_execution_artifact::GraphExecutionRequest,
     job_id: runmat_execution::JobId,
-    attached_task_hooks: Option<crate::supervisor::ExplicitGraphTaskHooks>,
-    script_grant: Option<&crate::supervisor::DurableScriptWorkerGrant<'_>>,
-    #[cfg(target_os = "linux")] shared_roots: Option<
-        &crate::shared_root_transfer::AuthorizedSharedRootTransfer<'_>,
-    >,
+    grants: GraphAttemptGrants<'_>,
 ) -> Result<(WorkerLaunchRequest, GraphAttemptAuthority), TransferFailure> {
+    let GraphAttemptGrants {
+        attached_task_hooks,
+        script_grant,
+        #[cfg(target_os = "linux")]
+        shared_roots,
+    } = grants;
     let invalid = |error: String| TransferFailure::Infrastructure(error);
     request
         .validate()

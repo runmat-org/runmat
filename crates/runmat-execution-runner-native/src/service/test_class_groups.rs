@@ -63,17 +63,28 @@ impl Drop for OwnedWave<'_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// One wave of test class groups: the frozen run, one assignment per worker, the evidence the
+/// receipts record and, for an authored plugin, its receivers.
+pub(super) struct Wave {
+    pub(super) submission: RunSubmission,
+    pub(super) assignments: Vec<ParallelTestAssignment>,
+    pub(super) evidence: Option<TestEvidenceOptions>,
+    pub(super) plugin: Option<PluginWave>,
+}
+
 pub(super) async fn execute(
     service: &NativeExecutionService,
     pool: PoolHandle,
-    submission: RunSubmission,
-    assignments: Vec<ParallelTestAssignment>,
+    wave: Wave,
     runtime: &RuntimeContext,
     cancellation: CancellationToken,
-    evidence: Option<TestEvidenceOptions>,
-    plugin: Option<PluginWave>,
 ) -> Result<Vec<WaveResult>, ExecutionServiceError> {
+    let Wave {
+        submission,
+        assignments,
+        evidence,
+        plugin,
+    } = wave;
     if cancellation.is_cancelled() {
         return Err(ExecutionServiceError::Cancelled);
     }

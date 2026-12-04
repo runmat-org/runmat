@@ -151,6 +151,16 @@ pub struct NativeExecutionService {
     state: Mutex<State>,
 }
 
+/// One authored test plugin assignment a native worker runs: the frozen run it belongs to, its
+/// plan, the assignment and the evidence its receipt records.
+#[doc(hidden)]
+pub struct StagedTestPluginAssignment<'a> {
+    pub snapshot: &'a runmat_test::discovery::FrozenTestRunSnapshot,
+    pub plan: &'a runmat_test::plan::TestPlan,
+    pub assignment: runmat_test::result::ParallelTestAssignment,
+    pub options: runmat_test::result::TestEvidenceOptions,
+}
+
 impl NativeExecutionService {
     /// Enable only for the current native application binary when it
     /// handles the dedicated Parquet marker before ordinary session setup.
@@ -168,14 +178,10 @@ impl NativeExecutionService {
     }
 
     #[doc(hidden)]
-    #[allow(clippy::too_many_arguments)]
     pub async fn execute_staged_test_plugin_assignment(
         &self,
         pool: PoolHandle,
-        snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
-        plan: &runmat_test::plan::TestPlan,
-        assignment: runmat_test::result::ParallelTestAssignment,
-        options: runmat_test::result::TestEvidenceOptions,
+        selected: StagedTestPluginAssignment<'_>,
         receivers: runmat_execution::value::PortableSelectedCode,
         runtime: &runmat_runtime::context::RuntimeContext,
     ) -> Result<
@@ -193,26 +199,29 @@ impl NativeExecutionService {
             "selected authored test plugin",
             "the native worker needs exact receiver and settled plan storage",
         )?;
+        let StagedTestPluginAssignment {
+            snapshot,
+            plan,
+            assignment,
+            options,
+        } = selected;
         let submission =
             runmat_test_runner::worker::RunSubmission::new(plan.clone(), snapshot.clone())
                 .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
         let cancellation = runtime.cancellation();
+        let wave = test_class_groups::Wave {
+            submission,
+            assignments: vec![assignment],
+            evidence: Some(options),
+            plugin: Some(test_class_groups::PluginWave {
+                receivers,
+                first_group: 1,
+                num_groups: 1,
+            }),
+        };
         let mut selected =
             runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || {
-                test_class_groups::execute(
-                    self,
-                    pool,
-                    submission,
-                    vec![assignment],
-                    runtime,
-                    cancellation,
-                    Some(options),
-                    Some(test_class_groups::PluginWave {
-                        receivers,
-                        first_group: 1,
-                        num_groups: 1,
-                    }),
-                )
+                test_class_groups::execute(self, pool, wave, runtime, cancellation)
             })?
             .await?;
         if selected.len() != 1 {
@@ -934,23 +943,20 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
         let assignments = assignments.to_vec();
         runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
-            test_class_groups::execute(
-                self,
-                pool,
+            let wave = test_class_groups::Wave {
                 submission,
                 assignments,
-                runtime,
-                cancellation,
                 evidence,
-                None,
-            )
-            .await?
-            .into_iter()
-            .map(|result| match result {
-                test_class_groups::WaveResult::Ordinary(receipt) => Ok(receipt),
-                _ => Err(ExecutionServiceError::InvalidOutputContract),
-            })
-            .collect()
+                plugin: None,
+            };
+            test_class_groups::execute(self, pool, wave, runtime, cancellation)
+                .await?
+                .into_iter()
+                .map(|result| match result {
+                    test_class_groups::WaveResult::Ordinary(receipt) => Ok(receipt),
+                    _ => Err(ExecutionServiceError::InvalidOutputContract),
+                })
+                .collect()
         })
     }
 

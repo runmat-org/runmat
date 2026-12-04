@@ -11,11 +11,23 @@ use std::rc::Rc;
 #[derive(Debug, thiserror::Error)]
 pub enum SelectedScriptHostError {
     #[error(transparent)]
-    Native(#[from] crate::NativeExecutionError),
+    Native(Box<crate::NativeExecutionError>),
     #[error(transparent)]
-    Runtime(#[from] runmat_runtime::RuntimeError),
+    Runtime(Box<runmat_runtime::RuntimeError>),
     #[error(transparent)]
     Execution(#[from] ExecutionServiceError),
+}
+
+impl From<crate::NativeExecutionError> for SelectedScriptHostError {
+    fn from(error: crate::NativeExecutionError) -> Self {
+        Self::Native(Box::new(error))
+    }
+}
+
+impl From<runmat_runtime::RuntimeError> for SelectedScriptHostError {
+    fn from(error: runmat_runtime::RuntimeError) -> Self {
+        Self::Runtime(Box::new(error))
+    }
 }
 
 /// An opted-in native session owns one original caller and selected supervisor
@@ -30,7 +42,6 @@ impl SelectedNativeScriptController {
     /// Select a real process-isolated V15 profile. Project policy, when supplied,
     /// must be the selected project's frozen policy, never merged user settings.
     /// The existing authenticated supervisor bootstrap owns launch and teardown.
-    #[allow(clippy::result_large_err)]
     pub fn new(
         mut session: RunMatSession,
         profile: LocalSupervisorConfig,
@@ -57,7 +68,6 @@ impl SelectedNativeScriptController {
         &mut self.session
     }
 
-    #[allow(clippy::result_large_err)]
     fn context(&self) -> Result<RuntimeContext, SelectedScriptHostError> {
         let runtime = self.session.selected_script_host_context()?;
         let expected: Rc<dyn RuntimeExecutionServices> = self.execution.clone();
