@@ -218,6 +218,13 @@ jobs:
           WASM_BINDGEN_TEST_TIMEOUT: "300"
         run: cargo check -p runmat-wasm --target wasm32-unknown-unknown --tests --features occt-wasm-host
 
+      # The docs export builds the graphics-only renderer with
+      # `wasm-pack build crates/runmat-wasm --release -- --features graphics-replay`
+      # (scripts/docs/README.md): default features plus graphics-replay.
+      # .cargo/config.toml makes warnings errors, as in that build.
+      - name: Check graphics-replay WASM build
+        run: cargo check -p runmat-wasm --target wasm32-unknown-unknown --features graphics-replay
+
       - name: Run extended headless WASM qualification
         if: inputs.headless_tests
         env:

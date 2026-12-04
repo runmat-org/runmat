@@ -61,7 +61,7 @@ use crate::runtime::state::{
 };
 use crate::wire::errors::{js_error, runtime_error_payload, runtime_error_to_js};
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(feature = "graphics-replay")))]
 pub(crate) fn app_surface_opener(
     handler: js_sys::Function,
 ) -> runmat_runtime::context::WebAppSurfaceOpener {
@@ -125,17 +125,17 @@ pub(crate) fn app_surface_opener(
     )
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(feature = "graphics-replay")))]
 fn app_surface_error(message: &'static str) -> RuntimeError {
     runmat_runtime::build_runtime_error(message)
         .with_identifier("RunMat:graphics:AppSurfaceMount")
         .build()
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(feature = "graphics-replay")))]
 struct AppSurfaceMount(web_sys::AbortController);
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(feature = "graphics-replay")))]
 impl Drop for AppSurfaceMount {
     fn drop(&mut self) {
         self.0.abort();
@@ -322,7 +322,7 @@ impl PlotSurfaceEventPayload {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(feature = "graphics-replay")))]
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum MenuInputPayload {
@@ -333,7 +333,7 @@ enum MenuInputPayload {
     MenuContext,
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(feature = "graphics-replay")))]
 pub(crate) fn selected_app_input_event(
     value: JsValue,
 ) -> Result<runmat_plot::web::SelectedAppInput, JsValue> {
@@ -922,6 +922,7 @@ fn figure_error_to_js(err: FigureError) -> JsValue {
 mod error_tests {
     use super::*;
 
+    #[cfg(not(feature = "graphics-replay"))]
     #[wasm_bindgen_test::wasm_bindgen_test]
     async fn app_surface_opening_keeps_the_mount_signal_until_retirement() {
         use std::{cell::RefCell, rc::Rc};
