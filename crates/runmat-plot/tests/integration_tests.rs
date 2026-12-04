@@ -245,14 +245,15 @@ fn test_error_handling() {
     assert!(LinePlot::new(x.clone(), y.clone()).is_err());
     assert!(ScatterPlot::new(x, y).is_err());
 
-    // Empty line data is a valid MATLAB-compatible empty graphics object.
+    // Empty line and scatter data are valid MATLAB-compatible empty graphics
+    // objects (scatter([], []) returns a Scatter with no points).
     let empty_x: Vec<f64> = vec![];
     let empty_y: Vec<f64> = vec![];
 
     assert!(LinePlot::new(empty_x.clone(), empty_y.clone())
         .unwrap()
         .is_empty());
-    assert!(ScatterPlot::new(empty_x, empty_y).is_err());
+    assert!(ScatterPlot::new(empty_x, empty_y).is_ok());
 
     // Test invalid surface data
     let surf_x = vec![0.0, 1.0];
