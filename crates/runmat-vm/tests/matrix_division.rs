@@ -163,22 +163,19 @@ fn true_matrix_division_uses_builtin_accel_nodes() {
 
 #[test]
 fn matrix_and_elementwise_object_overloads_dispatch_separately() {
-    let vars = execute_program(
+    // The assertions run in the script so they do not depend on the order of
+    // workspace slots (the statement call may also bind `ans`).
+    execute_program(
         "__register_test_classes(); \
          o = new_object('OverIdx'); \
          o = call_method(o, 'subsasgn', struct('type', '.', 'subs', 'k'), 5); \
          a = o / 2; \
          b = o \\ 2; \
          c = o ./ 2; \
-         d = o .\\ 2;",
+         d = o .\\ 2; \
+         assert(isa(a, 'double') && isscalar(a) && abs(a - 2.5) < 1e-12); \
+         assert(isa(b, 'double') && isscalar(b) && abs(b - 0.4) < 1e-12); \
+         assert(isa(c, 'double') && isscalar(c) && abs(c - 2.5) < 1e-12); \
+         assert(isa(d, 'double') && isscalar(d) && abs(d - 0.4) < 1e-12);",
     );
-    match (&vars[1], &vars[2], &vars[3], &vars[4]) {
-        (Value::Num(a), Value::Num(b), Value::Num(c), Value::Num(d)) => {
-            assert!((*a - 2.5).abs() < 1e-12, "a={a}");
-            assert!((*b - 0.4).abs() < 1e-12, "b={b}");
-            assert!((*c - 2.5).abs() < 1e-12, "c={c}");
-            assert!((*d - 0.4).abs() < 1e-12, "d={d}");
-        }
-        other => panic!("expected scalar overload results, got {other:?}"),
-    }
 }
