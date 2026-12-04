@@ -4,9 +4,9 @@ keywords: [RML, RunMat Model Language, RunMat MCAD, RunMat ECAD, .part, .assembl
 ---
 # What RML is
 
-RunMat Model Language (RML) is a text format for parts, assemblies, drawings, circuits, boards, simulation studies and the modules shared across them. It is designed to capture electromechanical system definitions and physics models. Each has its own file kind, and all of them share one grammar: the same values, units, names, imports, comments and statement forms. The editor, the agent and the command line read and write the same text, so a change made in any of them is a reviewable diff.
+RunMat Model Language (RML) is a text format for parts, assemblies, drawings, circuits, boards, simulation studies and the modules shared across them. It is designed to capture electromechanical system definitions and physics models. Each kind of definition has its own file type, and all of them share one grammar: the same values, units, names, imports, comments and statement forms. The editor, the agent and the command line read and write the same text, so a change made in any of them is a reviewable diff.
 
-RML describes the model. Math stays in `.m` files written in MATLAB syntax: an RML file calls a MATLAB function for a computed value, and MATLAB code reads a study's results. [Calling MATLAB from RML](/docs/rml/calling-matlab) shows how a value comes from a function.
+RML files hold what you design and how you simulate it: geometry, connections, materials, loads and each study's settings. Calculations stay in `.m` files written in MATLAB syntax. An RML file calls a MATLAB function when it needs a computed value, and MATLAB code reads a study's results. [Calling MATLAB from RML](/docs/rml/calling-matlab) shows how a value comes from a function.
 
 ## File kinds
 
