@@ -62,7 +62,7 @@ fn run() {
                 }
                 _ => panic!("process witness received an unassigned invocation"),
             }
-        } else if std::env::args().any(|arg| arg == "--script-workspace-worker") {
+        } else if std::env::args().any(|arg| arg == HiddenMode::ExecutionWorker.marker()) {
             runmat_execution_runner_native::run_worker_stdio()
                 .await
                 .unwrap();

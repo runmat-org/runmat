@@ -1194,7 +1194,11 @@ async fn source_input_text(
             let source_name = crate::diagnostic_path::display_path_for_current_cwd(&resolved);
             // Keep the requested route for presentation, but identify and read
             // the same physical file that source selection and breakpoints use.
-            let canonical = runmat_filesystem::canonicalize_async(&resolved).await;
+            // Breakpoints key a file by its ordinary spelling (on Windows without
+            // the `\\?\` prefix canonicalize adds), so this source does too.
+            let canonical = runmat_filesystem::canonicalize_async(&resolved)
+                .await
+                .map(|path| runmat_filesystem::ordinary_host_path(&path));
             let source_path = canonical.unwrap_or(resolved);
             let source_fullpath_name = source_path.to_string_lossy().to_string();
 

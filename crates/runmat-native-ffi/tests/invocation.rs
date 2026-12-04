@@ -34,8 +34,26 @@ fn compile_fixture(directory: &Path) -> Option<PathBuf> {
     } else {
         command.args(["-shared", "-fPIC"]);
     }
-    let status = command.arg(&source).arg("-o").arg(&output).status().ok()?;
+    let status = command
+        .arg(&source)
+        .arg("-o")
+        .arg(compiler_path(&output))
+        .status()
+        .ok()?;
     status.success().then_some(output)
+}
+
+/// The spelling handed to the C toolchain. A private root on Windows is a
+/// canonical `\\?\D:\...` path, which MinGW's linker cannot open ("Invalid
+/// argument"), so the fixture was never built there. The drive spelling names
+/// the same file.
+fn compiler_path(path: &Path) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) if cfg!(target_os = "windows") && !rest.starts_with("UNC\\") => {
+            PathBuf::from(rest)
+        }
+        _ => path.to_path_buf(),
+    }
 }
 
 fn field<'a>(value: &'a Value, name: &str) -> &'a Value {

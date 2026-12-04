@@ -127,8 +127,10 @@ pub fn is_portable_relative(name: &str) -> bool {
 }
 
 /// Resolve virtual path components from `/`, rejecting traversal above it.
+/// The result is spelled with `/` on every host: a virtual path is not a host
+/// path, so it never takes the host separator (`\` on Windows).
 pub fn normalize_virtual_path(path: &Path) -> io::Result<PathBuf> {
-    let mut normalized = PathBuf::from("/");
+    let mut parts = Vec::new();
     for component in path.components() {
         match component {
             Component::Prefix(_) => {
@@ -137,20 +139,27 @@ pub fn normalize_virtual_path(path: &Path) -> io::Result<PathBuf> {
                     "path prefixes are not supported by a virtual filesystem",
                 ));
             }
-            Component::RootDir => normalized = PathBuf::from("/"),
+            Component::RootDir => parts.clear(),
             Component::CurDir => {}
             Component::ParentDir => {
-                if !normalized.pop() {
+                if parts.pop().is_none() {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
                         "parent directory traversal is not allowed",
                     ));
                 }
             }
-            Component::Normal(part) => normalized.push(part),
+            Component::Normal(part) => parts.push(part),
         }
     }
-    Ok(normalized)
+    let mut normalized = std::ffi::OsString::from("/");
+    for (index, part) in parts.into_iter().enumerate() {
+        if index > 0 {
+            normalized.push("/");
+        }
+        normalized.push(part);
+    }
+    Ok(PathBuf::from(normalized))
 }
 
 /// Report a provider path as the logical `/`-separated string that records,
@@ -550,6 +559,19 @@ mod tests {
     use super::*;
     use crate::{provider_override_lock, replace_provider, File, MemoryFsProvider};
     use std::io::{ErrorKind, Read};
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
+    fn virtual_paths_are_spelled_with_slashes_on_every_host() {
+        // A host join gives `\` separators on Windows; the virtual path does not.
+        let joined = Path::new("/project").join("src").join("a.m");
+        let normalized = normalize_virtual_path(&joined).unwrap();
+        assert_eq!(normalized.to_str(), Some("/project/src/a.m"));
+        let traversed = normalize_virtual_path(Path::new("/project/./lib/../src/a.m")).unwrap();
+        assert_eq!(traversed.to_str(), Some("/project/src/a.m"));
+        assert_eq!(normalize_virtual_path(Path::new("")).unwrap().to_str(), Some("/"));
+        assert!(normalize_virtual_path(Path::new("/..")).is_err());
+    }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]

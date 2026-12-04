@@ -1870,8 +1870,12 @@ fn execute_path_request_supports_mfilename_name_and_fullpath() {
     )
     .expect("write source");
     // The session resolves the script to its real path (on macOS the temporary
-    // folder /var is a link to /private/var), so mfilename names that file.
-    let mut expected_full = std::fs::canonicalize(&source_path).expect("real source path");
+    // folder /var is a link to /private/var), so mfilename names that file in
+    // its ordinary spelling (on Windows without the `\\?\` prefix that
+    // canonicalize adds), as MATLAB reports it.
+    let mut expected_full = runmat_filesystem::ordinary_host_path(
+        &std::fs::canonicalize(&source_path).expect("real source path"),
+    );
     expected_full.set_extension("");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");

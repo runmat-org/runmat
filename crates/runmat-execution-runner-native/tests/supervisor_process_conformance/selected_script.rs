@@ -38,7 +38,11 @@ pub(super) async fn run() {
     std::fs::write(&source, "created = input + 1; assert(~isempty(getCurrentJob())); assert(~isempty(getCurrentTask()));\n").unwrap();
     let mut config = NativeExecutionConfig::for_current_executable().unwrap();
     config.store_root = root.parent().unwrap().join("caller-execution");
-    config.worker_arguments = vec!["--script-workspace-worker".into()];
+    // The real execution worker entry: Windows admits Graph work with scratch only on
+    // RunMat's request-gated worker (`HiddenMode::ExecutionWorker`).
+    config.worker_arguments = vec![runmat_process_host::HiddenMode::ExecutionWorker
+        .marker()
+        .into()];
     config.max_workers = 1;
     config.worker_cpu_millicores = 1000;
     config.local_cpu_capacity_millicores = Some(1000);
