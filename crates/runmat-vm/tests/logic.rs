@@ -2497,10 +2497,12 @@ fn sparse_assignment_updates_scalar_and_selector_entries() {
         Value::Tensor(tensor) if tensor.shape() == vec![2, 1] && tensor.materialize_f64() == vec![1.0, 3.0]
     ));
 
+    // Row 1 does not span both rows: "A null assignment can have only one
+    // non-colon index."
     let deletion_err = execute_source("s = sparse([1], [1], [5], 2, 2); s(1,1) = [];").unwrap_err();
     assert_eq!(
         deletion_err.identifier(),
-        Some("RunMat:UnsupportedDeletion")
+        Some("RunMat:NullAssignmentNonColonIndex")
     );
 
     let expression_deleted = execute_source(
@@ -2641,9 +2643,9 @@ fn numeric_indexed_growth_uses_assignment_shape_for_loop_range_and_typed_matrix(
         if tensor.shape() == [3, 2] && tensor.materialize_f64() == [1.0, 2.0, 0.0, 3.0, 4.0, 9.0]));
     assert!(matches!(&aliased[3], Value::Tensor(tensor)
         if tensor.shape() == [2, 2] && tensor.materialize_f64() == [1.0, 2.0, 3.0, 4.0]));
-    let deletion = execute_source("x = [1 2]; x(1,2) = [];")
-        .expect_err("two-subscript scalar deletion stays unsupported");
-    assert_eq!(deletion.identifier(), Some("RunMat:UnsupportedDeletion"));
+    // The row subscript spans the only row, so MATLAB deletes column 2.
+    execute_source("x = [1 2]; x(1,2) = []; assert(isequal(x, 1));")
+        .expect("two-subscript deletion with a spanning row index deletes the column");
 
     let (looped, output_slot) = execute_output("for k = 1:3; g(k) = k^2; end; out = g;");
     assert!(matches!(&looped[output_slot],

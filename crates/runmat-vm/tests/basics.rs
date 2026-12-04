@@ -1318,19 +1318,15 @@ fn primitive_scalar_slices_use_shared_index_plan() {
 }
 
 #[test]
-fn string_slice_assignment_on_scalar_string_reports_slice_non_tensor() {
+fn string_slice_assignment_on_scalar_string_replaces_the_element() {
+    // A string scalar is a 1x1 string array; x(1:1) addresses its element.
     let input = r#"
         x = "abc";
         x(1:1) = "z";
+        assert(isequal(x, "z"));
     "#;
     let bytecode = compile_source(input).expect("compile semantic string slice assign");
-    let err = interpret(&bytecode).expect_err("string scalar slice assignment must error");
-    assert_eq!(
-        err.identifier(),
-        Some("RunMat:SliceNonTensor"),
-        "unexpected identifier: {:?} ({err:?})",
-        err.identifier()
-    );
+    interpret(&bytecode).expect("string scalar slice assignment replaces the element");
 }
 
 #[test]
