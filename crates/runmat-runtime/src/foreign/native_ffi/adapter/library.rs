@@ -224,8 +224,10 @@ impl NativeFfiAdapter {
             return Err(invalid_call("native FFI unload expects one library alias"));
         }
         let alias = string_argument(arguments, 0, "unload")?;
-        let removed = self.state.borrow_mut().libraries.remove(&alias).is_some();
-        if !removed {
+        // Bind the removed entry so the state borrow ends before the library
+        // (and any pointer resource released with it) is dropped.
+        let removed = self.state.borrow_mut().unload_library(&alias);
+        if removed.is_none() {
             return Err(invalid_call(format!(
                 "native library alias `{alias}` is not loaded"
             )));

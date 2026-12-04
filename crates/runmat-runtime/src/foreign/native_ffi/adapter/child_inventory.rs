@@ -4,8 +4,8 @@ use super::*;
 
 impl NativeFfiAdapter {
     /// The child reports its actual owner inventory after every completed
-    /// operation. An unloaded user library ceases to block replacement unless
-    /// a live pointer still keeps its native code reachable.
+    /// operation. An unloaded user library ceases to block replacement;
+    /// a live caller-owned user pointer still does.
     pub(crate) fn has_user_native_state(&self) -> bool {
         let state = self.state.borrow();
         if state.libraries.values().any(|entry| !entry.project_owned) {
