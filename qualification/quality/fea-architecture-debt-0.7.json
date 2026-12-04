@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "issue": "RM-1287",
-  "reviewed_commit": "bd7dd3a4d149f26bd7f7e6f05c5901306c2d7c27",
-  "architecture_inputs": "c60c92ddc5c306a10bea17d65a6c8ca10a718b8b",
+  "reviewed_commit": "98c2da0d1c03b75911a87fbb7c43979a194f59ed",
+  "architecture_inputs": "0282f0a1d566d1cb53c073fa87cba52d8b934d69",
   "rustc_version": "rustc 1.90.0 (1159e78c4 2025-09-14)",
   "diagnostics": [
     "architecture boundary check failed: crates/runmat-analysis/language/src/operations/output.rs exceeds the 600-line FEA module concentration limit",
@@ -100,8 +100,10 @@
     "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/procedure/output.rs has 637 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/program.rs has 615 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-runtime/src/analysis/fea_run_admission/lifecycle.rs has 705 lines and adds untracked module-size debt",
-    "architecture boundary check failed: crates/runmat-runtime/src/analysis/field_scene/volume.rs has 688 lines and adds untracked module-size debt",
+    "architecture boundary check failed: crates/runmat-runtime/src/analysis/field_scene/volume.rs has 689 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-runtime/src/analysis/figures.rs grew from its 3724-line debt ceiling to 3790 lines",
+    "architecture boundary check failed: crates/runmat-runtime/src/analysis/mod.rs grew from its 3542-line debt ceiling to 3543 lines",
+    "architecture boundary check failed: crates/runmat-runtime/src/analysis/storage.rs grew from its 850-line debt ceiling to 852 lines",
     "architecture boundary check failed: crates/runmat-runtime/src/analysis/storage/frequency_sample.rs has 631 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-runtime/src/analysis/storage/publication.rs has 741 lines and adds untracked module-size debt"
   ],
@@ -141,6 +143,18 @@
       "reason": "The staging-budget fix moved publication sizing into analysis/configuration/publication_memory.rs, so storage/publication.rs shrank from 746 to 741 lines. This updates that one diagnostic's line count; no other identity or multiplicity changes.",
       "resolved": [
         "architecture boundary check failed: crates/runmat-runtime/src/analysis/storage/publication.rs has 746 lines and adds untracked module-size debt"
+      ]
+    },
+    {
+      "source_revision": "98c2da0d1c03b75911a87fbb7c43979a194f59ed",
+      "reason": "0.7.3 register at 98c2da0d1c (re-anchored from bd7dd3a4d1; the 0.7.4/int2 merge 3ad6addd44 had left 99 listed diagnostics against a count of 101). Three findings change, all size-only in FEA runtime roots: field_scene/volume.rs is 689 lines (688) after 665adcdde5 rewrote one error message through value_text!; analysis/mod.rs is 3543 lines against its 3542 ceiling and storage.rs 852 against 850, both from merge 2c3e5d85c8 combining the 0.7.2 release fixes with 0.7.3 (no new logic beyond the two merged sides). The other 98 identities are unchanged; numerical and other architecture findings remain blocking. FEA review 2026-12-04.",
+      "added": [
+        "architecture boundary check failed: crates/runmat-runtime/src/analysis/field_scene/volume.rs has 689 lines and adds untracked module-size debt",
+        "architecture boundary check failed: crates/runmat-runtime/src/analysis/mod.rs grew from its 3542-line debt ceiling to 3543 lines",
+        "architecture boundary check failed: crates/runmat-runtime/src/analysis/storage.rs grew from its 850-line debt ceiling to 852 lines"
+      ],
+      "resolved": [
+        "architecture boundary check failed: crates/runmat-runtime/src/analysis/field_scene/volume.rs has 688 lines and adds untracked module-size debt"
       ]
     }
   ],
