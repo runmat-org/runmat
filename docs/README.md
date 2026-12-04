@@ -136,6 +136,7 @@ If you want to understand how the runtime works internally, start with the [Comp
 ## Filesystem
 
 - [Filesystem Abstraction](./fs/index.md)
+- [Read and Write Remote Data](./fs/remote-data.md)
 - [Datasets API](./fs/datasets.md)
 
 ## Development

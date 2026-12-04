@@ -128,7 +128,7 @@ commit(tx);
 
 Transaction writes, fills, resizes, and array creation accept the same eight integer classes for values, slices, shapes, and chunk shapes as their direct dataset counterparts. Native integer payloads and exact structural controls remain queued and are converted, validated, and serialized only when the transaction commits. `DataTransaction.set_attr` and integer scalar fields passed to `DataTransaction.set_attrs` are persisted as exact JSON integers, including `int64` and `uint64` values outside the exactly representable `f64` range.
 
-At commit time, RunMat checks that the dataset has not changed since the transaction began. If another writer committed first, the commit fails with a manifest conflict instead of overwriting newer state. A later provider or serialization failure can leave some chunk effects applied before the manifest is published; this is not an atomic multi-file transaction.
+At commit time, RunMat checks that the dataset has not changed since the transaction began. If another writer committed first, the commit fails with a manifest conflict instead of overwriting newer state. The check and the manifest write are separate steps, so two writers that commit the same dataset at the same moment can lose one commit, on object storage and on local disk alike. Give each dataset one writer at a time. A later provider or serialization failure can leave some chunk effects applied before the manifest is published; this is not an atomic multi-file transaction.
 
 For explicit concurrency control, commit with the version token the code expects:
 
@@ -161,6 +161,23 @@ Path-level calls capture the active RunMat filesystem provider; an opened handle
 On remote storage, chunked writes can upload touched chunks through provider-managed upload targets, so a slice update need not rewrite every chunk. Upload scheduling and throughput depend on the selected provider.
 
 Combined with RunMat Server's remote filesystem, datasets can be used to share large arrays between team members and projects.
+
+### Datasets on cloud object storage
+
+A dataset path can be a remote location, for example on `s3://`, `gs://` or `wasbs://`:
+
+```matlab
+schema.arrays.samples = struct("dtype", "f64", "shape", [1000000 64], "chunk", [4096 64]);
+ds = data.create("s3://lab-data/training/samples.data", schema);
+samples = Dataset.array(ds, "samples");
+
+DataArray.write(samples, {[1 4096], ":"}, rand(4096, 64));
+X = DataArray.read(samples, {[1 4096], ":"});
+```
+
+Cloud projects (`runmat-server://`, or a run inside a cloud project) are the tested remote store for datasets. On `s3://`, `gs://` and `wasbs://`, datasets use ordinary object reads and writes, with one object per chunk. The chunk shape therefore sets the request pattern: a slice read fetches the array's chunk index and then one object per chunk the slice covers, and a slice write uploads one object per chunk it touches, then the updated chunk index and manifest. A slice of 4096 rows with chunk shape `[4096 64]` covers one chunk object; with chunk shape `[512 64]` it covers eight. Choose chunks large enough that a typical slice spans few objects, and small enough that a typical update does not rewrite much data it did not change.
+
+On object storage, `data.move` fails, because object storage cannot rename a folder; use `data.copy` and then `data.delete`. Credentials, browser access and the other remote-location rules are in [Read and Write Remote Data](/docs/runtime/fs/remote-data).
 
 ## Dataset Operations
 
@@ -229,5 +246,6 @@ For short scripts that need to save and reload a few variables, `save` and `load
 
 ## Read next
 
+- [Read and Write Remote Data](/docs/runtime/fs/remote-data)
 - [Language Server Protocol (LSP)](/docs/runtime/lsp)
 - [Diagnostics & Highlighting](/docs/runtime/lsp/diagnostics-and-highlighting)

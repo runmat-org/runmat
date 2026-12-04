@@ -605,6 +605,8 @@ The benchmark command performs warmup runs, then reports total iterations, JIT e
 
 Remote commands connect the CLI to a RunMat server project. They are useful for hosted workspaces, shared project filesystems, and remote data layouts that should be mounted into local execution.
 
+To read and write cloud object storage (`s3://`, `gs://`, `wasbs://`, `hdfs://`) or project files (`runmat-server://`) from a script, use the file functions directly; see [Read and Write Remote Data](/docs/runtime/fs/remote-data).
+
 Authenticate first:
 
 ```bash
@@ -633,6 +635,10 @@ Alternatively, use environment variables to set the server URL and API token:
 | `RUNMAT_API_KEY` | Remote API token. |
 | `RUNMAT_ORG_ID` | Default remote org. |
 | `RUNMAT_PROJECT_ID` | Default remote project. |
+| `RUNMAT_FS_SHARD_THRESHOLD_BYTES` | Size at or above which `runmat fs write` and `remote run` store a file as shards (default 4294967296, 4 GiB). |
+| `RUNMAT_FS_SHARD_SIZE_BYTES` | Shard size in bytes (default 536870912, 512 MiB). |
+
+`runmat login` stores its credential in a file by default; `--credential-store` takes `auto`, `secure`, `file` or `memory`. A script that opens `runmat-server://` locations reads `RUNMAT_API_KEY` and `RUNMAT_SERVER_URL`, not the stored login.
 
 List and select projects:
 
@@ -667,7 +673,7 @@ runmat remote run /scripts/analysis.m --project <project-id>
 
 `remote run` reads the source from the selected remote project, installs the remote filesystem provider for the run, and executes the script locally with the current runtime configuration.
 
-Remote filesystem commands also cover file history, manifest history, snapshots, retention policy, and git-style project sync. Use command help for the full tree:
+Remote filesystem commands also cover file history, manifest history, snapshots, retention policy, and git-style project sync. [Read and Write Remote Data](/docs/runtime/fs/remote-data#cloud-projects-from-the-command-line) lists the commands by task. Use command help for every option:
 
 ```bash
 runmat project fs --help
