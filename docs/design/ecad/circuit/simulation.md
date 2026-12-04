@@ -4,7 +4,7 @@ keywords: [circuit simulation, SPICE, transient analysis, AC analysis, Monte Car
 ---
 # Simulation sections and measures
 
-A `simulation <name> { … }` section in a `.circuit` file runs one sheet of the schematic as written: the same components, values and tolerances, with sources and analyses added. Each `measure` reads a number from an analysis and compares it with its `spec`, so a check fails when the circuit stops meeting it. The section is part of the design and is reviewed with it.
+A `simulation <name> { … }` section in a `.circuit` file runs one sheet of the schematic as written: the same components, values and tolerances, with sources and analyses added. Each `measure` reads a number from an analysis and compares it with its `spec`, so a check fails when the circuit stops meeting it. The section lives in the `.circuit` file, so a reviewer sees changes to it in the same diff as changes to the schematic.
 
 This section checks the 10 kΩ / 100 nF filter of the [sensor circuit](/docs/ecad/files#a-complete-circuit): its corner at $f_c = 1/(2\pi R C) \approx 159\ \text{Hz}$, its 10–90 % rise time of $2.2\,RC \approx 2.2\ \text{ms}$, and its settled level. The `tolerance` lines give the spread a `monte_carlo` analysis samples.
 
