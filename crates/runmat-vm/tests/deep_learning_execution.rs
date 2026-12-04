@@ -14,19 +14,22 @@ fn standalone_softmax_matches_the_network_and_keeps_axes_and_tape_provenance() {
         layer = softmaxLayer(Name="prob");
         assert(layer.NumInputs == 1 && layer.NumOutputs == 1);
         assert(strcmp(layer.InputNames{1}, 'in') && strcmp(layer.OutputNames{1}, 'out'));
+        % dlarray stores dimensions in S, C, B, T, U order, so 3-by-2 'BC'
+        % data becomes 2-by-3 'CB' (channels down, observations across).
         x = dlarray(single([0 0; 0 0; 0 0]), 'BC');
+        assert(strcmp(x.Format, 'CB') && isequal(size(x), [2 3]));
         [y, dx] = dlfeval(@softmaxGradient, x);
-        assert(strcmp(y.Format, 'BC') && isequal(y.Data, single(0.5*ones(3,2))));
-        assert(isequal(dx.Data, single([0.25 -0.25; 1 -1; -0.5 0.5])));
+        assert(strcmp(y.Format, 'CB') && isequal(y.Data, single(0.5*ones(2,3))));
+        assert(isequal(dx.Data, single([0.25 1 -0.5; -0.25 -1 0.5])));
         xraw = dlarray(x.Data);
-        p = softmax(xraw, 'DataFormat', "BC");
+        p = softmax(xraw, 'DataFormat', "CB");
         assert(strcmp(p.Format, '') && isequal(p.Data, y.Data));
         net = dlnetwork({inputLayer([NaN 2], "BC"); layer});
         pn = predict(net, x);
         assert(isequal(pn.Data, y.Data));
         function [y, dx] = softmaxGradient(x)
             y = x.softmax();
-            dx = dlgradient(sum(y .* single([1 0; 4 0; -2 0]), 'all'), x);
+            dx = dlgradient(sum(y .* single([1 4 -2; 0 0 0]), 'all'), x);
         end
         "#,
     )
