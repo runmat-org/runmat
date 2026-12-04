@@ -3,7 +3,7 @@
   "cohort": "circuit-large-board-performance",
   "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
   "measured": {
-    "source_revision": "843e7c0f00772fc0f4f7e18be11f265bd26a93a6",
+    "source_revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
     "target": "macos-aarch64",
     "hardware": "Apple M4 Max, 14 cores, 36 GiB RAM (runmat-build-mac)",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,8 +27,8 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "63e75de3441916b198c10e3584ad715161a7044597743783aff2c7d13e91e925",
-    "log_location": "runmat-build-mac:/Users/runmat/runs/r073b-circuit/circuit-large-board-performance.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-843e7c0f00/mac)",
+    "log_sha256": "09336d1b39be2453677b13c08fe12650a5865283ace731968698657b4c59b0b5",
+    "log_location": "runmat-build-mac:/Users/runmat/runs/r073c-circuit/circuit-large-board-performance.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-01da77ce29/mac)",
     "passed": 1,
     "failed": 0,
     "ignored": 0,
@@ -39,60 +39,43 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "0d1ef46bc95fd1ef60d1a945591ef4defca981b63bcc1167abb1adef3055cabb",
-      "files": 27822,
+      "sha256": "6776f61d9f2ed0c0a0c2f2e2fb85f67245258f96ee73fed8ff37f15b96b4337f",
+      "files": 27831,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "9369cc05b466132827321ce48d13cfb445fbbcc750756609ea79a102220774d7",
+        "sha256": "e0901ddf68ececd9defbb5a9616192a77b305c0923a778104e47f5d0d32cfdaa",
         "location": "runmat-build-mac:/Users/runmat/targets/r073-receipts/release/deps/runtime_scale-9c56b9d1c2c78e19"
       }
     ],
-    "test_seconds": 68.11,
+    "test_seconds": 65.01,
     "source_verification": {
       "status": "verified",
-      "revision": "843e7c0f00772fc0f4f7e18be11f265bd26a93a6",
-      "files": 29116,
+      "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
+      "files": 29130,
       "before_and_after": true,
       "checks": [
         {
-          "revision": "843e7c0f00772fc0f4f7e18be11f265bd26a93a6",
+          "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
           "host": "runmat-build-mac",
-          "tracked_files": 29116,
+          "tracked_files": 29130,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-04T00:38:44Z",
+          "checked_at": "2026-12-04T11:20:47Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         },
         {
-          "revision": "843e7c0f00772fc0f4f7e18be11f265bd26a93a6",
+          "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
           "host": "runmat-build-mac",
-          "tracked_files": 29116,
+          "tracked_files": 29130,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-04T00:46:22Z",
+          "checked_at": "2026-12-04T13:26:36Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.3 qualification run on the frozen candidate 843e7c0f00 (Apple M4 Max, 14 cores, 36 GiB RAM (runmat-build-mac)).",
-  "conservation": {
-    "measured_inputs": {
-      "sha256": "0d1ef46bc95fd1ef60d1a945591ef4defca981b63bcc1167abb1adef3055cabb",
-      "files": 27822,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "accepted_inputs": {
-      "sha256": "85b25c02fe71d1885ba11d635c84071d7d88823e2621e2c940aa5e3486215eb0",
-      "files": 27822,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "reason": "Conserves the fresh 0.7.3 measurements on 843e7c0f00 across e1b462667a. FEA read the diff eb77fe34b2..e1b462667a. One scientific input changes: one line in crates/runmat-plot/src/web.rs. e2a3f6233a changes only docs/getting-started/install.md, which is not an input root. e1b462667a: the web presenter's per-frame span `plot.present` (WebRenderer::render_current_scene_with_emission) is recorded at debug level instead of info, so frames stop reaching the web app's trace feed. Only the span's level changes. crates/runmat-plot/src/web.rs is compiled only for wasm32 with the `web` feature (lib.rs: #[cfg(all(target_arch = \"wasm32\", feature = \"web\"))] pub mod web), so it is in none of the four cohorts' native test builds. No numerics, CLI, native runner, CAD or circuit code changes, and no measured binary contains it.",
-    "review": {
-      "path": "qualification/scientific/reviews/fea-073-plot-present-span-20261204.json",
-      "sha256": "0d8e59787457ebedd89da3ba2396091a02590e0fe66d6b4cc01eb6d39dbfddf8"
-    }
-  }
+  "scope": "Fresh 0.7.3 qualification run on the final candidate 01da77ce29 (Apple M4 Max, 14 cores, 36 GiB RAM (runmat-build-mac)). The timed run's first attempt on this build (log kept at runmat-build-mac:/Users/runmat/runs/r073c-circuit-attempt1, copy design-coord/release/evidence/receipts-01da77ce29/mac-attempt1) failed the 500 ms delete budget at 513 ms while XProtect and Spotlight were each using about 17% CPU. This receipt is the retimed run on the same binaries once the machine was quiet (load under 2, no XProtect or Spotlight process over 5% CPU)."
 }

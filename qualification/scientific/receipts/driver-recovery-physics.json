@@ -3,7 +3,7 @@
   "cohort": "driver-recovery-physics",
   "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
   "measured": {
-    "source_revision": "2657c7c61a23b3cdb2027e3146ca0fdc75522089",
+    "source_revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
     "target": "linux-x86_64",
     "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-numerics)",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,8 +27,8 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "4b1a823ca7b380f9429ed5ecb1afa3c91aa4a62738d8376bc6ddcef07d12a0d7",
-    "log_location": "design-073-numerics:/home/nallana/runs/r073/driver-recovery-physics.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-2657c7c61a/numerics)",
+    "log_sha256": "e243109dad5a28c1c8521e7d7ea3a99679908630c64a5ae95b169067231533b9",
+    "log_location": "design-073-numerics:/home/nallana/runs/r073c/driver-recovery-physics.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-01da77ce29/numerics)",
     "passed": 18,
     "failed": 0,
     "ignored": 0,
@@ -56,60 +56,43 @@
     ],
     "selected_filter": "remote::driver_replacement_tests::",
     "inputs": {
-      "sha256": "75bb197ef9f91331b0a9a1b4770331ed24cc5df16233dd18b95f110b8b241b6a",
-      "files": 27822,
+      "sha256": "6776f61d9f2ed0c0a0c2f2e2fb85f67245258f96ee73fed8ff37f15b96b4337f",
+      "files": 27831,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "78acb7ba905600b32603777e1af7b4eac38e3bf8e3ce392805ed22c785edbca6",
+        "sha256": "b83fd4010b5d90045876036bf9b3607281098b721ccaa56eef2e861674b56d5b",
         "location": "design-073-numerics:/home/nallana/targets/r073-receipts/release/deps/runmat_execution_runner_native-f6f14cd117e508c5"
       }
     ],
-    "test_seconds": 1166.1,
+    "test_seconds": 1200.81,
     "source_verification": {
       "status": "verified",
-      "revision": "2657c7c61a23b3cdb2027e3146ca0fdc75522089",
-      "files": 29116,
+      "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
+      "files": 29130,
       "before_and_after": true,
       "checks": [
         {
-          "revision": "2657c7c61a23b3cdb2027e3146ca0fdc75522089",
+          "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
           "host": "design-073-numerics",
-          "tracked_files": 29116,
+          "tracked_files": 29130,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-03T22:25:25Z",
+          "checked_at": "2026-12-04T11:23:07Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         },
         {
-          "revision": "2657c7c61a23b3cdb2027e3146ca0fdc75522089",
+          "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
           "host": "design-073-numerics",
-          "tracked_files": 29116,
+          "tracked_files": 29130,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-03T23:38:00Z",
+          "checked_at": "2026-12-04T13:26:05Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.3 qualification run on the frozen candidate 2657c7c61a (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-numerics)).",
-  "conservation": {
-    "measured_inputs": {
-      "sha256": "75bb197ef9f91331b0a9a1b4770331ed24cc5df16233dd18b95f110b8b241b6a",
-      "files": 27822,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "accepted_inputs": {
-      "sha256": "85b25c02fe71d1885ba11d635c84071d7d88823e2621e2c940aa5e3486215eb0",
-      "files": 27822,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "reason": "Conserves the fresh 0.7.3 measurements on 2657c7c61a across the two 0.7.3 fixes 8fc98b43eb and 843e7c0f00. FEA read the full diff 2657c7c61a..843e7c0f00. Seven scientific input files change, in two commits: 8fc98b43eb (runmat-cad-wasm drawing compile and its airliner test fixture) and 843e7c0f00 (runmat-circuit board re-read and its test); 7b032c885d and 9912618fd4 change only .github/workflows/wasm-bindings.yml, which is not an input root. The runmat CLI and the native runner link both crates, but neither cohort reaches the changed code: the typed_fea_geometry_cli studies and the driver_replacement_tests compile no .drawing file and edit no board (their sources name no drawing, circuit, board edit or re-read), and drawing.rs's new checks run only inside compile_json_in, the re-read change only inside apply_window. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. The two cohorts whose code did change, cad-airliner-drawing-memory and circuit-large-board-performance, are measured fresh on 843e7c0f00. Also conserved across FEA read the diff eb77fe34b2..e1b462667a. One scientific input changes: one line in crates/runmat-plot/src/web.rs. e2a3f6233a changes only docs/getting-started/install.md, which is not an input root. e1b462667a: the web presenter's per-frame span `plot.present` (WebRenderer::render_current_scene_with_emission) is recorded at debug level instead of info, so frames stop reaching the web app's trace feed. Only the span's level changes. crates/runmat-plot/src/web.rs is compiled only for wasm32 with the `web` feature (lib.rs: #[cfg(all(target_arch = \"wasm32\", feature = \"web\"))] pub mod web), so it is in none of the four cohorts' native test builds. No numerics, CLI, native runner, CAD or circuit code changes, and no measured binary contains it.",
-    "review": {
-      "path": "qualification/scientific/reviews/fea-073-candidate-fixes-20261204.json",
-      "sha256": "990914acdb6a92f75a915b62ec476f1da580646dcb8100831f8d32da13feb213"
-    }
-  }
+  "scope": "Fresh 0.7.3 qualification run on the final candidate 01da77ce29 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-numerics))."
 }

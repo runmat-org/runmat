@@ -3,7 +3,7 @@
   "cohort": "authored-cli-physics",
   "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
   "measured": {
-    "source_revision": "2657c7c61a23b3cdb2027e3146ca0fdc75522089",
+    "source_revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
     "target": "linux-x86_64",
     "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int)",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,8 +27,8 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "7d1d7e49d235bc3b5e87e802e80262f23bcf3849b4edeb0d200e9a66995e3744",
-    "log_location": "design-073-int:/home/nallana/runs/r073/authored-cli-physics.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-2657c7c61a/int)",
+    "log_sha256": "07924ffaab7b491d56864506646fd5d378a149e3f7fedcb820eaf0f455ef319f",
+    "log_location": "design-073-int:/home/nallana/runs/r073c/authored-cli-physics.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-01da77ce29/int)",
     "passed": 12,
     "failed": 0,
     "ignored": 0,
@@ -50,66 +50,49 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "75bb197ef9f91331b0a9a1b4770331ed24cc5df16233dd18b95f110b8b241b6a",
-      "files": 27822,
+      "sha256": "6776f61d9f2ed0c0a0c2f2e2fb85f67245258f96ee73fed8ff37f15b96b4337f",
+      "files": 27831,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "3163e78b212d0af21de6cca4427b4080c36a3f77f843eee99f75574e2c75f09e",
+        "sha256": "d5190ee5df96dd08932779b3015f63f924e142253ae708462044c9f46abd88b3",
         "location": "design-073-int:/home/nallana/targets/r073-receipts/release/deps/typed_fea_geometry_cli-00bf95c35988c3fc"
       },
       {
-        "sha256": "2e164e4652f0f0de3d31fef55c0904fdd517596c6c5f85f410d2c5db5924e5a6",
-        "bytes": 1010631720,
-        "location": "design-073-int:/home/nallana/runs/r073/authored-cli-physics.runmat-cli.bin (hard link)",
+        "sha256": "fe1af4bbf24c59f2e6fb1b234d434738f2227827b49b93c3376b09fa2eb6e5f9",
+        "bytes": 1009936672,
+        "location": "design-073-int:/home/nallana/runs/r073c/authored-cli-physics.runmat-cli.bin (hard link)",
         "executed_path": "/home/nallana/targets/r073-receipts/release/runmat"
       }
     ],
-    "test_seconds": 996.04,
+    "test_seconds": 947.15,
     "source_verification": {
       "status": "verified",
-      "revision": "2657c7c61a23b3cdb2027e3146ca0fdc75522089",
-      "files": 29116,
+      "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
+      "files": 29130,
       "before_and_after": true,
       "checks": [
         {
-          "revision": "2657c7c61a23b3cdb2027e3146ca0fdc75522089",
+          "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
           "host": "design-073-int",
-          "tracked_files": 29116,
+          "tracked_files": 29130,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-03T22:24:36Z",
+          "checked_at": "2026-12-04T11:22:11Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         },
         {
-          "revision": "2657c7c61a23b3cdb2027e3146ca0fdc75522089",
+          "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
           "host": "design-073-int",
-          "tracked_files": 29116,
+          "tracked_files": 29130,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-03T23:36:34Z",
+          "checked_at": "2026-12-04T13:25:23Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.3 qualification run on the frozen candidate 2657c7c61a (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int)).",
-  "conservation": {
-    "measured_inputs": {
-      "sha256": "75bb197ef9f91331b0a9a1b4770331ed24cc5df16233dd18b95f110b8b241b6a",
-      "files": 27822,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "accepted_inputs": {
-      "sha256": "85b25c02fe71d1885ba11d635c84071d7d88823e2621e2c940aa5e3486215eb0",
-      "files": 27822,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "reason": "Conserves the fresh 0.7.3 measurements on 2657c7c61a across the two 0.7.3 fixes 8fc98b43eb and 843e7c0f00. FEA read the full diff 2657c7c61a..843e7c0f00. Seven scientific input files change, in two commits: 8fc98b43eb (runmat-cad-wasm drawing compile and its airliner test fixture) and 843e7c0f00 (runmat-circuit board re-read and its test); 7b032c885d and 9912618fd4 change only .github/workflows/wasm-bindings.yml, which is not an input root. The runmat CLI and the native runner link both crates, but neither cohort reaches the changed code: the typed_fea_geometry_cli studies and the driver_replacement_tests compile no .drawing file and edit no board (their sources name no drawing, circuit, board edit or re-read), and drawing.rs's new checks run only inside compile_json_in, the re-read change only inside apply_window. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. The two cohorts whose code did change, cad-airliner-drawing-memory and circuit-large-board-performance, are measured fresh on 843e7c0f00. Also conserved across FEA read the diff eb77fe34b2..e1b462667a. One scientific input changes: one line in crates/runmat-plot/src/web.rs. e2a3f6233a changes only docs/getting-started/install.md, which is not an input root. e1b462667a: the web presenter's per-frame span `plot.present` (WebRenderer::render_current_scene_with_emission) is recorded at debug level instead of info, so frames stop reaching the web app's trace feed. Only the span's level changes. crates/runmat-plot/src/web.rs is compiled only for wasm32 with the `web` feature (lib.rs: #[cfg(all(target_arch = \"wasm32\", feature = \"web\"))] pub mod web), so it is in none of the four cohorts' native test builds. No numerics, CLI, native runner, CAD or circuit code changes, and no measured binary contains it.",
-    "review": {
-      "path": "qualification/scientific/reviews/fea-073-candidate-fixes-20261204.json",
-      "sha256": "990914acdb6a92f75a915b62ec476f1da580646dcb8100831f8d32da13feb213"
-    }
-  }
+  "scope": "Fresh 0.7.3 qualification run on the final candidate 01da77ce29 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int))."
 }
