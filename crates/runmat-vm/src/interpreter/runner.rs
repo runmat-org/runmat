@@ -1917,15 +1917,6 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
     let registry_for_function_resolver = function_registry.current_view();
     let published_name_resolution = registry_for_function_resolver.private_name_resolution_view();
     let selected_private_name_resolution = function_registry.private_name_resolution_view();
-    let registry_for_scoped_names = std::rc::Rc::clone(&function_registry);
-    let _scoped_name_target_guard = user_functions::install_scoped_name_target_resolver(Some(
-        std::rc::Rc::new(move |name: &str| {
-            user_functions::current_active_semantic_function().and_then(|caller| {
-                registry_for_scoped_names
-                    .scoped_private_name_target_for_caller(runmat_hir::FunctionId(caller), name)
-            })
-        }),
-    ))?;
     let current_name_facts = Arc::new(
         registry_for_function_resolver.semantic_name_candidate_facts_in(
             &context.runtime,
@@ -1944,6 +1935,43 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
                 .map(|(id, _)| id),
         ),
     );
+    let registry_for_scoped_names = std::rc::Rc::clone(&function_registry);
+    let scoped_local_facts = Arc::clone(&retained_name_facts);
+    let _scoped_name_target_guard = user_functions::install_scoped_name_target_resolver(Some(
+        std::rc::Rc::new(move |name: &str| {
+            user_functions::current_active_semantic_function().and_then(|caller| {
+                let caller = runmat_hir::FunctionId(caller);
+                registry_for_scoped_names
+                    .scoped_private_name_target_for_caller(caller, name)
+                    .or_else(|| {
+                        // A local function is visible by name inside its own
+                        // file (MATLAB function precedence). A retained file
+                        // publishes no name for it, so a name selection in
+                        // that file takes the leased body, never a numeric ID
+                        // in the current registry.
+                        let source = scoped_local_facts
+                            .get(&caller)?
+                            .source
+                            .as_ref()?
+                            .source_id;
+                        let local = scoped_local_facts
+                            .values()
+                            .filter(|candidate| {
+                                candidate.source.as_ref().is_some_and(|fact| {
+                                    fact.source_id == source
+                                        && fact.role == runmat_types::FunctionSourceRole::Local
+                                        && fact.name == name
+                                })
+                            })
+                            .map(|candidate| candidate.function)
+                            .min()?;
+                        registry_for_scoped_names
+                            .static_binding(runmat_hir::FunctionId(local))
+                            .map(runmat_runtime::user_functions::ScopedSemanticNameTarget::Retained)
+                    })
+            })
+        }),
+    ))?;
     let semantic_candidates: Arc<user_functions::SemanticNameCandidates> =
         Arc::new(move |name: &str| {
             let mut candidates = Vec::new();
