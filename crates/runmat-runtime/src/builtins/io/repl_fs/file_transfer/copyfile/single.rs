@@ -36,7 +36,7 @@ pub(super) async fn copy(
                     &io::Error::other("cannot determine source file name"),
                 );
             };
-            target = destination_path.join(name);
+            target = runmat_filesystem::join_child_path(&destination_path, name);
             if fs.same_path(&source_path, &target).await {
                 return super::result::same_path(&source_display);
             }

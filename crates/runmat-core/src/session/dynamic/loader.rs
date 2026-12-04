@@ -634,7 +634,7 @@ fn located_coverage_plan(
     else {
         return plan.clone();
     };
-    let folder = if access_root.is_absolute() {
+    let folder = if crate::diagnostic_path::source_path_is_absolute(access_root) {
         access_root.clone()
     } else {
         match runmat_filesystem::current_dir() {

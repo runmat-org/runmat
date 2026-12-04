@@ -40,10 +40,17 @@ pub fn folder_of(path: &str) -> &str {
     }
 }
 
-/// `a/./b/../c` → `a/c`, keeping a leading `/`.
+/// `a/./b/../c` → `a/c`, keeping the root a path starts with (`/`, `C:/`). Joins such as
+/// `"/" + "/a.m"` write `//`, so here a leading `//` is the workspace root `/`, never a share.
 pub fn normalize(path: &str) -> String {
+    let root_len = if path.starts_with("//") && !path.starts_with("//?/") {
+        1
+    } else {
+        host_root_len(path)
+    };
+    let (root, body) = path.split_at(root_len);
     let mut out: Vec<&str> = Vec::new();
-    for seg in path.split('/') {
+    for seg in body.split('/') {
         match seg {
             "" | "." => {}
             ".." => {
@@ -52,17 +59,54 @@ pub fn normalize(path: &str) -> String {
             s => out.push(s),
         }
     }
-    let joined = out.join("/");
-    if path.starts_with('/') {
-        format!("/{joined}")
-    } else {
-        joined
-    }
+    format!("{root}{}", out.join("/"))
 }
 
-/// `from` resolved against the folder of `base` (a file path), with `.` and `..` removed.
+/// The length of the root a `/`-separated host path starts with, or 0 for a relative path:
+/// `/` (`/w/a.m`), a drive (`C:/w/a.m`), a network share (`//server/share/a.m`), or a verbatim
+/// prefix (`//?/C:/w/a.m`, `//?/UNC/server/share/a.m`). Windows host paths reach this module
+/// with `\` already written `/`. `..` never leaves the root.
+pub fn host_root_len(path: &str) -> usize {
+    fn drive_len(path: &str) -> Option<usize> {
+        let b = path.as_bytes();
+        (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':').then(|| match b.get(2) {
+            Some(b'/') => 3,
+            _ => 2,
+        })
+    }
+    /// `server/share/`: through the slash after the second segment, or the whole text.
+    fn share_len(rest: &str) -> usize {
+        let mut slashes = rest.match_indices('/').map(|(i, _)| i);
+        match (slashes.next(), slashes.next()) {
+            (Some(_), Some(second)) => second + 1,
+            _ => rest.len(),
+        }
+    }
+    if let Some(rest) = path.strip_prefix("//?/") {
+        let at = path.len() - rest.len();
+        if let Some(unc) = rest.strip_prefix("UNC/") {
+            return at + 4 + share_len(unc);
+        }
+        return at
+            + drive_len(rest).unwrap_or_else(|| rest.find('/').map_or(rest.len(), |i| i + 1));
+    }
+    if let Some(rest) = path.strip_prefix("//") {
+        return 2 + share_len(rest);
+    }
+    if let Some(len) = drive_len(path) {
+        return len;
+    }
+    usize::from(path.starts_with('/'))
+}
+
+/// `from` resolved against the folder of `base` (a file path), with `.` and `..` removed. A
+/// `from` that starts at a root (`/w/a.part`, `C:/w/a.part`) ignores `base`; a relative `from`
+/// keeps the host root of `base` (`C:/`, `//server/share/`) as written.
 pub fn resolve_path(base: &str, from: &str) -> String {
-    let joined = if from.starts_with('/') {
+    // In an import a leading `//` marks the project root, which callers resolve before they
+    // reach this function, so a `from` is rooted only by `/` or a drive, never a share.
+    let from_rooted = from.starts_with('/') || host_root_len(from) > 0;
+    let joined = if from_rooted {
         from.to_owned()
     } else {
         match base.rsplit_once('/') {
@@ -70,9 +114,15 @@ pub fn resolve_path(base: &str, from: &str) -> String {
             None => from.to_owned(),
         }
     };
-    let absolute = joined.starts_with('/');
+    let root_len = if from.starts_with('/') {
+        1
+    } else {
+        host_root_len(&joined)
+    };
+    let (root, body) = joined.split_at(root_len);
+    let absolute = root_len > 0;
     let mut parts: Vec<&str> = Vec::new();
-    for part in joined.split('/') {
+    for part in body.split('/') {
         match part {
             "" | "." => {}
             ".." => {
@@ -85,12 +135,7 @@ pub fn resolve_path(base: &str, from: &str) -> String {
             p => parts.push(p),
         }
     }
-    let body = parts.join("/");
-    if absolute {
-        format!("/{body}")
-    } else {
-        body
-    }
+    format!("{root}{}", parts.join("/"))
 }
 
 /// A file name up to its first `.` (`cabin/seat-frame.part` → `seat-frame`).
@@ -140,4 +185,64 @@ pub fn package_path(package: &str) -> String {
         .map(|s| format!("+{s}"))
         .collect::<Vec<_>>()
         .join("/")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_roots_are_recognized_in_slash_spelling() {
+        for (path, root) in [
+            ("/w/a.m", "/"),
+            ("C:/w/a.m", "C:/"),
+            ("d:/", "d:/"),
+            ("C:", "C:"),
+            ("//server/share/w/a.m", "//server/share/"),
+            ("//?/C:/w/a.m", "//?/C:/"),
+            ("//?/UNC/server/share/w/a.m", "//?/UNC/server/share/"),
+            ("w/a.m", ""),
+            ("a.m", ""),
+        ] {
+            assert_eq!(&path[..host_root_len(path)], root, "{path}");
+        }
+    }
+
+    #[test]
+    fn rooted_from_paths_ignore_the_importer_folder() {
+        let importer = "D:/ci/runmat/crates/runmat-runtime/";
+        assert_eq!(
+            resolve_path(importer, "D:/ci/_temp/x/lib/shop.module"),
+            "D:/ci/_temp/x/lib/shop.module"
+        );
+        assert_eq!(
+            resolve_path(importer, "/lib/shop.module"),
+            "/lib/shop.module"
+        );
+        assert_eq!(
+            resolve_path("C:/w/sub/a.m", "../lib/shop.module"),
+            "C:/w/lib/shop.module"
+        );
+        assert_eq!(resolve_path("C:/a.m", "../../x.part"), "C:/x.part");
+        assert_eq!(
+            resolve_path("//server/share/w/a.m", "lib/x.part"),
+            "//server/share/w/lib/x.part"
+        );
+        assert_eq!(
+            resolve_path("//server/share/a.m", "../x.part"),
+            "//server/share/x.part"
+        );
+        assert_eq!(resolve_path("//?/C:/w/a.m", "./x.part"), "//?/C:/w/x.part");
+        assert_eq!(normalize("//runmat.toml"), "/runmat.toml");
+        assert_eq!(normalize("C:/w/./a.m"), "C:/w/a.m");
+        assert_eq!(normalize("/w/../../a.m"), "/a.m");
+        assert_eq!(normalize("w/../../a.m"), "a.m");
+        // Unchanged workspace forms.
+        assert_eq!(
+            resolve_path("/p/sub/rig.assembly", "../a.part"),
+            "/p/a.part"
+        );
+        assert_eq!(resolve_path("p/rig.assembly", "../../a.part"), "../a.part");
+        assert_eq!(resolve_path("/p/a.m", "//lib/x.part"), "/lib/x.part");
+    }
 }

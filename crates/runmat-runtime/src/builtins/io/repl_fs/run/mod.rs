@@ -288,6 +288,7 @@ pub async fn try_resolve_run_source(script: &str) -> BuiltinResult<Option<RunScr
 
     let display_path = runmat_filesystem::canonicalize_async(&path)
         .await
+        .map(|path| runmat_filesystem::ordinary_host_path(&path))
         .unwrap_or_else(|_| path.clone());
     Ok(Some(RunScriptSource {
         path: display_path.clone(),
@@ -347,8 +348,12 @@ pub async fn resolve_debuggable_source(
                 .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
                 .build()
             };
+            // Breakpoints are keyed by this path and must match the path a
+            // call resolves through the working directory, which on Windows
+            // has no verbatim prefix.
             let path = runmat_filesystem::canonicalize_async(&selected)
                 .await
+                .map(|path| runmat_filesystem::ordinary_host_path(&path))
                 .map_err(|error| file_error(&selected, error))?;
             if opaque(&path) {
                 return Err(unavailable(&path));

@@ -77,7 +77,7 @@ async fn plan_entry(
             &io::Error::other("cannot determine source name"),
         )
     })?;
-    let target = destination.join(name);
+    let target = runmat_filesystem::join_child_path(destination, name);
     if fs.same_path(&source, &target).await {
         return Err(super::result::same_path(&source_display));
     }

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::builtins::common::fs::{expand_user_path, path_to_string};
+use crate::builtins::common::fs::expand_user_path;
 use crate::builtins::io::repl_fs::path_root::is_rooted_path;
 use runmat_filesystem as vfs;
 
@@ -68,21 +68,19 @@ async fn resolve_path(path: PathBuf, display: &str) -> crate::BuiltinResult<Root
     })
 }
 
-#[cfg(windows)]
+/// The folder as the search path spells it: a Windows host path without its
+/// verbatim prefix, and a virtual provider path with `/` separators on every
+/// host.
 pub(super) fn canonical_string(path: &Path) -> String {
-    path_to_string(path)
-        .strip_prefix(r"\\?\")
-        .map_or_else(|| path_to_string(path), str::to_owned)
-}
-
-#[cfg(not(windows))]
-pub(super) fn canonical_string(path: &Path) -> String {
-    path_to_string(path)
+    vfs::logical_path_string(&vfs::ordinary_host_path(path))
 }
 
 #[cfg(test)]
 pub(super) fn canonical(path: &Path) -> String {
-    futures::executor::block_on(resolve_path(path.to_path_buf(), &path_to_string(path)))
-        .expect("canonical folder")
-        .canonical
+    futures::executor::block_on(resolve_path(
+        path.to_path_buf(),
+        &crate::builtins::common::fs::path_to_string(path),
+    ))
+    .expect("canonical folder")
+    .canonical
 }

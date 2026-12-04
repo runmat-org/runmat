@@ -45,7 +45,7 @@ pub(super) async fn move_path(
                     &io::Error::other("cannot determine source file name"),
                 ));
             };
-            target = destination_path.join(name);
+            target = runmat_filesystem::join_child_path(&destination_path, name);
             if fs.same_path(&target, &source_path).await {
                 return Ok(super::result::success());
             }
