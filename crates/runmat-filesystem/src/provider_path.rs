@@ -569,7 +569,10 @@ mod tests {
         assert_eq!(normalized.to_str(), Some("/project/src/a.m"));
         let traversed = normalize_virtual_path(Path::new("/project/./lib/../src/a.m")).unwrap();
         assert_eq!(traversed.to_str(), Some("/project/src/a.m"));
-        assert_eq!(normalize_virtual_path(Path::new("")).unwrap().to_str(), Some("/"));
+        assert_eq!(
+            normalize_virtual_path(Path::new("")).unwrap().to_str(),
+            Some("/")
+        );
         assert!(normalize_virtual_path(Path::new("/..")).is_err());
     }
 

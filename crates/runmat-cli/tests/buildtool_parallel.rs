@@ -132,9 +132,7 @@ fn record(folder: &Path, task: &str) -> (f64, f64, bool) {
 /// t2, t4 and t5 were all running at one time: each saw the other two
 /// start before it ended.
 fn independent_tasks_met(folder: &Path) -> bool {
-    ["t2", "t4", "t5"]
-        .iter()
-        .all(|task| record(folder, task).2)
+    ["t2", "t4", "t5"].iter().all(|task| record(folder, task).2)
 }
 
 fn project(root: &Path, name: &str, buildfile: &str) -> PathBuf {
