@@ -185,12 +185,22 @@ pub fn free_occurrence(text: &str, name: &str) -> Option<String> {
     let line = &text[start..end];
     let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
     if !line.trim_end().ends_with('{') {
-        let head = line.trim_end();
-        return Some(format!(
-            "{}{head} = {{\n{indent}    fixed = false\n{indent}}}\n{}",
-            &text[..start],
-            &text[end..]
-        ));
+        // `instance name : part`, or a block on one line (`instance name : part = { a = 1 }`):
+        // written as a block with `fixed = false` first and the one-line block's other fields
+        // one per line after it.
+        let (head, fields) = match one_line_block(line.trim_end()) {
+            Some((head, inner)) => (head, fields_of(inner)),
+            None => (line.trim_end(), Vec::new()),
+        };
+        let mut block = format!("{head} = {{\n{indent}    fixed = false\n");
+        for field in fields
+            .iter()
+            .filter(|f| f.split_once('=').map(|(k, _)| k.trim()) != Some("fixed"))
+        {
+            block.push_str(&format!("{indent}    {field}\n"));
+        }
+        block.push_str(&format!("{indent}}}\n"));
+        return Some(format!("{}{block}{}", &text[..start], &text[end..]));
     }
     // A block: replace its `fixed` line, or add one first.
     let close = format!("{indent}}}");
@@ -215,6 +225,60 @@ pub fn free_occurrence(text: &str, name: &str) -> Option<String> {
         &text[..end],
         &text[end..]
     ))
+}
+
+/// A declaration whose block opens and closes on its line, `<head> = { <inner> }`: the head and
+/// the text between the braces. `None` when the line has no block, or its first `{` doesn't
+/// close at the line's end.
+fn one_line_block(line: &str) -> Option<(&str, &str)> {
+    let open = line.find("= {")? + 2;
+    if !line.ends_with('}') {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut quoted = false;
+    for (i, c) in line[open..].char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            '{' | '[' | '(' if !quoted => depth += 1,
+            '}' | ']' | ')' if !quoted => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return (open + i == line.len() - 1)
+                        .then(|| (line[..open - 2].trim_end(), &line[open + 1..open + i]));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// A record's fields, split at its top-level commas and newlines.
+fn fields_of(inner: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut depth = 0i32;
+    let mut quoted = false;
+    let mut field = String::new();
+    for c in inner.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            '{' | '[' | '(' if !quoted => depth += 1,
+            '}' | ']' | ')' if !quoted => depth -= 1,
+            ',' | '\n' if !quoted && depth == 0 => {
+                fields.push(std::mem::take(&mut field));
+                continue;
+            }
+            _ => {}
+        }
+        field.push(c);
+    }
+    fields.push(field);
+    fields
+        .into_iter()
+        .map(|f| f.trim().to_owned())
+        .filter(|f| !f.is_empty())
+        .collect()
 }
 
 fn number(v: f64) -> String {
@@ -387,6 +451,36 @@ mod tests {
         assert_eq!(
             part_symbol("part skid_clamp {\n}\n").as_deref(),
             Some("skid_clamp")
+        );
+    }
+
+    #[test]
+    fn a_one_line_block_frees_into_a_block_that_keeps_its_fields() {
+        // An agent wrote the skid occurrences as one-line blocks; freeing one appended a second
+        // block to the line (`= { fixed = false } = {`) and every later seating failed to parse.
+        let asm = "assembly a {\n    instance plate : plate\n    instance clamp : clamp = { fixed = false }\n    instance tube : tube = { placement = offset(translation = [1 mm, 2 mm, 3 mm], rotation = axis_angle(axis = [0, 0, 1], angle = 90 deg)), inputs = { bore = 10 mm, label = \"a, b\" } }\n}\n";
+        let freed = free_occurrence(asm, "clamp").unwrap();
+        assert!(
+            freed.contains(
+                "    instance clamp : clamp = {\n        fixed = false\n    }\n    instance tube"
+            ),
+            "{freed}"
+        );
+        let freed = free_occurrence(asm, "tube").unwrap();
+        assert!(
+            freed.contains("    instance tube : tube = {\n        fixed = false\n        placement = offset(translation = [1 mm, 2 mm, 3 mm], rotation = axis_angle(axis = [0, 0, 1], angle = 90 deg))\n        inputs = { bore = 10 mm, label = \"a, b\" }\n    }\n}\n"),
+            "{freed}"
+        );
+        // The freed block takes a placement like any other.
+        let placed = set_placement(&freed, "tube", [0.0; 3], [0.0, 0.0, 1.0], 0.0).unwrap();
+        assert_eq!(placed.matches("placement =").count(), 1, "{placed}");
+        assert_eq!(
+            one_line_block("    instance t : tube = { a = f(1) } // x"),
+            None
+        );
+        assert_eq!(
+            one_line_block("    instance t : tube = {}"),
+            Some(("    instance t : tube", ""))
         );
     }
 
