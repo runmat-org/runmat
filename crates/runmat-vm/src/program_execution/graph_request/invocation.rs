@@ -48,7 +48,17 @@ async fn callable(
             "graph callable argument schema is unsupported",
         )),
     };
-    invocation.map_err(|error| graph_runtime_failure_response(error, runtime, selected))
+    let result =
+        invocation.map_err(|error| graph_runtime_failure_response(error, runtime, selected))?;
+    // parfeval(fcn, 0, ...) and batch(fcn, 0, ...) run fcn at nargout 0 and
+    // the future has no outputs. A function called at nargout 0 may still
+    // produce its first output (the value a statement call binds to ans);
+    // the Graph root owns the output request, as for builtin roots below.
+    if request.requested_outputs == 0 {
+        Ok(RootedValueSequence::empty())
+    } else {
+        Ok(result)
+    }
 }
 
 async fn builtin(
