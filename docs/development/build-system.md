@@ -185,6 +185,25 @@ and other loader imports, compressed HDF5 data, and the supported Level 5
 MAT format. The staged-product smoke (`accept-native-product.mjs`) accepts
 the same flag to run its compiler probe without HDF5 development paths.
 
+The release workflow builds the Linux download this way. On a Linux host
+with Docker or Podman, run:
+
+```bash
+bash scripts/distribution/build-linux-release-el9.sh
+```
+
+The script builds `infra/docker/linux-release-el9.Dockerfile` (AlmaLinux 9:
+glibc 2.34, GCC 11, the repository Rust toolchain and the RPM development
+packages), then runs the bundled-HDF5 helper above inside it with static
+OpenCASCADE. The workspace and target directory are mounted at their host
+paths. Set `RUNMAT_CONTAINER_ENGINE=podman` (or `"sudo podman"`) to use Podman. The script ends
+with `scripts/distribution/check-linux-symbol-ceiling.sh`, which fails when
+the CLI or the AOT runtime pack imports a symbol newer than `GLIBC_2.34`,
+`GLIBCXX_3.4.29` or `CXXABI_1.3.13`. The archive then runs on RHEL 9 and on
+newer distributions such as Ubuntu 24.04. Users still install the shared
+runtime libraries the CLI loads, such as OpenBLAS and ZeroMQ, from their
+distribution.
+
 #### Select execution backends
 
 The CPU-only example keeps the stock console and callable factories. To build a target WGPU backend, use `--no-default-features --features jit,wgpu`. The CUDA combinations are `jit,cuda` and `jit,wgpu,cuda`. Both helpers accept these flags.

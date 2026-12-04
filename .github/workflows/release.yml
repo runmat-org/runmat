@@ -256,8 +256,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: ./infra/scripts/prepare-windows-cross-dependencies.ps1 -Target "${{ matrix.platform.target }}"
 
-      - name: Build release CLI and separate AOT runtime (Unix)
-        if: runner.os != 'Windows'
+      - name: Build release CLI and separate AOT runtime (Linux, Enterprise Linux 9 container)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          # The container sets glibc 2.34 (RHEL 9) as the oldest supported
+          # loader and links HDF5 into the CLI and the AOT runtime pack.
+          RUNMAT_CONTAINER_ENGINE: docker
+        run: bash scripts/distribution/build-linux-release-el9.sh
+
+      - name: Build release CLI and separate AOT runtime (macOS)
+        if: runner.os == 'macOS'
         shell: bash
         env:
           CARGO_PROFILE_RELEASE_STRIP: symbols
@@ -341,10 +350,17 @@ jobs:
             --root "$root/product" --entrypoint "runmat-binary=${{ matrix.platform.bin }}" \
             --entrypoint "compile-runtime-pack=runmat-aot-runtime.zip" \
             --output "$root/${{ matrix.platform.release_for }}.artifact-manifest.json"
-          node scripts/distribution/accept-native-product.mjs \
+          hdf5_args=()
+          if [[ "${{ runner.os }}" == Linux ]]; then
+            # The Linux product links HDF5 and must not import a shared copy.
+            hdf5_args=(--bundled-linux-hdf5)
+            bash scripts/distribution/check-linux-symbol-ceiling.sh \
+              "$root/product/${{ matrix.platform.bin }}" "$root/product/runmat-aot-runtime.zip"
+          fi
+          node scripts/distribution/accept-native-product.mjs "${hdf5_args[@]}" \
             "$root/${{ matrix.platform.release_for }}.artifact-manifest.json" \
             "$root/${{ matrix.platform.release_for }}.acceptance.json"
-          node scripts/distribution/accept-aot-runtime-pack.mjs \
+          node scripts/distribution/accept-aot-runtime-pack.mjs "${hdf5_args[@]}" \
             "$root/product/${{ matrix.platform.bin }}" "$root/product/runmat-aot-runtime.zip" \
             "$root/${{ matrix.platform.release_for }}.aot-runtime-acceptance.json"
 
