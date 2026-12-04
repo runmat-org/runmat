@@ -20,7 +20,7 @@ fn extract_identifier_and_message(error: RunError) -> (Option<String>, String) {
     }
 }
 
-fn assert_error_prefix(namespace: &str, code: &str) {
+fn failing_identifier(namespace: &str, code: &str) -> (Option<String>, String) {
     let mut session = RunMatSession::new().expect("create session");
     session.set_error_namespace(namespace.to_string());
 
@@ -46,7 +46,11 @@ fn assert_error_prefix(namespace: &str, code: &str) {
         }
         Err(error) => extract_identifier_and_message(error),
     };
+    (identifier, message)
+}
 
+fn assert_error_prefix(namespace: &str, code: &str) {
+    let (identifier, message) = failing_identifier(namespace, code);
     let prefix = format!("{namespace}:");
     let identifier_ok = identifier
         .as_deref()
@@ -65,14 +69,21 @@ fn error_identifiers_follow_selected_namespace() {
             // This one comes from runtime indexing helpers that use static identifiers.
             "a = [1, 2]; a(100);",
             "c = {1}; c{100};",
-            // Ordinary ABI delivery remains a namespaced presentation.
-            "error('Fixture:StartupFailed', 'ordinary host diagnostic');",
         ];
 
         for namespace in ["RunMat", "MATLAB"] {
             for code in cases {
                 assert_error_prefix(namespace, code);
             }
+            // A caller's identifier is part of the exception's contract, so
+            // MATLAB delivers error('pkg:id', ...) unchanged in any namespace.
+            let code = "error('Fixture:StartupFailed', 'ordinary host diagnostic');";
+            let (identifier, message) = failing_identifier(namespace, code);
+            assert_eq!(
+                identifier.as_deref(),
+                Some("Fixture:StartupFailed"),
+                "message={message:?}"
+            );
         }
     });
 }
