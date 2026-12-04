@@ -82,6 +82,8 @@ pub use project_retirement::VerifiedNativeProjectRetirement;
 
 #[cfg(test)]
 use call::requested_output_sequence;
+#[cfg(test)]
+use call::nargout_zero_selection;
 pub(crate) use call::{is_callable, isolated_callback_value};
 use direct_snapshot::DirectNativeSnapshot;
 use pointer_view::{
@@ -870,5 +872,16 @@ mod output_sequence_tests {
             source.as_slice()
         );
         assert!(requested_output_sequence(vec![Value::Num(1.0)], 2).is_err());
+    }
+
+    #[test]
+    fn nargout_zero_returns_the_first_declared_output_or_none() {
+        // calllib(lib, voidfn); returns nothing; calllib(lib, addfn); sets ans.
+        assert_eq!(nargout_zero_selection(0, 0), 0);
+        assert_eq!(nargout_zero_selection(0, 1), 1);
+        assert_eq!(nargout_zero_selection(0, 3), 1);
+        // An explicit request is kept and checked against the declaration.
+        assert_eq!(nargout_zero_selection(1, 0), 1);
+        assert_eq!(nargout_zero_selection(2, 3), 2);
     }
 }

@@ -32,6 +32,10 @@ impl NativeFfiAdapter {
             )));
         }
         let declared_outputs = prototype.public_output_count();
+        // A request of 0 is a call at nargout = 0 (`calllib(lib, fn);`).
+        // MATLAB then returns the function's first output, when it declares
+        // one, as ans; a void function returns nothing.
+        let requested_outputs = nargout_zero_selection(requested_outputs, declared_outputs);
         if requested_outputs > declared_outputs {
             return Err(invalid_call(format!(
                 "native call provides {declared_outputs} outputs, but {requested_outputs} were requested"
@@ -185,6 +189,16 @@ impl NativeFfiAdapter {
         requested_output_sequence(outputs, requested_outputs)
     }
 }
+/// Outputs a call returns for a request: nargout = 0 asks for at most the
+/// first declared output and at least none.
+pub(super) fn nargout_zero_selection(requested_outputs: usize, declared_outputs: usize) -> usize {
+    if requested_outputs == 0 {
+        declared_outputs.min(1)
+    } else {
+        requested_outputs
+    }
+}
+
 pub(super) fn isolated_callback_id(value: &Value) -> Option<u64> {
     let Value::FunctionHandle(name) = value else {
         return None;

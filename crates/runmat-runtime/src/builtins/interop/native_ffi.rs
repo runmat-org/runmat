@@ -305,7 +305,10 @@ async fn calllib_builtin(
     text_argument(&arguments[0], "calllib library alias", context.as_ref())?;
     text_argument(&arguments[1], "calllib function name", context.as_ref())?;
     validate_output_count(&CALLLIB_DESCRIPTOR, "calllib", requested_outputs)?;
-    let requested = requested_outputs.unwrap_or(1);
+    // No explicit request is a call at nargout = 0 (the statement route).
+    // The library adapter then returns the function's first output if the
+    // prepared signature declares one, and nothing for a void function.
+    let requested = requested_outputs.unwrap_or(0);
     invoke_native(context, NativeFfiOperation::Call, arguments, requested).await
 }
 
