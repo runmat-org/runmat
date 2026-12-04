@@ -71,7 +71,7 @@ Region labels become STEP face names, which is how a study selects them: a regio
 
 ## Studies of a design
 
-A study reads a part or an assembly's exported STEP today. A `.fea` geometry that names the part or assembly directly, `geometry arm { part = arm, inputs = { length = 92 mm } }`, regenerates it at the given inputs with no export step [not yet in the current release](pending:design.fea.part-geometry).
+A study imports a part or an assembly and names it with `design = arm`. RunMat regenerates it on the same kernel at its default inputs, and the study selects its regions by name. A `.fea` geometry that sets the part's or assembly's inputs, `geometry arm { part = arm, inputs = { length = 92 mm } }`, regenerates it at those inputs [not yet in the current release](pending:design.fea.part-geometry).
 
 ## Read next
 
