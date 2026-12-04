@@ -533,15 +533,12 @@ unsafe fn capsule_error(api: &CpythonApi) -> PythonError {
     }
 }
 
-impl Drop for CpythonApi {
-    fn drop(&mut self) {
-        if !self.initialized {
-            // SAFETY: no interpreter or Python extension can retain symbols
-            // from a library that was never initialized.
-            unsafe { ManuallyDrop::drop(&mut self.library) };
-        }
-    }
-}
+// A loaded CPython library stays resident for the life of the process, even
+// when admission refuses it before initialization. Loading runs the library's
+// constructors on the loading thread: CPython 3.13's allocator registers a
+// thread-specific destructor there. Unloading the library would leave that
+// destructor pointing at unmapped code, and the lane thread would crash
+// (SIGSEGV) when it exits. `library` is therefore never dropped.
 
 unsafe fn symbol<T: Copy>(library: &Library, name: &[u8]) -> Result<T, PythonError> {
     // SAFETY: the caller specifies the stable-ABI signature corresponding to
