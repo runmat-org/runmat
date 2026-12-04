@@ -326,6 +326,34 @@ pub fn render_interactive_with_handle(
     present_interactive_with_handle(handle, figure).map_err(|error| error.to_string())
 }
 
+/// Whether this thread can open a native plot window without a presentation
+/// host. The fallback backends own a window event loop on the calling thread,
+/// which the windowing system allows only on the process's main thread, and on
+/// Linux only when an X11 or Wayland display is set. Callers check this before
+/// presenting instead of letting window creation fail.
+pub fn native_presentation_available() -> bool {
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    {
+        #[cfg(target_os = "macos")]
+        let main_thread = gui::thread_manager::is_main_thread();
+        // The Rust runtime names the process's main thread "main"; test
+        // harness and worker threads carry other names.
+        #[cfg(not(target_os = "macos"))]
+        let main_thread = std::thread::current().name() == Some("main");
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let display = ["DISPLAY", "WAYLAND_DISPLAY"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()));
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        let display = true;
+        main_thread && display
+    }
+    #[cfg(any(not(feature = "gui"), target_arch = "wasm32"))]
+    {
+        false
+    }
+}
+
 /// Typed interactive presentation boundary used by the runtime. Public
 /// string-returning entrypoints delegate here to preserve their existing API.
 pub fn present_interactive_with_handle(

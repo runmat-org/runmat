@@ -545,6 +545,12 @@ pub(crate) mod native {
         match mode {
             PlottingMode::Interactive => interactive_export(handle, &mut figure),
             PlottingMode::Static => static_export(&mut figure, "plot.png"),
+            // With no presentation host and no possible native window (no
+            // display, or not the main thread), the figure stays in graphics
+            // state, as MATLAB does under -nodisplay.
+            PlottingMode::Auto if !runmat_plot::native_presentation_available() => {
+                Ok(format!("Figure {} updated", handle.as_u32()))
+            }
             PlottingMode::Auto => interactive_export(handle, &mut figure),
         }
     }
