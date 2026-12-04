@@ -300,17 +300,18 @@ fn secret_family_forms() {
     const VALUE: &str = "fixture-secret-9Z";
     let mut session = RunMatSession::with_options(false, false).expect("session");
     let vault = std::rc::Rc::new(runmat_runtime::context::MemorySecretVault::new());
-    block_on(session.runtime_context().secret_vault_request(
-        "setSecret",
-        None,
-        runmat_runtime::context::SecretVaultRequest::Write {
-            name: runmat_runtime::context::SecretName::parse("Team/Api").unwrap(),
-            value: runmat_runtime::context::SecretValue::new(VALUE.into()).unwrap(),
-            overwrite: false,
-        },
-    ))
-    .expect_err("no vault before install");
+    // A native session starts with the machine vault (the OS credential
+    // store), so the fixture never writes before the memory vault replaces it.
+    // The fresh memory vault holds nothing yet.
     session.install_secret_vault(vault.clone());
+    block_on(session.runtime_context().secret_vault_request(
+        "getSecret",
+        Some("Team/Api"),
+        runmat_runtime::context::SecretVaultRequest::Read(
+            runmat_runtime::context::SecretName::parse("Team/Api").unwrap(),
+        ),
+    ))
+    .expect_err("the installed memory vault starts empty");
     block_on(session.runtime_context().secret_vault_request(
         "setSecret",
         None,

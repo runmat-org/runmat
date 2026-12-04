@@ -1869,7 +1869,9 @@ fn execute_path_request_supports_mfilename_name_and_fullpath() {
     "#,
     )
     .expect("write source");
-    let mut expected_full = source_path.clone();
+    // The session resolves the script to its real path (on macOS the temporary
+    // folder /var is a link to /private/var), so mfilename names that file.
+    let mut expected_full = std::fs::canonicalize(&source_path).expect("real source path");
     expected_full.set_extension("");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
