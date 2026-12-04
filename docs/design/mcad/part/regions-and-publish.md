@@ -89,7 +89,7 @@ A study reads a body by its output's name (`select name "bracket"`). Edge and ve
 
 ## Analysis representations
 
-A representation is simplified geometry for meshing. The part's source declares it, and RunMat builds it from the regenerated part each time it is drawn. The design's features stay as they are.
+A representation is simplified geometry for meshing. The part's source declares it, and RunMat builds it from the regenerated part each time it is drawn. The part's features stay as they are.
 
 ```part fragment
 representation simple : defeatured = { max_fillet = 2 mm, max_hole = 8 mm, max_chamfer = 1 mm }
@@ -105,7 +105,7 @@ representation spar : beam = { body = feature.body.body }
 
 `body` names the body a mid-surface or beam is made from; without it the part must have one body. `keep_regions` (on by default) keeps every face a region holds, so a study's loads and supports keep their faces; a fillet or hole kept this way is listed with the region's name. A fillet, hole or chamfer the kernel cannot remove stays, and is listed with the kernel's reason.
 
-In the editor, **Simulate › Defeature** adds a `defeatured` representation and **Simulate › Representation** adds any of the three. Each is built before it is written, so a beam of a body that isn't prismatic is refused and nothing is written. The new representation is drawn at once. The **Representation** menu in the bottom strip switches between **full** (the design) and each representation; beside it, the strip lists what the drawn one removed, its wall thicknesses or its beam section, or why it could not be built.
+In the editor, **Simulate › Defeature** adds a `defeatured` representation and **Simulate › Representation** adds any of the three. Each is built before it is written, so a beam of a body that isn't prismatic is refused and nothing is written. The new representation is drawn at once. The **Representation** menu in the bottom strip switches between **full** (the part as modeled) and each representation; beside it, the strip lists what the drawn one removed, its wall thicknesses or its beam section, or why it could not be built.
 
 Each representation has a row in the Outline's **Representations** folder. Select a defeatured representation's row to change its thresholds or **Keep named regions** in Properties; RunMat rebuilds it at once and refuses a change it cannot build. A mid-surface or beam has no thresholds to edit. Right-click a row and choose **Delete** to remove the representation. If it was the one drawn, the strip goes back to **full**.
 
@@ -144,7 +144,7 @@ The check resolves every attachment against the regenerated part and checks the 
 
 A part shows its PMI in the 3D model, with notes and weld symbols beside it (model-based definition). Each annotation is an `annotation` statement in the drawing's annotation form, placed in the model instead of on a sheet. A datum symbol, GD&T frame, dimension, finish or coating names the PMI item it shows, so the part keeps one declaration that its drawings, its model view and STEP AP242 all read. Annotations attach to the part's face and edge names and follow the geometry through every rebuild; one whose reference stops resolving is an error on the annotation.
 
-```text
+```part fragment
 part plate {
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])

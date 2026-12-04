@@ -127,7 +127,7 @@ Hole/fastener check (`assembly.hole-check`) lists the same pairs, then each fast
 
 ## Study checks
 
-A study that names a part or an assembly checks the design before it meshes, and the Desktop runs the same checks on demand:
+A study that names a part or an assembly checks that part or assembly before it meshes, and the Desktop runs the same checks on demand:
 
 - **Mass:** every part occurrence has a density, from its `density` property or its material, so the study can assign its material and its loads from gravity and acceleration are right. A part with no density is an error.
 - **Fit:** no two occurrences share material, since an overlap meshes as one region with doubled stiffness and mass. An overlap is an error.

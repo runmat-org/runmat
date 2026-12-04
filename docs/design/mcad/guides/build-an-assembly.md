@@ -222,7 +222,7 @@ A pinned component regenerates from the released text, so it keeps its shape, ma
 settings = { units = ips }
 ```
 
-Mass properties, Measure and the BOM read in these units. With units set, the BOM adds a **Mass each** column: the mass of one of each line, such as one standoff. Without settings, the assembly reads in millimeters, with masses in grams and kilograms. The units change only how values read: the model is the same.
+Mass properties, Measure and the BOM read in these units. With units set, the BOM adds a **Mass each** column: the mass of one of each line, such as one standoff. Without settings, the assembly reads in millimeters, with masses in grams and kilograms. The units change only how values are displayed; the assembly and its parts stay the same.
 
 ## Next
 

@@ -142,9 +142,10 @@ stress = fea.field(results, fea.StructuralField.vonMises());
 plot(stress, "Edges", true);
 ```
 
-The `.m` object-construction path and `.fea` file path share canonical study and result contracts,
-but their current public entrypoints differ. `runmat run file.fea` is the file workflow;
-`fea.run(study)` accepts a typed `fea.Study` object, not a path.
+The `.m` object-construction path and `.fea` file path share canonical study and result contracts.
+`runmat run file.fea` runs the file from the command line. In `.m` code, `fea.run(study)` runs a typed
+`fea.Study` object, and on a host with a native study runner, such as the CLI, `fea.run("file.fea")` runs
+the file and returns the same result.
 
 ## Read next
 

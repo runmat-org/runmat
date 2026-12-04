@@ -4,7 +4,7 @@ keywords: [.fea references, namespaces, topological naming, face selection, edge
 ---
 # Names, references and selectors
 
-In RunMat Model Language (RML), a reference names what it points at by how the design made it, never by a number the kernel happened to assign. `feature.body.face.end` is the face the `body` extrude made at the end of its extent; `feature.body.face.side(outline.l1)` is the side face the sketch line `l1` swept. When the sketch gains a line or an earlier feature changes, these names still point at the same faces, and a reference that can no longer resolve is an error at the reference, with the features that depend on it.
+In RunMat Model Language (RML), a reference names a face, edge or other item by the feature or sketch that made it, never by a number the kernel happened to assign. `feature.body.face.end` is the face the `body` extrude made at the end of its extent; `feature.body.face.side(outline.l1)` is the side face the sketch line `l1` swept. When the sketch gains a line or an earlier feature changes, these names still point at the same faces, and a reference that can no longer resolve is an error at the reference, with the features that depend on it.
 
 ## Kinds and heads
 

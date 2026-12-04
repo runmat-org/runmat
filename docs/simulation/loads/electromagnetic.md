@@ -7,10 +7,9 @@ $Q_\Gamma=\int_\Gamma\sigma_q\,d\Gamma$; the source language does not currently 
 charge-density load $\int_\Omega\rho_q\,d\Omega$. RunMat keeps these measures distinct during
 projection.
 
-The declarations below are implemented in the typed source checker. Electromagnetic procedure
-graphs are not yet admitted by the native typed whole-study executor; `runmat check` can verify
-the source contract, while `runmat run` currently fails closed at the non-structural execution
-boundary. The lower-level electromagnetic operation is a separate API surface.
+`runmat check` verifies the declarations below, and `runmat run` runs the four electromagnetic
+analyses described in [Electromagnetic](/docs/simulation/physics/electromagnetic): steady current flow,
+electrostatics, magnetostatics and time-harmonic fields.
 
 | Kind | Quantity | Projection/boundary meaning |
 | --- | --- | --- |

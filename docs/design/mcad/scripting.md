@@ -10,7 +10,7 @@ MATLAB-language code works with a design in three ways:
 - **One run at chosen inputs:** a tool call regenerates a part or an assembly at input values for that run and leaves the file unchanged.
 - **From a script:** a `.m` script sets inputs, regenerates the design, reads its mass and published values, runs a study on it, and checks the results against limits, in a loop or a `parfor` sweep.
 
-In every case the design file stays the one description of the design. A run uses the same regeneration as the editor's Rebuild.
+In every case the `.part` or `.assembly` file stays the only description of the part or assembly. A run uses the same regeneration as the editor's Rebuild.
 
 ## Values from functions
 

@@ -4,9 +4,9 @@ keywords: [RML, RunMat Model Language, RunMat MCAD, RunMat ECAD, .part, .assembl
 ---
 # What RML is
 
-RunMat Model Language (RML) is the text format for everything you model in RunMat: parts, assemblies, drawings, circuits, boards, simulation studies and the modules they share. Each has its own file kind, and all of them share one grammar: the same values, units, names, imports, comments and statement forms. The editor, the agent and the command line read and write the same text, so a change made in any of them is a reviewable diff.
+RunMat Model Language (RML) is a text format for parts, assemblies, drawings, circuits, boards, simulation studies and the modules shared across them. It is designed to capture electromechanical system definitions and physics models. Each kind of definition has its own file type, and all of them share one grammar: the same values, units, names, imports, comments and statement forms. The editor, the agent and the command line read and write the same text, so a change made in any of them is a reviewable diff.
 
-RML describes the model. Math stays in `.m` files written in MATLAB syntax: an RML file calls a MATLAB function for a computed value, and MATLAB code reads a study's results. [Calling MATLAB from RML](/docs/rml/calling-matlab) shows how a value comes from a function.
+RML files hold what you design and how you simulate it: geometry, connections, materials, loads and each study's settings. Calculations stay in `.m` files written in MATLAB syntax. An RML file calls a MATLAB function when it needs a computed value, and MATLAB code reads a study's results. [Calling MATLAB from RML](/docs/rml/calling-matlab) shows how a value comes from a function.
 
 ## File kinds
 
@@ -35,7 +35,9 @@ flowchart TB
 
 - An assembly places parts and other assemblies by name. A drawing shows a part or an assembly by name.
 - A board reads its circuit: the components, nets and classes come from the `.circuit`, and the layout adds where they go.
-- A study imports a part or an assembly and reads its geometry with the region names the design gives it. A study can also read a STEP file.
+- A study imports a part or an assembly and reads its geometry with the region names that part or assembly gives it. A study can also read a STEP file.
+
+These docs call a part or an assembly a *design*: the thing an assembly places, a drawing shows and a study's `design` field names.
 
 ## A first file
 
@@ -62,7 +64,7 @@ part plate {
 
 ## The RunMat version
 
-An RML file has no version header. The project states the RunMat version it needs once, in `runmat.toml`:
+A project states the RunMat version it needs once, in `runmat.toml`:
 
 ```toml
 [package]
@@ -100,7 +102,7 @@ These statement forms are shared by every RML file kind that takes them:
 |---|---|---|
 | `input <name> : <kind> = <default>` | A parameter that configurations, runs and sweeps may set. | [Values and units](/docs/rml/values-and-units) |
 | `let <name> = <value>` | A private named value. | [Values and units](/docs/rml/values-and-units) |
-| `import { <name> [as <alias>] } from "<path>" [@ "<pin>"]`, `import * as <alias> from "<folder>"` | Brings designs and materials from another file or folder into scope. | [Imports, modules and materials](/docs/rml/imports-and-modules) |
+| `import { <name> [as <alias>] } from "<path>" [@ "<pin>"]`, `import * as <alias> from "<folder>"` | Brings parts, assemblies and materials from another file or folder into scope. | [Imports, modules and materials](/docs/rml/imports-and-modules) |
 | `export <name> = <value>` | A value, region or frame other files may read. | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish) |
 | `link <kind> <item> to "<target>"` | A traceable link to another file: `derived_from`, `verifies`, `supersedes`, `supplier_doc`. | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish#links) |
 | `constrain <relation>` | A sketch constraint. | [Sketches and constraints](/docs/mcad/part/sketches) |
@@ -115,7 +117,7 @@ Values are numbers with units (`80 mm`, `30 deg`, `10 kohm ± 1 %`), strings, wo
 
 ## Folders are modules
 
-A design file imports every design it names: an assembly writes `import { bracket } from "./bracket.part"` at the top and `instance left : bracket` to place it. A path may name the file or the folder that holds the design. See [Imports, modules and materials](/docs/rml/imports-and-modules).
+A file imports every part or assembly it uses: an assembly writes `import { bracket } from "./bracket.part"` at the top and `instance left : bracket` to place the bracket. The path may name the `.part` file itself or the folder that holds it. See [Imports, modules and materials](/docs/rml/imports-and-modules).
 
 ## Checking a file
 

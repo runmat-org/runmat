@@ -91,7 +91,7 @@ assembly marked {
 }
 ```
 
-The layout drives the mate. When you edit the sketch, for example by moving `p1`, the component mated to it moves too.
+The layout sketch drives the mate. When you edit the sketch, for example by moving `p1`, the component mated to it moves too.
 
 The sketch is solved before the mates that read it, so it can't move with them. It must sit on an origin plane or on a fixed component. A mate that reads a sketch on the component it moves, or on a component that other mates move, is refused: the component would follow its own sketch. In a file, such a connector reports the same error.
 

@@ -4,7 +4,7 @@ keywords: [engineering drawing, 2D drawing, title block, section view, detail vi
 ---
 # Drawing views and annotations
 
-A `.drawing` file lays out sheets of views of a part or an assembly, and annotates them by reference to the model. A dimension names the faces it measures and a GD&T frame names a tolerance in the part's PMI, so the drawing follows the model as it changes and a reference that stops resolving is an error on the annotation.
+A `.drawing` file lays out sheets of views of a part or an assembly, and annotates them by referring to that part or assembly. A dimension names the faces it measures and a GD&T frame names a tolerance in the part's PMI, so the drawing updates when the part or assembly changes and a reference that stops resolving is an error on the annotation.
 
 The part's material is declared in the project's `materials.module`, which the part imports:
 
@@ -230,7 +230,7 @@ sheet s1 {
 
 ### General notes
 
-Sheet-wide notes go in one `notes` table, with one note per row. Write each note as one string; the sheet wraps it. Unless placed with `at`, the list sits on the title block's top edge and grows upward. A `{property}` field fills in from the model of the sheet's first view.
+Sheet-wide notes go in one `notes` table, with one note per row. Write each note as one string; the sheet wraps it. Unless placed with `at`, the list sits on the title block's top edge and grows upward. A `{property}` field fills in from the part or assembly shown in the sheet's first view.
 
 ```drawing fragment
 sheet s1 {

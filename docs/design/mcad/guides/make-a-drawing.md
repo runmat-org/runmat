@@ -49,7 +49,7 @@ part motor_plate {
 
 ## 2. A sheet and its title block
 
-A `format` sets the sheet size and the title block's fields. A field reads literal text or a property of the model, so the part number and material come from the part's `output`, and each configuration's drawing shows its own.
+A `format` sets the sheet size and the title block's fields. A field reads literal text or a property of the part or assembly the drawing shows, so the part number and material come from the part's `output`, and each configuration's drawing shows its own.
 
 ```drawing file=motor_plate.drawing
 import { motor_plate } from "./motor_plate.part"

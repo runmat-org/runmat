@@ -4,7 +4,7 @@ keywords: [MATLAB, .m functions, generated signals, generated spectra, generated
 ---
 # Calling MATLAB from RML
 
-A value in a RunMat Model Language (RML) file can be the result of a MATLAB function. The function lives in a `.m` file beside the design, and the design calls it by name with named arguments. When an input changes, RunMat calls the function again and regenerates what depends on it. The function is ordinary MATLAB code: it can call other functions in its folder, use `private/` helpers, and be tested on its own.
+A value in a RunMat Model Language (RML) file can be the result of a MATLAB function. The function lives in a `.m` file in the same folder as the RML file, and the RML file calls it by name with named arguments. When an input changes, RunMat calls the function again and regenerates what depends on it. The function is ordinary MATLAB code: it can call other functions in its folder, use `private/` helpers, and be tested on its own.
 
 ## A cam from its motion law
 
@@ -89,7 +89,7 @@ Change `lift` from 8 mm to 10 mm and the base circle grows to keep the pressure 
 | `lib.offset(input.width) as m` | a function of a folder brought in with `import * as lib from "./lib"` |
 | `volatile liveWind() as m` | a function with side effects, marked at the call |
 
-- **Resolution.** A bare name is a function in the design's folder (its `private/` folder included), then a function on the project's MATLAB path. `pkg.fn` is `+pkg/fn.m`, found in the referring folder or the nearest folder above it, as in MATLAB. A name the folder does not define is an error at the call.
+- **Resolution.** A bare name is a function in the calling file's folder (its `private/` folder included), then a function on the project's MATLAB path. `pkg.fn` is `+pkg/fn.m`, found in the referring folder or the nearest folder above it, as in MATLAB. A name the folder does not define is an error at the call.
 - **Arguments.** Named arguments map to the names on the `function` line; positional arguments fill the remaining parameters in order. An unknown name is an error that lists what the function takes: *takes (lift, rise, max_pressure), not `pitch`*.
 - **Units.** Arguments cross into MATLAB as SI numbers: `8 mm` arrives as `0.008`, `150 deg` as `2.618`. The function returns a plain number, so the call states the unit of the result with `as <unit>`. The unit is then written in the design file, where review and search see it. A result with no `as` is dimensionless, and using it as a length is an error.
 - **One result.** A value takes one number. A function that returns a vector or matrix is an error at the call (*returned 2 numbers*).
@@ -102,11 +102,11 @@ A design must regenerate the same way every time, so a value function must be de
 - **The audit.** On first use, RunMat evaluates each deterministic call twice. Results that differ bit for bit fail as `design.value.nondeterministic`.
 - **Interop wrappers.** A value function can call a library through interop: a MEX function, Python (`py.*`), a native library or Java. RunMat can't see inside those calls, so it treats the wrapper as a function of its arguments and relies on the audit: the library must return the same result for the same arguments. A library that reads the clock, files or the network belongs behind a `volatile` call. The cache key includes the digests of the library files beside the wrapper (the MEX binary, the `py.<module>` files, the libraries named in `loadlibrary` and `calllib`), so rebuilding one recomputes every value that reaches it.
 - **Folder files.** Only function files in the function's folder and its `private/` folder join the call. A script beside them, such as a `try.m` that tests the wrapper, is left out.
-- **Volatile values** are evaluated when the design is regenerated, and a release records the value it used in `runmat.lock`, so the released design reproduces bit for bit [not yet in the current release](pending:design.language.volatile-lock).
+- **Volatile values** are evaluated each time the part or assembly regenerates, and a release records the value it used in `runmat.lock`, so the released part or assembly reproduces bit for bit [not yet in the current release](pending:design.language.volatile-lock).
 
 ## Caching
 
-Each result is cached under a key made of the function file's digest, the digests of every folder function it reaches, the SI arguments bit for bit and the runtime version. Editing `cycloidal.m` re-runs every call that reaches it and nothing else. A failed function blocks only the values and features that depend on it; the rest of the design still regenerates.
+Each result is cached under a key made of the function file's digest, the digests of every folder function it reaches, the SI arguments bit for bit and the runtime version. Editing `cycloidal.m` re-runs every call that reaches it and nothing else. A failed function blocks only the values and features that depend on it; the rest of the file still regenerates.
 
 ## Quantities across the boundary
 
