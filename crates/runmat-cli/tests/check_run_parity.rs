@@ -147,8 +147,21 @@ fn example(name: &str) -> String {
 /// Asserts `check` and `run` both refuse the source with `code`, and that the run stops before
 /// any geometry or mesh work.
 fn assert_check_and_run_agree(source: &str, code: &str, pending: Option<&str>) {
+    assert_check_and_run_agree_with(source, &[], code, pending);
+}
+
+/// [`assert_check_and_run_agree`] with `files` (name, text) written beside the study.
+fn assert_check_and_run_agree_with(
+    source: &str,
+    files: &[(&str, &str)],
+    code: &str,
+    pending: Option<&str>,
+) {
     let temp = TempDir::new().unwrap();
     let project = project_with(&temp, "study.fea", source);
+    for (name, text) in files {
+        fs::write(project.join(name), text).unwrap();
+    }
     let checked = runmat(&temp, &project, &["check", "study.fea", "--json"]);
     assert!(!checked.status.success(), "{checked:?}");
     let checked = json(&checked);
@@ -292,9 +305,22 @@ fn only_names_authored_in_the_cad_file_resolve() {
 /// and run with the same static admission code, before meshing.
 #[test]
 fn modal_study_without_mass_density_is_refused_by_check_and_run_alike() {
-    let source = example("cantilever-modal.fea").replace("    mass_density = 7850 kg/m^3\n", "");
-    assert!(!source.contains("mass_density"));
-    assert_check_and_run_agree(&source, "fea.admission.material_mass_density", None);
+    // The study's material is declared in its `.module`; this one declares steel without a
+    // mass density.
+    let module = example("cantilever-modal.materials.module")
+        .replace("    mass_density = 7850 kg/m^3\n", "");
+    assert!(!module.contains("mass_density"));
+    let source = example("cantilever-modal.fea").replace(
+        "\"./cantilever-modal.materials.module\"",
+        "\"./massless.materials.module\"",
+    );
+    assert!(source.contains("massless.materials.module"));
+    assert_check_and_run_agree_with(
+        &source,
+        &[("massless.materials.module", &module)],
+        "fea.admission.material_mass_density",
+        None,
+    );
 }
 
 #[test]

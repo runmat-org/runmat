@@ -45,6 +45,11 @@ pub(super) async fn run() {
         include_str!("../../../runmat-cli/tests/fixtures/verify_peak.m"),
     )
     .unwrap();
+    std::fs::write(
+        sources.join("materials.module"),
+        include_str!("../../../runmat-cli/tests/fixtures/materials.module"),
+    )
+    .unwrap();
     let path = sources.join("main.fea");
     std::fs::write(
         &path,

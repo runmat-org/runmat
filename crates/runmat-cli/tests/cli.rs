@@ -221,7 +221,8 @@ fn classdef_array_defaults_empty_and_struct_display() {
         "classdef Holder8\n  properties\n    Child\n  end\n  methods\n    function obj = Holder8()\n      obj.Child = Defaults8();\n    end\n  end\nend\n",
     )
     .unwrap();
-    let script = directory.path().join("defaults8.m");
+    // Not `defaults8.m`: on a case-insensitive file system (macOS, Windows) that is the class file.
+    let script = directory.path().join("use_defaults8.m");
     fs::write(
         &script,
         "d = Defaults8;\n\

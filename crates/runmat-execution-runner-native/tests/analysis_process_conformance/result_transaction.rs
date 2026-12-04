@@ -131,6 +131,11 @@ pub(super) async fn run() {
         include_str!("../../../runmat-cli/tests/fixtures/typed_box_loaded_static.fea"),
     )
     .unwrap();
+    std::fs::write(
+        project.join("materials.module"),
+        include_str!("../../../runmat-cli/tests/fixtures/materials.module"),
+    )
+    .unwrap();
     std::env::set_var("RUNMAT_EXECUTION_STATE_DIR", project.join("native-state"));
 
     // A shared cloud project: the store's provider refuses direct access and

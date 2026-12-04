@@ -34,6 +34,11 @@ pub(super) async fn run() {
             include_bytes!("../../../runmat-geometry/io/tests/fixtures/box.brep"),
         )
         .unwrap();
+        std::fs::write(
+            directory.path().join("small-strain-j2.materials.module"),
+            include_str!("../../../../docs/simulation/examples/small-strain-j2.materials.module"),
+        )
+        .unwrap();
         let path = directory.path().join("plastic.fea");
         std::fs::write(
             &path,

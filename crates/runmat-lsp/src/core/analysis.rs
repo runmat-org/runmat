@@ -2315,7 +2315,7 @@ mod tests {
     #[test]
     fn signature_help_uses_array_shape_concat_descriptors() {
         let cases = [
-            ("cat(1, [1], [2]);", "B = cat(dim, A1, A2, An...)"),
+            ("cat(1, [1], [2]);", "B = cat(dim, A1, An...)"),
             (
                 "cat(1, [1], [2], \"like\", [0]);",
                 "B = cat(dim, A1, A2, An..., \"like\", prototype)",

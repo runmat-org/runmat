@@ -18,6 +18,11 @@ pub(in super::super) async fn run() {
     .unwrap();
     let source = project.join("large.fea");
     std::fs::write(&source, large_study_source()).unwrap();
+    std::fs::write(
+        project.join("materials.module"),
+        include_str!("../../../runmat-cli/tests/fixtures/materials.module"),
+    )
+    .unwrap();
     std::env::set_var("RUNMAT_EXECUTION_STATE_DIR", project.join("native-state"));
 
     let server = Arc::new(MemoryFsProvider::new());
@@ -62,7 +67,7 @@ fn large_study_source() -> String {
         .expect("the fixture's custom assessment");
     let end = custom + study[custom..].find("    }\n").unwrap() + "    }\n".len();
     format!("{}{}", &study[..custom], &study[end..])
-        .replace("import function verify_peak from \"./verify_peak.m\"\n", "")
+        .replace("import { verify_peak } from \"./verify_peak.m\"\n", "")
         .replace("target_size = 0.75 m", "target_size = 0.1 m")
         .replace("time_step = 0.01 s", "time_step = 0.0005 s")
         .replace(
