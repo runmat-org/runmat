@@ -117,7 +117,7 @@ fn a_concentric_mate_follows_the_hole_when_the_plate_is_edited() {
     }
     let part = files["/p/plate.part"].as_str().unwrap().to_owned();
     assert!(
-        part.contains("publish mate_face1 = ") && part.contains("kind = face"),
+        part.contains("export mate_face1 = ") && part.contains("kind = face"),
         "{part}"
     );
     let t = |out: &Value| -> Vec<f64> {
@@ -136,7 +136,7 @@ fn a_concentric_mate_follows_the_hole_when_the_plate_is_edited() {
     // The hole moves to x = 30 mm and the front edge splits in two: the hole's face renumbers.
     let published: String = part
         .lines()
-        .filter(|l| l.contains("publish "))
+        .filter(|l| l.contains("export "))
         .map(|l| format!("{l}\n"))
         .collect();
     let edited =
@@ -215,7 +215,7 @@ fn a_mate_on_a_drilled_face_reads_its_plane_in_framed_calls() {
         files[f["path"].as_str().unwrap()] = f["text"].clone();
     }
     let part = files["/p/plate.part"].as_str().unwrap().to_owned();
-    assert!(part.contains("publish mate_face1 = "), "{part}");
+    assert!(part.contains("export mate_face1 = "), "{part}");
     let compiled = call_framed(
         "compile",
         &["/p/rig.assembly", &text, &files.to_string(), "{}"],

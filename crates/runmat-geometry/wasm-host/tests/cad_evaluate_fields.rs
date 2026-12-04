@@ -8,16 +8,24 @@ fn call(function: &str, args: &[&str]) -> Value {
     serde_json::from_str(&runmat_geometry_wasm_host::cad::call(&request.to_string())).expect("json")
 }
 
+/// The project's `materials.module`: the parts import their material from it.
+const MATERIALS: &str = "material aluminum = { mass_density = 2700 kg/m^3, color = \"#c7ccd4\" }\n";
+
+/// The host's files: the project's `materials.module`.
+fn materials() -> String {
+    json!({ "/p/materials.module": MATERIALS }).to_string()
+}
+
 fn analyze(path: &str, text: &str, command: &str, values: Value) -> Value {
     let request = json!({ "command": command, "values": values }).to_string();
-    let out = call("analyze", &[path, text, "{}", &request]);
+    let out = call("analyze", &[path, text, &materials(), &request]);
     assert_eq!(out["ok"], true, "{out}");
     out
 }
 
 /// A part from one sketch extruded 10 mm.
 fn extruded(name: &str, sketch: &str) -> String {
-    format!("part {name} {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output {name} = {{ body = feature.body.body, material = material.aluminum }}\n}}\n")
+    format!("import {{ aluminum }} from \"./materials.module\"\n\npart {name} {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output {name} = {{ body = feature.body.body, material = material.aluminum }}\n}}\n")
 }
 
 /// A 100 × 20 mm rectangle (so the block is 100 × 20 × 10 mm).

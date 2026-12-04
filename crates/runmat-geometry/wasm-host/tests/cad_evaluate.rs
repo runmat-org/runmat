@@ -11,13 +11,26 @@ fn call(function: &str, args: &[&str]) -> Value {
     serde_json::from_str(&runmat_geometry_wasm_host::cad::call(&request.to_string())).expect("json")
 }
 
-const BLOCK: &str = "part block {\n    input length : length = 100 mm\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.length, 0 mm])\n        l2 = line(start = [input.length, 0 mm], end = [input.length, 20 mm])\n        l3 = line(start = [input.length, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, part_number = \"BK-100\", material = material.aluminum_6061 }\n    configuration long = { inputs = { length = 200 mm }, part_number = \"BK-200\" }\n}\n";
+/// The project's `materials.module`, as rule `material_table` writes it: the parts import their
+/// materials from it, with the densities, colors and section linings the 0.7.2 table gave.
+const MATERIALS: &str = "material aluminum = { mass_density = 2700 kg/m^3, color = \"#c7ccd4\" }\n\nmaterial aluminum_6061 = { mass_density = 2700 kg/m^3, color = \"#c7ccd4\" }\n\nmaterial fiberglass_batt = { mass_density = 20 kg/m^3, color = \"#edcc80\", section_lining = insulation }\n";
+
+/// The host's files: `files` and the project's `materials.module`.
+fn materials(mut files: Value) -> String {
+    files["/p/materials.module"] = Value::String(MATERIALS.to_owned());
+    files.to_string()
+}
+
+const BLOCK: &str = "import { aluminum_6061 } from \"./materials.module\"\n\npart block {\n    input length : length = 100 mm\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.length, 0 mm])\n        l2 = line(start = [input.length, 0 mm], end = [input.length, 20 mm])\n        l3 = line(start = [input.length, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, part_number = \"BK-100\", material = material.aluminum_6061 }\n    configuration long = { inputs = { length = 200 mm }, part_number = \"BK-200\" }\n}\n";
 
 #[test]
 fn a_block_weighs_its_volume_at_its_materials_density_in_each_configuration() {
     let mass = |configuration: &str| {
         let request = json!({ "command": "evaluate.mass-properties", "values": { "configuration": configuration } }).to_string();
-        let out = call("analyze", &["/p/block.part", BLOCK, "{}", &request]);
+        let out = call(
+            "analyze",
+            &["/p/block.part", BLOCK, &materials(json!({})), &request],
+        );
         assert_eq!(out["ok"], true, "{out}");
         out["data"]["total"]["mass"].as_f64().unwrap()
     };
@@ -31,7 +44,12 @@ fn a_block_weighs_its_volume_at_its_materials_density_in_each_configuration() {
     // The compile takes the active configuration: its part number and geometry.
     let compiled = call(
         "compile",
-        &["/p/block.part", BLOCK, "{}", "{\"configuration\":\"long\"}"],
+        &[
+            "/p/block.part",
+            BLOCK,
+            &materials(json!({})),
+            "{\"configuration\":\"long\"}",
+        ],
     );
     let data = &compiled["projection"]["data"];
     assert_eq!(data["index"]["configuration"], "long", "{compiled}");
@@ -95,7 +113,7 @@ fn the_drone_has_an_assembly_mass_and_centre_of_gravity() {
 #[test]
 fn interference_and_clearance_between_placed_blocks() {
     let assembly = "import { block } from \".\"\n\nassembly row {\n    instance a : block\n    instance near : block = {\n        placement = offset(translation = [0 mm, 20.5 mm, 0 mm])\n    }\n    instance into : block = {\n        placement = offset(translation = [0 mm, -10 mm, 0 mm])\n    }\n}\n";
-    let files = json!({ "/p/block.part": BLOCK }).to_string();
+    let files = materials(json!({ "/p/block.part": BLOCK }));
     let run = |command: &str| {
         let request = json!({ "command": command, "values": { "minimum": 1.0 } }).to_string();
         let out = call("analyze", &["/p/row.assembly", assembly, &files, &request]);
@@ -160,7 +178,7 @@ fn an_envelope_checks_interference_as_its_box() {
 #[test]
 fn a_keep_out_envelope_lists_what_intrudes_except_its_owner() {
     let assembly = "import { block } from \".\"\n\nassembly row {\n    instance a : block\n    instance b : block = {\n        placement = offset(translation = [0 mm, 30 mm, 0 mm])\n    }\n    envelope zone = { owner = a, min = [-5 mm, -5 mm, -5 mm], max = [105 mm, 35 mm, 15 mm], keep_out = true }\n}\n";
-    let files = json!({ "/p/block.part": BLOCK }).to_string();
+    let files = materials(json!({ "/p/block.part": BLOCK }));
     let request = json!({ "command": "evaluate.interference", "values": {} }).to_string();
     let out = call("analyze", &["/p/row.assembly", assembly, &files, &request]);
     assert_eq!(out["ok"], true, "{out}");
@@ -192,6 +210,7 @@ fn a_board_interferes_and_clears_as_its_outline_and_component_bodies() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../runmat-circuit/tests/projects/daq");
     let mut all = BTreeMap::new();
     all.insert("/p/block.part".to_owned(), BLOCK.to_owned());
+    all.insert("/p/materials.module".to_owned(), MATERIALS.to_owned());
     for name in ["daq.circuit", "daq.circuit.layout", "daq.circuit.lock"] {
         all.insert(
             format!("/p/{name}"),
@@ -246,7 +265,7 @@ fn study_checks_stop_on_overlaps_and_missing_densities_and_warn_on_open_contacts
         format!("import {{ block }} from \".\"\n\nassembly row {{\n    instance a : block\n    instance near : block = {{\n        placement = offset(translation = [0 mm, 20.05 mm, 0 mm])\n    }}\n{third}}}\n")
     };
     let run = |text: &str, block: &str| {
-        let files = json!({ "/p/block.part": block }).to_string();
+        let files = materials(json!({ "/p/block.part": block }));
         let request = json!({ "command": "simulate.check" }).to_string();
         let out = call("analyze", &["/p/row.assembly", text, &files, &request]);
         assert_eq!(out["ok"], true, "{out}");
@@ -289,7 +308,12 @@ fn study_checks_stop_on_overlaps_and_missing_densities_and_warn_on_open_contacts
     );
     let bare = run(
         &assembly(false),
-        &BLOCK.replace(", material = \"material.aluminum_6061\"", ""),
+        &BLOCK
+            .replace(", material = material.aluminum_6061", "")
+            .replace(
+                "import { aluminum_6061 } from \"./materials.module\"\n\n",
+                "",
+            ),
     );
     assert_eq!(
         checks(&bare).iter().filter(|c| c.0 == "mass").count(),
@@ -313,9 +337,12 @@ fn study_checks_stop_on_overlaps_and_missing_densities_and_warn_on_open_contacts
 }
 #[test]
 fn a_shelled_drafted_cover_names_every_face_in_the_draft_analysis() {
-    let cover = "part cover {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 25 mm)\n    feature dr = draft(\n        faces = [feature.body.face.side(s1.l1), feature.body.face.side(s1.l3)],\n        neutral = origin.xy,\n        angle = 3 deg,\n    )\n    feature hollow = shell(body = feature.body.body, open_faces = [feature.body.face.start], thickness = 2 mm)\n    output cover = { body = feature.body.body, material = material.aluminum }\n}\n";
+    let cover = "import { aluminum } from \"./materials.module\"\n\npart cover {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 25 mm)\n    feature dr = draft(\n        faces = [feature.body.face.side(s1.l1), feature.body.face.side(s1.l3)],\n        neutral = origin.xy,\n        angle = 3 deg,\n    )\n    feature hollow = shell(body = feature.body.body, open_faces = [feature.body.face.start], thickness = 2 mm)\n    output cover = { body = feature.body.body, material = material.aluminum }\n}\n";
     let request = json!({ "command": "evaluate.draft", "values": { "direction": ["origin:top"], "angle": 1 } }).to_string();
-    let out = call("analyze", &["/p/cover.part", cover, "{}", &request]);
+    let out = call(
+        "analyze",
+        &["/p/cover.part", cover, &materials(json!({})), &request],
+    );
     assert_eq!(out["ok"], true, "{out}");
     let faces = out["data"]["faces"].as_array().unwrap();
     // 5 outer faces, 5 inner walls and the rim the open bottom leaves.
@@ -336,11 +363,14 @@ fn a_shelled_drafted_cover_names_every_face_in_the_draft_analysis() {
 
 /// A hinge mount's back block with two M2 bores 2.9 mm from its top edges: a 3 mm fillet on those
 /// edges crosses each bore by 0.1 mm.
-const HINGE: &str = "part hinge_mount {\n    feature upper_base = plane.offset(base = origin.xy, distance = 6.7 mm)\n    sketch upper_s on plane.upper_base {\n        l1 = line(start = [-14 mm, -7.5 mm], end = [0 mm, -7.5 mm])\n        a1 = arc(center = [0 mm, 0 mm], start = [0 mm, -7.5 mm], end = [0 mm, 7.5 mm])\n        l2 = line(start = [0 mm, 7.5 mm], end = [-14 mm, 7.5 mm])\n        l3 = line(start = [-14 mm, 7.5 mm], end = [-14 mm, -7.5 mm])\n        pin = circle(center = [0 mm, 0 mm], radius = 2 mm)\n    }\n    feature upper = extrude(profile = sketch.upper_s, distance = 3.4 mm)\n    feature back_base = plane.offset(base = origin.xy, distance = -10.1 mm)\n    sketch back_s on plane.back_base {\n        k1 = line(start = [-20 mm, -7.5 mm], end = [-12 mm, -7.5 mm])\n        k2 = line(start = [-12 mm, -7.5 mm], end = [-12 mm, 7.5 mm])\n        k3 = line(start = [-12 mm, 7.5 mm], end = [-20 mm, 7.5 mm])\n        k4 = line(start = [-20 mm, 7.5 mm], end = [-20 mm, -7.5 mm])\n    }\n    feature back = extrude(profile = sketch.back_s, distance = 20.2 mm, mode = add)\n    feature bore_base = plane.offset(base = origin.xy, distance = -10.5 mm)\n    sketch bore_s on plane.bore_base {\n        s1 = circle(center = [-16 mm, -3.5 mm], radius = 1.1 mm)\n        s2 = circle(center = [-16 mm, 3.5 mm], radius = 1.1 mm)\n    }\n    feature bores = extrude(profile = sketch.bore_s, through_all = true, mode = cut)\n    feature round = fillet(edges = [edges_between(feature.back.face.side(back_s.k4), feature.back.face.end), edges_between(feature.back.face.side(back_s.k1), feature.back.face.end), edges_between(feature.back.face.side(back_s.k4), feature.back.face.side(back_s.k1))], radius = 3 mm)\n    output hinge_mount = { body = feature.upper.body, material = material.aluminum_6061 }\n}\n";
+const HINGE: &str = "import { aluminum_6061 } from \"./materials.module\"\n\npart hinge_mount {\n    feature upper_base = plane.offset(base = origin.xy, distance = 6.7 mm)\n    sketch upper_s on plane.upper_base {\n        l1 = line(start = [-14 mm, -7.5 mm], end = [0 mm, -7.5 mm])\n        a1 = arc(center = [0 mm, 0 mm], start = [0 mm, -7.5 mm], end = [0 mm, 7.5 mm])\n        l2 = line(start = [0 mm, 7.5 mm], end = [-14 mm, 7.5 mm])\n        l3 = line(start = [-14 mm, 7.5 mm], end = [-14 mm, -7.5 mm])\n        pin = circle(center = [0 mm, 0 mm], radius = 2 mm)\n    }\n    feature upper = extrude(profile = sketch.upper_s, distance = 3.4 mm)\n    feature back_base = plane.offset(base = origin.xy, distance = -10.1 mm)\n    sketch back_s on plane.back_base {\n        k1 = line(start = [-20 mm, -7.5 mm], end = [-12 mm, -7.5 mm])\n        k2 = line(start = [-12 mm, -7.5 mm], end = [-12 mm, 7.5 mm])\n        k3 = line(start = [-12 mm, 7.5 mm], end = [-20 mm, 7.5 mm])\n        k4 = line(start = [-20 mm, 7.5 mm], end = [-20 mm, -7.5 mm])\n    }\n    feature back = extrude(profile = sketch.back_s, distance = 20.2 mm, mode = add)\n    feature bore_base = plane.offset(base = origin.xy, distance = -10.5 mm)\n    sketch bore_s on plane.bore_base {\n        s1 = circle(center = [-16 mm, -3.5 mm], radius = 1.1 mm)\n        s2 = circle(center = [-16 mm, 3.5 mm], radius = 1.1 mm)\n    }\n    feature bores = extrude(profile = sketch.bore_s, through_all = true, mode = cut)\n    feature round = fillet(edges = [edges_between(feature.back.face.side(back_s.k4), feature.back.face.end), edges_between(feature.back.face.side(back_s.k1), feature.back.face.end), edges_between(feature.back.face.side(back_s.k4), feature.back.face.side(back_s.k1))], radius = 3 mm)\n    output hinge_mount = { body = feature.upper.body, material = material.aluminum_6061 }\n}\n";
 
 #[test]
 fn a_fillet_that_crosses_a_bore_keeps_every_face_on_its_surface() {
-    let compiled = call("compile", &["/p/hinge_mount.part", HINGE, "{}", ""]);
+    let compiled = call(
+        "compile",
+        &["/p/hinge_mount.part", HINGE, &materials(json!({})), ""],
+    );
     let body = &compiled["display"]["data"]["bodies"][0];
     let faces = body["faces"]
         .as_array()
@@ -411,7 +441,10 @@ fn a_split_cuts_a_block_into_two_bodies() {
             "    feature cutp = plane.offset(base = origin.yz, distance = 40 mm)\n    feature halve = split(body = feature.body.body, tool = plane.cutp)\n    output block =",
         )
         .replace("body = feature.body.body, part", "body = feature.halve.body.body(side = positive), part");
-    let compiled = call("compile", &["/p/block.part", &split, "{}", "{}"]);
+    let compiled = call(
+        "compile",
+        &["/p/block.part", &split, &materials(json!({})), "{}"],
+    );
     let errors: Vec<&Value> = compiled["diagnostics"]
         .as_array()
         .into_iter()
@@ -427,7 +460,10 @@ fn a_split_cuts_a_block_into_two_bodies() {
     let request =
         json!({ "command": "evaluate.mass-properties", "values": { "configuration": "default" } })
             .to_string();
-    let out = call("analyze", &["/p/block.part", &split, "{}", &request]);
+    let out = call(
+        "analyze",
+        &["/p/block.part", &split, &materials(json!({})), &request],
+    );
     assert_eq!(out["ok"], true, "{out}");
     let mass = out["data"]["total"]["mass"].as_f64().unwrap();
     let refs: Vec<&Value> = bodies.iter().map(|b| &b["reference"]).collect();
@@ -439,11 +475,14 @@ fn a_split_cuts_a_block_into_two_bodies() {
 
 /// An L bracket (base 60 × 10, upright 10 × 50, 20 deep) with a 5 mm fillet on its inside
 /// corner, the concave edge at (10, 10).
-const L_BRACKET: &str = "part l_bracket {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [60 mm, 0 mm])\n        l2 = line(start = [60 mm, 0 mm], end = [60 mm, 10 mm])\n        l3 = line(start = [60 mm, 10 mm], end = [10 mm, 10 mm])\n        l4 = line(start = [10 mm, 10 mm], end = [10 mm, 50 mm])\n        l5 = line(start = [10 mm, 50 mm], end = [0 mm, 50 mm])\n        l6 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 20 mm)\n    feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l3), feature.body.face.side(s1.l4))], radius = 5 mm)\n    output l_bracket = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
+const L_BRACKET: &str = "import { aluminum_6061 } from \"./materials.module\"\n\npart l_bracket {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [60 mm, 0 mm])\n        l2 = line(start = [60 mm, 0 mm], end = [60 mm, 10 mm])\n        l3 = line(start = [60 mm, 10 mm], end = [10 mm, 10 mm])\n        l4 = line(start = [10 mm, 10 mm], end = [10 mm, 50 mm])\n        l5 = line(start = [10 mm, 50 mm], end = [0 mm, 50 mm])\n        l6 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 20 mm)\n    feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l3), feature.body.face.side(s1.l4))], radius = 5 mm)\n    output l_bracket = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
 
 #[test]
 fn an_inside_corner_fillet_adds_material_tangent_to_both_faces() {
-    let compiled = call("compile", &["/p/l_bracket.part", L_BRACKET, "{}", ""]);
+    let compiled = call(
+        "compile",
+        &["/p/l_bracket.part", L_BRACKET, &materials(json!({})), ""],
+    );
     let body = &compiled["display"]["data"]["bodies"][0];
     let faces = body["faces"]
         .as_array()
@@ -476,7 +515,15 @@ fn an_inside_corner_fillet_adds_material_tangent_to_both_faces() {
     }
     // The volume grows by the corner's fill: (25 - 25π/4) mm² × 20 mm on 1000 mm² × 20 mm.
     let request = json!({ "command": "evaluate.mass-properties", "values": {} }).to_string();
-    let out = call("analyze", &["/p/l_bracket.part", L_BRACKET, "{}", &request]);
+    let out = call(
+        "analyze",
+        &[
+            "/p/l_bracket.part",
+            L_BRACKET,
+            &materials(json!({})),
+            &request,
+        ],
+    );
     assert_eq!(out["ok"], true, "{out}");
     let volume_mm3 = out["data"]["total"]["mass"].as_f64().unwrap() / 2700.0 * 1e9;
     let want = (1000.0 + 25.0 - 25.0 * std::f64::consts::PI / 4.0) * 20.0;
@@ -492,9 +539,9 @@ fn an_inside_corner_fillet_adds_material_tangent_to_both_faces() {
 /// cable through the stud does, named by the stud's body.
 #[test]
 fn every_body_of_a_part_is_checked_and_fill_is_left_out() {
-    let wall = "part wall {\n    sketch first_s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = [10 mm, 0 mm], end = [10 mm, 100 mm])\n        l3 = line(start = [10 mm, 100 mm], end = [0 mm, 100 mm])\n        l4 = line(start = [0 mm, 100 mm], end = [0 mm, 0 mm])\n    }\n    feature first = extrude(profile = sketch.first_s, distance = 100 mm)\n    sketch stud_s on origin.xy {\n        l1 = line(start = [200 mm, 0 mm], end = [240 mm, 0 mm])\n        l2 = line(start = [240 mm, 0 mm], end = [240 mm, 100 mm])\n        l3 = line(start = [240 mm, 100 mm], end = [200 mm, 100 mm])\n        l4 = line(start = [200 mm, 100 mm], end = [200 mm, 0 mm])\n    }\n    feature stud = extrude(profile = sketch.stud_s, distance = 100 mm, mode = new)\n    sketch batt_s on origin.xy {\n        l1 = line(start = [40 mm, 0 mm], end = [190 mm, 0 mm])\n        l2 = line(start = [190 mm, 0 mm], end = [190 mm, 100 mm])\n        l3 = line(start = [190 mm, 100 mm], end = [40 mm, 100 mm])\n        l4 = line(start = [40 mm, 100 mm], end = [40 mm, 0 mm])\n    }\n    feature batt = extrude(profile = sketch.batt_s, distance = 100 mm, mode = new)\n    assign material.fiberglass_batt to feature.batt.body\n}\n";
+    let wall = "import { fiberglass_batt } from \"./materials.module\"\n\npart wall {\n    sketch first_s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = [10 mm, 0 mm], end = [10 mm, 100 mm])\n        l3 = line(start = [10 mm, 100 mm], end = [0 mm, 100 mm])\n        l4 = line(start = [0 mm, 100 mm], end = [0 mm, 0 mm])\n    }\n    feature first = extrude(profile = sketch.first_s, distance = 100 mm)\n    sketch stud_s on origin.xy {\n        l1 = line(start = [200 mm, 0 mm], end = [240 mm, 0 mm])\n        l2 = line(start = [240 mm, 0 mm], end = [240 mm, 100 mm])\n        l3 = line(start = [240 mm, 100 mm], end = [200 mm, 100 mm])\n        l4 = line(start = [200 mm, 100 mm], end = [200 mm, 0 mm])\n    }\n    feature stud = extrude(profile = sketch.stud_s, distance = 100 mm, mode = new)\n    sketch batt_s on origin.xy {\n        l1 = line(start = [40 mm, 0 mm], end = [190 mm, 0 mm])\n        l2 = line(start = [190 mm, 0 mm], end = [190 mm, 100 mm])\n        l3 = line(start = [190 mm, 100 mm], end = [40 mm, 100 mm])\n        l4 = line(start = [40 mm, 100 mm], end = [40 mm, 0 mm])\n    }\n    feature batt = extrude(profile = sketch.batt_s, distance = 100 mm, mode = new)\n    assign material.fiberglass_batt to feature.batt.body\n}\n";
     let cable = "part cable {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 50 mm], radius = 5 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = 100 mm)\n}\n";
-    let files = json!({ "/p/wall.part": wall, "/p/cable.part": cable }).to_string();
+    let files = materials(json!({ "/p/wall.part": wall, "/p/cable.part": cable }));
     let run = |x: &str| {
         let assembly = format!("import {{ wall, cable }} from \".\"\n\nassembly w {{\n    instance wall : wall\n    instance cable : cable = {{\n        placement = offset(translation = [{x}, 0 mm, 0 mm])\n    }}\n}}\n");
         let request = json!({ "command": "evaluate.interference", "values": {} }).to_string();

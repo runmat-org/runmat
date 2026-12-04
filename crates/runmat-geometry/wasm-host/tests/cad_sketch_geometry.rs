@@ -8,17 +8,26 @@ fn call(function: &str, args: &[&str]) -> Value {
     serde_json::from_str(&runmat_geometry_wasm_host::cad::call(&request.to_string())).expect("json")
 }
 
+/// The project's `materials.module`: the part imports its material from it.
+const MATERIALS: &str =
+    "material aluminum_6061 = { mass_density = 2700 kg/m^3, color = \"#c7ccd4\" }\n";
+
+/// The host's files: the project's `materials.module`.
+fn materials() -> String {
+    json!({ "/p/materials.module": MATERIALS }).to_string()
+}
+
 /// The part after `command` on its sketch `s1`.
 fn edited(part: &str, command: &str, values: Value) -> String {
     let request = json!({ "command": command, "values": values }).to_string();
-    let out = call("edit", &["/p/p.part", part, "{}", &request]);
+    let out = call("edit", &["/p/p.part", part, &materials(), &request]);
     assert_eq!(out["ok"], true, "{command}: {out}");
     out["files"][0]["text"].as_str().unwrap().to_owned()
 }
 
 /// The part's volume in mm³, after checking it compiles clean.
 fn volume(text: &str) -> f64 {
-    let compiled = call("compile", &["/p/p.part", text, "{}", "{}"]);
+    let compiled = call("compile", &["/p/p.part", text, &materials(), "{}"]);
     let errors: Vec<&Value> = compiled["diagnostics"]
         .as_array()
         .into_iter()
@@ -31,7 +40,7 @@ fn volume(text: &str) -> f64 {
         &[
             "/p/p.part",
             text,
-            "{}",
+            &materials(),
             &json!({ "command": "evaluate.mass-properties" }).to_string(),
         ],
     );
@@ -39,11 +48,11 @@ fn volume(text: &str) -> f64 {
     mass["data"]["total"]["volume"].as_f64().unwrap() * 1e9
 }
 
-const EMPTY: &str = "part p {\n    sketch s1 on origin.xy {\n    }\n}\n";
+const EMPTY: &str = "import { aluminum_6061 } from \"./materials.module\"\n\npart p {\n    sketch s1 on origin.xy {\n    }\n}\n";
 
 fn with_feature(text: &str, feature: &str) -> String {
     let at = text.rfind("\n}\n").unwrap();
-    format!("{}\n    {feature}\n    output p = {{ body = feature.boss.body, material = \"material.aluminum_6061\" }}{}", &text[..at], &text[at..])
+    format!("{}\n    {feature}\n    output p = {{ body = feature.boss.body, material = material.aluminum_6061 }}{}", &text[..at], &text[at..])
 }
 
 #[test]
