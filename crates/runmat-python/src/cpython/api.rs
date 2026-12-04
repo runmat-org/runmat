@@ -169,7 +169,8 @@ pub(crate) struct CpythonApi {
     program_name: *mut c_void,
     python_home: *mut c_void,
     library_path: std::path::PathBuf,
-    library: ManuallyDrop<Library>,
+    /// Held, never dropped: see the note above `symbol`.
+    _library: ManuallyDrop<Library>,
 }
 
 impl std::fmt::Debug for CpythonApi {
@@ -278,7 +279,7 @@ impl CpythonApi {
                 program_name: std::ptr::null_mut(),
                 python_home: std::ptr::null_mut(),
                 library_path: path.to_path_buf(),
-                library: ManuallyDrop::new(library),
+                _library: ManuallyDrop::new(library),
             })
         }
     }
@@ -380,8 +381,8 @@ impl CpythonApi {
             // it on both branches before another lane can try to use CPython.
             let _ = (self.py_eval_save_thread)();
             verified?;
-            // An unadmitted library may unload. Publish this global callback
-            // entry point only once the process owns its resident interpreter.
+            // Publish this global callback entry point only once the process
+            // owns its interpreter.
             let _ = CAPSULE_GET_POINTER.set(self.py_capsule_get_pointer);
             process_owner.environment = Some(requested);
         }
@@ -538,7 +539,7 @@ unsafe fn capsule_error(api: &CpythonApi) -> PythonError {
 // constructors on the loading thread: CPython 3.13's allocator registers a
 // thread-specific destructor there. Unloading the library would leave that
 // destructor pointing at unmapped code, and the lane thread would crash
-// (SIGSEGV) when it exits. `library` is therefore never dropped.
+// (SIGSEGV) when it exits. `_library` is therefore never dropped.
 
 unsafe fn symbol<T: Copy>(library: &Library, name: &[u8]) -> Result<T, PythonError> {
     // SAFETY: the caller specifies the stable-ABI signature corresponding to
