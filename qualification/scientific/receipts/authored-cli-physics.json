@@ -3,7 +3,7 @@
   "cohort": "authored-cli-physics",
   "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
   "measured": {
-    "source_revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
+    "source_revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
     "target": "linux-x86_64",
     "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int)",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,8 +27,8 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "07924ffaab7b491d56864506646fd5d378a149e3f7fedcb820eaf0f455ef319f",
-    "log_location": "design-073-int:/home/nallana/runs/r073c/authored-cli-physics.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-01da77ce29/int)",
+    "log_sha256": "c749a39b29a86bbea648ed9a0d9e1e30d07471b05693709a114fcf7b60d9cc3e",
+    "log_location": "design-073-int:/home/nallana/runs/r073d/authored-cli-physics.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-4fef9755fa/int)",
     "passed": 12,
     "failed": 0,
     "ignored": 0,
@@ -50,66 +50,49 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "6776f61d9f2ed0c0a0c2f2e2fb85f67245258f96ee73fed8ff37f15b96b4337f",
-      "files": 27831,
+      "sha256": "f49d77027bd131485cfc9a50cc0c82f78064d4d2511cf0f7cfa00734909a9b8b",
+      "files": 27832,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "d5190ee5df96dd08932779b3015f63f924e142253ae708462044c9f46abd88b3",
+        "sha256": "91cdea283f3bd624d608dd106893b6e246c970eecd65e2ca2f241259325f0878",
         "location": "design-073-int:/home/nallana/targets/r073-receipts/release/deps/typed_fea_geometry_cli-00bf95c35988c3fc"
       },
       {
-        "sha256": "fe1af4bbf24c59f2e6fb1b234d434738f2227827b49b93c3376b09fa2eb6e5f9",
-        "bytes": 1009936672,
-        "location": "design-073-int:/home/nallana/runs/r073c/authored-cli-physics.runmat-cli.bin (hard link)",
+        "sha256": "7e0d7146c3892fcc15fab54a928f51a4fb483f81c2a536a7f24f683162c3eefb",
+        "bytes": 1010047976,
+        "location": "design-073-int:/home/nallana/runs/r073d/authored-cli-physics.runmat-cli.bin (hard link)",
         "executed_path": "/home/nallana/targets/r073-receipts/release/runmat"
       }
     ],
-    "test_seconds": 947.15,
+    "test_seconds": 951.34,
     "source_verification": {
       "status": "verified",
-      "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
-      "files": 29130,
+      "revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
+      "files": 29131,
       "before_and_after": true,
       "checks": [
         {
-          "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
+          "revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
           "host": "design-073-int",
-          "tracked_files": 29130,
+          "tracked_files": 29131,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-04T11:22:11Z",
+          "checked_at": "2026-12-04T22:51:26Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         },
         {
-          "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
+          "revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
           "host": "design-073-int",
-          "tracked_files": 29130,
+          "tracked_files": 29131,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-04T13:25:23Z",
+          "checked_at": "2026-12-04T23:49:07Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.3 qualification run on the final candidate 01da77ce29 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int)).",
-  "conservation": {
-    "measured_inputs": {
-      "sha256": "6776f61d9f2ed0c0a0c2f2e2fb85f67245258f96ee73fed8ff37f15b96b4337f",
-      "files": 27831,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "accepted_inputs": {
-      "sha256": "f49d77027bd131485cfc9a50cc0c82f78064d4d2511cf0f7cfa00734909a9b8b",
-      "files": 27832,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "reason": "Conserves the fresh 0.7.3 measurements on 01da77ce29 across 4fef9755fa (CI fix rounds r13 and r13e, the .fea LSP rename and design.seat_part). FEA read the full diff 01da77ce29..4fef9755fa over the scientific input roots: 30 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes are Windows path spelling (identity on Linux and macOS), streamed-stage journal scoping in the sandbox filesystem (not used by the CLI or native runner), a zero-output Graph request shape (parfeval/batch), the shared wrong-unit diagnostic for material modules (error path only), unit-test builtins, Python library residency, the language server, design-tools seat editing and CAD sketch picks; the rest are tests and a regenerated wasm registry fingerprint. Fresh measurements of all four cohorts on 4fef9755fa are running and will replace this conservation when they pass.",
-    "review": {
-      "path": "qualification/scientific/reviews/fea-073-r13-conservation-20261204.json",
-      "sha256": "5c6971f632a1f79d8993b8fcb12136bb92db73d9026f68fee6524624f157ba75"
-    }
-  }
+  "scope": "Fresh 0.7.3 qualification run on the final candidate 4fef9755fa (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int))."
 }

@@ -3,7 +3,7 @@
   "cohort": "circuit-large-board-performance",
   "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
   "measured": {
-    "source_revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
+    "source_revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
     "target": "macos-aarch64",
     "hardware": "Apple M4 Max, 14 cores, 36 GiB RAM (runmat-build-mac)",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,8 +27,8 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "09336d1b39be2453677b13c08fe12650a5865283ace731968698657b4c59b0b5",
-    "log_location": "runmat-build-mac:/Users/runmat/runs/r073c-circuit/circuit-large-board-performance.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-01da77ce29/mac)",
+    "log_sha256": "714381e3e1e4de349c93f69cded4b5ddf95277815c08ad3606a4a47a1d72fac6",
+    "log_location": "runmat-build-mac:/Users/runmat/runs/r073d-circuit/circuit-large-board-performance.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-4fef9755fa/mac)",
     "passed": 1,
     "failed": 0,
     "ignored": 0,
@@ -39,60 +39,43 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "6776f61d9f2ed0c0a0c2f2e2fb85f67245258f96ee73fed8ff37f15b96b4337f",
-      "files": 27831,
+      "sha256": "f49d77027bd131485cfc9a50cc0c82f78064d4d2511cf0f7cfa00734909a9b8b",
+      "files": 27832,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "e0901ddf68ececd9defbb5a9616192a77b305c0923a778104e47f5d0d32cfdaa",
+        "sha256": "a2a022a948e6eb3077d2f77198234ff46f4330d78b167fac27899accc8747e54",
         "location": "runmat-build-mac:/Users/runmat/targets/r073-receipts/release/deps/runtime_scale-9c56b9d1c2c78e19"
       }
     ],
-    "test_seconds": 65.01,
+    "test_seconds": 66.48,
     "source_verification": {
       "status": "verified",
-      "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
-      "files": 29130,
+      "revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
+      "files": 29131,
       "before_and_after": true,
       "checks": [
         {
-          "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
+          "revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
           "host": "runmat-build-mac",
-          "tracked_files": 29130,
+          "tracked_files": 29131,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-04T11:20:47Z",
+          "checked_at": "2026-12-04T22:50:20Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         },
         {
-          "revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
+          "revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
           "host": "runmat-build-mac",
-          "tracked_files": 29130,
+          "tracked_files": 29131,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-04T13:26:36Z",
+          "checked_at": "2026-12-04T23:48:40Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.3 qualification run on the final candidate 01da77ce29 (Apple M4 Max, 14 cores, 36 GiB RAM (runmat-build-mac)). The timed run's first attempt on this build (log kept at runmat-build-mac:/Users/runmat/runs/r073c-circuit-attempt1, copy design-coord/release/evidence/receipts-01da77ce29/mac-attempt1) failed the 500 ms delete budget at 513 ms while XProtect and Spotlight were each using about 17% CPU. This receipt is the retimed run on the same binaries once the machine was quiet (load under 2, no XProtect or Spotlight process over 5% CPU).",
-  "conservation": {
-    "measured_inputs": {
-      "sha256": "6776f61d9f2ed0c0a0c2f2e2fb85f67245258f96ee73fed8ff37f15b96b4337f",
-      "files": 27831,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "accepted_inputs": {
-      "sha256": "f49d77027bd131485cfc9a50cc0c82f78064d4d2511cf0f7cfa00734909a9b8b",
-      "files": 27832,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "reason": "Conserves the fresh 0.7.3 measurements on 01da77ce29 across 4fef9755fa (CI fix rounds r13 and r13e, the .fea LSP rename and design.seat_part). FEA read the full diff 01da77ce29..4fef9755fa over the scientific input roots: 30 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes are Windows path spelling (identity on Linux and macOS), streamed-stage journal scoping in the sandbox filesystem (not used by the CLI or native runner), a zero-output Graph request shape (parfeval/batch), the shared wrong-unit diagnostic for material modules (error path only), unit-test builtins, Python library residency, the language server, design-tools seat editing and CAD sketch picks; the rest are tests and a regenerated wasm registry fingerprint. Fresh measurements of all four cohorts on 4fef9755fa are running and will replace this conservation when they pass.",
-    "review": {
-      "path": "qualification/scientific/reviews/fea-073-r13-conservation-20261204.json",
-      "sha256": "5c6971f632a1f79d8993b8fcb12136bb92db73d9026f68fee6524624f157ba75"
-    }
-  }
+  "scope": "Fresh 0.7.3 qualification run on the final candidate 4fef9755fa (Apple M4 Max, 14 cores, 36 GiB RAM (runmat-build-mac))."
 }
