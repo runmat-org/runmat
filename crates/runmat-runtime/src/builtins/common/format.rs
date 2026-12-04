@@ -968,6 +968,8 @@ fn group_float_mantissa(text: &str) -> String {
 pub fn extract_format_string(value: &Value, context: &str) -> BuiltinResult<String> {
     match value {
         Value::String(runmat_value::StringElement::Text(s)) => Ok(s.as_str().to_owned()),
+        // MATLAB accepts an empty char array ('') as an empty format.
+        Value::CharArray(ca) if ca.data().is_empty() => Ok(String::new()),
         Value::CharArray(ca) => {
             if ca.rows != 1 {
                 return Err(format_error(format!(

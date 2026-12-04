@@ -61,12 +61,14 @@ fn numeric_format_row_width(shape: &[usize]) -> Option<usize> {
 }
 
 fn char_format_row_shape(value: &runmat_value::CharArray) -> bool {
-    value.rows == 1
-        && value.data().len() == value.cols
-        && value
-            .shape
-            .get(2..)
-            .is_none_or(|tail| tail.iter().all(|dimension| *dimension == 1))
+    // MATLAB accepts an empty char array ('') as an empty format.
+    value.data().is_empty()
+        || (value.rows == 1
+            && value.data().len() == value.cols
+            && value
+                .shape
+                .get(2..)
+                .is_none_or(|tail| tail.iter().all(|dimension| *dimension == 1)))
 }
 
 pub(super) fn is_fid_candidate(value: &Value) -> bool {
