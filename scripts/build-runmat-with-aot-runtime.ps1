@@ -222,9 +222,12 @@ try {
       throw "failed to build RunMat with the separate AOT runtime manifest"
     }
     # Publish each distribution file atomically on its destination filesystem.
+    # A warm target can hold the notice of an earlier revision; this build's
+    # notice is canonical and replaces it like the runtime pack does.
     foreach ($pair in @(
       @{ Source = $runtimePack; Name = 'runmat-aot-runtime.zip' },
-      @{ Source = $runtimePackManifest; Name = 'runmat-aot-runtime.json' }
+      @{ Source = $runtimePackManifest; Name = 'runmat-aot-runtime.json' },
+      @{ Source = $notices; Name = 'THIRD_PARTY_NOTICES.txt' }
     )) {
       $destination = Join-Path $targetDirectory $pair.Name
       $existing = Get-Item -LiteralPath $destination -Force -ErrorAction SilentlyContinue
@@ -239,16 +242,6 @@ try {
       } finally {
         if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force }
       }
-    }
-    $noticeDestination = Join-Path $targetDirectory "THIRD_PARTY_NOTICES.txt"
-    $existing = Get-Item -LiteralPath $noticeDestination -Force -ErrorAction SilentlyContinue
-    if ($null -ne $existing) {
-      if (-not ($existing -is [System.IO.FileInfo]) -or ($existing.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or
-          (Get-FileHash -LiteralPath $notices -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $noticeDestination -Algorithm SHA256).Hash) {
-        throw "existing AOT notice differs from canonical Runtime bytes: $noticeDestination"
-      }
-    } else {
-      [System.IO.File]::Copy($notices, $noticeDestination, $false)
     }
   } finally {
     $env:RUNMAT_AOT_RUNTIME_ARCHIVE = $null

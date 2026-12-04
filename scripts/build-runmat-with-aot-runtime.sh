@@ -254,16 +254,6 @@ publish_distribution_file() {
 publish_distribution_file "$build_root/runtime-pack.zip" "$target_directory/runmat-aot-runtime.zip"
 publish_distribution_file "$build_root/runtime-pack.json" "$target_directory/runmat-aot-runtime.json"
 
-notice_destination="$target_directory/THIRD_PARTY_NOTICES.txt"
-if [[ -L "$notice_destination" ]]; then
-  echo "refusing symlink notice destination $notice_destination" >&2
-  exit 1
-fi
-if [[ -e "$notice_destination" ]]; then
-  [[ -f "$notice_destination" ]] && cmp -s "$build_root/THIRD_PARTY_NOTICES.txt" "$notice_destination" || {
-    echo "existing AOT notice differs from canonical Runtime bytes: $notice_destination" >&2
-    exit 1
-  }
-else
-  cp "$build_root/THIRD_PARTY_NOTICES.txt" "$notice_destination"
-fi
+# A warm target can hold the notice of an earlier revision. This build's notice
+# is the canonical one, so it replaces that file like the runtime pack does.
+publish_distribution_file "$build_root/THIRD_PARTY_NOTICES.txt" "$target_directory/THIRD_PARTY_NOTICES.txt"
