@@ -119,7 +119,7 @@ A `.module` file holds declarations other files import, and nothing else: no geo
 
 A module exports every top-level declaration, and an importer names the ones it uses: `import { oak, "LDO-3V3" } from "../library/shop.module"`. A namespace import, `import * as shop from "../library/shop.module"`, brings in every name the module exports, and the file writes each one as `shop.<name>` where it would write a named import's local name:
 
-```text
+```part fragment
 import * as shop from "../library/shop.module"
 
 part plate {
@@ -165,7 +165,7 @@ input wall_t : length = 3 mm
 profile rect_20 : rect_tube = { width = 20 mm, height = 20 mm, wall = 1.5 mm }
 ```
 
-```text
+```part fragment
 import { wall_t, rect_20 } from "//lib/shop.module"
 
 part stand {

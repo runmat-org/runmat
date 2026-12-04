@@ -144,7 +144,7 @@ The check resolves every attachment against the regenerated part and checks the 
 
 A part shows its PMI in the 3D model, with notes and weld symbols beside it (model-based definition). Each annotation is an `annotation` statement in the drawing's annotation form, placed in the model instead of on a sheet. A datum symbol, GD&T frame, dimension, finish or coating names the PMI item it shows, so the part keeps one declaration that its drawings, its model view and STEP AP242 all read. Annotations attach to the part's face and edge names and follow the geometry through every rebuild; one whose reference stops resolving is an error on the annotation.
 
-```text
+```part fragment
 part plate {
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
