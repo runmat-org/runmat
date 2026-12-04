@@ -700,10 +700,12 @@ end
                 let (receipt, buffer) = service
                     .execute_staged_test_plugin_assignment(
                         original_pool,
-                        snapshot,
-                        plan,
-                        selected_assignment,
-                        evidence,
+                        runmat_execution_runner_native::StagedTestPluginAssignment {
+                            snapshot,
+                            plan,
+                            assignment: selected_assignment,
+                            options: evidence,
+                        },
                         receivers,
                         &runtime,
                     )
@@ -805,10 +807,12 @@ end
                     let (receipt, buffer) = service
                         .execute_staged_test_plugin_assignment(
                             pool,
-                            snapshot,
-                            plan,
-                            selected_assignment,
-                            evidence,
+                            runmat_execution_runner_native::StagedTestPluginAssignment {
+                                snapshot,
+                                plan,
+                                assignment: selected_assignment,
+                                options: evidence,
+                            },
                             receivers,
                             &runtime,
                         )

@@ -1256,9 +1256,10 @@ async fn verify_empty_attached_hook_inventory(
             task,
             submission.request.clone(),
             job,
-            None,
-            None,
-            Some(&transfer),
+            crate::driver::process::graph::GraphAttemptGrants {
+                shared_roots: Some(&transfer),
+                ..Default::default()
+            },
         )
         .unwrap();
         let crate::protocol::WorkerLaunchRequest::StagedGraph(selected_graph) = &selected else {
@@ -1303,11 +1304,13 @@ async fn verify_empty_attached_hook_inventory(
             fixture,
             &supervisor,
             profile,
-            &directory,
-            &lease,
-            &runtime,
-            &_job,
-            &assigned,
+            ConfinedReadAttempt {
+                directory: &directory,
+                lease: &lease,
+                runtime: &runtime,
+                job: &_job,
+                assignment: &assigned,
+            },
         )
         .await;
     }
@@ -1495,19 +1498,32 @@ impl ConfinedRootsFixture {
     }
 }
 
+/// The durable attempt a confined shared-root profile is adopted for: its directory, lease,
+/// runtime, job and worker assignment.
+#[cfg(target_os = "linux")]
+struct ConfinedReadAttempt<'a> {
+    directory: &'a std::path::Path,
+    lease: &'a super::DurableAttemptLease,
+    runtime: &'a runmat_runtime::context::RuntimeContext,
+    job: &'a runmat_runtime::context::ProgramExecutionJobGuard,
+    assignment: &'a runmat_execution::ProgramExecutionAssignment,
+}
+
 /// Exercise profile issuance, exact durable readback and actual Linux opens.
 #[cfg(target_os = "linux")]
-#[allow(clippy::too_many_arguments)]
 async fn verify_confined_shared_reads(
     fixture: &ConfinedRootsFixture,
     supervisor: &LocalSupervisor,
     profile: &super::SelectedSharedRootProfile<'_>,
-    directory: &std::path::Path,
-    lease: &super::DurableAttemptLease,
-    runtime: &runmat_runtime::context::RuntimeContext,
-    job: &runmat_runtime::context::ProgramExecutionJobGuard,
-    assignment: &runmat_execution::ProgramExecutionAssignment,
+    attempt: ConfinedReadAttempt<'_>,
 ) {
+    let ConfinedReadAttempt {
+        directory,
+        lease,
+        runtime,
+        job,
+        assignment,
+    } = attempt;
     use std::{fs, io::Read};
     let different_issuer = supervisor
         .capture_shared_root_profile(fixture.configured())

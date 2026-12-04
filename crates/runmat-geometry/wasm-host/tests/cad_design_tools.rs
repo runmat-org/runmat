@@ -7,7 +7,14 @@
 
 use serde_json::{json, Value};
 
-const PLATE: &str = r#"part plate {
+/// The project's `materials.module` beside the plate and tube, as rule `material_table` writes
+/// it. The drone's parts import theirs from the drone's own `materials.module`.
+const MATERIALS: &str =
+    "material aluminum_6061 = { mass_density = 2700 kg/m^3, color = \"#c7ccd4\" }\n";
+
+const PLATE: &str = r#"import { aluminum_6061 } from "./materials.module"
+
+part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         l2 = line(start = l1.end, end = [80 mm, 50 mm])
@@ -19,7 +26,9 @@ const PLATE: &str = r#"part plate {
 }
 "#;
 
-const TUBE: &str = r#"part tube {
+const TUBE: &str = r#"import { aluminum_6061 } from "./materials.module"
+
+part tube {
     sketch s on origin.yz {
         outer = circle(center = [0 mm, 0 mm], radius = 5 mm)
         inner = circle(center = [0 mm, 0 mm], radius = 4 mm)
@@ -52,7 +61,7 @@ fn a_new_part_stages_as_created_and_checks_on_occt() {
     let out = tool(
         "design.propose_edit",
         json!({ "path": "/p/tube.part", "text": TUBE }),
-        &[],
+        &[("/p/materials.module", MATERIALS)],
     );
     let data = out
         .get("data")
@@ -62,7 +71,7 @@ fn a_new_part_stages_as_created_and_checks_on_occt() {
     let check = tool(
         "design.check",
         json!({ "path": "/p/tube.part" }),
-        &[("/p/tube.part", TUBE)],
+        &[("/p/tube.part", TUBE), ("/p/materials.module", MATERIALS)],
     );
     assert_eq!(check["data"]["ok"], true, "{check}");
     // A file that isn't there is the tool's own error, not the host's.
@@ -75,6 +84,7 @@ fn mates_place_the_tubes_and_inspect_finds_a_sunk_tube_overlapping() {
     let clear = skid(0.0);
     let files = [
         ("/p/plate.part", PLATE),
+        ("/p/materials.module", MATERIALS),
         ("/p/tube.part", TUBE),
         ("/p/skid.assembly", clear.as_str()),
     ];
@@ -118,6 +128,7 @@ fn mates_place_the_tubes_and_inspect_finds_a_sunk_tube_overlapping() {
     let sunk = skid(2.0);
     let files = [
         ("/p/plate.part", PLATE),
+        ("/p/materials.module", MATERIALS),
         ("/p/tube.part", TUBE),
         ("/p/skid.assembly", sunk.as_str()),
     ];
@@ -139,6 +150,7 @@ fn an_overview_here_lists_the_drawing_and_assembly_that_use_a_part_without_regen
     let clear = skid(0.0);
     let files = [
         ("/p/plate.part", PLATE),
+        ("/p/materials.module", MATERIALS),
         ("/p/tube.part", TUBE),
         ("/p/skid.assembly", clear.as_str()),
         ("/p/tube.drawing", drawing),
@@ -239,7 +251,9 @@ fn on_the_drone_a_change_checks_only_its_pairs_and_a_ray_finds_the_lower_shell()
 
 /// A skid clamp: a 12 mm block, 14 wide and 20 tall, with a 8.2 mm bore along it 5 mm above
 /// its base.
-const CLAMP: &str = r#"part skid_clamp {
+const CLAMP: &str = r#"import { aluminum_6061 } from "../../materials.module"
+
+part skid_clamp {
     sketch s on origin.yz {
         l1 = line(start = [-7 mm, 0 mm], end = [7 mm, 0 mm])
         l2 = line(start = l1.end, end = [7 mm, 20 mm])
@@ -253,7 +267,9 @@ const CLAMP: &str = r#"part skid_clamp {
 "#;
 
 /// A carbon skid tube, 8 mm outside, 100 mm long.
-const SKID_TUBE: &str = r#"part skid_tube {
+const SKID_TUBE: &str = r#"import { aluminum_6061 } from "../../materials.module"
+
+part skid_tube {
     sketch s on origin.yz {
         outer = circle(center = [0 mm, 0 mm], radius = 4 mm)
         inner = circle(center = [0 mm, 0 mm], radius = 3.4 mm)
@@ -290,10 +306,17 @@ fn on_the_drone_a_clamp_seats_under_the_belly_and_a_tube_in_its_bore_in_two_call
     for (path, text) in all.iter_mut() {
         if path == "/p/drone/drone.assembly" {
             let start = text.find("    // Landing gear:").expect("the skid block");
-            let right = start + text[start..].find("as skid_right {").expect("skid_right");
+            let right = start
+                + text[start..]
+                    .find("instance skid_right : landing_skid = {")
+                    .expect("skid_right");
             let end =
                 right + text[right..].find("\n    }\n").expect("its block") + "\n    }\n".len();
             text.replace_range(start..end, "");
+            *text = text.replace(
+                "import { landing_skid } from \"./mechanical/body/landing_skid.part\"\n",
+                "",
+            );
             assert!(!text.contains("landing_skid"), "{text}");
         }
     }
@@ -374,7 +397,9 @@ fn on_the_drone_a_clamp_seats_under_the_belly_and_a_tube_in_its_bore_in_two_call
 }
 
 /// A 120 mm carbon skid tube, 8 mm outside.
-const LONG_TUBE: &str = r#"part skid_tube_long {
+const LONG_TUBE: &str = r#"import { aluminum_6061 } from "../../materials.module"
+
+part skid_tube_long {
     sketch s on origin.yz {
         outer = circle(center = [0 mm, 0 mm], radius = 4 mm)
         inner = circle(center = [0 mm, 0 mm], radius = 3.4 mm)
@@ -390,10 +415,17 @@ fn skidless_drone() -> Vec<(String, String)> {
     for (path, text) in all.iter_mut() {
         if path == "/p/drone/drone.assembly" {
             let start = text.find("    // Landing gear:").expect("the skid block");
-            let right = start + text[start..].find("as skid_right {").expect("skid_right");
+            let right = start
+                + text[start..]
+                    .find("instance skid_right : landing_skid = {")
+                    .expect("skid_right");
             let end =
                 right + text[right..].find("\n    }\n").expect("its block") + "\n    }\n".len();
             text.replace_range(start..end, "");
+            *text = text.replace(
+                "import { landing_skid } from \"./mechanical/body/landing_skid.part\"\n",
+                "",
+            );
         }
     }
     all.push((
@@ -564,6 +596,7 @@ fn a_block_seated_under_a_plate_stops_its_offset_short_and_pressed_in_reports_th
     const RIG: &str = "import { plate } from \".\"\n\nassembly rig {\n    instance plate : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 100 mm])\n    }\n}\n";
     let files = [
         ("/p/plate.part", PLATE),
+        ("/p/materials.module", MATERIALS),
         ("/p/mech/block.part", BLOCK),
         ("/p/rig.assembly", RIG),
     ];
@@ -613,7 +646,9 @@ fn a_block_seated_under_a_plate_stops_its_offset_short_and_pressed_in_reports_th
 /// A landing-gear leg, sketched square to the tube and extruded 8 mm along it: a 16 × 4 mm pad
 /// on top, a web down and 25 mm out toward -y, and a foot 38 mm down holding the tube's 8.4 mm
 /// bore (the `bore` region). Its box's top is centred 12.5 mm out from the pad.
-const LEG: &str = r#"part skid_leg {
+const LEG: &str = r#"import { aluminum_6061 } from "../../materials.module"
+
+part skid_leg {
     sketch s on origin.yz {
         l1 = line(start = [8 mm, 0 mm], end = [-8 mm, 0 mm])
         l2 = line(start = l1.end, end = [-33 mm, -30 mm])
@@ -631,7 +666,9 @@ const LEG: &str = r#"part skid_leg {
 "#;
 
 /// A 160 mm carbon skid tube, 8 mm outside.
-const SKID_160: &str = r#"part skid_tube_160 {
+const SKID_160: &str = r#"import { aluminum_6061 } from "../../materials.module"
+
+part skid_tube_160 {
     sketch s on origin.yz {
         outer = circle(center = [0 mm, 0 mm], radius = 4 mm)
         inner = circle(center = [0 mm, 0 mm], radius = 3.4 mm)

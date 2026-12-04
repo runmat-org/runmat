@@ -425,14 +425,16 @@ async fn execute_staged_graph(
     let cancellation = runmat_execution::cancellation::CancellationSource::new();
     let execution = crate::test_workload::execute_host_graph_request_in_parent_scratch(
         request,
-        attached_task_hooks.map(|hooks| (hooks, resources.scratch_bytes)),
-        pool_attachments.map(|data| (*data, resources.scratch_bytes)),
         cancellation.token(),
         std::path::Path::new(&scratch),
-        console_host.clone(),
-        script_grant,
-        empty_attachment_inventory,
-        shared_hook_roots,
+        crate::test_workload::GraphAttemptHost {
+            attached_task_hooks: attached_task_hooks.map(|hooks| (hooks, resources.scratch_bytes)),
+            pool_attachments: pool_attachments.map(|data| (*data, resources.scratch_bytes)),
+            console_host: console_host.clone(),
+            script_grant,
+            empty_attachment_inventory,
+            shared_hook_roots,
+        },
     );
     tokio::pin!(execution);
     let mut control_open = true;

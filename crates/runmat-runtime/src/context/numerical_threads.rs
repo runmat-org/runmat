@@ -58,10 +58,20 @@ fn automatic_maximum() -> Option<NumericalThreadLimit> {
         target_os = "macos"
     ))]
     {
-        // Only the actual Single model determines a numeric maximum. The
-        // selected EVD owner reapplies this default on its own kernel thread.
-        crate::lapack::accelerate_threading::observed_single_threaded()
-            .then(|| NumericalThreadLimit::new(1).expect("one thread"))
+        // The Single model is one thread; the selected EVD owner reapplies
+        // it on its own kernel thread. The Multi model uses every logical
+        // core, as MATLAB's automatic maxNumCompThreads reports. A smaller
+        // selected count applies per operation through the session limit.
+        if crate::lapack::accelerate_threading::observed_single_threaded() {
+            NumericalThreadLimit::new(1)
+        } else if crate::lapack::accelerate_threading::observed_multi_threaded() {
+            std::thread::available_parallelism()
+                .ok()
+                .and_then(|cores| u32::try_from(cores.get()).ok())
+                .and_then(NumericalThreadLimit::new)
+        } else {
+            None
+        }
     }
     #[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
     {
@@ -173,7 +183,9 @@ mod tests {
             assert!(unsupported.requested.is_none());
             return;
         };
-        let different = NumericalThreadLimit::new(if actual.maximum() == 1 { 2 } else { 1 });
+        // One more than the backend's count: on macOS a captured count of one stays current
+        // while Accelerate is available, so one is not a stale value there.
+        let different = NumericalThreadLimit::new(actual.maximum() + 1);
         let mut policy = SessionThreadPolicy {
             initialized: true,
             automatic: different,
@@ -186,5 +198,28 @@ mod tests {
         assert_eq!(policy.current().unwrap().maximum(), 3);
         assert!(policy.select(None, None).is_none());
         assert_eq!(policy.requested.unwrap().maximum(), 3);
+    }
+
+    #[cfg(all(
+        feature = "blas-lapack",
+        not(target_arch = "wasm32"),
+        target_os = "macos"
+    ))]
+    #[test]
+    fn accelerate_multi_threaded_model_reports_every_logical_core() {
+        if !crate::lapack::accelerate_threading::observed_multi_threaded() {
+            return;
+        }
+        let cores = std::thread::available_parallelism().unwrap().get() as u32;
+        assert_eq!(automatic_maximum().unwrap().maximum(), cores);
+        let mut policy = SessionThreadPolicy::default();
+        policy.initialize();
+        assert_eq!(policy.current_for_host(None).unwrap().maximum(), cores);
+        // A selected count applies and `automatic` restores the core count.
+        let one = NumericalThreadLimit::new(1);
+        assert_eq!(policy.select(one, None).unwrap().maximum(), cores);
+        assert_eq!(policy.current_for_host(None), one);
+        assert_eq!(policy.select(None, None), one);
+        assert_eq!(policy.current_for_host(None).unwrap().maximum(), cores);
     }
 }

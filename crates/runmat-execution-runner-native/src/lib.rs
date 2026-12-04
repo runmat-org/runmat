@@ -286,7 +286,7 @@ pub use runtime_meshing_provider::{
     resolve_native_meshing_request, NativeMeshingPartitionPolicy, NativeMeshingSourceError,
     NativeMeshingSourceRequest,
 };
-pub use service::NativeExecutionService;
+pub use service::{NativeExecutionService, StagedTestPluginAssignment};
 pub use structural_study_root::{
     decode_structural_study_root, prepare_structural_study_root, DecodedStructuralStudyRoot,
     PreparedStructuralStudyRoot, RequiredStructuralStudyProgram, StructuralStudyRootPreparation,

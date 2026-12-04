@@ -10,6 +10,7 @@ pub(crate) fn verify_original_field_transport(fields: &[InitialFieldBinding]) {
     let temporary = tempfile::tempdir().unwrap();
     let path = temporary.path().join("main.fea");
     std::fs::write(&path, SOURCE).unwrap();
+    std::fs::write(temporary.path().join("materials.module"), MATERIALS).unwrap();
     let checked =
         runmat_runtime::analysis::check_fea_path_in_root(temporary.path(), &path).unwrap();
     let resolved = checked.resolve_study("main.fea", "static").unwrap();

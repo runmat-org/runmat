@@ -384,15 +384,17 @@ async fn execute_host_program_request_inner(
             | ExecutableForm::ObservedTestAssignmentV1
             | ExecutableForm::PluginTestAssignmentV1
     ) {
-        return execute_portable_request(
-            request,
-            materialized,
-            collective,
-            bundle,
-            console_host,
-            cancellation,
-            attachments,
-            secret_vault,
+        return program_host::execute_host_unit_request_with_console(
+            HostUnitRequest::Direct(Box::new(request)),
+            program_host::HostUnitContext {
+                materialized,
+                collective,
+                bundle,
+                console_host,
+                cancellation,
+                attachments,
+                secret_vault,
+            },
         )
         .await;
     }
@@ -420,30 +422,6 @@ async fn execute_host_program_request_inner(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn execute_portable_request(
-    request: ProgramExecutionRequest,
-    materialized: Option<&crate::materialized_project::MaterializedProject>,
-    collective: Option<std::rc::Rc<dyn runmat_runtime::context::RuntimeCollectiveService>>,
-    bundle: Option<Arc<runmat_execution_artifact::ExecutionBundle>>,
-    console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
-    cancellation: Option<Arc<AtomicBool>>,
-    attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
-    secret_vault: Option<crate::run_secret_vault::RunSecretVault>,
-) -> ProgramExecutionResponse {
-    program_host::execute_host_unit_request_with_console(
-        HostUnitRequest::Direct(Box::new(request)),
-        materialized,
-        collective,
-        bundle,
-        console_host,
-        cancellation,
-        attachments,
-        secret_vault,
-    )
-    .await
-}
-
 pub(crate) async fn execute_host_graph_request(
     request: GraphExecutionRequest,
     materialized: Option<&crate::materialized_project::MaterializedProject>,
@@ -462,44 +440,42 @@ pub(crate) async fn execute_host_graph_request(
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The durable attempt a selected Graph request runs in: its task hooks and pool attachments
+/// (each with the attempt's scratch bytes), console, staged Script grant, certified empty
+/// attachment inventory and shared hook roots. A plain Graph attempt has none of them.
+#[derive(Default)]
+pub(crate) struct GraphAttemptHost {
+    pub(crate) attached_task_hooks: Option<(crate::supervisor::ExplicitGraphTaskHooks, u64)>,
+    pub(crate) pool_attachments: Option<(crate::pool_attachments::PoolAttachmentSnapshot, u64)>,
+    pub(crate) console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
+    pub(crate) script_grant: Option<crate::worker::VerifiedStagedScriptGrant>,
+    pub(crate) empty_attachment_inventory: Option<Rc<CapturedWorkerAttachments>>,
+    pub(crate) shared_hook_roots: Option<crate::worker::WorkerSharedHookRoots>,
+}
+
 pub(crate) async fn execute_host_graph_request_in_parent_scratch(
     request: GraphExecutionRequest,
-    attached_task_hooks: Option<(crate::supervisor::ExplicitGraphTaskHooks, u64)>,
-    pool_attachments: Option<(crate::pool_attachments::PoolAttachmentSnapshot, u64)>,
     cancellation: runmat_execution::cancellation::CancellationToken,
     scratch: &Path,
-    console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
-    script_grant: Option<crate::worker::VerifiedStagedScriptGrant>,
-    empty_attachment_inventory: Option<Rc<CapturedWorkerAttachments>>,
-    shared_hook_roots: Option<crate::worker::WorkerSharedHookRoots>,
+    host: GraphAttemptHost,
 ) -> GraphHostExecution {
-    execute_host_selected_graph_request(
-        request,
+    execute_host_selected_graph_request(request, Some(cancellation), Some(scratch), host).await
+}
+
+async fn execute_host_selected_graph_request(
+    request: GraphExecutionRequest,
+    cancellation: Option<runmat_execution::cancellation::CancellationToken>,
+    scratch: Option<&Path>,
+    host: GraphAttemptHost,
+) -> GraphHostExecution {
+    let GraphAttemptHost {
         attached_task_hooks,
         pool_attachments,
-        Some(cancellation),
-        Some(scratch),
         console_host,
         script_grant,
         empty_attachment_inventory,
         shared_hook_roots,
-    )
-    .await
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn execute_host_selected_graph_request(
-    request: GraphExecutionRequest,
-    attached_task_hooks: Option<(crate::supervisor::ExplicitGraphTaskHooks, u64)>,
-    pool_attachments: Option<(crate::pool_attachments::PoolAttachmentSnapshot, u64)>,
-    cancellation: Option<runmat_execution::cancellation::CancellationToken>,
-    scratch: Option<&Path>,
-    console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
-    script_grant: Option<crate::worker::VerifiedStagedScriptGrant>,
-    empty_attachment_inventory: Option<Rc<CapturedWorkerAttachments>>,
-    shared_hook_roots: Option<crate::worker::WorkerSharedHookRoots>,
-) -> GraphHostExecution {
+    } = host;
     if empty_attachment_inventory
         .as_ref()
         .is_some_and(|inventory| {
@@ -848,7 +824,7 @@ async fn execute_host_selected_graph_request(
         Err(error) => {
             let _ = session.close_gracefully().await;
             return GraphHostExecution::Completed(runmat_vm::runtime_failure_response(
-                error, &runtime,
+                *error, &runtime,
             ));
         }
     };
@@ -1279,12 +1255,13 @@ fn execute_test_workload<'a>(
     ))
 }
 
-#[allow(clippy::large_enum_variant)]
+// The observed and plugin workloads carry their whole assignment and evidence options;
+// boxed, every variant is a few words.
 enum SelectedTestWorkload {
     Attempt(TestAttemptWorkload),
     ClassGroup(TestClassGroupWorkload),
-    Observed(ObservedTestWorkload),
-    WithPlugin(PluginTestWorkload),
+    Observed(Box<ObservedTestWorkload>),
+    WithPlugin(Box<PluginTestWorkload>),
 }
 
 enum SelectedTestExecution {
@@ -1321,9 +1298,13 @@ async fn execute_test_workload_inner(
         return Err("selected observed tests require an admitted local process pool".into());
     }
     let workload = if request.artifact.form == ExecutableForm::PluginTestAssignmentV1 {
-        SelectedTestWorkload::WithPlugin(PluginTestWorkload::from_assigned_program(request)?)
+        SelectedTestWorkload::WithPlugin(Box::new(PluginTestWorkload::from_assigned_program(
+            request,
+        )?))
     } else if request.artifact.form == ExecutableForm::ObservedTestAssignmentV1 {
-        SelectedTestWorkload::Observed(ObservedTestWorkload::from_assigned_program(request)?)
+        SelectedTestWorkload::Observed(Box::new(ObservedTestWorkload::from_assigned_program(
+            request,
+        )?))
     } else if request.artifact.form == ExecutableForm::TestClassGroupV1 {
         let workload = TestClassGroupWorkload::from_program_request(request)?;
         workload.check_worker_assignment(request)?;
@@ -1409,21 +1390,24 @@ async fn execute_test_workload_inner(
         .unwrap_or_default();
     let execution = match workload {
         SelectedTestWorkload::WithPlugin(workload) => {
-            plugin_group::execute(&mut session, request, workload, cancellation)
+            plugin_group::execute(&mut session, request, *workload, cancellation)
                 .await
                 .map(SelectedTestExecution::WithPlugin)
         }
-        SelectedTestWorkload::Observed(workload) => session
-            .execute_observed_test_assignment(
-                &workload.submission.snapshot,
-                &workload.submission.plan,
-                &workload.assignment,
-                cancellation,
-                workload.options,
-            )
-            .await
-            .map(SelectedTestExecution::Observed)
-            .map_err(|error| error.to_string()),
+        SelectedTestWorkload::Observed(workload) => {
+            let workload = *workload;
+            session
+                .execute_observed_test_assignment(
+                    &workload.submission.snapshot,
+                    &workload.submission.plan,
+                    &workload.assignment,
+                    cancellation,
+                    workload.options,
+                )
+                .await
+                .map(SelectedTestExecution::Observed)
+                .map_err(|error| error.to_string())
+        }
         SelectedTestWorkload::Attempt(workload) => session
             .execute_planned_test(
                 &workload.submission.snapshot,

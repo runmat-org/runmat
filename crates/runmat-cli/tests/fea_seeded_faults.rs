@@ -125,8 +125,18 @@ fn seeded_setup_faults_are_rejected_before_meshing() {
     let base =
         fs::read_to_string(repository.join("docs/simulation/examples/cantilever-static.fea"))
             .unwrap();
+    // The study imports its material from this module, so a material fault edits the module.
+    let materials = fs::read_to_string(
+        repository.join("docs/simulation/examples/cantilever-static.materials.module"),
+    )
+    .unwrap();
     for fault in FAULTS {
-        assert_eq!(base.matches(fault.from).count(), 1, "{}", fault.name);
+        assert_eq!(
+            base.matches(fault.from).count() + materials.matches(fault.from).count(),
+            1,
+            "{}",
+            fault.name
+        );
         let project = TempDir::new().unwrap();
         fs::create_dir_all(project.path().join("geometry")).unwrap();
         fs::copy(
@@ -134,9 +144,9 @@ fn seeded_setup_faults_are_rejected_before_meshing() {
             project.path().join("geometry/cantilever.step"),
         )
         .unwrap();
-        fs::copy(
-            repository.join("docs/simulation/examples/cantilever-static.materials.module"),
+        fs::write(
             project.path().join("cantilever-static.materials.module"),
+            materials.replacen(fault.from, fault.to, 1),
         )
         .unwrap();
         fs::write(

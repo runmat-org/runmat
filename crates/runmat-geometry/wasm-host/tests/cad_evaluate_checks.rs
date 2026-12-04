@@ -8,16 +8,24 @@ fn call(function: &str, args: &[&str]) -> Value {
     serde_json::from_str(&runmat_geometry_wasm_host::cad::call(&request.to_string())).expect("json")
 }
 
+/// The project's `materials.module`: the parts import their material from it.
+const MATERIALS: &str = "material aluminum = { mass_density = 2700 kg/m^3, color = \"#c7ccd4\" }\n";
+
+/// The host's files: the project's `materials.module`.
+fn materials() -> String {
+    json!({ "/p/materials.module": MATERIALS }).to_string()
+}
+
 fn analyze(path: &str, text: &str, command: &str, values: Value) -> Value {
     let request = json!({ "command": command, "values": values }).to_string();
-    let out = call("analyze", &[path, text, "{}", &request]);
+    let out = call("analyze", &[path, text, &materials(), &request]);
     assert_eq!(out["ok"], true, "{out}");
     out
 }
 
 /// A part from one closed sketch extruded 10 mm.
 fn extruded(name: &str, sketch: &str) -> String {
-    format!("part {name} {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output {name} = {{ body = feature.body.body, material = material.aluminum }}\n}}\n")
+    format!("import {{ aluminum }} from \"./materials.module\"\n\npart {name} {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output {name} = {{ body = feature.body.body, material = material.aluminum }}\n}}\n")
 }
 
 const BLOCK_SKETCH: &str = "        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 20 mm])\n        l3 = line(start = [100 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n";
@@ -220,7 +228,7 @@ fn a_circle_sketch_has_pi_r4_over_4_and_a_side_face_is_refused() {
     );
     // The bar's round side isn't planar.
     let request = json!({ "command": "evaluate.section-properties", "values": { "section": ["feature.body.face.side(s1.c1)"] } }).to_string();
-    let refused = call("analyze", &["/p/bar.part", &bar, "{}", &request]);
+    let refused = call("analyze", &["/p/bar.part", &bar, &materials(), &request]);
     assert_eq!(refused["ok"], false, "{refused}");
     assert!(
         refused["message"].as_str().unwrap().contains("planar"),

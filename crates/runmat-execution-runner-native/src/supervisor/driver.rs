@@ -228,11 +228,13 @@ async fn execute_and_complete_graph_batch_inner(
             original,
             submission.request,
             job_id,
-            submission.attached_task_hooks,
             &control,
-            script_grant.as_ref(),
-            #[cfg(target_os = "linux")]
-            shared_roots,
+            crate::driver::process::graph::GraphAttemptGrants {
+                attached_task_hooks: submission.attached_task_hooks,
+                script_grant: script_grant.as_ref(),
+                #[cfg(target_os = "linux")]
+                shared_roots,
+            },
         );
         tokio::pin!(execution);
         tokio::select! {

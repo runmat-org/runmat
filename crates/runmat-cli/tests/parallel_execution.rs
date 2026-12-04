@@ -247,7 +247,12 @@ fprintf('BATCH_SCRIPT_OK\n');
 #[test]
 fn batch_script_options_set_worker_folder_environment_and_path() {
     let workspace = TempDir::new().expect("temporary workspace");
-    let root = workspace.path();
+    // The canonical folder: on macOS the temporary folder is behind the /var -> /private/var
+    // link, and the worker and `pwd` report the folder it resolves to.
+    let root = &workspace
+        .path()
+        .canonicalize()
+        .expect("canonical workspace");
     let config = root.join("runmat.toml");
     fs::write(
         &config,
@@ -740,7 +745,12 @@ fprintf('PCTCONFIG_OK\n');
 #[test]
 fn batch_function_job_options_and_job_diary() {
     let workspace = TempDir::new().expect("temporary workspace");
-    let root = workspace.path();
+    // The canonical folder: on macOS the temporary folder is behind the /var -> /private/var
+    // link, and the worker and `pwd` report the folder it resolves to.
+    let root = &workspace
+        .path()
+        .canonicalize()
+        .expect("canonical workspace");
     let config = root.join("runmat.toml");
     fs::write(
         &config,

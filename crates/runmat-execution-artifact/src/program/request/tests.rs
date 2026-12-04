@@ -114,6 +114,13 @@ fn executable_unit_request() -> ProgramExecutionRequest {
     // required field explicitly; the historical bytes remain unchanged.
     frozen["manifest"]["dependencies"] = serde_json::json!([]);
     frozen["dependency_products"] = serde_json::json!([]);
+    // The historical bytes write each payload as a number array; the current wire form is
+    // canonical base64, the one spelling `runmat_execution::wire_bytes` decodes.
+    for payload in frozen["payloads"].as_array_mut().unwrap() {
+        let bytes: Vec<u8> = serde_json::from_value(payload["bytes"].take()).unwrap();
+        payload["bytes"] =
+            runmat_execution::wire_bytes::serialize(&bytes, serde_json::value::Serializer).unwrap();
+    }
     let mut envelope: runmat_execution::ExecutableUnitEnvelope =
         serde_json::from_value(frozen).unwrap();
     envelope.schema_version = runmat_execution::EXECUTABLE_UNIT_SCHEMA_VERSION;

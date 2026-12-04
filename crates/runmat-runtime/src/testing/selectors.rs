@@ -272,7 +272,9 @@ pub fn base_folder_of_file(path: &str) -> String {
 }
 
 fn base_folder_of_folder(folder: &str) -> String {
-    let mut path = std::path::PathBuf::from(folder);
+    // Test sources are canonical paths; on Windows those carry the verbatim prefix, which
+    // `pwd` and `fullfile` never write.
+    let mut path = runmat_filesystem::ordinary_host_path(std::path::Path::new(folder));
     while path
         .file_name()
         .and_then(|name| name.to_str())

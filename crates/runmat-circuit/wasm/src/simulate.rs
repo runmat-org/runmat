@@ -211,7 +211,7 @@ mod tests {
         source V5 = { p = net."+5V", dc = 5 V }
         source V3 = { p = net."+3V3", dc = 3.3 V }
         source VR = { p = net.VREF, dc = 4.096 V }
-        model OPA171 = { opamp = { a0 = 1000000, gbw = 3 MHz, sr = 1500000, rout = 10 ohm, vdrop = 0.02 V }, pins = ["IN+", "IN-", OUT, "V+", "V-"] }
+        spice_model OPA171 = { opamp = { a0 = 1000000, gbw = 3 MHz, sr = 1500000, rout = 10 ohm, vdrop = 0.02 V }, pins = ["IN+", "IN-", OUT, "V+", "V-"] }
         analysis response : ac = { from = 100 Hz, to = 100 MHz, points = 20 }
         analysis spread : monte_carlo = { of = response, runs = 200, seed = 7 }
         probe = [net.IN, net.AIN]
