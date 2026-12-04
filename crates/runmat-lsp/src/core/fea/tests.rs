@@ -165,8 +165,31 @@ study static {
     let references = analysis.references(source, &material_position);
     assert_eq!(references.len(), 1);
     assert_eq!(references[0].uri, Url::from_file_path(&main_path).unwrap());
-    // A material declared in a `.module` is renamed from the module, with its importers.
-    assert!(analysis.rename_target(source, &material_position).is_none());
+    // Renaming a material from a study edits its declaration in the `.module`, the import
+    // and the reference.
+    let rename_target = analysis
+        .rename_target(source, &material_position)
+        .expect("an imported material is renameable from the study");
+    assert_eq!(rename_target.key.name, "steel");
+    assert_eq!(
+        rename_target.definition_uri,
+        Url::from_file_path(&material_path).unwrap()
+    );
+    let rename_locations = analysis.rename_locations(&rename_target);
+    assert_eq!(rename_locations.len(), 3, "{rename_locations:#?}");
+    let declaration = rename_locations
+        .iter()
+        .find(|location| location.uri == Url::from_file_path(&material_path).unwrap())
+        .expect("the declaration in the module is renamed");
+    assert_eq!(declaration.range, definition.range);
+    assert_eq!(
+        rename_locations
+            .iter()
+            .filter(|location| location.uri == Url::from_file_path(&main_path).unwrap())
+            .count(),
+        2
+    );
+    assert!(!analysis.rename_has_collision(&rename_target, "aluminum"));
 
     let width = source.find("width = 1 m").unwrap() + 2;
     let signature = analysis
@@ -587,10 +610,71 @@ study static {
     assert_eq!(geometry.key.name, "bracket");
     assert!(analysis.rename_has_collision(&geometry, "frame"));
     let steel_use = source.find("material.steel to").unwrap() + "material.".len();
-    // A material from a `.module` is renamed in the module, not from a study.
-    assert!(analysis
+    let steel = analysis
         .rename_target(source, &offset_to_position(source, steel_use))
-        .is_none());
+        .expect("a material imported from a `.module` is renameable");
+    assert!(!analysis.rename_has_collision(&steel, "alloy"));
+}
+
+#[test]
+fn renaming_a_module_material_from_a_study_follows_its_extends() {
+    let temporary = tempfile::tempdir().unwrap();
+    let material_path = temporary.path().join("materials.module");
+    let module = r#"material steel = {
+    mass_density = 7850 kg/m^3
+    elastic = { youngs_modulus = 200 GPa, poisson_ratio = 0.3 }
+}
+material steel_hot = { extends = steel, elastic = { youngs_modulus = 160 GPa } }
+"#;
+    std::fs::write(&material_path, module).unwrap();
+    let main_path = temporary.path().join("main.fea");
+    let source = r#"import { steel } from "./materials.module"
+geometry part {
+    construct {
+        feature body = box(width = 1 m, depth = 1 m, height = 1 m)
+        result = feature.body
+    }
+    region body : solid {
+        select result
+        expect exactly_one
+    }
+}
+mesh volume on geometry.part {
+    tetrahedra {
+        order = linear
+        target_size = 0.1 m
+        maximum_deviation = 0.01 m
+    }
+}
+model structure {
+    assign material.steel to geometry.part.region.body
+}
+"#;
+    let analysis = check_in_roots(source, &main_path, &[temporary.path().to_path_buf()]).unwrap();
+    let steel_use = source.find("material.steel to").unwrap() + "material.".len();
+    let steel = analysis
+        .rename_target(source, &offset_to_position(source, steel_use))
+        .expect("a material imported from a `.module` is renameable");
+    let locations = analysis.rename_locations(&steel);
+    let in_module = locations
+        .iter()
+        .filter(|location| location.uri == Url::from_file_path(&material_path).unwrap())
+        .map(|location| location.range.start)
+        .collect::<Vec<_>>();
+    // The declaration and the `extends` that names it.
+    let extends = module.find("extends = steel").unwrap() + "extends = ".len();
+    assert_eq!(
+        in_module,
+        vec![
+            offset_to_position(module, "material ".len()),
+            offset_to_position(module, extends),
+        ],
+        "{locations:#?}"
+    );
+    assert_eq!(locations.len(), 4, "{locations:#?}");
+    // The module already declares `steel_hot`.
+    assert!(analysis.rename_has_collision(&steel, "steel_hot"));
+    assert!(!analysis.rename_has_collision(&steel, "aluminum"));
 }
 
 #[test]
