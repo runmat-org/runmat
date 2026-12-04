@@ -120,7 +120,9 @@ fn save_load_script_surface_preserves_every_integer_class() {
     ] {
         assert!(
             vars.iter().any(
-                |value| matches!(value, Value::String(class_name) if class_name == expected_class)
+                // class returns a char row, as in MATLAB.
+                |value| matches!(value, Value::CharArray(class_name)
+                    if class_name.row_string().as_deref() == Some(expected_class))
             ),
             "expected loaded class {expected_class:?}; vars={vars:?}"
         );

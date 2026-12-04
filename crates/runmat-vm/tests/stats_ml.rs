@@ -52,6 +52,13 @@ fn has_string(vars: &[Value], expected: &str) -> bool {
         .any(|value| matches!(value, Value::String(value) if value == expected))
 }
 
+/// `class` returns a char row vector, as in MATLAB.
+fn has_char_row(vars: &[Value], expected: &str) -> bool {
+    vars.iter().any(
+        |value| matches!(value, Value::CharArray(chars) if chars.row_string().as_deref() == Some(expected)),
+    )
+}
+
 fn has_logical_shape(vars: &[Value], shape: &[usize]) -> bool {
     vars.iter().any(|value| match value {
         Value::LogicalArray(LogicalArray {
@@ -634,7 +641,7 @@ fn binscatter_integer_classes_execute_from_compiled_scripts() {
     for class in [
         "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
     ] {
-        assert!(has_string(&vars, class), "missing class {class}");
+        assert!(has_char_row(&vars, class), "missing class {class}");
     }
     assert!(has_tensor_data(&vars, &[2, 2], &[1.0, 0.0, 0.0, 1.0]));
 }
@@ -987,8 +994,8 @@ fn binocdf_integer_extensions_cover_every_class_and_preserve_single_output() {
     )
     .expect("binocdf integer extension script");
     assert!(has_num(&vars, 10.0));
-    assert!(has_string(&vars, "double"));
-    assert!(has_string(&vars, "single"));
+    assert!(has_char_row(&vars, "double"));
+    assert!(has_char_row(&vars, "single"));
 }
 
 #[test]
@@ -1000,8 +1007,8 @@ fn cdf_integer_extensions_cover_every_class_broadcast_upper_and_single_output() 
     .expect("cdf integer extension script");
     assert!(has_num(&vars, 18.0));
     assert!(has_tensor_shape(&vars, &[2, 1]));
-    assert!(has_string(&vars, "double"));
-    assert!(has_string(&vars, "single"));
+    assert!(has_char_row(&vars, "double"));
+    assert!(has_char_row(&vars, "single"));
 }
 
 #[test]
@@ -1013,8 +1020,8 @@ fn binornd_integer_extensions_cover_every_class_input_position_and_single_output
     .expect("binornd integer extension script");
     assert!(has_num(&vars, 16.0));
     assert!(has_num(&vars, 32.0));
-    assert!(has_string(&vars, "double"));
-    assert!(has_string(&vars, "single"));
+    assert!(has_char_row(&vars, "double"));
+    assert!(has_char_row(&vars, "single"));
 }
 
 #[test]
