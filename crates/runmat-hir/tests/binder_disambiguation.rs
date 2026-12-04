@@ -93,7 +93,14 @@ fn selected_bare_constructor_uses_dynamic_call_without_shadowing_local_bindings(
     }];
     let selected = LoweringContext::empty().with_selected_bare_calls(&names);
     let ast = parse("g = selected_bare_probe; h = selected_bare_probe();").unwrap();
-    assert!(lower(&ast, &LoweringContext::empty()).is_err());
+    // Without the selection the bare name is still a call: an unbound name is
+    // looked up when the statement runs, as in MATLAB.
+    let unselected = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert!(unselected.hir_index.calls.iter().any(|call| {
+        matches!(call.kind, runmat_hir::CallKind::Dynamic)
+            && call.name.0.len() == 1
+            && call.name.0[0].0 == "selected_bare_probe"
+    }));
     let assembly = lower(&ast, &selected).unwrap().assembly;
     let body = &assembly.functions[assembly.entrypoints[0].target.0]
         .body

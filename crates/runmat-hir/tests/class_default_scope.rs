@@ -31,8 +31,15 @@ fn class_only_defaults_have_module_scope_without_a_callable_entrypoint() {
 }
 
 #[test]
-fn undeclared_class_default_variable_is_a_semantic_error() {
+fn undeclared_class_default_name_lowers_to_a_run_time_name_lookup() {
+    // MATLAB evaluates a property default when the class loads; an unbound
+    // name there is a function lookup, so it resolves at run time.
     let ast = parse("classdef Defaults\n properties\n value = unboundDefaultInput;\n end\nend")
         .expect("class syntax");
-    assert!(lower(&ast, &LoweringContext::empty()).is_err());
+    let result = lower(&ast, &LoweringContext::empty()).expect("class defaults");
+    assert!(result.hir_index.calls.iter().any(|call| {
+        matches!(call.kind, runmat_hir::CallKind::Dynamic)
+            && call.name.0.len() == 1
+            && call.name.0[0].0 == "unboundDefaultInput"
+    }));
 }

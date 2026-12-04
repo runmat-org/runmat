@@ -3,6 +3,18 @@ use runmat_hir::{
 };
 use runmat_parser::parse;
 
+/// A name no compile-time resolver binds lowers to a bare dynamic call that
+/// resolves when the statement runs, as MATLAB resolves it then against the
+/// path and current folder ("Unrecognized function or variable" if nothing
+/// matches).
+fn is_run_time_name_lookup(result: &runmat_hir::LoweringResult, name: &str) -> bool {
+    result.hir_index.calls.iter().any(|call| {
+        matches!(call.kind, runmat_hir::CallKind::Dynamic)
+            && call.name.0.len() == 1
+            && call.name.0[0].0 == name
+    })
+}
+
 fn lower_assembly(src: &str) -> HirAssembly {
     let ast = parse(src).unwrap();
     lower(&ast, &LoweringContext::empty()).unwrap().assembly
@@ -50,9 +62,10 @@ fn lower_simple_assignments() {
 }
 
 #[test]
-fn error_on_undefined_variable() {
+fn undefined_name_lowers_to_a_run_time_name_lookup() {
     let ast = parse("y=x").unwrap();
-    assert!(lower(&ast, &LoweringContext::empty()).is_err());
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert!(is_run_time_name_lookup(&result, "x"));
 }
 
 #[test]
@@ -111,9 +124,10 @@ fn function_output_reuses_param_binding_when_names_match() {
 }
 
 #[test]
-fn undefined_variable_in_function_errors() {
+fn undefined_name_in_function_lowers_to_a_run_time_name_lookup() {
     let ast = parse("function y=f(); y=z; end").unwrap();
-    assert!(lower(&ast, &LoweringContext::empty()).is_err());
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert!(is_run_time_name_lookup(&result, "z"));
 }
 
 #[test]
