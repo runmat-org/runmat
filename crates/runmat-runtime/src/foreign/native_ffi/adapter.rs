@@ -81,9 +81,9 @@ pub use project_replacement::{
 pub use project_retirement::VerifiedNativeProjectRetirement;
 
 #[cfg(test)]
-use call::requested_output_sequence;
-#[cfg(test)]
 use call::nargout_zero_selection;
+#[cfg(test)]
+use call::requested_output_sequence;
 pub(crate) use call::{is_callable, isolated_callback_value};
 use direct_snapshot::DirectNativeSnapshot;
 use pointer_view::{

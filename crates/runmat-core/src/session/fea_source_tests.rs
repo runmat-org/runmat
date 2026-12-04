@@ -136,10 +136,7 @@ fn without_a_kernel_or_provider_the_reason_is_given_before_any_read() {
     let part_study = MISSING_PART_STUDY.replace("does_not_exist", "skid");
     let provider = project(&[
         (study, part_study.as_bytes()),
-        (
-            "/project/simulation/skid.part",
-            b"part skid {}\n",
-        ),
+        ("/project/simulation/skid.part", b"part skid {}\n"),
     ]);
     let result = full_check(provider, study);
     let messages = messages(&result);

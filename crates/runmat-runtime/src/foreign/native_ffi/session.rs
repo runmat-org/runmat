@@ -98,10 +98,16 @@ impl NativeFfiSessionState {
             .values()
             .any(|other| Rc::ptr_eq(&other.library, &entry.library));
         if !still_loaded {
-            release_library_pointers(&mut self.pointers, &entry.library, |pointer| match pointer {
-                PointerEntry::CallerOwned { library, .. } => PointerLibrary::Detachable(library),
-                PointerEntry::Opaque { library, .. } => PointerLibrary::Required(library),
-            });
+            release_library_pointers(
+                &mut self.pointers,
+                &entry.library,
+                |pointer| match pointer {
+                    PointerEntry::CallerOwned { library, .. } => {
+                        PointerLibrary::Detachable(library)
+                    }
+                    PointerEntry::Opaque { library, .. } => PointerLibrary::Required(library),
+                },
+            );
         }
         Some(entry)
     }

@@ -1949,11 +1949,7 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
                         // publishes no name for it, so a name selection in
                         // that file takes the leased body, never a numeric ID
                         // in the current registry.
-                        let source = scoped_local_facts
-                            .get(&caller)?
-                            .source
-                            .as_ref()?
-                            .source_id;
+                        let source = scoped_local_facts.get(&caller)?.source.as_ref()?.source_id;
                         let local = scoped_local_facts
                             .values()
                             .filter(|candidate| {
