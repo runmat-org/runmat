@@ -331,6 +331,22 @@ impl WorkspaceAccess for NativeAccess {
         })
     }
     fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        // A writable scope creates its root when it opens. The root holds the
+        // journal, so it is never a write target, but asking for it succeeds.
+        if path
+            .components()
+            .all(|part| matches!(part, std::path::Component::CurDir))
+        {
+            return self.access(true, || {
+                if !self.writable {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "workspace access is read-only",
+                    ));
+                }
+                self.path(path, false).map(|_| ())
+            });
+        }
         self.access(true, || std::fs::create_dir_all(self.path(path, true)?))
     }
     fn remove_file(&self, path: &Path) -> io::Result<()> {

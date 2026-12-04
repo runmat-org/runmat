@@ -195,6 +195,13 @@ impl SandboxFsProvider {
         &self.root
     }
 
+    /// The directory whose `.artifacts` journal serializes this view's writes.
+    /// A private staging view uses its staged scope, the same journal its
+    /// scoped workspace access uses and its publication leaves out.
+    fn journal_root(&self) -> &Path {
+        self.private_staging_root.as_deref().unwrap_or(&self.root)
+    }
+
     fn resolve(&self, path: &Path) -> PathBuf {
         let mut segments: Vec<OsString> = Vec::new();
         for component in path.components() {
@@ -448,9 +455,9 @@ impl FsProvider for SandboxFsProvider {
         let target = self.resolve(path);
         let writable =
             flags.write || flags.append || flags.truncate || flags.create || flags.create_new;
-        let _guard = crate::workspace_native::guard(&self.root, writable)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), writable)?;
         if writable {
-            crate::workspace_native::protected(&self.root, &target)?;
+            crate::workspace_native::protected(self.journal_root(), &target)?;
         } else {
             crate::workspace_native::ensure_no_symlink(&self.root, &target)?;
         }
@@ -479,7 +486,7 @@ impl FsProvider for SandboxFsProvider {
     }
 
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        let _guard = crate::workspace_native::guard(&self.root, false)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), false)?;
         let target = self.resolve(path);
         crate::workspace_native::ensure_no_symlink(&self.root, &target)?;
         fs::read(target)
@@ -527,9 +534,9 @@ impl FsProvider for SandboxFsProvider {
     }
 
     async fn write(&self, path: &Path, data: &[u8]) -> io::Result<()> {
-        let _guard = crate::workspace_native::guard(&self.root, true)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), true)?;
         let target = self.resolve(path);
-        crate::workspace_native::protected(&self.root, &target)?;
+        crate::workspace_native::protected(self.journal_root(), &target)?;
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -537,9 +544,9 @@ impl FsProvider for SandboxFsProvider {
     }
 
     async fn remove_file(&self, path: &Path) -> io::Result<()> {
-        let _guard = crate::workspace_native::guard(&self.root, true)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), true)?;
         let target = self.resolve(path);
-        crate::workspace_native::protected(&self.root, &target)?;
+        crate::workspace_native::protected(self.journal_root(), &target)?;
         if target.exists() {
             fs::remove_file(target)?;
         }
@@ -547,14 +554,14 @@ impl FsProvider for SandboxFsProvider {
     }
 
     async fn metadata(&self, path: &Path) -> io::Result<FsMetadata> {
-        let _guard = crate::workspace_native::guard(&self.root, false)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), false)?;
         let target = self.resolve(path);
         crate::workspace_native::ensure_no_symlink(&self.root, &target)?;
         fs::metadata(target).map(FsMetadata::from)
     }
 
     async fn symlink_metadata(&self, path: &Path) -> io::Result<FsMetadata> {
-        let _guard = crate::workspace_native::guard(&self.root, false)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), false)?;
         let target = self.resolve(path);
         if let Some(parent) = target
             .parent()
@@ -566,7 +573,7 @@ impl FsProvider for SandboxFsProvider {
     }
 
     async fn read_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>> {
-        let _guard = crate::workspace_native::guard(&self.root, false)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), false)?;
         let target = self.resolve(path);
         crate::workspace_native::ensure_no_symlink(&self.root, &target)?;
         let entries = fs::read_dir(&target)?;
@@ -579,7 +586,7 @@ impl FsProvider for SandboxFsProvider {
     }
 
     async fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
-        let _guard = crate::workspace_native::guard(&self.root, false)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), false)?;
         let target = self.resolve(path);
         let real = fs::canonicalize(target)?;
         if !real.starts_with(&self.root) {
@@ -592,34 +599,34 @@ impl FsProvider for SandboxFsProvider {
     }
 
     async fn create_dir(&self, path: &Path) -> io::Result<()> {
-        let _guard = crate::workspace_native::guard(&self.root, true)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), true)?;
         let target = self.resolve(path);
-        crate::workspace_native::protected(&self.root, &target)?;
+        crate::workspace_native::protected(self.journal_root(), &target)?;
         fs::create_dir(&target)
     }
 
     async fn create_dir_all(&self, path: &Path) -> io::Result<()> {
-        let _guard = crate::workspace_native::guard(&self.root, true)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), true)?;
         let target = self.resolve(path);
         if target.is_dir() {
             crate::workspace_native::ensure_no_symlink(&self.root, &target)?;
             return Ok(());
         }
-        crate::workspace_native::protected(&self.root, &target)?;
+        crate::workspace_native::protected(self.journal_root(), &target)?;
         fs::create_dir_all(&target)
     }
 
     async fn remove_dir(&self, path: &Path) -> io::Result<()> {
-        let _guard = crate::workspace_native::guard(&self.root, true)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), true)?;
         let target = self.resolve(path);
-        crate::workspace_native::protected(&self.root, &target)?;
+        crate::workspace_native::protected(self.journal_root(), &target)?;
         fs::remove_dir(&target)
     }
 
     async fn remove_dir_all(&self, path: &Path) -> io::Result<()> {
-        let _guard = crate::workspace_native::guard(&self.root, true)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), true)?;
         let target = self.resolve(path);
-        crate::workspace_native::protected(&self.root, &target)?;
+        crate::workspace_native::protected(self.journal_root(), &target)?;
         if target.exists() {
             fs::remove_dir_all(&target)?;
         }
@@ -627,11 +634,11 @@ impl FsProvider for SandboxFsProvider {
     }
 
     async fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        let _guard = crate::workspace_native::guard(&self.root, true)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), true)?;
         let src = self.resolve(from);
         let dst = self.resolve(to);
-        crate::workspace_native::protected(&self.root, &src)?;
-        crate::workspace_native::protected(&self.root, &dst)?;
+        crate::workspace_native::protected(self.journal_root(), &src)?;
+        crate::workspace_native::protected(self.journal_root(), &dst)?;
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -639,27 +646,27 @@ impl FsProvider for SandboxFsProvider {
     }
 
     async fn rename_replace(&self, from: &Path, to: &Path) -> io::Result<()> {
-        let _guard = crate::workspace_native::guard(&self.root, true)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), true)?;
         let source = self.resolve(from);
         let destination = self.resolve(to);
-        crate::workspace_native::protected(&self.root, &source)?;
-        crate::workspace_native::protected(&self.root, &destination)?;
+        crate::workspace_native::protected(self.journal_root(), &source)?;
+        crate::workspace_native::protected(self.journal_root(), &destination)?;
         crate::native::rename::replace(&source, &destination)
     }
 
     async fn set_readonly(&self, path: &Path, readonly: bool) -> io::Result<()> {
-        let _guard = crate::workspace_native::guard(&self.root, true)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), true)?;
         let target = self.resolve(path);
-        crate::workspace_native::protected(&self.root, &target)?;
+        crate::workspace_native::protected(self.journal_root(), &target)?;
         let mut perms = fs::metadata(&target)?.permissions();
         perms.set_readonly(readonly);
         fs::set_permissions(target, perms)
     }
 
     async fn atomic_create_new(&self, path: &Path, bytes: &[u8]) -> io::Result<AtomicCreateResult> {
-        let _guard = crate::workspace_native::guard(&self.root, true)?;
+        let _guard = crate::workspace_native::guard(self.journal_root(), true)?;
         let target = self.resolve(path);
-        crate::workspace_native::protected(&self.root, &target)?;
+        crate::workspace_native::protected(self.journal_root(), &target)?;
         let parent = target.parent().ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
