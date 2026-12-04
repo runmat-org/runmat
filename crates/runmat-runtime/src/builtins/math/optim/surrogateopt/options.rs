@@ -108,7 +108,7 @@ impl Options {
             .ok_or_else(|| invalid("invalid Display option"))?;
         let checkpoint = get(Field::CheckpointFile)
             .map(|v| {
-                crate::builtins::common::validation::value_text_scalar_string(v)
+                crate::builtins::common::validation::value_text_scalar_or_empty_char_string(v)
                     .ok_or_else(|| invalid("CheckpointFile must be scalar text"))
             })
             .transpose()?

@@ -162,6 +162,15 @@ async fn read_member_sequence_in_scope(
             )
             .await
         }
+        Value::Object(object)
+            if super::meta_class::meta_property_default_read_error(&object, field.as_str())
+                .is_some() =>
+        {
+            Err(
+                super::meta_class::meta_property_default_read_error(&object, field.as_str())
+                    .expect("checked missing default"),
+            )
+        }
         base => load_scalar_member_with_context(
             context,
             base,

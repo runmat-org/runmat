@@ -2208,7 +2208,7 @@ end
         };
         assert_eq!(
             runmat_runtime::execution::value_codec::decode_inline_value(value).unwrap(),
-            runmat_value::Value::String("remote_spmd".into()),
+            runmat_value::Value::CharArray(runmat_value::CharArray::literal("remote_spmd")),
             "remote rank {} resolved a different source after transport",
             result.rank.0
         );

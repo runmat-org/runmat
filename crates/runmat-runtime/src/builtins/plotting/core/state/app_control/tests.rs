@@ -6320,6 +6320,7 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
     let _registry = lock_plot_test_registry();
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
+        let _clean_exit = crate::builtins::plotting::state::ResetPlotStateOnDrop;
         let host = Rc::new(Host::default());
         let deletions = Rc::new(Cell::new(0));
         let runtime =
@@ -7271,6 +7272,7 @@ fn application_data_round_trips_on_app_controls_and_menus() {
     let _registry = lock_plot_test_registry();
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
+        let _clean_exit = crate::builtins::plotting::state::ResetPlotStateOnDrop;
         let runtime =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
         let limit = std::num::NonZeroUsize::new(8).unwrap();

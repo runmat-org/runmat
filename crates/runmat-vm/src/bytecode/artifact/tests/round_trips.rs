@@ -145,11 +145,13 @@ stored = plan.run(end);
         .collect::<Vec<_>>();
     assert_eq!(dotted, [&[0][..], &[][..]]);
     assert_eq!(
-        compile("out = plan.run(Skip={\"a\"});").artifact_revision,
+        // `plan` is a variable here, so `plan.run(...)` is a dotted
+        // invocation; an unknown `plan` would name a package function.
+        compile("plan = 1;\nout = plan.run(Skip={\"a\"});").artifact_revision,
         InstructionWireRevision::AuthoredArguments,
     );
     assert_eq!(
-        compile("out = plan.run(end);").artifact_revision,
+        compile("plan = 1;\nout = plan.run(end);").artifact_revision,
         InstructionWireRevision::default(),
     );
     assert_eq!(encode_interpreter_script_v2(&decoded).unwrap(), encoded);

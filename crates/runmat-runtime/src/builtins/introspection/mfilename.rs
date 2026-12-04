@@ -118,7 +118,7 @@ fn dispatch_mfilename_arguments(
             .map(|identity| identity.display_name().to_owned())
             .unwrap_or_default(),
     };
-    Ok(Value::string(result))
+    Ok(Value::CharArray(runmat_value::CharArray::literal(&result)))
 }
 
 #[runmat_macros::runtime_builtin(
@@ -136,6 +136,10 @@ pub fn mfilename_builtin_registered(
 mod tests {
     use super::*;
 
+    fn char_row(text: &str) -> Value {
+        Value::CharArray(runmat_value::CharArray::literal(text))
+    }
+
     #[test]
     fn mfilename_uses_source_context_name() {
         let _guard = crate::source_context::replace_current_source_context(
@@ -143,7 +147,7 @@ mod tests {
             Some("name = mfilename();"),
         );
         let value = dispatch_mfilename(Vec::new()).expect("mfilename succeeds");
-        assert_eq!(value, Value::String("demo_file".to_string().into()));
+        assert_eq!(value, char_row("demo_file"));
     }
 
     #[test]
@@ -154,7 +158,7 @@ mod tests {
         );
         let value = dispatch_mfilename(vec![Value::String("fullpath".to_string().into())])
             .expect("mfilename fullpath succeeds");
-        assert_eq!(value, Value::String("/tmp/demo_file".to_string().into()));
+        assert_eq!(value, char_row("/tmp/demo_file"));
     }
 
     #[test]
@@ -165,15 +169,15 @@ mod tests {
         );
         assert_eq!(
             dispatch_mfilename(vec![Value::from("class")]).expect("class mode"),
-            Value::String(String::new().into()),
+            char_row(""),
         );
         assert_eq!(
             dispatch_mfilename(vec![Value::from("unsupported")]).expect("default mode"),
-            Value::String("probe".into()),
+            char_row("probe"),
         );
         assert_eq!(
             dispatch_mfilename(vec![Value::Num(7.0)]).expect("non-text default mode"),
-            Value::String("probe".into()),
+            char_row("probe"),
         );
         let error = dispatch_mfilename(vec![Value::from("class"), Value::from("fullpath")])
             .expect_err("two options");
@@ -214,12 +218,12 @@ mod tests {
         assert_eq!(current.text.as_ref(), "mfilename()");
         assert_eq!(
             dispatch_mfilename(Vec::new()).expect("mfilename succeeds"),
-            Value::String("outer_file".to_string().into())
+            char_row("outer_file")
         );
         assert_eq!(
             dispatch_mfilename(vec![Value::String("fullpath".to_string().into())])
                 .expect("mfilename fullpath succeeds"),
-            Value::String("/project/outer_file".to_string().into())
+            char_row("/project/outer_file")
         );
     }
 }

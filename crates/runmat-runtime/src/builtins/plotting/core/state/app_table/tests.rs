@@ -1201,6 +1201,7 @@ fn selected_table_data_set_replaces_data_and_preview_and_ends_data_waits() {
     let _registry = lock_plot_test_registry();
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
+        let _clean_exit = crate::builtins::plotting::state::ResetPlotStateOnDrop;
         let host = Rc::new(Host::default());
         host.expected_tables.set(1);
         let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))

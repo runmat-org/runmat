@@ -62,7 +62,10 @@ fn forced_native_nested_functions_project_exact_debug_frames() {
         .expect("native nested call");
         let values = values.as_slice();
         assert_eq!(values[0], Value::String("nativeFrameInner".into()));
-        assert_eq!(values[2], Value::String("nativeFrames".into()));
+        assert_eq!(
+            values[2],
+            Value::CharArray(runmat_value::CharArray::literal("nativeFrames"))
+        );
         assert_eq!(
             frame_name(&values[1], 0),
             Some(&Value::String("nativeFrameInner".into()))
@@ -123,7 +126,7 @@ fn forced_native_companion_uses_its_admitted_file_not_primary() {
         );
         assert_eq!(
             values.as_slice()[1],
-            Value::String("nativeFrameCompanion".into())
+            Value::CharArray(runmat_value::CharArray::literal("nativeFrameCompanion"))
         );
         let frames = &values.as_slice()[2];
         assert_eq!(

@@ -31,6 +31,16 @@ pub fn value_is_text_scalar(value: &Value) -> bool {
     }
 }
 
+/// Text scalar or `''` (a 0x0 char, MATLAB's empty character vector) as an
+/// empty string. Options whose MATLAB value may be `''` (for example
+/// `CheckpointFile`) read through this.
+pub fn value_text_scalar_or_empty_char_string(value: &Value) -> Option<String> {
+    match value {
+        Value::CharArray(chars) if chars.shape() == [0, 0] => Some(String::new()),
+        _ => value_text_scalar_string(value),
+    }
+}
+
 /// Decode only the text-scalar forms admitted by `value_is_text_scalar`.
 /// Generic `String::try_from(Value)` also stringifies numbers and booleans,
 /// so it must not be used for a semantic text argument.

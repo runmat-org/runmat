@@ -132,4 +132,45 @@ mod tests {
         assert!(cobertura.contains("lines-covered=\"1\""));
         assert!(String::from_utf8_lossy(&first[3].bytes).contains("<!doctype html>"));
     }
+
+    #[test]
+    fn line_hits_count_the_times_the_line_ran() {
+        // `a = 1; b = 2;` inside a loop that runs three times: two statement
+        // sites on line 4, each counted three times.
+        let site = |id: &str, column: u32| CoverageSite {
+            id: id.into(),
+            counter_key: column.into(),
+            metric: CoverageMetric::Statement,
+            owner_identity: "root".into(),
+            relative_path: "loop.m".into(),
+            semantic_path: "loop".into(),
+            source_id: 0,
+            start_byte: 0,
+            end_byte: 5,
+            start_line: 4,
+            start_column: column,
+            end_line: 4,
+            end_column: column + 5,
+            instrumented: true,
+            unsupported_reason: None,
+        };
+        let coverage = CoverageAggregate {
+            program_revision: Some("program".into()),
+            sites: vec![site("a", 1), site("b", 8)],
+            counts: BTreeMap::from([("a".into(), 3), ("b".into(), 3)]),
+        };
+        let reports = render_coverage_reports(
+            &coverage,
+            &CoverageFilter::default(),
+            &[CoverageReportFormat::Cobertura, CoverageReportFormat::Lcov],
+        )
+        .unwrap();
+        let cobertura = String::from_utf8_lossy(&reports[0].bytes);
+        assert!(
+            cobertura.contains("<line number=\"4\" hits=\"3\""),
+            "{cobertura}"
+        );
+        let lcov = String::from_utf8_lossy(&reports[1].bytes);
+        assert!(lcov.contains("DA:4,3"), "{lcov}");
+    }
 }

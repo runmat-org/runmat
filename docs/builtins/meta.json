@@ -186509,7 +186509,7 @@
               "ty": "StringScalar",
               "arity": "Required",
               "default": null,
-              "description": "Host string scalar naming the lexical source or method class."
+              "description": "Character row vector naming the lexical source or method class; '' (0x0) when there is none."
             }
           ]
         },
@@ -186530,7 +186530,7 @@
               "ty": "StringScalar",
               "arity": "Required",
               "default": null,
-              "description": "Host string scalar naming the lexical source or method class."
+              "description": "Character row vector naming the lexical source or method class; '' (0x0) when there is none."
             }
           ]
         }

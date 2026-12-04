@@ -6,6 +6,9 @@ use crate::builtins::plotting::figure::theme;
 use crate::execution::RootedValue;
 use runmat_plot::plots::figure::FigureKind;
 
+/// A figure's Parent is the graphics root (`groot`, handle 0), as in MATLAB.
+const ROOT_HANDLE: f64 = 0.0;
+
 pub(super) fn name(figure: &runmat_plot::plots::Figure) -> &str {
     figure.name.as_deref().unwrap_or_default()
 }
@@ -161,7 +164,7 @@ fn render(
             st.insert("Type", Value::String("figure".into()));
             st.insert("CurrentAxes", current());
             st.insert("Children", children(axes));
-            st.insert("Parent", Value::Num(f64::NAN));
+            st.insert("Parent", Value::Num(ROOT_HANDLE));
             st.insert("Name", Value::string(name(figure.as_ref())));
             st.insert("NumberTitle", Value::Bool(figure.number_title));
             st.insert("Visible", Value::Bool(figure.visible));
@@ -185,7 +188,7 @@ fn render(
         Some("type") => Ok(Value::String("figure".into())),
         Some("currentaxes") => Ok(current()),
         Some("children") => Ok(children(axes)),
-        Some("parent") => Ok(Value::Num(f64::NAN)),
+        Some("parent") => Ok(Value::Num(ROOT_HANDLE)),
         Some("name") => Ok(Value::string(name(figure.as_ref()))),
         Some("numbertitle") => Ok(Value::Bool(figure.number_title)),
         Some("visible") => Ok(Value::Bool(figure.visible)),

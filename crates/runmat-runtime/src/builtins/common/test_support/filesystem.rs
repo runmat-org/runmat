@@ -53,6 +53,12 @@ pub fn unique_path(prefix: &str) -> std::path::PathBuf {
         .join(format!("{prefix}_{sequence}.tmp"))
 }
 
+/// What [`native_files`] returns: hold it for the test's duration.
+#[cfg(not(target_arch = "wasm32"))]
+pub type NativeFilesGuard = runmat_filesystem::ThreadProviderGuard;
+#[cfg(target_arch = "wasm32")]
+pub type NativeFilesGuard = ();
+
 /// Pin the native filesystem to the calling test thread. Tests that write real
 /// files and read them back through the Runtime use it so that another test
 /// installing a mock process-wide provider at the same time cannot redirect

@@ -5,7 +5,7 @@ const NAME: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::StringScalar,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Host string scalar naming the lexical source or method class.",
+    description: "Character row vector naming the lexical source or method class; '' (0x0) when there is none.",
 }];
 const OPTION: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "option",

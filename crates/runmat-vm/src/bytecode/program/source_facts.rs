@@ -291,6 +291,32 @@ impl FunctionRegistry {
         self.definition_dependency_owners(function).map(owners_arc)
     }
 
+    /// The top-level functions (primary and local) defined in one source,
+    /// by name. Text that `eval` runs from that source resolves these names
+    /// first, as MATLAB resolves local functions of the calling file.
+    pub(crate) fn source_function_names_in(
+        &self,
+        runtime: &runmat_runtime::context::RuntimeContext,
+        source: runmat_types::SourceId,
+    ) -> HashMap<String, FunctionId> {
+        let Some(source) =
+            runmat_runtime::source_context::issued_source_ref_in_context(runtime, source)
+        else {
+            return HashMap::new();
+        };
+        self.execution_source_group(runtime, source)
+            .into_iter()
+            .filter(|body| {
+                matches!(
+                    body.source_role,
+                    runmat_types::FunctionSourceRole::Primary
+                        | runmat_types::FunctionSourceRole::Local
+                )
+            })
+            .map(|body| (body.display_name.clone(), body.function))
+            .collect()
+    }
+
     /// Source members share one immutable owner graph. A retained view only
     /// enumerates definitions captured by that view, never published replacements.
     pub fn execution_source_group_facts_in(

@@ -11,6 +11,7 @@ enum Candidate {
 pub(super) enum StorageKind {
     Value,
     Handle,
+    ClassReference,
 }
 
 impl Candidate {
@@ -254,6 +255,11 @@ pub(super) fn validate_value(
     let (element_class, element_kind) = match value {
         Value::Object(object) => (object.class_name(), StorageKind::Value),
         Value::HandleObject(handle) => (handle.class_name.as_identity(), StorageKind::Handle),
+        // A meta.class array (for example a SuperclassList with several
+        // direct superclasses) holds class references.
+        Value::ClassRef(_) if class_name.is(runmat_types::standard::META_CLASS) => {
+            (class_name, StorageKind::ClassReference)
+        }
         _ => return Err("object array elements must be value or handle objects".into()),
     };
     if element_class != class_name {

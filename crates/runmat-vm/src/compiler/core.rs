@@ -3370,12 +3370,19 @@ impl Compiler {
                 Ok(())
             }
             MirRvalue::MetaClass(name) => {
+                // `?Name` is a meta.class value (MATLAB), or an empty
+                // meta.class array when no class of that name exists.
                 self.emit(Instr::LoadString(
                     name.0
                         .iter()
                         .map(|segment| segment.0.as_str())
                         .collect::<Vec<_>>()
                         .join("."),
+                ));
+                self.emit(Instr::CallBuiltinMulti(
+                    "metaclass_literal".to_string(),
+                    1,
+                    1,
                 ));
                 Ok(())
             }

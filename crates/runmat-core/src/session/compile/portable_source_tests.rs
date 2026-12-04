@@ -629,7 +629,7 @@ fn imported_unit_worker_projects_portable_source_before_builtin_dispatch() {
         assert_eq!(
             runmat_runtime::execution::value_codec::decode_inline_value(&outputs[0])
                 .expect("inline worker value"),
-            runmat_value::Value::String("worker_script".into())
+            runmat_value::Value::CharArray(runmat_value::CharArray::literal("worker_script"))
         );
     }
     let mut future_schema = envelope.clone();

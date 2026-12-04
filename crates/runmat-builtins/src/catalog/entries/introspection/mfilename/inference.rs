@@ -3,7 +3,7 @@ use crate::BuiltinCatalogEntry;
 use runmat_types::*;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let mut contract = CallContract::fixed(vec![ValueFact::scalar(ValueKindFact::String)]);
+    let mut contract = CallContract::fixed(vec![mfilename_output()]);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
@@ -18,4 +18,13 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         });
     }
     result
+}
+
+/// A character row, or `''` (0x0) without a lexical file or class.
+pub(super) fn mfilename_output() -> ValueFact {
+    ValueFact::proven(
+        ValueKindFact::Character,
+        ShapeFact::from(vec![None, None]),
+        StorageFact::Dense,
+    )
 }

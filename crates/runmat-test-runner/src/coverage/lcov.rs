@@ -27,8 +27,9 @@ pub(super) fn render(coverage: &CoverageAggregate) -> RenderedReport {
             match site.metric {
                 CoverageMetric::Function => functions.push((site, count)),
                 CoverageMetric::Statement => {
-                    let total = lines.entry(site.start_line).or_default();
-                    *total = total.saturating_add(count);
+                    // DA is the times the line ran, as in the Cobertura report.
+                    let hits = lines.entry(site.start_line).or_default();
+                    *hits = (*hits).max(count);
                 }
                 _ => {}
             }

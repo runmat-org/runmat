@@ -1446,7 +1446,16 @@ async fn eval_workspace_source(
         // A closure inside this source may be created only after earlier script
         // effects mutate path or workspace state. Source selection therefore
         // belongs to CreateSemanticClosure, never this eval-entry boundary.
-        let selected_sources = eval_static_selection::EvalSelectedSources::default();
+        let mut selected_sources = eval_static_selection::EvalSelectedSources::default();
+        // Names in the text resolve to the calling file's own functions
+        // (local functions included) before published ones, as in MATLAB.
+        // A file that `run` executes is its own scope and does not see them.
+        if let (Some(caller), false) = (
+            caller_source_id,
+            matches!(target_effect, WorkspaceEvalTargetEffect::RunFile { .. }),
+        ) {
+            selected_sources.names = function_registry.source_function_names_in(&runtime, caller);
+        }
         let Some(compiled) = compile_dynamic_workspace_eval_inner(DynamicEvalCompileRequest {
             builtin,
             ast: ast.as_ref(),

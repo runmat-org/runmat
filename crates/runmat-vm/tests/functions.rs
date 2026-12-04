@@ -2562,7 +2562,7 @@ fn mfilename_reads_current_source_context() {
     let stem_count = vars
         .iter()
         .filter(|value| {
-            matches!(value, runmat_value::Value::String(s) if s == "runmat_vm_mfilename_probe")
+            matches!(value, runmat_value::Value::CharArray(c) if c.row_string().as_deref() == Some("runmat_vm_mfilename_probe"))
         })
         .count();
     assert_eq!(
@@ -2571,7 +2571,7 @@ fn mfilename_reads_current_source_context() {
     );
     assert!(
         vars.iter().any(|v| {
-            matches!(v, runmat_value::Value::String(s) if s == "/tmp/runmat_vm_mfilename_probe")
+            matches!(v, runmat_value::Value::CharArray(c) if c.row_string().as_deref() == Some("/tmp/runmat_vm_mfilename_probe"))
         }),
         "expected full source path; vars={vars:?}"
     );

@@ -51,8 +51,10 @@ impl Policy {
 pub(crate) fn empty(value: &Value) -> bool {
     matches!(value, Value::Tensor(v) if v.is_empty())
 }
+/// Scalar text, including `''` (0x0 char), which MATLAB accepts as an empty
+/// character vector (for example `'CheckpointFile',''`).
 fn text(policy: Policy, value: &Value) -> BuiltinResult<String> {
-    crate::builtins::common::validation::value_text_scalar_string(value)
+    crate::builtins::common::validation::value_text_scalar_or_empty_char_string(value)
         .ok_or_else(|| policy.invalid("option requires scalar text"))
 }
 pub(crate) fn default_value(

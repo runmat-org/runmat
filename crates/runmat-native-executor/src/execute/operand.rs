@@ -257,17 +257,23 @@ pub(super) fn evaluate_rvalue(
                 })?;
             Ok(vec![state.arena.insert(value, Some(&state.runtime))?])
         }
-        MirRvalue::MetaClass(name) => Ok(vec![state.arena.insert(
-            Value::String(
-                name.0
-                    .iter()
-                    .map(|segment| segment.0.as_str())
-                    .collect::<Vec<_>>()
-                    .join(".")
-                    .into(),
-            ),
-            Some(&state.runtime),
-        )?]),
+        MirRvalue::MetaClass(name) => {
+            // `?Name` is a meta.class value (MATLAB), or an empty meta.class
+            // array when no class of that name exists.
+            let class_name = name
+                .0
+                .iter()
+                .map(|segment| segment.0.as_str())
+                .collect::<Vec<_>>()
+                .join(".");
+            let value = futures::executor::block_on(state.runtime.scope(
+                runmat_runtime::builtins::introspection::metaclass_literal::metaclass_literal_builtin(
+                    class_name,
+                ),
+            ))
+            .map_err(NativeExecutorError::from)?;
+            Ok(vec![state.arena.insert(value, Some(&state.runtime))?])
+        }
         MirRvalue::Colon => Ok(vec![state
             .arena
             .insert(Value::Num(0.0), Some(&state.runtime))?]),
