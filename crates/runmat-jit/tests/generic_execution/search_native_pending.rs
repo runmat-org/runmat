@@ -10,7 +10,7 @@ use runmat_accelerate_api::{
 use runmat_builtins::BuiltinAsyncBehavior;
 use runmat_native_executor::execute::{NativeInvocation, NativeInvocationStep};
 use runmat_runtime::source_context::ProgramSourceRecord;
-use runmat_value::{CellArray, HandleRef, Tensor};
+use runmat_value::{CellArray, HandleRef};
 use std::error::Error;
 use std::fmt;
 use std::sync::OnceLock;
@@ -468,24 +468,17 @@ fn compiled_statement_output_orders_once_and_roots_pending_gather() {
                         panic!("both statement outputs must complete exactly once");
                     };
                     assert_eq!(execution.outputs, vec![Value::Num(9.0)]);
-                    let expected_host = Value::Cell(
-                        CellArray::new(
-                            vec![
-                                Value::Tensor(Tensor::new(vec![1.0], vec![1, 1]).unwrap()),
-                                handle,
-                            ],
-                            1,
-                            2,
-                        )
-                        .unwrap(),
-                    );
+                    // Statement output uses the MATLAB Command Window cell
+                    // form: the size line above the braced elements.
+                    let expected_text =
+                        format!("input0 =\n  1×2 cell array\n    {{[1]}}    {{{handle}}}\n");
                     let entries = take_output();
                     assert_eq!(entries.len(), 2);
                     assert_eq!(
                         entries[0].stream,
                         runmat_runtime::console::ConsoleStream::Stdout
                     );
-                    assert_eq!(entries[0].text, format!("input0 =\n{expected_host}\n"));
+                    assert_eq!(entries[0].text, expected_text);
                     assert_eq!(
                         entries[1].stream,
                         runmat_runtime::console::ConsoleStream::Stdout

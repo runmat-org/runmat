@@ -326,12 +326,12 @@ fn compiled_portfolio_plot_frontier() {
 #[test]
 fn compiled_portfolio_display() {
     // The property list of the Portfolio reference page, in its order;
-    // solver settings stay hidden. Sizes use RunMat's `4x1` summary.
+    // solver settings stay hidden. Sizes use MATLAB's `4×1` summary.
     run(r#"
         p = Portfolio('AssetMean', m, 'AssetCovar', C);
         s = evalc('p');
         assert(contains(s, "Portfolio with properties:"));
-        assert(contains(s, "AssetMean: [4x1 double]") && contains(s, "NumAssets: 4"));
+        assert(contains(s, "AssetMean: [4×1 double]") && contains(s, "NumAssets: 4"));
         assert(strfind(s, "BuyCost") < strfind(s, "AssetMean") && strfind(s, "AssetMean") < strfind(s, "BoundType"));
         assert(~contains(s, "solverType"));
     "#);
