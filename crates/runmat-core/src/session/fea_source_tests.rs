@@ -138,7 +138,7 @@ fn without_a_kernel_or_provider_the_reason_is_given_before_any_read() {
         (study, part_study.as_bytes()),
         (
             "/project/simulation/skid.part",
-            b"runmat 0.7\nstd 1\n\npart skid {}\n",
+            b"part skid {}\n",
         ),
     ]);
     let result = full_check(provider, study);
@@ -175,7 +175,7 @@ fn a_part_study_checks_valid_on_an_installed_study_geometry_provider() {
         ),
         (
             "/project/plate.part",
-            b"runmat 0.7\nstd 1\n\npart plate {\n    feature s = import(source = \"./plate.step\", digest = plate_step)\n}\n",
+            b"part plate {\n    feature s = import(source = \"./plate.step\", digest = plate_step)\n}\n",
         ),
         ("/project/plate.step", step),
     ];
