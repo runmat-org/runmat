@@ -11,7 +11,7 @@ use std::sync::Arc;
 use runmat_execution_runner_native::{
     execute_checked_fea_locally, LocalFeaExecution, LocalFeaExecutionOptions,
 };
-use runmat_filesystem::{CapturedIo, FsProvider, MemoryFsProvider, SandboxFsProvider};
+use runmat_filesystem::{FsProvider, MemoryFsProvider, SandboxFsProvider};
 use runmat_runtime::analysis::{
     storage::{configure_artifact_store, AnalysisArtifactStoreConfig},
     FeaCheckStatus, FeaRootSelector, FeaRuntimeConfig,
@@ -20,51 +20,21 @@ use runmat_runtime::analysis::{
 #[path = "large_publication.rs"]
 pub(super) mod large_publication;
 
-/// A project server: capture and conditional publication go to an in-memory
-/// authority. Its sandbox refuses direct workspace access.
-struct FakeTransactionServer(Arc<MemoryFsProvider>);
+#[path = "transaction_server.rs"]
+mod transaction_server;
+use transaction_server::TransactionServer;
 
-#[async_trait::async_trait(?Send)]
-impl CapturedIo for FakeTransactionServer {
-    async fn lookup_workspace_publication(
-        &self,
-        request: &runmat_filesystem::workspace::WorkspacePublicationRequest,
-    ) -> std::io::Result<Option<runmat_filesystem::workspace::WorkspacePublicationOutcome>> {
-        self.0.lookup_workspace_publication(request).await
-    }
-    async fn capture_workspace(
-        &self,
-        request: runmat_filesystem::workspace::WorkspaceCaptureRequest,
-    ) -> std::io::Result<runmat_filesystem::workspace::WorkspaceSnapshot> {
-        self.0.capture_workspace(request).await
-    }
-    async fn publish_workspace(
-        &self,
-        request: runmat_filesystem::workspace::WorkspacePublicationRequest,
-        budget: runmat_filesystem::workspace::WorkspaceBudget,
-    ) -> std::io::Result<runmat_filesystem::workspace::WorkspacePublicationOutcome> {
-        self.0.publish_workspace(request, budget).await
-    }
-    async fn read_version(
-        &self,
-        _path: &Path,
-        _version: &str,
-        _size: u64,
-        _snapshot: &str,
-    ) -> std::io::Result<Vec<u8>> {
-        Err(std::io::ErrorKind::Unsupported.into())
-    }
-    async fn publish_output(
-        &self,
-        _path: &Path,
-        _data: &[u8],
-        _expected: Option<&str>,
-    ) -> std::io::Result<String> {
-        Err(std::io::ErrorKind::Unsupported.into())
-    }
-    async fn remove_output(&self, _path: &Path, _expected: &str) -> std::io::Result<()> {
-        Err(std::io::ErrorKind::Unsupported.into())
-    }
+/// A shared cloud project: the result store's provider refuses direct access,
+/// and the project server commits through scoped workspace streaming, the
+/// only publication path a 0.7.3 remote provider has.
+fn cloud_project(cache: PathBuf, server: Arc<MemoryFsProvider>) -> Arc<dyn FsProvider> {
+    Arc::new(
+        SandboxFsProvider::new(cache)
+            .unwrap()
+            .with_captured_io(Arc::new(TransactionServer::new(server)))
+            .with_workspace_transfer_prefix("/".to_owned())
+            .unwrap(),
+    )
 }
 
 /// Reads and writes of the result store under test.
@@ -146,11 +116,7 @@ pub(super) async fn run() {
         .create_dir_all(Path::new("/.artifacts"))
         .await
         .unwrap();
-    let sandbox: Arc<dyn FsProvider> = Arc::new(
-        SandboxFsProvider::new(project.join("sandbox-cache"))
-            .unwrap()
-            .with_captured_io(Arc::new(FakeTransactionServer(server.clone()))),
-    );
+    let sandbox = cloud_project(project.join("sandbox-cache"), server.clone());
     exercise(
         "transaction provider",
         &source,

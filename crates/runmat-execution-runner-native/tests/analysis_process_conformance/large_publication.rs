@@ -30,11 +30,7 @@ pub(in super::super) async fn run() {
         .create_dir_all(Path::new("/.artifacts"))
         .await
         .unwrap();
-    let sandbox: Arc<dyn FsProvider> = Arc::new(
-        SandboxFsProvider::new(project.join("sandbox-cache"))
-            .unwrap()
-            .with_captured_io(Arc::new(FakeTransactionServer(server.clone()))),
-    );
+    let sandbox = cloud_project(project.join("sandbox-cache"), server.clone());
     publish_large(
         "large transaction provider",
         &source,
