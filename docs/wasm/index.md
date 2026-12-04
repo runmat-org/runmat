@@ -115,9 +115,22 @@ Common choices:
 | `createInMemoryFsProvider` | Tests, examples, and ephemeral sessions. |
 | `createIndexedDbFsHandle` / `createIndexedDbFsProvider` | Browser persistence. |
 | `createDefaultFsProvider` | IndexedDB with memory fallback. |
-| `createRemoteFsProvider` | HTTP-backed file operations for hosted workspaces or object stores. |
+| `createRemoteFsProvider` | A RunMat cloud project's files, through the RunMat server (`baseUrl` is the project's API base, for example `https://api.runmat.com/v1/projects/PROJECT_ID`; options `authToken`, `headers`, `chunkBytes`, `timeoutMs`). |
 
 The provider contract covers reads, writes, metadata, directory listing, deletion, rename, and related file operations used by MATLAB-compatible I/O builtins.
+
+### Remote locations
+
+File functions also read and write `s3://`, `gs://`, `wasbs://`, `hdfs://`, `runmat-server://` and `http(s)://` locations in the browser, whatever provider is installed. Pass the settings these locations need as `remoteLocations`:
+
+```ts
+const session = await initRunMat({
+  remoteLocations: { serverUrl, token, projectId, azureSasToken, webhdfsUrl, hadoopUserName }
+});
+session.setRemoteLocations({ serverUrl, token, projectId: nextProjectId });
+```
+
+Every field is optional. `serverUrl`, `token` and `projectId` let the RunMat server sign `s3://` and `gs://` requests and serve `runmat-server://`. `setRemoteLocations(null)` clears the settings. See [Read and Write Remote Data](/docs/runtime/fs/remote-data#credentials-in-the-browser) for each field and the CORS rules each bucket needs.
 
 ## Streams And Interaction
 

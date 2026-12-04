@@ -490,6 +490,10 @@
       "path": "docs/fs/index.md"
     },
     {
+      "id": "doc:runtime/fs/remote-data",
+      "path": "docs/fs/remote-data.md"
+    },
+    {
       "id": "doc:runtime/fs/datasets",
       "path": "docs/fs/datasets.md"
     },
