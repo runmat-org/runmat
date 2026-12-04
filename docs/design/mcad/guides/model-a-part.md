@@ -157,7 +157,7 @@ Evaluate's Mass properties command weighs the plate from its material's density:
 settings = { units = ips, standard = asme, tolerance = medium, decimals = 3 }
 ```
 
-- **Units**: Mass properties and Measure read in millimeter, gram, second (`mmgs`); meter, kilogram, second (`mks`); or inch, pound, second (`ips`). The model stays in SI, so changing the units changes no geometry.
+- **Units**: Mass properties and Measure read in millimeter, gram, second (`mmgs`); meter, kilogram, second (`mks`); or inch, pound, second (`ips`). The part file stores every value in SI units, so changing the display units changes no geometry.
 - **Decimals**: readouts round to this many decimal places. Without it they keep six significant digits.
 - **Drafting standard**: the standard the part's 3D annotations follow, `iso` or `asme` (ASME Y14.5). ASME Y14.5-2018 withdrew the concentricity and symmetry tolerances, so on an ASME part each GD&T tolerance with one of them is reported in the editor's bottom strip.
 - **General tolerance**: the ISO 2768-1 class (`fine`, `medium`, `coarse` or `very_coarse`, the standard's f, m, c and v) for dimensions written without a tolerance. Measure lists it under a distance. A 100 mm distance in class m reads `± 0.3 mm (ISO 2768-m)`, the deviation ISO 2768-1 Table 1 gives for nominal sizes over 30 mm up to 120 mm.
