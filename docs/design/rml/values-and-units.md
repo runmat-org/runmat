@@ -50,7 +50,7 @@ model bracket(region body : region<solid>, region pad : region<face>) {
 
 ## Inputs
 
-An input is a parameter of the design. Configurations, runs and sweeps set inputs without editing the rest of the file.
+An input is a parameter of the part, assembly, circuit or study that declares it. Configurations, runs and sweeps set inputs without editing the rest of the file.
 
 ```part
 part spacer {

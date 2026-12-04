@@ -12,7 +12,7 @@ A drawing holds sheet formats and sheets. Each sheet holds its views of a part o
 
 ## What it connects to
 
-A drawing imports the parts and assemblies its views show and names each one with `model = <name>`. Views and dimensions follow the model when it changes.
+A drawing imports the parts and assemblies its views show and names each one with `model = <name>`. When a part or assembly changes, the views and dimensions that show it update to match.
 
 ## Read next
 

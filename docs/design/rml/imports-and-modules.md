@@ -4,7 +4,7 @@ keywords: [.fea modules, material import, composition, source identity, modules,
 ---
 # Imports, modules and materials
 
-A RunMat Model Language (RML) file names the other designs, materials and modules it uses through imports at the top of the file: `import { plate } from "./plate.part"`. The path names the file that declares the design, or a folder that holds it. An assembly then places the design with `instance <name> : plate = { … }`, and a drawing shows it with `model = plate`. Every `.m` function in a file's folder can still be called with no import.
+A RunMat Model Language (RML) file names the other parts, assemblies, materials and modules it uses through imports at the top of the file: `import { plate } from "./plate.part"`. The path names the file that declares the part, or a folder that holds it. An assembly then places the part with `instance <name> : plate = { … }`, and a drawing shows it with `model = plate`. Every `.m` function in a file's folder can still be called with no import.
 
 ## One folder
 
@@ -338,7 +338,7 @@ geometry arm {
 
 A `.part` or `.assembly` path imports the design that file declares, and the import must list that design's name. `arm_study.assembly` declares `assembly arm_study`, so the import lists `arm_study`. With `as`, the geometry uses the local name: `import { arm_study as arm } from "./arm_study.assembly"` and `design = arm`. The geometry's `design` field takes the name, not a path, and the geometry writes no `units`.
 
-A design import binds the name in the importing file only. Another `.fea` file that needs the design imports it from its `.part` or `.assembly` file. 0.7.2 files named the design file with `file = "./arm_study.assembly"`. That form is an error in 0.7.3, and the message gives the import and `design` field to write. STEP, IGES and BREP files keep `file = "…"`. See [Parts and assemblies](/docs/simulation/geometry#parts-and-assemblies) for how the study reads the design.
+A design import binds the name in the importing file only. Another `.fea` file that needs the same part or assembly imports it from its `.part` or `.assembly` file. 0.7.2 files named the design file with `file = "./arm_study.assembly"`. That form is an error in 0.7.3, and the message gives the import and `design` field to write. STEP, IGES and BREP files keep `file = "…"`. See [Parts and assemblies](/docs/simulation/geometry#parts-and-assemblies) for how the study reads the part or assembly.
 
 ### Composition is explicit
 

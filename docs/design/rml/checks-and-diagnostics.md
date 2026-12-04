@@ -4,7 +4,7 @@ keywords: [diagnostics, .fea diagnostics, runmat check, runmat plan, logical pla
 ---
 # Checks and diagnostics
 
-The editor checks a RunMat Model Language (RML) file on every change, and the agent and the command line run the same check. A check regenerates the design: a part rebuilds its feature history, an assembly resolves its occurrences and solves its mates, a drawing compiles against the models its views show, and a circuit elaborates and runs its electrical rules. The result lists every problem with where it is written and what it affects.
+The editor checks a RunMat Model Language (RML) file on every change, and the agent and the command line run the same check. A check regenerates what the file declares: a part rebuilds its feature history, an assembly resolves its occurrences and solves its mates, a drawing compiles against the models its views show, and a circuit elaborates and runs its electrical rules. The result lists every problem with where it is written and what it affects.
 
 ## What a diagnostic holds
 
@@ -211,7 +211,7 @@ than suppressing it downstream. Typical failures include:
 - a placement request unavailable to the selected procedure.
 
 For example, this assignment fails in a study: a material on a face declares a shell domain, and
-the model gives that shell no section or layup, so the solid body would be left without material:
+the study's `model` block gives that shell no section or layup, so the solid body would be left without material:
 
 ```fea
 model incorrect {

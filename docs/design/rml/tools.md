@@ -24,7 +24,7 @@ An agent works in three steps: read with `design.inspect` and `design.check`, ch
 
 ## Inputs for one run
 
-`design.inspect` with `set` answers a what-if without editing the design: the part regenerates with the given input values, and the rest of the file stays as written. An unknown name is an `unknown_input` error that lists the declared inputs. `design.export` takes `set` the same way, so a study's geometry can come from a part at chosen input values.
+`design.inspect` with `set` answers a what-if without editing the file: the part regenerates with the given input values, and the rest of the file stays as written. An unknown name is an `unknown_input` error that lists the declared inputs. `design.export` takes `set` the same way, so a study's geometry can come from a part at chosen input values.
 
 ## The command line
 
