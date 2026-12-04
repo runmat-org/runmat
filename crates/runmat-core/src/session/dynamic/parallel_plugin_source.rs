@@ -35,7 +35,7 @@ impl SelectedParallelPluginSource {
         revision: Digest,
     ) -> Result<Self, RuntimeError> {
         let leaf = class.display_name().rsplit('.').next();
-        if !path.is_absolute()
+        if !crate::diagnostic_path::source_path_is_absolute(&path)
             || path.extension().and_then(|ext| ext.to_str()) != Some("m")
             || path.file_stem().and_then(|stem| stem.to_str()) != leaf
         {

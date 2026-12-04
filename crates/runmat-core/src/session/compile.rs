@@ -92,7 +92,7 @@ use facts::{function_output_arities, mir_local_fact_count_for_entrypoint};
 
 fn source_lookup_cwd(source_name: &str) -> Result<PathBuf, RuntimeError> {
     let source_path = PathBuf::from(source_name);
-    if crate::diagnostic_path::host_path_is_absolute(&source_path) {
+    if crate::diagnostic_path::source_path_is_absolute(&source_path) {
         return Ok(source_path
             .parent()
             .map(Path::to_path_buf)

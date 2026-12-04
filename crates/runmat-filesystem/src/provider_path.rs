@@ -182,6 +182,106 @@ fn with_logical_separators(text: &str, host_separator: char, host_path: bool) ->
     }
 }
 
+/// The ordinary spelling of a Windows host path written with a verbatim
+/// prefix: `\\?\C:\data\a.m` is `C:\data\a.m` and `\\?\UNC\server\share\a.m`
+/// is `\\server\share\a.m`. Other paths, including virtual and remote paths,
+/// come back unchanged.
+///
+/// `std::fs::canonicalize` returns verbatim paths on Windows, while the
+/// process working directory and user-typed paths use the ordinary spelling.
+/// Callers that compare, key or display a canonical host path use this so
+/// that both spellings of one file agree. A verbatim path keeps its prefix
+/// when the ordinary spelling would name a different file or exceed the
+/// legacy length limit: a component ending in `.` or space, a reserved device
+/// name, a `/` inside a component, or 260 or more characters.
+pub fn ordinary_host_path(path: &Path) -> PathBuf {
+    match path.to_str().and_then(ordinary_verbatim_text) {
+        Some(ordinary) => PathBuf::from(ordinary),
+        None => path.to_path_buf(),
+    }
+}
+
+/// Text form of [`ordinary_host_path`]; `None` when `text` has no verbatim
+/// prefix or has no equivalent ordinary spelling. Pure text, so it behaves
+/// the same on every host OS.
+fn ordinary_verbatim_text(text: &str) -> Option<String> {
+    const LEGACY_MAX_PATH: usize = 260;
+    let rest = text.strip_prefix(r"\\?\")?;
+    let (ordinary, body) = if let Some(unc) = rest
+        .strip_prefix(r"UNC\")
+        .or_else(|| rest.strip_prefix(r"unc\"))
+    {
+        (format!(r"\\{unc}"), unc)
+    } else {
+        let bytes = rest.as_bytes();
+        let drive = bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'\\';
+        if !drive {
+            return None;
+        }
+        (rest.to_owned(), &rest[3..])
+    };
+    let representable = ordinary.len() < LEGACY_MAX_PATH
+        && !body.contains('/')
+        && body
+            .split('\\')
+            .filter(|part| !part.is_empty())
+            .all(|part| {
+                !matches!(part, "." | "..")
+                    && !part.ends_with(['.', ' '])
+                    && !is_reserved_device_name(part)
+            });
+    representable.then_some(ordinary)
+}
+
+fn is_reserved_device_name(component: &str) -> bool {
+    let stem = component
+        .split('.')
+        .next()
+        .unwrap_or(component)
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    if matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    let port = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
+    port.is_some_and(|digit| {
+        matches!(
+            digit,
+            "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "\u{b9}" | "\u{b2}" | "\u{b3}"
+        )
+    })
+}
+
+/// Join one entry name below `folder`. A remote location keeps `/`
+/// separators on every host (`s3://bucket/data` + `a.csv` is
+/// `s3://bucket/data/a.csv`); a host or virtual folder uses `Path::join`.
+pub fn join_child_path(folder: &Path, name: &std::ffi::OsStr) -> PathBuf {
+    if crate::remote_location::is_remote_location(folder) {
+        if let (Some(folder), Some(name)) = (folder.to_str(), name.to_str()) {
+            return PathBuf::from(format!("{}/{name}", folder.trim_end_matches('/')));
+        }
+    }
+    folder.join(name)
+}
+
+/// Whether `path` names its location without a working directory, in the
+/// grammar of the filesystem provider selected now (see
+/// [`crate::current_provider`]). On a Windows host a selected virtual
+/// provider treats `/project/a.m` as absolute, and the native provider
+/// treats `C:\project\a.m`, `\\server\share\a.m` and `\\?\C:\project\a.m` as
+/// absolute.
+pub fn is_absolute_in_selected_namespace(path: &Path) -> bool {
+    crate::current_provider().path_namespace().is_absolute(path)
+}
+
 /// Absolute-path grammar owned by a filesystem provider. A rooted virtual
 /// path is independent of process CWD even on native Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -523,6 +623,86 @@ mod tests {
         assert!(FsPathNamespace::NativeOs.is_absolute(Path::new(r"C:\folder\data.bin")));
         assert!(FsPathNamespace::NativeOs.is_absolute(Path::new(r"\\server\share\data.bin")));
         assert!(!FsPathNamespace::VirtualRooted.is_absolute(Path::new(r"C:\folder\data.bin")));
+        for host in [
+            r"C:/folder/data.bin",
+            r"\\?\C:\folder\data.bin",
+            r"\\?\UNC\server\share\data.bin",
+        ] {
+            assert!(
+                FsPathNamespace::NativeOs.is_absolute(Path::new(host)),
+                "{host}"
+            );
+            assert!(
+                !FsPathNamespace::VirtualRooted.is_absolute(Path::new(host)),
+                "{host}"
+            );
+        }
+        assert!(!FsPathNamespace::NativeOs.is_absolute(Path::new("C:folder")));
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
+    fn verbatim_host_paths_have_one_ordinary_spelling() {
+        for (verbatim, ordinary) in [
+            (r"\\?\C:\work\a.m", r"C:\work\a.m"),
+            (r"\\?\d:\", r"d:\"),
+            (r"\\?\UNC\server\share\a.m", r"\\server\share\a.m"),
+        ] {
+            assert_eq!(
+                ordinary_verbatim_text(verbatim).as_deref(),
+                Some(ordinary),
+                "{verbatim}"
+            );
+        }
+        // Spellings that the ordinary form would change keep the prefix.
+        let long = format!(r"\\?\C:\{}", "a".repeat(300));
+        for verbatim in [
+            r"\\?\C:\work\trailing.",
+            r"\\?\C:\work\space \a.m",
+            r"\\?\C:\work\NUL.txt",
+            r"\\?\C:\work\com1",
+            r"\\?\C:\work\..\a.m",
+            r"\\?\C:\work/a.m",
+            r"\\?\Volume{0000}\a.m",
+            long.as_str(),
+        ] {
+            assert_eq!(ordinary_verbatim_text(verbatim), None, "{verbatim}");
+        }
+        for unchanged in [
+            r"C:\work\a.m",
+            "/work/a.m",
+            r"\\server\share\a.m",
+            "s3://b/k",
+        ] {
+            assert_eq!(ordinary_verbatim_text(unchanged), None, "{unchanged}");
+            assert_eq!(
+                ordinary_host_path(Path::new(unchanged)),
+                Path::new(unchanged)
+            );
+        }
+        assert!(!is_reserved_device_name("console.m"));
+        assert!(!is_reserved_device_name("com10"));
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
+    fn remote_children_join_with_slashes_on_every_host() {
+        use std::ffi::OsStr;
+        assert_eq!(
+            join_child_path(
+                Path::new("runmat-server://acme/wing/made"),
+                OsStr::new("one.txt")
+            ),
+            Path::new("runmat-server://acme/wing/made/one.txt")
+        );
+        assert_eq!(
+            join_child_path(Path::new("s3://bucket/data/"), OsStr::new("a.csv")),
+            Path::new("s3://bucket/data/a.csv")
+        );
+        assert_eq!(
+            join_child_path(Path::new("/project"), OsStr::new("a.csv")),
+            Path::new("/project").join("a.csv")
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

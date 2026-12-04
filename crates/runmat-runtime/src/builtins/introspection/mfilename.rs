@@ -64,26 +64,9 @@ fn path_without_extension(name: &str) -> String {
 }
 
 fn path_to_display_string(path: &Path) -> String {
-    let text = path.to_string_lossy().to_string();
-    #[cfg(windows)]
-    {
-        strip_windows_verbatim_prefix(&text)
-    }
-    #[cfg(not(windows))]
-    {
-        text
-    }
-}
-
-#[cfg(windows)]
-fn strip_windows_verbatim_prefix(path: &str) -> String {
-    if let Some(stripped) = path.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{stripped}")
-    } else if let Some(stripped) = path.strip_prefix(r"\\?\") {
-        stripped.to_string()
-    } else {
-        path.to_string()
-    }
+    runmat_filesystem::ordinary_host_path(path)
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn file_stem_without_extension(name: &str) -> String {

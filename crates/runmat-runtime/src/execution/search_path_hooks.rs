@@ -29,13 +29,14 @@ pub fn search_path_task_hooks(
         return Ok(Vec::new());
     }
     let _scope = runtime.enter();
+    let namespace = runmat_filesystem::current_provider().path_namespace();
     let mut folders: Vec<(String, PathBuf)> = additional_paths
         .iter()
         .enumerate()
         .filter(|(_, entry)| !entry.is_empty())
         .map(|(index, entry)| {
             let path = Path::new(entry);
-            let folder = if path.is_absolute() {
+            let folder = if namespace.is_absolute(path) {
                 path.to_path_buf()
             } else {
                 current_folder.join(path)
@@ -43,9 +44,10 @@ pub fn search_path_task_hooks(
             (format!("AdditionalPaths/{}", index + 1), folder)
         })
         .collect();
-    if let Some(root) =
-        crate::builtins::io::repl_fs::installation_path::configured_factory_root(current_folder)
-    {
+    if let Some(root) = crate::builtins::io::repl_fs::installation_path::configured_factory_root(
+        namespace,
+        current_folder,
+    ) {
         let folder = INSTALLATION_TASK_HOOK_FOLDER
             .iter()
             .fold(root, |folder, part| folder.join(part));

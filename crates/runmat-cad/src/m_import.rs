@@ -22,7 +22,9 @@
 use crate::units::{QuantityKindId, Units};
 use crate::value::{Evaluator, NoDynamicValues, ValueEnv, ValueExpr};
 use runmat_language::document::UseItem;
-use runmat_language::semantic::workspace_path::{ancestors, folder_of, normalize, resolve_path};
+use runmat_language::semantic::workspace_path::{
+    ancestors, folder_of, host_root_len, normalize, resolve_path,
+};
 use runmat_language::shared::material::Material;
 use runmat_language::shared::resolve::{self, ModuleFiles};
 use runmat_language::shared::{read_module, SharedDecl, SharedKind, SharedValue};
@@ -98,8 +100,9 @@ pub fn project_root(files: &dyn ModuleFiles, importer: &str) -> Option<String> {
 /// the project root.
 pub fn root_markers(importer: &str) -> Vec<(String, String)> {
     let folder = folder_of(importer);
-    // An absolute path (`/w/p`, `C:/w/p`) ends at its root; a relative one at the workspace's.
-    let absolute = folder.starts_with('/') || folder.get(1..2) == Some(":");
+    // An absolute path (`/w/p`, `C:/w/p`, `//server/share/p`) ends at its root; a relative one
+    // at the workspace's.
+    let absolute = host_root_len(folder) > 0;
     ancestors(folder)
         .into_iter()
         .filter(|at| !(absolute && at.is_empty()))

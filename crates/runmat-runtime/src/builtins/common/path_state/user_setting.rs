@@ -37,16 +37,22 @@ impl CapturedUserPathAuthority {
         })
     }
 
+    /// The home folder is a host path. It joins this authority only when it
+    /// is absolute in the captured provider's namespace; under a virtual
+    /// provider on Windows `C:\Users\name` names nothing, so there is no
+    /// default user path and `~` does not expand.
     pub fn capture() -> io::Result<Self> {
         let (provider, cwd) = fs::current_provider_with_current_dir()?;
         let resource = fs::capture_resource_lease(Arc::clone(&provider));
+        let namespace = provider.path_namespace();
         Ok(Self {
-            provider,
             installation: crate::builtins::io::repl_fs::installation_path::configured_factory_root(
-                &cwd,
+                namespace, &cwd,
             ),
+            home: crate::builtins::common::fs::home_directory()
+                .filter(|home| namespace.is_absolute(home)),
+            provider,
             cwd,
-            home: crate::builtins::common::fs::home_directory(),
             resource,
         })
     }
@@ -110,11 +116,6 @@ impl CapturedUserPathAuthority {
                 presentation: String::new(),
                 search_segment: None,
             });
-        };
-        let home = if self.provider.path_namespace().is_absolute(home) {
-            home.clone()
-        } else {
-            self.cwd.join(home)
         };
         let documents = home.join("Documents");
         #[cfg(all(not(target_os = "macos"), not(windows), not(target_arch = "wasm32")))]

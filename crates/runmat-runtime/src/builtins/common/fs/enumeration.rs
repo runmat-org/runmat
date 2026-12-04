@@ -241,7 +241,7 @@ fn resolve(provider: &dyn FsProvider, cwd: &Path, path: &Path) -> PathBuf {
 }
 
 fn child_path(folder: &Path, provider_path: &Path) -> PathBuf {
-    folder.join(filename(provider_path))
+    vfs::join_child_path(folder, &filename(provider_path))
 }
 
 /// A remote pattern such as `s3://bucket/data/*.csv`: the root URL of its

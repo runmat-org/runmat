@@ -40,7 +40,7 @@ async fn copy_directory(
     preserve_readonly(fs, source, destination).await;
     for entry in fs.read_dir(source).await? {
         let child_source = entry.path().to_path_buf();
-        let child_target = destination.join(entry.file_name());
+        let child_target = runmat_filesystem::join_child_path(destination, entry.file_name());
         let metadata = fs.metadata(&child_source).await?;
         if metadata.is_dir() {
             copy_directory(fs, &child_source, &child_target).await?;
