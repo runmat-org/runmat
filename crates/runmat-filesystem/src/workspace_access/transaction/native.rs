@@ -131,6 +131,7 @@ impl Staging {
 
 #[cfg(windows)]
 impl Drop for Staging {
+    #[allow(clippy::permissions_set_readonly_false)] // Clears the Windows read-only attribute; it does not broaden ACLs.
     fn drop(&mut self) {
         // Read-only source files must not leave the owned staging directory
         // behind. Do not change permissions anywhere outside this scratch.

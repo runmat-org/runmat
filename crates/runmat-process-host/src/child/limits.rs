@@ -75,10 +75,10 @@ pub fn current_process_memory_limit() -> ProcessHostResult<Option<u64>> {
             return Err(std::io::Error::last_os_error().into());
         }
         let info = unsafe { info.assume_init() };
-        return Ok(
+        Ok(
             (info.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_PROCESS_MEMORY != 0)
                 .then_some(info.ProcessMemoryLimit as u64),
-        );
+        )
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     Ok(None)

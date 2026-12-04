@@ -330,7 +330,7 @@ pub(super) fn dispatch(window: &Window, request: &PlacementRequest) -> Result<Ob
         return Err(Error::WindowState);
     }
     if sample(window, hwnd) != Some(before)
-        || !monitor_info(before.monitor).is_some_and(|info| edges(info.rcWork) == work_area)
+        || monitor_info(before.monitor).is_none_or(|info| edges(info.rcWork) != work_area)
     {
         return Err(Error::Geometry);
     }
