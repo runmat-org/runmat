@@ -30,7 +30,11 @@ fn run_script(root: &Path, source: &str) -> Output {
 
 /// The R2026a "Run Tasks in Parallel" graph: t1 depends on t2, t3 and t5,
 /// and t3 depends on t4. Each task records its wall-clock start and end in
-/// seconds; t2, t4 and t5 take one second.
+/// seconds. The independent tasks t2, t4 and t5 meet: each marks that it has
+/// started, then waits until all three have started before it ends. Overlap
+/// is proven by that meeting, so a slow worker start on a loaded machine does
+/// not decide the result; tasks run one after another never meet and record
+/// `0` after the 60-second limit.
 const GRAPH_BUILDFILE: &str = r#"function plan = buildfile
 plan = buildplan(localfunctions);
 plan("t1").Dependencies = ["t2" "t3" "t5"];
@@ -41,25 +45,41 @@ function t1Task(context)
 stamp(context, 0);
 end
 function t2Task(context)
-stamp(context, 1);
+stamp(context, true);
 end
 function t3Task(context)
-stamp(context, 0);
+stamp(context, false);
 end
 function t4Task(context)
-stamp(context, 1);
+stamp(context, true);
 end
 function t5Task(context)
-stamp(context, 1);
+stamp(context, true);
 end
-function stamp(context, seconds)
-name = context.Task.Name;
+function stamp(context, meets)
+name = char(context.Task.Name);
+root = context.Plan.RootFolder;
 started = now * 86400;
-pause(seconds);
+met = 1;
+if meets
+    fid = fopen(fullfile(root, [name '.started']), 'w');
+    assert(fid >= 0);
+    fclose(fid);
+    peers = {fullfile(root, 't2.started'), fullfile(root, 't4.started'), fullfile(root, 't5.started')};
+    met = 0;
+    waited = tic;
+    while toc(waited) < 60
+        if all(cellfun(@isfile, peers))
+            met = 1;
+            break;
+        end
+        pause(0.05);
+    end
+end
 finished = now * 86400;
-fid = fopen(fullfile(context.Plan.RootFolder, [char(name) '.time']), 'w');
+fid = fopen(fullfile(root, [name '.time']), 'w');
 assert(fid >= 0);
-fprintf(fid, '%.6f %.6f', started, finished);
+fprintf(fid, '%.6f %.6f %d', started, finished, met);
 fclose(fid);
 end
 "#;
@@ -91,12 +111,30 @@ end
 "#;
 
 fn times(folder: &Path, task: &str) -> (f64, f64) {
+    let (start, end, _) = record(folder, task);
+    (start, end)
+}
+
+/// A task's start, end and whether it met the other independent tasks.
+fn record(folder: &Path, task: &str) -> (f64, f64, bool) {
     let text = fs::read_to_string(folder.join(format!("{task}.time")))
         .unwrap_or_else(|error| panic!("{task} did not run: {error}"));
     let mut parts = text
         .split_whitespace()
         .map(|part| part.parse::<f64>().unwrap());
-    (parts.next().unwrap(), parts.next().unwrap())
+    (
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+        parts.next().unwrap() == 1.0,
+    )
+}
+
+/// t2, t4 and t5 were all running at one time: each saw the other two
+/// start before it ended.
+fn independent_tasks_met(folder: &Path) -> bool {
+    ["t2", "t4", "t5"]
+        .iter()
+        .all(|task| record(folder, task).2)
 }
 
 fn project(root: &Path, name: &str, buildfile: &str) -> PathBuf {
@@ -144,6 +182,10 @@ fn buildtool_parallel_runs_independent_tasks_concurrently_after_their_dependenci
         assert!(!stderr.contains("ParallelUnavailable"), "{stderr}");
         // The three independent tasks overlap: each starts before any of
         // them ends.
+        assert!(
+            independent_tasks_met(&folder),
+            "{name}: t2, t4 and t5 were not running at one time\n{stdout}"
+        );
         let (t2, t4, t5) = (
             times(&folder, "t2"),
             times(&folder, "t4"),
@@ -334,12 +376,16 @@ fn buildtool_parallel_command_line_flag_runs_the_graph_in_parallel() {
             ends.iter().all(|end| *end <= t1_start + 1e-3),
             "{flag}: t1 started before its dependencies ended\n{stdout}"
         );
-        let starts = ["t2", "t4", "t5"].map(|task| times(&folder, task).0);
-        let spread = starts.iter().cloned().fold(f64::MIN, f64::max)
-            - starts.iter().cloned().fold(f64::MAX, f64::min);
         assert!(
-            spread < 0.9,
-            "{flag}: independent tasks did not overlap (start spread {spread})\n{stdout}"
+            independent_tasks_met(&folder),
+            "{flag}: t2, t4 and t5 were not running at one time\n{stdout}"
+        );
+        let independent = ["t2", "t4", "t5"].map(|task| times(&folder, task));
+        let latest_start = independent.iter().map(|t| t.0).fold(f64::MIN, f64::max);
+        let earliest_end = independent.iter().map(|t| t.1).fold(f64::MAX, f64::min);
+        assert!(
+            latest_start < earliest_end,
+            "{flag}: independent tasks did not overlap {independent:?}\n{stdout}"
         );
     }
 }
