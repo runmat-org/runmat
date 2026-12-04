@@ -260,7 +260,11 @@ fn parse_options_retained(
     let mut idx = 0usize;
 
     if let Some(first) = args.first() {
-        if !is_option_name(first)? {
+        if let Value::ClassRef(class) = first {
+            // A meta.class value (`?TestClass`) names its test class.
+            options.targets.push(class.to_string());
+            idx = 1;
+        } else if !is_option_name(first)? {
             options.targets.extend(value_to_strings(first)?);
             idx = 1;
         }

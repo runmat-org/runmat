@@ -484,7 +484,8 @@ async fn suite_from(
         )));
     };
     let target = match target {
-        // `?TestClass` gives a meta.class value whose Name is the class.
+        // `?TestClass` gives a meta.class value (a class reference) naming the class.
+        Value::ClassRef(class) if method == "fromClass" => Value::string(class.to_string()),
         Value::Object(object) if method == "fromClass" => object
             .property("Name")
             .cloned()
