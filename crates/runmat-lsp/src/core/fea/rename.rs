@@ -36,10 +36,10 @@ impl FeaDocumentAnalysis {
         if key.kind == FeaSymbolKind::Design {
             return None;
         }
-        // A material imported from a `.module` is declared there; the module's own editor
-        // renames it, with every file that imports it.
+        // A material imported from a `.module` is renamed at its declaration there, with every
+        // study that imports it. A name the module only passes on is not renamed from a study.
         if self.program.bound.graph.shared.contains_key(&target_module) {
-            return None;
+            self.shared_rename_spans(&target_module, &key.name)?;
         }
         Some(FeaRenameTarget {
             definition_uri: self.logical_uri(&target_module)?,
@@ -50,6 +50,16 @@ impl FeaDocumentAnalysis {
 
     pub(crate) fn rename_locations(&self, target: &FeaRenameTarget) -> Vec<Location> {
         let mut locations = Vec::new();
+        // In the `.module` that declares the material: its declaration and each use there.
+        if let Some((text, spans)) = self
+            .shared_module_of(target)
+            .and_then(|path| self.shared_rename_spans(path, &target.key.name))
+        {
+            locations.extend(spans.into_iter().map(|span| Location {
+                uri: target.definition_uri.clone(),
+                range: span_range(&text, span),
+            }));
+        }
         for symbols in self.program.bound.symbols.values() {
             for symbol in symbols.values() {
                 if self.symbol_resolves_to(symbol, target) {
@@ -162,6 +172,19 @@ impl FeaDocumentAnalysis {
     pub(crate) fn rename_has_collision(&self, target: &FeaRenameTarget, new_name: &str) -> bool {
         if target.key.kind == FeaSymbolKind::Design {
             return true;
+        }
+        // The `.module` that declares the material already declares the new name.
+        if let Some(path) = self.shared_module_of(target) {
+            let Some(file) = self.program.bound.graph.shared.get(path) else {
+                return true;
+            };
+            let text = String::from_utf8_lossy(&file.source);
+            if runmat_language::shared::read_module(&text)
+                .declaration(new_name)
+                .is_some()
+            {
+                return true;
+            }
         }
         self.program.bound.symbols.values().any(|symbols| {
             if !symbols
@@ -319,6 +342,40 @@ impl FeaDocumentAnalysis {
                 );
             }
         }
+    }
+
+    /// The `.module` file this study reads that `target` is declared in, if any.
+    fn shared_module_of(&self, target: &FeaRenameTarget) -> Option<&LogicalSourcePath> {
+        self.program
+            .bound
+            .graph
+            .shared
+            .keys()
+            .find(|path| self.logical_uri(path).as_ref() == Some(&target.definition_uri))
+    }
+
+    /// The text of `.module` file `path` and the spans `name` is written at there, for a
+    /// rename: its declaration first, then each use the module's editor binds to it (an
+    /// `extends`). `None` when the module does not declare `name` itself, so a rename from a
+    /// study fails closed.
+    fn shared_rename_spans(
+        &self,
+        path: &LogicalSourcePath,
+        name: &str,
+    ) -> Option<(String, Vec<Span>)> {
+        let file = self.program.bound.graph.shared.get(path)?;
+        let text = String::from_utf8_lossy(&file.source).into_owned();
+        let declaration = runmat_language::shared::read_module(&text)
+            .declaration(name)?
+            .name_span;
+        let syntax = runmat_language::parse_source(runmat_language::Dialect::Module, &text);
+        let symbols = crate::core::design::symbols::SymbolTable::build(&syntax);
+        let symbol = symbols
+            .symbols
+            .iter()
+            .position(|symbol| symbol.name_span == declaration)?;
+        let spans = symbols.spans_of(symbol);
+        Some((text, spans))
     }
 
     /// The imported name an alias at `span` stands for, in `import { name as alias }`.
