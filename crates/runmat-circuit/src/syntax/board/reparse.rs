@@ -28,11 +28,12 @@ use super::*;
 pub struct BoardDelta {
     /// The file was read whole: every item may have changed and ids may differ.
     pub whole: bool,
-    /// Items re-read (added or modified), by their new ids.
+    /// Items added or modified, by their new ids. A re-read item equal to its old self is left
+    /// out.
     pub changed: Vec<ItemId>,
     /// Items whose statements are gone.
     pub removed: Vec<ItemId>,
-    /// The old items the re-read statements replaced, as they were.
+    /// The old items that modified or removed items replaced, as they were.
     pub replaced: Vec<BoardItem>,
 }
 
@@ -567,12 +568,20 @@ pub(super) fn apply_window(parsed: &mut ParsedBoard, w: Window) -> BoardDelta {
         replaced.extend(take_item(board, *id));
         removed.insert(*id);
     }
+    // A window that touches a route re-reads all of it, so most of its tracks and vias come
+    // back as they were. An item equal to the one it replaces is neither changed nor replaced:
+    // the delta, and the region the caller refills and re-checks, hold only the edited items.
     let mut changed = Vec::with_capacity(w.items.len());
     for item in w.items {
         let id = item.id();
         removed.remove(&id);
-        changed.push(id);
         board.next_id = board.next_id.max(id.0 + 1);
+        match replaced.iter().position(|old: &BoardItem| old.id() == id) {
+            Some(k) if replaced[k] == item => {
+                replaced.swap_remove(k);
+            }
+            _ => changed.push(id),
+        }
         put_item(board, item);
     }
     // Statements: the window's replace the old; the ones after move by the change's size.

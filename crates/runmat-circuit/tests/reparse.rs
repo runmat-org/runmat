@@ -242,3 +242,35 @@ fn package_changes_re_read_their_footprints() {
     let renamed = old.replacen(head, "package C_0402_Renamed = {", 1);
     check(&old, &renamed, true);
 }
+
+#[test]
+fn an_edit_inside_a_route_reports_only_the_edited_items() {
+    let old = source();
+    // Deleting one track re-reads its whole route, but the route's other tracks and vias come
+    // back equal: the delta names only the deleted track, so a re-fill covers its area alone.
+    let (s, e) = line(&old, "{ layer", 2);
+    let new = format!("{}{}", &old[..s], &old[e..]);
+    check(&old, &new, false);
+    let parsed = parse_board(PATH, &old);
+    let before: Vec<ItemId> = parsed.board.as_ref().unwrap().tracks.keys().copied().collect();
+    let (re, delta) = reparse_board(PATH, &old, parsed, &new);
+    let after = &re.board.as_ref().unwrap().tracks;
+    let gone: Vec<ItemId> = before.iter().filter(|id| !after.contains_key(id)).copied().collect();
+    assert_eq!(gone.len(), 1, "one track is deleted");
+    assert!(delta.changed.is_empty(), "no item changed: {:?}", delta.changed);
+    assert_eq!(delta.removed, gone);
+    assert_eq!(delta.replaced.iter().map(|i| i.id()).collect::<Vec<_>>(), gone);
+
+    // Widening one track of a route changes that track alone.
+    let (s, e) = line(&old, "{ layer", 3);
+    let l = &old[s..e];
+    let w = l.find("width = ").unwrap() + "width = ".len();
+    let w_end = w + l[w..].find(',').unwrap();
+    let new = format!("{}{}0.333 mm{}{}", &old[..s], &l[..w], &l[w_end..], &old[e..]);
+    let parsed = parse_board(PATH, &old);
+    let (_, delta) = reparse_board(PATH, &old, parsed, &new);
+    assert_eq!(delta.changed.len(), 1, "{:?}", delta.changed);
+    assert_eq!(delta.replaced.len(), 1);
+    assert_eq!(delta.replaced[0].id(), delta.changed[0]);
+    assert!(delta.removed.is_empty());
+}
