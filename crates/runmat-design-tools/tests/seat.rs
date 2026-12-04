@@ -72,6 +72,20 @@ fn a_block_seats_under_a_plate_by_a_ray_in_one_call() {
     assert_eq!(seat["mate_kind"], "fasten", "{seat:#}");
     assert_eq!(seat["mate_status"], "satisfied", "{seat:#}");
     assert_eq!(seat["pose"]["status"], "solved", "{seat:#}");
+    // Where the block's material went, in assembly coordinates: the agent reads this instead of
+    // working the part's own axes through the pose.
+    assert_eq!(
+        seat["box_mm"],
+        json!({ "min": [30.0, 20.0, 94.5], "max": [50.0, 30.0, 99.5] }),
+        "{seat:#}"
+    );
+    assert!(
+        seat["summary"]
+            .as_str()
+            .unwrap()
+            .ends_with(" It spans x 30..50, y 20..30, z 94.5..99.5 mm."),
+        "{seat:#}"
+    );
     // Both kernels preserve the pose. OCCT measures the half-millimetre gap;
     // the grid kernel reports that proximity is unmeasured.
     assert_eq!(seat["interference"], json!([]), "{seat:#}");
@@ -82,7 +96,7 @@ fn a_block_seats_under_a_plate_by_a_ray_in_one_call() {
             "{seat:#}"
         );
         assert!(seat.get("notes").is_none(), "{seat:#}");
-        assert_eq!(seat["summary"], "Seated foot on plate (fasten, satisfied) at [30, 20, 94.5] mm: no interference; 0.5 mm from plate.", "{seat:#}");
+        assert_eq!(seat["summary"], "Seated foot on plate (fasten, satisfied) at [30, 20, 94.5] mm: no interference; 0.5 mm from plate. It spans x 30..50, y 20..30, z 94.5..99.5 mm.", "{seat:#}");
     } else {
         assert_eq!(
             seat["clearance"],
@@ -486,12 +500,23 @@ fn a_mirrored_clamp_is_the_first_one_reflected_across_the_target() {
         "/p/rig.assembly".into(),
         staged_text(&out, "/p/rig.assembly"),
     );
+    // The new mirror image needs no `part`: it is a copy of the part it mirrors.
     let out = seat(
-        json!({ "path": "/p/rig.assembly", "component": "right", "part": "/p/mech/skid_clamp.part",
+        json!({ "path": "/p/rig.assembly", "component": "right",
         "target": { "component": "plate" }, "mirror": "left" }),
         &files,
     );
+    let text = staged_text(&out, "/p/rig.assembly");
+    assert!(
+        text.contains("instance right : skid_clamp = {\n        fixed = false\n    }"),
+        "{text}"
+    );
     let s = &out["seat"];
+    assert_eq!(
+        s["box_mm"],
+        json!({ "min": [34.0, 3.0, 79.5], "max": [46.0, 17.0, 99.5] }),
+        "{s:#}"
+    );
     // The plate's middle plane is y = 25: the reflection spans x 34..46, y 3..17, z 79.5..99.5,
     // which is the clamp turned 180° about Z with its origin at (46, 10, 79.5).
     assert!(
@@ -512,6 +537,12 @@ fn a_mirrored_clamp_is_the_first_one_reflected_across_the_target() {
     assert!(m.contains("isn't the same part as `left`"), "{m}");
     let m = call("design.seat_part", json!({ "path": "/p/rig.assembly", "component": "right", "part": "/p/mech/skid_clamp.part", "target": { "component": "plate", "face": "x" }, "mirror": "left" }), &files).unwrap_err().message;
     assert!(m.contains("give target.component only"), "{m}");
+    // A mirror of an occurrence the assembly doesn't have is refused with what to seat first.
+    let m = call("design.seat_part", json!({ "path": "/p/rig.assembly", "component": "right", "target": { "component": "plate" }, "mirror": "missing" }), &files).unwrap_err().message;
+    assert!(
+        m.contains("mirror `missing` isn't a top-level occurrence"),
+        "{m}"
+    );
 }
 
 /// A leg, sketched square to X and extruded 8 mm along it: a 16 mm pad on top (y -8..8), a web
