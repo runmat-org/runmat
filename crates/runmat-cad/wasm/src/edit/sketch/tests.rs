@@ -49,6 +49,34 @@ fn a_sketch_starts_on_a_picked_plane_or_face() {
     );
 }
 
+/// A sketch on a curved face is refused when the face is picked, with the code the rebuild
+/// gives (`cad.ref.kind_mismatch`), and no edit is written. The flat end of the same disc is a
+/// sketch plane.
+#[test]
+fn a_sketch_on_a_curved_face_is_refused_at_the_pick() {
+    const DISC: &str = "part plate {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 5 mm)\n}\n";
+    let out = run(
+        DISC,
+        "part.sketch",
+        json!({ "plane": ["feature.body.face.side(s1.c1)"] }),
+    );
+    assert_eq!(out["ok"], false, "{out}");
+    let message = out["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("cad.ref.kind_mismatch:") && message.contains("is not planar"),
+        "{message}"
+    );
+    let on_end = applied(
+        DISC,
+        "part.sketch",
+        json!({ "plane": ["feature.body.face.end"] }),
+    );
+    assert!(
+        added(DISC, &on_end)[0].starts_with("    sketch sketch1 on feature.body.face.end"),
+        "{on_end}"
+    );
+}
+
 /// An agent that sent `part.sketch` with no plane, or with a plane in a form the part grammar
 /// doesn't take, got "pick a plane" with nothing to go on and gave up on the part.
 #[test]

@@ -1067,7 +1067,7 @@ fn edit_plane(
             crate::picks::PLANE_PICK_FORMS
         ))
     })?;
-    let plane: PlaneRef = serde_json::from_value(picks_of.plane(&pick)?)
+    let plane: PlaneRef = serde_json::from_value(picks_of.sketch_plane(&pick)?)
         .map_err(|e| model(format!("the sketch plane: {e}")))?;
     // A face the sketch's own feature or a later one made: the sketch can't sit on it.
     let at = picks_of.document.features.iter().position(|f| f.id.0 == id);
@@ -1110,7 +1110,7 @@ fn new_sketch(
                 crate::picks::PLANE_PICK_FORMS
             ))
         })?;
-    let plane: PlaneRef = serde_json::from_value(picks_of.plane(&pick)?)
+    let plane: PlaneRef = serde_json::from_value(picks_of.sketch_plane(&pick)?)
         .map_err(|e| model(format!("the sketch plane: {e}")))?;
     let mut added = String::new();
     let change = edit_part(text, path, |document| {

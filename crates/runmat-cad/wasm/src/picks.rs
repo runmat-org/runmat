@@ -250,6 +250,40 @@ impl<'a> Picks<'a> {
         Err(not_a_plane())
     }
 
+    /// A sketch plane: [`Picks::plane`], refused at the pick when it is a face whose surface
+    /// the regenerated part knows and that surface is not a plane. The rebuild would refuse it
+    /// the same way (`cad.ref.kind_mismatch`), so the edit is never written.
+    pub fn sketch_plane(&self, pick: &str) -> Result<Value, EditFailure> {
+        let plane = self.plane(pick)?;
+        if plane["on"] == "face" {
+            if let Some(surface) = self.face_surface(&self.text_of(pick)?) {
+                if surface["surface"] != "plane" {
+                    return Err(model(format!(
+                        "cad.ref.kind_mismatch: `{pick}` is not planar; pick a plane or a planar face to sketch on"
+                    )));
+                }
+            }
+        }
+        Ok(plane)
+    }
+
+    /// The surface of the face named `face` (its reference text), as the regenerated part's
+    /// display carries it; `None` when the face isn't drawn or its surface isn't known.
+    fn face_surface(&self, face: &str) -> Option<&Value> {
+        self.bodies()
+            .iter()
+            .filter_map(|b| b["faces"].as_array())
+            .flatten()
+            .find(|f| {
+                f["reference"] == face
+                    || f["names"]
+                        .as_array()
+                        .is_some_and(|n| n.iter().any(|n| n == face))
+            })
+            .map(|f| &f["surface"])
+            .filter(|surface| !surface.is_null())
+    }
+
     /// An axis: a datum axis, a straight or circular edge, a cylindrical or conical face, or a
     /// sketch line (`sketch.<sketch>.<line>`, such as a construction centerline).
     pub fn axis(&self, pick: &str) -> Result<Value, EditFailure> {
