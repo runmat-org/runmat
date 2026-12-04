@@ -101,6 +101,10 @@ For a `.fea` declaration, rename updates:
 - explicit imports and references in dependent `.fea` modules throughout the workspace;
 - references reached through transitive imports.
 
+Rename a material that a study imports from a `.module` from a `material.<name>` reference in the
+study. The edit changes the declaration in the `.module`, each `extends` in that
+module that names the material, and the import and references in every study in the workspace.
+
 The operation is rejected if the new name is a keyword, is not a `.fea` identifier, or would
 collide with another declaration of the same kind in an affected scope. The language server checks
 unopened `.fea` files under the workspace roots as well as unsaved editor overlays before it builds
