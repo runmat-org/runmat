@@ -147,11 +147,11 @@ mod unload_tests {
     use super::*;
 
     enum TestPointer {
-        Owned(Option<Rc<&'static str>>),
-        Returned(Rc<&'static str>),
+        Owned(Option<Rc<u8>>),
+        Returned(Rc<u8>),
     }
 
-    fn library_of(pointer: &mut TestPointer) -> PointerLibrary<'_, &'static str> {
+    fn library_of(pointer: &mut TestPointer) -> PointerLibrary<'_, u8> {
         match pointer {
             TestPointer::Owned(library) => PointerLibrary::Detachable(library),
             TestPointer::Returned(library) => PointerLibrary::Required(library),
@@ -160,8 +160,8 @@ mod unload_tests {
 
     #[test]
     fn unloading_leaves_the_entry_as_the_last_owner_of_its_library() {
-        let unloaded = Rc::new("unloaded");
-        let other = Rc::new("other");
+        let unloaded = Rc::new(1);
+        let other = Rc::new(2);
         let mut pointers = BTreeMap::from([
             (1, TestPointer::Owned(Some(Rc::clone(&unloaded)))),
             (2, TestPointer::Returned(Rc::clone(&unloaded))),
