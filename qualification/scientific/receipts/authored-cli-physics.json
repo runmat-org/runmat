@@ -94,5 +94,22 @@
       ]
     }
   },
-  "scope": "Fresh 0.7.3 qualification run on the final candidate 01da77ce29 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int))."
+  "scope": "Fresh 0.7.3 qualification run on the final candidate 01da77ce29 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int)).",
+  "conservation": {
+    "measured_inputs": {
+      "sha256": "6776f61d9f2ed0c0a0c2f2e2fb85f67245258f96ee73fed8ff37f15b96b4337f",
+      "files": 27831,
+      "encoding": "git-mode-type-blob-path-tuples-v1"
+    },
+    "accepted_inputs": {
+      "sha256": "f49d77027bd131485cfc9a50cc0c82f78064d4d2511cf0f7cfa00734909a9b8b",
+      "files": 27832,
+      "encoding": "git-mode-type-blob-path-tuples-v1"
+    },
+    "reason": "Conserves the fresh 0.7.3 measurements on 01da77ce29 across 4fef9755fa (CI fix rounds r13 and r13e, the .fea LSP rename and design.seat_part). FEA read the full diff 01da77ce29..4fef9755fa over the scientific input roots: 30 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes are Windows path spelling (identity on Linux and macOS), streamed-stage journal scoping in the sandbox filesystem (not used by the CLI or native runner), a zero-output Graph request shape (parfeval/batch), the shared wrong-unit diagnostic for material modules (error path only), unit-test builtins, Python library residency, the language server, design-tools seat editing and CAD sketch picks; the rest are tests and a regenerated wasm registry fingerprint. Fresh measurements of all four cohorts on 4fef9755fa are running and will replace this conservation when they pass.",
+    "review": {
+      "path": "qualification/scientific/reviews/fea-073-r13-conservation-20261204.json",
+      "sha256": "5c6971f632a1f79d8993b8fcb12136bb92db73d9026f68fee6524624f157ba75"
+    }
+  }
 }

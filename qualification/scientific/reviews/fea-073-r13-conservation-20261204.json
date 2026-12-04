@@ -1,0 +1,444 @@
+{
+ "schema_version": 1,
+ "measured_inputs": {
+  "sha256": "6776f61d9f2ed0c0a0c2f2e2fb85f67245258f96ee73fed8ff37f15b96b4337f",
+  "files": 27831,
+  "encoding": "git-mode-type-blob-path-tuples-v1"
+ },
+ "accepted_inputs": {
+  "sha256": "f49d77027bd131485cfc9a50cc0c82f78064d4d2511cf0f7cfa00734909a9b8b",
+  "files": 27832,
+  "encoding": "git-mode-type-blob-path-tuples-v1"
+ },
+ "cohorts": [
+  "authored-cli-physics",
+  "cad-airliner-drawing-memory",
+  "circuit-large-board-performance",
+  "driver-recovery-physics"
+ ],
+ "changed_inputs": [
+  {
+   "path": "crates/runmat-analysis/language/tests/programs.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7bfd44def92d6e89ad77a41456585aaf867ed8d9"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f4fea0514cb208efe275ff963525eaaf400d8dc7"
+   ],
+   "reason": "Test-only file: compiled into no cohort's measured test binary and runs none of its cases."
+  },
+  {
+   "path": "crates/runmat-cad/wasm/src/edit/sketch.rs",
+   "before": [
+    "100644",
+    "blob",
+    "9c40f5238796c88af60d4a5ff761dc7df7270120"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8e50f75ac8672c6a89dbdfd6af995de6beea3630"
+   ],
+   "reason": "c24adb108a: sketch on a curved face is refused at the pick. CAD editing is not reached by the airliner drawing compile, which only reads the assembly and projects views."
+  },
+  {
+   "path": "crates/runmat-cad/wasm/src/edit/sketch/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "0a6b7ae7ad4d73e23530e83a94795824ca7b2f9d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "d65acf141da39829c683d4f60aa8a8da7f601b5d"
+   ],
+   "reason": "Test-only file: compiled into no cohort's measured test binary and runs none of its cases."
+  },
+  {
+   "path": "crates/runmat-cad/wasm/src/picks.rs",
+   "before": [
+    "100644",
+    "blob",
+    "d671f0d355c49922fde16f8f94385acd8973b50f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "c5065de9895023c022e3c09c10d33b238ffd035a"
+   ],
+   "reason": "c24adb108a: pick classification for the curved-face refusal; editing only, not reached by the airliner drawing compile."
+  },
+  {
+   "path": "crates/runmat-cli/tests/buildtool_parallel.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7400a652ed29d7c3ebf53bc2c62aa6aa692466ee"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5286f76726d49018e3e16bdaa1c67d8415c931a4"
+   ],
+   "reason": "Test-only file: compiled into no cohort's measured test binary and runs none of its cases."
+  },
+  {
+   "path": "crates/runmat-cli/tests/fea_seeded_faults.rs",
+   "before": [
+    "100644",
+    "blob",
+    "18bbcfd329eff6abee8821965ea81b9e801e9050"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2890bd25f78dba90d0976cecbe2e366460a755a0"
+   ],
+   "reason": "Test-only file: compiled into no cohort's measured test binary and runs none of its cases."
+  },
+  {
+   "path": "crates/runmat-core/src/session/run.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a93e25f79dc9e4517eb890b3653336dc6b0ab752"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f862bba70677a70ec6cf6d7de71dc4638303054b"
+   ],
+   "reason": "db62e34562: a run source's canonical path is passed through ordinary_host_path (strips Windows' \\\\?\\ prefix) so breakpoints key it the same way. Identity on Linux and macOS."
+  },
+  {
+   "path": "crates/runmat-core/src/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c631bb94cc256d82b31c15567f7127c42f840288"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "3030e4f125731f90e11819e54617d5a66cfcf5da"
+   ],
+   "reason": "Test-only file: compiled into no cohort's measured test binary and runs none of its cases."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/seat/text.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f04d8b62afd105f241cf2b3e41da32c20a0f2392"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1b11347967eaa27efdf57bec301aa04042931ccc"
+   ],
+   "reason": "c652c28ffb: design.seat_part seats a one-line occurrence block; design-tools seat editing is not reached by any cohort, including the airliner drawing compile."
+  },
+  {
+   "path": "crates/runmat-design-tools/tests/seat.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a584c0e8453f026d5a3aee513f3daee36f874fe8"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2ccdfd54f517097c45dde82f7620d4bb9d68eda0"
+   ],
+   "reason": "c652c28ffb: design.seat_part seats a one-line occurrence block; design-tools seat editing is not reached by any cohort, including the airliner drawing compile."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/driver.rs",
+   "before": [
+    "100644",
+    "blob",
+    "420f8307571caafb87f59df1c0000b70b9e2d50b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "dc029d01c89d9db466cc32d78906618b36298e5b"
+   ],
+   "reason": "abfd1740f9: the checkpoint-failure test hook is compiled for every test build (cfg(test)) instead of cfg(all(test, unix)). On Linux, where driver-recovery-physics ran, the same code compiles."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/tests/analysis_process_conformance/large_publication.rs",
+   "before": [
+    "100644",
+    "blob",
+    "74589fad20411f8300c89072381222d93523b4e2"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "fc43acca8f9b28ee072d7a61630b17e92c58deff"
+   ],
+   "reason": "Test-only file: compiled into no cohort's measured test binary and runs none of its cases."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/tests/analysis_process_conformance/result_transaction.rs",
+   "before": [
+    "100644",
+    "blob",
+    "31023fd887ccb368669caf832b14b4f59ddbc97d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7c1703d3287b15707f054d222f1f960839806494"
+   ],
+   "reason": "Test-only file: compiled into no cohort's measured test binary and runs none of its cases."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/tests/analysis_process_conformance/transaction_server.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "b1564497528d3bc05c19de63c9d45ea3eaa8726f"
+   ],
+   "reason": "Test-only file: compiled into no cohort's measured test binary and runs none of its cases."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/tests/supervisor_process_conformance.rs",
+   "before": [
+    "100644",
+    "blob",
+    "386acc92cf5de127dc3566ae2308bd33c65209d6"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "87ee58fa1bcf6f8990d48423a168db0c00f68e0e"
+   ],
+   "reason": "Test-only file: compiled into no cohort's measured test binary and runs none of its cases."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/tests/supervisor_process_conformance/selected_script.rs",
+   "before": [
+    "100644",
+    "blob",
+    "4a6756eb6c7f630cb72dfa5032322ad6ee5a11a1"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "df18f5d250d88af5e989dce2ebca3cfb61447da6"
+   ],
+   "reason": "Test-only file: compiled into no cohort's measured test binary and runs none of its cases."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/provider_path.rs",
+   "before": [
+    "100644",
+    "blob",
+    "04e316465236bb21f17a3d3be9bb64fe084af6e0"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "79681300266aa96172f0dcfb2efa930d4ce13b39"
+   ],
+   "reason": "db62e34562: normalize_virtual_path joins components with '/' on every host. On Linux and macOS, where every cohort ran, the result is byte-identical to the old PathBuf push; only Windows spelling changes."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/sandbox.rs",
+   "before": [
+    "100644",
+    "blob",
+    "eb3a5797c45a8abda578a7f0038512bcec6561f5"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "ec3295daaab03e126e1cc0ef8def57e9ca0ebd1a"
+   ],
+   "reason": "61fdcc908e/cb3bf0c3e2: a SandboxFsProvider private staging view locks and journals on its staged scope instead of the sandbox root, and a stage may open folders inside its root (meshes/, studies/). It changes which directory's journal serializes writes and which opens are admitted, not any written byte. The CLI and native runner sources use no SandboxFsProvider (only runtime tests do); the cohorts publish to the native local store."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/workspace_access.rs",
+   "before": [
+    "100644",
+    "blob",
+    "cde512782a852f4da24e2f33c1b5600daa5330ef"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "e68220cc096860ecd1bc6f0f0b33450a9696b162"
+   ],
+   "reason": "61fdcc908e: opening a writable scope at its own root ('.') now succeeds (the root holds the journal and is never a write target). Bookkeeping for streamed stages; no published byte changes."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/workspace_access/transaction/native.rs",
+   "before": [
+    "100644",
+    "blob",
+    "93e18a050bddfe3da62c93b1ba50e7a8bf9beb12"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "b76a093aab9a8184fdc4e4d04a2ba9cd85a301a8"
+   ],
+   "reason": "61fdcc908e: the staged transaction skips each nested scope's local journal file (path ends with the journal name), not only the root's. Journals are never published; published bytes are unchanged."
+  },
+  {
+   "path": "crates/runmat-language/src/shared/material.rs",
+   "before": [
+    "100644",
+    "blob",
+    "800405f7d8bb226df5b9b1fe832b243b3a898bbe"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "653b7577f5a32ce689024e200c8051f88c201add"
+   ],
+   "reason": "0eaadc03c4: a material module entry whose unit measures the wrong quantity reports the shared unit-mismatch diagnostic (code lang.module.material.invalid, kind UnitMismatch) instead of a local message. Reached only on an invalid unit; every cohort's materials check clean, so their compiled models are unchanged."
+  },
+  {
+   "path": "crates/runmat-language/src/shared/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "8bdbfe607edc5b7b8842c98e618232569686ea75"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "68966e4576a007b6928564087a9c38c81fe2a755"
+   ],
+   "reason": "Test-only file: compiled into no cohort's measured test binary and runs none of its cases."
+  },
+  {
+   "path": "crates/runmat-lsp/src/core/fea/rename.rs",
+   "before": [
+    "100644",
+    "blob",
+    "e2957797efb8d2ad61482494bc0a45fc91a1789f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "0020a8d8ba194b648658d7571603b34af0c449c5"
+   ],
+   "reason": "f4d7b58e28: .fea material rename in the language server; not linked into any cohort's run."
+  },
+  {
+   "path": "crates/runmat-lsp/src/core/fea/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2571e0e751b4a1b1b5d20ecae90890643f378e43"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "9002bd596f736031f70a63679d2f70bad62b2fa3"
+   ],
+   "reason": "f4d7b58e28: .fea material rename in the language server; not linked into any cohort's run."
+  },
+  {
+   "path": "crates/runmat-native-ffi/tests/invocation.rs",
+   "before": [
+    "100644",
+    "blob",
+    "fee0b1a779b254458f8352613da7bb18328fc05d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "fed38188260e7d8f27b66fa022bb2ddf69a7cdb6"
+   ],
+   "reason": "Test-only file: compiled into no cohort's measured test binary and runs none of its cases."
+  },
+  {
+   "path": "crates/runmat-python/src/cpython/api.rs",
+   "before": [
+    "100644",
+    "blob",
+    "099df974a2f041b28135b5c08caae8e5e0a7aa78"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "c3ea1b16b60e24fc450ef29b6321c4b47481dd94"
+   ],
+   "reason": "06c917257d/21cdb4e47c: a loaded CPython library stays resident for the process (no Drop). Python embedding is not used by any cohort."
+  },
+  {
+   "path": "crates/runmat-runtime/src/builtins/diagnostics/runtests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "5e159a4648aa10caf4a6c2376d7b12aa6fbefb05"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "aa7af4306156199225b81fc47c28f2b9a4589de3"
+   ],
+   "reason": "7fc741084a: runtests accepts a meta.class value as its first argument. The MATLAB unit-test builtins are not called by any cohort."
+  },
+  {
+   "path": "crates/runmat-runtime/src/builtins/generated_wasm_registry.rs",
+   "before": [
+    "100644",
+    "blob",
+    "3013fbbc8e898a54dbdc1e10a5ba85811b641cb4"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "146e17a0d19ac2884d421c68c860b75b406040c8"
+   ],
+   "reason": "0c83ccd41c: the generated wasm registry's source fingerprint string is regenerated; the file compiles only for the wasm registry."
+  },
+  {
+   "path": "crates/runmat-runtime/src/builtins/testing/testsuite.rs",
+   "before": [
+    "100644",
+    "blob",
+    "3cabeafea1c69ccc5fd5650568c5251d9b6821a2"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "e0d62e7e50f5bff484aba6de89674f7cada4b862"
+   ],
+   "reason": "7fc741084a: TestSuite.fromClass accepts a class reference. Not called by any cohort."
+  },
+  {
+   "path": "crates/runmat-vm/src/program_execution/graph_request/invocation.rs",
+   "before": [
+    "100644",
+    "blob",
+    "331fbfa406df6ff6ce93ede69aa4391b0bf871a0"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "6ceefb71ba574d13b325fd61482e36380e292cbd"
+   ],
+   "reason": "991b73f545: a Graph root invoked with zero requested outputs returns an empty value sequence (parfeval(fcn, 0) and batch(fcn, 0) futures carry no outputs). Requests with one or more outputs return exactly as before; no cohort's study or assessment issues a zero-output Graph request."
+  }
+ ],
+ "qualification_evidence": [
+  {
+   "path": "qualification/scientific/evidence/fea-073-r13-conservation-20261204.json",
+   "sha256": "3d8f3a2cd845e065ae133444269dd54a959bbaa75b813df6115cf7a5f8474c55"
+  }
+ ],
+ "reason": "Conserves the fresh 0.7.3 measurements on 01da77ce29 across 4fef9755fa (CI fix rounds r13 and r13e, the .fea LSP rename and design.seat_part). FEA read the full diff 01da77ce29..4fef9755fa over the scientific input roots: 30 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes are Windows path spelling (identity on Linux and macOS), streamed-stage journal scoping in the sandbox filesystem (not used by the CLI or native runner), a zero-output Graph request shape (parfeval/batch), the shared wrong-unit diagnostic for material modules (error path only), unit-test builtins, Python library residency, the language server, design-tools seat editing and CAD sketch picks; the rest are tests and a regenerated wasm registry fingerprint. Fresh measurements of all four cohorts on 4fef9755fa are running and will replace this conservation when they pass."
+}

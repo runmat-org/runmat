@@ -1,0 +1,52 @@
+{
+ "schema_version": 1,
+ "name": "fea-073-r13-conservation-20261204",
+ "source_revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
+ "measured_revision": "01da77ce298cf868ab6094a69fe9449550184ff2",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/language/tests/programs.rs",
+  "crates/runmat-cad/wasm/src/edit/sketch.rs",
+  "crates/runmat-cad/wasm/src/edit/sketch/tests.rs",
+  "crates/runmat-cad/wasm/src/picks.rs",
+  "crates/runmat-cli/tests/buildtool_parallel.rs",
+  "crates/runmat-cli/tests/fea_seeded_faults.rs",
+  "crates/runmat-core/src/session/run.rs",
+  "crates/runmat-core/src/tests.rs",
+  "crates/runmat-design-tools/src/seat/text.rs",
+  "crates/runmat-design-tools/tests/seat.rs",
+  "crates/runmat-execution-runner-native/src/driver.rs",
+  "crates/runmat-execution-runner-native/tests/analysis_process_conformance/large_publication.rs",
+  "crates/runmat-execution-runner-native/tests/analysis_process_conformance/result_transaction.rs",
+  "crates/runmat-execution-runner-native/tests/analysis_process_conformance/transaction_server.rs",
+  "crates/runmat-execution-runner-native/tests/supervisor_process_conformance.rs",
+  "crates/runmat-execution-runner-native/tests/supervisor_process_conformance/selected_script.rs",
+  "crates/runmat-filesystem/src/provider_path.rs",
+  "crates/runmat-filesystem/src/sandbox.rs",
+  "crates/runmat-filesystem/src/workspace_access.rs",
+  "crates/runmat-filesystem/src/workspace_access/transaction/native.rs",
+  "crates/runmat-language/src/shared/material.rs",
+  "crates/runmat-language/src/shared/tests.rs",
+  "crates/runmat-lsp/src/core/fea/rename.rs",
+  "crates/runmat-lsp/src/core/fea/tests.rs",
+  "crates/runmat-native-ffi/tests/invocation.rs",
+  "crates/runmat-python/src/cpython/api.rs",
+  "crates/runmat-runtime/src/builtins/diagnostics/runtests.rs",
+  "crates/runmat-runtime/src/builtins/generated_wasm_registry.rs",
+  "crates/runmat-runtime/src/builtins/testing/testsuite.rs",
+  "crates/runmat-vm/src/program_execution/graph_request/invocation.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
+   "host": "local (python, no build)",
+   "method": "git diff 01da77ce29 4fef9755fa over the policy input roots: 30 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-4fef.py refuses any other file)."
+  },
+  {
+   "name": "fea-review-073-r13",
+   "revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
+   "result": "FEA read the full diff 01da77ce29..4fef9755fa over the scientific input roots: 30 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes are Windows path spelling (identity on Linux and macOS), streamed-stage journal scoping in the sandbox filesystem (not used by the CLI or native runner), a zero-output Graph request shape (parfeval/batch), the shared wrong-unit diagnostic for material modules (error path only), unit-test builtins, Python library residency, the language server, design-tools seat editing and CAD sketch picks; the rest are tests and a regenerated wasm registry fingerprint. Fresh measurements of all four cohorts on 4fef9755fa are running and will replace this conservation when they pass."
+  }
+ ],
+ "review": "FEA read the full diff 01da77ce29..4fef9755fa over the scientific input roots: 30 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes are Windows path spelling (identity on Linux and macOS), streamed-stage journal scoping in the sandbox filesystem (not used by the CLI or native runner), a zero-output Graph request shape (parfeval/batch), the shared wrong-unit diagnostic for material modules (error path only), unit-test builtins, Python library residency, the language server, design-tools seat editing and CAD sketch picks; the rest are tests and a regenerated wasm registry fingerprint. Fresh measurements of all four cohorts on 4fef9755fa are running and will replace this conservation when they pass."
+}
