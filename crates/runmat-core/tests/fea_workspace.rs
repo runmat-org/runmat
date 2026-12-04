@@ -142,9 +142,9 @@ fn function_source_changes_check_all_importing_consumers() {
             .collect::<Vec<_>>(),
         vec![path("first.fea"), path("second.fea")]
     );
-    // There is no admitted package/function graph in this session, so checking
-    // must report unavailable facts rather than execute or invent the function.
-    assert!(!result.publication_valid);
+    // A .fea source may import and call .m functions (83c38dc487), so both
+    // consumers check against the edited signals.m and publish validly.
+    assert!(result.publication_valid);
 }
 
 #[test]
