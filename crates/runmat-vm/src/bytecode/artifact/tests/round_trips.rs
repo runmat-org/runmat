@@ -180,7 +180,10 @@ stored = plan.run(end);
     first_call["layout"]["named_pair_starts"] = serde_json::json!([2]);
     assert!(decode_interpreter_script_v2(&older_envelope(35, &body)).is_err());
 
-    let mut dotted_only = serde_json::to_value(compile("out = plan.run(Skip={\"a\"});")).unwrap();
+    // As above, `plan` must be a variable for `plan.run(...)` to be a dotted
+    // invocation that carries authored arguments.
+    let mut dotted_only =
+        serde_json::to_value(compile("plan = 1;\nout = plan.run(Skip={\"a\"});")).unwrap();
     assert!(decode_interpreter_script_v2(&older_envelope(34, &dotted_only)).is_err());
     let step = dotted_only["instructions"]
         .as_array_mut()
