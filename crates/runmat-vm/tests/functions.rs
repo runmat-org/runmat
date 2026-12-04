@@ -91,6 +91,22 @@ fn assert_prepared_indexed_store(bytecode: &runmat_vm::Bytecode) {
         .any(|instruction| matches!(instruction, Instr::CaptureScalarSequence)));
 }
 
+/// A statement call `f(...);` calls with nargout = 0 and keeps the first
+/// output it produces as `ans` (the automatic statement route), as MATLAB
+/// assigns a statement call's result to ans.
+fn has_automatic_statement_subscript(bytecode: &runmat_vm::Bytecode, expanded: bool) -> bool {
+    bytecode.instructions.iter().any(|instruction| matches!(
+        instruction,
+        runmat_vm::Instr::ReadSubscriptPath { steps, context: runmat_types::ObjectIndexingContext::AutomaticStatement, .. }
+            if matches!(steps.as_slice(), [runmat_vm::BytecodeSubscriptStep::Parentheses { selectors }]
+                if selectors.len() == 1
+                    && expanded == matches!(selectors[0], runmat_vm::BytecodeSubscriptSelector::Expansion(_)))
+    )) && bytecode
+        .instructions
+        .iter()
+        .any(|instruction| matches!(instruction, runmat_vm::Instr::PublishAutomaticStatement { display: false, .. }))
+}
+
 fn has_single_selector_subscript_call(
     bytecode: &runmat_vm::Bytecode,
     selection: runmat_types::SequenceUse,
@@ -1065,10 +1081,7 @@ fn unresolved_qualified_external_handle_zero_output_direct_call_uses_typed_instr
     assert!(bytecode.instructions.iter().any(
         |instr| matches!(instr, runmat_vm::Instr::CreateFunctionHandle(name) if name == "pkg.remote_inc")
     ));
-    assert!(has_single_selector_subscript_call(
-        &bytecode,
-        runmat_types::SequenceUse::Discard
-    ));
+    assert!(has_automatic_statement_subscript(&bytecode, false));
     let err = interpret(&bytecode)
         .expect_err("unresolved qualified zero-output direct handle call should fail");
     assert_eq!(
@@ -1109,10 +1122,7 @@ fn unresolved_qualified_external_handle_expand_zero_output_direct_call_uses_type
     assert!(bytecode.instructions.iter().any(
         |instr| matches!(instr, runmat_vm::Instr::CreateFunctionHandle(name) if name == "pkg.remote_inc")
     ));
-    assert!(has_bound_expanded_subscript(
-        &bytecode,
-        runmat_types::SequenceUse::Discard
-    ));
+    assert!(has_automatic_statement_subscript(&bytecode, true));
     let err = interpret(&bytecode)
         .expect_err("unresolved qualified expanded zero-output direct handle call should fail");
     assert_eq!(
@@ -1200,10 +1210,7 @@ fn unresolved_nested_qualified_external_handle_zero_output_direct_call_uses_type
     assert!(bytecode.instructions.iter().any(
         |instr| matches!(instr, runmat_vm::Instr::CreateFunctionHandle(name) if name == "pkg.sub.remote")
     ));
-    assert!(has_single_selector_subscript_call(
-        &bytecode,
-        runmat_types::SequenceUse::Discard
-    ));
+    assert!(has_automatic_statement_subscript(&bytecode, false));
     let err = interpret(&bytecode).expect_err(
         "unresolved nested qualified external handle zero-output direct call should fail",
     );
@@ -1247,10 +1254,7 @@ fn unresolved_nested_qualified_external_handle_expand_zero_output_direct_call_us
     assert!(bytecode.instructions.iter().any(
         |instr| matches!(instr, runmat_vm::Instr::CreateFunctionHandle(name) if name == "pkg.sub.remote")
     ));
-    assert!(has_bound_expanded_subscript(
-        &bytecode,
-        runmat_types::SequenceUse::Discard
-    ));
+    assert!(has_automatic_statement_subscript(&bytecode, true));
     let err = interpret(&bytecode).expect_err(
         "unresolved nested qualified external handle expanded zero-output direct call should fail",
     );
@@ -1355,19 +1359,19 @@ fn unresolved_qualified_direct_call_zero_output_uses_external_boundary_typed_ins
         .expect("qualified zero-output direct call source should compile");
     assert!(bytecode.instructions.iter().any(|instr| matches!(
         instr,
-        runmat_vm::Instr::CallFunctionMulti {
+        runmat_vm::Instr::CallAutomaticStatement {
             identity: runmat_hir::CallableIdentity::ExternalName(runmat_hir::QualifiedName(path)),
             fallback_policy,
-            arg_count,
-            out_count,
+            specs,
+            requested_outputs,
             ..
         } if path == &vec![
                 runmat_hir::SymbolName("pkg".to_string()),
                 runmat_hir::SymbolName("remote_inc".to_string()),
             ]
             && *fallback_policy == runmat_hir::CallableFallbackPolicy::ExternalBoundary
-            && *arg_count == 1
-            && *out_count == 0
+            && specs.len() == 1
+            && *requested_outputs == 0
     )));
     let err =
         interpret(&bytecode).expect_err("unresolved qualified zero-output direct call should fail");
@@ -1416,18 +1420,18 @@ fn unresolved_qualified_direct_call_expand_zero_output_uses_external_boundary_ty
         .expect("qualified expanded zero-output direct call source should compile");
     assert!(bytecode.instructions.iter().enumerate().any(|(call_index, instr)| matches!(
         instr,
-        runmat_vm::Instr::CallFunctionExpandMultiOutput {
+        runmat_vm::Instr::CallAutomaticStatement {
             identity: runmat_hir::CallableIdentity::ExternalName(runmat_hir::QualifiedName(path)),
             fallback_policy,
             specs,
-            out_count,
+            requested_outputs,
             ..
         } if path == &vec![
                 runmat_hir::SymbolName("pkg".to_string()),
                 runmat_hir::SymbolName("remote_inc".to_string()),
             ]
             && *fallback_policy == runmat_hir::CallableFallbackPolicy::ExternalBoundary
-            && *out_count == 0
+            && *requested_outputs == 0
             && specs.len() == 1
             && is_expand_all_cell_contents(&bytecode.instructions[..call_index], &specs[0], 0)
     )));
@@ -1510,11 +1514,11 @@ fn unresolved_nested_qualified_direct_call_zero_output_uses_external_boundary_ty
         .expect("nested qualified zero-output direct call source should compile");
     assert!(bytecode.instructions.iter().any(|instr| matches!(
         instr,
-        runmat_vm::Instr::CallFunctionMulti {
+        runmat_vm::Instr::CallAutomaticStatement {
             identity: runmat_hir::CallableIdentity::ExternalName(runmat_hir::QualifiedName(path)),
             fallback_policy,
-            arg_count,
-            out_count,
+            specs,
+            requested_outputs,
             ..
         } if path == &vec![
                 runmat_hir::SymbolName("pkg".to_string()),
@@ -1522,8 +1526,8 @@ fn unresolved_nested_qualified_direct_call_zero_output_uses_external_boundary_ty
                 runmat_hir::SymbolName("remote".to_string()),
             ]
             && *fallback_policy == runmat_hir::CallableFallbackPolicy::ExternalBoundary
-            && *arg_count == 1
-            && *out_count == 0
+            && specs.len() == 1
+            && *requested_outputs == 0
     )));
     let err = interpret(&bytecode)
         .expect_err("unresolved nested qualified zero-output direct call should fail");
@@ -1574,11 +1578,11 @@ fn unresolved_nested_qualified_direct_call_expand_zero_output_uses_external_boun
         .expect("nested qualified expanded zero-output direct call source should compile");
     assert!(bytecode.instructions.iter().enumerate().any(|(call_index, instr)| matches!(
         instr,
-        runmat_vm::Instr::CallFunctionExpandMultiOutput {
+        runmat_vm::Instr::CallAutomaticStatement {
             identity: runmat_hir::CallableIdentity::ExternalName(runmat_hir::QualifiedName(path)),
             fallback_policy,
             specs,
-            out_count,
+            requested_outputs,
             ..
         } if path == &vec![
                 runmat_hir::SymbolName("pkg".to_string()),
@@ -1586,7 +1590,7 @@ fn unresolved_nested_qualified_direct_call_expand_zero_output_uses_external_boun
                 runmat_hir::SymbolName("remote".to_string()),
             ]
             && *fallback_policy == runmat_hir::CallableFallbackPolicy::ExternalBoundary
-            && *out_count == 0
+            && *requested_outputs == 0
             && specs.len() == 1
             && is_expand_all_cell_contents(&bytecode.instructions[..call_index], &specs[0], 0)
     )));
@@ -2300,13 +2304,18 @@ fn display_script_surface_uses_variable_header() {
         txt = evalc("alpha = [1 2; 3 4]; display(alpha);");
     "#;
     let vars = execute_source_with_catalog(source, "/tmp/runmat_vm_display_probe.m");
-    assert!(vars.iter().any(|v| matches!(
-        v,
-        runmat_value::Value::String(runmat_value::StringElement::Text(s))
-            if s.contains("alpha =")
-                && s.contains("1       2")
-                && s.contains("3       4")
-    )));
+    // evalc returns a char row, as in MATLAB; integer-valued columns are six
+    // characters wide ("     1     2").
+    assert!(
+        vars.iter().any(|v| matches!(
+            v,
+            runmat_value::Value::CharArray(chars)
+                if chars.row_string().is_some_and(|s| s.contains("alpha =\n")
+                    && s.contains("     1     2\n")
+                    && s.contains("     3     4\n"))
+        )),
+        "{vars:?}"
+    );
 }
 
 #[test]
@@ -2996,11 +3005,17 @@ fn local_textual_feval_constant_and_variable_use_name_dispatch() {
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        // MATLAB feval requires a handle for a saved file's local functions.
-        // Run each textual form separately so the literal cannot mask the variable case.
+        // MATLAB: feval called inside the file that defines a local function
+        // resolves that local function by name (char or string), with no
+        // handle. Run each textual form separately so the literal cannot mask
+        // the variable case.
         let directory = tempfile::tempdir().expect("saved script directory");
         let path = directory.path().join("textual_feval.m");
-        for expression in ["feval('helper', x)", "feval(target, x)"] {
+        for expression in [
+            "feval('helper', x)",
+            "feval(target, x)",
+            "feval(\"helper\", x)",
+        ] {
             std::fs::write(&path, program(expression)).expect("save MATLAB script");
             let text = std::fs::read_to_string(&path).expect("read saved MATLAB script");
             let mode = runmat_parser::CompatMode::Matlab;
@@ -3054,14 +3069,9 @@ fn local_textual_feval_constant_and_variable_use_name_dispatch() {
             .expect("issue saved script source");
             runtime.set_language_mode(runmat_runtime::context::RuntimeLanguageMode::Matlab);
             runtime.set_runmat_extensions_enabled(false);
-            let error = test_helpers::interpret_in_context(&bytecode, runtime)
-                .expect_err("saved file local name requires a handle");
-            assert_eq!(
-                error.identifier(),
-                Some("RunMat:UndefinedFunction"),
-                "{expression}: {error}"
-            );
-            assert!(error.message().contains("helper"), "{expression}: {error}");
+            let values = test_helpers::interpret_in_context(&bytecode, runtime)
+                .unwrap_or_else(|error| panic!("{expression}: {error}"));
+            assert!(has_num(&values, 3.0), "{expression}: {values:?}");
         }
     }
 }
@@ -3866,27 +3876,17 @@ fn indexed_cell_content_delete_executes_with_semantic_store_back() {
 }
 
 #[test]
-fn matrix_delete_reports_unsupported_deletion_identifier_contract() {
-    let err =
-        execute_source_result("x = [1 2; 3 4]; x(2) = [];").expect_err("matrix delete should fail");
-    assert_eq!(
-        err.identifier(),
-        Some("RunMat:UnsupportedDeletion"),
-        "unexpected error: {}",
-        err.message()
-    );
+fn matrix_linear_delete_reshapes_to_a_row() {
+    // MATLAB: one subscript deletes in column-major order and reshapes the
+    // matrix to a row vector.
+    execute_source_result("x = [1 2; 3 4]; x(2) = []; assert(isequal(x, [1 2 4]));")
+        .expect("linear deletion from a matrix yields a row");
 }
 
 #[test]
-fn string_slice_delete_reports_identifier_contract() {
-    let err = execute_source_result("s = [\"a\" \"b\"]; s(1:1) = [];")
-        .expect_err("string slice delete should fail");
-    assert_eq!(
-        err.identifier(),
-        Some("RunMat:UnsupportedSliceDeletion"),
-        "unexpected error: {}",
-        err.message()
-    );
+fn string_slice_delete_removes_selected_elements() {
+    execute_source_result("s = [\"a\" \"b\"]; s(1:1) = []; assert(isequal(s, \"b\"));")
+        .expect("string array slice deletion removes the element");
 }
 
 #[test]
@@ -4145,10 +4145,7 @@ fn function_handle_index_zero_output_executes() {
         )),
         "semantic function handle zero-output index calls should carry semantic identity"
     );
-    assert!(has_single_selector_subscript_call(
-        &bytecode,
-        runmat_types::SequenceUse::Discard
-    ));
+    assert!(has_automatic_statement_subscript(&bytecode, false));
 
     interpret(&bytecode).expect("semantic handle zero-output index call should execute");
 }
@@ -4284,10 +4281,7 @@ fn function_handle_expand_zero_output_executes() {
         instr,
         runmat_vm::Instr::CreateBoundFunctionHandle(_, name, _) if name == "inc"
     )));
-    assert!(has_bound_expanded_subscript(
-        &bytecode,
-        runmat_types::SequenceUse::Discard
-    ));
+    assert!(has_automatic_statement_subscript(&bytecode, true));
 
     interpret(&bytecode).expect("execute semantic handle expanded zero-output");
 }
@@ -4344,10 +4338,7 @@ fn unresolved_external_function_handle_index_zero_output_errors_with_identifier(
         instr,
         runmat_vm::Instr::CreateFunctionHandle(name) if name == "pkg.remote_inc"
     )));
-    assert!(has_single_selector_subscript_call(
-        &bytecode,
-        runmat_types::SequenceUse::Discard
-    ));
+    assert!(has_automatic_statement_subscript(&bytecode, false));
 
     let err = interpret(&bytecode)
         .expect_err("unresolved external handle zero-output index call should fail");
@@ -4416,10 +4407,7 @@ fn unresolved_external_function_handle_expand_index_zero_output_errors_with_iden
         instr,
         runmat_vm::Instr::CreateFunctionHandle(name) if name == "pkg.remote_inc"
     )));
-    assert!(has_bound_expanded_subscript(
-        &bytecode,
-        runmat_types::SequenceUse::Discard
-    ));
+    assert!(has_automatic_statement_subscript(&bytecode, true));
 
     let err = interpret(&bytecode)
         .expect_err("unresolved external expanded-handle zero-output index call should fail");
@@ -5622,6 +5610,10 @@ fn object_saveobj_loadobj_script_surface() {
 
 #[test]
 fn findobj_script_surface_finds_graphics_handles() {
+    // findobj('Type', 'line') searches every figure, so the test starts from
+    // an empty graphics registry instead of figures other tests left open.
+    let _plot_guard = runmat_runtime::builtins::plotting::lock_plot_test_context();
+    runmat_runtime::builtins::plotting::reset_plot_state();
     let program = r#"
         figure('Visible', 'off');
         h = plot([1 2 3], 'DisplayName', 'series-a');
@@ -6071,16 +6063,16 @@ fn unresolved_function_zero_output_uses_typed_instruction_and_errors() {
     let bytecode = compile_source(source).expect("compile unresolved zero-output call");
     assert!(bytecode.instructions.iter().any(|instr| matches!(
         instr,
-        runmat_vm::Instr::CallFunctionMulti {
+        runmat_vm::Instr::CallAutomaticStatement {
             identity: runmat_hir::CallableIdentity::DynamicName(runmat_hir::SymbolName(name)),
             fallback_policy,
-            arg_count,
-            out_count,
+            specs,
+            requested_outputs,
             ..
         } if name == "definitely_missing_callback"
             && *fallback_policy == runmat_hir::CallableFallbackPolicy::RuntimeNameResolution
-            && *arg_count == 1
-            && *out_count == 0
+            && specs.len() == 1
+            && *requested_outputs == 0
     )));
 
     let err = interpret(&bytecode).expect_err("unresolved zero-output call should fail");
@@ -6146,15 +6138,15 @@ fn unresolved_function_expand_zero_output_uses_typed_instruction_and_errors() {
         .enumerate()
         .any(|(call_index, instr)| matches!(
             instr,
-            runmat_vm::Instr::CallFunctionExpandMultiOutput {
+            runmat_vm::Instr::CallAutomaticStatement {
                 identity: runmat_hir::CallableIdentity::DynamicName(runmat_hir::SymbolName(name)),
                 fallback_policy,
                 specs,
-                out_count,
+            requested_outputs,
                 ..
             } if name == "definitely_missing_callback"
                 && *fallback_policy == runmat_hir::CallableFallbackPolicy::RuntimeNameResolution
-                && *out_count == 0
+                && *requested_outputs == 0
                 && specs.len() == 1
                 && is_expand_all_cell_contents(&bytecode.instructions[..call_index], &specs[0], 0)
         )));
