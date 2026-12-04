@@ -11,7 +11,6 @@ use std::{
 };
 
 pub(super) struct Staging {
-    _temporary: tempfile::TempDir,
     view: Arc<SandboxFsProvider>,
     current: PathBuf,
     original: PathBuf,
@@ -19,12 +18,19 @@ pub(super) struct Staging {
 
 impl Staging {
     pub(super) fn new(logical_root: &Path, _maximum_resident_bytes: u64) -> io::Result<Self> {
-        let directory = tempfile::Builder::new()
-            .prefix("runmat-workspace-stream-")
-            .tempdir()?;
+        let directory = StagingDirectory(
+            tempfile::Builder::new()
+                .prefix("runmat-workspace-stream-")
+                .tempdir()?,
+        );
+        let original = directory.0.path().join("original");
+        // The view owns the staged tree. A read view returned from a capture
+        // outlives its transaction, and every scope opened on the view holds
+        // the tree until that scope closes.
         let view = Arc::new(SandboxFsProvider::for_private_workspace_staging(
-            directory.path().join("view"),
+            directory.0.path().join("view"),
             logical_root,
+            Arc::new(directory),
         )?);
         let mut current = view.root().to_path_buf();
         for part in logical_root.components() {
@@ -37,10 +43,8 @@ impl Staging {
             }
         }
         fs::create_dir_all(&current)?;
-        let original = directory.path().join("original");
         fs::create_dir(&original)?;
         Ok(Self {
-            _temporary: directory,
             view,
             current,
             original,
@@ -129,15 +133,20 @@ impl Staging {
     }
 }
 
+/// The exclusively owned temporary tree behind one stage: the staged view and
+/// the original content identities. It is removed when its last holder drops.
+struct StagingDirectory(tempfile::TempDir);
+
 #[cfg(windows)]
-impl Drop for Staging {
+impl Drop for StagingDirectory {
     #[allow(clippy::permissions_set_readonly_false)] // Clears the Windows read-only attribute; it does not broaden ACLs.
     fn drop(&mut self) {
         // Read-only source files must not leave the owned staging directory
         // behind. Do not change permissions anywhere outside this scratch.
-        if let Ok(paths) = Files::new(&self.current, true) {
+        let view = self.0.path().join("view");
+        if let Ok(paths) = Files::new(&view, true) {
             for path in paths.filter_map(Result::ok) {
-                let path = self.current.join(path);
+                let path = view.join(path);
                 if let Ok(metadata) = fs::symlink_metadata(&path) {
                     let mut permissions = metadata.permissions();
                     if metadata.is_file() && permissions.readonly() {

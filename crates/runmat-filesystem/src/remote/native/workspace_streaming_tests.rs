@@ -860,6 +860,40 @@ impl crate::CapturedIo for CapturedMount {
 }
 
 #[test]
+fn streamed_read_view_keeps_its_snapshot_after_the_capture_returns() {
+    // A synchronous reader (an FEA run reopened on a cloud project) gets only
+    // the view back; the capture that staged it has already ended.
+    let (_harness, provider, _rt) = spawn_streaming_server();
+    let sandbox_dir = tempfile::tempdir().unwrap();
+    let mount: Arc<dyn FsProvider> = Arc::new(
+        crate::SandboxFsProvider::new(sandbox_dir.path().to_path_buf())
+            .unwrap()
+            .with_captured_io(Arc::new(CapturedMount {
+                provider: provider.clone(),
+                misroute: false,
+            }))
+            .with_workspace_transfer_prefix("/design".into())
+            .unwrap(),
+    );
+    let selected: Arc<dyn FsProvider> =
+        Arc::new(crate::SelectedFsProvider::new(mount, true, false).unwrap());
+    let view = crate::workspace_access::WorkspaceTransaction::capture_read_view_blocking(
+        selected,
+        ".artifacts".into(),
+        1 << 20,
+    )
+    .unwrap();
+    let root = std::path::Path::new(".artifacts");
+    let captured = std::path::Path::new("selected.m");
+    let scope = view.workspace_access(root, false, 1 << 20).unwrap();
+    assert_eq!(scope.read(captured, 64).unwrap(), FILE);
+    // The scope alone keeps the staged snapshot readable.
+    drop(view);
+    assert_eq!(scope.read(captured, 64).unwrap(), FILE);
+    assert_eq!(scope.read(std::path::Path::new("old.m"), 64).unwrap(), FILE);
+}
+
+#[test]
 fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
     use crate::workspace_access::{SealedWorkspaceCommitKey, WorkspaceTransaction};
     use std::{
