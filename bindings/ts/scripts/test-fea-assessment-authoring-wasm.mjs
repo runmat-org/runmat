@@ -7,7 +7,7 @@ import { initRunMat, createInMemoryFsProvider, createIndexedDbFsHandle, createIn
 // Browser checking is qualified here; it does not imply browser solve placement.
 const wasmModule = await readFile(new URL("../dist/pkg-web/runmat_wasm_web_bg.wasm", import.meta.url));
 const encoder = new TextEncoder();
-const source = `import function verify from "./verify.m"
+const source = `import { verify } from "./verify.m"
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -28,7 +28,7 @@ study response {
     assessment deflection { value = output.peak; maximum = 1 mm; evidence = authored_samples }
     assessment custom {
         value = output.peak
-        function = function.verify
+        function = verify
         parameters = [1 mm]
         evidence = authored_samples
     }

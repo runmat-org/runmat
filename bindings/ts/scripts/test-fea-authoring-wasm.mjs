@@ -4,8 +4,8 @@ import { readFile } from "node:fs/promises";
 import { initRunMat, createInMemoryFsProvider, createIndexedDbFsHandle, createRemoteFsProvider } from "../dist/index.js";
 const wasmModule = await readFile(new URL("../dist/pkg-web/runmat_wasm_web_bg.wasm", import.meta.url));
 const encoder = new TextEncoder();
-const original = 'import model supports from "./supports.fea"\nmodel assembly { include model.supports }\n';
-const proposed = 'import model supports from "./shared.fea"\nmodel assembly { include model.supports }\n';
+const original = 'import { supports } from "./supports.fea"\nmodel assembly { include model.supports }\n';
+const proposed = 'import { supports } from "./shared.fea"\nmodel assembly { include model.supports }\n';
 const request = { base: null, changes: [
   { type: "rename", from: "supports.fea", to: "shared.fea" },
   { type: "write", path: "main.fea", source: proposed },
