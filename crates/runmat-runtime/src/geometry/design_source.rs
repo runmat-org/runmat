@@ -465,16 +465,26 @@ mod tests {
         assert!(!files.contains_key("/p/mech/arm/notes.md"));
     }
 
+    /// The project material module the fixture parts import their material from.
+    #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
+    const MATERIALS: &str = "material aluminum_6061 = { mass_density = 2700 kg/m^3 }\n";
+
     #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
     #[test]
     fn a_part_evaluates_once_into_deterministic_named_exact_geometry() {
         let part = |height: &str| {
             format!(
-                "part puck {{\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {{\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }}\n    feature puck = extrude(profile = sketch.s, distance = {height})\n    region top : face = {{ select = [feature.puck.face.end], expect = exactly_one }}\n    output puck = {{ body = feature.puck.body, material = \"aluminum_6061\" }}\n}}\n"
+                "import {{ aluminum_6061 }} from \"./materials.module\"\n\npart puck {{\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {{\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }}\n    feature puck = extrude(profile = sketch.s, distance = {height})\n    region top : face = {{ select = [feature.puck.face.end], expect = exactly_one }}\n    output puck = {{ body = feature.puck.body, material = aluminum_6061 }}\n}}\n"
             )
         };
         let view = |height: &str| {
-            BTreeMap::from([(PathBuf::from("/p/sim/puck.part"), part(height).into_bytes())])
+            BTreeMap::from([
+                (PathBuf::from("/p/sim/puck.part"), part(height).into_bytes()),
+                (
+                    PathBuf::from("/p/sim/materials.module"),
+                    MATERIALS.as_bytes().to_vec(),
+                ),
+            ])
         };
         let path = Path::new("/p/sim/puck.part");
         let first = design_geometry(path, None, &CapturedDesignFiles(&view("13 mm"))).unwrap();
@@ -503,10 +513,14 @@ mod tests {
     #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
     #[test]
     fn an_assemblys_occurrences_qualify_their_published_region_names_by_path() {
-        let puck = "part puck {\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    region top : face = { select = [feature.puck.face.end], expect = exactly_one }\n    output puck = { body = feature.puck.body, material = \"aluminum_6061\" }\n}\n";
+        let puck = "import { aluminum_6061 } from \"./materials.module\"\n\npart puck {\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    region top : face = { select = [feature.puck.face.end], expect = exactly_one }\n    output puck = { body = feature.puck.body, material = aluminum_6061 }\n}\n";
         let stack = "import { puck } from \".\"\n\nassembly stack {\n    instance lower : puck\n    instance upper : puck = {\n        placement = offset(translation = [0 mm, 0 mm, 20 mm])\n    }\n}\n";
         let view = BTreeMap::from([
             (PathBuf::from("/p/sim/puck.part"), puck.as_bytes().to_vec()),
+            (
+                PathBuf::from("/p/sim/materials.module"),
+                MATERIALS.as_bytes().to_vec(),
+            ),
             (
                 PathBuf::from("/p/sim/stack.assembly"),
                 stack.as_bytes().to_vec(),
@@ -556,7 +570,7 @@ mod tests {
     #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
     #[test]
     fn a_region_the_region_command_writes_resolves_in_a_study_check() {
-        let puck = "part puck {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    output puck = { body = feature.puck.body, material = \"aluminum_6061\" }\n}\n";
+        let puck = "import { aluminum_6061 } from \"./materials.module\"\n\npart puck {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    output puck = { body = feature.puck.body, material = aluminum_6061 }\n}\n";
         let mut part = puck.to_string();
         for (name, face) in [("mount", "start"), ("top", "end")] {
             let request = serde_json::json!({ "command": "simulate.region", "values": { "name": name, "kind": "face", "select": [format!("feature.puck.face.{face}")], "expect": "exactly_one" } });
@@ -577,6 +591,7 @@ mod tests {
         };
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("puck.part"), &part).unwrap();
+        std::fs::write(dir.path().join("materials.module"), MATERIALS).unwrap();
         std::fs::write(dir.path().join("pressed.fea"), study("mount")).unwrap();
         crate::analysis::check_fea_path(&dir.path().join("pressed.fea"))
             .expect("the authored regions resolve");
@@ -598,10 +613,11 @@ mod tests {
     #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
     #[test]
     fn a_study_refuses_a_region_name_the_part_does_not_publish() {
-        let part = "part puck {\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    region top : face = { select = [feature.puck.face.end], expect = exactly_one }\n    region mount : face = { select = [feature.puck.face.start], expect = exactly_one }\n    output puck = { body = feature.puck.body, material = \"aluminum_6061\" }\n}\n";
+        let part = "import { aluminum_6061 } from \"./materials.module\"\n\npart puck {\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    region top : face = { select = [feature.puck.face.end], expect = exactly_one }\n    region mount : face = { select = [feature.puck.face.start], expect = exactly_one }\n    output puck = { body = feature.puck.body, material = aluminum_6061 }\n}\n";
         let _filesystem = runmat_filesystem::provider_override_lock();
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("puck.part"), part).unwrap();
+        std::fs::write(dir.path().join("materials.module"), MATERIALS).unwrap();
         let check = |name: &str| {
             crate::analysis::check_fea_source_in_root(
                 dir.path(),
