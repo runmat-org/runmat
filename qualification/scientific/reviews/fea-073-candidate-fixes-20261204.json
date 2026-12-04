@@ -1,0 +1,124 @@
+{
+ "schema_version": 1,
+ "measured_inputs": {
+  "sha256": "75bb197ef9f91331b0a9a1b4770331ed24cc5df16233dd18b95f110b8b241b6a",
+  "files": 27822,
+  "encoding": "git-mode-type-blob-path-tuples-v1"
+ },
+ "accepted_inputs": {
+  "sha256": "0d1ef46bc95fd1ef60d1a945591ef4defca981b63bcc1167abb1adef3055cabb",
+  "files": 27822,
+  "encoding": "git-mode-type-blob-path-tuples-v1"
+ },
+ "cohorts": [
+  "authored-cli-physics",
+  "driver-recovery-physics"
+ ],
+ "changed_inputs": [
+  {
+   "path": "crates/runmat-cad/wasm/src/drawing.rs",
+   "before": [
+    "100644",
+    "blob",
+    "544969344dab3cc9e3c12dfc23980a00d63906d6"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "aecda715f7eae8654f77c12a8b620865a6328ca9"
+   ],
+   "reason": "8fc98b43eb (airliner drawing fix): runmat-cad-wasm's drawing compile (drawing.rs compile_json_in) now reports an assembly's build errors and a view with nothing to project as drawing errors; the airliner test fixture is written in the 0.7.3 language again. Reached only when a .drawing file is compiled."
+  },
+  {
+   "path": "crates/runmat-cad/wasm/tests/aircraft/suite.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c2c58da04a24ce3c874984101fa886b3425c6136"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "ba897e890e6c0a63bb5893a229cc67ed46930af1"
+   ],
+   "reason": "8fc98b43eb (airliner drawing fix): runmat-cad-wasm's drawing compile (drawing.rs compile_json_in) now reports an assembly's build errors and a view with nothing to project as drawing errors; the airliner test fixture is written in the 0.7.3 language again. Reached only when a .drawing file is compiled. Test file."
+  },
+  {
+   "path": "crates/runmat-cad/wasm/tests/aircraft_text/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "da7bb3493c48204faf9c3a397a7c153f583b2426"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "14988d495f186a1595410efd003972b3afacb421"
+   ],
+   "reason": "8fc98b43eb (airliner drawing fix): runmat-cad-wasm's drawing compile (drawing.rs compile_json_in) now reports an assembly's build errors and a view with nothing to project as drawing errors; the airliner test fixture is written in the 0.7.3 language again. Reached only when a .drawing file is compiled. Test fixture."
+  },
+  {
+   "path": "crates/runmat-cad/wasm/tests/aircraft_text/modules.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2fcd949f6017f8d12116e5d83c388ee4c152daad"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "980d66ad909291aa92013b7aa708855e64ed45f7"
+   ],
+   "reason": "8fc98b43eb (airliner drawing fix): runmat-cad-wasm's drawing compile (drawing.rs compile_json_in) now reports an assembly's build errors and a view with nothing to project as drawing errors; the airliner test fixture is written in the 0.7.3 language again. Reached only when a .drawing file is compiled. Test fixture."
+  },
+  {
+   "path": "crates/runmat-cad/wasm/tests/aircraft_text/text.rs",
+   "before": [
+    "100644",
+    "blob",
+    "3090b0e511e0f5392926bfc2cd3dce9aaeebfaa4"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "fd7494a86655bef27ece2ecedd8b156a0c32eab7"
+   ],
+   "reason": "8fc98b43eb (airliner drawing fix): runmat-cad-wasm's drawing compile (drawing.rs compile_json_in) now reports an assembly's build errors and a view with nothing to project as drawing errors; the airliner test fixture is written in the 0.7.3 language again. Reached only when a .drawing file is compiled. Test fixture."
+  },
+  {
+   "path": "crates/runmat-circuit/src/syntax/board/reparse.rs",
+   "before": [
+    "100644",
+    "blob",
+    "bff78c56cc3a19631983a383deff6ebdf9765b71"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f74ffee77332ab5967a42bd49d46e50208614677"
+   ],
+   "reason": "843e7c0f00 (circuit delete fix): runmat-circuit's incremental board re-read (reparse.rs apply_window) leaves a re-read track or via equal to the item it replaces out of the delta, so a board edit refills only the edited copper. Reached only when a board layout is edited in a circuit session."
+  },
+  {
+   "path": "crates/runmat-circuit/tests/reparse.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f93ce4b94984943e4e7763414671fb0c6213f1ae"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2b2200b351fbd93409783c235f5553737c6f930d"
+   ],
+   "reason": "843e7c0f00 (circuit delete fix): runmat-circuit's incremental board re-read (reparse.rs apply_window) leaves a re-read track or via equal to the item it replaces out of the delta, so a board edit refills only the edited copper. Reached only when a board layout is edited in a circuit session. Test file."
+  }
+ ],
+ "qualification_evidence": [
+  {
+   "path": "qualification/scientific/evidence/fea-073-candidate-fixes-20261204.json",
+   "sha256": "8a28547a7028f5df2b0f7f7e823e35987e5b39382c7a23166afa2f8a8e44c6b7"
+  }
+ ],
+ "reason": "Conserves the fresh 0.7.3 measurements on 2657c7c61a across the two 0.7.3 fixes 8fc98b43eb and 843e7c0f00. FEA read the full diff 2657c7c61a..843e7c0f00. Seven scientific input files change, in two commits: 8fc98b43eb (runmat-cad-wasm drawing compile and its airliner test fixture) and 843e7c0f00 (runmat-circuit board re-read and its test); 7b032c885d and 9912618fd4 change only .github/workflows/wasm-bindings.yml, which is not an input root. The runmat CLI and the native runner link both crates, but neither cohort reaches the changed code: the typed_fea_geometry_cli studies and the driver_replacement_tests compile no .drawing file and edit no board (their sources name no drawing, circuit, board edit or re-read), and drawing.rs's new checks run only inside compile_json_in, the re-read change only inside apply_window. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. The two cohorts whose code did change, cad-airliner-drawing-memory and circuit-large-board-performance, are measured fresh on 843e7c0f00."
+}
