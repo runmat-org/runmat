@@ -118,7 +118,7 @@ fn a_material_is_checked_against_the_property_registry() {
     assert!(
         messages[1]
             .1
-            .starts_with("`mass_density` is mass per unit volume"),
+            .starts_with("mass density needs a unit of mass per volume such as kg/m^3; GPa measures force per area"),
         "{messages:#?}"
     );
     assert!(
