@@ -79,6 +79,11 @@ pub(crate) fn observed_single_threaded() -> bool {
     api().is_some_and(|api| api.model() == SINGLE)
 }
 
+/// Accelerate's default model: BLAS and LAPACK calls use every core.
+pub(crate) fn observed_multi_threaded() -> bool {
+    api().is_some_and(|api| api.model() == MULTI)
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("Accelerate could not apply or restore the selected single-thread mode")]
 pub(crate) struct ThreadingError;
