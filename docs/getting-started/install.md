@@ -27,14 +27,14 @@ Other distributions use their corresponding ABI-compatible packages. Building ex
 ### Package Managers
 
 - Homebrew (macOS/Linux): `brew install runmat-org/tap/runmat`
-- Cargo (Rust): `cargo install runmat --features gui`
+- Cargo (Rust): `cargo install runmat`
 
 ### Build from Source
 
 - Clone repository: `git clone https://github.com/runmat-org/runmat.git`
-- Build with GUI features: `cargo build --release --features gui`
+- Build: `cargo build -p runmat --release`
 
-Note: Building from source requires the Rust toolchain. The `gui` feature enables the `wgpu`-based plotting and windowing system.
+Building from source requires the Rust toolchain. The default features include `gui`, which enables the `wgpu`-based plotting and windowing system.
 
 ### Next Steps
 
