@@ -169,6 +169,28 @@ fn seating_again_on_a_named_face_replaces_the_seat_and_turns_it_along() {
 }
 
 #[test]
+fn an_occurrence_written_as_a_one_line_block_seats() {
+    // The skid build left `instance clamp_fore_left : skid_clamp = { fixed = false }`; seating it
+    // answered "doesn't resolve: unexpected token" on every call after that edit.
+    let rig = "import { plate } from \".\"\nimport { block } from \"./mech/block.part\"\n\nassembly rig {\n    instance plate : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 100 mm])\n    }\n    instance foot : block = { fixed = false, placement = offset(translation = [5 mm, 0 mm, 0 mm]) }\n}\n";
+    let out = seat(
+        json!({ "path": "/p/rig.assembly", "component": "foot",
+            "target": { "component": "plate", "from": [40.0, 25.0, 0.0], "direction": [0.0, 0.0, 1.0] },
+            "own": { "side": "+z" } }),
+        &files(rig),
+    );
+    let seat = &out["seat"];
+    assert!(
+        close(&seat["pose"]["translation_mm"], [30.0, 20.0, 95.0]),
+        "{seat:#}"
+    );
+    assert_eq!(seat["mate_status"], "satisfied", "{seat:#}");
+    let text = staged_text(&out, "/p/rig.assembly");
+    assert_eq!(text.matches("instance foot : ").count(), 1, "{text}");
+    assert_eq!(text.matches("fixed = false").count(), 1, "{text}");
+}
+
+#[test]
 fn every_refusal_names_the_pick() {
     let files = files(RIG);
     let refuse = |input: Value| call("design.seat_part", input, &files).unwrap_err().message;
