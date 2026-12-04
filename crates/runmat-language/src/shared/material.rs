@@ -8,12 +8,14 @@
 //! material, the property and where the material is declared.
 
 use super::{diagnostic, SharedDecl, SharedValue};
-use crate::FeaSyntaxDiagnostic;
+use crate::{FeaSyntaxDiagnostic, FeaSyntaxDiagnosticKind};
 use runmat_types::physical::materials::properties::{
     is_material_group, material_property, PropertyValueKind, MATERIAL_FIELDS, MATERIAL_GROUPS,
     SECTION_LININGS,
 };
-use runmat_types::physical::parse_unit_expecting;
+use runmat_types::physical::{
+    parse_unit_expecting, unit_mismatch_message, DynamicDimension, FoundUnit,
+};
 
 /// A material with its `extends` chain applied: the fields it writes over the fields of the
 /// material it extends, group by group.
@@ -290,10 +292,21 @@ fn property(
         (PropertyValueKind::Quantity(expected), SharedValue::Quantity { unit, .. }) => {
             match parse_unit_expecting(unit, expected) {
                 Ok(parsed) if parsed.dimension() == expected => {}
-                Ok(_) => diagnostics.push(wrong(&format!(
-                    "{}; `{unit}` measures something else",
-                    entry.summary
-                ))),
+                // The one wrong-unit message every design language gives, so the editor offers
+                // the same unit fixes here as in a study, part or circuit.
+                Ok(parsed) => diagnostics.push(FeaSyntaxDiagnostic {
+                    kind: FeaSyntaxDiagnosticKind::UnitMismatch,
+                    ..diagnostic(
+                        "lang.module.material.invalid",
+                        span,
+                        unit_mismatch_message(
+                            name,
+                            DynamicDimension::from(expected),
+                            FoundUnit::Authored(unit, DynamicDimension::from_unit(parsed)),
+                        )
+                        .message,
+                    )
+                }),
                 Err(e) => diagnostics.push(wrong(&format!(
                     "written with an unknown unit `{unit}`: {e}"
                 ))),

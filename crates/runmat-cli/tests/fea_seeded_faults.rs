@@ -42,7 +42,7 @@ const FAULTS: &[Fault] = &[
         name: "Poisson ratio with a unit",
         from: "poisson_ratio = 0.3",
         to: "poisson_ratio = 0.3 Pa",
-        expected: "`poisson_ratio` requires a dimensionless scalar",
+        expected: "`elastic.poisson_ratio` is Poisson's ratio, a plain number",
     },
     Fault {
         name: "unknown unit",

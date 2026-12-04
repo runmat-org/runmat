@@ -411,7 +411,7 @@ material invalid = {
     assert!(program.bound.graph.diagnostics.iter().any(|diagnostic| {
         diagnostic.code == "lang.module.material.invalid"
             && diagnostic.message
-                == "`elastic.youngs_modulus` is Young's modulus; `m` measures something else"
+                == "youngs modulus needs a unit of force per area such as Pa; m measures length"
     }));
     assert!(program.materials.is_empty());
 }
