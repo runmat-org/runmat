@@ -1,0 +1,23 @@
+{
+ "schema_version": 1,
+ "name": "fea-073-plot-present-span-20261204",
+ "source_revision": "e1b462667a",
+ "previous_receipts": "eb77fe34b2d116fab662596c9435716fa87c8332",
+ "changed_scientific_inputs": [
+  "crates/runmat-plot/src/web.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "e1b462667a",
+   "host": "local (python, no build)",
+   "method": "git diff eb77fe34b2 e1b462667a over the policy input roots: 1 file, from e1b462667a (checked by design-coord/release/qual073/conserve-073-plotspan.py)."
+  },
+  {
+   "name": "fea-review-073-plot-present-span",
+   "revision": "e1b462667a",
+   "result": "FEA read the diff eb77fe34b2..e1b462667a. One scientific input changes: one line in crates/runmat-plot/src/web.rs. e2a3f6233a changes only docs/getting-started/install.md, which is not an input root. e1b462667a: the web presenter's per-frame span `plot.present` (WebRenderer::render_current_scene_with_emission) is recorded at debug level instead of info, so frames stop reaching the web app's trace feed. Only the span's level changes. crates/runmat-plot/src/web.rs is compiled only for wasm32 with the `web` feature (lib.rs: #[cfg(all(target_arch = \"wasm32\", feature = \"web\"))] pub mod web), so it is in none of the four cohorts' native test builds. No numerics, CLI, native runner, CAD or circuit code changes, and no measured binary contains it."
+  }
+ ],
+ "review": "FEA read the diff eb77fe34b2..e1b462667a. One scientific input changes: one line in crates/runmat-plot/src/web.rs. e2a3f6233a changes only docs/getting-started/install.md, which is not an input root. e1b462667a: the web presenter's per-frame span `plot.present` (WebRenderer::render_current_scene_with_emission) is recorded at debug level instead of info, so frames stop reaching the web app's trace feed. Only the span's level changes. crates/runmat-plot/src/web.rs is compiled only for wasm32 with the `web` feature (lib.rs: #[cfg(all(target_arch = \"wasm32\", feature = \"web\"))] pub mod web), so it is in none of the four cohorts' native test builds. No numerics, CLI, native runner, CAD or circuit code changes, and no measured binary contains it."
+}

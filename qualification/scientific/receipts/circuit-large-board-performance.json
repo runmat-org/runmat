@@ -77,5 +77,22 @@
       ]
     }
   },
-  "scope": "Fresh 0.7.3 qualification run on the frozen candidate 843e7c0f00 (Apple M4 Max, 14 cores, 36 GiB RAM (runmat-build-mac))."
+  "scope": "Fresh 0.7.3 qualification run on the frozen candidate 843e7c0f00 (Apple M4 Max, 14 cores, 36 GiB RAM (runmat-build-mac)).",
+  "conservation": {
+    "measured_inputs": {
+      "sha256": "0d1ef46bc95fd1ef60d1a945591ef4defca981b63bcc1167abb1adef3055cabb",
+      "files": 27822,
+      "encoding": "git-mode-type-blob-path-tuples-v1"
+    },
+    "accepted_inputs": {
+      "sha256": "85b25c02fe71d1885ba11d635c84071d7d88823e2621e2c940aa5e3486215eb0",
+      "files": 27822,
+      "encoding": "git-mode-type-blob-path-tuples-v1"
+    },
+    "reason": "Conserves the fresh 0.7.3 measurements on 843e7c0f00 across e1b462667a. FEA read the diff eb77fe34b2..e1b462667a. One scientific input changes: one line in crates/runmat-plot/src/web.rs. e2a3f6233a changes only docs/getting-started/install.md, which is not an input root. e1b462667a: the web presenter's per-frame span `plot.present` (WebRenderer::render_current_scene_with_emission) is recorded at debug level instead of info, so frames stop reaching the web app's trace feed. Only the span's level changes. crates/runmat-plot/src/web.rs is compiled only for wasm32 with the `web` feature (lib.rs: #[cfg(all(target_arch = \"wasm32\", feature = \"web\"))] pub mod web), so it is in none of the four cohorts' native test builds. No numerics, CLI, native runner, CAD or circuit code changes, and no measured binary contains it.",
+    "review": {
+      "path": "qualification/scientific/reviews/fea-073-plot-present-span-20261204.json",
+      "sha256": "0d8e59787457ebedd89da3ba2396091a02590e0fe66d6b4cc01eb6d39dbfddf8"
+    }
+  }
 }
