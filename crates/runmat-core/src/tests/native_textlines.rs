@@ -184,7 +184,12 @@ fn pending_textline_operations_retain_selected_owner_and_cancel_without_replay()
         let request = request(&session, operation);
         let mut call = Box::pin(session.execute_request(request));
 
-        for _ in 0..32 {
+        // Session services complete part of the work before the read on the
+        // session's tokio workers, so a fixed number of back-to-back polls is
+        // not enough on a loaded machine. Poll until the operation reaches
+        // the provider, for at most 30 s.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while std::time::Instant::now() < deadline {
             let mut context = Context::from_waker(noop_waker_ref());
             if let Poll::Ready(response) = call.as_mut().poll(&mut context) {
                 panic!("text operation completed before reaching Pending: {response:?}");
@@ -192,6 +197,7 @@ fn pending_textline_operations_retain_selected_owner_and_cancel_without_replay()
             if evidence.calls(operation) == 1 {
                 break;
             }
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         assert_eq!(evidence.calls(operation), 1);
         assert_eq!(
