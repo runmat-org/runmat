@@ -137,6 +137,10 @@ pub struct SeatReport {
     /// with, or why it failed, are in `notes`.
     pub mate_status: String,
     pub pose: Pose,
+    /// The box around the component's material after the solve, mm, assembly coordinates: where
+    /// it went (a clamp's pad and the foot holding its bore), to compare with its neighbours.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub box_mm: Option<BoxMm>,
     /// Where the two meet, mm, assembly coordinates, with the target's normal (or axis) there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contact: Option<ContactReport>,
@@ -155,6 +159,13 @@ pub struct SeatReport {
     pub stance: Option<Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+}
+
+/// A box in assembly coordinates, mm.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct BoxMm {
+    pub min: [f64; 3],
+    pub max: [f64; 3],
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]

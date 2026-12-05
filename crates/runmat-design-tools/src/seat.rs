@@ -253,9 +253,18 @@ pub fn seat(input: &SeatInput, files: &Files) -> Result<SeatOutput, ToolError> {
             let values: Vec<(String, String)> = input.inputs.iter().flatten().map(|v| (v.name.clone(), v.value.clone())).collect();
             text::insert_occurrence(&tentative, path, part, &symbol, name, &values)
         }
-        None => text::free_occurrence(&tentative, name).ok_or_else(|| {
-            ToolError::invalid(format!("component `{name}` isn't a top-level occurrence of {path}; give `part` to insert a new one"))
-        })?,
+        // A new mirror image is a copy of the part it mirrors: insert it as that part.
+        None => match mirror_of.filter(|_| !text::declares_occurrence(&tentative, name)) {
+            Some(of) => {
+                let symbol = text::occurrence_symbol(&tentative, of).ok_or_else(|| {
+                    ToolError::invalid(format!("mirror `{of}` isn't a top-level occurrence of {path}; seat it first, then mirror it"))
+                })?;
+                text::insert_instance(&tentative, &symbol, name, &[])
+            }
+            None => text::free_occurrence(&tentative, name).ok_or_else(|| {
+                ToolError::invalid(format!("component `{name}` isn't a top-level occurrence of {path}; give `part` to insert a new one"))
+            })?,
+        },
     };
     let mut wanted = vec![name, target_name];
     wanted.extend(level_with);
@@ -626,6 +635,32 @@ pub fn seat(input: &SeatInput, files: &Files) -> Result<SeatOutput, ToolError> {
         .find_map(|g| g.distance_mm.map(|d| format!("; {} mm from {}", d, g.with)))
         .unwrap_or_default();
     let [x, y, z] = pose.translation_mm;
+    // Where its material lies after the solve, in assembly coordinates.
+    let box_mm = node.and_then(|n| {
+        let (lo, hi) = points(&moving.display).into_iter().fold(
+            ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]),
+            |(lo, hi), p| {
+                let w = n.world.apply(p);
+                (
+                    [lo[0].min(w[0]), lo[1].min(w[1]), lo[2].min(w[2])],
+                    [hi[0].max(w[0]), hi[1].max(w[1]), hi[2].max(w[2])],
+                )
+            },
+        );
+        (lo[0] <= hi[0]).then(|| BoxMm {
+            min: lo.map(|v| round(v * 1000.0, 2)),
+            max: hi.map(|v| round(v * 1000.0, 2)),
+        })
+    });
+    let box_text = box_mm
+        .as_ref()
+        .map(|b| {
+            format!(
+                " It spans x {}..{}, y {}..{}, z {}..{} mm.",
+                b.min[0], b.max[0], b.min[1], b.max[1], b.min[2], b.max[2]
+            )
+        })
+        .unwrap_or_default();
     let stance = match input.contact.as_deref().filter(|c| !c.is_empty()) {
         Some(contact) => Some(crate::inspect::stance::stance(
             path,
@@ -646,7 +681,7 @@ pub fn seat(input: &SeatInput, files: &Files) -> Result<SeatOutput, ToolError> {
         ),
         None => String::new(),
     };
-    let summary = format!("Seated {name} on {target_name} ({kind}, {mate_status}) at [{x}, {y}, {z}] mm: {overlap_text}{gap_text}.{stance_text}");
+    let summary = format!("Seated {name} on {target_name} ({kind}, {mate_status}) at [{x}, {y}, {z}] mm: {overlap_text}{gap_text}.{box_text}{stance_text}");
     let mut change = stage(summary.clone(), vec![(path.to_owned(), after)], files, path);
     change.notes.extend(notes.iter().cloned());
     Ok(SeatOutput {
@@ -659,6 +694,7 @@ pub fn seat(input: &SeatInput, files: &Files) -> Result<SeatOutput, ToolError> {
             mate_kind: kind.to_owned(),
             mate_status,
             pose,
+            box_mm,
             contact,
             interference,
             clearance,

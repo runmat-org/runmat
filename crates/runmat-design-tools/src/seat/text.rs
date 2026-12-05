@@ -164,7 +164,17 @@ pub fn insert_occurrence(
             }
         }
     };
-    let text = text.as_str();
+    insert_instance(&text, symbol, name, values)
+}
+
+/// `text` with a new occurrence `name` of `symbol`, a part the assembly already imports, free to
+/// move, with `values` as its input values.
+pub fn insert_instance(
+    text: &str,
+    symbol: &str,
+    name: &str,
+    values: &[(String, String)],
+) -> String {
     let mut block = format!(
         "\n    {}\n    instance {name} : {symbol} = {{\n        fixed = false\n",
         marker(name)
@@ -176,6 +186,19 @@ pub fn insert_occurrence(
     block.push_str("    }\n");
     let at = closing(text);
     format!("{}{block}{}", &text[..at], &text[at..])
+}
+
+/// The part symbol occurrence `name` is declared with (`instance name : skid_clamp = …` →
+/// `skid_clamp`).
+pub fn occurrence_symbol(text: &str, name: &str) -> Option<String> {
+    let (start, end) = occurrence_line(text, name)?;
+    let (_, rest) = text[start..end].split_once(':')?;
+    let symbol: String = rest
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    is_name(&symbol).then_some(symbol)
 }
 
 /// `text` with occurrence `name` free to move (`fixed = false`), or `None` when the assembly
