@@ -19,10 +19,12 @@
 #include "runmat-geometry-io/src/occt/kernel_ffi.rs.h"
 #include "exact_kernel.hxx"
 
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Defeaturing.hxx>
 #include <BRepAlgo_Image.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepGProp.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp_Face.hxx>
 #include <BRepOffset_Error.hxx>
@@ -30,6 +32,8 @@
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRep_Tool.hxx>
 #include <Geom2d_Curve.hxx>
+#include <GProp_GProps.hxx>
+#include <GeomAbs_CurveType.hxx>
 #include <GeomAbs_SurfaceType.hxx>
 #include <Standard_Failure.hxx>
 #include <TopExp.hxx>
@@ -45,6 +49,8 @@
 #include <gp_Vec.hxx>
 
 #include <cmath>
+#include <cstdio>
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <exception>
@@ -331,6 +337,14 @@ std::optional<Tracked> offset_with_rounds(const Tracked& work, const std::vector
   return out;
 }
 
+// The face `f` as the body `body` holds it: a face picked by index comes without the
+// orientation it has in the solid, so its surface normal alone may point into the material.
+TopoDS_Face as_in_body(const TopoDS_Shape& body, const TopoDS_Face& f) {
+  for (TopExp_Explorer ex(body, TopAbs_FACE); ex.More(); ex.Next())
+    if (ex.Current().IsSame(f)) return TopoDS::Face(ex.Current());
+  return f;
+}
+
 // Push-pull, when the rounds can't be lifted: the picked planar face swept along its normal by
 // the distance, the sweep fused to the body (outward) or cut from it (inward). The sweep's sides
 // rise from the face's edges, so a round along the face stays where it is and the moved face
@@ -343,7 +357,7 @@ std::optional<Tracked> push_pull(const Tracked& work, const std::vector<TopoDS_F
     error = "several faces can't step past their rounds together";
     return std::nullopt;
   }
-  const TopoDS_Face& p = faces[0];
+  const TopoDS_Face p = as_in_body(work.shape, faces[0]);
   BRepAdaptor_Surface surface(p, Standard_False);
   if (surface.GetType() != GeomAbs_Plane) {
     error = "the face is curved, and only a flat face can step past its rounds";
@@ -395,6 +409,77 @@ std::optional<Tracked> push_pull(const Tracked& work, const std::vector<TopoDS_F
   return out;
 }
 
+// A length in millimetres for a message: "4.21 mm".
+std::string mm_words(double v) {
+  char buf[48];
+  std::snprintf(buf, sizeof buf, "%.4g mm", v);
+  return buf;
+}
+
+double volume_of(const TopoDS_Shape& s) {
+  GProp_GProps p;
+  BRepGProp::VolumeProperties(s, p);
+  return std::abs(p.Mass());
+}
+
+double area_of(const TopoDS_Face& f) {
+  GProp_GProps p;
+  BRepGProp::SurfaceProperties(f, p);
+  return std::abs(p.Mass());
+}
+
+// How far the body reaches behind the planar face `f`, against its outward normal: the deepest
+// of its vertices and of points along its edges below the face's plane. Negative for a curved
+// face.
+double depth_behind(const TopoDS_Shape& body, const TopoDS_Face& picked) {
+  const TopoDS_Face f = as_in_body(body, picked);
+  BRepAdaptor_Surface surface(f, Standard_False);
+  if (surface.GetType() != GeomAbs_Plane) return -1;
+  const gp_Pln plane = surface.Plane();
+  gp_Dir n = plane.Axis().Direction();
+  if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
+  const gp_Pnt o = plane.Location();
+  double depth = 0;
+  const auto see = [&](const gp_Pnt& p) { depth = std::max(depth, -gp_Vec(o, p).Dot(gp_Vec(n))); };
+  for (TopExp_Explorer ex(body, TopAbs_VERTEX); ex.More(); ex.Next()) see(BRep_Tool::Pnt(TopoDS::Vertex(ex.Current())));
+  // Curved edges can bulge past their vertices.
+  for (TopExp_Explorer ex(body, TopAbs_EDGE); ex.More(); ex.Next()) {
+    const TopoDS_Edge e = TopoDS::Edge(ex.Current());
+    if (BRep_Tool::Degenerated(e)) continue;
+    BRepAdaptor_Curve c(e);
+    if (c.GetType() == GeomAbs_Line) continue;
+    constexpr int kSamples = 16;
+    for (int i = 0; i <= kSamples; ++i)
+      see(c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * i / kSamples));
+  }
+  return depth;
+}
+
+// A face moved inward by its depth or more cuts through the body: no solid follows from it.
+void check_depth(const TopoDS_Shape& body, const std::vector<TopoDS_Face>& faces,
+                 const std::vector<double>& dist) {
+  for (std::size_t i = 0; i < faces.size(); ++i) {
+    if (dist[i] >= 0) continue;
+    const double depth = depth_behind(body, faces[i]);
+    if (depth > 0 && -dist[i] >= depth - 1e-6)
+      fail("the faces could not be offset: moving the face " + mm_words(-dist[i]) +
+           " inward passes through the body, which is " + mm_words(depth) +
+           " thick behind it; use a distance under " + mm_words(depth));
+  }
+}
+
+// The result must differ from the body it came from: a move that leaves the volume as it was
+// did not move the faces, and the feature fails instead of reporting the old body as its result.
+void check_moved(const TopoDS_Shape& before, const TopoDS_Shape& after,
+                 const std::vector<TopoDS_Face>& faces, const std::vector<double>& dist) {
+  double swept = 0;
+  for (std::size_t i = 0; i < faces.size(); ++i) swept += area_of(faces[i]) * std::abs(dist[i]);
+  if (swept <= 0) return;
+  if (std::abs(volume_of(after) - volume_of(before)) < 1e-3 * swept)
+    fail("the faces could not be offset: the result is the body as it was, so the faces did not "
+         "move");
+}
+
 }  // namespace
 
 Tracked offset_faces(const Tracked& src, const std::vector<TopoDS_Face>& faces,
@@ -406,20 +491,25 @@ Tracked offset_faces(const Tracked& src, const std::vector<TopoDS_Face>& faces,
     work_faces.push_back(TopoDS::Face(mm.image(faces[i])));
     work_dist.push_back(mm.len(dist[i]));
   }
+  check_depth(mm.work.shape, work_faces, work_dist);
+  const auto done = [&](const Tracked& out) {
+    check_moved(mm.work.shape, out.shape, work_faces, work_dist);
+    return mm.back(out);
+  };
   // A round tangent to a moved face can't be intersected with it: OCCT either fails or returns
   // a closed but wrong solid (on CTC-03, twice the volume). Rounds take the lift-and-rebuild way.
   const std::vector<Round> rounds = rounds_along(mm.work.shape, work_faces);
   std::string error;
   if (!rounds.empty()) {
     if (auto out = offset_with_rounds(mm.work, work_faces, work_dist, moved_origins, rounds, error))
-      return mm.back(*out);
+      return done(*out);
     std::string stepped;
-    if (auto out = push_pull(mm.work, work_faces, work_dist, moved_origins, stepped)) return mm.back(*out);
+    if (auto out = push_pull(mm.work, work_faces, work_dist, moved_origins, stepped)) return done(*out);
     fail("the faces could not be offset: " + error + "; moving the face alone failed too: " + stepped);
   }
   auto mk = run_offset(mm.work.shape, work_faces, work_dist, error);
   if (!mk) fail("the faces could not be offset: " + error);
-  return mm.back(carry_offset(mm.work, *mk, work_faces, moved_origins));
+  return done(carry_offset(mm.work, *mk, work_faces, moved_origins));
 }
 
 }  // namespace occt_kernel
