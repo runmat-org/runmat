@@ -240,7 +240,9 @@ pub fn designator_text(f: &Footprint, d: &crate::designators::Designator) -> Tex
         y_mm: mm(d.at.y),
         text: f.reference.clone(),
         size_mm: mm(d.size),
-        rotation: 0.0,
+        // A bottom-side legend is mirrored, and the fab writer turns a mirrored text by 180°
+        // (angle − 180); starting from 180° keeps the designator upright on the bottom too.
+        rotation: if f.side == Side::Bottom { 180.0 } else { 0.0 },
         mirrored: f.side == Side::Bottom,
     }
 }
