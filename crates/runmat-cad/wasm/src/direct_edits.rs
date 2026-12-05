@@ -40,7 +40,7 @@ fn flag(values: &Values, id: &str) -> bool {
 }
 
 /// `-v`: a literal with its sign flipped, else the negated expression.
-fn negate(v: Value) -> Value {
+pub(crate) fn negate(v: Value) -> Value {
     match v.get("value").and_then(Value::as_f64) {
         Some(n) if v["form"] == "quantity" || v["form"] == "number" => {
             let mut out = v.clone();

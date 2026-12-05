@@ -29,13 +29,17 @@ fn model(message: impl Into<String>) -> EditFailure {
 }
 
 /// The features a part command adds from its form values, each with its id stem; `None` for a
-/// command that adds no feature. Extrude, revolve and sweep add one per profile picked.
+/// command that adds no feature. Extrude, revolve and sweep add one per profile picked; an
+/// offset Plane adds one per plane counted.
 pub(crate) fn lowered(
     command: &str,
     values: &Values,
     picks: &Picks,
 ) -> Result<Option<Vec<(&'static str, Value)>>, EditFailure> {
     if let Some(kinds) = crate::features::profile_features(command, values, picks)? {
+        return Ok(Some(kinds));
+    }
+    if let Some(kinds) = crate::features::plane_features(command, values, picks)? {
         return Ok(Some(kinds));
     }
     type Lower = fn(&str, &Values, &Picks) -> Result<Option<(&'static str, Value)>, EditFailure>;

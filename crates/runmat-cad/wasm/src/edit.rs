@@ -430,7 +430,8 @@ fn part_edit(
                     return result;
                 }
             }
-            // Extrude, revolve and sweep add one feature per profile picked.
+            // Extrude, revolve and sweep add one feature per profile picked; an offset Plane one
+            // per plane counted.
             let Some(kinds) = crate::feature_form::lowered(command, &request.values, &picks)?
             else {
                 return Err(unhandled(command));

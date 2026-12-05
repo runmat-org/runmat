@@ -214,6 +214,114 @@ pub fn profile_features(
     Ok(Some(out))
 }
 
+/// The Plane command's datum planes; `None` for other commands. An offset plane takes the
+/// form's Number of planes: plane k of N lies `k × distance` from the base (k = 1..N), on the
+/// other side of it when Flip is set, the way the canvas previews them. The model's offset is a
+/// signed distance along the base's normal, so Flip writes the distance negated.
+pub fn plane_features(
+    command: &str,
+    values: &Values,
+    picks: &Picks,
+) -> Result<Option<Vec<(&'static str, Value)>>, EditFailure> {
+    if command != "part.plane" {
+        return Ok(None);
+    }
+    let def = match text(values, "type", "offset") {
+        "offset" => {
+            let base = picks.plane(&one(values, "base", "the reference plane")?)?;
+            let distance = value(values, "distance", "mm")?;
+            let distance = if flag(values, "flip") {
+                crate::direct_edits::negate(distance)
+            } else {
+                distance
+            };
+            return Ok(Some(
+                (1..=plane_count(values)?)
+                    .map(|k| {
+                        let def = json!({ "feature": "plane", "plane": "offset", "base": base, "distance": times(&distance, k) });
+                        ("plane", def)
+                    })
+                    .collect(),
+            ));
+        }
+        "angle" => {
+            json!({ "plane": "angle", "base": picks.plane(&one(values, "base", "the reference plane")?)?, "axis": picks.axis(&one(values, "axis", "the axis")?)?, "angle": value(values, "angle", "deg")? })
+        }
+        "three_point" => {
+            let pts = some(values, "points", "three points")?;
+            let [a, b, c] = pts.as_slice() else {
+                return Err(model("a plane through points takes three"));
+            };
+            json!({ "plane": "three_point", "a": picks.point(a)?, "b": picks.point(b)?, "c": picks.point(c)? })
+        }
+        "mid" => {
+            json!({ "plane": "mid", "a": picks.plane(&one(values, "base", "the first plane")?)?, "b": picks.plane(&one(values, "other", "the second plane")?)? })
+        }
+        "normal_to_curve" => {
+            let mut def = json!({ "plane": "normal_to_curve", "curve": details::curve(&one(values, "curve", "the curve")?, picks)? });
+            if let Some(at) = picks_of(values, "at").first() {
+                def["at"] = picks.point(at)?;
+            }
+            def
+        }
+        "tangent_to_face" => {
+            json!({ "plane": "tangent_to_face", "face": picks.reference(&one(values, "face", "the surface")?)?, "at": picks.point(&one(values, "at", "the point")?)? })
+        }
+        other => {
+            return Err(model(format!(
+                "a {} plane is set up in the source editor",
+                other.replace('_', " ")
+            )))
+        }
+    };
+    let mut def = def;
+    def["feature"] = json!("plane");
+    Ok(Some(vec![("plane", def)]))
+}
+
+/// The most planes one Plane command adds; the canvas preview draws no more.
+const MAX_PLANES: u32 = 100;
+
+/// The offset Plane's Number of planes: a whole number from 1 (the default) to [`MAX_PLANES`].
+fn plane_count(values: &Values) -> Result<u32, EditFailure> {
+    let n = match values.get("count") {
+        None | Some(Value::Null) => return Ok(1),
+        Some(Value::Number(n)) => n.as_f64(),
+        Some(Value::String(s)) => s.trim().parse::<f64>().ok(),
+        Some(Value::Object(o)) if o.get("kind").and_then(Value::as_str) == Some("value") => o
+            .get("value")
+            .and_then(|v| v.get("value"))
+            .and_then(Value::as_f64),
+        _ => None,
+    };
+    match n {
+        Some(n) if n.is_finite() && n.round() >= 1.0 && n.round() <= f64::from(MAX_PLANES) => {
+            Ok(n.round() as u32)
+        }
+        _ => Err(model(format!(
+            "the number of planes is a whole number from 1 to {MAX_PLANES}"
+        ))),
+    }
+}
+
+/// `k × v`: a literal multiplied out (`2 × 10 mm` is `20 mm`), else `k * v` as an expression.
+fn times(v: &Value, k: u32) -> Value {
+    if k == 1 {
+        return v.clone();
+    }
+    match v.get("value").and_then(Value::as_f64) {
+        Some(n) if v["form"] == "quantity" || v["form"] == "number" => {
+            let mut out = v.clone();
+            // Rounded to 1e-9 of the unit, so 3 × 0.1 mm writes 0.3 mm.
+            out["value"] = json!((n * f64::from(k) * 1e9).round() / 1e9);
+            out
+        }
+        _ => {
+            json!({ "form": "binary", "op": "mul", "lhs": { "form": "number", "value": k }, "rhs": v })
+        }
+    }
+}
+
 /// An option the panel offers that the part model doesn't keep yet: refused by name, so a
 /// feature is never written without it.
 fn not_yet(what: &str) -> EditFailure {
@@ -817,43 +925,11 @@ pub fn feature_kind(
             )
         }
         "part.plane" => {
-            let def = match text(values, "type", "offset") {
-                "offset" => {
-                    json!({ "plane": "offset", "base": picks.plane(&one(values, "base", "the reference plane")?)?, "distance": value(values, "distance", "mm")? })
-                }
-                "angle" => {
-                    json!({ "plane": "angle", "base": picks.plane(&one(values, "base", "the reference plane")?)?, "axis": picks.axis(&one(values, "axis", "the axis")?)?, "angle": value(values, "angle", "deg")? })
-                }
-                "three_point" => {
-                    let pts = some(values, "points", "three points")?;
-                    let [a, b, c] = pts.as_slice() else {
-                        return Err(model("a plane through points takes three"));
-                    };
-                    json!({ "plane": "three_point", "a": picks.point(a)?, "b": picks.point(b)?, "c": picks.point(c)? })
-                }
-                "mid" => {
-                    json!({ "plane": "mid", "a": picks.plane(&one(values, "base", "the first plane")?)?, "b": picks.plane(&one(values, "other", "the second plane")?)? })
-                }
-                "normal_to_curve" => {
-                    let mut def = json!({ "plane": "normal_to_curve", "curve": details::curve(&one(values, "curve", "the curve")?, picks)? });
-                    if let Some(at) = picks_of(values, "at").first() {
-                        def["at"] = picks.point(at)?;
-                    }
-                    def
-                }
-                "tangent_to_face" => {
-                    json!({ "plane": "tangent_to_face", "face": picks.reference(&one(values, "face", "the surface")?)?, "at": picks.point(&one(values, "at", "the point")?)? })
-                }
-                other => {
-                    return Err(model(format!(
-                        "a {} plane is set up in the source editor",
-                        other.replace('_', " ")
-                    )))
-                }
-            };
-            let mut def = def;
-            def["feature"] = json!("plane");
-            ("plane", def)
+            let mut all = plane_features(command, values, picks)?.unwrap_or_default();
+            if all.is_empty() {
+                return Err(model("a plane needs its inputs"));
+            }
+            all.remove(0)
         }
         "sheet-metal.base-flange" => {
             let mut rules = json!({
@@ -1345,6 +1421,52 @@ mod tests {
             json!({ "profile": ["feature:s1"], "op": "new", "from": "offset", "offset": 20, "end": "blind", "distance": 5 }),
         );
         assert!(t.contains("feature extrude1"), "{t}");
+    }
+
+    /// The offset Plane's Flip and Number of planes, placed as the canvas previews them:
+    /// plane k of N at `k × distance`, on the base's other side when flipped.
+    #[test]
+    fn offset_planes_flip_and_count() {
+        let t = added(
+            "part.plane",
+            json!({ "type": "offset", "base": ["origin:top"], "distance": 25 }),
+        );
+        assert!(
+            t.contains("feature plane1 = plane.offset(base = origin.xy, distance = 25 mm)"),
+            "{t}"
+        );
+        assert!(!t.contains("plane2"), "{t}");
+        let t = added(
+            "part.plane",
+            json!({ "type": "offset", "base": ["origin:top"], "distance": 25, "flip": true }),
+        );
+        assert!(
+            t.contains("feature plane1 = plane.offset(base = origin.xy, distance = -25 mm)"),
+            "{t}"
+        );
+        let t = inserted(
+            "part.plane",
+            json!({ "type": "offset", "base": ["origin:top"], "distance": 10, "count": 3, "flip": true }),
+            3,
+        );
+        for (k, d) in [(1, "-10 mm"), (2, "-20 mm"), (3, "-30 mm")] {
+            assert!(
+                t.contains(&format!(
+                    "feature plane{k} = plane.offset(base = origin.xy, distance = {d})"
+                )),
+                "{t}"
+            );
+        }
+        assert!(!t.contains("plane4"), "{t}");
+        let t = inserted(
+            "part.plane",
+            json!({ "type": "offset", "base": ["origin:top"], "distance": 10, "count": "3" }),
+            3,
+        );
+        assert!(
+            t.contains("feature plane3 = plane.offset(base = origin.xy, distance = 30 mm)"),
+            "{t}"
+        );
     }
 
     #[test]
