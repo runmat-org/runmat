@@ -246,6 +246,10 @@ user-selectable meshing algorithms.
 
 ## Practical guidance
 
+- For a study's first run, start with a coarser `target_size` and `maximum_deviation` than you
+  expect to need, then refine. A run checks that its results fit the memory it is admitted to once
+  meshing ends and before the solve, so a mesh that is too fine is refused only after it has been
+  generated. A coarse first run finishes quickly and reports its node and element counts.
 - Start with an explicit geometry unit and a target size based on the smallest feature that matters
   to the physics, not the model's overall bounding box.
 - Set chordal deviation from acceptable boundary error. Curved surfaces often control mesh density
@@ -554,6 +558,7 @@ Investigate the reported failure category as follows:
 | Healing limit exceeded | Repair or re-export the CAD model; increasing a global tolerance is not a substitute for repair |
 | Unsatisfiable constraints | Inspect acute features, thin gaps, intersections, and model tolerance |
 | Element or memory budget exceeded | Increase the relevant operational budget or make the requested size/deviation less demanding |
+| Result publication exceeds its memory (`accuracy resource ceiling exceeded for … result publication`) | The mesh is too fine for its results to fit the run's admitted memory. Increase `target_size` or `maximum_deviation`, or refine only where the results need it with a local control |
 | Quality target unreachable | Inspect the reported entities and geometric witnesses; repair geometry or revise an explicit quality target |
 | Capability mismatch | Use a native worker with the required OCCT ABI and element-order support |
 | Cancelled | Re-run the same request; no partial result is admitted to the production cache |
