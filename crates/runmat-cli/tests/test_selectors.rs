@@ -127,7 +127,8 @@ suite1 = suite.selectIf(HasBaseFolder(fullfile(pwd,"myTests","feature1")));
 assert(numel(suite1) == 2 && all(startsWith(string({suite1.Name}), "Feature1Test")), 'feature1');
 suite2 = suite.selectIf(~HasBaseFolder(fullfile(pwd,"myTests","feature1")));
 assert(numel(suite2) == 2 && all(startsWith(string({suite2.Name}), "Feature2Test")), 'not feature1');
-suite3 = TestSuite.fromFolder("myTests", HasBaseFolder(ContainsSubstring("2")), "IncludingSubfolders",true);
+% The base folder is a full path under a random temp folder, which may itself hold a "2".
+suite3 = TestSuite.fromFolder("myTests", HasBaseFolder(ContainsSubstring("feature2")), "IncludingSubfolders",true);
 assert(numel(suite3) == 2 && all(startsWith(string({suite3.Name}), "Feature2Test")), 'contains 2');
 results = run(suite3);
 assert(numel(results) == 2, 'ran feature2');
