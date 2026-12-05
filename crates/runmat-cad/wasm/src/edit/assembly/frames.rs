@@ -90,15 +90,38 @@ pub fn indices(values: &Value) -> Vec<usize> {
         .collect()
 }
 
-/// The frame of display face `face` (positions, triangles).
+/// The frame of display face `face` (positions, triangles). A curved face whose `surface` row
+/// carries an axis (a cylinder, a cone) takes the kernel's `axis_direction`, so the axis and
+/// its sign don't depend on the order the mesh lists its triangles; one without takes the axis
+/// its mesh implies ([`mesh_frame`]).
 pub fn face_frame(face: &Value) -> Option<Frame> {
-    mesh_frame(&points(&face["positions"]), &indices(&face["triangles"]))
+    let surface = &face["surface"];
+    let axis = if surface["surface"] == "plane" {
+        None
+    } else {
+        points(&surface["axis_direction"])
+            .first()
+            .copied()
+            .filter(|d| norm(*d) > 1e-12)
+            .map(unit)
+    };
+    mesh_frame_about(
+        &points(&face["positions"]),
+        &indices(&face["triangles"]),
+        axis,
+    )
 }
 
 /// The frame of a face mesh: `p` its points, `t` its triangles (three indices each). A planar
 /// face gives a plane whatever its loops (a plate's top with holes through it); a curved one an
 /// axis.
 pub fn mesh_frame(p: &[V3], t: &[usize]) -> Option<Frame> {
+    mesh_frame_about(p, t, None)
+}
+
+/// [`mesh_frame`], with a curved face's axis given (`axis`, unit) rather than taken from the
+/// mesh's two most different triangle normals.
+fn mesh_frame_about(p: &[V3], t: &[usize], axis: Option<V3>) -> Option<Frame> {
     let mut normals = Vec::new();
     let (mut area_normal, mut centroid, mut area) = ([0.0; 3], [0.0; 3], 0.0);
     for tri in t.chunks_exact(3) {
@@ -128,18 +151,21 @@ pub fn mesh_frame(p: &[V3], t: &[usize]) -> Option<Frame> {
             radius: None,
         });
     }
-    // Curved: the axis is normal to the triangle normals; the two most different give it.
-    let mut best = ([0.0; 3], 0.0);
-    for (i, (a, _)) in normals.iter().enumerate() {
-        for (b, _) in normals.iter().skip(i + 1) {
-            let c = cross(*a, *b);
-            let l = norm(c);
-            if l > best.1 {
-                best = (c, l);
+    // Curved: the surface's own axis, else the axis normal to the triangle normals (the two most
+    // different give it).
+    let axis = axis.unwrap_or_else(|| {
+        let mut best = ([0.0; 3], 0.0);
+        for (i, (a, _)) in normals.iter().enumerate() {
+            for (b, _) in normals.iter().skip(i + 1) {
+                let c = cross(*a, *b);
+                let l = norm(c);
+                if l > best.1 {
+                    best = (c, l);
+                }
             }
         }
-    }
-    let axis = unit(best.0);
+        unit(best.0)
+    });
     let (centre, radius) = fit_circle(p, centroid, axis)?;
     Some(Frame {
         kind: FrameKind::Axis,
@@ -241,5 +267,53 @@ pub fn to_world(frame: Frame, t: &[f64]) -> Frame {
         z: rotate(frame.z),
         x: rotate(frame.x),
         ..frame
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Half a cylinder of radius 10 mm about Z, 8 strips from z = 0 to 5 mm, triangles in the
+    /// order given or reversed.
+    fn half_cylinder(reversed: bool, axis_direction: Option<V3>) -> Value {
+        let (r, h, n) = (0.01, 0.005, 8);
+        let mut positions = Vec::new();
+        for k in 0..=n {
+            let a = std::f64::consts::PI * k as f64 / n as f64;
+            positions.extend([r * a.cos(), r * a.sin(), 0.0, r * a.cos(), r * a.sin(), h]);
+        }
+        let mut triangles: Vec<[usize; 3]> = Vec::new();
+        for k in 0..n {
+            let (a, b, c, d) = (2 * k, 2 * k + 2, 2 * k + 3, 2 * k + 1);
+            triangles.push([a, b, c]);
+            triangles.push([a, c, d]);
+        }
+        if reversed {
+            triangles.reverse();
+        }
+        let mut face = json!({ "positions": positions, "triangles": triangles.concat() });
+        if let Some(d) = axis_direction {
+            face["surface"] = json!({ "surface": "cylinder", "axis_point": [0.0, 0.0, 0.0], "axis_direction": d, "radius": r });
+        }
+        face
+    }
+
+    #[test]
+    fn a_curved_faces_axis_follows_its_surface_not_its_triangle_order() {
+        for reversed in [false, true] {
+            let f = face_frame(&half_cylinder(reversed, Some([0.0, 0.0, -2.0]))).unwrap();
+            assert_eq!(f.kind, FrameKind::Axis);
+            assert!(
+                dot(f.z, [0.0, 0.0, -1.0]) > 1.0 - 1e-12,
+                "{reversed}: {f:?}"
+            );
+            assert!(norm(sub(f.origin, [0.0, 0.0, 0.0025])) < 1e-9, "{f:?}");
+            assert!((f.radius.unwrap() - 0.01).abs() < 1e-9, "{f:?}");
+        }
+        // Without a surface row the mesh's own axis stands (along Z, either way).
+        let f = face_frame(&half_cylinder(true, None)).unwrap();
+        assert!(dot(f.z, [0.0, 0.0, 1.0]).abs() > 1.0 - 1e-12, "{f:?}");
     }
 }
