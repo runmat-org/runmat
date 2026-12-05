@@ -1,0 +1,39 @@
+{
+ "schema_version": 1,
+ "name": "fea-073-plane-hairlines-20261205",
+ "source_revision": "5a109875cc172f64d089b20f642e66858b74f078",
+ "previous_accepted_revision": "88d23c6b4e7f00e88e4558c750547da1966c6028",
+ "changed_scientific_inputs": [
+  "crates/runmat-cad/wasm/src/direct_edits.rs",
+  "crates/runmat-cad/wasm/src/edit.rs",
+  "crates/runmat-cad/wasm/src/feature_form.rs",
+  "crates/runmat-cad/wasm/src/features.rs",
+  "crates/runmat-plot/src/core/plot_renderer/camera_pass.rs",
+  "crates/runmat-plot/src/core/plot_renderer/geometry_presentation.rs",
+  "crates/runmat-plot/src/core/plot_renderer/render_frame.rs",
+  "crates/runmat-plot/src/core/renderer.rs",
+  "crates/runmat-plot/src/core/renderer/instanced_pipeline.rs",
+  "crates/runmat-plot/src/core/renderer/pipelines.rs",
+  "crates/runmat-plot/src/geometry_scene.rs",
+  "crates/runmat-plot/src/geometry_scene/tests.rs",
+  "crates/runmat-plot/src/gpu/shaders/vertex/edge_stroke.rs",
+  "crates/runmat-plot/src/gpu/shaders/vertex/line.rs",
+  "crates/runmat-plot/src/gpu/shaders/vertex/triangle.rs",
+  "crates/runmat-plot/tests/geometry_instanced_hairline_tests.rs",
+  "crates/runmat-runtime/src/analysis/field_scene/tests.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "5a109875cc172f64d089b20f642e66858b74f078",
+   "host": "local (python, no build)",
+   "method": "git diff 88d23c6b4e 5a109875cc over the policy input roots: 17 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-fea-073-plane-hairlines-20261205",
+   "revision": "5a109875cc172f64d089b20f642e66858b74f078",
+   "result": "FEA read d70f95c196..5a109875cc over the scientific input roots: 17 files in two commits. cfd44d71d7 makes the CAD Plane command write Number of planes and Flip (runmat-cad wasm features, feature_form, edit, direct_edits): command-to-source editing, not reached by the airliner drawing compile, which only reads an assembly and projects views. 5a109875cc changes how runmat-plot renders CAD views: instanced hairline edges at their instance placements, wireframe surface silhouettes and one edge-stroke depth rule (camera_pass, render_frame, renderer, instanced and line pipelines, edge-stroke, line and triangle vertex shaders), plus GeometrySceneChunk::presented, which builds RenderData for a display mode; in Wireframe a triangle chunk is no longer hidden but drawn through the silhouette pipeline. The scene's own data and its stable node ids are unchanged; only the RenderData handed to the GPU renderer differs. The runtime field_scene unit test flips its wireframe assertion accordingly. None of the four cohorts' tests renders a view or reads RenderData, display modes or shaders. No solver, mesher, material, model input, publication, runner, assessment or threshold changes."
+  }
+ ],
+ "review": "FEA read d70f95c196..5a109875cc over the scientific input roots: 17 files in two commits. cfd44d71d7 makes the CAD Plane command write Number of planes and Flip (runmat-cad wasm features, feature_form, edit, direct_edits): command-to-source editing, not reached by the airliner drawing compile, which only reads an assembly and projects views. 5a109875cc changes how runmat-plot renders CAD views: instanced hairline edges at their instance placements, wireframe surface silhouettes and one edge-stroke depth rule (camera_pass, render_frame, renderer, instanced and line pipelines, edge-stroke, line and triangle vertex shaders), plus GeometrySceneChunk::presented, which builds RenderData for a display mode; in Wireframe a triangle chunk is no longer hidden but drawn through the silhouette pipeline. The scene's own data and its stable node ids are unchanged; only the RenderData handed to the GPU renderer differs. The runtime field_scene unit test flips its wireframe assertion accordingly. None of the four cohorts' tests renders a view or reads RenderData, display modes or shaders. No solver, mesher, material, model input, publication, runner, assessment or threshold changes."
+}

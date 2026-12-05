@@ -6,8 +6,8 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "43dba235b847dbcfee173dd6033c4074e054f7095520f654d8f748bdbda51b53",
-  "files": 27835,
+  "sha256": "8486aef196dacb4015486b782f0aeac6120bdabef969286e645be44aac4fdcbf",
+  "files": 27836,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "cohorts": [
@@ -17,6 +17,62 @@
   "driver-recovery-physics"
  ],
  "changed_inputs": [
+  {
+   "path": "crates/runmat-cad/wasm/src/direct_edits.rs",
+   "before": [
+    "100644",
+    "blob",
+    "56cd4a0bcd4f994b0bc094fa2fbab366ea5c74e8"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "103aee691c422ac35694ecd367c2a9a0ce6e2959"
+   ],
+   "reason": "cfd44d71d7: the CAD Plane command writes its Number of planes and Flip (command form and source edits). Editing only; the airliner drawing compile does not use it."
+  },
+  {
+   "path": "crates/runmat-cad/wasm/src/edit.rs",
+   "before": [
+    "100644",
+    "blob",
+    "17533a6de004591f531c0711caa5eee71a1b761e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "c34e58c2f2c94ea5ba223b1b741aaaaf8fbf8951"
+   ],
+   "reason": "cfd44d71d7: the CAD Plane command writes its Number of planes and Flip (command form and source edits). Editing only; the airliner drawing compile does not use it."
+  },
+  {
+   "path": "crates/runmat-cad/wasm/src/feature_form.rs",
+   "before": [
+    "100644",
+    "blob",
+    "03629ea8018f970b5de32744220bedb5337fc40e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "0d9b7b491c43b8c0d36dcea03a166917193a3dfc"
+   ],
+   "reason": "cfd44d71d7: the CAD Plane command writes its Number of planes and Flip (command form and source edits). Editing only; the airliner drawing compile does not use it."
+  },
+  {
+   "path": "crates/runmat-cad/wasm/src/features.rs",
+   "before": [
+    "100644",
+    "blob",
+    "082af4212cb06feff61ecef3cc30cb73612f1bc2"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "18b8737422a0d2fcf27ae399aac27bd0e58f5e78"
+   ],
+   "reason": "cfd44d71d7: the CAD Plane command writes its Number of planes and Flip (command form and source edits). Editing only; the airliner drawing compile does not use it."
+  },
   {
    "path": "crates/runmat-circuit/src/display.rs",
    "before": [
@@ -354,6 +410,20 @@
    "reason": "PlotRenderer gains an in-memory view_overlay field, default empty. PlotRenderer is renderer state, not serialized."
   },
   {
+   "path": "crates/runmat-plot/src/core/plot_renderer/camera_pass.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b38c1679403d42799a22df4086093f0fdccd4a90"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f8e2cc7cc4409ab3bc9508c58f4bdfcc2e761d64"
+   ],
+   "reason": "5a109875cc: GPU render path for CAD views (camera pass, frame, renderer, instanced and edge pipelines): instanced hairlines at their placements and wireframe silhouettes. Render only; no cohort renders."
+  },
+  {
    "path": "crates/runmat-plot/src/core/plot_renderer/free_helpers.rs",
    "before": [
     "100644",
@@ -377,9 +447,23 @@
    "after": [
     "100644",
     "blob",
-    "cf9b0688e1b4364f44ea24e7870d59af0bad6fe6"
+    "309f883af8513e767ba561191653ef0b4d14b7c7"
    ],
-   "reason": "PlotRenderer methods to set, replace, clear, project and pick the overlay; they never touch the scene's render data. Then: ab0e41abbb: applies the wireframe edge recolor when presenting; render color only."
+   "reason": "PlotRenderer methods to set, replace, clear, project and pick the overlay; they never touch the scene's render data. Then: ab0e41abbb: applies the wireframe edge recolor when presenting; render color only. Then: 5a109875cc: GPU render path for CAD views (camera pass, frame, renderer, instanced and edge pipelines): instanced hairlines at their placements and wireframe silhouettes. Render only; no cohort renders."
+  },
+  {
+   "path": "crates/runmat-plot/src/core/plot_renderer/render_frame.rs",
+   "before": [
+    "100644",
+    "blob",
+    "fc6084bdfa270e868e45d3fa1f1ac820c7580580"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "85c390b6da62eb691889e8f4d45c9786e120ac31"
+   ],
+   "reason": "5a109875cc: GPU render path for CAD views (camera pass, frame, renderer, instanced and edge pipelines): instanced hairlines at their placements and wireframe silhouettes. Render only; no cohort renders."
   },
   {
    "path": "crates/runmat-plot/src/core/plot_renderer/tests.rs",
@@ -394,6 +478,48 @@
     "cbffc0dc6c0b4baaa3ada582de4cca8ae4be73fc"
    ],
    "reason": "ab0e41abbb: test-only (cfg(test)); not in any cohort's measured binary."
+  },
+  {
+   "path": "crates/runmat-plot/src/core/renderer.rs",
+   "before": [
+    "100644",
+    "blob",
+    "38780f0e80d564f9c5764300d3ae36bcb7e7a296"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8a8907a31457d231f4d9e6eb9478f323d3bb46c7"
+   ],
+   "reason": "5a109875cc: GPU render path for CAD views (camera pass, frame, renderer, instanced and edge pipelines): instanced hairlines at their placements and wireframe silhouettes. Render only; no cohort renders."
+  },
+  {
+   "path": "crates/runmat-plot/src/core/renderer/instanced_pipeline.rs",
+   "before": [
+    "100644",
+    "blob",
+    "fe9e9e5b53732fd42b4292647b07be50da7cb93b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "047a661a976646b610a9660695dd608d38bb1ef4"
+   ],
+   "reason": "5a109875cc: GPU render path for CAD views (camera pass, frame, renderer, instanced and edge pipelines): instanced hairlines at their placements and wireframe silhouettes. Render only; no cohort renders."
+  },
+  {
+   "path": "crates/runmat-plot/src/core/renderer/pipelines.rs",
+   "before": [
+    "100644",
+    "blob",
+    "e9abc6710ba1e689bc9e78eda8dd43fc02f13fea"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8b0b3352e0c2ccf2665713bd73552a8e3bab39ba"
+   ],
+   "reason": "5a109875cc: GPU render path for CAD views (camera pass, frame, renderer, instanced and edge pipelines): instanced hairlines at their placements and wireframe silhouettes. Render only; no cohort renders."
   },
   {
    "path": "crates/runmat-plot/src/export/native_surface.rs",
@@ -419,9 +545,23 @@
    "after": [
     "100644",
     "blob",
-    "0afdae9ad9cbf52f66d67d4662d52bdb64fac490"
+    "6d45ea25c29407d45e1469f71adb81eefff09297"
    ],
-   "reason": "Declares and re-exports the new view_overlay module; GeometryScene's own types are unchanged."
+   "reason": "Declares and re-exports the new view_overlay module; GeometryScene's own types are unchanged. Then: 5a109875cc: GeometrySceneChunk::presented, which builds a chunk's RenderData for a display mode, draws Wireframe triangle chunks through the silhouette pipeline instead of hiding them. Scene data and stable node ids unchanged."
+  },
+  {
+   "path": "crates/runmat-plot/src/geometry_scene/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "bb5749a22d2a58127a553d5a54cd8924e07ec32d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "416adbc037c844b21e468121ef7993d8efc8ee88"
+   ],
+   "reason": "5a109875cc: test-only (cfg(test))."
   },
   {
    "path": "crates/runmat-plot/src/geometry_scene/view_overlay.rs",
@@ -442,6 +582,48 @@
     "797a8a1ff2c31b6cf3853fed849daa3c0fec0ff0"
    ],
    "reason": "Test-only module for the overlay types; not in any cohort's measured binary."
+  },
+  {
+   "path": "crates/runmat-plot/src/gpu/shaders/vertex/edge_stroke.rs",
+   "before": [
+    "100644",
+    "blob",
+    "414ab557423bfcb263f5f6af89bfb62190933226"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f98852087890df61abf9b59e39e247d26ac9ad73"
+   ],
+   "reason": "5a109875cc: vertex shaders for edge strokes, lines and triangles (instance placement, silhouette). GPU render only."
+  },
+  {
+   "path": "crates/runmat-plot/src/gpu/shaders/vertex/line.rs",
+   "before": [
+    "100644",
+    "blob",
+    "13b661cbc2973e7f226a1cb4ad5991ecd894a489"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "692fd6241309630c7862d7fbb9f358870fc97fa3"
+   ],
+   "reason": "5a109875cc: vertex shaders for edge strokes, lines and triangles (instance placement, silhouette). GPU render only."
+  },
+  {
+   "path": "crates/runmat-plot/src/gpu/shaders/vertex/triangle.rs",
+   "before": [
+    "100644",
+    "blob",
+    "3baa0c377c4144acc088854405076fe0e22a82b1"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a0fb7413301551f6f98c1340b2f4554c6d068fe9"
+   ],
+   "reason": "5a109875cc: vertex shaders for edge strokes, lines and triangles (instance placement, silhouette). GPU render only."
   },
   {
    "path": "crates/runmat-plot/src/gui/plot_overlay.rs",
@@ -508,6 +690,30 @@
     "a24ebde49c06aeebcd0fdadb16eecb2af836ad58"
    ],
    "reason": "Web renderer bindings to set and pick the overlay (wasm host)."
+  },
+  {
+   "path": "crates/runmat-plot/tests/geometry_instanced_hairline_tests.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "9ca559d0cad3c6c18140fbe1045124fb1fc99b88"
+   ],
+   "reason": "5a109875cc: new integration test; not in any cohort's measured binary."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/field_scene/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6cb60d4c529067e13d073a219f2212a5e4ff63bf"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "6d3622dc439ebf4a74744898086e1eb3cb7d3436"
+   ],
+   "reason": "5a109875cc: one assertion in a cfg(test) unit test flipped (a field surface is no longer hidden in Wireframe); not in any cohort's measured binary."
   },
   {
    "path": "crates/runmat-runtime/src/builtins/generated_wasm_registry.rs",
@@ -604,7 +810,11 @@
   {
    "path": "qualification/scientific/evidence/fea-073-batch-folder-20261205.json",
    "sha256": "7777735c0cbdf1bcf6d01dd199348b7955969dd1be67bfe5ac5d2e7effed2b23"
+  },
+  {
+   "path": "qualification/scientific/evidence/fea-073-plane-hairlines-20261205.json",
+   "sha256": "0b80ae352e491b12c4ba7f3297012be3615758b1d07887f2592d1110472a6eaf"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 4fef9755fa across 4a48aaa9dc (streamed-project reopen, runner test-helper gating and design.seat_part). FEA read the full diff 4fef9755fa..4a48aaa9dc over the scientific input roots: 14 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes keep a streamed cloud project's staged snapshot alive for its read view (so its runs can be reopened), gate two Unix-only runner test helpers (identical on Linux), and change design-tools seat editing; the rest are tests and the action-matrix bless. Also conserved across FEA read 9690bb0db6..1602d81496 (inputs since 4a48aaa9dc): 15 files, all render path. runmat-plot adds geometry_scene::view_overlay (new types: items, layers, projector, pick), an egui painter (gui/view_overlay_paint.rs), an in-memory PlotRenderer.view_overlay field (default empty) with set/replace/clear/pick methods, NativeSurface set/pick passthroughs and web.rs bindings; runmat-runtime plotting/core/web.rs and plotting/mod.rs export the web overlay entry points; the wasm registry fingerprint is regenerated; runmat-wasm adds the plot API. No existing serialized struct gains a field (the serde derives are on the new overlay types only), and the CLI, FEA analysis, native runner and runtime analysis sources do not reference the overlay, so no FEA result, snapshot or scene digest changes; with no overlay set, the overlay pass paints nothing. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. Also conserved across FEA read 2033f6195f..ab0e41abbb: 6 input files in two commits. e0c2c1a87d moves the footprint field fill ({reference}, {value}, properties) from the Gerber writer's private expand_fields into Footprint::fill_fields with identical logic (Gerber output unchanged) and applies it to footprint texts in display::footprint, which the board index's footprint_row calls. In runtime_scale (circuit-large-board-performance) that adds one template fill per footprint text on the first compile and per rebuilt footprint row on an incremental recompile: the move edit rebuilds one row, the track delete rebuilds none, so the timed delete path is untouched and the move adds microseconds against its ~250 ms. The test's assertions (delta under 64 KiB, the patched projection equal to a fresh compile) hold for any text content. ab0e41abbb recolors near-black CAD edges in Wireframe on a dark background (runmat-plot render only). No scientific or product qualification covers Gerber output. No solver, mesher, FEA, CAD drawing compile, runner, assessment or threshold changes. Also conserved across FEA read c7884ba313..9fa67b3d00 over the scientific input roots: one file, crates/runmat-cli/tests/test_selectors.rs, the runmat-cli test_selectors integration test. 9fa67b3d00 changes one MATLAB fixture string so HasBaseFolder matches the folder feature2 instead of any '2' in the temporary path. That integration test is its own binary; it is not authored-cli-physics' typed_fea_geometry_cli and runs none of any cohort's cases. The other commits in the range (942f29cb8d's release packaging, d799267265 design docs, c700dbd6b6 meshing guide) change no scientific input. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. Also conserved across FEA read a8c23b380f..cdd1bdaedd over the scientific input roots: six test-only files. fa20cf1a41 relaxes runmat-gc's safepoint unit-test timing bound from EXPLICIT_STOP_WAIT/2 to EXPLICIT_STOP_WAIT (safepoint/tests.rs, included only under #[cfg(test)]; the answer-is-some check is unchanged). cdd1bdaedd makes the runmat-design-tools action-matrix test compare outcomes only when the build's OCCT version matches the baseline's (7.8.1): the test's ledger.rs and main.rs, its README and SUMMARY, and a version field in baseline.json. Neither is compiled into any cohort's measured binary, and no non-test source changes. Also conserved across FEA read 3c49521dae..88d23c6b4e over the scientific input roots: two files. runmat-runtime execution/batch_settings.rs adds host_job_folder, which turns a rooted but driveless folder ('/', '/project') into the same folder on the current drive with std::path::absolute. It acts only when a path has a root and is not absolute, which happens only on Windows; on Linux and macOS, where every cohort ran, a rooted path is absolute and is returned unchanged, so a batch job's folder is the same as before (only the refusal message for an unmappable folder gains detail). No cohort calls batch. The runner-native output_process_conformance test changes only an assertion message. No solver, mesher, material, model input, publication, runner protocol, assessment or threshold changes."
+ "reason": "Conserves the fresh 0.7.3 measurements on 4fef9755fa across 4a48aaa9dc (streamed-project reopen, runner test-helper gating and design.seat_part). FEA read the full diff 4fef9755fa..4a48aaa9dc over the scientific input roots: 14 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes keep a streamed cloud project's staged snapshot alive for its read view (so its runs can be reopened), gate two Unix-only runner test helpers (identical on Linux), and change design-tools seat editing; the rest are tests and the action-matrix bless. Also conserved across FEA read 9690bb0db6..1602d81496 (inputs since 4a48aaa9dc): 15 files, all render path. runmat-plot adds geometry_scene::view_overlay (new types: items, layers, projector, pick), an egui painter (gui/view_overlay_paint.rs), an in-memory PlotRenderer.view_overlay field (default empty) with set/replace/clear/pick methods, NativeSurface set/pick passthroughs and web.rs bindings; runmat-runtime plotting/core/web.rs and plotting/mod.rs export the web overlay entry points; the wasm registry fingerprint is regenerated; runmat-wasm adds the plot API. No existing serialized struct gains a field (the serde derives are on the new overlay types only), and the CLI, FEA analysis, native runner and runtime analysis sources do not reference the overlay, so no FEA result, snapshot or scene digest changes; with no overlay set, the overlay pass paints nothing. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. Also conserved across FEA read 2033f6195f..ab0e41abbb: 6 input files in two commits. e0c2c1a87d moves the footprint field fill ({reference}, {value}, properties) from the Gerber writer's private expand_fields into Footprint::fill_fields with identical logic (Gerber output unchanged) and applies it to footprint texts in display::footprint, which the board index's footprint_row calls. In runtime_scale (circuit-large-board-performance) that adds one template fill per footprint text on the first compile and per rebuilt footprint row on an incremental recompile: the move edit rebuilds one row, the track delete rebuilds none, so the timed delete path is untouched and the move adds microseconds against its ~250 ms. The test's assertions (delta under 64 KiB, the patched projection equal to a fresh compile) hold for any text content. ab0e41abbb recolors near-black CAD edges in Wireframe on a dark background (runmat-plot render only). No scientific or product qualification covers Gerber output. No solver, mesher, FEA, CAD drawing compile, runner, assessment or threshold changes. Also conserved across FEA read c7884ba313..9fa67b3d00 over the scientific input roots: one file, crates/runmat-cli/tests/test_selectors.rs, the runmat-cli test_selectors integration test. 9fa67b3d00 changes one MATLAB fixture string so HasBaseFolder matches the folder feature2 instead of any '2' in the temporary path. That integration test is its own binary; it is not authored-cli-physics' typed_fea_geometry_cli and runs none of any cohort's cases. The other commits in the range (942f29cb8d's release packaging, d799267265 design docs, c700dbd6b6 meshing guide) change no scientific input. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. Also conserved across FEA read a8c23b380f..cdd1bdaedd over the scientific input roots: six test-only files. fa20cf1a41 relaxes runmat-gc's safepoint unit-test timing bound from EXPLICIT_STOP_WAIT/2 to EXPLICIT_STOP_WAIT (safepoint/tests.rs, included only under #[cfg(test)]; the answer-is-some check is unchanged). cdd1bdaedd makes the runmat-design-tools action-matrix test compare outcomes only when the build's OCCT version matches the baseline's (7.8.1): the test's ledger.rs and main.rs, its README and SUMMARY, and a version field in baseline.json. Neither is compiled into any cohort's measured binary, and no non-test source changes. Also conserved across FEA read 3c49521dae..88d23c6b4e over the scientific input roots: two files. runmat-runtime execution/batch_settings.rs adds host_job_folder, which turns a rooted but driveless folder ('/', '/project') into the same folder on the current drive with std::path::absolute. It acts only when a path has a root and is not absolute, which happens only on Windows; on Linux and macOS, where every cohort ran, a rooted path is absolute and is returned unchanged, so a batch job's folder is the same as before (only the refusal message for an unmappable folder gains detail). No cohort calls batch. The runner-native output_process_conformance test changes only an assertion message. No solver, mesher, material, model input, publication, runner protocol, assessment or threshold changes. Also conserved across FEA read d70f95c196..5a109875cc over the scientific input roots: 17 files in two commits. cfd44d71d7 makes the CAD Plane command write Number of planes and Flip (runmat-cad wasm features, feature_form, edit, direct_edits): command-to-source editing, not reached by the airliner drawing compile, which only reads an assembly and projects views. 5a109875cc changes how runmat-plot renders CAD views: instanced hairline edges at their instance placements, wireframe surface silhouettes and one edge-stroke depth rule (camera_pass, render_frame, renderer, instanced and line pipelines, edge-stroke, line and triangle vertex shaders), plus GeometrySceneChunk::presented, which builds RenderData for a display mode; in Wireframe a triangle chunk is no longer hidden but drawn through the silhouette pipeline. The scene's own data and its stable node ids are unchanged; only the RenderData handed to the GPU renderer differs. The runtime field_scene unit test flips its wireframe assertion accordingly. None of the four cohorts' tests renders a view or reads RenderData, display modes or shaders. No solver, mesher, material, model input, publication, runner, assessment or threshold changes."
 }
