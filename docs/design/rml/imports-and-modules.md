@@ -165,7 +165,7 @@ input wall_t : length = 3 mm
 profile rect_20 : rect_tube = { width = 20 mm, height = 20 mm, wall = 1.5 mm }
 ```
 
-```part fragment
+```text
 import { wall_t, rect_20 } from "//lib/shop.module"
 
 part stand {
