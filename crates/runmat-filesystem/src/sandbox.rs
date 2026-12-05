@@ -45,6 +45,9 @@ pub struct SandboxFsProvider {
     captured_io: Option<Arc<dyn CapturedIo>>,
     workspace_transfer_prefix: Option<String>,
     private_staging_root: Option<PathBuf>,
+    /// The temporary tree a private staging view reads; held by the view and
+    /// by every scope opened on it.
+    private_staging_tree: Option<crate::workspace_access::RetainedTree>,
     #[cfg(any(unix, windows))]
     local_files: Option<Arc<local_files::LocalFiles>>,
 }
@@ -145,6 +148,7 @@ impl SandboxFsProvider {
             captured_io: None,
             workspace_transfer_prefix: None,
             private_staging_root: None,
+            private_staging_tree: None,
         })
     }
 
@@ -179,10 +183,17 @@ impl SandboxFsProvider {
     }
 
     /// Borrow a single scope in an exclusively owned temporary tree. A
-    /// staging scope has no enclosing project journal of its own.
-    pub(crate) fn for_private_workspace_staging(root: PathBuf, logical: &Path) -> io::Result<Self> {
+    /// staging scope has no enclosing project journal of its own. `tree`
+    /// owns the directory under `root`; it stays on disk while this view or
+    /// a scope opened on it is alive.
+    pub(crate) fn for_private_workspace_staging(
+        root: PathBuf,
+        logical: &Path,
+        tree: crate::workspace_access::RetainedTree,
+    ) -> io::Result<Self> {
         let mut view = Self::new(root)?;
         view.private_staging_root = Some(view.resolve(logical));
+        view.private_staging_tree = Some(tree);
         #[cfg(any(unix, windows))]
         {
             view.local_files = None;
@@ -329,12 +340,15 @@ impl FsProvider for SandboxFsProvider {
         } else {
             None
         };
-        Ok(Box::new(crate::workspace_access::NativeAccess::open(
-            target,
-            writable,
-            mount_guard,
-            maximum_resident_bytes,
-        )?))
+        Ok(Box::new(
+            crate::workspace_access::NativeAccess::open(
+                target,
+                writable,
+                mount_guard,
+                maximum_resident_bytes,
+            )?
+            .retaining(self.private_staging_tree.clone()),
+        ))
     }
     async fn publish_workspace_fenced(
         &self,

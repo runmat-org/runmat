@@ -8,6 +8,8 @@ use runmat_value::Value;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Mutex;
+// Its only caller, the durable replay test, needs a Unix worker shell.
+#[cfg(unix)]
 mod script_workspace;
 
 #[cfg(unix)]

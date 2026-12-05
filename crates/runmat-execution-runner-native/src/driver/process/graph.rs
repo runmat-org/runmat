@@ -153,7 +153,7 @@ pub(crate) async fn execute_attempt(
     evidence.finish(request, result)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn prepare(
     provider: &crate::process_provider::NativeProcessProvider<'_>,
     request: &AttemptRequest,
@@ -172,7 +172,8 @@ pub(crate) fn prepare(
         GraphAttemptGrants {
             attached_task_hooks,
             script_grant,
-            ..GraphAttemptGrants::default()
+            #[cfg(target_os = "linux")]
+            shared_roots: None,
         },
     )
 }

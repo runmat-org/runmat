@@ -102,7 +102,13 @@ pub(crate) struct NativeAccess {
     operation: std::sync::Mutex<()>,
     _guard: Option<crate::workspace_native::Guard>,
     _mount_guard: Option<crate::workspace_native::Guard>,
+    // Last, so the root handle and guards close before the tree is removed.
+    _tree: Option<RetainedTree>,
 }
+
+/// Keeps a temporary directory tree on disk while a view or scope reads it.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) type RetainedTree = std::sync::Arc<dyn std::any::Any + Send + Sync>;
 
 #[cfg(not(target_arch = "wasm32"))]
 impl NativeAccess {
@@ -164,7 +170,13 @@ impl NativeAccess {
             operation: std::sync::Mutex::new(()),
             _guard: guard,
             _mount_guard: mount_guard,
+            _tree: None,
         })
+    }
+    /// Keep `tree` on disk for as long as this scope is open.
+    pub(crate) fn retaining(mut self, tree: Option<RetainedTree>) -> Self {
+        self._tree = tree;
+        self
     }
     fn access<T>(&self, writing: bool, action: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
         let _operation = self

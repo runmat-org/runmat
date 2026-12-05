@@ -224,9 +224,29 @@ fn fragment_source(block: &Block) -> String {
     }
 }
 
+/// The name a fragment's file takes: its own declaration's name, or `fragment` for the
+/// declaration `fragment_source` wraps it in. A design's file stem must match its name.
+fn fragment_name<'a>(source: &'a str, language: &str) -> &'a str {
+    let declaration = match language {
+        "circuit.layout" => "layout",
+        other => other,
+    };
+    source
+        .lines()
+        .find(|line| !(line.trim().is_empty() || line.starts_with("import ")))
+        .and_then(|line| line.strip_prefix(declaration)?.strip_prefix(' '))
+        .and_then(|rest| rest.split([' ', '{']).next())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("fragment")
+}
+
 fn parse_fragment(block: &Block, folder: &str, workspace: &Files) -> Vec<String> {
     let source = fragment_source(block);
-    let path = format!("{folder}/fragment.{}", block.language);
+    let path = format!(
+        "{folder}/{}.{}",
+        fragment_name(&source, &block.language),
+        block.language
+    );
     let messages = |d: &[runmat_language::FeaSyntaxDiagnostic]| -> Vec<String> {
         d.iter()
             .map(|d| {
