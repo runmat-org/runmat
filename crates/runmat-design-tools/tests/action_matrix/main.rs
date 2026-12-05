@@ -16,6 +16,9 @@
 //! - `RUNMAT_ACTION_MATRIX_ONLY=<substring>[;<substring>…]` runs only cells whose id contains
 //!   one of them (no ratchet;
 //!   with BLESS, it records those cells' flips).
+//!
+//! The outcomes are compared only on the baseline's OCCT version (`occt` in `baseline.json`);
+//! on another version only panics and crashes fail. README.md says why.
 
 mod cells;
 mod corpus;
@@ -295,9 +298,14 @@ fn action_matrix() {
     );
 
     let baseline = ledger::load();
+    let occt = runmat_geometry_io::OcctKernel::occt_version();
     if only.is_some() {
         // A narrowed run checks nothing; blessed, it records the flips of the cells it ran.
         if bless {
+            assert_eq!(
+                baseline.occt, occt,
+                "bless the flips on the baseline's OCCT version, or run a full bless"
+            );
             baseline.with_flips(&run).write();
             eprintln!("action matrix: blessed the flips of {} cells", run.len());
         }
@@ -314,17 +322,41 @@ fn action_matrix() {
                 ..ledger::Baseline::of_run(&run, plans.len() as u64, entities, unnamed)
             }
         } else {
+            assert_eq!(
+                baseline.occt, occt,
+                "bless the flips on the baseline's OCCT version, or run a full bless"
+            );
             baseline.with_flips(&run)
         };
         blessed.write();
         eprintln!("action matrix: blessed {}", ledger::BASELINE);
         return;
     }
-    let verdict = ledger::compare(&baseline, &run, full);
+    let verdict = ledger::compare(&baseline, &run, full, &occt);
     for line in &verdict.slow {
         eprintln!("action matrix: ran past the time limit here (the full run decides): {line}");
     }
+    if let Some(blessed) = &verdict.other_occt {
+        eprintln!(
+            "action matrix: the baseline is from OCCT {blessed} and this build runs OCCT {occt}: \
+             outcomes were not compared, only panics and crashes fail (README.md, \
+             \"The baseline's OCCT version\")"
+        );
+    }
     let mut problems = Vec::new();
+    if !verdict.crashes.is_empty() {
+        problems.push(format!(
+            "{} cells panic or crash on OCCT {occt} (cause, cell, reason):\n{}",
+            verdict.crashes.len(),
+            verdict
+                .crashes
+                .iter()
+                .take(60)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
     if !verdict.regressions.is_empty() {
         problems.push(format!(
             "{} cells fail that the baseline lists as passing (cause, cell, reason):\n{}",

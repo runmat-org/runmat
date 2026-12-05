@@ -109,6 +109,24 @@ run. In the diff, a `.` that becomes another letter is a cell that stopped worki
 When the catalog or the example designs change, cells are added or removed. Run a full bless
 and check the diff of the counts in `SUMMARY.md`.
 
+## The baseline's OCCT version
+
+`occt` in `baseline.json` is the OCCT version the full bless ran on. The test compares a run
+with the outcomes only when the build links the same OCCT version. Outcomes are kept by entity
+position, and the entity order follows the order of a body's faces in the kernel's result.
+Another OCCT version can order the faces differently. The same position then names another
+entity, and edge and vertex names, which list faces in face order, change text. For example,
+OCCT 8.0.0 names an edge of the drone's `body_top` vent
+`edges_between(feature.vents.face.side(vent_s.v4_top), feature.vents.face.side(vent_s.v4_left))`,
+and OCCT 7.8.1 names the same edge with the two faces swapped.
+
+On another OCCT version the test runs the same cells and fails only when a cell panics or
+crashes. It prints the two versions. CI builds link different OCCT versions: macOS builds
+the bundled OCCT 7.8.1 (`occt-sys`), and the Linux and Windows runners link vcpkg's OCCT
+8.0.0. Bless on a machine that builds the bundled OCCT, as the macOS check does, so that a
+CI check compares outcomes. A bless of the flips (without `full`) must run on the baseline's
+version; a full bless records the version it ran on.
+
 ## Reading the summary
 
 `SUMMARY.md` lists the pass rate by entity kind and by command family. It then lists the

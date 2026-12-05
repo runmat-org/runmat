@@ -38,6 +38,11 @@ pub struct Group {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Baseline {
     pub format: String,
+    /// The OCCT version of the blessing run (`OCC_VERSION_COMPLETE`). Outcomes are kept by
+    /// entity position, and the entity order follows the kernel's face order, which changes
+    /// between OCCT versions: [`compare`] holds only a run on this version to the outcomes.
+    #[serde(default)]
+    pub occt: String,
     pub designs: u64,
     pub commands: u64,
     pub entities: u64,
@@ -94,6 +99,7 @@ impl Baseline {
     pub fn of_run(run: &[(Cell, Outcome)], designs: u64, entities: u64, unnamed: u64) -> Baseline {
         let mut b = Baseline {
             format: "runmat-action-matrix 1".into(),
+            occt: runmat_geometry_io::OcctKernel::occt_version(),
             designs,
             entities,
             unnamed_entities: unnamed,
@@ -202,12 +208,13 @@ impl Baseline {
         );
         let _ = writeln!(
             s,
-            "{} designs, {} entities ({} drawn without a canonical name), {} commands. The matrix has {} cells; \
+            "{} designs, {} entities ({} drawn without a canonical name), {} commands, on OCCT {}. The matrix has {} cells; \
              the full run takes up to 12 entities per design × command × kind: {} cells. {} pass ({}).\n",
             self.designs,
             self.entities,
             self.unnamed_entities,
             self.commands,
+            self.occt,
             self.matrix_cells,
             self.cells,
             self.pass,
@@ -311,11 +318,26 @@ pub struct Verdict {
     pub slow: Vec<String>,
     pub fixed: Vec<String>,
     pub fewer_passes: Vec<String>,
+    /// The baseline's OCCT version when this run's kernel is another version: the outcomes
+    /// were not compared.
+    pub other_occt: Option<String>,
+    /// On another OCCT version, the cells that panicked or crashed.
+    pub crashes: Vec<String>,
 }
 
-/// Compares a run with the baseline. `full`: the run is the whole matrix.
-pub fn compare(baseline: &Baseline, run: &[(Cell, Outcome)], full: bool) -> Verdict {
+/// Compares a run with the baseline. `full`: the run is the whole matrix. `occt`: the run's
+/// OCCT version.
+///
+/// A run on another OCCT version than the baseline's is not compared cell by cell. Another
+/// version can order a body's faces differently, so the same position names another entity,
+/// and edge and vertex names, which follow face order, differ. Such a run fails only on cells
+/// that panic or crash, which are bugs on any kernel.
+pub fn compare(baseline: &Baseline, run: &[(Cell, Outcome)], full: bool, occt: &str) -> Verdict {
     let mut v = Verdict::default();
+    let other_occt = !baseline.occt.is_empty() && baseline.occt != occt;
+    if other_occt {
+        v.other_occt = Some(baseline.occt.clone());
+    }
     for (cell, outcome) in run {
         let line = || {
             format!(
@@ -325,6 +347,14 @@ pub fn compare(baseline: &Baseline, run: &[(Cell, Outcome)], full: bool) -> Verd
                 outcome.reason
             )
         };
+        if other_occt {
+            match outcome.cause {
+                Cause::Panic | Cause::Crash => v.crashes.push(line()),
+                Cause::Timeout => v.slow.push(line()),
+                _ => {}
+            }
+            continue;
+        }
         match (baseline.outcome(cell), outcome.cause) {
             (None, _) => v.unknown.push(line()),
             // The baseline comes from a release build; a debug build under load can run a
@@ -344,7 +374,7 @@ pub fn compare(baseline: &Baseline, run: &[(Cell, Outcome)], full: bool) -> Verd
             (Some(_), _) => {}
         }
     }
-    if full {
+    if full && !other_occt {
         let now = Baseline::of_run(run, 0, 0, 0);
         for g in &baseline.groups {
             let pass = now
