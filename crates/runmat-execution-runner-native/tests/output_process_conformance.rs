@@ -777,8 +777,9 @@ async fn verify_language_attachments(
             terminal.response,
             Some(runmat_execution_artifact::ProgramExecutionResponse::GraphSuccess { .. })
         ),
-        "same-named pinned files outside AttachedFiles must not execute: {:?}",
-        terminal.record.message
+        "same-named pinned files outside AttachedFiles must not execute: {:?} {:?}",
+        terminal.record.message,
+        terminal.response
     );
 
     // Each distinct failure proves that the explicit file wins over the

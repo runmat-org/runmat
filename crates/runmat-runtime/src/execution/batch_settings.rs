@@ -228,12 +228,26 @@ impl BatchJobSettings {
             Some(folder) if Path::new(folder).is_absolute() => PathBuf::from(folder),
             Some(folder) => client_folder()?.join(folder),
         };
-        let current_folder = folder.to_str().map(str::to_owned).ok_or_else(|| {
-            invalid(
-                "RunMat:batch:InvalidCurrentFolder",
-                "batch CurrentFolder is not valid Unicode",
-            )
-        })?;
+        // `folder` is spelled in the client's namespace (task hooks are read
+        // through it below); the worker starts in the host folder it names.
+        let current_folder = host_job_folder(&folder)
+            .map_err(|error| {
+                invalid(
+                    "RunMat:batch:InvalidCurrentFolder",
+                    &format!(
+                        "batch CurrentFolder {} has no host folder: {error}",
+                        folder.display()
+                    ),
+                )
+            })?
+            .to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                invalid(
+                    "RunMat:batch:InvalidCurrentFolder",
+                    "batch CurrentFolder is not valid Unicode",
+                )
+            })?;
         let client = runtime.environment_snapshot();
         let environment = self
             .environment_variables
@@ -272,6 +286,21 @@ impl BatchJobSettings {
             capture_diary: self.capture_diary,
             pool,
         }))
+    }
+}
+
+/// The host folder a local job's worker starts in for the client folder
+/// `folder`. A virtual provider spells its folders rooted with '/' and no
+/// drive (`/`, `/project`). That spelling is absolute on Unix, but on Windows
+/// it is relative to the current drive, so the worker would refuse it. Such a
+/// folder names the same rooted folder on the current drive (`/project` is
+/// `D:\project` when the process runs on drive D:), as `cd /project` does on
+/// Windows. Every other folder is returned unchanged.
+fn host_job_folder(folder: &Path) -> std::io::Result<PathBuf> {
+    if folder.has_root() && !folder.is_absolute() {
+        std::path::absolute(folder)
+    } else {
+        Ok(folder.to_path_buf())
     }
 }
 
@@ -547,6 +576,43 @@ mod tests {
             ..settings.clone()
         };
         assert_eq!(no_diary.console_for(Some(host)), None);
+    }
+
+    #[test]
+    fn virtual_rooted_client_folders_name_absolute_host_folders() {
+        // A memory or pinned-input client's folder is spelled `/` or
+        // `/project` on every host; the local worker needs an absolute folder.
+        for virtual_folder in ["/", "/project", "/project/sub"] {
+            let host = host_job_folder(Path::new(virtual_folder)).unwrap();
+            assert!(host.is_absolute(), "{virtual_folder} -> {}", host.display());
+            if cfg!(windows) {
+                // The current drive's root, then the same components.
+                let mut components = host.components();
+                assert!(matches!(
+                    components.next(),
+                    Some(std::path::Component::Prefix(_))
+                ));
+                assert_eq!(
+                    components.as_path(),
+                    Path::new(&virtual_folder.replace('/', "\\"))
+                );
+            } else {
+                assert_eq!(host, Path::new(virtual_folder));
+            }
+        }
+        #[cfg(windows)]
+        {
+            let host = host_job_folder(Path::new(r"\project")).unwrap();
+            assert!(host.is_absolute() && host.ends_with("project"));
+            for absolute in [r"C:\work", r"\\server\share\work"] {
+                assert_eq!(
+                    host_job_folder(Path::new(absolute)).unwrap(),
+                    Path::new(absolute)
+                );
+            }
+        }
+        let relative = host_job_folder(Path::new("work")).unwrap();
+        assert_eq!(relative, Path::new("work"));
     }
 
     #[test]
