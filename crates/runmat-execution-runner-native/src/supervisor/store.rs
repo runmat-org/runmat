@@ -409,7 +409,7 @@ impl JobStore {
         self.create_graph_validated(submission.into_validated()?, now, Default::default())
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn create_graph_validated(
         &self,
         validated: super::model::ValidatedGraphBatchSubmission,
