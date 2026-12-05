@@ -1,0 +1,23 @@
+{
+ "schema_version": 1,
+ "name": "fea-073-selector-test-20261205",
+ "source_revision": "9fa67b3d0085b0862fb2f6627605cb0e739b3022",
+ "previous_accepted_revision": "ab0e41abbbec40cdab2a6030221abd12c52d84db",
+ "changed_scientific_inputs": [
+  "crates/runmat-cli/tests/test_selectors.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "9fa67b3d0085b0862fb2f6627605cb0e739b3022",
+   "host": "local (python, no build)",
+   "method": "git diff ab0e41abbb 9fa67b3d00 over the policy input roots: 1 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-fea-073-selector-test-20261205",
+   "revision": "9fa67b3d0085b0862fb2f6627605cb0e739b3022",
+   "result": "FEA read c7884ba313..9fa67b3d00 over the scientific input roots: one file, crates/runmat-cli/tests/test_selectors.rs, the runmat-cli test_selectors integration test. 9fa67b3d00 changes one MATLAB fixture string so HasBaseFolder matches the folder feature2 instead of any '2' in the temporary path. That integration test is its own binary; it is not authored-cli-physics' typed_fea_geometry_cli and runs none of any cohort's cases. The other commits in the range (942f29cb8d's release packaging, d799267265 design docs, c700dbd6b6 meshing guide) change no scientific input. No solver, mesher, material, model input, publication, runner, assessment or threshold changes."
+  }
+ ],
+ "review": "FEA read c7884ba313..9fa67b3d00 over the scientific input roots: one file, crates/runmat-cli/tests/test_selectors.rs, the runmat-cli test_selectors integration test. 9fa67b3d00 changes one MATLAB fixture string so HasBaseFolder matches the folder feature2 instead of any '2' in the temporary path. That integration test is its own binary; it is not authored-cli-physics' typed_fea_geometry_cli and runs none of any cohort's cases. The other commits in the range (942f29cb8d's release packaging, d799267265 design docs, c700dbd6b6 meshing guide) change no scientific input. No solver, mesher, material, model input, publication, runner, assessment or threshold changes."
+}
