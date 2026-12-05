@@ -1116,6 +1116,83 @@ fn auto_without_display_does_not_construct_an_event_loop() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("CLI_NO_DISPLAY_OK"));
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn auto_with_an_unreachable_display_runs_headless_with_one_notice() {
+    let directory = TempDir::new().unwrap();
+    let configuration = write_test_config(directory.path());
+    let script = directory.path().join("unreachable-display.m");
+    fs::write(&script, "disp('CLI_UNREACHABLE_DISPLAY_OK');\n").unwrap();
+    // No X server listens on this display, so the native host cannot be created.
+    let display = ":65531";
+    assert!(!Path::new("/tmp/.X11-unix/X65531").exists());
+    let output = Command::new(get_binary_path())
+        .args(["--plot-mode", "auto"])
+        .arg(&script)
+        .current_dir(directory.path())
+        .env("RUNMAT_CONFIG", configuration)
+        .env(
+            "RUNMAT_EXECUTION_STATE_DIR",
+            directory.path().join("execution-state"),
+        )
+        .env("DISPLAY", display)
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("WAYLAND_SOCKET")
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("HEADLESS")
+        .env_remove("NO_GUI")
+        .env_remove("RUNMAT_DISABLE_INTERACTIVE_PLOTS")
+        .env_remove("RUNMAT_HOST_MANAGED_PLOTS")
+        .env("RUNMAT_TELEMETRY_ENABLED", "false")
+        .env("RUNMAT_OTEL_ENABLED", "false")
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    assert!(
+        stdout.contains("CLI_UNREACHABLE_DISPLAY_OK"),
+        "{stdout}\n{stderr}"
+    );
+    // The notice goes to stderr only, so stdout JSON consumers are unaffected.
+    assert!(!stdout.contains("native graphics"), "{stdout}");
+    assert_eq!(
+        stderr
+            .matches("RunMat: native graphics unavailable")
+            .count(),
+        1,
+        "{stderr}"
+    );
+    assert!(stderr.contains("running headless"), "{stderr}");
+
+    // An explicit GUI request keeps failing closed.
+    let explicit = Command::new(get_binary_path())
+        .args(["--plot-mode", "gui"])
+        .arg(&script)
+        .current_dir(directory.path())
+        .env("RUNMAT_CONFIG", write_test_config(directory.path()))
+        .env(
+            "RUNMAT_EXECUTION_STATE_DIR",
+            directory.path().join("execution-state"),
+        )
+        .env("DISPLAY", display)
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("WAYLAND_SOCKET")
+        .env("RUNMAT_TELEMETRY_ENABLED", "false")
+        .env("RUNMAT_OTEL_ENABLED", "false")
+        .output()
+        .unwrap();
+    let explicit_stderr = String::from_utf8_lossy(&explicit.stderr);
+    assert!(!explicit.status.success(), "{explicit_stderr}");
+    assert!(
+        explicit_stderr.contains("failed to create native graphics host on the OS main thread"),
+        "{explicit_stderr}"
+    );
+    assert!(!String::from_utf8_lossy(&explicit.stdout).contains("CLI_UNREACHABLE_DISPLAY_OK"));
+}
+
 #[test]
 fn stdin_without_command_executes_one_fail_fast_script() -> Result<(), Box<dyn std::error::Error>> {
     let output = run_script_with_piped_input(

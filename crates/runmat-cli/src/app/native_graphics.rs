@@ -78,11 +78,22 @@ impl NativeGraphicsMainThread {
     }
 }
 
-pub(super) fn run(
-    cli: Cli,
-    config: RunMatRuntimeConfig,
+/// A native host that started on the OS main thread and now waits for its
+/// session lane. Dropping it without [`run`] shuts the host down.
+pub(super) struct StartedHost {
+    exit: LaneExit,
+    stopped: tokio::sync::oneshot::Receiver<()>,
+    completion: mpsc::Receiver<Result<(), String>>,
+}
+
+/// Asks the OS-main owner to create the native host. The outer error means the
+/// owner itself failed; the inner error is the host-creation reason (for
+/// example, no window system connection), which the caller's plotting policy
+/// either reports or answers with the headless route.
+pub(super) fn start(
+    config: &RunMatRuntimeConfig,
     owner: &NativeGraphicsRequestPort,
-) -> Result<()> {
+) -> Result<std::result::Result<StartedHost, String>> {
     let gui = config.plotting.gui.clone().unwrap_or_default();
     let (ready, receiver) = mpsc::sync_channel(1);
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -97,13 +108,31 @@ pub(super) fn run(
             finished,
         })
         .map_err(|_| anyhow::anyhow!("OS-main graphics owner is unavailable"))?;
-    let opener = receiver
+    let started = receiver
         .recv()
-        .context("OS-main graphics owner stopped during startup")?
-        .map_err(anyhow::Error::msg)
-        .context("failed to create native graphics host on the OS main thread")?;
-    // Covers thread-spawn failure and unwinding, as well as normal completion.
-    let exit = LaneExit(opener.clone());
+        .context("OS-main graphics owner stopped during startup")?;
+    Ok(started.map(|opener| StartedHost {
+        exit: LaneExit(opener),
+        stopped,
+        completion,
+    }))
+}
+
+/// Error for a host that could not be created where policy requires one.
+pub(super) fn host_creation_error(reason: String) -> anyhow::Error {
+    anyhow::Error::msg(reason)
+        .context("failed to create native graphics host on the OS main thread")
+}
+
+pub(super) fn run(cli: Cli, config: RunMatRuntimeConfig, host: StartedHost) -> Result<()> {
+    let gui = config.plotting.gui.clone().unwrap_or_default();
+    let StartedHost {
+        exit,
+        stopped,
+        completion,
+    } = host;
+    let opener = exit.0.clone();
+    // `exit` covers thread-spawn failure and unwinding, as well as normal completion.
     let graphics = SessionGraphicsHost::Native { opener, gui };
     let execute = move || {
         let _exit = exit;
@@ -159,8 +188,9 @@ mod tests {
     fn missing_main_thread_owner_refuses_without_a_legacy_fallback() {
         let (port, owner) = main_thread_channel();
         drop(owner);
-        let cli = Cli::try_parse_from(["runmat"]).unwrap();
-        let error = run(cli, RunMatRuntimeConfig::default(), &port).unwrap_err();
+        let error = start(&RunMatRuntimeConfig::default(), &port)
+            .err()
+            .expect("a retired owner must refuse the launch");
         assert!(error
             .to_string()
             .contains("OS-main graphics owner is unavailable"));

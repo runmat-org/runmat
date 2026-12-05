@@ -147,7 +147,15 @@ async fn run_cli_inner(
             let owner = graphics_owner.as_ref().context(
                 "interactive CLI execution requires its OS-main graphics owner; use headless mode when embedding",
             )?;
-            return super::native_graphics::run(cli, config, owner);
+            // Host creation finishes before any session work. When Auto cannot
+            // open a window, fall through to the headless route below exactly
+            // as if native graphics had never been selected.
+            match super::native_graphics::start(&config, owner)? {
+                Ok(host) => return super::native_graphics::run(cli, config, host),
+                Err(reason) => {
+                    eprintln!("{}", native_host_unavailable(&config, reason)?);
+                }
+            }
         }
 
         // No native host was selected. Keep Runtime on that same static route;
@@ -505,6 +513,21 @@ fn select_native_graphics(
     }
 }
 
+/// Policy for a selected native host that could not be created. Auto falls
+/// back to headless and returns the one-line stderr diagnostic; an explicit
+/// GUI request fails closed with the host-creation error.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+fn native_host_unavailable(config: &RunMatRuntimeConfig, reason: String) -> Result<String> {
+    match config.plotting.mode {
+        PlotMode::Gui => Err(super::native_graphics::host_creation_error(reason)),
+        PlotMode::Auto | PlotMode::Headless => Ok(format!(
+            "RunMat: native graphics unavailable ({reason}); running headless. \
+             Pass --plot-mode headless (or set plotting.mode = \"headless\" in the config) \
+             to skip this check, or --plot-mode gui to require a window."
+        )),
+    }
+}
+
 #[cfg(all(test, feature = "gui", not(target_arch = "wasm32")))]
 mod graphics_policy_tests {
     use super::*;
@@ -527,6 +550,31 @@ mod graphics_policy_tests {
         config.plotting.force_headless = false;
         config.plotting.mode = PlotMode::Headless;
         assert!(!select_native_graphics(&config, true, false, true).unwrap());
+    }
+
+    #[test]
+    fn auto_falls_back_to_headless_when_the_native_host_cannot_be_created() {
+        let mut config = RunMatRuntimeConfig::default();
+        config.plotting.mode = PlotMode::Auto;
+        let notice = native_host_unavailable(&config, "native window creation failed".into())
+            .expect("Auto must fall back to headless");
+        assert!(notice.contains("native window creation failed"), "{notice}");
+        assert!(notice.contains("running headless"), "{notice}");
+        assert!(notice.contains("--plot-mode headless"), "{notice}");
+        assert!(!notice.contains('\n'), "{notice}");
+    }
+
+    #[test]
+    fn explicit_gui_fails_closed_when_the_native_host_cannot_be_created() {
+        let mut config = RunMatRuntimeConfig::default();
+        config.plotting.mode = PlotMode::Gui;
+        let error =
+            native_host_unavailable(&config, "native window creation failed".into()).unwrap_err();
+        let rendered = format!("{error:#}");
+        assert!(
+            rendered.starts_with("failed to create native graphics host on the OS main thread: native window creation failed"),
+            "{rendered}"
+        );
     }
 
     #[test]
