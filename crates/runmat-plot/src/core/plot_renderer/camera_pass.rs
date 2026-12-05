@@ -711,6 +711,18 @@ impl PlotRenderer {
                             crate::core::PipelineType::Triangles if instanced.is_some() => {
                                 self.wgpu_renderer.instanced_triangle_pipeline()
                             }
+                            crate::core::PipelineType::Triangles => {
+                                self.wgpu_renderer.silhouette_triangle_pipeline(false)
+                            }
+                            // An instanced node's hairlines: the plain line pipeline has no
+                            // placement input and would draw every placement at the
+                            // prototype's own origin.
+                            crate::core::PipelineType::Lines if instanced.is_some() => {
+                                self.wgpu_renderer.instanced_line_pipeline(true)
+                            }
+                            crate::core::PipelineType::LinesNoDepth if instanced.is_some() => {
+                                self.wgpu_renderer.instanced_line_pipeline(false)
+                            }
                             crate::core::PipelineType::EdgeStroke
                                 if instanced.is_some() || probed_stroke =>
                             {

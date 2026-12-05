@@ -231,6 +231,16 @@ const PROBE_FRAGMENT: &str = r#"
     if smooth_surface && behind NEARER line_depth {
         discard;
     }
+    // A surface well in front of the line: the depth at the line's center lies in front of it by
+    // more than twice the depth changes across the samples on both sides. The line's own faces
+    // never lie that far in front of it (they meet the line within a pixel at their own rate),
+    // but a body in front of it does, where the tests above keep the line: beside a step or a
+    // seam in that body (a gable panel over a wall's top plate, a window opening in siding) or
+    // across a heatsink's fins, the samples are not one smooth surface.
+    let spread = abs(m05 - m15) + abs(p15 - p05) + abs(p05 - m05);
+    if mean NEARER line_depth && abs(line_depth - mean) > 2.0 * spread + 1.0e-6 {
+        discard;
+    }
 "#;
 
 pub const SHADER: &str = r#"

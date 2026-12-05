@@ -85,7 +85,8 @@ fn selected_nodal_field_recolors_surface_and_preserves_wireframe_edges() {
         display_mode: GeometrySceneDisplayMode::Wireframe,
         ..GeometryScenePresentation::default()
     });
-    assert!(wireframe[0]
+    // The surface stays drawn: the renderer's silhouette pipeline draws only its outline.
+    assert!(!wireframe[0]
         .render_data
         .as_ref()
         .unwrap()

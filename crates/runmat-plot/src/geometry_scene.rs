@@ -1109,11 +1109,17 @@ impl GeometrySceneChunk {
             {
                 render_data.draw_calls.clear();
             }
-            GeometrySceneDisplayMode::Wireframe if !is_edge_chunk => {
-                // A wireframe view is the topology, not a translucent shaded view. Keeping
-                // triangle draw calls here both hid the mesh lines through depth writes and made
-                // the mode look indistinguishable from shaded rendering on native surfaces.
+            GeometrySceneDisplayMode::Wireframe
+                if !is_edge_chunk && render_data.pipeline_type != PipelineType::Triangles =>
+            {
                 render_data.draw_calls.clear();
+            }
+            GeometrySceneDisplayMode::Wireframe if !is_edge_chunk => {
+                // A wireframe view is the topology, not a translucent shaded view: surfaces draw
+                // only their silhouettes, without depth writes (the renderer's silhouette
+                // pipeline, `WgpuRenderer::set_cad_silhouettes`), so a smooth body whose model
+                // edges are few (a lofted arm, a prop blade) keeps its outline and every edge
+                // behind it stays drawn.
             }
             GeometrySceneDisplayMode::Wireframe => {}
             GeometrySceneDisplayMode::Edges

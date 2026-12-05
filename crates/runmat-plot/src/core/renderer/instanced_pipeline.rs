@@ -11,6 +11,10 @@ use wgpu::util::DeviceExt;
 #[derive(Default)]
 pub(crate) struct ExtraPipelines {
     triangles_instanced: Option<wgpu::RenderPipeline>,
+    /// Instanced GPU hairlines (edges at 1 px or less): [depth-free, depth-tested].
+    lines_instanced: [Option<wgpu::RenderPipeline>; 2],
+    /// Silhouette surfaces (a wireframe view) without depth writes: [plain, instanced].
+    triangles_silhouette: [Option<wgpu::RenderPipeline>; 2],
     /// Depth-tested edge strokes keyed by (instanced, depth probed).
     strokes: HashMap<(bool, bool), wgpu::RenderPipeline>,
     /// The scene-depth layout for probed strokes, for the MSAA state it was made for.
@@ -60,6 +64,34 @@ impl WgpuRenderer {
             let pipeline = self.create_triangle_pipeline_variant(emission, true, true);
             self.extra_pipelines.triangles_instanced = Some(pipeline);
         }
+        for depth_tested in [false, true] {
+            if self.extra_pipelines.lines_instanced[usize::from(depth_tested)].is_none() {
+                let pipeline = if depth_tested {
+                    self.create_camera_line_pipeline_variant(
+                        emission,
+                        "Instanced Line Pipeline",
+                        true,
+                        self.depth_compare(),
+                        true,
+                    )
+                } else {
+                    self.create_camera_line_pipeline_variant(
+                        emission,
+                        "Instanced Line No Depth Pipeline",
+                        false,
+                        wgpu::CompareFunction::Always,
+                        true,
+                    )
+                };
+                self.extra_pipelines.lines_instanced[usize::from(depth_tested)] = Some(pipeline);
+            }
+        }
+        for instanced in [false, true] {
+            if self.extra_pipelines.triangles_silhouette[usize::from(instanced)].is_none() {
+                let pipeline = self.create_triangle_pipeline_variant(emission, instanced, false);
+                self.extra_pipelines.triangles_silhouette[usize::from(instanced)] = Some(pipeline);
+            }
+        }
         for instanced in [false, true] {
             for probed in [false, true] {
                 if self
@@ -89,7 +121,24 @@ impl WgpuRenderer {
     }
 
     pub fn instanced_triangle_pipeline(&self) -> Option<&wgpu::RenderPipeline> {
+        if self.cad_silhouettes() {
+            return self.silhouette_triangle_pipeline(true);
+        }
         self.extra_pipelines.triangles_instanced.as_ref()
+    }
+
+    /// The hairline pipeline for an instanced line node: its segments drawn at every placement.
+    pub fn instanced_line_pipeline(&self, depth_tested: bool) -> Option<&wgpu::RenderPipeline> {
+        self.extra_pipelines.lines_instanced[usize::from(depth_tested)].as_ref()
+    }
+
+    /// The triangle pipeline a wireframe view draws surfaces' silhouettes with (no depth writes),
+    /// `None` outside a wireframe view.
+    pub fn silhouette_triangle_pipeline(&self, instanced: bool) -> Option<&wgpu::RenderPipeline> {
+        if !self.cad_silhouettes() {
+            return None;
+        }
+        self.extra_pipelines.triangles_silhouette[usize::from(instanced)].as_ref()
     }
 
     /// A depth-tested edge stroke pipeline: `instanced` reads placements, `probed` samples the

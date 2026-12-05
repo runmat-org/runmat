@@ -48,6 +48,21 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
 @fragment
 fn fs_main(input: VertexOutput, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+    // Silhouettes (a CAD wireframe view): a surface draws only where it turns away from the eye,
+    // a line about two device pixels wide where its normal crosses the view plane. A smooth body
+    // whose model edges are few (a lofted arm, a prop blade) keeps its outline. The rate is
+    // taken before any branch: derivatives need uniform control flow.
+    let silhouette_z = (uniforms.cad_view_rotation * input.normal).z;
+    let silhouette_rate = fwidth(silhouette_z);
+    if uniforms.cad_lighting.x != 0u && uniforms.cad_lighting.z != 0u {
+        // A flat face (no change across the pixel) has no silhouette inside it.
+        let coverage = clamp(1.25 - abs(silhouette_z) / max(silhouette_rate, 1.0e-6), 0.0, 1.0);
+        if coverage <= 0.0 || silhouette_rate < 1.0e-3 || length(input.normal) < 0.0001 {
+            discard;
+        }
+        let tone = select(vec3<f32>(0.25, 0.27, 0.30), vec3<f32>(0.58, 0.72, 0.88), uniforms.cad_lighting.y != 0u);
+        return vec4<f32>(tone, coverage * input.color.a);
+    }
     let normal_len = length(input.normal);
     if normal_len < 0.0001 {
         return input.color;

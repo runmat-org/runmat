@@ -40,3 +40,43 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     return input.color;
 }
 "#;
+
+/// The line shader for an instanced node (a CAD prototype's edges drawn as GPU hairlines): the
+/// segments are in the prototype's coordinates and each placement (`core::InstanceRaw`,
+/// locations 4 to 8) moves them, then colors them with its tint (selection, hover, role
+/// highlights), as the instanced edge strokes do.
+pub fn instanced() -> String {
+    SHADER
+        .replace(
+            "struct VertexOutput {",
+            "struct InstanceInput {\n    @location(4) row0: vec4<f32>,\n    @location(5) row1: vec4<f32>,\n    @location(6) row2: vec4<f32>,\n    @location(7) tint: vec4<f32>,\n    @location(8) extra: vec4<f32>,\n}\n\nstruct VertexOutput {",
+        )
+        .replace(
+            "fn vs_main(input: VertexInput) -> VertexOutput {",
+            "fn vs_main(input: VertexInput, inst: InstanceInput) -> VertexOutput {",
+        )
+        .replace(
+            "let world_position = uniforms.model * vec4<f32>(input.position, 1.0);",
+            "let local = vec4<f32>(input.position, 1.0);\n    let placed = vec3<f32>(dot(inst.row0, local), dot(inst.row1, local), dot(inst.row2, local));\n    let world_position = uniforms.model * vec4<f32>(placed, 1.0);",
+        )
+        .replace(
+            "out.color = input.color;",
+            "out.color = mix(input.color, vec4<f32>(inst.tint.rgb, input.color.a), inst.tint.a);",
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_instanced_variant_places_segments_and_tints_them() {
+        let s = super::instanced();
+        for needle in [
+            "inst: InstanceInput",
+            "dot(inst.row0, local)",
+            "vec4<f32>(placed, 1.0)",
+            "inst.tint.a)",
+        ] {
+            assert!(s.contains(needle), "missing {needle}");
+        }
+    }
+}

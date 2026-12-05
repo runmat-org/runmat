@@ -272,7 +272,7 @@ fn presentation_selection_colors_indexed_triangle_region() {
 }
 
 #[test]
-fn wireframe_presentation_draws_only_explicit_edge_chunks() {
+fn wireframe_presentation_draws_surfaces_as_silhouettes_and_keeps_edge_chunks() {
     let chunk = GeometrySceneChunk::indexed_triangles(
         "solver-surface",
         vec![
@@ -289,7 +289,9 @@ fn wireframe_presentation_draws_only_explicit_edge_chunks() {
         ..Default::default()
     });
 
-    assert!(render_data.draw_calls.is_empty());
+    // The surface stays drawn: the renderer's silhouette pipeline draws only its outline.
+    assert!(!render_data.draw_calls.is_empty());
+    assert_eq!(render_data.pipeline_type, PipelineType::Triangles);
     let xray = chunk.render_data_with_presentation(&GeometryScenePresentation {
         display_mode: GeometrySceneDisplayMode::Edges,
         ..Default::default()
@@ -368,7 +370,8 @@ fn cad_wireframe_excludes_coplanar_tessellation_diagonals() {
         display_mode: GeometrySceneDisplayMode::Wireframe,
         ..Default::default()
     };
-    assert!(surface
+    // The surface draws in the renderer's silhouette pipeline: a flat face gives no line.
+    assert!(!surface
         .render_data_with_presentation(&wireframe)
         .draw_calls
         .is_empty());

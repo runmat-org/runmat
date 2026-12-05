@@ -368,6 +368,7 @@ impl PlotRenderer {
         let light_background = self.theme_background_is_light();
         let wireframe = self.geometry_presentation.display_mode
             == crate::geometry_scene::GeometrySceneDisplayMode::Wireframe;
+        self.wgpu_renderer.set_cad_silhouettes(wireframe);
         for mut node in geometry_scene.nodes_with_presentation(&self.geometry_presentation) {
             if let Some(render_data) = node.render_data.as_mut() {
                 if light_background {

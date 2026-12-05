@@ -554,8 +554,25 @@ impl WgpuRenderer {
 
     /// Camera-relative studio lighting is restricted to retained CAD scenes. Over a dark
     /// background it adds a rim light, so dark parts keep their outline (`dark_background`).
+    /// CAD surfaces draw as silhouettes only (a wireframe view), without depth writes, so the
+    /// edges behind them stay drawn. Takes effect while CAD lighting is on.
+    pub fn set_cad_silhouettes(&mut self, silhouettes: bool) {
+        self.uniforms.cad_lighting[2] = u32::from(silhouettes);
+    }
+
+    /// Whether CAD surfaces draw as silhouettes this frame (see [`Self::set_cad_silhouettes`]).
+    pub fn cad_silhouettes(&self) -> bool {
+        self.uniforms.cad_lighting[0] != 0 && self.uniforms.cad_lighting[2] != 0
+    }
+
     pub fn configure_cad_lighting(&mut self, view: Mat4, enabled: bool, dark_background: bool) {
-        self.uniforms.cad_lighting = [u32::from(enabled), u32::from(dark_background), 0, 0];
+        let silhouettes = self.uniforms.cad_lighting[2];
+        self.uniforms.cad_lighting = [
+            u32::from(enabled),
+            u32::from(dark_background),
+            silhouettes,
+            0,
+        ];
         self.uniforms.cad_view_rotation = [
             [view.x_axis.x, view.x_axis.y, view.x_axis.z, 0.0],
             [view.y_axis.x, view.y_axis.y, view.y_axis.z, 0.0],

@@ -184,12 +184,41 @@ impl WgpuRenderer {
         depth_write_enabled: bool,
         depth_compare: wgpu::CompareFunction,
     ) -> wgpu::RenderPipeline {
+        self.create_camera_line_pipeline_variant(
+            emission,
+            label,
+            depth_write_enabled,
+            depth_compare,
+            false,
+        )
+    }
+
+    /// The camera line pipeline, plain or `instanced` (a second, per-placement vertex buffer:
+    /// a CAD prototype's edges drawn as GPU hairlines at every placement).
+    pub(super) fn create_camera_line_pipeline_variant(
+        &self,
+        emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        label: &'static str,
+        depth_write_enabled: bool,
+        depth_compare: wgpu::CompareFunction,
+        instanced: bool,
+    ) -> wgpu::RenderPipeline {
+        let source = if instanced {
+            shaders::vertex::line::instanced()
+        } else {
+            shaders::vertex::LINE.to_string()
+        };
         let shader = emission
             .device()
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(shaders::vertex::LINE.into()),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
             });
+        let buffers = if instanced {
+            vec![Vertex::desc(), super::InstanceRaw::desc()]
+        } else {
+            vec![Vertex::desc()]
+        };
 
         let pipeline_layout =
             emission
@@ -204,7 +233,7 @@ impl WgpuRenderer {
             .create_render_pipeline(&crate::wgpu_compat::wgpu_render_pipeline_descriptor! {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
-                vertex: crate::wgpu_compat::wgpu_vertex_state!(&shader, "vs_main", &[Vertex::desc()]),
+                vertex: crate::wgpu_compat::wgpu_vertex_state!(&shader, "vs_main", &buffers),
                 fragment: Some(crate::wgpu_compat::wgpu_fragment_state!(&shader, "fs_main", &[Some(wgpu::ColorTargetState {
                         format: self.surface_config.format,
                         blend: Some(wgpu::BlendState::ALPHA_BLENDING),
