@@ -117,13 +117,39 @@ A `.module` file holds declarations other files import, and nothing else: no geo
 | Design or drafting rule | `rule shop_k : k_factor = { k = 0.42 }`, a bend rule named in a part's `sheet_metal`. A module may also declare a rule of another type, such as `rule min_wall : minimum_thickness = { value = 1.5 mm }`; no check reads one yet, and the module and each file that imports it say so with a warning. |
 | Circuit library entry | `footprint`, `symbol` and `part`; see [Footprints](/docs/ecad/footprints#libraries) |
 
-A module exports every top-level declaration, and an importer names the ones it uses: `import { oak, "LDO-3V3" } from "../library/shop.module"`. A namespace import, `import * as shop from "../library/shop.module"`, brings in every name the module exports, and the file writes each one as `shop.<name>` where it would write a named import's local name:
+A module exports every top-level declaration, and an importer names the ones it uses: `import { oak, "LDO-3V3" } from "../library/shop.module"`. A namespace import, `import * as shop from "../library/shop.module"`, brings in every name the module exports, and the file writes each one as `shop.<name>` where it would write a named import's local name. Here `library/shop.module` declares a constant, a feature definition, a gauge table, a bend rule and a material:
 
-```part fragment
+```module file=library/shop.module
+input wall_t : length = 3 mm
+feature_def boss {
+    input h : length = 5 mm
+    sketch s on origin.xy {
+        q1 = line(start = [60 mm, 10 mm], end = [70 mm, 10 mm])
+        q2 = line(start = [70 mm, 10 mm], end = [70 mm, 20 mm])
+        q3 = line(start = [70 mm, 20 mm], end = [60 mm, 20 mm])
+        q4 = line(start = [60 mm, 20 mm], end = [60 mm, 10 mm])
+    }
+    feature e = extrude(profile = sketch.s, distance = input.h)
+}
+table steel_gauges : gauge = { rows = [{ gauge = 16, thickness = 1.519 mm, bend_radius = 1.5 mm, k = 0.44 }] }
+rule shop_k : k_factor = { k = 0.42 }
+material oak = { mass_density = 700 kg/m^3, elastic = { youngs_modulus = 11 GPa, poisson_ratio = 0.35 } }
+```
+
+A part in `designs/` reads all five through the namespace `shop`:
+
+```part file=designs/plate.part
 import * as shop from "../library/shop.module"
 
 part plate {
     let rim = shop.wall_t * 2
+    sketch s on origin.xy {
+        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
+        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])
+        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])
+        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])
+    }
+    feature body = extrude(profile = sketch.s, distance = 6 mm)
     feature boss1 = shop.boss(h = 8 mm, mode = add)
     sheet_metal = { gauges = shop.steel_gauges, gauge = "16", bend_table = shop.shop_k }
     output plate = { body = feature.body.body, material = shop.oak }
@@ -158,19 +184,27 @@ material oak_dry = { extends = oak, mass_density = 650 kg/m^3 }
 
 ### Constants and profiles
 
-A part or assembly that imports a module's `input` reads it as a constant of its own:
+A part or assembly that imports a module's `input` reads it as a constant of its own. In this project, `runmat.toml` marks the root that a `//` path starts at, and `lib/shop.module` declares a constant and a weldment profile:
 
-```module
+```toml file=runmat.toml
+[package]
+runmat-version = "0.7.3"
+```
+
+```module file=lib/shop.module
 input wall_t : length = 3 mm
 profile rect_20 : rect_tube = { width = 20 mm, height = 20 mm, wall = 1.5 mm }
 ```
 
-```part fragment
+```part file=stand.part
 import { wall_t, rect_20 } from "//lib/shop.module"
 
 part stand {
     let rim : length = wall_t * 2
-    ...
+    sketch feet on origin.xy {
+        front = line(start = [0 mm, 0 mm], end = [400 mm, 0 mm])
+        rear = line(start = [0 mm, 300 mm], end = [400 mm, 300 mm])
+    }
     feature frame = weldment.structural_member(
         groups = [{ sketch = feet, segments = [front, rear], profile = rect_20 }]
     )
