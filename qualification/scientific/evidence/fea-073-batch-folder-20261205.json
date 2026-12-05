@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "name": "fea-073-batch-folder-20261205",
+ "source_revision": "88d23c6b4e7f00e88e4558c750547da1966c6028",
+ "previous_accepted_revision": "cdd1bdaedd8bb1a2f3853ed4fae95d456b3a4e0b",
+ "changed_scientific_inputs": [
+  "crates/runmat-execution-runner-native/tests/output_process_conformance.rs",
+  "crates/runmat-runtime/src/execution/batch_settings.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "88d23c6b4e7f00e88e4558c750547da1966c6028",
+   "host": "local (python, no build)",
+   "method": "git diff cdd1bdaedd 88d23c6b4e over the policy input roots: 2 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-fea-073-batch-folder-20261205",
+   "revision": "88d23c6b4e7f00e88e4558c750547da1966c6028",
+   "result": "FEA read 3c49521dae..88d23c6b4e over the scientific input roots: two files. runmat-runtime execution/batch_settings.rs adds host_job_folder, which turns a rooted but driveless folder ('/', '/project') into the same folder on the current drive with std::path::absolute. It acts only when a path has a root and is not absolute, which happens only on Windows; on Linux and macOS, where every cohort ran, a rooted path is absolute and is returned unchanged, so a batch job's folder is the same as before (only the refusal message for an unmappable folder gains detail). No cohort calls batch. The runner-native output_process_conformance test changes only an assertion message. No solver, mesher, material, model input, publication, runner protocol, assessment or threshold changes."
+  }
+ ],
+ "review": "FEA read 3c49521dae..88d23c6b4e over the scientific input roots: two files. runmat-runtime execution/batch_settings.rs adds host_job_folder, which turns a rooted but driveless folder ('/', '/project') into the same folder on the current drive with std::path::absolute. It acts only when a path has a root and is not absolute, which happens only on Windows; on Linux and macOS, where every cohort ran, a rooted path is absolute and is returned unchanged, so a batch job's folder is the same as before (only the refusal message for an unmappable folder gains detail). No cohort calls batch. The runner-native output_process_conformance test changes only an assertion message. No solver, mesher, material, model input, publication, runner protocol, assessment or threshold changes."
+}
