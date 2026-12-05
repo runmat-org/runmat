@@ -18,6 +18,9 @@ pub(crate) mod legend_placement;
 #[path = "../gui/cad_overlay.rs"]
 pub(crate) mod cad_overlay;
 
+#[path = "../gui/view_overlay_paint.rs"]
+pub(crate) mod view_overlay_paint;
+
 #[path = "../gui/product_ui.rs"]
 pub(crate) mod product_ui;
 

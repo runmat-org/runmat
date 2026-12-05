@@ -212,6 +212,8 @@ pub struct PlotRenderer {
     last_geometry_scene: Option<Arc<GeometryScene>>,
     geometry_overlay: Option<GeometrySceneOverlay>,
     geometry_presentation: GeometryScenePresentation,
+    /// What the host draws over the model (sketches, labels, marks, handles); painted by the overlay pass.
+    view_overlay: crate::geometry_scene::ViewOverlay,
     presence: crate::collaboration::PresenceFrame,
     geometry_xray_enabled: bool,
     geometry_node_owner_ids: HashMap<u64, Vec<String>>,
@@ -452,6 +454,7 @@ impl PlotRenderer {
             last_geometry_scene: None,
             geometry_overlay: None,
             geometry_presentation: GeometryScenePresentation::default(),
+            view_overlay: crate::geometry_scene::ViewOverlay::default(),
             presence: crate::collaboration::PresenceFrame::default(),
             geometry_xray_enabled: false,
             geometry_node_owner_ids: HashMap::new(),

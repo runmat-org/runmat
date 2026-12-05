@@ -2134,6 +2134,34 @@ impl WebRenderer {
         self.render_current_scene()
     }
 
+    /// Replaces one view-overlay layer and draws a frame when it changed (see `geometry_scene::view_overlay`).
+    pub fn set_view_overlay_layer(
+        &mut self,
+        layer: crate::geometry_scene::ViewOverlayLayer,
+    ) -> Result<(), WebRendererError> {
+        if self.plot_renderer.set_view_overlay_layer(layer) {
+            self.render_current_scene()?;
+        }
+        Ok(())
+    }
+
+    /// The topmost view-overlay item with an id within `tolerance_px` of `position` (CSS px).
+    pub fn pick_view_overlay(
+        &self,
+        position: [f32; 2],
+        tolerance_px: f32,
+    ) -> Option<crate::geometry_scene::ViewOverlayPick> {
+        let ppp = self.pixels_per_point.max(0.5);
+        self.plot_renderer.pick_view_overlay(
+            [
+                self.surface_config.width.max(1) as f32 / ppp,
+                self.surface_config.height.max(1) as f32 / ppp,
+            ],
+            position,
+            tolerance_px,
+        )
+    }
+
     pub fn pick_geometry_scene_region(
         &self,
         index: &GeometryScenePickIndex,

@@ -35,6 +35,7 @@ use runmat_runtime::builtins::plotting::{
     invalidate_surface_revisions as runtime_invalidate_surface_revisions,
     new_figure_handle as runtime_new_figure_handle,
     pick_geometry_scene_region as runtime_pick_geometry_scene_region,
+    pick_geometry_scene_view_overlay as runtime_pick_geometry_scene_view_overlay,
     present_figure_on_surface as runtime_present_figure_on_surface,
     present_geometry_scene_on_surface as runtime_present_geometry_scene_on_surface,
     present_surface as runtime_present_surface,
@@ -46,6 +47,7 @@ use runmat_runtime::builtins::plotting::{
     reset_surface_camera as runtime_reset_surface_camera, resize_surface as runtime_resize_surface,
     select_figure as runtime_select_figure,
     set_geometry_scene_presentation as runtime_set_geometry_scene_presentation,
+    set_geometry_scene_view_overlay_layer as runtime_set_geometry_scene_view_overlay_layer,
     set_hold as runtime_set_hold, set_plot_theme_config as runtime_set_plot_theme_config,
     set_surface_camera_state as runtime_set_surface_camera_state,
     take_surface_host_actions as runtime_take_surface_host_actions,
@@ -226,6 +228,32 @@ pub fn set_geometry_scene_presentation(
     );
     runtime_set_geometry_scene_presentation(surface_id, presentation)
         .map_err(|err| runtime_error_to_js(&err))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(js_name = setGeometrySceneViewOverlayLayer)]
+pub fn set_geometry_scene_view_overlay_layer(
+    surface_id: u32,
+    layer: JsValue,
+) -> Result<(), JsValue> {
+    let layer: runmat_plot::ViewOverlayLayer =
+        serde_wasm_bindgen::from_value(layer).map_err(|err| js_error(&err.to_string()))?;
+    runtime_set_geometry_scene_view_overlay_layer(surface_id, layer)
+        .map_err(|err| runtime_error_to_js(&err))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(js_name = pickGeometrySceneViewOverlay)]
+pub fn pick_geometry_scene_view_overlay(
+    surface_id: u32,
+    x: f32,
+    y: f32,
+    tolerance_px: f32,
+) -> Result<JsValue, JsValue> {
+    let result = runtime_pick_geometry_scene_view_overlay(surface_id, x, y, tolerance_px)
+        .map_err(|err| runtime_error_to_js(&err))?;
+    serde::Serialize::serialize(&result, &serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|err| js_error(&err.to_string()))
 }
 
 #[cfg(target_arch = "wasm32")]

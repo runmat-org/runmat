@@ -23,6 +23,7 @@ mod pick;
 mod pick_instances;
 mod section_cap;
 mod section_cut;
+pub mod view_overlay;
 #[cfg(test)]
 mod section_cut_tests;
 
@@ -36,6 +37,10 @@ pub use instances::GeometrySceneInstance;
 #[cfg(test)]
 use paint::GEOMETRY_HOVER_EDGE_COLOR;
 use paint::{RegionPaint, HOVER_PAINT, SELECTED_PAINT};
+pub use view_overlay::{
+    ViewOverlay, ViewOverlayItem, ViewOverlayLayer, ViewOverlayMarkerShape, ViewOverlayPick,
+    ViewOverlayProjector, ViewOverlaySpace, ViewOverlayStroke, ViewOverlayTextAnchor,
+};
 
 const SECTION_DISTANCE_EPSILON: f32 = 1.0e-6;
 const GEOMETRY_SELECTED_REGION_COLOR: [f32; 4] = [0.98, 0.45, 0.12, 1.0];

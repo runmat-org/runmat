@@ -221,6 +221,28 @@ impl NativeSurfaceRenderContext {
         Ok(())
     }
 
+    /// The items the host draws over the model in later frames (see `geometry_scene::view_overlay`).
+    pub fn set_view_overlay(&mut self, overlay: &crate::geometry_scene::ViewOverlay) {
+        self.renderer.replace_view_overlay(overlay);
+    }
+
+    /// The topmost overlay item with an id within `tolerance_px` CSS px of `at`, in this surface's view.
+    pub fn pick_view_overlay(
+        &self,
+        at: [f32; 2],
+        tolerance_px: f32,
+    ) -> Option<crate::geometry_scene::ViewOverlayPick> {
+        let ppp = self.pixels_per_point.max(0.5);
+        self.renderer.pick_view_overlay(
+            [
+                self.config.width.max(1) as f32 / ppp,
+                self.config.height.max(1) as f32 / ppp,
+            ],
+            at,
+            tolerance_px,
+        )
+    }
+
     pub fn set_theme_config(&mut self, theme: PlotThemeConfig) {
         self.renderer.set_theme(theme);
         self.apply_background_policy();

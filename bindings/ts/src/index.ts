@@ -1980,6 +1980,54 @@ export interface GeometrySceneDimensionState {
   extensionLines?: [[number, number, number], [number, number, number]][];
 }
 
+/**
+ * Items a host draws over a geometry scene's model (sketch geometry, labels, marks, handles). The renderer
+ * paints them after the model in the view's own frame. World points are model coordinates projected with the
+ * view's camera every frame; screen points are CSS px from the view's top-left. Colors are sRGB 0..1, straight alpha.
+ */
+export type ViewOverlayColor = [number, number, number, number];
+export type ViewOverlaySpace = "world" | "screen";
+export interface ViewOverlayStrokeState {
+  color: ViewOverlayColor;
+  widthPx?: number;
+  /** [dash, gap] in CSS px; absent draws solid. */
+  dashPx?: [number, number] | null;
+}
+export type ViewOverlayMarkerShape = "circle" | "square" | "diamond" | "triangle" | "cross" | "plus";
+export type ViewOverlayTextAnchor = "top_left" | "top" | "top_right" | "left" | "center" | "right" | "bottom_left" | "bottom" | "bottom_right";
+interface ViewOverlayItemBase {
+  /** Items with an id can be picked (`pickGeometrySceneViewOverlay`). */
+  id?: string | null;
+  space?: ViewOverlaySpace;
+}
+export type ViewOverlayItemState =
+  | (ViewOverlayItemBase & { kind: "polyline"; points: [number, number, number][]; closed?: boolean; stroke: ViewOverlayStrokeState })
+  | (ViewOverlayItemBase & { kind: "polygon"; points: [number, number, number][]; fill: ViewOverlayColor; stroke?: ViewOverlayStrokeState | null })
+  | (ViewOverlayItemBase & { kind: "marker"; at: [number, number, number]; shape: ViewOverlayMarkerShape; sizePx: number; fill?: ViewOverlayColor | null; stroke?: ViewOverlayStrokeState | null })
+  | (ViewOverlayItemBase & {
+      kind: "text";
+      at: [number, number, number];
+      text: string;
+      color: ViewOverlayColor;
+      sizePx?: number;
+      anchor?: ViewOverlayTextAnchor;
+      offsetPx?: [number, number];
+      background?: ViewOverlayColor | null;
+      angleDeg?: number;
+    });
+/** One named group of items; setting it replaces all of them, and an empty layer is removed. */
+export interface ViewOverlayLayerState {
+  id: string;
+  /** Draw order between layers, ascending; items draw in list order. */
+  z?: number;
+  items: ViewOverlayItemState[];
+}
+export interface ViewOverlayPickResult {
+  layerId: string;
+  itemId: string;
+  distancePx: number;
+}
+
 export type GeometrySceneTopologySelectionState =
   | { kind: "face"; chunkId: string; triangleIndex: number }
   | { kind: "edge"; chunkId: string; vertexIndices: [number, number]; segments?: [number, number][] }
@@ -2101,6 +2149,8 @@ interface RunMatNativeModule extends OpenTelemetryNativeExports, StudyGeometryNa
   presentGeometrySceneOnSurface?: (surfaceId: number, handle: number) => void;
   setGeometryScenePresentation?: (surfaceId: number, presentation: GeometryScenePresentationState) => void;
   pickGeometrySceneRegion?: (surfaceId: number, x: number, y: number, mode: string) => GeometryScenePickResult | null;
+  setGeometrySceneViewOverlayLayer?: (surfaceId: number, layer: ViewOverlayLayerState) => void;
+  pickGeometrySceneViewOverlay?: (surfaceId: number, x: number, y: number, tolerancePx: number) => ViewOverlayPickResult | null;
   handlePlotSurfaceEvent?: (surfaceId: number, event: PlotSurfaceEvent) => void;
   configurePlotSurfaceViewer?: (surfaceId: number, navigation: PlotNavigationOptions, antialiasing: PlotAntialiasing) => void;
   plotSurfaceAntialiasingModes?: (surfaceId: number) => PlotAntialiasing[];
@@ -2628,6 +2678,26 @@ export async function setGeometryScenePresentation(
   const native = await loadNativeModule();
   requireNativeFunction(native, "setGeometryScenePresentation");
   native.setGeometryScenePresentation(surfaceId, presentation);
+}
+
+export async function setGeometrySceneViewOverlayLayer(
+  surfaceId: number,
+  layer: ViewOverlayLayerState,
+): Promise<void> {
+  const native = await loadNativeModule();
+  requireNativeFunction(native, "setGeometrySceneViewOverlayLayer");
+  native.setGeometrySceneViewOverlayLayer(surfaceId, layer);
+}
+
+export async function pickGeometrySceneViewOverlay(
+  surfaceId: number,
+  x: number,
+  y: number,
+  tolerancePx = 6,
+): Promise<ViewOverlayPickResult | null> {
+  const native = await loadNativeModule();
+  requireNativeFunction(native, "pickGeometrySceneViewOverlay");
+  return native.pickGeometrySceneViewOverlay(surfaceId, x, y, tolerancePx) ?? null;
 }
 
 export async function pickGeometrySceneRegion(

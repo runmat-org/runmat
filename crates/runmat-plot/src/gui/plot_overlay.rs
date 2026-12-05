@@ -2445,6 +2445,15 @@ impl PlotOverlay {
             &dimensions,
             config.font_scale,
         );
+        // What the host draws over the model: sketches, labels, marks and handles.
+        let view_overlay_projector = plot_renderer
+            .view_overlay_projector([centered_plot_rect.width(), centered_plot_rect.height()]);
+        crate::overlay::view_overlay_paint::paint_view_overlay(
+            ui.ctx(),
+            centered_plot_rect,
+            plot_renderer.view_overlay(),
+            &view_overlay_projector,
+        );
 
         // Result scenes have their own toolbar and mesh-info popover. The CAD
         // strip duplicates those controls and overlaps the scalar legend.

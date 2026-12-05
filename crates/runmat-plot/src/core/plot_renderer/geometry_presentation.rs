@@ -198,6 +198,59 @@ impl PlotRenderer {
         }
     }
 
+    /// Replaces one overlay layer (an empty one removes it). It never touches the scene's render data.
+    /// Returns whether the overlay changed, so a host presents a frame only then.
+    pub fn set_view_overlay_layer(
+        &mut self,
+        layer: crate::geometry_scene::ViewOverlayLayer,
+    ) -> bool {
+        let changed = self.view_overlay.set_layer(layer);
+        if changed {
+            self.needs_update = true;
+        }
+        changed
+    }
+    /// Takes a host's whole overlay (a native host keeps the layers per surface). Returns whether it changed.
+    pub fn replace_view_overlay(&mut self, overlay: &crate::geometry_scene::ViewOverlay) -> bool {
+        if &self.view_overlay == overlay {
+            return false;
+        }
+        self.view_overlay = overlay.clone();
+        self.needs_update = true;
+        true
+    }
+    pub fn clear_view_overlay(&mut self) -> bool {
+        let changed = self.view_overlay.clear();
+        if changed {
+            self.needs_update = true;
+        }
+        changed
+    }
+    pub fn view_overlay(&self) -> &crate::geometry_scene::ViewOverlay {
+        &self.view_overlay
+    }
+    /// Projects overlay world points into a view of `viewport` CSS px with the current camera.
+    pub fn view_overlay_projector(
+        &self,
+        viewport: [f32; 2],
+    ) -> crate::geometry_scene::ViewOverlayProjector {
+        let mut camera = self.camera().clone();
+        crate::geometry_scene::ViewOverlayProjector {
+            view_projection: camera.view_proj_matrix(),
+            viewport,
+        }
+    }
+    /// The topmost overlay item with an id within `tolerance_px` of `at`, in a view of `viewport` CSS px.
+    pub fn pick_view_overlay(
+        &self,
+        viewport: [f32; 2],
+        at: [f32; 2],
+        tolerance_px: f32,
+    ) -> Option<crate::geometry_scene::ViewOverlayPick> {
+        self.view_overlay
+            .pick(&self.view_overlay_projector(viewport), at, tolerance_px)
+    }
+
     pub fn set_geometry_scene_presentation(&mut self, mut presentation: GeometryScenePresentation) {
         let requested_view_preset = presentation.view_preset.take();
         if let Some(projection) = presentation.projection.take() {

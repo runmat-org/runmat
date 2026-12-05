@@ -1206,6 +1206,41 @@ pub(crate) mod wasm {
         })
     }
 
+    pub(super) fn set_geometry_scene_view_overlay_layer_impl(
+        surface_id: u32,
+        layer: runmat_plot::ViewOverlayLayer,
+    ) -> BuiltinResult<()> {
+        SURFACES.with(|slot| {
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
+            let entry = map.get_mut(&surface_id).ok_or_else(|| {
+                web_error(format!(
+                    "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
+                ))
+            })?;
+            entry
+                .renderer
+                .set_view_overlay_layer(layer)
+                .map_err(|err| web_error(format!("Plotting failed: {err}")))
+        })
+    }
+
+    pub(super) fn pick_geometry_scene_view_overlay_impl(
+        surface_id: u32,
+        x: f32,
+        y: f32,
+        tolerance_px: f32,
+    ) -> BuiltinResult<Option<runmat_plot::ViewOverlayPick>> {
+        SURFACES.with(|slot| {
+            let map = slot.try_borrow().map_err(|_| surface_owner_busy())?;
+            let entry = map.get(&surface_id).ok_or_else(|| {
+                web_error(format!(
+                    "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
+                ))
+            })?;
+            Ok(entry.renderer.pick_view_overlay([x, y], tolerance_px))
+        })
+    }
+
     pub(super) fn pick_geometry_scene_region_impl(
         surface_id: u32,
         x: f32,
@@ -1683,6 +1718,22 @@ pub(crate) mod wasm {
         Err(web_error(ERR_PLOTTING_UNAVAILABLE))
     }
 
+    pub(super) fn set_geometry_scene_view_overlay_layer_impl(
+        _surface_id: u32,
+        _layer: runmat_plot::ViewOverlayLayer,
+    ) -> BuiltinResult<()> {
+        Err(web_error(ERR_PLOTTING_UNAVAILABLE))
+    }
+
+    pub(super) fn pick_geometry_scene_view_overlay_impl(
+        _surface_id: u32,
+        _x: f32,
+        _y: f32,
+        _tolerance_px: f32,
+    ) -> BuiltinResult<Option<runmat_plot::ViewOverlayPick>> {
+        Err(web_error(ERR_PLOTTING_UNAVAILABLE))
+    }
+
     pub(super) fn pick_geometry_scene_region_impl(
         _surface_id: u32,
         _x: f32,
@@ -1819,6 +1870,24 @@ pub fn set_geometry_scene_presentation(
     presentation: runmat_plot::GeometryScenePresentation,
 ) -> BuiltinResult<()> {
     wasm::set_geometry_scene_presentation_impl(surface_id, presentation)
+}
+
+/// Replaces one view-overlay layer on a geometry-scene surface (see runmat_plot::ViewOverlayLayer).
+pub fn set_geometry_scene_view_overlay_layer(
+    surface_id: u32,
+    layer: runmat_plot::ViewOverlayLayer,
+) -> BuiltinResult<()> {
+    wasm::set_geometry_scene_view_overlay_layer_impl(surface_id, layer)
+}
+
+/// The topmost view-overlay item with an id within `tolerance_px` CSS px of (`x`, `y`).
+pub fn pick_geometry_scene_view_overlay(
+    surface_id: u32,
+    x: f32,
+    y: f32,
+    tolerance_px: f32,
+) -> BuiltinResult<Option<runmat_plot::ViewOverlayPick>> {
+    wasm::pick_geometry_scene_view_overlay_impl(surface_id, x, y, tolerance_px)
 }
 
 pub fn pick_geometry_scene_region(

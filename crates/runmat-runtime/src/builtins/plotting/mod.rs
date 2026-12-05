@@ -344,10 +344,11 @@ pub use self::test_support::{lock_plot_test_context, PlotTestLockGuard};
 pub use self::web::{
     bind_surface_to_figure, capture_surface_pointer, clear_closed_figure_surfaces, detach_surface,
     fit_surface_extents, get_surface_camera_state, install_surface, invalidate_surface_revisions,
-    pick_geometry_scene_region, present_surface, render_current_scene, reset_surface_camera,
-    resize_surface, set_geometry_scene_presentation, set_plot_theme_config,
-    set_surface_camera_state, set_surface_presence, web_renderer_ready, PlotCameraProjection,
-    PlotCameraState, PlotSurfaceCameraState,
+    pick_geometry_scene_region, pick_geometry_scene_view_overlay, present_surface,
+    render_current_scene, reset_surface_camera, resize_surface, set_geometry_scene_presentation,
+    set_geometry_scene_view_overlay_layer, set_plot_theme_config, set_surface_camera_state,
+    set_surface_presence, web_renderer_ready, PlotCameraProjection, PlotCameraState,
+    PlotSurfaceCameraState,
 };
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
 pub use self::web::{
