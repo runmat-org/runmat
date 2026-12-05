@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "name": "fea-073-test-bounds-20261205",
+ "source_revision": "cdd1bdaedd8bb1a2f3853ed4fae95d456b3a4e0b",
+ "previous_accepted_revision": "9fa67b3d0085b0862fb2f6627605cb0e739b3022",
+ "changed_scientific_inputs": [
+  "crates/runmat-design-tools/tests/action_matrix/README.md",
+  "crates/runmat-design-tools/tests/action_matrix/SUMMARY.md",
+  "crates/runmat-design-tools/tests/action_matrix/baseline.json",
+  "crates/runmat-design-tools/tests/action_matrix/ledger.rs",
+  "crates/runmat-design-tools/tests/action_matrix/main.rs",
+  "crates/runmat-gc/src/safepoint/tests.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "cdd1bdaedd8bb1a2f3853ed4fae95d456b3a4e0b",
+   "host": "local (python, no build)",
+   "method": "git diff 9fa67b3d00 cdd1bdaedd over the policy input roots: 6 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-fea-073-test-bounds-20261205",
+   "revision": "cdd1bdaedd8bb1a2f3853ed4fae95d456b3a4e0b",
+   "result": "FEA read a8c23b380f..cdd1bdaedd over the scientific input roots: six test-only files. fa20cf1a41 relaxes runmat-gc's safepoint unit-test timing bound from EXPLICIT_STOP_WAIT/2 to EXPLICIT_STOP_WAIT (safepoint/tests.rs, included only under #[cfg(test)]; the answer-is-some check is unchanged). cdd1bdaedd makes the runmat-design-tools action-matrix test compare outcomes only when the build's OCCT version matches the baseline's (7.8.1): the test's ledger.rs and main.rs, its README and SUMMARY, and a version field in baseline.json. Neither is compiled into any cohort's measured binary, and no non-test source changes."
+  }
+ ],
+ "review": "FEA read a8c23b380f..cdd1bdaedd over the scientific input roots: six test-only files. fa20cf1a41 relaxes runmat-gc's safepoint unit-test timing bound from EXPLICIT_STOP_WAIT/2 to EXPLICIT_STOP_WAIT (safepoint/tests.rs, included only under #[cfg(test)]; the answer-is-some check is unchanged). cdd1bdaedd makes the runmat-design-tools action-matrix test compare outcomes only when the build's OCCT version matches the baseline's (7.8.1): the test's ledger.rs and main.rs, its README and SUMMARY, and a version field in baseline.json. Neither is compiled into any cohort's measured binary, and no non-test source changes."
+}
