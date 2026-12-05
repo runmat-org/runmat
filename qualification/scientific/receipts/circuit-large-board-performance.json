@@ -85,14 +85,14 @@
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "accepted_inputs": {
-      "sha256": "1539f7b3b680873a41c54bfb9a2ced3309216ae9442af8eba2684307729545c1",
-      "files": 27832,
+      "sha256": "002726a2e094b9702a7135c866ac64acf9bee2f88f047134a1a25d8eaf07e783",
+      "files": 27835,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
-    "reason": "Conserves the fresh 0.7.3 measurements on 4fef9755fa across 4a48aaa9dc (streamed-project reopen, runner test-helper gating and design.seat_part). FEA read the full diff 4fef9755fa..4a48aaa9dc over the scientific input roots: 14 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes keep a streamed cloud project's staged snapshot alive for its read view (so its runs can be reopened), gate two Unix-only runner test helpers (identical on Linux), and change design-tools seat editing; the rest are tests and the action-matrix bless.",
+    "reason": "Conserves the fresh 0.7.3 measurements on 4fef9755fa across 4a48aaa9dc (streamed-project reopen, runner test-helper gating and design.seat_part). FEA read the full diff 4fef9755fa..4a48aaa9dc over the scientific input roots: 14 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes keep a streamed cloud project's staged snapshot alive for its read view (so its runs can be reopened), gate two Unix-only runner test helpers (identical on Linux), and change design-tools seat editing; the rest are tests and the action-matrix bless. Also conserved across FEA read 9690bb0db6..1602d81496 (inputs since 4a48aaa9dc): 15 files, all render path. runmat-plot adds geometry_scene::view_overlay (new types: items, layers, projector, pick), an egui painter (gui/view_overlay_paint.rs), an in-memory PlotRenderer.view_overlay field (default empty) with set/replace/clear/pick methods, NativeSurface set/pick passthroughs and web.rs bindings; runmat-runtime plotting/core/web.rs and plotting/mod.rs export the web overlay entry points; the wasm registry fingerprint is regenerated; runmat-wasm adds the plot API. No existing serialized struct gains a field (the serde derives are on the new overlay types only), and the CLI, FEA analysis, native runner and runtime analysis sources do not reference the overlay, so no FEA result, snapshot or scene digest changes; with no overlay set, the overlay pass paints nothing. No solver, mesher, material, model input, publication, runner, assessment or threshold changes.",
     "review": {
       "path": "qualification/scientific/reviews/fea-073-streamed-reopen-20261205.json",
-      "sha256": "fa9f758c5462c0c99b19036931bfac3cfcab372b4dcc6540623afd1ac760c77a"
+      "sha256": "c724e42fbee35daaa453c4453757102e5800080d4a9ffb761d1120bf1149130f"
     }
   }
 }
