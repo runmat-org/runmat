@@ -6,8 +6,8 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "8486aef196dacb4015486b782f0aeac6120bdabef969286e645be44aac4fdcbf",
-  "files": 27836,
+  "sha256": "59deb88d4d183a715354447d5bba7999a3561bcddcae3919b97fc4ff607d3774",
+  "files": 27837,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "cohorts": [
@@ -44,6 +44,20 @@
     "c34e58c2f2c94ea5ba223b1b741aaaaf8fbf8951"
    ],
    "reason": "cfd44d71d7: the CAD Plane command writes its Number of planes and Flip (command form and source edits). Editing only; the airliner drawing compile does not use it."
+  },
+  {
+   "path": "crates/runmat-cad/wasm/src/edit/assembly/frames.rs",
+   "before": [
+    "100644",
+    "blob",
+    "5c01ac45b86d10b6be6d8ea9922254ed7ee1fdc9"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2180d0a66c1ca1828488a285b65c9b291edf606c"
+   ],
+   "reason": "38cf8b6b9c: a curved face's frame axis comes from the surface's axis_direction. Used by assembly editing, the assembly hole check and drawing hole tables; the airliner drawing has no hole table."
   },
   {
    "path": "crates/runmat-cad/wasm/src/feature_form.rs",
@@ -83,9 +97,9 @@
    "after": [
     "100644",
     "blob",
-    "86964567094d3fc5bb028983d20b96c8d336fdb4"
+    "e0ff68bef23334c71154f4486dae4ab38855966f"
    ],
-   "reason": "e0c2c1a87d: display::footprint fills each footprint text's fields (plus its unit test). Runs in the board index's footprint_row: per footprint text on a full compile, per rebuilt row incrementally; the timed track delete rebuilds no footprint rows."
+   "reason": "e0c2c1a87d: display::footprint fills each footprint text's fields (plus its unit test). Runs in the board index's footprint_row: per footprint text on a full compile, per rebuilt row incrementally; the timed track delete rebuilds no footprint rows. Then: 6e36ccc837: a bottom-side designator's rotation starts at 180 degrees (one constant per designator text); runtime_scale's timed edits are unaffected."
   },
   {
    "path": "crates/runmat-circuit/src/fab/mod.rs",
@@ -114,6 +128,48 @@
     "ba2d3950fa059bf48f89fa039322980c2d4e17f5"
    ],
    "reason": "e0c2c1a87d: new Footprint::fill_fields fills {reference}, {value} and properties in a package text, the same logic the Gerber writer used privately."
+  },
+  {
+   "path": "crates/runmat-cli/src/app/bootstrap.rs",
+   "before": [
+    "100644",
+    "blob",
+    "097a46f306374a374aa34cda8c979cced99d648e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "c02f31816e64daf9372f4cf532fe90db8297111c"
+   ],
+   "reason": "79b111e49c: Auto plot mode falls back to headless when a selected native host cannot be created. Auto selects native graphics only with a display variable set, which no cohort run had, so the headless route they took is unchanged."
+  },
+  {
+   "path": "crates/runmat-cli/src/app/native_graphics.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7e5e45fefaa391aa21ba2aeb57f28a28cfc34c8c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "933dd3f3bc1a379c8df96dcfbe64230689893bc8"
+   ],
+   "reason": "79b111e49c: native host start is split from run so a failed start can fall back; only on the native-graphics route, which no cohort run takes."
+  },
+  {
+   "path": "crates/runmat-cli/tests/cli.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a6d726f0695a30c07646c9cfdbe1810a8eca0ebe"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "66f1f509349a901c02efcc61cd1ee8567a3a12ae"
+   ],
+   "reason": "79b111e49c: CLI integration test; not in any cohort's measured binary."
   },
   {
    "path": "crates/runmat-cli/tests/test_selectors.rs",
@@ -394,6 +450,30 @@
     "7a9b774cb1a4dba4b5a961161f87d5a9444e5181"
    ],
    "reason": "fa20cf1a41: runmat-gc safepoint unit-test timing bound relaxed to EXPLICIT_STOP_WAIT for slower CI Macs; #[cfg(test)] module, not in any cohort's measured binary."
+  },
+  {
+   "path": "crates/runmat-geometry/io/src/occt/exact_offset_faces.cc",
+   "before": [
+    "100644",
+    "blob",
+    "e50088fa6ee18d52a99c1ecb5e056e8544f182b0"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "478ec0e11a8a10b04ed687afbc10ab17e08dc4f9"
+   ],
+   "reason": "eb22660f0f: the exact offset-faces operation (kernel instruction 21, CAD Offset face / Move face / push-pull) orients faces from the body and refuses an inward offset through it. No FEA construct feature or cohort study uses it."
+  },
+  {
+   "path": "crates/runmat-geometry/wasm-host/tests/cad_direct_bracket.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "5a29fd7faa6361e84cd9f7ce0a570f53355044a1"
+   ],
+   "reason": "eb22660f0f: new integration test; not in any cohort's measured binary."
   },
   {
    "path": "crates/runmat-plot/src/core/plot_renderer.rs",
@@ -814,7 +894,11 @@
   {
    "path": "qualification/scientific/evidence/fea-073-plane-hairlines-20261205.json",
    "sha256": "0b80ae352e491b12c4ba7f3297012be3615758b1d07887f2592d1110472a6eaf"
+  },
+  {
+   "path": "qualification/scientific/evidence/fea-073-cli-offset-frames-designator-20261205.json",
+   "sha256": "23871cd07e7f2475925ad1273ff6c9b60056f54cf36e82d7ba94959fb81b8df7"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 4fef9755fa across 4a48aaa9dc (streamed-project reopen, runner test-helper gating and design.seat_part). FEA read the full diff 4fef9755fa..4a48aaa9dc over the scientific input roots: 14 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes keep a streamed cloud project's staged snapshot alive for its read view (so its runs can be reopened), gate two Unix-only runner test helpers (identical on Linux), and change design-tools seat editing; the rest are tests and the action-matrix bless. Also conserved across FEA read 9690bb0db6..1602d81496 (inputs since 4a48aaa9dc): 15 files, all render path. runmat-plot adds geometry_scene::view_overlay (new types: items, layers, projector, pick), an egui painter (gui/view_overlay_paint.rs), an in-memory PlotRenderer.view_overlay field (default empty) with set/replace/clear/pick methods, NativeSurface set/pick passthroughs and web.rs bindings; runmat-runtime plotting/core/web.rs and plotting/mod.rs export the web overlay entry points; the wasm registry fingerprint is regenerated; runmat-wasm adds the plot API. No existing serialized struct gains a field (the serde derives are on the new overlay types only), and the CLI, FEA analysis, native runner and runtime analysis sources do not reference the overlay, so no FEA result, snapshot or scene digest changes; with no overlay set, the overlay pass paints nothing. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. Also conserved across FEA read 2033f6195f..ab0e41abbb: 6 input files in two commits. e0c2c1a87d moves the footprint field fill ({reference}, {value}, properties) from the Gerber writer's private expand_fields into Footprint::fill_fields with identical logic (Gerber output unchanged) and applies it to footprint texts in display::footprint, which the board index's footprint_row calls. In runtime_scale (circuit-large-board-performance) that adds one template fill per footprint text on the first compile and per rebuilt footprint row on an incremental recompile: the move edit rebuilds one row, the track delete rebuilds none, so the timed delete path is untouched and the move adds microseconds against its ~250 ms. The test's assertions (delta under 64 KiB, the patched projection equal to a fresh compile) hold for any text content. ab0e41abbb recolors near-black CAD edges in Wireframe on a dark background (runmat-plot render only). No scientific or product qualification covers Gerber output. No solver, mesher, FEA, CAD drawing compile, runner, assessment or threshold changes. Also conserved across FEA read c7884ba313..9fa67b3d00 over the scientific input roots: one file, crates/runmat-cli/tests/test_selectors.rs, the runmat-cli test_selectors integration test. 9fa67b3d00 changes one MATLAB fixture string so HasBaseFolder matches the folder feature2 instead of any '2' in the temporary path. That integration test is its own binary; it is not authored-cli-physics' typed_fea_geometry_cli and runs none of any cohort's cases. The other commits in the range (942f29cb8d's release packaging, d799267265 design docs, c700dbd6b6 meshing guide) change no scientific input. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. Also conserved across FEA read a8c23b380f..cdd1bdaedd over the scientific input roots: six test-only files. fa20cf1a41 relaxes runmat-gc's safepoint unit-test timing bound from EXPLICIT_STOP_WAIT/2 to EXPLICIT_STOP_WAIT (safepoint/tests.rs, included only under #[cfg(test)]; the answer-is-some check is unchanged). cdd1bdaedd makes the runmat-design-tools action-matrix test compare outcomes only when the build's OCCT version matches the baseline's (7.8.1): the test's ledger.rs and main.rs, its README and SUMMARY, and a version field in baseline.json. Neither is compiled into any cohort's measured binary, and no non-test source changes. Also conserved across FEA read 3c49521dae..88d23c6b4e over the scientific input roots: two files. runmat-runtime execution/batch_settings.rs adds host_job_folder, which turns a rooted but driveless folder ('/', '/project') into the same folder on the current drive with std::path::absolute. It acts only when a path has a root and is not absolute, which happens only on Windows; on Linux and macOS, where every cohort ran, a rooted path is absolute and is returned unchanged, so a batch job's folder is the same as before (only the refusal message for an unmappable folder gains detail). No cohort calls batch. The runner-native output_process_conformance test changes only an assertion message. No solver, mesher, material, model input, publication, runner protocol, assessment or threshold changes. Also conserved across FEA read d70f95c196..5a109875cc over the scientific input roots: 17 files in two commits. cfd44d71d7 makes the CAD Plane command write Number of planes and Flip (runmat-cad wasm features, feature_form, edit, direct_edits): command-to-source editing, not reached by the airliner drawing compile, which only reads an assembly and projects views. 5a109875cc changes how runmat-plot renders CAD views: instanced hairline edges at their instance placements, wireframe surface silhouettes and one edge-stroke depth rule (camera_pass, render_frame, renderer, instanced and line pipelines, edge-stroke, line and triangle vertex shaders), plus GeometrySceneChunk::presented, which builds RenderData for a display mode; in Wireframe a triangle chunk is no longer hidden but drawn through the silhouette pipeline. The scene's own data and its stable node ids are unchanged; only the RenderData handed to the GPU renderer differs. The runtime field_scene unit test flips its wireframe assertion accordingly. None of the four cohorts' tests renders a view or reads RenderData, display modes or shaders. No solver, mesher, material, model input, publication, runner, assessment or threshold changes."
+ "reason": "Conserves the fresh 0.7.3 measurements on 4fef9755fa across 4a48aaa9dc (streamed-project reopen, runner test-helper gating and design.seat_part). FEA read the full diff 4fef9755fa..4a48aaa9dc over the scientific input roots: 14 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes keep a streamed cloud project's staged snapshot alive for its read view (so its runs can be reopened), gate two Unix-only runner test helpers (identical on Linux), and change design-tools seat editing; the rest are tests and the action-matrix bless. Also conserved across FEA read 9690bb0db6..1602d81496 (inputs since 4a48aaa9dc): 15 files, all render path. runmat-plot adds geometry_scene::view_overlay (new types: items, layers, projector, pick), an egui painter (gui/view_overlay_paint.rs), an in-memory PlotRenderer.view_overlay field (default empty) with set/replace/clear/pick methods, NativeSurface set/pick passthroughs and web.rs bindings; runmat-runtime plotting/core/web.rs and plotting/mod.rs export the web overlay entry points; the wasm registry fingerprint is regenerated; runmat-wasm adds the plot API. No existing serialized struct gains a field (the serde derives are on the new overlay types only), and the CLI, FEA analysis, native runner and runtime analysis sources do not reference the overlay, so no FEA result, snapshot or scene digest changes; with no overlay set, the overlay pass paints nothing. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. Also conserved across FEA read 2033f6195f..ab0e41abbb: 6 input files in two commits. e0c2c1a87d moves the footprint field fill ({reference}, {value}, properties) from the Gerber writer's private expand_fields into Footprint::fill_fields with identical logic (Gerber output unchanged) and applies it to footprint texts in display::footprint, which the board index's footprint_row calls. In runtime_scale (circuit-large-board-performance) that adds one template fill per footprint text on the first compile and per rebuilt footprint row on an incremental recompile: the move edit rebuilds one row, the track delete rebuilds none, so the timed delete path is untouched and the move adds microseconds against its ~250 ms. The test's assertions (delta under 64 KiB, the patched projection equal to a fresh compile) hold for any text content. ab0e41abbb recolors near-black CAD edges in Wireframe on a dark background (runmat-plot render only). No scientific or product qualification covers Gerber output. No solver, mesher, FEA, CAD drawing compile, runner, assessment or threshold changes. Also conserved across FEA read c7884ba313..9fa67b3d00 over the scientific input roots: one file, crates/runmat-cli/tests/test_selectors.rs, the runmat-cli test_selectors integration test. 9fa67b3d00 changes one MATLAB fixture string so HasBaseFolder matches the folder feature2 instead of any '2' in the temporary path. That integration test is its own binary; it is not authored-cli-physics' typed_fea_geometry_cli and runs none of any cohort's cases. The other commits in the range (942f29cb8d's release packaging, d799267265 design docs, c700dbd6b6 meshing guide) change no scientific input. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. Also conserved across FEA read a8c23b380f..cdd1bdaedd over the scientific input roots: six test-only files. fa20cf1a41 relaxes runmat-gc's safepoint unit-test timing bound from EXPLICIT_STOP_WAIT/2 to EXPLICIT_STOP_WAIT (safepoint/tests.rs, included only under #[cfg(test)]; the answer-is-some check is unchanged). cdd1bdaedd makes the runmat-design-tools action-matrix test compare outcomes only when the build's OCCT version matches the baseline's (7.8.1): the test's ledger.rs and main.rs, its README and SUMMARY, and a version field in baseline.json. Neither is compiled into any cohort's measured binary, and no non-test source changes. Also conserved across FEA read 3c49521dae..88d23c6b4e over the scientific input roots: two files. runmat-runtime execution/batch_settings.rs adds host_job_folder, which turns a rooted but driveless folder ('/', '/project') into the same folder on the current drive with std::path::absolute. It acts only when a path has a root and is not absolute, which happens only on Windows; on Linux and macOS, where every cohort ran, a rooted path is absolute and is returned unchanged, so a batch job's folder is the same as before (only the refusal message for an unmappable folder gains detail). No cohort calls batch. The runner-native output_process_conformance test changes only an assertion message. No solver, mesher, material, model input, publication, runner protocol, assessment or threshold changes. Also conserved across FEA read d70f95c196..5a109875cc over the scientific input roots: 17 files in two commits. cfd44d71d7 makes the CAD Plane command write Number of planes and Flip (runmat-cad wasm features, feature_form, edit, direct_edits): command-to-source editing, not reached by the airliner drawing compile, which only reads an assembly and projects views. 5a109875cc changes how runmat-plot renders CAD views: instanced hairline edges at their instance placements, wireframe surface silhouettes and one edge-stroke depth rule (camera_pass, render_frame, renderer, instanced and line pipelines, edge-stroke, line and triangle vertex shaders), plus GeometrySceneChunk::presented, which builds RenderData for a display mode; in Wireframe a triangle chunk is no longer hidden but drawn through the silhouette pipeline. The scene's own data and its stable node ids are unchanged; only the RenderData handed to the GPU renderer differs. The runtime field_scene unit test flips its wireframe assertion accordingly. None of the four cohorts' tests renders a view or reads RenderData, display modes or shaders. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. Also conserved across FEA read 37f348dd67..104c067cc5 (Design's 79b111e49c, eb22660f0f, 38cf8b6b9c and 6e36ccc837, cherry-picked onto public dev 37f348dd67; inputs equal 6e36ccc837's) over the scientific input roots: 7 files in four commits. 79b111e49c: when Auto plot mode selects native graphics and no window can open, the CLI now falls back to headless with one stderr notice (bootstrap.rs, native_graphics.rs, cli.rs tests). Auto selects native graphics only when a display variable is set (select_native_graphics); the cohorts ran on Linux VMs with no DISPLAY or WAYLAND variable and on the build Mac's test binaries, so authored-cli-physics takes the unchanged headless route and never reaches the fallback. eb22660f0f: the OCCT exact offset-faces operation (exact kernel instruction 21, used by the CAD Offset face, Move face and push-pull direct edits) takes face orientation from the body and refuses an inward offset through it; FEA construct geometry has no offset feature and no cohort study uses a direct edit, so no cohort geometry runs it (plus a new wasm-host test). 38cf8b6b9c: assembly face frames take a curved face's axis from its surface's axis_direction; callers are assembly editing, the assembly hole check and drawing hole tables, and the airliner drawing declares no hole table, so cad-airliner-drawing-memory does not reach it. 6e36ccc837: a bottom-side designator starts at 180 degrees, one constant per designator text in the board index; runtime_scale's timed edits are unaffected. No solver, mesher, material, model input, publication, runner, assessment or threshold changes."
 }

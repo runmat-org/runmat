@@ -1,0 +1,29 @@
+{
+ "schema_version": 1,
+ "name": "fea-073-cli-offset-frames-designator-20261205",
+ "source_revision": "104c067cc5954bfb7af7961dd17b0afea753161b",
+ "previous_accepted_revision": "5a109875cc172f64d089b20f642e66858b74f078",
+ "changed_scientific_inputs": [
+  "crates/runmat-cad/wasm/src/edit/assembly/frames.rs",
+  "crates/runmat-circuit/src/display.rs",
+  "crates/runmat-cli/src/app/bootstrap.rs",
+  "crates/runmat-cli/src/app/native_graphics.rs",
+  "crates/runmat-cli/tests/cli.rs",
+  "crates/runmat-geometry/io/src/occt/exact_offset_faces.cc",
+  "crates/runmat-geometry/wasm-host/tests/cad_direct_bracket.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "104c067cc5954bfb7af7961dd17b0afea753161b",
+   "host": "local (python, no build)",
+   "method": "git diff 5a109875cc 104c067cc5 over the policy input roots: 7 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-fea-073-cli-offset-frames-designator-20261205",
+   "revision": "104c067cc5954bfb7af7961dd17b0afea753161b",
+   "result": "FEA read 37f348dd67..104c067cc5 (Design's 79b111e49c, eb22660f0f, 38cf8b6b9c and 6e36ccc837, cherry-picked onto public dev 37f348dd67; inputs equal 6e36ccc837's) over the scientific input roots: 7 files in four commits. 79b111e49c: when Auto plot mode selects native graphics and no window can open, the CLI now falls back to headless with one stderr notice (bootstrap.rs, native_graphics.rs, cli.rs tests). Auto selects native graphics only when a display variable is set (select_native_graphics); the cohorts ran on Linux VMs with no DISPLAY or WAYLAND variable and on the build Mac's test binaries, so authored-cli-physics takes the unchanged headless route and never reaches the fallback. eb22660f0f: the OCCT exact offset-faces operation (exact kernel instruction 21, used by the CAD Offset face, Move face and push-pull direct edits) takes face orientation from the body and refuses an inward offset through it; FEA construct geometry has no offset feature and no cohort study uses a direct edit, so no cohort geometry runs it (plus a new wasm-host test). 38cf8b6b9c: assembly face frames take a curved face's axis from its surface's axis_direction; callers are assembly editing, the assembly hole check and drawing hole tables, and the airliner drawing declares no hole table, so cad-airliner-drawing-memory does not reach it. 6e36ccc837: a bottom-side designator starts at 180 degrees, one constant per designator text in the board index; runtime_scale's timed edits are unaffected. No solver, mesher, material, model input, publication, runner, assessment or threshold changes."
+  }
+ ],
+ "review": "FEA read 37f348dd67..104c067cc5 (Design's 79b111e49c, eb22660f0f, 38cf8b6b9c and 6e36ccc837, cherry-picked onto public dev 37f348dd67; inputs equal 6e36ccc837's) over the scientific input roots: 7 files in four commits. 79b111e49c: when Auto plot mode selects native graphics and no window can open, the CLI now falls back to headless with one stderr notice (bootstrap.rs, native_graphics.rs, cli.rs tests). Auto selects native graphics only when a display variable is set (select_native_graphics); the cohorts ran on Linux VMs with no DISPLAY or WAYLAND variable and on the build Mac's test binaries, so authored-cli-physics takes the unchanged headless route and never reaches the fallback. eb22660f0f: the OCCT exact offset-faces operation (exact kernel instruction 21, used by the CAD Offset face, Move face and push-pull direct edits) takes face orientation from the body and refuses an inward offset through it; FEA construct geometry has no offset feature and no cohort study uses a direct edit, so no cohort geometry runs it (plus a new wasm-host test). 38cf8b6b9c: assembly face frames take a curved face's axis from its surface's axis_direction; callers are assembly editing, the assembly hole check and drawing hole tables, and the airliner drawing declares no hole table, so cad-airliner-drawing-memory does not reach it. 6e36ccc837: a bottom-side designator starts at 180 degrees, one constant per designator text in the board index; runtime_scale's timed edits are unaffected. No solver, mesher, material, model input, publication, runner, assessment or threshold changes."
+}
