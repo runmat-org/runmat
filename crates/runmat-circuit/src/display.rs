@@ -190,7 +190,8 @@ pub fn graphic(g: &Graphic, t: &Transform, layer: &str) -> (Option<Stroke>, Opti
     }
 }
 
-/// A footprint's courtyard and silkscreen in board coordinates.
+/// A footprint's courtyard and silkscreen in board coordinates, its texts with the part's fields
+/// filled in.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FootprintGeometry {
     pub courtyard: Vec<Vec<Xy>>,
@@ -220,7 +221,11 @@ pub fn footprint(f: &Footprint) -> FootprintGeometry {
                     out.silkscreen.push(s)
                 }
             }
-            out.texts.extend(text);
+            // The board shows the part's own designator and value, not the package's template.
+            out.texts.extend(text.map(|text| TextGeometry {
+                text: f.fill_fields(&text.text),
+                ..text
+            }));
         }
     }
     out
@@ -572,4 +577,60 @@ pub fn fiducials(board: &Board) -> Vec<FiducialRow> {
             opening_mm: mm(f.opening),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::footprint::{chip, Density};
+
+    fn resistor(reference: &str, value: &str) -> Footprint {
+        Footprint {
+            id: crate::layout::ItemId(1),
+            reference: reference.into(),
+            component: None,
+            value: value.into(),
+            package: chip("R", "0603", Density::B).expect("an 0603 resistor package"),
+            at: Point::ORIGIN,
+            rotation: 0.0,
+            side: Side::Top,
+            locked: false,
+            pad_nets: Default::default(),
+            fitted: true,
+            properties: [("MPN".to_owned(), "RC0603FR-0710KL".to_owned())].into(),
+            written: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_footprint_text_shows_the_parts_reference_and_fields() {
+        let mut f = resistor("R44", "10k");
+        f.package.silk.push(Graphic::Text {
+            at: Point::ORIGIN,
+            text: "{value} {mpn} {missing}".into(),
+            size: crate::geom::mm(1.0),
+            angle: 0.0,
+        });
+        let texts: Vec<_> = footprint(&f)
+            .texts
+            .into_iter()
+            .map(|t| (t.layer, t.text))
+            .collect();
+        // The generated package's fabrication text is `{reference}`.
+        assert!(
+            texts.contains(&("F.Fab".to_owned(), "R44".to_owned())),
+            "{texts:?}"
+        );
+        assert!(
+            texts.contains(&(
+                "F.SilkS".to_owned(),
+                "10k RC0603FR-0710KL {missing}".to_owned()
+            )),
+            "{texts:?}"
+        );
+        assert!(
+            texts.iter().all(|(_, t)| !t.contains("{reference}")),
+            "{texts:?}"
+        );
+    }
 }

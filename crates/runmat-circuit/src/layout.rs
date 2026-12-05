@@ -723,6 +723,19 @@ impl Footprint {
     pub fn transform(&self) -> Transform {
         Transform::new(self.at, self.rotation, self.side == Side::Bottom)
     }
+    /// A package text with this part's fields filled in: `{reference}`, `{value}` and its other
+    /// properties (`{mpn}`). An unknown field stays as written.
+    pub fn fill_fields(&self, text: &str) -> String {
+        runmat_language::template::fill(text, |field| match field {
+            "reference" => Some(self.reference.clone()),
+            "value" => Some(self.value.clone()),
+            _ => self
+                .properties
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(field))
+                .map(|(_, v)| v.clone()),
+        })
+    }
     pub fn pads(&self, copper_count: CopperIndex) -> Vec<PlacedPad> {
         let t = self.transform();
         (0..self.package.pads.len())

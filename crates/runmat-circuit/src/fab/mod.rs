@@ -594,22 +594,6 @@ fn text_strokes<S: Sink>(w: &mut S, t: &crate::layout::BoardText, function: &str
     }
 }
 
-/// `{reference}` / `{value}` (and other footprint properties, `{mpn}`) filled in.
-fn expand_fields(text: &str, f: Option<&Footprint>) -> String {
-    let Some(f) = f else {
-        return text.to_string();
-    };
-    runmat_language::template::fill(text, |field| match field {
-        "reference" => Some(f.reference.clone()),
-        "value" => Some(f.value.clone()),
-        _ => f
-            .properties
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(field))
-            .map(|(_, v)| v.clone()),
-    })
-}
-
 fn legend_graphic<S: Sink>(
     w: &mut S,
     g: &Graphic,
@@ -684,7 +668,7 @@ fn legend_graphic<S: Sink>(
             );
             // Placed text reads upright: rotation follows the footprint; the bottom side
             // mirrors it.
-            let txt = expand_fields(text, fp);
+            let txt = fp.map_or_else(|| text.clone(), |f| f.fill_fields(text));
             for pl in crate::font::strokes(
                 &txt,
                 t.apply(*at),
