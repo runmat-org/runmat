@@ -94,5 +94,22 @@
       ]
     }
   },
-  "scope": "Fresh 0.7.3 qualification run on the final candidate 4fef9755fa (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-numerics))."
+  "scope": "Fresh 0.7.3 qualification run on the final candidate 4fef9755fa (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-numerics)).",
+  "conservation": {
+    "measured_inputs": {
+      "sha256": "f49d77027bd131485cfc9a50cc0c82f78064d4d2511cf0f7cfa00734909a9b8b",
+      "files": 27832,
+      "encoding": "git-mode-type-blob-path-tuples-v1"
+    },
+    "accepted_inputs": {
+      "sha256": "1539f7b3b680873a41c54bfb9a2ced3309216ae9442af8eba2684307729545c1",
+      "files": 27832,
+      "encoding": "git-mode-type-blob-path-tuples-v1"
+    },
+    "reason": "Conserves the fresh 0.7.3 measurements on 4fef9755fa across 4a48aaa9dc (streamed-project reopen, runner test-helper gating and design.seat_part). FEA read the full diff 4fef9755fa..4a48aaa9dc over the scientific input roots: 14 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes keep a streamed cloud project's staged snapshot alive for its read view (so its runs can be reopened), gate two Unix-only runner test helpers (identical on Linux), and change design-tools seat editing; the rest are tests and the action-matrix bless.",
+    "review": {
+      "path": "qualification/scientific/reviews/fea-073-streamed-reopen-20261205.json",
+      "sha256": "fa9f758c5462c0c99b19036931bfac3cfcab372b4dcc6540623afd1ac760c77a"
+    }
+  }
 }

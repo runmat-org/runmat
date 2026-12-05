@@ -1,0 +1,36 @@
+{
+ "schema_version": 1,
+ "name": "fea-073-streamed-reopen-20261205",
+ "source_revision": "4a48aaa9dc",
+ "measured_revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
+ "changed_scientific_inputs": [
+  "crates/runmat-design-tools/src/seat.rs",
+  "crates/runmat-design-tools/src/seat/text.rs",
+  "crates/runmat-design-tools/src/seat/types.rs",
+  "crates/runmat-design-tools/tests/action_matrix/SUMMARY.md",
+  "crates/runmat-design-tools/tests/action_matrix/baseline.json",
+  "crates/runmat-design-tools/tests/docs_snippets.rs",
+  "crates/runmat-design-tools/tests/seat.rs",
+  "crates/runmat-execution-runner-native/src/driver/process/graph.rs",
+  "crates/runmat-execution-runner-native/src/service/materialization/tests.rs",
+  "crates/runmat-execution-runner-native/src/supervisor/store.rs",
+  "crates/runmat-filesystem/src/remote/native/workspace_streaming_tests.rs",
+  "crates/runmat-filesystem/src/sandbox.rs",
+  "crates/runmat-filesystem/src/workspace_access.rs",
+  "crates/runmat-filesystem/src/workspace_access/transaction/native.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "4a48aaa9dc",
+   "host": "local (python, no build)",
+   "method": "git diff 4fef9755fa 4a48aaa9dc over the policy input roots: 14 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-4a48.py refuses any other file)."
+  },
+  {
+   "name": "fea-review-073-streamed-reopen",
+   "revision": "4a48aaa9dc",
+   "result": "FEA read the full diff 4fef9755fa..4a48aaa9dc over the scientific input roots: 14 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes keep a streamed cloud project's staged snapshot alive for its read view (so its runs can be reopened), gate two Unix-only runner test helpers (identical on Linux), and change design-tools seat editing; the rest are tests and the action-matrix bless."
+  }
+ ],
+ "review": "FEA read the full diff 4fef9755fa..4a48aaa9dc over the scientific input roots: 14 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes keep a streamed cloud project's staged snapshot alive for its read view (so its runs can be reopened), gate two Unix-only runner test helpers (identical on Linux), and change design-tools seat editing; the rest are tests and the action-matrix bless."
+}

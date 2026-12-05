@@ -1,0 +1,224 @@
+{
+ "schema_version": 1,
+ "measured_inputs": {
+  "sha256": "f49d77027bd131485cfc9a50cc0c82f78064d4d2511cf0f7cfa00734909a9b8b",
+  "files": 27832,
+  "encoding": "git-mode-type-blob-path-tuples-v1"
+ },
+ "accepted_inputs": {
+  "sha256": "1539f7b3b680873a41c54bfb9a2ced3309216ae9442af8eba2684307729545c1",
+  "files": 27832,
+  "encoding": "git-mode-type-blob-path-tuples-v1"
+ },
+ "cohorts": [
+  "authored-cli-physics",
+  "cad-airliner-drawing-memory",
+  "circuit-large-board-performance",
+  "driver-recovery-physics"
+ ],
+ "changed_inputs": [
+  {
+   "path": "crates/runmat-design-tools/src/seat.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a5a74c497d5a6106f2d1a54c326fc4dab2da2875"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "52707097719d3a8be1ce6fea91d0eabddc7e2ee4"
+   ],
+   "reason": "b0f5f7bcc0/2334978a04/5f57215a1f: design.seat_part reports where the part went and mirrors without a part; docs-snippet test; action-matrix bless. Design-tools seat editing is not reached by any cohort."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/seat/text.rs",
+   "before": [
+    "100644",
+    "blob",
+    "1b11347967eaa27efdf57bec301aa04042931ccc"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "618cc7d6ad4722c268db3a91c7fcb163992d0154"
+   ],
+   "reason": "b0f5f7bcc0/2334978a04/5f57215a1f: design.seat_part reports where the part went and mirrors without a part; docs-snippet test; action-matrix bless. Design-tools seat editing is not reached by any cohort."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/seat/types.rs",
+   "before": [
+    "100644",
+    "blob",
+    "621cd140aeb2b8299f88ffdff29f022541e62ea5"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "6278ff0907848561f3cf8cb163d6f7547d752dfd"
+   ],
+   "reason": "b0f5f7bcc0/2334978a04/5f57215a1f: design.seat_part reports where the part went and mirrors without a part; docs-snippet test; action-matrix bless. Design-tools seat editing is not reached by any cohort."
+  },
+  {
+   "path": "crates/runmat-design-tools/tests/action_matrix/SUMMARY.md",
+   "before": [
+    "100644",
+    "blob",
+    "922e8e5bb6389276251fba9133c24aca12dc031b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "de190fe12358510e6665ac808e87ba523aaa7fb4"
+   ],
+   "reason": "b0f5f7bcc0/2334978a04/5f57215a1f: design.seat_part reports where the part went and mirrors without a part; docs-snippet test; action-matrix bless. Design-tools seat editing is not reached by any cohort."
+  },
+  {
+   "path": "crates/runmat-design-tools/tests/action_matrix/baseline.json",
+   "before": [
+    "100644",
+    "blob",
+    "d749d32fdaeee3a06d9363f1f9d61f6408bd8fe4"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "cdecf5c9a29f8b039ae7fc325516223206f6ed55"
+   ],
+   "reason": "b0f5f7bcc0/2334978a04/5f57215a1f: design.seat_part reports where the part went and mirrors without a part; docs-snippet test; action-matrix bless. Design-tools seat editing is not reached by any cohort."
+  },
+  {
+   "path": "crates/runmat-design-tools/tests/docs_snippets.rs",
+   "before": [
+    "100644",
+    "blob",
+    "44e7be87c42c9d28c0897009c4b957f422e5e8ee"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "68d78c318f025ea150ae343b48669492aed98ce5"
+   ],
+   "reason": "b0f5f7bcc0/2334978a04/5f57215a1f: design.seat_part reports where the part went and mirrors without a part; docs-snippet test; action-matrix bless. Design-tools seat editing is not reached by any cohort."
+  },
+  {
+   "path": "crates/runmat-design-tools/tests/seat.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2ccdfd54f517097c45dde82f7620d4bb9d68eda0"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7f41c86806621dd1f759d22ddd32650c98b92cb6"
+   ],
+   "reason": "b0f5f7bcc0/2334978a04/5f57215a1f: design.seat_part reports where the part went and mirrors without a part; docs-snippet test; action-matrix bless. Design-tools seat editing is not reached by any cohort."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/driver/process/graph.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6fdb89f94f76e7365bfd3faaf6a154e2f3d8bda7"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "42d6bb342b95cbf1d0dac7bba19b100243900551"
+   ],
+   "reason": "35c615d49a: the test helper `prepare` is gated cfg(all(test, unix)), and its GraphAttemptGrants sets shared_roots: None on Linux explicitly instead of ..default(), which gave the same None. On Linux, where driver-recovery-physics ran, the compiled helper is unchanged; non-test code is untouched."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/service/materialization/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "55a93404c80a6d8e96a606f30d9141aa72af4e44"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "ccc18af674249c873596656967661b550639bf5e"
+   ],
+   "reason": "Test-only file: compiled into no cohort's measured test binary and runs none of its cases."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/supervisor/store.rs",
+   "before": [
+    "100644",
+    "blob",
+    "bdd6414b82aec951a2d503e4a8aa6a469d593659"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "6680b687485cd9fe84721c877f1913f46960ba78"
+   ],
+   "reason": "35c615d49a: a test helper is gated cfg(all(test, unix)) instead of cfg(test); identical on Linux."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/remote/native/workspace_streaming_tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "3c23ad898314dd4bfb1b07e7fa39b829119b8d96"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "545dc90a0b9a36b3d728084212d10b76243f4dec"
+   ],
+   "reason": "1a9fb8eeb6: test-only module (#[cfg(test)] #[path] mod tests in workspace_streaming.rs) for the streamed reopen; runmat-filesystem's unit tests are not in any cohort's measured binary."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/sandbox.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ec3295daaab03e126e1cc0ef8def57e9ca0ebd1a"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a89b54ec4edb386b7ed05c0d53d2429eed506839"
+   ],
+   "reason": "1a9fb8eeb6: a SandboxFsProvider private staging view holds its staged snapshot tree (RetainedTree) and every scope opened on it keeps the tree alive, so a streamed cloud project's run can be reopened after its capture returns. Lifetime of a temporary directory only; no written or published byte changes. The CLI and native runner sources use no SandboxFsProvider; the cohorts publish to the native local store."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/workspace_access.rs",
+   "before": [
+    "100644",
+    "blob",
+    "e68220cc096860ecd1bc6f0f0b33450a9696b162"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "3c5cf58e55707add8ce3f0cf8561470557db8d32"
+   ],
+   "reason": "1a9fb8eeb6: NativeAccess can hold a RetainedTree (`retaining`), dropped last; default None, so local scopes behave as before."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/workspace_access/transaction/native.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b76a093aab9a8184fdc4e4d04a2ba9cd85a301a8"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "bae3cf4343d2a976b625b47d712520af9c82c5d4"
+   ],
+   "reason": "1a9fb8eeb6: a streamed stage's temporary directory moves into StagingDirectory, shared by the read view, and is cleaned when the last holder drops. Streamed transactions only; not reached by local CLI runs."
+  }
+ ],
+ "qualification_evidence": [
+  {
+   "path": "qualification/scientific/evidence/fea-073-streamed-reopen-20261205.json",
+   "sha256": "186860ca7c45c7c850aa9a5dc7fdfc2f23146859d75e8417deb17f7d59e77a7c"
+  }
+ ],
+ "reason": "Conserves the fresh 0.7.3 measurements on 4fef9755fa across 4a48aaa9dc (streamed-project reopen, runner test-helper gating and design.seat_part). FEA read the full diff 4fef9755fa..4a48aaa9dc over the scientific input roots: 14 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes keep a streamed cloud project's staged snapshot alive for its read view (so its runs can be reopened), gate two Unix-only runner test helpers (identical on Linux), and change design-tools seat editing; the rest are tests and the action-matrix bless."
+}
