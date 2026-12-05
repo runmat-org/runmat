@@ -268,6 +268,40 @@ fn pale_scene_lines_darken_on_light_background_only() {
 }
 
 #[test]
+fn near_black_edges_take_the_wireframe_tone_on_a_dark_wireframe() {
+    let line = |color: [f32; 4]| Vertex::new(Vec3::ZERO, Vec4::from_array(color));
+    let mut render_data = crate::core::RenderData {
+        pipeline_type: crate::core::PipelineType::EdgeStroke,
+        vertices: vec![
+            // CAD feature edges, and the runtime's feature edges, as their scenes store them.
+            line([0.07, 0.08, 0.1, 1.0]),
+            line([0.12, 0.14, 0.18, 0.9]),
+            line([0.58, 0.72, 0.88, 0.95]),
+            line([0.16, 0.55, 0.96, 1.0]),
+        ],
+        indices: None,
+        gpu_vertices: None,
+        bounds: None,
+        material: crate::core::Material::default(),
+        draw_calls: Vec::new(),
+        image: None,
+    };
+    lighten_dark_lines_for_dark_wireframe(&mut render_data);
+    let [r, g, b] = WIREFRAME_EDGE_ON_DARK;
+    assert_eq!(render_data.vertices[0].color, [r, g, b, 1.0]);
+    assert_eq!(render_data.vertices[1].color, [r, g, b, 0.9]);
+    // Lines that already read on a dark background stay as saved.
+    assert_eq!(render_data.vertices[2].color, [0.58, 0.72, 0.88, 0.95]);
+    assert_eq!(render_data.vertices[3].color, [0.16, 0.55, 0.96, 1.0]);
+    // Surfaces are not lines and keep their colors.
+    let mut faces = render_data.clone();
+    faces.pipeline_type = crate::core::PipelineType::Triangles;
+    faces.vertices[0].color = [0.07, 0.08, 0.1, 1.0];
+    lighten_dark_lines_for_dark_wireframe(&mut faces);
+    assert_eq!(faces.vertices[0].color, [0.07, 0.08, 0.1, 1.0]);
+}
+
+#[test]
 fn xray_opens_only_for_scenes_whose_every_surface_is_see_through() {
     use crate::geometry_scene::{cad_default_material, vertex, GeometrySceneChunk};
     let surface = |id: &str, alpha: f32| {

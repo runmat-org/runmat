@@ -366,10 +366,14 @@ impl PlotRenderer {
         }
         self.apply_geometry_presentation_visibility();
         let light_background = self.theme_background_is_light();
+        let wireframe = self.geometry_presentation.display_mode
+            == crate::geometry_scene::GeometrySceneDisplayMode::Wireframe;
         for mut node in geometry_scene.nodes_with_presentation(&self.geometry_presentation) {
-            if light_background {
-                if let Some(render_data) = node.render_data.as_mut() {
+            if let Some(render_data) = node.render_data.as_mut() {
+                if light_background {
                     darken_pale_lines_for_light_background(render_data);
+                } else if wireframe {
+                    lighten_dark_lines_for_dark_wireframe(render_data);
                 }
             }
             self.scene.add_node_preserving_id(node);
