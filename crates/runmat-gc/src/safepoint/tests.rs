@@ -253,8 +253,11 @@ fn a_guarded_test_collection_stops_for_another_threads_stop() {
             answer.is_some(),
             "the stop saw this thread's roots instead of timing out"
         );
+        // A stop that the guarded collection ignored would wait out EXPLICIT_STOP_WAIT and time
+        // out (no answer). The elapsed time includes the 20 ms head start and this thread's
+        // whole major collection, which takes over 100 ms on the slower CI Macs.
         assert!(
-            elapsed < super::EXPLICIT_STOP_WAIT / 2,
+            elapsed < super::EXPLICIT_STOP_WAIT,
             "the stop took {elapsed:?}; the guarded collection did not stop for it"
         );
         assert!(gc_clone_value(&own).is_err(), "unrooted garbage is freed");
