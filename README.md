@@ -5,8 +5,7 @@
 <h1 align="center">RunMat</h1>
 
 <p align="center">
-  <strong>Design compiler for math, simulation, geometry and circuits.</strong><br>
-  A MATLAB-syntax runtime with GPU acceleration, and parts, circuit boards and simulations as text files you can edit by hand, in the visual editors, or from Claude Code, Codex and other MCP clients.
+  <strong>Design compiler for math, simulation, geometry and circuits.</strong>
 </p>
 
 <p align="center">
@@ -36,6 +35,8 @@
 <td width="50%"><a href="https://runmat.com/simulation"><picture><source media="(prefers-color-scheme: light)" srcset="https://runmat.com/design-assets/bracket-sideload-app/bracket-sideload-app-light.webp"><img src="https://runmat.com/design-assets/bracket-sideload-app/bracket-sideload-app-dark.webp" alt="A bracket's von Mises stress result in RunMat"></picture></a><br><a href="https://runmat.com/simulation"><strong>Simulation</strong></a>: stress, heat, vibration and flow on your parts.</td>
 </tr>
 </table>
+
+RunMat is a MATLAB-syntax runtime with GPU acceleration. Parts, circuit boards and simulations are text files you can edit by hand, in the visual editors, or from Claude Code, Codex and other MCP clients.
 
 This repository is the RunMat runtime: the compiler, virtual machine, GPU engine, plotting and command-line tool behind the [desktop app](https://runmat.com/download) and the [browser version](https://runmat.com/sandbox).
 
