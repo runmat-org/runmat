@@ -275,7 +275,7 @@ The circuit printer writes quantities in SI units (`10000 ohm`), so a file reads
 
 ## Strings and words
 
-A plain word (`power`, `F.Cu`, `GND`) needs no quotes. A name that is not a plain word is quoted: a net called `+3V3` is written `"net.+3V3"` in a reference, and a pin `1` of `C1` is `"C1.1"`. File paths and part numbers are always strings.
+A plain word (`power`, `F.Cu`, `GND`) needs no quotes. A name that is not a plain word is quoted. In a reference, only that segment is quoted: a net called `+3V3` is `net."+3V3"`, and pin `1` of `C1` is `C1."1"`. File paths and part numbers are always strings.
 
 ## Read next
 

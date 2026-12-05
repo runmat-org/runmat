@@ -86,7 +86,7 @@ A measure outside its limits fails the check, and the command exits with status 
 
 ## 6. Models
 
-Passive parts simulate from their values. A part with a SPICE model in the library (its `spice` field) simulates with no extra lines. A section's `model "<part>" = { library, subckt, pins }` statement overrides it, so one section can run a switching regulator's full model and another its averaged model. See [The parts library](/docs/ecad/parts-library#part-declarations).
+Passive parts simulate from their values. A part with a SPICE model in the library (its `spice` field) simulates with no extra lines. A section's `spice_model "<part>" = { library, subckt, pins }` statement overrides it, so one section can run a switching regulator's full model and another its averaged model. See [The parts library](/docs/ecad/parts-library#part-declarations).
 
 ## Next
 

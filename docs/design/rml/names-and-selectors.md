@@ -127,12 +127,12 @@ A circuit names connections by component and pin:
 |---|---|
 | `U1.VIN` | pin `VIN` of `U1` |
 | `U.A.OUT` | pin `OUT` of unit `A` of `U` |
-| `"C1.1"` | pin `1` of `C1` (quoted, since `1` is not a word) |
-| `net.GND`, `"net.+3V3"` | a net |
+| `C1."1"` | pin `1` of `C1` (the segment `1` is quoted, since it is not a word) |
+| `net.GND`, `net."+3V3"` | a net |
 | `port.IN` | a sheet port |
 | `bus.D.D0` | a bus member |
 | `instance.pwr.VIN` | a port of a sheet instance |
-| `"instance.ch.VIN#2"` | that port on one channel of a repeated instance |
+| `instance.ch."VIN#2"` | that port on one channel of a repeated instance |
 
 A net inside a repeated sheet takes its instance path: the `FBK` net of the first copy of `ch` is `/ch[0]/FBK` on the board.
 

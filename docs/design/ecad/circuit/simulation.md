@@ -30,9 +30,9 @@ simulation filter {
 |---|---|
 | `sheet = <sheet>` | the sheet the section runs |
 | `source <name> = { p, n, dc, ac, pulse, sin, pwl, current }` | a voltage source between nets `p` and `n` (ground when `n` is left out), or a current source with `current = true` |
-| `model "<part>" = { library, subckt, pins }` | a SPICE model for a part, by designator or MPN; a section's model wins over the part's own |
+| `spice_model "<part>" = { library, subckt, pins }` | a SPICE model for a part, by designator or MPN; a section's model wins over the part's own |
 | `tolerance <name> = { match, value, distribution }` | the spread of matching components (`match = "R*"`), `uniform` or `gauss` |
-| `analysis <name> = <kind> { … }` | an analysis (below) |
+| `analysis <name> : <kind> = { … }` | an analysis (below); `analysis <name> : op` takes no record |
 | `probe = [<nets and pins>]` | the waveforms to keep |
 | `measure <name> = { of, <kind> = <net or pin>, from, to, spec }` | a number from an analysis, with limits |
 | `option <name> = <value>` | a simulator option |
@@ -41,15 +41,17 @@ A source, probe or measure names a net or a pin by reference. `net.X` is the net
 
 ## Analyses
 
-| Kind | Parameters |
-|---|---|
-| `op` | the operating point |
-| `dc { … }` | a source swept over values |
-| `ac { from, to, points }` | small-signal frequency response |
-| `tran { stop, step, max_step }` | time response |
-| `noise { output, input, from, to, points }` | output and input-referred noise |
-| `temperature { values }` | another analysis repeated over temperatures |
-| `monte_carlo { of, runs, seed }` | another analysis repeated with values drawn from the tolerances; a fixed `seed` makes the runs repeat exactly |
+Each analysis is written `analysis <name> : <kind> = { <parameters> }`, such as `analysis step : tran = { stop = 10 ms, step = 10 us }`.
+
+| Kind | Parameters | Runs |
+|---|---|---|
+| `op` | none | the operating point |
+| `dc` | `source`, `from`, `to`, `step` | a source swept over values |
+| `ac` | `from`, `to`, `points` | small-signal frequency response |
+| `tran` | `stop`, `step`, `max_step` | time response |
+| `noise` | `output`, `input`, `from`, `to`, `points` | output and input-referred noise |
+| `temperature` | `values` | another analysis repeated over temperatures |
+| `monte_carlo` | `of`, `runs`, `seed` | another analysis repeated with values drawn from the tolerances; a fixed `seed` makes the runs repeat exactly |
 
 ## Measures
 
@@ -70,7 +72,7 @@ sensor.circuit: measure filter.settled = 0.999877 V (pass)
 
 ## Running
 
-`design.simulate` runs a section from the agent, and `runmat check` runs every section and fails on a measure outside its spec. Part models come from the part (its `spice` field) or from the section's `model` statements; SPICE libraries in other common dialects read in, with their sweep and measure lines reported as warnings, since the section states its own analyses and measures.
+`design.simulate` runs a section from the agent, and `runmat check` runs every section and fails on a measure outside its spec. Part models come from the part (its `spice` field) or from the section's `spice_model` statements; SPICE libraries in other common dialects read in, with their sweep and measure lines reported as warnings, since the section states its own analyses and measures.
 
 ## Read next
 

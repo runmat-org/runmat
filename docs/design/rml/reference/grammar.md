@@ -92,7 +92,7 @@ The toleranced form `±` (also written `+/-`), the result unit `as <unit>`, the 
 ## Lexical rules
 
 - **Comments.** `//` starts a comment that runs to the end of the line. In a design file, `///` before a declaration is its doc comment, which hover shows.
-- **Names** are case-sensitive. A name that is not a plain word is quoted: `"net.+3V3"`, `"C1.1"`, `"LDO-3V3"`.
+- **Names** are case-sensitive. A name that is not a plain word is quoted: `"LDO-3V3"`. In a reference, each segment that is not a plain word is quoted on its own: `net."+3V3"`, `C1."1"`.
 - **Strings** in a design file use double quotes; `'…'` is an error. A `.fea` file also takes single quotes (see [.fea files](#fea-files)).
 - **Numbers** are decimal, with an optional fraction and exponent (`7850`, `0.3`, `12e-6`).
 - **Separators.** Commas separate call arguments, parameters and list items; a trailing comma is allowed.

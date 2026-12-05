@@ -62,7 +62,7 @@ assembly hinge {
 
 | Field | Meaning |
 |---|---|
-| `placement` | Where it goes: `{ placement = offset, offset = { translation = [x, y, z], rotation = … } }`, or `{ placement = attach, own = …, to = …, offset = …, flip = true }` to put one of its frames on a frame of the assembly or of an interface part. With no placement it sits at the assembly origin. |
+| `placement` | Where it goes: `offset(translation = [x, y, z], rotation = …)`, or `attach(own = …, to = …, offset = …, flip = true)` to put one of its frames on a frame of the assembly or of an interface part. With no placement it sits at the assembly origin. |
 | `fixed` | `true` (the default): the placement is final. `false`: the placement is a starting pose and mates move it. |
 | `configuration` | A named configuration: `named(name = long)`. |
 | `inputs` | Input values: `inputs = { length = input.length }`. Values may read the assembly's own inputs and lets. An instance writes `inputs` or `configuration`, not both; values on top of a named configuration go in `configuration = inputs(values = { … }, base = long)`. |
@@ -72,7 +72,7 @@ assembly hinge {
 | `material` | A material override of the design's own material. |
 | `suppressed` | Leaves the occurrence out. |
 
-Rotations are `{ rotation = axis_angle, axis = [1, 0, 0], angle = 90 deg }` or Euler angles. A pattern or mirror makes keyed copies of occurrences; see [Patterns, mirrors and fasteners](/docs/mcad/assembly/patterns-and-mirrors).
+Rotations are `axis_angle(axis = [1, 0, 0], angle = 90 deg)` or Euler angles, `euler(yaw = 30 deg, pitch = 0 deg, roll = 0 deg)`. A pattern or mirror makes keyed copies of occurrences; see [Patterns, mirrors and fasteners](/docs/mcad/assembly/patterns-and-mirrors).
 
 ## Connectors
 
@@ -81,7 +81,7 @@ A connector is a frame on an occurrence (or on the assembly itself) that mates j
 | Field | Meaning |
 |---|---|
 | `occurrence` | The occurrence path: `[{ name = base }]`; empty for the assembly's own frame. |
-| `anchor` | `{ anchor = origin }` (the design's origin, and the default), `{ anchor = published, name = <frame> }` (a frame the design publishes, such as a `mate_connector` feature), or `{ anchor = explicit, offset = { translation = …, rotation = … } }`. |
+| `anchor` | `origin` (the design's origin, and the default), `published(name = <frame>)` (a frame the design publishes, such as a `mate_connector` feature), or `explicit(offset = { translation = …, rotation = … })`. |
 | `at` | The connector's origin in the anchor's coordinates: `at = [40 mm, 25 mm, 10 mm]`. |
 | `z` | The connector's Z axis, such as a surface normal: `z = [0, 0, -1]`. The anchor's Z when left out. |
 | `x` | The direction the connector's X axis leans toward (made square to `z`), such as a straight member's axis. The anchor's X when left out. |
@@ -104,21 +104,66 @@ Publishing frames from the parts (`mate_connector` features) keeps an assembly's
 | **Offset X**, **Offset Y**, **Offset Z** | Moves the connector along the axes of what it stands on (a face's normal is its Z), before the flip. |
 | **Rotate about Z** | Turns the connector about that Z. |
 
-The command writes, for example:
+For example, this block's part publishes the frame `mate_face1` on its top face:
 
-```text
-connector mount = { occurrence = [{ name = block }], anchor = { anchor = published, name = mate_face1 }, offset = { translation = [0 mm, 0 mm, 5 mm], rotation = { rotation = axis_angle, axis = [0, 0, 1], angle = 90 deg } }, flip = true }
+```part file=block.part
+part block {
+    sketch s on origin.xy {
+        l1 = line(start = [0 mm, 0 mm], end = [30 mm, 0 mm])
+        l2 = line(start = [30 mm, 0 mm], end = [30 mm, 30 mm])
+        l3 = line(start = [30 mm, 30 mm], end = [0 mm, 30 mm])
+        l4 = line(start = [0 mm, 30 mm], end = [0 mm, 0 mm])
+    }
+    feature body = extrude(profile = sketch.s, distance = 15 mm)
+    feature top = frame.at(origin = point(15 mm, 15 mm, 15 mm), z = origin.z, x = origin.x)
+    export mate_face1 = datum(datum = feature(feature = top))
+    output block = { body = feature.body.body }
+}
+```
+
+The command writes the `mount` line of this assembly for a connector on that face with **Offset Z** 5 mm, **Rotate about Z** 90° and **Flip Z**:
+
+```assembly file=rig.assembly
+import { plate } from "./plate.part"
+import { block } from "./block.part"
+
+assembly rig {
+    instance base : plate
+    instance block : block = {
+        placement = offset(translation = [25 mm, 10 mm, 10 mm])
+    }
+
+    connector mount = {
+        occurrence = [{ name = block }]
+        anchor = published(name = mate_face1)
+        offset = {
+            translation = [0 mm, 0 mm, 5 mm]
+            rotation = axis_angle(axis = [0, 0, 1], angle = 90 deg)
+        }
+        flip = true
+    }
+}
 ```
 
 The Outline lists the connectors under **Mate connectors**, each with its component, what it stands on and the mates that use it. A connector that doesn't resolve, for example because its part no longer publishes the face, shows an error with the reason. The view draws each connector as three axes where the solve left it. To edit a connector, right-click its row and choose **Mate connector**; the form starts from its values. **Delete** removes a connector unless a mate or a `export` uses it; delete those first. Mates take a connector as a pick (`connector:<name>`).
 
 ### Publishing from an assembly
 
-An assembly publishes frames for the assemblies that use it, as a part does. A parent mates to a published name with `{ anchor = published, name = <name> }` on a connector of the sub-assembly occurrence, so the parent keeps working when the sub-assembly's insides change.
+An assembly publishes frames for the assemblies that use it, as a part does. A parent mates to a published name with `anchor = published(name = <name>)` on a connector of the sub-assembly occurrence, so the parent keeps working when the sub-assembly's insides change.
 
-```text
-publish mount = { target = { publishes = connector, connector = flange_c1 } }
-publish body = { target = { publishes = occurrence, path = [{ name = housing }] } }
+Each published name is an `export` of the assembly:
+
+```assembly file=housing.assembly
+import { plate } from "./plate.part"
+
+assembly housing {
+    instance housing : plate
+
+    connector flange_c1 = { occurrence = [{ name = housing }], at = [40 mm, 25 mm, 10 mm] }
+
+    export mount = { target = { publishes = connector, connector = flange_c1 } }
+    export body = { target = { publishes = occurrence, path = [{ name = housing }] } }
+}
 ```
 
 | `publishes` | Names | A parent reads it as |
@@ -127,7 +172,7 @@ publish body = { target = { publishes = occurrence, path = [{ name = housing }] 
 | `occurrence` | a component, by its path | the component's frame |
 | `envelope` | one of the assembly's envelopes | a reserved space (not a frame) |
 
-**Layout > Publish** (`assembly.publish`) writes a publish from a pick: **Name**, and **Item**, a mate connector (from the Outline's Mate connectors) or a whole component. An existing publish's name changes that publish. To publish a face, add a mate connector on it first, then publish the connector. The Outline lists the publishes under **Published**, each with what it names; one whose connector or component is gone shows an error. **Delete** on a publish row removes it. Interface check (**Layout > Interface check**) also checks every publish.
+**Layout > Publish** (`assembly.publish`) writes an `export` from a pick: **Name**, and **Item**, a mate connector (from the Outline's Mate connectors) or a whole component. An existing publish's name changes that publish. To publish a face, add a mate connector on it first, then publish the connector. The Outline lists the publishes under **Published**, each with what it names; one whose connector or component is gone shows an error. **Delete** on a publish row removes it. Interface check (**Layout > Interface check**) also checks every publish.
 
 ### Seating a part on a curved body
 

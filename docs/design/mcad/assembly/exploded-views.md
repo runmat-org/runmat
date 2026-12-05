@@ -56,9 +56,9 @@ assembly pegboard {
 
     exploded service = {
         steps = [
-            { id = lid_off, occurrences = [[{ name = lid }]], motion = translate(direction = { direction = "vector", vector = [0, 0, 1] }, distance = 60 mm) },
-            { id = near_pegs_up, patterns = [[{ name = pegs }]], motion = translate(direction = { direction = "vector", vector = [0, 0, 1] }, distance = 30 mm) },
-            { id = far_pegs_out, mirrors = [[{ name = pegs_far }]], motion = translate(direction = { direction = "vector", vector = [0, -1, 0] }, distance = 40 mm, spacing = 5 mm) },
+            { id = lid_off, occurrences = [[{ name = lid }]], motion = translate(direction = { direction = vector, vector = [0, 0, 1] }, distance = 60 mm) },
+            { id = near_pegs_up, patterns = [[{ name = pegs }]], motion = translate(direction = { direction = vector, vector = [0, 0, 1] }, distance = 30 mm) },
+            { id = far_pegs_out, mirrors = [[{ name = pegs_far }]], motion = translate(direction = { direction = vector, vector = [0, -1, 0] }, distance = 40 mm, spacing = 5 mm) },
         ]
         lines = [{ id = lid_trail, occurrence = [{ name = lid }] }]
     }
@@ -83,7 +83,7 @@ A pattern or mirror keeps up with its layout: when the count changes, the step m
 
 | Motion | Fields | Effect |
 |---|---|---|
-| `translate` | `direction`, `distance`, `spacing` (optional) | Moves along `direction = { direction = "vector", vector = [x, y, z] }` (assembly coordinates), or along an axis of an occurrence's frame: `{ direction = "occurrence_axis", occurrence = […], axis = z, reversed = false }`, so a bolt backs out along its own axis. |
+| `translate` | `direction`, `distance`, `spacing` (optional) | Moves along `direction = { direction = vector, vector = [x, y, z] }` (assembly coordinates), or along an axis of an occurrence's frame: `{ direction = occurrence_axis, occurrence = […], axis = z, reversed = false }`, so a bolt backs out along its own axis. |
 | `rotate` | `axis`, `angle` | Turns about `{ about = "explicit", point = […], direction = […] }`, or about an occurrence's axis: `{ about = "occurrence_axis", occurrence = […], axis = z }`. |
 | `radial` | `center`, `distance` | Moves each occurrence away from an axis (`{ center = "axis", point = […], direction = […] }`) or a point (`{ center = "point", point = […] }`), along the line from the centre to the occurrence's centre. Skins come off a barrel this way. |
 

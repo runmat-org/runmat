@@ -28,7 +28,7 @@ In the Desktop, Part places a component where you click on the sheet, and Power 
 
 ## 2. Connect pins into nets
 
-A `connect` list joins every endpoint it names into one net. A wire drawn on the canvas between two pins adds them to a list. Pins are `U1.VIN` by name or `"J1.1"` by number; `net.SDA` names the net, which needs no declaration unless it has settings.
+A `connect` list joins every endpoint it names into one net. A wire drawn on the canvas between two pins adds them to a list. Pins are `U1.VIN` by name or `J1."1"` by number, with the number quoted as its own segment; `net.SDA` names the net, which needs no declaration unless it has settings.
 
 The canvas routes each wire for you. To route one by hand, click its corners on the empty sheet between the two pins; the Angle setting draws the segments at 90°, at 45° or at any angle, and Shift+Space steps through the three while you draw. The corners are kept in the circuit's lock file, beside the places of the symbols, so the `.circuit` file still lists only the connection. Moving a part keeps the corners and turns the wire's end once to reach the pin. Removing the connection removes its corners.
 
