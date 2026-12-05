@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "name": "fea-073-footprint-fields-wireframe-20261205",
+ "source_revision": "ab0e41abbbec40cdab2a6030221abd12c52d84db",
+ "previous_accepted_revision": "1602d8149679e4ea364b0ba56ad14c0d15f7f07c",
+ "changed_scientific_inputs": [
+  "crates/runmat-circuit/src/display.rs",
+  "crates/runmat-circuit/src/fab/mod.rs",
+  "crates/runmat-circuit/src/layout.rs",
+  "crates/runmat-plot/src/core/plot_renderer/free_helpers.rs",
+  "crates/runmat-plot/src/core/plot_renderer/geometry_presentation.rs",
+  "crates/runmat-plot/src/core/plot_renderer/tests.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "ab0e41abbbec40cdab2a6030221abd12c52d84db",
+   "host": "local (python, no build)",
+   "method": "git diff 1602d81496 ab0e41abbb over the policy input roots: 6 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-fea-073-footprint-fields-wireframe-20261205",
+   "revision": "ab0e41abbbec40cdab2a6030221abd12c52d84db",
+   "result": "FEA read 2033f6195f..ab0e41abbb: 6 input files in two commits. e0c2c1a87d moves the footprint field fill ({reference}, {value}, properties) from the Gerber writer's private expand_fields into Footprint::fill_fields with identical logic (Gerber output unchanged) and applies it to footprint texts in display::footprint, which the board index's footprint_row calls. In runtime_scale (circuit-large-board-performance) that adds one template fill per footprint text on the first compile and per rebuilt footprint row on an incremental recompile: the move edit rebuilds one row, the track delete rebuilds none, so the timed delete path is untouched and the move adds microseconds against its ~250 ms. The test's assertions (delta under 64 KiB, the patched projection equal to a fresh compile) hold for any text content. ab0e41abbb recolors near-black CAD edges in Wireframe on a dark background (runmat-plot render only). No scientific or product qualification covers Gerber output. No solver, mesher, FEA, CAD drawing compile, runner, assessment or threshold changes."
+  }
+ ],
+ "review": "FEA read 2033f6195f..ab0e41abbb: 6 input files in two commits. e0c2c1a87d moves the footprint field fill ({reference}, {value}, properties) from the Gerber writer's private expand_fields into Footprint::fill_fields with identical logic (Gerber output unchanged) and applies it to footprint texts in display::footprint, which the board index's footprint_row calls. In runtime_scale (circuit-large-board-performance) that adds one template fill per footprint text on the first compile and per rebuilt footprint row on an incremental recompile: the move edit rebuilds one row, the track delete rebuilds none, so the timed delete path is untouched and the move adds microseconds against its ~250 ms. The test's assertions (delta under 64 KiB, the patched projection equal to a fresh compile) hold for any text content. ab0e41abbb recolors near-black CAD edges in Wireframe on a dark background (runmat-plot render only). No scientific or product qualification covers Gerber output. No solver, mesher, FEA, CAD drawing compile, runner, assessment or threshold changes."
+}
