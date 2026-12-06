@@ -404,16 +404,14 @@ fn bound_property_payload_pins_scene_before_and_after_callback_effects() {
                 processed.unwrap_err().identifier(),
                 Some("RunMat:test:OriginalCallbackFailure")
             );
-            assert_eq!(
-                ticket.disposition(),
-                GraphicsCallbackDisposition::Indeterminate
-            );
+            // The callback's own scene change is its recorded successor:
+            // it ran to completion and failed, which is determinate. The
+            // session stays healthy for later events.
             assert_eq!(
                 futures::executor::block_on(ticket),
-                Err(GraphicsCallbackHostFailure::Indeterminate)
+                Err(GraphicsCallbackHostFailure::CallbackFailed)
             );
-            assert_eq!(ingress.revoke(), GraphicsCallbackDisposition::Indeterminate);
-            assert!(futures::executor::block_on(queue.process()).is_err());
+            futures::executor::block_on(queue.process()).unwrap();
         } else {
             processed.unwrap();
             assert_eq!(

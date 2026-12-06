@@ -1745,6 +1745,8 @@ fn app_callbacks_that_plot_into_their_figure_run_on_every_gesture() {
         })
         .unwrap();
         for expected in 1..=3_u32 {
+            // Each callback publishes a new scene; select the control in it.
+            let control_selection = selected(control.value());
             let scene = {
                 let guard = registry();
                 control_selection.validate(&guard).unwrap().scene_lease.clone()
@@ -1770,7 +1772,7 @@ fn app_callbacks_that_plot_into_their_figure_run_on_every_gesture() {
             assert!(ingress.is_live());
         }
         assert_eq!(
-            read(Some(&runtime), &control_selection, Some("Text"), "test").unwrap(),
+            read(Some(&runtime), &selected(control.value()), Some("Text"), "test").unwrap(),
             Value::string("run 3")
         );
 
@@ -1820,12 +1822,12 @@ fn app_callbacks_that_plot_into_their_figure_run_on_every_gesture() {
             })
         })
         .unwrap();
-        let popup_selection = selected(popup.value());
-        let GraphicsReceiverKind::AppControl { slot, .. } = popup_selection.receiver().kind()
-        else {
-            panic!("expected a live pop-up menu");
-        };
         for index in [2_u32, 1] {
+            let popup_selection = selected(popup.value());
+            let GraphicsReceiverKind::AppControl { slot, .. } = popup_selection.receiver().kind()
+            else {
+                panic!("expected a live pop-up menu");
+            };
             let scene = {
                 let guard = registry();
                 popup_selection.validate(&guard).unwrap().scene_lease.clone()
