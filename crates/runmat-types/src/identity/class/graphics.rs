@@ -26,6 +26,34 @@ const APP_CONTROL_GRAPHICS_TYPES: &[(&str, StaticClassIdentity)] = &[
     ("uinumericeditfield", standard::UI_NUMERIC_EDIT_FIELD),
 ];
 
+/// Containers MATLAB accepts as the parent of a UI component such as
+/// `uiaxes`, `uipanel`, `uilabel`, `uibutton` or `uitable`.
+pub const APP_COMPONENT_PARENTS: &[StaticClassIdentity] = &[
+    standard::FIGURE,
+    standard::UI_PANEL,
+    standard::UI_TAB,
+    standard::UI_BUTTON_GROUP,
+    standard::UI_GRID_LAYOUT,
+];
+
+/// The container classes MATLAB accepts as the positional parent of the
+/// named app constructor. `uistyle` takes no parent; a name that is not an
+/// app constructor has none.
+pub fn app_parent_classes(constructor: &str) -> &'static [StaticClassIdentity] {
+    match constructor {
+        "uitab" => &[standard::UI_TAB_GROUP],
+        "uimenu" => &[
+            standard::FIGURE,
+            standard::UI_MENU,
+            standard::UI_CONTEXT_MENU,
+        ],
+        "uicontextmenu" => &[standard::FIGURE],
+        "uiaxes" | "uitable" => APP_COMPONENT_PARENTS,
+        name if app_control_graphics_class(name).is_some() => APP_COMPONENT_PARENTS,
+        _ => &[],
+    }
+}
+
 pub fn app_control_graphics_leaf(class: &ClassIdentity) -> Option<StaticClassIdentity> {
     APP_CONTROL_GRAPHICS_TYPES
         .iter()

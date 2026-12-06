@@ -13,8 +13,14 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 .is_some_and(|name| name.eq_ignore_ascii_case("parent"))
         });
     let possible_positional_parent = request.arguments.first().is_some_and(|argument| {
-        matches!(&argument.kind, ValueKindFact::Object(object)
-            if object.runtime_class.as_ref().is_some_and(|class| class.is(standard::FIGURE)))
+        let ValueKindFact::Object(object) = &argument.kind else {
+            return false;
+        };
+        object.runtime_class.as_ref().is_some_and(|class| {
+            standard::APP_COMPONENT_PARENTS
+                .iter()
+                .any(|parent| class.is(*parent))
+        })
     });
     if explicit_parent || possible_positional_parent {
         // The selected app scene and host capabilities are runtime-only.

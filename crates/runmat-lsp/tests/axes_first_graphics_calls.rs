@@ -48,12 +48,16 @@ const AXES_FIRST_CALLS: &[&str] = &[
     "cla(TARGET);",
 ];
 
-/// A numeric axes from `gca`, a uiaxes object, and a uiaxes in an app struct
-/// field: the three ways an axes target reaches these calls in scripts.
+/// A numeric axes from `gca`, a uiaxes object, a uiaxes in an app struct
+/// field and a uiaxes in a grid layout: the ways an axes target reaches these calls in scripts.
 const TARGETS: &[(&str, &str)] = &[
     ("ax = gca;\n", "ax"),
     ("fig = uifigure;\nax = uiaxes(fig);\n", "ax"),
     ("fig = uifigure;\nui.ax3 = uiaxes(fig);\n", "ui.ax3"),
+    (
+        "root = uifigure;\nplots = uigridlayout(root, [2 2]);\nax3 = uiaxes(plots);\n",
+        "ax3",
+    ),
 ];
 
 fn catalog_diagnostics(text: &str) -> Vec<String> {

@@ -77,3 +77,31 @@ pub(crate) fn leading_axes_target_offset(arguments: &[ValueFact], max_controls: 
         _ => 0,
     }
 }
+
+/// Reports a leading object argument of an app constructor whose class is
+/// known and is not a container MATLAB accepts as that constructor's parent.
+pub(crate) fn app_parent_diagnostic(
+    request: &runmat_types::CallRequest,
+    constructor: &str,
+) -> Option<runmat_types::InferenceDiagnostic> {
+    let allowed = runmat_types::standard::app_parent_classes(constructor);
+    let first = request.arguments.first()?;
+    let invalid = !allowed.is_empty()
+        && matches!(first.kind, ValueKindFact::Object(_))
+        && known_invalid_scalar_object_handle(first, allowed);
+    invalid.then(|| {
+        let names: Vec<&str> = allowed
+            .iter()
+            .map(|class| class.display_name().rsplit('.').next().unwrap_or_default())
+            .collect();
+        let names = match names.split_last() {
+            Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+            _ => names.concat(),
+        };
+        super::argument_error(
+            format!("RM-CATALOG-{}-PARENT", constructor.to_ascii_uppercase()),
+            format!("parent must be a scalar {names} handle"),
+            0,
+        )
+    })
+}

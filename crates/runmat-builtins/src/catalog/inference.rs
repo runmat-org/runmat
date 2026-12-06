@@ -26,8 +26,8 @@ pub use routing::{finite_fusion_fact_route, infer_fusion_numeric_fact};
 pub(crate) use support::facts::{intrinsic_half_fact, is_intrinsic_half, materialize};
 pub use support::materialization::gathered_value_fact;
 pub(crate) use support::object_handle::{
-    known_axes_target, known_invalid_scalar_object_handle, leading_axes_target_offset,
-    possible_axes_target,
+    app_parent_diagnostic, known_axes_target, known_invalid_scalar_object_handle,
+    leading_axes_target_offset, possible_axes_target,
 };
 pub(crate) use support::text::{invalid_text_comparison_container, text_comparison_result};
 pub(crate) use support::text::{known_invalid_text_scalar, possible_character_row};
