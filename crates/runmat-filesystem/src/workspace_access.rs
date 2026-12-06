@@ -20,6 +20,22 @@ pub use transaction::{
     StreamedWorkspaceReceiptKey, StreamedWorkspaceSnapshot, WorkspaceTransaction,
 };
 
+/// Each workspace scope keeps its publication journal under its own root, so a
+/// workspace can hold nested journals, such as `.artifacts/.artifacts/workspace-publications`
+/// for a result store scoped at `.artifacts`. Journals are local bookkeeping:
+/// a staged transaction never captures or publishes one.
+pub(crate) const PUBLICATION_JOURNAL: &str = ".artifacts/workspace-publications";
+
+/// Whether a scope-relative path is a publication journal or lies inside one,
+/// at any depth.
+pub(crate) fn within_publication_journal(path: &Path) -> bool {
+    let journal = Path::new(PUBLICATION_JOURNAL).components().collect::<Vec<_>>();
+    path.components()
+        .collect::<Vec<_>>()
+        .windows(journal.len())
+        .any(|window| window == journal.as_slice())
+}
+
 /// The in-process owner of coherent snapshots and atomic publication. These
 /// operations must not perform network I/O. The caller holds the whole bounded
 /// request, so remote providers must use the scoped file-transfer contract.
