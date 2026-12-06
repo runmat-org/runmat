@@ -55,6 +55,7 @@ mod barh;
 mod area;
 mod coordinate_contract;
 mod coordinate_inference;
+mod mode_command;
 mod contour;
 mod contour3;
 mod contourf;

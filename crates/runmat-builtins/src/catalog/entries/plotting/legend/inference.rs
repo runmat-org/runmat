@@ -19,6 +19,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     .element_count()
                     .is_some_and(|count| count != 1)
                 || argument.storage == StorageFact::Sparse
+        } else if let (0, ValueKindFact::Object(object)) = (index, &argument.kind) {
+            // `legend(ax, ___)` with an axes or uiaxes object, or
+            // `legend(subset, ___)` with graphics objects.
+            object.handle_semantics == Some(false)
         } else if index == 0 {
             !matches!(
                 argument.kind,

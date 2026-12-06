@@ -7,7 +7,7 @@ use runmat_plot::plots::{ReferenceLine, ReferenceLineOrientation};
 use runmat_value::NumericScalar;
 use runmat_value::{Tensor, Value};
 
-use super::op_common::annotation_error;
+use super::op_common::{annotation_error, apply_axes_target, split_leading_axes_arguments};
 use super::plotting_error;
 use super::state::{append_active_plot, register_reference_line_handle, PlotRenderOptions};
 use super::style::{
@@ -46,6 +46,12 @@ pub(crate) fn reference_line_builtin(
     internal: &'static BuiltinErrorDescriptor,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    // `xline(ax, x, ___)`: a leading axes handle (numeric or `uiaxes`) selects
+    // the axes that receive the reference lines.
+    let (axes_target, args) = split_leading_axes_arguments(args, builtin)
+        .map_err(|error| annotation_error(builtin, invalid, error))?;
+    apply_axes_target(axes_target, builtin)
+        .map_err(|error| annotation_error(builtin, invalid, error))?;
     if args.is_empty() {
         return Err(annotation_error(
             builtin,
@@ -442,6 +448,33 @@ mod tests {
             get_builtin(vec![Value::Num(handle), Value::String("LineWidth".into())]).unwrap(),
             Value::Num(3.0)
         );
+    }
+
+    #[test]
+    fn xline_leading_axes_handle_targets_that_axes() {
+        let _guard = setup();
+        let ax1 = crate::builtins::plotting::subplot::subplot_builtin(
+            Value::Num(1.0),
+            Value::Num(2.0),
+            Value::Num(1.0),
+        )
+        .unwrap();
+        crate::builtins::plotting::subplot::subplot_builtin(
+            Value::Num(1.0),
+            Value::Num(2.0),
+            Value::Num(2.0),
+        )
+        .unwrap();
+        let handle = xline_builtin(crate::builtins::common::test_support::builtin_arguments(
+            vec![Value::Num(ax1), Value::Num(0.5), Value::String("--".into())],
+        ))
+        .unwrap();
+        let Value::Num(handle) = handle else {
+            panic!("expected scalar handle");
+        };
+        let (_, axes, _) =
+            crate::builtins::plotting::state::decode_plot_object_handle(handle).unwrap();
+        assert_eq!(axes, 0);
     }
 
     #[test]

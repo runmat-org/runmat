@@ -114,7 +114,32 @@ const YLINE_INPUTS_COORD_PROPS: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-const YLINE_SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
+const YLINE_INPUTS_AX_COORD_PROPS: [BuiltinParamDescriptor; 3] = [
+    BuiltinParamDescriptor {
+        name: "ax",
+        ty: BuiltinParamType::AxesHandle,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Target axes or uiaxes handle.",
+    },
+    BuiltinParamDescriptor {
+        name: "y",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Y-coordinate scalar or numeric vector of horizontal line positions.",
+    },
+    BuiltinParamDescriptor {
+        name: "props",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description:
+            "Style arguments and Name/Value pairs (Color, LineWidth, LineStyle, LabelOrientation, Visible).",
+    },
+];
+
+const YLINE_SIGNATURES: [BuiltinSignatureDescriptor; 10] = [
     BuiltinSignatureDescriptor {
         label: "h = yline(y)",
         inputs: &YLINE_INPUTS_COORD,
@@ -153,6 +178,16 @@ const YLINE_SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
     BuiltinSignatureDescriptor {
         label: "yline(y, Name, Value, ...)",
         inputs: &YLINE_INPUTS_COORD_PROPS,
+        outputs: &[],
+    },
+    BuiltinSignatureDescriptor {
+        label: "h = yline(ax, y, ___)",
+        inputs: &YLINE_INPUTS_AX_COORD_PROPS,
+        outputs: &YLINE_OUTPUT_HANDLES,
+    },
+    BuiltinSignatureDescriptor {
+        label: "yline(ax, y, ___)",
+        inputs: &YLINE_INPUTS_AX_COORD_PROPS,
         outputs: &[],
     },
 ];

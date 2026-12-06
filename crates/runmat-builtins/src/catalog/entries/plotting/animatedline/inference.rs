@@ -9,7 +9,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     // A leading scalar numeric value might be an existing axes handle. Its value
     // cannot be classified from its numeric shape; leave that decision to state.
     if let Some(first) = request.arguments.first() {
+        let object_target = matches!(first.kind, ValueKindFact::Object(_))
+            && crate::catalog::inference::possible_axes_target(first);
         if first.residency == ResidencyFact::Host
+            && !object_target
             && !matches!(
                 first.kind,
                 ValueKindFact::Unknown

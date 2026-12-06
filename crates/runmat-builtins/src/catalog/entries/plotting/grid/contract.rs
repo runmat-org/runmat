@@ -15,7 +15,30 @@ pub const GRID_INPUTS_MODE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescripto
     default: None,
     description: "Grid mode token ('on'|'off'|'minor').",
 }];
-pub const GRID_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+pub const GRID_INPUTS_AX: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "ax",
+    ty: BuiltinParamType::AxesHandle,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Target axes or uiaxes handle.",
+}];
+pub const GRID_INPUTS_AX_MODE: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "ax",
+        ty: BuiltinParamType::AxesHandle,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Target axes or uiaxes handle.",
+    },
+    BuiltinParamDescriptor {
+        name: "mode",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Grid mode token ('on'|'off'|'minor').",
+    },
+];
+pub const GRID_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "enabled = grid()",
         inputs: &GRID_INPUTS_NONE,
@@ -24,6 +47,16 @@ pub const GRID_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
     BuiltinSignatureDescriptor {
         label: "enabled = grid(mode)",
         inputs: &GRID_INPUTS_MODE,
+        outputs: &GRID_OUTPUT_ENABLED,
+    },
+    BuiltinSignatureDescriptor {
+        label: "enabled = grid(ax)",
+        inputs: &GRID_INPUTS_AX,
+        outputs: &GRID_OUTPUT_ENABLED,
+    },
+    BuiltinSignatureDescriptor {
+        label: "enabled = grid(ax, mode)",
+        inputs: &GRID_INPUTS_AX_MODE,
         outputs: &GRID_OUTPUT_ENABLED,
     },
 ];

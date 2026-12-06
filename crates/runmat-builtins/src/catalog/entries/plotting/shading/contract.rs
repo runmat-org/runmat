@@ -14,11 +14,34 @@ pub const SHADING_INPUTS_MODE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescri
     default: None,
     description: "Shading mode token: 'flat'|'interp'|'faceted'.",
 }];
-pub const SHADING_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
-    label: "ok = shading(mode)",
-    inputs: &SHADING_INPUTS_MODE,
-    outputs: &SHADING_OUTPUT_OK,
-}];
+pub const SHADING_INPUTS_AX_MODE: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "ax",
+        ty: BuiltinParamType::AxesHandle,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Target axes or uiaxes handle.",
+    },
+    BuiltinParamDescriptor {
+        name: "mode",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Shading mode token: 'flat'|'interp'|'faceted'.",
+    },
+];
+pub const SHADING_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+    BuiltinSignatureDescriptor {
+        label: "ok = shading(mode)",
+        inputs: &SHADING_INPUTS_MODE,
+        outputs: &SHADING_OUTPUT_OK,
+    },
+    BuiltinSignatureDescriptor {
+        label: "ok = shading(ax, mode)",
+        inputs: &SHADING_INPUTS_AX_MODE,
+        outputs: &SHADING_OUTPUT_OK,
+    },
+];
 pub const SHADING_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.SHADING.INVALID_ARGUMENT",
     identifier: Some("RunMat:shading:InvalidArgument"),

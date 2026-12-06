@@ -19,6 +19,8 @@ pub fn box_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<
         crate::compatibility::ensure_builtin_extension_enabled(&BOX_STATE_OUTPUT_EXTENSION, "box")?;
     }
 
+    // An optional leading axes handle (numeric or `uiaxes`) selects the target axes.
+    let args = crate::builtins::plotting::op_common::axes_target::select_leading_axes(args, "box")?;
     if args.len() > 1 {
         return Err(cmd_error_with_message(
             "box",

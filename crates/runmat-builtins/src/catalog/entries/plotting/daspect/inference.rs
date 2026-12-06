@@ -25,14 +25,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut setter = false;
     if request.arguments.len() == 2 {
         let target = &request.arguments[0];
-        if !matches!(
-            target.kind,
-            ValueKindFact::Unknown | ValueKindFact::Numeric(_)
-        ) || target.shape.element_count().is_some_and(|n| n != 1)
-        {
+        if !crate::catalog::inference::possible_axes_target(target) {
             diagnostics.push(argument_error(
                 "RM-CATALOG-DASPECT-TARGET",
-                "explicit target must be a scalar numeric axes alias",
+                "explicit target must be a scalar axes handle",
                 0,
             ));
         }
@@ -102,6 +98,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 }
             }
             ValueKindFact::Unknown => output = ValueFact::unknown(DynamicReason::RuntimeValue),
+            // `daspect(ax)` with an axes or uiaxes object queries that axes.
+            ValueKindFact::Object(_)
+                if request.arguments.len() == 1
+                    && crate::catalog::inference::possible_axes_target(control) => {}
             _ => diagnostics.push(argument_error(
                 "RM-CATALOG-DASPECT-INPUT",
                 "expected a host ratio, scalar axes alias or mode text",

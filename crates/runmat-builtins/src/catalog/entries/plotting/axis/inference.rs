@@ -1,23 +1,40 @@
 use crate::{
-    catalog::inference::{argument_error, finish_fixed_outputs},
+    catalog::inference::{argument_error, finish_fixed_outputs, possible_axes_target},
     BuiltinCatalogEntry,
 };
 use runmat_types::*;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = vec![];
-    if request.arguments.len() > 1 {
+    // `axis(ax, ___)`: a second argument, or a lone graphics object, means the
+    // first argument is the axes target. A lone numeric scalar stays ambiguous
+    // between a live axes identity and a visibility control.
+    let offset = usize::from(
+        request.arguments.len() > 1
+            || request
+                .arguments
+                .first()
+                .is_some_and(|first| matches!(first.kind, ValueKindFact::Object(_))),
+    );
+    if offset == 1 && !possible_axes_target(&request.arguments[0]) {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-AXIS-TARGET",
+            "axis target must be a scalar axes handle",
+            0,
+        ));
+    }
+    if request.arguments.len() > offset + 1 {
         diagnostics.push(argument_error(
             "RM-CATALOG-AXIS-ARITY",
-            "axis accepts at most one argument",
-            1,
+            "axis accepts at most one argument after an optional axes target",
+            offset + 1,
         ));
     }
     let mut output = ValueFact::unknown(DynamicReason::RuntimeValue);
     output.residency = ResidencyFact::Host;
-    if request.arguments.is_empty() {
+    if request.arguments.len() == offset {
         output = limit_vector();
-    } else if let Some(argument) = request.arguments.first() {
+    } else if let Some(argument) = request.arguments.get(offset) {
         let invalid_kind = match argument.kind {
             ValueKindFact::Unknown => false,
             ValueKindFact::Character => {
@@ -45,10 +62,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             diagnostics.push(argument_error(
                 "RM-CATALOG-AXIS-INPUT",
                 "axis requires host real limits, a scalar handle/visibility control, or a mode",
-                0,
+                offset,
             ));
         }
-        if let Some(text) = request.literals.literal_string_at(0) {
+        if let Some(text) = request.literals.literal_string_at(offset) {
             if !matches!(
                 text.trim().to_ascii_lowercase().as_str(),
                 "equal" | "auto" | "tight" | "image" | "on" | "off" | "manual" | "ij" | "xy"
@@ -56,7 +73,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 diagnostics.push(argument_error(
                     "RM-CATALOG-AXIS-MODE",
                     "unsupported axis mode",
-                    0,
+                    offset,
                 ));
             }
             output = ValueFact::scalar(ValueKindFact::Logical);
@@ -69,7 +86,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         {
             output = ValueFact::scalar(ValueKindFact::Logical);
         }
-        if let Some(values) = request.literals.literal_vector_at(0) {
+        if let Some(values) = request.literals.literal_vector_at(offset) {
             if matches!(values.len(), 4 | 6 | 8) {
                 for pair in values.chunks_exact(2) {
                     let lower = LiteralContext::numeric_from_literal(&pair[0]);
@@ -83,7 +100,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                         diagnostics.push(argument_error(
                             "RM-CATALOG-AXIS-LIMITS",
                             "axis limits must be ordered with supported automatic endpoints",
-                            0,
+                            offset,
                         ));
                         break;
                     }

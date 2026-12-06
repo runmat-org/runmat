@@ -10,13 +10,14 @@ pub const AXIS_OUTPUT_LIMITS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescrip
 }];
 pub const AXIS_OUTPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
 pub const AXIS_INPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
-pub const AXIS_INPUTS_TARGET: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+pub const AXIS_TARGET_PARAM: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "ax",
-    ty: BuiltinParamType::NumericScalar,
+    ty: BuiltinParamType::AxesHandle,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Existing axes handle whose limits are queried.",
-}];
+    description: "Existing axes or uiaxes handle; it selects the axes the call reads or changes.",
+};
+pub const AXIS_INPUTS_TARGET: [BuiltinParamDescriptor; 1] = [AXIS_TARGET_PARAM];
 pub const AXIS_INPUTS_LIMITS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "limits",
     ty: BuiltinParamType::NumericArray,
@@ -38,7 +39,37 @@ pub const AXIS_INPUTS_VISIBILITY: [BuiltinParamDescriptor; 1] = [BuiltinParamDes
     default: None,
     description: "Axes visibility as on/off, logical true/false, or numeric 1/0.",
 }];
-pub const AXIS_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
+pub const AXIS_INPUTS_TARGET_LIMITS: [BuiltinParamDescriptor; 2] = [
+    AXIS_TARGET_PARAM,
+    BuiltinParamDescriptor {
+        name: "limits",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Four-, six-, or eight-element x/y, x/y/z, or x/y/z/color limits vector.",
+    },
+];
+pub const AXIS_INPUTS_TARGET_MODE: [BuiltinParamDescriptor; 2] = [
+    AXIS_TARGET_PARAM,
+    BuiltinParamDescriptor {
+        name: "mode",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Mode token: 'equal'|'image'|'auto'|'tight'|'manual'|'ij'|'xy'|'on'|'off'.",
+    },
+];
+pub const AXIS_INPUTS_TARGET_VISIBILITY: [BuiltinParamDescriptor; 2] = [
+    AXIS_TARGET_PARAM,
+    BuiltinParamDescriptor {
+        name: "visibility",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Axes visibility as on/off, logical true/false, or numeric 1/0.",
+    },
+];
+pub const AXIS_SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
     BuiltinSignatureDescriptor {
         label: "lim = axis()",
         inputs: &AXIS_INPUTS_NONE,
@@ -62,6 +93,21 @@ pub const AXIS_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     BuiltinSignatureDescriptor {
         label: "axis(visibility)",
         inputs: &AXIS_INPUTS_VISIBILITY,
+        outputs: &AXIS_OUTPUTS_NONE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "axis(ax, [xmin xmax ymin ymax | ... cmin cmax])",
+        inputs: &AXIS_INPUTS_TARGET_LIMITS,
+        outputs: &AXIS_OUTPUTS_NONE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "axis(ax, mode)",
+        inputs: &AXIS_INPUTS_TARGET_MODE,
+        outputs: &AXIS_OUTPUTS_NONE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "axis(ax, visibility)",
+        inputs: &AXIS_INPUTS_TARGET_VISIBILITY,
         outputs: &AXIS_OUTPUTS_NONE,
     },
 ];

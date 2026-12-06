@@ -32,12 +32,18 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 index,
             ));
         }
-        if !matches!(
-            argument.kind,
-            ValueKindFact::Unknown | ValueKindFact::Numeric(_)
-        ) || argument
-            .numeric()
-            .is_some_and(|n| n.domain == NumericDomain::Complex)
+        // `view(ax, ___)`: an axes or uiaxes object may lead.
+        let object_target = index == 0
+            && matches!(argument.kind, ValueKindFact::Object(_))
+            && crate::catalog::inference::possible_axes_target(argument);
+        if !object_target
+            && !matches!(
+                argument.kind,
+                ValueKindFact::Unknown | ValueKindFact::Numeric(_)
+            )
+            || argument
+                .numeric()
+                .is_some_and(|n| n.domain == NumericDomain::Complex)
             || argument.storage == StorageFact::Sparse
         {
             diagnostics.push(argument_error(

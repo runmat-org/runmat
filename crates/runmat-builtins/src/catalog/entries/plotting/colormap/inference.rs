@@ -33,6 +33,15 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     || argument.storage == StorageFact::Sparse
                     || (target && argument.shape.element_count().is_some_and(|n| n != 1))
             }
+            // `colormap(target)` and `colormap(target, map)` accept an axes,
+            // uiaxes, or figure object as the target.
+            ValueKindFact::Object(_) => {
+                index != 0
+                    || crate::catalog::inference::known_invalid_scalar_object_handle(
+                        argument,
+                        &[standard::AXES, standard::FIGURE],
+                    )
+            }
             _ => true,
         };
         if invalid_kind

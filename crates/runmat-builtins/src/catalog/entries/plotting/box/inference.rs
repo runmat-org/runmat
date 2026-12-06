@@ -1,48 +1,16 @@
-use crate::{
-    catalog::inference::{argument_error, finish_fixed_outputs},
-    BuiltinCatalogEntry,
+use super::super::mode_command::{self, ModeCommand};
+use crate::BuiltinCatalogEntry;
+use runmat_types::{CallInference, CallRequest};
+
+const COMMAND: ModeCommand = ModeCommand {
+    name: "box",
+    arity_code: "RM-CATALOG-BOX-ARITY",
+    argument_code: "RM-CATALOG-BOX-ARGUMENT",
+    target_code: "RM-CATALOG-BOX-TARGET",
+    modes: &["on", "off"],
+    mode_required: false,
 };
-use runmat_types::*;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let mut diagnostics = vec![];
-    let count = request.arguments.len();
-    if count > 1 {
-        diagnostics.push(argument_error(
-            "RM-CATALOG-BOX-ARITY",
-            "box accepts at most one mode",
-            1,
-        ));
-    }
-    for (index, argument) in request.arguments.iter().enumerate() {
-        let invalid = match argument.kind {
-            ValueKindFact::Unknown => false,
-            ValueKindFact::Character => {
-                !crate::catalog::inference::possible_character_row(&argument.shape)
-            }
-            ValueKindFact::String => {
-                !matches!(argument.storage, StorageFact::Unknown | StorageFact::Scalar)
-            }
-            _ => true,
-        };
-        let invalid_text = request
-            .literals
-            .literal_string_at(index)
-            .is_some_and(|text| !matches!(text.trim().to_ascii_lowercase().as_str(), "on" | "off"));
-        if invalid
-            || invalid_text
-            || matches!(
-                argument.residency,
-                ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
-            )
-        {
-            diagnostics.push(argument_error(
-                "RM-CATALOG-BOX-ARGUMENT",
-                "box requires supported text mode",
-                index,
-            ));
-        }
-    }
-    let output = ValueFact::scalar(ValueKindFact::Logical);
-    finish_fixed_outputs(entry, request, vec![output], diagnostics)
+    mode_command::infer(request, entry, &COMMAND)
 }

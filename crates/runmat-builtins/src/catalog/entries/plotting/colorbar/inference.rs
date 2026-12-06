@@ -17,7 +17,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     for (index, argument) in request.arguments.iter().enumerate() {
         let target_possible = index == 0;
         let numeric_target = target_possible && matches!(argument.kind, ValueKindFact::Numeric(_));
-        let invalid = if numeric_target {
+        let object_target = target_possible && matches!(argument.kind, ValueKindFact::Object(_));
+        let invalid = if object_target {
+            !crate::catalog::inference::possible_axes_target(argument)
+        } else if numeric_target {
             argument
                 .numeric()
                 .is_some_and(|n| n.domain == NumericDomain::Complex)

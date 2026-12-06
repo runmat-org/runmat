@@ -1,5 +1,8 @@
 use crate::{
-    catalog::inference::{argument_error, finish_fixed_outputs},
+    catalog::inference::{
+        argument_error, finish_fixed_outputs, known_axes_target,
+        known_invalid_scalar_object_handle, possible_axes_target,
+    },
     BuiltinCatalogEntry,
 };
 use runmat_types::*;
@@ -51,7 +54,7 @@ fn positioned_form_possible(args: &[ValueFact], target: bool, three_dimensional:
     let coordinate_count = if three_dimensional { 3 } else { 2 };
     let label_index = offset + coordinate_count;
     args.len() > label_index
-        && (!target || scalar_numeric_candidate(&args[0]))
+        && (!target || possible_axes_target(&args[0]))
         && args[offset..label_index]
             .iter()
             .all(scalar_numeric_candidate)
@@ -66,6 +69,29 @@ pub(super) fn infer(
     let mut diagnostics = Vec::new();
     let args = &request.arguments;
     let first = args.first();
+    // `xline(ax, x, ___)`: a leading graphics object, or a leading axes
+    // candidate followed by known numeric coordinates, is the axes target.
+    let reference_offset = usize::from(
+        matches!(form, AnnotationForm::ReferenceLine)
+            && first.is_some_and(|value| {
+                matches!(value.kind, ValueKindFact::Object(_))
+                    || (known_axes_target(value)
+                        && args.get(1).is_some_and(|next| {
+                            matches!(
+                                next.kind,
+                                ValueKindFact::Numeric(_) | ValueKindFact::Logical
+                            )
+                        }))
+            }),
+    );
+    if reference_offset == 1 && first.is_some_and(|value| !possible_axes_target(value)) {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-REFERENCE-LINE-TARGET",
+            "reference line target must be a scalar axes handle",
+            0,
+        ));
+    }
+    let coordinate = args.get(reference_offset);
     let minimum = match form {
         AnnotationForm::AxesText
         | AnnotationForm::AxesNumericText
@@ -73,7 +99,7 @@ pub(super) fn infer(
         | AnnotationForm::ReferenceLine => 1,
         AnnotationForm::PositionedText => 3,
     };
-    if args.len() < minimum {
+    if args.len() < minimum + reference_offset {
         diagnostics.push(argument_error(
             "RM-CATALOG-ANNOTATION-ARITY",
             "annotation arguments are incomplete",
@@ -101,9 +127,19 @@ pub(super) fn infer(
             if let Some(value) = first {
                 let numeric_allowed = !matches!(form, AnnotationForm::AxesText);
                 let ordinary = text_candidate(value, numeric_allowed);
-                let targeted = args.len() >= 2
-                    && scalar_numeric_candidate(value)
-                    && text_candidate(&args[1], numeric_allowed);
+                let target_class = if matches!(form, AnnotationForm::FigureLabel) {
+                    standard::FIGURE
+                } else {
+                    standard::AXES
+                };
+                let possible_target = match value.kind {
+                    ValueKindFact::Object(_) => {
+                        !known_invalid_scalar_object_handle(value, &[target_class])
+                    }
+                    _ => possible_axes_target(value),
+                };
+                let targeted =
+                    args.len() >= 2 && possible_target && text_candidate(&args[1], numeric_allowed);
                 if !ordinary && !targeted {
                     diagnostics.push(argument_error(
                         "RM-CATALOG-ANNOTATION-TEXT",
@@ -128,12 +164,12 @@ pub(super) fn infer(
             }
         }
         AnnotationForm::ReferenceLine => {
-            if let Some(value) = first {
+            if let Some(value) = coordinate {
                 if !real_numeric_candidate(value) && !matches!(value.kind, ValueKindFact::Logical) {
                     diagnostics.push(argument_error(
                         "RM-CATALOG-REFERENCE-LINE-COORDINATE",
                         "reference line coordinates must be real numeric values",
-                        0,
+                        reference_offset,
                     ));
                 }
             }
@@ -144,7 +180,7 @@ pub(super) fn infer(
         domain: NumericDomain::Real,
     }));
     if matches!(form, AnnotationForm::ReferenceLine) {
-        if let Some(count) = first.and_then(|value| value.shape.element_count()) {
+        if let Some(count) = coordinate.and_then(|value| value.shape.element_count()) {
             if count != 1 {
                 output.shape = ShapeFact::from(vec![Some(1), Some(count)]);
                 output.storage = StorageFact::Dense;

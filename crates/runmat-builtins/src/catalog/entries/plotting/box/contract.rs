@@ -15,7 +15,30 @@ pub const BOX_INPUTS_MODE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor
     default: None,
     description: "Box mode token ('on'|'off').",
 }];
-pub const BOX_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+pub const BOX_INPUTS_AX: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "ax",
+    ty: BuiltinParamType::AxesHandle,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Target axes or uiaxes handle.",
+}];
+pub const BOX_INPUTS_AX_MODE: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "ax",
+        ty: BuiltinParamType::AxesHandle,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Target axes or uiaxes handle.",
+    },
+    BuiltinParamDescriptor {
+        name: "mode",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Box mode token ('on'|'off').",
+    },
+];
+pub const BOX_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "enabled = box()",
         inputs: &BOX_INPUTS_NONE,
@@ -24,6 +47,16 @@ pub const BOX_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
     BuiltinSignatureDescriptor {
         label: "enabled = box(mode)",
         inputs: &BOX_INPUTS_MODE,
+        outputs: &BOX_OUTPUT_ENABLED,
+    },
+    BuiltinSignatureDescriptor {
+        label: "enabled = box(ax)",
+        inputs: &BOX_INPUTS_AX,
+        outputs: &BOX_OUTPUT_ENABLED,
+    },
+    BuiltinSignatureDescriptor {
+        label: "enabled = box(ax, mode)",
+        inputs: &BOX_INPUTS_AX_MODE,
         outputs: &BOX_OUTPUT_ENABLED,
     },
 ];

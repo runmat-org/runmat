@@ -114,7 +114,32 @@ const XLINE_INPUTS_COORD_PROPS: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-const XLINE_SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
+const XLINE_INPUTS_AX_COORD_PROPS: [BuiltinParamDescriptor; 3] = [
+    BuiltinParamDescriptor {
+        name: "ax",
+        ty: BuiltinParamType::AxesHandle,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Target axes or uiaxes handle.",
+    },
+    BuiltinParamDescriptor {
+        name: "x",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "X-coordinate scalar or numeric vector of vertical line positions.",
+    },
+    BuiltinParamDescriptor {
+        name: "props",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description:
+            "Style arguments and Name/Value pairs (Color, LineWidth, LineStyle, LabelOrientation, Visible).",
+    },
+];
+
+const XLINE_SIGNATURES: [BuiltinSignatureDescriptor; 10] = [
     BuiltinSignatureDescriptor {
         label: "h = xline(x)",
         inputs: &XLINE_INPUTS_COORD,
@@ -153,6 +178,16 @@ const XLINE_SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
     BuiltinSignatureDescriptor {
         label: "xline(x, Name, Value, ...)",
         inputs: &XLINE_INPUTS_COORD_PROPS,
+        outputs: &[],
+    },
+    BuiltinSignatureDescriptor {
+        label: "h = xline(ax, x, ___)",
+        inputs: &XLINE_INPUTS_AX_COORD_PROPS,
+        outputs: &XLINE_OUTPUT_HANDLES,
+    },
+    BuiltinSignatureDescriptor {
+        label: "xline(ax, x, ___)",
+        inputs: &XLINE_INPUTS_AX_COORD_PROPS,
         outputs: &[],
     },
 ];
