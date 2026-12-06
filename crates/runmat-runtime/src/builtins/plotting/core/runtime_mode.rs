@@ -5,7 +5,7 @@ pub enum RuntimePlottingMode {
     Static,
 }
 
-#[cfg(feature = "gui")]
+#[cfg(runmat_native_gui)]
 pub fn set_runtime_plotting_mode(mode: RuntimePlottingMode) {
     let mapped = match mode {
         RuntimePlottingMode::Auto => super::engine::native::RuntimePlottingMode::Auto,
@@ -15,5 +15,5 @@ pub fn set_runtime_plotting_mode(mode: RuntimePlottingMode) {
     super::engine::native::set_runtime_plotting_mode(mapped);
 }
 
-#[cfg(not(feature = "gui"))]
+#[cfg(not(runmat_native_gui))]
 pub fn set_runtime_plotting_mode(_mode: RuntimePlottingMode) {}

@@ -194,13 +194,23 @@ fn write_unicode_decimal_ranges() {
 /// presenter, app surfaces, their input routes and editors. The browser build
 /// (`wasm32` with `plot-web`) has it, and a native embedding host selects it
 /// with `surface-host`. Code gated on it must stay free of browser-only APIs.
+///
+/// `runmat_native_gui` selects the CLI's native window path: `gui` on a
+/// non-`wasm32` target without the surface host. When a native embedding
+/// host selects the surface host, the surface host owns Figures and app
+/// surfaces, so the native window path does not compile alongside it, even
+/// when both features are on (as in `--all-features` builds).
 fn emit_surface_host_cfg() {
     println!("cargo:rustc-check-cfg=cfg(runmat_surface_host)");
+    println!("cargo:rustc-check-cfg=cfg(runmat_native_gui)");
     let wasm = env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch == "wasm32");
-    if (wasm && env::var_os("CARGO_FEATURE_PLOT_WEB").is_some())
-        || env::var_os("CARGO_FEATURE_SURFACE_HOST").is_some()
-    {
+    let surface_host = (wasm && env::var_os("CARGO_FEATURE_PLOT_WEB").is_some())
+        || env::var_os("CARGO_FEATURE_SURFACE_HOST").is_some();
+    if surface_host {
         println!("cargo:rustc-cfg=runmat_surface_host");
+    }
+    if !wasm && !surface_host && env::var_os("CARGO_FEATURE_GUI").is_some() {
+        println!("cargo:rustc-cfg=runmat_native_gui");
     }
 }
 

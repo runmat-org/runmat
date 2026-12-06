@@ -6,7 +6,7 @@ pub(crate) use capability::ensure_png_export_available;
 #[cfg(all(test, not(feature = "plot-core")))]
 pub(crate) use capability::PngExportUnavailable;
 
-#[cfg(not(any(feature = "gui", runmat_surface_host)))]
+#[cfg(not(any(runmat_native_gui, runmat_surface_host)))]
 use super::common::ERR_PLOTTING_UNAVAILABLE;
 use super::state::{clone_figure, FigureHandle};
 use thiserror::Error;
@@ -44,12 +44,12 @@ fn engine_error_with_source(
 
 #[cfg(not(runmat_surface_host))]
 pub fn render_figure(handle: FigureHandle, figure: Figure) -> BuiltinResult<String> {
-    #[cfg(feature = "gui")]
+    #[cfg(runmat_native_gui)]
     {
         native::render(handle, figure)
     }
 
-    #[cfg(not(feature = "gui"))]
+    #[cfg(not(runmat_native_gui))]
     {
         let _ = handle;
         let _ = figure;
@@ -486,7 +486,7 @@ fn surface_plot_camera_to_core_camera(
     camera
 }
 
-#[cfg(feature = "gui")]
+#[cfg(runmat_native_gui)]
 pub(crate) mod native {
     use super::super::state::{install_figure_observer, FigureEventKind, FigureEventView};
     use super::*;
@@ -607,7 +607,7 @@ pub(crate) mod native {
     }
 }
 
-#[cfg(all(test, feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(all(test, runmat_native_gui))]
 #[path = "engine/native_presentation_tests.rs"]
 mod native_presentation_tests;
 

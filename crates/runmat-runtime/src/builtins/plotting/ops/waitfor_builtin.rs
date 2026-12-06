@@ -131,7 +131,7 @@ async fn route(
     runtime.wait_for_browser_arguments(arguments).await
 }
 
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(runmat_native_gui)]
 async fn route(
     runtime: &RuntimeContext,
     kind: Option<GraphicsReceiverKind>,
@@ -164,10 +164,7 @@ async fn route(
     }
 }
 
-#[cfg(not(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-)))]
+#[cfg(not(any(runmat_native_gui, runmat_surface_host)))]
 async fn route(
     runtime: &RuntimeContext,
     _kind: Option<GraphicsReceiverKind>,
@@ -186,7 +183,7 @@ async fn route(
     .into_runtime_error())
 }
 
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(runmat_native_gui)]
 fn unsupported_object() -> RuntimeError {
     error(
         "RunMat:waitfor:UnsupportedObject",
