@@ -90,11 +90,90 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         request,
         ValueFact::scalar(ValueKindFact::Object(ObjectFact {
             class: None,
-            runtime_class: None,
+            runtime_class: constructed_class(request, entry.identity.name)
+                .map(|class| class.owned()),
             properties: Default::default(),
             properties_complete: false,
             handle_semantics: Some(true),
         })),
         Vec::new(),
     )
+}
+
+/// The MATLAB class a constructor in this family returns. `uibutton` and
+/// `uieditfield` select a class by their literal style argument (`'state'`,
+/// `'numeric'`), which comes first or follows the parent.
+fn constructed_class(
+    request: &CallRequest,
+    name: &str,
+) -> Option<runmat_types::StaticClassIdentity> {
+    use runmat_types::standard;
+    let style_is = |wanted: &str| {
+        (0..2).any(|index| {
+            request
+                .literals
+                .literal_string_at(index)
+                .is_some_and(|style| style.eq_ignore_ascii_case(wanted))
+        })
+    };
+    match name {
+        "uimenu" => Some(standard::UI_MENU),
+        "uicontextmenu" => Some(standard::UI_CONTEXT_MENU),
+        "uistyle" => Some(standard::UI_STYLE),
+        "uibutton" if style_is("state") => Some(standard::UI_STATE_BUTTON),
+        "uieditfield" if style_is("numeric") => Some(standard::UI_NUMERIC_EDIT_FIELD),
+        _ => standard::app_control_graphics_class(name),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use runmat_types::{LiteralContext, LiteralValue, OutputSelection, RequestedOutputCount};
+
+    fn class_of(name: &str, literals: Vec<LiteralValue>) -> String {
+        let entry = crate::public_builtin_catalog_entry_by_name(name).expect("entry");
+        let request = CallRequest {
+            arguments: literals
+                .iter()
+                .map(|_| ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue))
+                .collect(),
+            literals: LiteralContext::new(literals),
+            outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
+        };
+        match &infer(&request, entry).outputs[0].kind {
+            ValueKindFact::Object(object) => object
+                .runtime_class
+                .as_ref()
+                .expect("class")
+                .display_name()
+                .to_string(),
+            other => panic!("{name} returned {other:?}"),
+        }
+    }
+
+    #[test]
+    fn each_constructor_returns_its_matlab_class() {
+        for (name, class) in [
+            ("uigridlayout", "matlab.ui.container.GridLayout"),
+            ("uipanel", "matlab.ui.container.Panel"),
+            ("uitabgroup", "matlab.ui.container.TabGroup"),
+            ("uitab", "matlab.ui.container.Tab"),
+            ("uibuttongroup", "matlab.ui.container.ButtonGroup"),
+            ("uilabel", "matlab.ui.control.Label"),
+            ("uibutton", "matlab.ui.control.Button"),
+            ("uicheckbox", "matlab.ui.control.CheckBox"),
+            ("uieditfield", "matlab.ui.control.EditField"),
+            ("uicontrol", "matlab.ui.control.UIControl"),
+            ("uimenu", "matlab.ui.container.Menu"),
+            ("uicontextmenu", "matlab.ui.container.ContextMenu"),
+            ("uistyle", "matlab.ui.style.Style"),
+        ] {
+            assert_eq!(class_of(name, Vec::new()), class, "{name}");
+        }
+        assert_eq!(
+            class_of("uibutton", vec![LiteralValue::String("state".into())]),
+            "matlab.ui.control.StateButton"
+        );
+    }
 }

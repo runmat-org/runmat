@@ -27,9 +27,24 @@ fn trailing_dot_recovers_before_eof_separators_and_closers() {
         "s.a = 1;\ns.;\n",
         "s.a = 1;\nx = s.a.\n",
         "s.a = 1;\nc = {s.};\n",
+        "s.a = 1;\ndisp(s.)\n",
+        "s.a = 1;\ndisp(s.);\n",
+        "s.a = 1;\nfprintf('%d\\n', s.)\n",
     ] {
         assert_eq!(recover(source).incomplete_member_dots.len(), 1, "{source}");
     }
+}
+
+#[test]
+fn a_call_argument_reports_its_dot_once() {
+    // `disp(s.)` is first tried as an assignment target and then parsed as a
+    // call; the abandoned attempt must not leave a second copy of the dot.
+    let source = "s.a = 1;\ndisp(s.)\ny = 2;\n";
+    let recovered = recover(source);
+    assert_eq!(recovered.program.body.len(), 3);
+    assert_eq!(recovered.incomplete_member_dots.len(), 1);
+    let dot = recovered.incomplete_member_dots[0];
+    assert_eq!(dot.start, source.find("s.)").unwrap() + 1);
 }
 
 #[test]

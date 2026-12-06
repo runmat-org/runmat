@@ -12,6 +12,7 @@ pub mod semantic;
 pub mod semantic_tokens;
 pub mod m_imports;
 pub mod material_fixes;
+pub(crate) mod members;
 pub mod suggestion_fixes;
 pub mod unit_fixes;
 #[cfg(all(test, not(target_arch = "wasm32")))]

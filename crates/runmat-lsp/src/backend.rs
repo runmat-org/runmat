@@ -3,11 +3,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::core::analysis::{
-    analyze_document_with_compat_and_source, completion_at, definition_locations_at,
+    analyze_document_with_compat_and_source, completion_with_last_good, definition_locations_at,
     diagnostics_for_document, document_symbols, formatting_edits, function_definitions_in_document,
-    function_references_in_document, hover_at, quick_information_at, references_locations_at,
-    rename_subject_at, rename_subject_has_collision, semantic_document_facts, semantic_tokens_full,
-    semantic_tokens_legend, signature_help_at, CompatMode, DocumentAnalysis,
+    function_references_in_document, hover_with_last_good, quick_information_at,
+    references_locations_at, rename_subject_at, rename_subject_has_collision,
+    semantic_document_facts, semantic_tokens_full, semantic_tokens_legend, signature_help_at,
+    CompatMode, DocumentAnalysis, LastGoodAnalysis,
 };
 use crate::core::design::DesignDocumentAnalysis;
 use crate::core::fea::FeaDocumentAnalysis;
@@ -58,6 +59,9 @@ struct DocumentState {
     text: String,
     version: Option<i32>,
     analysis: Option<DocumentAnalysis>,
+    /// The last analysis with a semantic model, for completion and hover
+    /// while the current text does not parse.
+    last_good: Option<std::sync::Arc<LastGoodAnalysis>>,
     fea_analysis: Option<FeaDocumentAnalysis>,
     design_analysis: Option<DesignDocumentAnalysis>,
 }
@@ -245,6 +249,7 @@ impl RunMatLanguageServer {
             let mut state = self.state.write().await;
             let doc = state.documents.get_mut(uri)?;
             doc.analysis = Some(analysis.clone());
+            doc.last_good = LastGoodAnalysis::retain(doc.last_good.take(), &text, &analysis);
             if let Some(cache) = state.project_cache.as_mut() {
                 if let Some(path) = uri_to_path(uri) {
                     if cache.files.contains_key(&path) {
@@ -567,7 +572,7 @@ impl LanguageServer for RunMatLanguageServer {
             )),
             completion_provider: Some(CompletionOptions {
                 resolve_provider: Some(false),
-                trigger_characters: None,
+                trigger_characters: Some(vec![".".to_string()]),
                 all_commit_characters: None,
                 completion_item: None,
                 work_done_progress_options: Default::default(),
@@ -645,12 +650,13 @@ impl LanguageServer for RunMatLanguageServer {
             return Ok(design.hover(&position));
         }
 
-        let (text, analysis, fea_analysis) = {
+        let (text, analysis, last_good, fea_analysis) = {
             let state = self.state.read().await;
             match state.documents.get(&uri) {
                 Some(doc) => (
                     doc.text.clone(),
                     doc.analysis.clone(),
+                    doc.last_good.clone(),
                     doc.fea_analysis.clone(),
                 ),
                 None => return Ok(None),
@@ -665,11 +671,12 @@ impl LanguageServer for RunMatLanguageServer {
             return Ok(Some(hover));
         }
 
-        let Some(analysis) = analysis else {
-            return Ok(None);
-        };
-
-        Ok(hover_at(&text, &analysis, &position))
+        Ok(hover_with_last_good(
+            &text,
+            analysis.as_ref(),
+            last_good.as_deref(),
+            &position,
+        ))
     }
 
     async fn completion(&self, params: CompletionParams) -> RpcResult<Option<CompletionResponse>> {
@@ -681,12 +688,13 @@ impl LanguageServer for RunMatLanguageServer {
             )));
         }
 
-        let (text, analysis, fea_analysis) = {
+        let (text, analysis, last_good, fea_analysis) = {
             let state = self.state.read().await;
             match state.documents.get(&uri) {
                 Some(doc) => (
                     doc.text.clone(),
                     doc.analysis.clone(),
+                    doc.last_good.clone(),
                     doc.fea_analysis.clone(),
                 ),
                 None => return Ok(None),
@@ -702,12 +710,11 @@ impl LanguageServer for RunMatLanguageServer {
             return Ok(Some(CompletionResponse::Array(imported)));
         }
 
-        let Some(analysis) = analysis else {
-            return Ok(None);
-        };
-
-        Ok(Some(CompletionResponse::Array(completion_at(
-            &text, &analysis, &position,
+        Ok(Some(CompletionResponse::Array(completion_with_last_good(
+            &text,
+            analysis.as_ref(),
+            last_good.as_deref(),
+            &position,
         ))))
     }
 

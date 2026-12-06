@@ -12,10 +12,12 @@ use std::sync::Once;
 use wasm_bindgen::prelude::*;
 
 use crate::core::analysis::{
-    analyze_document_with_compat_and_source_async, completion_at, definition_locations_at_async,
-    diagnostics_for_document, document_symbols as core_document_symbols, formatting_edits,
-    hover_at, quick_information_at, references_locations_at_async, semantic_document_facts,
+    analyze_document_with_compat_and_source_async, completion_with_last_good,
+    definition_locations_at_async, diagnostics_for_document,
+    document_symbols as core_document_symbols, formatting_edits, hover_with_last_good,
+    quick_information_at, references_locations_at_async, semantic_document_facts,
     semantic_tokens_full, semantic_tokens_lexical, signature_help_at, CompatMode, DocumentAnalysis,
+    LastGoodAnalysis,
 };
 use crate::core::design::{
     design_dependencies, design_dialect, DesignDocumentAnalysis, DesignFiles, DesignValues,
@@ -43,6 +45,10 @@ struct DocEntry {
     text: String,
     lexical_tokens: lsp_types::SemanticTokens,
     analysis: Option<DocumentAnalysis>,
+    /// The last analysis with a semantic model, kept across edits so
+    /// completion and hover answer before the next analysis lands and while
+    /// the text does not parse.
+    last_good: Option<std::sync::Arc<LastGoodAnalysis>>,
     fea_analysis: Option<FeaDocumentAnalysis>,
     fea_error: Option<String>,
     design_analysis: Option<DesignDocumentAnalysis>,
@@ -125,7 +131,10 @@ pub fn workspace_changed() {
 fn invalidate_source_analyses() {
     DOCS.with(|store| {
         for entry in store.borrow_mut().docs.values_mut() {
-            entry.analysis = None;
+            if let Some(analysis) = entry.analysis.take() {
+                entry.last_good =
+                    LastGoodAnalysis::retain(entry.last_good.take(), &entry.text, &analysis);
+            }
         }
     });
 }
@@ -298,7 +307,12 @@ pub fn update_document_lexical(
         })
     };
     DOCS.with(|d| {
-        d.borrow_mut().docs.insert(
+        let mut store = d.borrow_mut();
+        let last_good = store
+            .docs
+            .get(&uri)
+            .and_then(|prior| prior.last_good.clone());
+        store.docs.insert(
             uri,
             DocEntry {
                 version,
@@ -306,6 +320,7 @@ pub fn update_document_lexical(
                 text,
                 lexical_tokens: lexical_tokens.clone(),
                 analysis: None,
+                last_good,
                 fea_analysis: None,
                 fea_error: None,
                 design_analysis: None,
@@ -406,6 +421,10 @@ pub async fn analyze_document(uri: String, version: u64) -> Result<JsValue, JsVa
         }
         if WORKSPACE_REVISION.with(Cell::get) != workspace_revision {
             return false;
+        }
+        if let Some(analysis) = analysis.as_ref() {
+            current.last_good =
+                LastGoodAnalysis::retain(current.last_good.take(), &current.text, analysis);
         }
         current.analysis = analysis;
         current.fea_analysis = fea_analysis;
@@ -634,15 +653,16 @@ pub fn completion(_uri: String, _line: u32, _character: u32) -> Result<JsValue, 
             items: imported,
         });
     }
-    let Some(analysis) = doc.analysis.as_ref() else {
-        return to_js(&CompletionList {
-            is_incomplete: true,
-            items: Vec::new(),
-        });
-    };
-    let items = completion_at(&doc.text, analysis, &position);
+    let items = completion_with_last_good(
+        &doc.text,
+        doc.analysis.as_ref(),
+        doc.last_good.as_deref(),
+        &position,
+    );
+    // Without a current analysis the list may lack names typed since the
+    // last good one; ask again on the next keystroke.
     let list = CompletionList {
-        is_incomplete: false,
+        is_incomplete: doc.analysis.is_none(),
         items,
     };
     to_js(&list)
@@ -669,10 +689,12 @@ pub fn hover(_uri: String, _line: u32, _character: u32) -> Result<JsValue, JsVal
     if let Some(hover) = m_imports::hover(&_uri, &doc.text, &position) {
         return to_js(&hover);
     }
-    let Some(analysis) = doc.analysis.as_ref() else {
-        return Ok(JsValue::NULL);
-    };
-    let result = hover_at(&doc.text, analysis, &position);
+    let result = hover_with_last_good(
+        &doc.text,
+        doc.analysis.as_ref(),
+        doc.last_good.as_deref(),
+        &position,
+    );
     match result {
         Some(h) => to_js(&h),
         None => Ok(JsValue::NULL),

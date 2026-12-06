@@ -94,6 +94,20 @@ impl Parser {
         self.tokens.get(self.pos + offset).map(|t| &t.token)
     }
 
+    /// Return to an earlier token after a speculative parse. Incomplete
+    /// member dots recorded past that token belong to the abandoned attempt,
+    /// so they are dropped; the parse that follows records them again.
+    pub(super) fn backtrack_to(&mut self, pos: usize) {
+        self.pos = pos;
+        let resume_at = self
+            .tokens
+            .get(pos)
+            .map(|t| t.position)
+            .unwrap_or(self.input.len());
+        self.incomplete_member_dots
+            .retain(|dot| dot.start < resume_at);
+    }
+
     pub(super) fn next(&mut self) -> Option<TokenInfo> {
         if self.pos < self.tokens.len() {
             let info = self.tokens[self.pos].clone();

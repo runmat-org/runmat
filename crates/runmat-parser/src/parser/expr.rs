@@ -737,23 +737,23 @@ impl Parser {
         loop {
             self.skip_newlines();
             let Some(token) = self.next() else {
-                self.pos = checkpoint;
+                self.backtrack_to(checkpoint);
                 return Ok(None);
             };
             let field_name = if token.token.can_be_identifier() {
                 token.lexeme
             } else {
-                self.pos = checkpoint;
+                self.backtrack_to(checkpoint);
                 return Ok(None);
             };
             if !self.consume(&Token::Assign) {
-                self.pos = checkpoint;
+                self.backtrack_to(checkpoint);
                 return Ok(None);
             }
             let value = match self.parse_nested_expr() {
                 Ok(value) => value,
                 Err(_) => {
-                    self.pos = checkpoint;
+                    self.backtrack_to(checkpoint);
                     return Ok(None);
                 }
             };
@@ -766,7 +766,7 @@ impl Parser {
 
         self.skip_newlines();
         if !self.consume(&Token::RBrace) {
-            self.pos = checkpoint;
+            self.backtrack_to(checkpoint);
             return Ok(None);
         }
 

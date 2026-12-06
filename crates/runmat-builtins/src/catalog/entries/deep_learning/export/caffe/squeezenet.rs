@@ -152,7 +152,9 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let result = ValueFact::proven(
         ValueKindFact::Object(ObjectFact {
             class: None,
-            runtime_class: None,
+            // SqueezeNet's Fire modules branch and concatenate, so the
+            // imported network is always a DAGNetwork.
+            runtime_class: Some(runmat_types::standard::DAG_NETWORK.owned()),
             properties: Default::default(),
             properties_complete: false,
             handle_semantics: Some(false),

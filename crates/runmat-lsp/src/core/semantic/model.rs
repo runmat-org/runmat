@@ -56,7 +56,10 @@ pub struct VariableSymbol {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum VariableKind {
+    /// Declared with `global name`.
     Global,
+    /// A script or base-workspace variable.
+    Workspace,
     Parameter,
     Output,
     Local,
@@ -66,9 +69,29 @@ impl VariableKind {
     pub fn as_label(&self) -> &'static str {
         match self {
             Self::Global => "global",
+            Self::Workspace => "variable",
             Self::Parameter => "parameter",
             Self::Output => "output",
             Self::Local => "local",
+        }
+    }
+
+    /// The sentence a hover adds under the type, if any.
+    pub fn hover_note(&self) -> Option<&'static str> {
+        match self {
+            Self::Global => {
+                Some("Global variable, shared by every workspace that declares it with `global`.")
+            }
+            Self::Workspace => Some("Script variable in the base workspace."),
+            Self::Parameter | Self::Output | Self::Local => None,
+        }
+    }
+
+    fn of_binding(binding: &runmat_hir::HirBinding, otherwise: Self) -> Self {
+        if matches!(binding.storage, runmat_hir::BindingStorage::Global) {
+            Self::Global
+        } else {
+            otherwise
         }
     }
 }
@@ -128,7 +151,7 @@ pub(crate) fn build(
             VariableSymbol {
                 name: binding.name.0.clone(),
                 binding: binding.id,
-                kind: VariableKind::Global,
+                kind: VariableKind::of_binding(binding, VariableKind::Workspace),
                 declared_span: span_to_text_range(binding.declared_span, text.len()),
             },
         );
@@ -241,7 +264,7 @@ fn insert_bindings(
             .or_insert_with(|| VariableSymbol {
                 name: binding.name.0.clone(),
                 binding: *binding_id,
-                kind,
+                kind: VariableKind::of_binding(binding, kind),
                 declared_span: span_to_text_range(binding.declared_span, text_len),
             });
     }

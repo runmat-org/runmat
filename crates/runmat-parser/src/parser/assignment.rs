@@ -119,12 +119,12 @@ impl Parser {
             let base_token = self.next().unwrap();
             self.parse_lvalue_base_with_postfix(base_token)?
         } else {
-            self.pos = save;
+            self.backtrack_to(save);
             return Ok(None);
         };
 
         if !self.consume(&Token::Assign) {
-            self.pos = save;
+            self.backtrack_to(save);
             return Ok(None);
         }
 
@@ -145,7 +145,7 @@ impl Parser {
             }
             Expr::Ident(v, _) => Stmt::Assign(v, rhs, false, stmt_span),
             _ => {
-                self.pos = save;
+                self.backtrack_to(save);
                 return Ok(None);
             }
         };

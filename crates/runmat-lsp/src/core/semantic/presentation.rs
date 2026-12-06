@@ -19,7 +19,7 @@ pub fn format_variable_hover(
     name: &str,
     kind: &str,
     fact: Option<&ValueFact>,
-    global: bool,
+    note: Option<&str>,
 ) -> String {
     let mut output = String::new();
     let _ = writeln!(
@@ -27,8 +27,8 @@ pub fn format_variable_hover(
         "```runmat\n{kind} {name}: {}\n```",
         format_fact(fact)
     );
-    if global {
-        let _ = writeln!(output, "Global variable available across the workspace.");
+    if let Some(note) = note {
+        let _ = writeln!(output, "{note}");
     }
     output
 }
@@ -129,7 +129,7 @@ mod tests {
             runmat_types::StorageFact::Dense,
         );
 
-        let hover = format_variable_hover("x", "workspace", Some(&fact), false);
+        let hover = format_variable_hover("x", "workspace", Some(&fact), None);
 
         assert!(hover.contains("workspace x: double [2 x 3]"));
         assert!(!hover.contains("Storage"));

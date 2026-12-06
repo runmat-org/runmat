@@ -84,7 +84,7 @@ pub fn analyze_document_with_compat_and_source(
     if !known_project_symbols.is_empty() {
         lowering_context = lowering_context.with_known_project_symbols(&known_project_symbols);
     }
-    let mut frontend = runmat_static_analysis::frontend::analyze_source_with_catalog(
+    let mut frontend = runmat_static_analysis::frontend::analyze_editor_source_with_catalog(
         text,
         compat,
         &lowering_context,
@@ -114,7 +114,7 @@ pub async fn analyze_document_with_compat_and_source_async(
     if !known_project_symbols.is_empty() {
         lowering_context = lowering_context.with_known_project_symbols(&known_project_symbols);
     }
-    let mut frontend = runmat_static_analysis::frontend::analyze_source_with_catalog(
+    let mut frontend = runmat_static_analysis::frontend::analyze_editor_source_with_catalog(
         text,
         compat,
         &lowering_context,
@@ -286,11 +286,141 @@ pub fn completion_at(
     analysis: &DocumentAnalysis,
     position: &Position,
 ) -> Vec<CompletionItem> {
-    if let Some(semantic) = &analysis.semantic {
-        completion_from_semantic(semantic, position_to_offset(text, position))
-    } else {
-        Vec::new()
+    completion_with_last_good(text, Some(analysis), None, position)
+}
+
+/// The last analysis of a document that produced a semantic model, and the
+/// text it analyzed. While the current text does not parse, completion and
+/// hover answer from it with the cursor mapped through the edit.
+#[derive(Clone)]
+pub struct LastGoodAnalysis {
+    pub text: String,
+    pub analysis: DocumentAnalysis,
+}
+
+impl LastGoodAnalysis {
+    /// Keep `analysis` when it has a semantic model; otherwise keep `prior`.
+    pub fn retain(
+        prior: Option<std::sync::Arc<Self>>,
+        text: &str,
+        analysis: &DocumentAnalysis,
+    ) -> Option<std::sync::Arc<Self>> {
+        if analysis.semantic.is_some() {
+            Some(std::sync::Arc::new(Self {
+                text: text.to_string(),
+                analysis: analysis.clone(),
+            }))
+        } else {
+            prior
+        }
     }
+
+    /// Map an offset in `current` text to this analysis's text. Text before
+    /// the edit keeps its offset, text after it shifts by the edit's length
+    /// change, and an offset inside the edit maps to the edit's start.
+    pub fn map_offset(&self, current: &str, offset: usize) -> usize {
+        let old = self.text.as_bytes();
+        let new = current.as_bytes();
+        let offset = offset.min(new.len());
+        let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+        let max_suffix = old.len().min(new.len()) - prefix;
+        let suffix = old
+            .iter()
+            .rev()
+            .zip(new.iter().rev())
+            .take(max_suffix)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let mapped = if offset <= prefix {
+            offset
+        } else if offset >= new.len() - suffix {
+            old.len() - (new.len() - offset)
+        } else {
+            prefix
+        };
+        let mut mapped = mapped.min(self.text.len());
+        while !self.text.is_char_boundary(mapped) {
+            mapped -= 1;
+        }
+        mapped
+    }
+}
+
+/// Completion at `position` in `text`. When `analysis` is missing (not yet
+/// run for this text) or has no semantic model (the text does not parse),
+/// names, types and members come from `last_good`.
+pub fn completion_with_last_good(
+    text: &str,
+    analysis: Option<&DocumentAnalysis>,
+    last_good: Option<&LastGoodAnalysis>,
+    position: &Position,
+) -> Vec<CompletionItem> {
+    let offset = position_to_offset(text, position);
+    let current = analysis.filter(|analysis| analysis.semantic.is_some());
+    let to_model = |at: usize| match (current, last_good) {
+        (None, Some(good)) => good.map_offset(text, at),
+        _ => at,
+    };
+    let (semantic, lowering, model_offset) = match (current, last_good) {
+        (Some(analysis), _) => (
+            analysis.semantic.as_ref(),
+            analysis.lowering.as_ref(),
+            offset,
+        ),
+        (None, Some(good)) => (
+            good.analysis.semantic.as_ref(),
+            good.analysis.lowering.as_ref(),
+            good.map_offset(text, offset),
+        ),
+        (None, None) => (None, None, offset),
+    };
+    let lexed;
+    let tokens = match analysis {
+        Some(analysis) => analysis.tokens.as_slice(),
+        None => {
+            lexed = tokenize_detailed(text);
+            lexed.as_slice()
+        }
+    };
+    if let Some(access) = super::members::member_access_at(tokens, offset) {
+        // The constructor lookup reads the current text's statements, so an
+        // assignment typed since the last good analysis still counts.
+        return super::members::member_completions(
+            &access,
+            semantic,
+            lowering,
+            tokens,
+            offset,
+            to_model(access.start),
+        );
+    }
+    match semantic {
+        Some(semantic) => completion_from_semantic(semantic, model_offset),
+        None => Vec::new(),
+    }
+}
+
+/// Hover at `position`. While `analysis` is missing or the text does not
+/// parse, variable hovers come from `last_good` at the mapped offset.
+pub fn hover_with_last_good(
+    text: &str,
+    analysis: Option<&DocumentAnalysis>,
+    last_good: Option<&LastGoodAnalysis>,
+    position: &Position,
+) -> Option<Hover> {
+    if analysis.is_none_or(|analysis| analysis.semantic.is_none()) {
+        if let Some(good) = last_good {
+            let offset = good.map_offset(text, position_to_offset(text, position));
+            let mapped = offset_to_position(&good.text, offset);
+            if let Some(mut hover) = hover_at(&good.text, &good.analysis, &mapped) {
+                // The range belongs to the older text; the editor uses the
+                // word under the cursor instead.
+                hover.range = None;
+                return Some(hover);
+            }
+        }
+    }
+    hover_at(text, analysis?, position)
 }
 
 pub fn hover_at(text: &str, analysis: &DocumentAnalysis, position: &Position) -> Option<Hover> {
@@ -298,8 +428,27 @@ pub fn hover_at(text: &str, analysis: &DocumentAnalysis, position: &Position) ->
     let token = token_at_offset(&analysis.tokens, offset)?;
     let ident = token.lexeme.clone();
 
-    if let Some(semantic) = analysis.semantic.as_ref() {
-        if let Some(func) = semantic.function_at_offset(offset) {
+    // `ax3` in `ui.ax3` names a member of `ui`, never a variable `ax3`.
+    let member = super::members::member_hover(analysis, token);
+    if let Some(value) = member.as_ref().and_then(|member| member.hover.clone()) {
+        return Some(Hover {
+            contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+                kind: lsp_types::MarkupKind::Markdown,
+                value,
+            }),
+            range: Some(
+                TextRange {
+                    start: token.start,
+                    end: token.end,
+                }
+                .to_lsp_range(text),
+            ),
+        });
+    }
+
+    if let Some(semantic) = analysis.semantic.as_ref().filter(|_| member.is_none()) {
+        let in_function = semantic.function_at_offset(offset);
+        if let Some(func) = in_function {
             if let Some(var) = func.variables.get(&ident) {
                 let fact = semantic
                     .facts
@@ -313,7 +462,7 @@ pub fn hover_at(text: &str, analysis: &DocumentAnalysis, position: &Position) ->
                             &ident,
                             var.kind.as_label(),
                             fact,
-                            false,
+                            var.kind.hover_note(),
                         ),
                     }),
                     range: Some(
@@ -327,7 +476,12 @@ pub fn hover_at(text: &str, analysis: &DocumentAnalysis, position: &Position) ->
             }
         }
 
-        if let Some(glob) = semantic.globals.get(&ident) {
+        // Script variables are not in scope inside a function body.
+        if let Some(glob) = semantic
+            .globals
+            .get(&ident)
+            .filter(|_| in_function.is_none())
+        {
             let fact = semantic
                 .facts
                 .as_ref()
@@ -340,7 +494,7 @@ pub fn hover_at(text: &str, analysis: &DocumentAnalysis, position: &Position) ->
                         &ident,
                         glob.kind.as_label(),
                         fact,
-                        true,
+                        glob.kind.hover_note(),
                     ),
                 }),
                 range: Some(

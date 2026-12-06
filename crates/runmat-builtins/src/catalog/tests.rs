@@ -588,6 +588,9 @@ fn catalog_entries_keep_domain_modules_out_of_the_root() {
 #[path = "tests/topology.rs"]
 mod topology;
 
+#[path = "tests/object_classes.rs"]
+mod object_classes;
+
 #[test]
 fn catalog_entry_families_own_registration_without_domain_builtin_lists() {
     use topology::declares_catalog_entry;
