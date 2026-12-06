@@ -1677,6 +1677,185 @@ impl RuntimeGraphicsFlushOperation for Paint {
     }
 }
 
+/// An app callback that plots into its own Figure (the Figure's scene
+/// advances through an ordinary registry transaction, as `surf(ax, ...)`
+/// does) and then updates a control keeps its authority. Each later gesture
+/// runs its callback; the session never records an indeterminate invocation.
+#[test]
+fn app_callbacks_that_plot_into_their_figure_run_on_every_gesture() {
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let limit = std::num::NonZeroUsize::new(8).unwrap();
+        let queue = RuntimeGraphicsCallbackQueue::new_for_selected(&runtime, limit, limit);
+        let host = Rc::new(Host {
+            lazy_surface: Some(Rc::new(LazySurface::default())),
+            ..Host::default()
+        });
+        let runtime = runtime.with_service_ports(
+            RuntimeServicePorts::default()
+                .with_graphics_presentation(host.clone())
+                .with_graphics_callback_queue(queue.downgrade()),
+        );
+        let _scope = runtime.enter();
+        let parent =
+            futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            ))
+            .unwrap();
+        let control = futures::executor::block_on(create(
+            &runtime,
+            parent.value(),
+            AppControlFrame::defaults(0, AppControlKind::StateButton { value: true }),
+        ))
+        .unwrap();
+        let control_selection = selected(control.value());
+        let handle = control_selection.figure_handle();
+        let received = Rc::new(Cell::new(0_u32));
+        let ingress = attach_button_response(&runtime, control.value(), {
+            let received = received.clone();
+            let control = control.value().clone();
+            Rc::new(move |callback, _event, _payload| {
+                let received = received.clone();
+                let control = control.clone();
+                Box::pin(async move {
+                    // A plotting builtin's own registry transaction.
+                    {
+                        let mut guard = registry();
+                        let _ = get_state_mut(&mut guard, handle);
+                    }
+                    let count = received.get() + 1;
+                    set(
+                        Some(&callback),
+                        &selected(&control),
+                        FunctionArgumentView::from_slice(&[
+                            Value::string("Text"),
+                            Value::string(format!("run {count}")),
+                        ]),
+                        "test",
+                    )
+                    .await?;
+                    received.set(count);
+                    Ok(GraphicsCallbackResult::Completed)
+                })
+            })
+        })
+        .unwrap();
+        for expected in 1..=3_u32 {
+            let scene = {
+                let guard = registry();
+                control_selection.validate(&guard).unwrap().scene_lease.clone()
+            };
+            let event = GraphicsCallbackHostEvent {
+                figure: handle.as_u32(),
+                kind: GraphicsCallbackKind::AppButtonValueChanged,
+                position: None,
+            };
+            let payload = GraphicsCallbackRolePayload::AppButton {
+                figure: control_selection.figure_receiver().clone(),
+                scene,
+                control: control_selection.receiver().clone(),
+                choice: None,
+            };
+            let receipt = ingress.request_bound(event, payload).unwrap();
+            futures::executor::block_on(queue.process()).unwrap();
+            assert_eq!(
+                futures::executor::block_on(receipt),
+                Ok(GraphicsCallbackResult::Completed)
+            );
+            assert_eq!(received.get(), expected);
+            assert!(ingress.is_live());
+        }
+        assert_eq!(
+            read(Some(&runtime), &control_selection, Some("Text"), "test").unwrap(),
+            Value::string("run 3")
+        );
+
+        // A classic pop-up menu (`uicontrol(..., 'Style', 'popupmenu')`):
+        // each item pick reaches its callback, which plots and then reads
+        // the picked Value, as `cmapMenu.Callback = update` does.
+        let popup = futures::executor::block_on(create(
+            &runtime,
+            parent.value(),
+            AppControlFrame::defaults(1, AppControlKind::PopupMenu),
+        ))
+        .unwrap();
+        let items = Value::Cell(
+            runmat_value::CellArray::new(
+                ["hot", "turbo", "parula"]
+                    .into_iter()
+                    .map(|name| Value::CharArray(runmat_value::CharArray::new_row(name)))
+                    .collect(),
+                1,
+                3,
+            )
+            .unwrap(),
+        );
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(popup.value()),
+            FunctionArgumentView::from_slice(&[Value::string("String"), items]),
+            "test",
+        ))
+        .unwrap();
+        let picked = Rc::new(RefCell::new(Vec::<Value>::new()));
+        let _popup_ingress = attach_button_response(&runtime, popup.value(), {
+            let picked = picked.clone();
+            let popup = popup.value().clone();
+            Rc::new(move |callback, _event, _payload| {
+                let picked = picked.clone();
+                let popup = popup.clone();
+                Box::pin(async move {
+                    {
+                        let mut guard = registry();
+                        let _ = get_state_mut(&mut guard, handle);
+                    }
+                    let value = read(Some(&callback), &selected(&popup), Some("Value"), "test")?;
+                    picked.borrow_mut().push(value);
+                    Ok(GraphicsCallbackResult::Completed)
+                })
+            })
+        })
+        .unwrap();
+        let popup_selection = selected(popup.value());
+        let GraphicsReceiverKind::AppControl { slot, .. } = popup_selection.receiver().kind()
+        else {
+            panic!("expected a live pop-up menu");
+        };
+        for index in [2_u32, 1] {
+            let scene = {
+                let guard = registry();
+                popup_selection.validate(&guard).unwrap().scene_lease.clone()
+            };
+            let ticket = activation::request_choice_activation(
+                popup_selection.figure_receiver(),
+                &scene,
+                slot,
+                runmat_value::GraphicsAppControlChoice::Item {
+                    index,
+                    toggle: false,
+                    extend: false,
+                },
+            )
+            .unwrap()
+            .expect("a pop-up menu pick reaches its callback");
+            futures::executor::block_on(queue.process()).unwrap();
+            assert_eq!(
+                futures::executor::block_on(ticket),
+                Ok(GraphicsCallbackResult::Completed)
+            );
+        }
+        assert_eq!(
+            *picked.borrow(),
+            vec![Value::Num(3.0), Value::Num(2.0)],
+            "each pick runs the callback with the picked one-based Value"
+        );
+    });
+}
+
 #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
 #[test]
 fn implicit_placement_selects_a_new_figure_only_after_host_completion() {

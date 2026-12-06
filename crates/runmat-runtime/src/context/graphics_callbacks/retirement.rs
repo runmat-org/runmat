@@ -86,8 +86,134 @@ impl RuntimeGraphicsCallbackQueue {
         drop(registrations);
     }
 
+    /// Start a new command on a session whose earlier command left an
+    /// indeterminate callback invocation. That invocation was reported to the
+    /// earlier command and stays unreplayed. Every registration, property
+    /// callback, queued ticket and deferred event admitted before this point
+    /// retires, as `close` retires them, and the session admits new
+    /// registrations again. Returns whether an indeterminate session was
+    /// retired. A healthy session, a closed one, or one with a callback
+    /// frame, drain or execution drive still on its stack is unchanged.
+    pub fn retire_indeterminate_for_new_command(&self) -> bool {
+        if self.is_closed()
+            || !self.0.quarantined.load(Ordering::Acquire)
+            || !self.0.active.borrow().is_empty()
+            || self.0.draining.get()
+            || self.0.driving.get()
+        {
+            return false;
+        }
+        signal_waiters(&self.0.wait_wake);
+        let in_flight = self.0.in_flight.borrow_mut().take();
+        if let Some(state) = &in_flight {
+            let envelope = state.envelope();
+            envelope.claim.retire();
+            if let Some(reply) = &envelope.reply {
+                match state {
+                    InFlight::Ready(_) => {
+                        reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+                        reply.close_started();
+                    }
+                    InFlight::Indeterminate(_) => reply.close_started(),
+                }
+            }
+        }
+        let properties = std::mem::take(&mut *self.0.property_registrations.borrow_mut());
+        let registrations = std::mem::take(&mut *self.0.registrations.borrow_mut());
+        for registration in registrations.values() {
+            registration.live.retire();
+        }
+        for property in &properties {
+            property.owner.live.retire();
+        }
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
+        let deferred = std::mem::take(&mut *self.0.deferred.borrow_mut());
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
+        for entry in &deferred {
+            entry.envelope.claim.retire();
+            if let Some(reply) = &entry.envelope.reply {
+                reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+            }
+        }
+        loop {
+            let received = { self.0.receiver.borrow().try_recv() };
+            let Ok(envelope) = received else {
+                break;
+            };
+            envelope.claim.retire();
+            if let Some(reply) = envelope.reply {
+                reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+            }
+        }
+        // Every claim that could observe the fence has retired, so lifting
+        // it cannot readmit an earlier ingress.
+        self.0.quarantined.store(false, Ordering::Release);
+        drop(in_flight);
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
+        drop(deferred);
+        drop(properties);
+        drop(registrations);
+        true
+    }
+
     pub fn is_closed(&self) -> bool {
         self.0.closed.load(Ordering::Acquire)
+    }
+
+    /// Leave this session with a started callback whose drain was abandoned,
+    /// the state a crashed or dropped callback drive leaves behind.
+    #[cfg(any(test, feature = "interaction-test-hooks"))]
+    pub fn abandon_started_callback_for_testing(
+        &self,
+        selected: RuntimeContext,
+    ) -> Result<(), RuntimeError> {
+        let started = Rc::new(Cell::new(false));
+        let callback: Rc<GraphicsCallbackResponder> = {
+            let started = Rc::clone(&started);
+            Rc::new(move |_| {
+                started.set(true);
+                Box::pin(std::future::pending())
+            })
+        };
+        let (registration, ingress) = self.register_inner(
+            selected,
+            7,
+            GraphicsCallbackKind::PanActionPre,
+            None,
+            callback,
+        )?;
+        ingress
+            .send(GraphicsCallbackHostEvent {
+                figure: 7,
+                kind: GraphicsCallbackKind::PanActionPre,
+                position: None,
+            })
+            .map_err(|_| build_runtime_error("test event was not admitted").build())?;
+        let mut processing = Box::pin(self.process());
+        // Cooperation checkpoints may yield before the callback starts.
+        for _ in 0..1024 {
+            let polled = futures::executor::block_on(futures::future::poll_fn(|context| {
+                std::task::Poll::Ready(std::future::Future::poll(processing.as_mut(), context))
+            }));
+            if polled.is_ready() {
+                return Err(build_runtime_error("test callback did not stay pending").build());
+            }
+            if started.get() {
+                break;
+            }
+        }
+        if !started.get() {
+            return Err(build_runtime_error("test callback did not start").build());
+        }
+        drop(processing);
+        drop(registration);
+        Ok(())
+    }
+
+    /// Whether this session admits a new callback registration now.
+    #[cfg(any(test, feature = "interaction-test-hooks"))]
+    pub fn registration_admission_for_testing(&self) -> Result<(), RuntimeError> {
+        self.require_registration_admission()
     }
 }
 
@@ -177,6 +303,63 @@ mod tests {
                 .identifier(),
             Some("RunMat:graphics:CallbackSessionRetired")
         );
+    }
+
+    #[test]
+    fn new_command_retires_an_indeterminate_session_and_admits_registrations() {
+        let owner = queue();
+        assert!(
+            !owner.retire_indeterminate_for_new_command(),
+            "a healthy session keeps its registrations"
+        );
+        owner.abandon_started_callback_for_testing(selected()).unwrap();
+        assert_eq!(
+            futures::executor::block_on(owner.process())
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:graphics:CallbackIndeterminate"),
+            "the abandoned invocation stays indeterminate for its own command"
+        );
+        assert_eq!(
+            owner
+                .registration_admission_for_testing()
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:graphics:CallbackIndeterminate")
+        );
+        let calls = Rc::new(Cell::new(0));
+        let earlier: Rc<GraphicsCallbackResponder> = Rc::new(|_| {
+            Box::pin(async { Ok(GraphicsCallbackResult::Completed) })
+        });
+        assert!(owner
+            .register_response(selected(), 7, GraphicsCallbackKind::PanActionPre, earlier)
+            .is_err());
+
+        assert!(owner.retire_indeterminate_for_new_command());
+        assert!(!owner.is_closed());
+        owner.registration_admission_for_testing().unwrap();
+        futures::executor::block_on(owner.process()).unwrap();
+        let callback: Rc<GraphicsCallbackResponder> = {
+            let calls = calls.clone();
+            Rc::new(move |_| {
+                calls.set(calls.get() + 1);
+                Box::pin(async { Ok(GraphicsCallbackResult::Completed) })
+            })
+        };
+        let (_registration, ingress) = owner
+            .register_response(selected(), 7, GraphicsCallbackKind::PanActionPre, callback)
+            .unwrap();
+        for expected in 1..=2 {
+            let ticket = ingress.request(event()).unwrap();
+            futures::executor::block_on(owner.process()).unwrap();
+            assert_eq!(
+                futures::executor::block_on(ticket),
+                Ok(GraphicsCallbackResult::Completed)
+            );
+            assert_eq!(calls.get(), expected);
+        }
+        assert!(!owner.retire_indeterminate_for_new_command());
+        assert!(ingress.is_live(), "the new command's callback stays registered");
     }
 
     #[test]

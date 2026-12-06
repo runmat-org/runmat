@@ -454,6 +454,7 @@ impl RunMatSession {
             super::host_services::WebAppExecutionInputPublisher,
         >,
     ) -> crate::abi::ExecutionResponse {
+        self.retire_indeterminate_graphics_callbacks();
         let _admission = self.admit_execution(None);
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -554,6 +555,23 @@ impl RunMatSession {
             Ok(Ok(response)) => response,
             Ok(Err(error)) => failure(error),
             Err(error) => failure(error.into_runtime_error()),
+        }
+    }
+
+    /// A command starts on a callback session that admits registrations.
+    /// When an earlier command left an indeterminate callback invocation
+    /// (already reported to that command), its registrations retire here and
+    /// the new command's `uicontrol` and callback assignments succeed.
+    fn retire_indeterminate_graphics_callbacks(&self) {
+        if self
+            .graphics_callbacks
+            .as_ref()
+            .is_some_and(|queue| queue.retire_indeterminate_for_new_command())
+        {
+            log::warn!(
+                "retired the graphics callbacks of an earlier command that left an \
+                 indeterminate callback invocation"
+            );
         }
     }
 

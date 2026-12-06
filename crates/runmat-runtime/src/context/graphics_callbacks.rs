@@ -898,7 +898,8 @@ impl InFlight {
 
 fn callback_indeterminate(envelope: &Envelope) -> RuntimeError {
     build_runtime_error(format!(
-        "graphics callback may have run before drain abandonment (registration {}, figure {}, kind {:?})",
+        "internal graphics callback state: an earlier callback stopped before it finished, so \
+         this command runs no more graphics callbacks (registration {}, figure {}, kind {:?})",
         envelope.registration, envelope.event.figure, envelope.event.kind
     ))
     .with_identifier("RunMat:graphics:CallbackIndeterminate")
@@ -1084,7 +1085,8 @@ impl RuntimeGraphicsCallbackQueue {
             )
         } else if self.0.quarantined.load(Ordering::Acquire) {
             (
-                "graphics callback session has an indeterminate invocation",
+                "internal graphics callback state: an earlier callback in this command stopped \
+                 before it finished, so this command accepts no new graphics callbacks",
                 "RunMat:graphics:CallbackIndeterminate",
             )
         } else {

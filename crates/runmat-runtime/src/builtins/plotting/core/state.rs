@@ -1782,11 +1782,52 @@ impl<'a> PlotRegistryGuard<'a> {
     }
 }
 
+impl PlotRegistryGuard<'_> {
+    /// A callback's own plotting (`surf`, `title`, `colormap` into an axes of
+    /// its Figure) mints the Figure's next scene in this transaction. The
+    /// running callback's mutation scope follows that successor, so the
+    /// callback still holds its Figure when it returns and its later control
+    /// updates (`label.Text = ...`) admit. A scope that no longer holds the
+    /// predecessor (suspended, retired, or already advanced by an app-control
+    /// write that recorded its own successor) is left unchanged.
+    fn hand_successors_to_running_callback(&self) {
+        let Some(predecessor) = self._scene_transaction_lease.as_ref() else {
+            return;
+        };
+        let Some(scope) = crate::context::legacy::read_active(|runtime| {
+            runtime.and_then(crate::context::RuntimeContext::graphics_callback_mutation)
+        }) else {
+            return;
+        };
+        for predecessor in
+            std::iter::once(predecessor).chain(&self._extra_scene_transaction_leases)
+        {
+            if predecessor.figure() != scope.figure() {
+                continue;
+            }
+            let Some(state) = self
+                .inner
+                .figures
+                .get(&FigureHandle::from(predecessor.figure()))
+            else {
+                continue;
+            };
+            let Some(receiver) = state.figure_receiver.as_ref() else {
+                continue;
+            };
+            if scope.admits(receiver, predecessor) {
+                scope.record_successor(receiver, predecessor, &state.scene_lease);
+            }
+        }
+    }
+}
+
 impl Drop for PlotRegistryGuard<'_> {
     fn drop(&mut self) {
         self._scene_transaction_lease = self.inner.scene_transaction_lease.take();
         self._extra_scene_transaction_leases =
             std::mem::take(&mut self.inner.extra_scene_transaction_leases);
+        self.hand_successors_to_running_callback();
         #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         for predecessor in self
             ._scene_transaction_lease

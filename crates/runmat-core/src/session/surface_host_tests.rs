@@ -69,3 +69,40 @@ fn an_installed_native_app_host_is_asked_to_mount_the_first_uifigure() {
         "the host is asked once for the new app Figure"
     );
 }
+
+/// A command that left an indeterminate callback invocation (a crashed or
+/// abandoned callback drive) poisons only that command. The next command
+/// starts on a session that admits callback registrations again, so its
+/// `uicontrol` and callback assignments do not fail with
+/// `RunMat:graphics:CallbackIndeterminate`.
+#[test]
+fn a_new_command_starts_on_a_clean_callback_session() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    session
+        .install_lazy_web_app_surface_opener(
+            declining_opener(Rc::new(Cell::new(0))),
+            WebAppSurfaceMode::Multiple,
+            false,
+            &runmat_config::runtime::GuiConfig::default(),
+        )
+        .expect("a native session installs the app host");
+    let queue = session
+        .graphics_callback_queue()
+        .expect("the app host installs a callback queue")
+        .clone();
+    queue
+        .abandon_started_callback_for_testing(session.runtime_context().clone())
+        .expect("an abandoned callback");
+    let poisoned = queue
+        .registration_admission_for_testing()
+        .expect_err("the abandoned invocation fences registrations");
+    assert_eq!(
+        poisoned.identifier(),
+        Some("RunMat:graphics:CallbackIndeterminate")
+    );
+    assert_eq!(error_identifier(&mut session, "x = 1;"), None);
+    queue
+        .registration_admission_for_testing()
+        .expect("the next command admits callback registrations");
+    assert!(!queue.is_closed());
+}
