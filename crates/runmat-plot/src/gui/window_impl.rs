@@ -427,7 +427,8 @@ impl<'window> PlotWindow<'window> {
             )
         })?;
 
-        let app_editor_waker = crate::overlay::app_editor::AppEditors::redraw_waker(Arc::clone(&window));
+        let app_editor_waker =
+            crate::overlay::app_editor::AppEditors::redraw_waker(Arc::clone(&window));
         Ok(Self {
             window,
             event_loop: None,

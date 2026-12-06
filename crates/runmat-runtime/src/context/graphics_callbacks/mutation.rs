@@ -35,16 +35,10 @@ impl Drop for MutationInvocation {
     }
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(super) struct MutationSuspension(GraphicsCallbackMutationScope);
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 impl Drop for MutationSuspension {
     fn drop(&mut self) {
         self.0 .0.suspended.set(false);
@@ -68,10 +62,7 @@ impl GraphicsCallbackMutationScope {
         Some((self.0.receiver.clone(), self.live_scene()?))
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(crate) fn same_scope(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }
@@ -135,27 +126,18 @@ impl GraphicsCallbackMutationScope {
         self.0.receiver.shares_lease(receiver)
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(super) fn suspend(&self) -> Option<MutationSuspension> {
         (self.0.live.get() && !self.0.retired.get() && !self.0.suspended.replace(true))
             .then(|| MutationSuspension(self.clone()))
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(super) fn is_suspended(&self) -> bool {
         self.0.live.get() && !self.0.retired.get() && self.0.suspended.get()
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(super) fn can_delegate(
         &self,
         receiver: &GraphicsReceiverRef,
@@ -164,10 +146,7 @@ impl GraphicsCallbackMutationScope {
         self.is_suspended() && self.selects(receiver) && self.0.current.borrow().shares_lease(scene)
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(super) fn adopt_child(
         &self,
         child: &Self,

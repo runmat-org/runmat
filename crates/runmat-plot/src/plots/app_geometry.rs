@@ -37,10 +37,7 @@ pub use secondary::{
 };
 #[cfg(all(
     feature = "egui-overlay",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_plot_surface
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface)
 ))]
 pub(crate) use secondary::{LineContactCamera, PendingLineContext};
 #[cfg(any(feature = "egui-overlay", test))]
@@ -828,10 +825,7 @@ impl AppGeometryAttempt {
     /// acknowledgement. This only selects a candidate pixel to observe.
     #[cfg(all(
         feature = "egui-overlay",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_plot_surface
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface)
     ))]
     pub(crate) fn line_pixel(&self, geometry: &AppFrameGeometry) -> Option<[u32; 2]> {
         let (_, click) = secondary::settle(
@@ -992,10 +986,7 @@ pub struct MenuBarPresentation {
 
 #[cfg(all(
     feature = "egui-overlay",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_plot_surface
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface)
 ))]
 pub(crate) struct FocusedContextPresentation {
     surface: Weak<SurfaceState>,
@@ -1004,10 +995,7 @@ pub(crate) struct FocusedContextPresentation {
 
 #[cfg(all(
     feature = "egui-overlay",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_plot_surface
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface)
 ))]
 impl FocusedContextPresentation {
     pub(crate) fn admits(&self, figure: &GraphicsReceiverRef, scene: &GraphicsSceneLease) -> bool {
@@ -1286,10 +1274,7 @@ impl AppGeometrySurface {
     /// Cancel contact authority on pointer leave. The same Figure/scene can
     /// repaint its last accepted scroll position, but not reuse the frame's
     /// hits, a pending wheel request, or an in-flight paint acknowledgement.
-    #[cfg(all(
-        feature = "egui-overlay",
-        any(test, runmat_plot_surface)
-    ))]
+    #[cfg(all(feature = "egui-overlay", any(test, runmat_plot_surface)))]
     pub(crate) fn invalidate_grid_pointer_frame(
         &self,
         figure: &GraphicsReceiverRef,
@@ -1800,10 +1785,7 @@ impl AppGeometrySurface {
 
     /// Issue the gesture only after the painter's own frame presented, and
     /// never from the first frame of a new selection, resize or rebind.
-    #[cfg(any(
-        test,
-        all(runmat_plot_surface, feature = "egui-overlay")
-    ))]
+    #[cfg(any(test, all(runmat_plot_surface, feature = "egui-overlay")))]
     pub(crate) fn presented_with_gesture(
         &self,
         attempt: AppGeometryAttempt,
@@ -2244,10 +2226,7 @@ impl AppGeometrySurface {
 
     #[cfg(all(
         feature = "egui-overlay",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_plot_surface
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface)
     ))]
     pub(crate) fn focused_context_presentation(
         &self,
@@ -2325,10 +2304,7 @@ impl AppGeometrySurface {
 
     #[cfg(all(
         feature = "egui-overlay",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_plot_surface
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface)
     ))]
     pub(crate) fn take_line_context_trigger(
         &self,
@@ -2899,10 +2875,7 @@ mod tests {
         assert!(surface.take_context_trigger(&figure, &scene).is_none());
         #[cfg(all(
             feature = "egui-overlay",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_plot_surface
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface)
         ))]
         let pressed_focus = {
             let receipt = surface
@@ -2916,10 +2889,7 @@ mod tests {
         focus(2, true);
         #[cfg(all(
             feature = "egui-overlay",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_plot_surface
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface)
         ))]
         assert!(
             !pressed_focus.admits(&figure, &scene),

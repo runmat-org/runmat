@@ -144,10 +144,7 @@ pub(crate) async fn run_theme_changed(
 /// did not make itself. The host raises one request per such Figure through
 /// the session's graphics callback queue, and ThemeChangedFcn runs when the
 /// session processes the queue, as a button press callback does.
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) mod host {
     use super::*;
     use crate::context::GraphicsCallbackDisposition;

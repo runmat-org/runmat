@@ -56,10 +56,7 @@ pub(super) struct DeferredCallback {
 #[derive(Clone, Copy)]
 enum Boundary {
     Drawnow,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     Waitfor,
 }
 
@@ -67,10 +64,7 @@ impl Boundary {
     fn name(self) -> &'static str {
         match self {
             Self::Drawnow => "drawnow",
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             Self::Waitfor => "waitfor",
         }
     }
@@ -78,10 +72,7 @@ impl Boundary {
     fn selection_lost(self) -> RuntimeError {
         let identifier = match self {
             Self::Drawnow => "RunMat:graphics:CallbackFrameMismatch",
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             Self::Waitfor => "RunMat:waitfor:CallbackSelection",
         };
         build_runtime_error("the selected graphics callback is no longer active")
@@ -93,10 +84,7 @@ impl Boundary {
     fn depth_limit(self) -> RuntimeError {
         let identifier = match self {
             Self::Drawnow => "RunMat:graphics:CallbackDepth",
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             Self::Waitfor => "RunMat:waitfor:CallbackDepth",
         };
         build_runtime_error("graphics callback nesting reached the selected call stack limit")
@@ -132,10 +120,7 @@ impl RuntimeGraphicsCallbackQueue {
             }
             // A foreground wait relies on the existing session driver; an
             // installed queue without that driver would leave it pending.
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             if matches!(boundary, Boundary::Waitfor)
                 && (!self.0.driving.get() || self.drain_in_progress())
             {
@@ -520,10 +505,7 @@ impl RuntimeGraphicsCallbackQueue {
 
     // A wait outcome is sticky, but the suspended callback cannot resume
     // while an admitted child still owns a workspace frame or host receipt.
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(crate) async fn drive_selected_graphics_wait<T>(
         &self,
         runtime: &RuntimeContext,

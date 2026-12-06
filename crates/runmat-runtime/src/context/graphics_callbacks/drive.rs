@@ -323,10 +323,7 @@ impl RuntimeGraphicsCallbackQueue {
     fn foreground_or_drain_in_progress(&self) -> bool {
         #[cfg(all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host,
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
         ))]
         if self.foreground_lifecycle_active() {
             return true;

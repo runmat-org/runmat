@@ -16,10 +16,7 @@ pub type FigureOwner = Rc<Figure>;
 pub(super) struct SharedFigure(FigureOwner);
 
 impl SharedFigure {
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(super) fn get_unique_mut(&mut self) -> Option<&mut Figure> {
         FigureOwner::get_mut(&mut self.0)
     }

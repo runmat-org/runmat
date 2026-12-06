@@ -512,61 +512,70 @@ pub(crate) mod wasm {
         Option<runmat_plot::plots::app_geometry::ContextPopupOpeningHandle>,
         Option<runmat_plot::plots::app_geometry::ContextLinePickingHandle>,
     )> {
-        SURFACES.with(|slot| {
-            let mut surfaces = slot
-                .try_borrow_mut()
-                .map_err(|_| web_error("selected app surface is busy"))?;
-            let entry = surfaces
-                .get_mut(&port.surface_id())
-                .ok_or_else(|| web_error("selected app surface was destroyed"))?;
-            if !entry.renderer.owns_selected_app_input(
-                port.frame_owner(),
-                &event,
-                |receiver, scene| {
-                    validate_selected_surface(entry, port, runtime, receiver, scene).is_ok()
-                },
-            ) {
-                return Err(web_error(
-                    "app input requires the current selected app scene",
-                ));
-            }
-            let device = entry.renderer.web_surface_device_identity();
-            // The selected browser pointer ABI supplies canvas coordinates.
-            // Its attachment token does not prove a primary display or
-            // native desktop origin for MATLAB callback event data.
-            let popup = |trigger: runmat_plot::plots::app_geometry::PresentedContextTrigger| {
-                crate::builtins::plotting::state::app_menu::resolve_web_popup(
-                    queue,
-                    trigger,
-                    execution,
-                    editor_owner,
-                )
-            };
-            let receipt = crate::context::with_selected_web_render(runtime, device, || {
-                entry.renderer.render_selected_app_input_with_popup(
-                    event,
-                    Some(&popup),
-                    editor_owner,
-                )
-            })?
-            .map_err(|cause| web_error(format!("selected app input rendering failed: {cause}")))?;
-            let editor_requests = entry.renderer.take_app_editor_requests();
-            if let Some(gesture) = &receipt.gesture {
-                validate_selected_surface(entry, port, runtime, gesture.figure(), gesture.scene())?;
-            }
-            Ok((
-                receipt,
-                entry.renderer.take_context_opening_handle(),
-                entry.renderer.take_context_line_handle(),
-                editor_requests,
-            ))
-        })
-        .map(|(receipt, opening, picking, editor_requests)| {
-            // Submit after the surface registry is released: the queue may
-            // run nothing here, but it must never find the registry held.
-            submit_app_editor_requests(editor_requests, queue, execution);
-            (receipt, opening, picking)
-        })
+        SURFACES
+            .with(|slot| {
+                let mut surfaces = slot
+                    .try_borrow_mut()
+                    .map_err(|_| web_error("selected app surface is busy"))?;
+                let entry = surfaces
+                    .get_mut(&port.surface_id())
+                    .ok_or_else(|| web_error("selected app surface was destroyed"))?;
+                if !entry.renderer.owns_selected_app_input(
+                    port.frame_owner(),
+                    &event,
+                    |receiver, scene| {
+                        validate_selected_surface(entry, port, runtime, receiver, scene).is_ok()
+                    },
+                ) {
+                    return Err(web_error(
+                        "app input requires the current selected app scene",
+                    ));
+                }
+                let device = entry.renderer.web_surface_device_identity();
+                // The selected browser pointer ABI supplies canvas coordinates.
+                // Its attachment token does not prove a primary display or
+                // native desktop origin for MATLAB callback event data.
+                let popup = |trigger: runmat_plot::plots::app_geometry::PresentedContextTrigger| {
+                    crate::builtins::plotting::state::app_menu::resolve_web_popup(
+                        queue,
+                        trigger,
+                        execution,
+                        editor_owner,
+                    )
+                };
+                let receipt = crate::context::with_selected_web_render(runtime, device, || {
+                    entry.renderer.render_selected_app_input_with_popup(
+                        event,
+                        Some(&popup),
+                        editor_owner,
+                    )
+                })?
+                .map_err(|cause| {
+                    web_error(format!("selected app input rendering failed: {cause}"))
+                })?;
+                let editor_requests = entry.renderer.take_app_editor_requests();
+                if let Some(gesture) = &receipt.gesture {
+                    validate_selected_surface(
+                        entry,
+                        port,
+                        runtime,
+                        gesture.figure(),
+                        gesture.scene(),
+                    )?;
+                }
+                Ok((
+                    receipt,
+                    entry.renderer.take_context_opening_handle(),
+                    entry.renderer.take_context_line_handle(),
+                    editor_requests,
+                ))
+            })
+            .map(|(receipt, opening, picking, editor_requests)| {
+                // Submit after the surface registry is released: the queue may
+                // run nothing here, but it must never find the registry held.
+                submit_app_editor_requests(editor_requests, queue, execution);
+                (receipt, opening, picking)
+            })
     }
 
     pub(super) fn poll_context_line(

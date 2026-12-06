@@ -324,10 +324,7 @@ pub(crate) fn owns_action(
     })
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) struct CallbackExecutionPolicy {
     pub(crate) interruptible: bool,
     pub(crate) cancel_when_busy: bool,
@@ -335,10 +332,7 @@ pub(crate) struct CallbackExecutionPolicy {
 
 /// The dispatcher reads the live policy from the exact callback-owning menu
 /// in its original session, never from a painted row or numeric coordinate.
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) fn callback_execution_policy(
     runtime: &RuntimeContext,
     menu: &GraphicsReceiverRef,
@@ -758,10 +752,7 @@ pub(crate) fn native_figure_close_selected(
 ))]
 #[path = "app_menu/activation.rs"]
 mod activation;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) use activation::select_presented_action;
 #[cfg(test)]
 pub(super) use activation::{
@@ -853,10 +844,7 @@ pub(super) use context::{attach_context, project_context, selected_context};
     test,
     all(
         feature = "app-ui",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
     )
 ))]
 pub(super) use context::{prepare_control_attachment, resolve_control_attachment};

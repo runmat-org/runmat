@@ -14,10 +14,7 @@ const EDIT_FIELD_NAME: &str = "uieditfield";
     test,
     all(
         feature = "menu-qualification",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
     )
 ))]
 pub(in super::super) async fn create_label(
@@ -143,10 +140,7 @@ pub(super) async fn create_tab(
     test,
     all(
         feature = "menu-qualification",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
     )
 ))]
 async fn create_tab_control(
@@ -166,10 +160,7 @@ async fn create_tab_control(
 
 #[cfg(all(
     feature = "menu-qualification",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
 ))]
 pub(in super::super) async fn create_grid_parent_container(
     runtime: &RuntimeContext,
@@ -192,10 +183,7 @@ pub(in super::super) async fn create_grid_parent_container(
     test,
     all(
         feature = "menu-qualification",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
     )
 ))]
 pub(in super::super) async fn create_grid_layout(
@@ -396,10 +384,7 @@ async fn construct(
         test,
         all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
         )
     ))]
     let context_menu = edited
@@ -411,10 +396,7 @@ async fn construct(
         test,
         all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
         )
     ))]
     if context_menu.is_some() && parent.is_none() {
@@ -508,10 +490,7 @@ async fn construct(
             test,
             all(
                 feature = "app-ui",
-                any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    runmat_surface_host
-                )
+                any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
             )
         ))]
         context_menu,
@@ -864,20 +843,14 @@ struct EditedControl<'a> {
     delete_action: Option<(&'a Value, &'static str)>,
     #[cfg(all(
         feature = "app-ui",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host,
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
     ))]
     grid_interruptible: Option<bool>,
     #[cfg(any(
         test,
         all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
         )
     ))]
     context_menu: Option<&'a Value>,
@@ -891,10 +864,7 @@ impl EditedControl<'_> {
     ) -> BuiltinResult<ControlProperties> {
         #[cfg(all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host,
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
         ))]
         if self.grid_interruptible.is_some()
             && (!runtime
@@ -932,10 +902,7 @@ impl EditedControl<'_> {
                     .transpose()?,
                 #[cfg(all(
                     feature = "app-ui",
-                    any(
-                        all(feature = "gui", not(target_arch = "wasm32")),
-                        runmat_surface_host,
-                    )
+                    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
                 ))]
                 interruptible: self.grid_interruptible,
             }
@@ -1246,10 +1213,7 @@ fn edit<'a>(
             }
             #[cfg(all(
                 feature = "app-ui",
-                any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    runmat_surface_host,
-                )
+                any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
             ))]
             "interruptible" if frame.kind == AppControlKind::GridLayout => {
                 edited.grid_interruptible = Some(on_off(value, name)?);
@@ -1269,10 +1233,7 @@ fn edit<'a>(
                 test,
                 all(
                     feature = "app-ui",
-                    any(
-                        all(feature = "gui", not(target_arch = "wasm32")),
-                        runmat_surface_host
-                    )
+                    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
                 )
             ))]
             "contextmenu"

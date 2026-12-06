@@ -57,10 +57,7 @@ type CallbackDrain = Pin<Box<dyn Future<Output = Result<(), RuntimeError>>>>;
 
 /// Drain the session's own callback queue for a flush that processes
 /// callbacks. Builds without a host callback driver have nothing to drain.
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 fn session_callback_drain(
     runtime: &crate::context::RuntimeContext,
     request: GraphicsFlushRequest,
@@ -82,10 +79,7 @@ fn session_callback_drain(
     }))
 }
 
-#[cfg(not(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-)))]
+#[cfg(not(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)))]
 fn session_callback_drain(
     _runtime: &crate::context::RuntimeContext,
     _request: GraphicsFlushRequest,

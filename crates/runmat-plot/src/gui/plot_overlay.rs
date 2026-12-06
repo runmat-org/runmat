@@ -5101,10 +5101,7 @@ mod positioned_axes_tests {
         let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 3 }, 1);
         let scene = GraphicsSceneLease::candidate(3);
         let point = pos2(15.0, 20.0);
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_plot_surface
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface))]
         {
             let line_frame = |contact, xmax| {
                 let attempt = surface.begin(&figure, &scene).unwrap();

@@ -55,10 +55,7 @@ pub(super) struct Watch {
     values: bool,
     latched: Mutex<Latched>,
     /// Read by the Browser canvas-loss probe.
-    #[cfg_attr(
-        not(runmat_surface_host),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(runmat_surface_host), allow(dead_code))]
     matched: AtomicBool,
     waker: AtomicWaker,
 }

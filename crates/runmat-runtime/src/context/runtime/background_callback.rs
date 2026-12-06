@@ -33,10 +33,7 @@ impl RuntimeContext {
         }
         #[cfg(all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host,
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
         ))]
         {
             runtime.fields_mut().foreground_graphics_lifecycle = None;
@@ -127,10 +124,7 @@ impl RuntimeContext {
             graphics_lifecycle_discovery: None,
             #[cfg(all(
                 feature = "app-ui",
-                any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    runmat_surface_host,
-                )
+                any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
             ))]
             foreground_graphics_lifecycle: None,
             execution: self.execution.clone(),
@@ -217,10 +211,7 @@ impl RuntimeContext {
                 graphics_lifecycle_discovery: _,
             #[cfg(all(
                 feature = "app-ui",
-                any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    runmat_surface_host,
-                )
+                any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
             ))]
                 foreground_graphics_lifecycle: _,
             execution,

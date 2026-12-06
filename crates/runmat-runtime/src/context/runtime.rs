@@ -251,10 +251,7 @@ pub struct RuntimeContextFields {
     graphics_lifecycle_discovery: Option<std::rc::Weak<GraphicsLifecycleDiscovery>>,
     #[cfg(all(
         feature = "app-ui",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host,
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
     ))]
     foreground_graphics_lifecycle:
         Option<std::rc::Weak<super::graphics_callbacks::ForegroundLifecycle>>,
@@ -417,10 +414,7 @@ impl RuntimeContext {
 
     #[cfg(all(
         feature = "app-ui",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host,
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
     ))]
     pub(crate) fn with_foreground_graphics_lifecycle(
         mut self,
@@ -432,10 +426,7 @@ impl RuntimeContext {
 
     #[cfg(all(
         feature = "app-ui",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host,
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
     ))]
     pub(crate) fn foreground_graphics_lifecycle(
         &self,
@@ -524,10 +515,7 @@ impl RuntimeContext {
             graphics_lifecycle_discovery: None,
             #[cfg(all(
                 feature = "app-ui",
-                any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    runmat_surface_host,
-                )
+                any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
             ))]
             foreground_graphics_lifecycle: None,
             execution,
@@ -2547,10 +2535,7 @@ impl RuntimeContext {
 
     #[cfg(all(
         feature = "app-ui",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host,
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
     ))]
     pub(crate) fn has_execution_assignment(&self) -> bool {
         self.state.execution_assignment.borrow().is_some()

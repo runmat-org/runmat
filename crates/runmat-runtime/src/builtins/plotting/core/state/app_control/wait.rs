@@ -478,10 +478,7 @@ impl AppControlWaitRequest {
         }))
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(crate) fn parent_scene(&self) -> (&GraphicsReceiverRef, &GraphicsSceneLease) {
         (
             self.selection.figure_receiver(),

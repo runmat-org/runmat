@@ -52,10 +52,7 @@ pub struct PresentedContextTrigger {
     pub(super) painted_lines: Option<Vec<crate::core::FigureSeriesPrimitive>>,
 }
 
-#[cfg(all(
-    feature = "egui-overlay",
-    any(test, runmat_plot_surface)
-))]
+#[cfg(all(feature = "egui-overlay", any(test, runmat_plot_surface)))]
 impl super::AppGeometrySurface {
     /// The actual Browser DOM focus has no egui keyboard focus ID. Admit its
     /// own live editor and last painted, topmost region directly.
@@ -296,10 +293,7 @@ pub enum ContextPopupRequest {
 /// before any callback request can be admitted.
 #[cfg(all(
     feature = "egui-overlay",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_plot_surface
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface)
 ))]
 pub(crate) struct PendingLineContext {
     trigger: Option<PresentedContextTrigger>,
@@ -359,10 +353,7 @@ impl ContextLinePickingHandle {
 
 #[cfg(all(
     feature = "egui-overlay",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_plot_surface
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface)
 ))]
 impl PendingLineContext {
     pub(crate) fn new(
@@ -1073,10 +1064,7 @@ pub(crate) struct LineContactCamera {
 impl LineContactCamera {
     #[cfg(all(
         feature = "egui-overlay",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_plot_surface
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface)
     ))]
     pub(crate) fn new(
         scissor: (u32, u32, u32, u32),

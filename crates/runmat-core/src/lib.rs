@@ -39,6 +39,10 @@ pub use fusion::*;
 pub use runmat_parser::CompatMode;
 #[cfg(not(target_arch = "wasm32"))]
 pub use session::PreparedWorkerTaskHook;
+#[cfg(runmat_core_surface_host)]
+pub use session::WebAppExecutionInput;
+#[cfg(runmat_core_surface_host)]
+pub use session::WebAppInputEffect;
 pub use session::{
     CheckedFeaSessionSource, CompiledNumericalBenchmark, FeaCapturedDependency,
     FeaExecutionTimingKey, FeaExecutionTimingObservation, FeaExecutionTimingProfile,
@@ -47,10 +51,6 @@ pub use session::{
     RunMatSession, SelectedFeaDraftAuthority, SelectedNativeSourceEvaluator, SessionGraphicsHost,
     SessionRetirement, StagedFeaWorkspacePublication, NUMERICAL_BENCHMARK_RECIPE_V1,
 };
-#[cfg(runmat_core_surface_host)]
-pub use session::WebAppExecutionInput;
-#[cfg(runmat_core_surface_host)]
-pub use session::WebAppInputEffect;
 pub use telemetry::{
     TelemetryFailureInfo, TelemetryHost, TelemetryPlatformInfo, TelemetryRunConfig,
     TelemetryRunFinish, TelemetryRunGuard, TelemetrySink,

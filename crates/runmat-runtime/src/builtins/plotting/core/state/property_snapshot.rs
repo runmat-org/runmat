@@ -111,10 +111,7 @@ pub(super) fn empty_axes_limits(log: bool) -> (f64, f64) {
 
 /// The outer option denotes proof from the exact commit. An empty Axes reads
 /// the MATLAB empty-axes limits (see `empty_axes_limits`).
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) fn committed_axes_limit(
     figure: &Figure,
     index: usize,

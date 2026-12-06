@@ -103,7 +103,12 @@ impl NativeEditing {
     }
 
     pub(super) fn take_requests(&self) -> Vec<SelectedAppEditorRequest> {
-        std::mem::take(&mut *self.outbox.lock().unwrap_or_else(|poison| poison.into_inner()))
+        std::mem::take(
+            &mut *self
+                .outbox
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner()),
+        )
     }
 
     /// Alt keys drive the menu bar unless an edit field has focus: a bare
@@ -259,7 +264,10 @@ mod tests {
         let draw = |editing: &mut NativeEditing, input: Vec<SelectedAppInput>| {
             for event in input {
                 let event = editing.route_key(event);
-                assert!(editing.push_input(event), "keyboard input stays editor input");
+                assert!(
+                    editing.push_input(event),
+                    "keyboard input stays editor input"
+                );
             }
             let attempt = surface.begin(&figure, &scene).unwrap();
             editing
@@ -436,13 +444,24 @@ mod tests {
         };
         let copy = key_events("c", "KeyC", true, false, command);
         assert!(matches!(copy[0], egui::Event::Copy));
-        assert!(matches!(copy[1], egui::Event::Key { key: egui::Key::C, pressed: true, .. }));
+        assert!(matches!(
+            copy[1],
+            egui::Event::Key {
+                key: egui::Key::C,
+                pressed: true,
+                ..
+            }
+        ));
         let cut = key_events("x", "KeyX", true, false, command);
         assert!(matches!(cut[0], egui::Event::Cut));
         let arrow = key_events("ArrowLeft", "ArrowLeft", true, true, Modifiers::default());
         assert!(matches!(
             arrow[..],
-            [egui::Event::Key { key: egui::Key::ArrowLeft, repeat: true, .. }]
+            [egui::Event::Key {
+                key: egui::Key::ArrowLeft,
+                repeat: true,
+                ..
+            }]
         ));
     }
 }

@@ -55,10 +55,7 @@ impl RuntimeGraphicsCallbackQueue {
             property.owner.live.retire();
         }
 
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         {
             let deferred = std::mem::take(&mut *self.0.deferred.borrow_mut());
             for entry in deferred {

@@ -63,5 +63,9 @@ fn an_installed_native_app_host_is_asked_to_mount_the_first_uifigure() {
     .expect("the declined mount stops the script");
     assert!(!failure.contains("AppHostUnavailable"), "{failure}");
     assert!(failure.contains("AppSurfaceMount"), "{failure}");
-    assert_eq!(requests.get(), 1, "the host is asked once for the new app Figure");
+    assert_eq!(
+        requests.get(),
+        1,
+        "the host is asked once for the new app Figure"
+    );
 }

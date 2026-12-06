@@ -466,10 +466,7 @@ pub(crate) fn request_presented_activation(
         })
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 fn select_surface_activation(
     gesture: &runmat_plot::plots::app_geometry::AppSurfaceGesture,
 ) -> BuiltinResult<

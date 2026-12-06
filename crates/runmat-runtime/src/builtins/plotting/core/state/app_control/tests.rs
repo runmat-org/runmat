@@ -1117,10 +1117,7 @@ pub(in super::super) struct Host {
     mount_explicit: Cell<bool>,
     #[cfg(feature = "app-ui")]
     menu_owner: Cell<Option<RuntimeContextLocalId>>,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     callback_flush: Cell<bool>,
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     control_wait_admissions: Cell<usize>,
@@ -1155,28 +1152,19 @@ impl Host {
         self.explicit_popup_attempts.get()
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(in super::super) fn enable_callback_flush(&self) {
         self.callback_flush.set(true);
     }
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 struct CallbackFlush {
     completion: RuntimeServiceFuture<BuiltinResult<GraphicsFlushReceipt>>,
     disposition: GraphicsFlushDisposition,
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 impl Future for CallbackFlush {
     type Output = BuiltinResult<GraphicsFlushReceipt>;
 
@@ -1190,10 +1178,7 @@ impl Future for CallbackFlush {
     }
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 impl RuntimeGraphicsFlushOperation for CallbackFlush {
     fn disposition(&self) -> GraphicsFlushDisposition {
         self.disposition
@@ -1313,10 +1298,7 @@ impl RuntimeGraphicsPresentationService for Host {
         panic!("control must use selected presentation");
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     fn prepare_flush_in_context(
         &self,
         runtime: &RuntimeContext,

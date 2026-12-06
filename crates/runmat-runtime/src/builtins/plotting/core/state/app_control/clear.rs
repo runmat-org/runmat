@@ -549,10 +549,7 @@ pub(crate) async fn clear_selected_figure(
             );
             #[cfg(all(
                 not(any(test, feature = "app-ui")),
-                any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    runmat_surface_host
-                )
+                any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
             ))]
             for entry in successor.app_controls.values_mut() {
                 // Retained controls cannot keep an assignment into the

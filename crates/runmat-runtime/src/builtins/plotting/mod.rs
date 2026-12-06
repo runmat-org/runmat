@@ -145,10 +145,7 @@ pub(crate) mod imagesc;
 pub(crate) mod imshow;
 #[path = "ops/isgraphics.rs"]
 pub(crate) mod isgraphics;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 #[path = "ops/waitfor.rs"]
 mod waitfor;
 #[path = "ops/waitfor_builtin.rs"]
@@ -341,6 +338,8 @@ pub use self::state::{
 };
 #[doc(hidden)]
 pub use self::test_support::{lock_plot_test_context, PlotTestLockGuard};
+#[cfg(all(runmat_surface_host, not(target_arch = "wasm32")))]
+pub use self::web::install_native_surface;
 pub use self::web::{
     bind_surface_to_figure, capture_surface_pointer, clear_closed_figure_surfaces, detach_surface,
     fit_surface_extents, get_surface_camera_state, install_surface, invalidate_surface_revisions,
@@ -356,5 +355,3 @@ pub use self::web::{
     surface_antialiasing_modes, take_surface_copied_text, take_surface_host_actions,
     PlotSurfaceHostAction,
 };
-#[cfg(all(runmat_surface_host, not(target_arch = "wasm32")))]
-pub use self::web::install_native_surface;

@@ -42,10 +42,7 @@ pub type RuntimeContextPopupCompletion<'a> = Pin<
 
 #[cfg(all(
     feature = "app-ui",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
 ))]
 #[doc(hidden)]
 pub type RuntimeGridScrollCompletion<'a> =
@@ -386,10 +383,7 @@ pub trait RuntimeGraphicsPresentationService {
 
     #[cfg(all(
         feature = "app-ui",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
     ))]
     #[doc(hidden)]
     fn presented_grid_components_in_view(
@@ -421,10 +415,7 @@ pub trait RuntimeGraphicsPresentationService {
 
     #[cfg(all(
         feature = "app-ui",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
     ))]
     #[doc(hidden)]
     fn prepare_grid_scroll<'a>(
@@ -883,10 +874,7 @@ pub(crate) fn stage_selected_scene(
     }
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) fn retire_selected_scene(receiver: &runmat_value::GraphicsReceiverRef) {
     if let Some(service) = super::scope::active_runtime_context()
         .and_then(|runtime| runtime.service_ports().graphics_presentation().cloned())

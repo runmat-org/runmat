@@ -427,10 +427,7 @@ fn is_empty_attachment(value: &Value) -> bool {
     test,
     all(
         feature = "app-ui",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
     )
 ))]
 pub(in super::super) fn prepare_control_attachment(
@@ -470,10 +467,7 @@ fn resolve_attachment(
     test,
     all(
         feature = "app-ui",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
     )
 ))]
 pub(in super::super) fn resolve_control_attachment(
@@ -1296,10 +1290,7 @@ pub(super) fn detach_removed(
     }
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 #[path = "context/presenter.rs"]
 mod presenter;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]

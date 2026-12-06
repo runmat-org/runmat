@@ -535,8 +535,8 @@ impl RunMatSession {
         if !runtime.service_ports().supports_web_app_execution_input() {
             return failure(
                 build_runtime_error("the selected app host does not provide foreground app input")
-                .with_identifier("RunMat:graphics:WebInputUnavailable")
-                .build(),
+                    .with_identifier("RunMat:graphics:WebInputUnavailable")
+                    .build(),
             );
         }
         let owning_runtime = runtime.clone();

@@ -50,27 +50,18 @@ mod wake;
 #[path = "graphics_callbacks/workspace_handoff.rs"]
 mod workspace_handoff;
 pub use workspace_handoff::GraphicsCallbackWorkspaceHandoff;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 #[path = "graphics_callbacks/suspension.rs"]
 mod suspension;
 #[cfg(all(
     feature = "app-ui",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host,
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
 ))]
 #[path = "graphics_callbacks/foreground.rs"]
 mod foreground;
 #[cfg(all(
     feature = "app-ui",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host,
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
 ))]
 pub(crate) use foreground::ForegroundLifecycle;
 pub use runmat_value::{GraphicsCallbackDisposition, GraphicsCallbackHostFailure};
@@ -502,10 +493,7 @@ impl GraphicsCallbackIngress {
         )
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(crate) fn request_app_gesture(
         &self,
         event: GraphicsCallbackHostEvent,
@@ -925,20 +913,11 @@ struct CallbackFrameId(u64);
 struct ActiveCallback {
     id: CallbackFrameId,
     source: CallbackFrameSource,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     receiver: Option<GraphicsReceiverRef>,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     mutation: Option<GraphicsCallbackMutationScope>,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     cancellation: runmat_execution::cancellation::CancellationToken,
 }
 
@@ -946,10 +925,7 @@ enum CallbackFrameSource {
     Host(Arc<Envelope>),
     #[cfg(all(
         feature = "app-ui",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host,
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
     ))]
     Foreground(Rc<ForegroundLifecycle>),
 }
@@ -960,19 +936,13 @@ impl ActiveCallback {
             CallbackFrameSource::Host(envelope) => Some(envelope),
             #[cfg(all(
                 feature = "app-ui",
-                any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    runmat_surface_host,
-                )
+                any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
             ))]
             CallbackFrameSource::Foreground(_) => None,
         }
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host,
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,))]
     fn accepts_nested_dispatch(&self) -> bool {
         match &self.source {
             CallbackFrameSource::Host(envelope) => {
@@ -1011,10 +981,7 @@ struct Inner {
     in_flight: RefCell<Option<InFlight>>,
     next_frame_id: Cell<u64>,
     active: RefCell<Vec<ActiveCallback>>,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     deferred: RefCell<std::collections::VecDeque<suspension::DeferredCallback>>,
 }
 
@@ -1086,10 +1053,7 @@ impl Drop for GraphicsCallbackRegistration {
 impl RuntimeGraphicsCallbackQueue {
     /// Borrow one pending FIFO ticket without releasing its host capacity.
     fn next_envelope(&self, _wait_override: bool) -> Option<Arc<Envelope>> {
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         if let Some(envelope) = self.take_unblocked_deferred(_wait_override) {
             return Some(envelope);
         }
@@ -1107,10 +1071,7 @@ impl RuntimeGraphicsCallbackQueue {
         self.0.owner == Some(selected) && !self.0.closed.load(Ordering::Acquire)
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(crate) fn selected_owner(&self) -> Option<RuntimeContextLocalId> {
         self.0.owner
     }
@@ -1193,10 +1154,7 @@ impl RuntimeGraphicsCallbackQueue {
             in_flight: RefCell::new(None),
             next_frame_id: Cell::new(1),
             active: RefCell::new(Vec::new()),
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             deferred: RefCell::new(std::collections::VecDeque::new()),
         }))
     }
@@ -1682,10 +1640,7 @@ impl RuntimeGraphicsCallbackQueue {
         let frames = self.0.active.borrow();
         match (frames.last(), parent) {
             (None, None) => true,
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             (Some(frame), Some(parent)) => frame.id == parent && frame.accepts_nested_dispatch(),
             _ => false,
         }
@@ -1789,10 +1744,7 @@ impl RuntimeGraphicsCallbackQueue {
             Some(generation) => selected.with_cancellation_token(generation.clone()),
             None => selected,
         };
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         let selected = if let Some(parent) = parent {
             let frames = queue.0.active.borrow();
             let frame = frames.last().expect("validated parent frame");
@@ -1836,15 +1788,9 @@ impl RuntimeGraphicsCallbackQueue {
                     )
                 }),
         };
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         let nested_scene_admitted = || queue.nested_scene_admitted(parent, &envelope);
-        #[cfg(not(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        )))]
+        #[cfg(not(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)))]
         let nested_scene_admitted = || parent.is_none();
         let input_live = || {
             #[cfg(feature = "plot-core")]
@@ -1973,20 +1919,11 @@ impl RuntimeGraphicsCallbackQueue {
         queue.0.active.borrow_mut().push(ActiveCallback {
             id: frame_id,
             source: CallbackFrameSource::Host(Arc::clone(&envelope)),
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             receiver: receiver.clone(),
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             mutation: mutation.as_ref().map(|(scope, _)| scope.clone()),
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             cancellation: callback_selected.cancellation(),
         });
         let mut active = ActiveCallbackGuard {
@@ -2068,10 +2005,7 @@ impl RuntimeGraphicsCallbackQueue {
                 queue.0.in_flight.borrow().as_ref(),
                 Some(InFlight::Indeterminate(_))
             );
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         let authority_lost = authority_lost
             || !queue.adopt_nested_scene(
                 parent,

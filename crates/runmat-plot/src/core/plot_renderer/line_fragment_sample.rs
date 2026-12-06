@@ -54,10 +54,7 @@ impl PendingLineFragment {
 
     #[cfg(all(
         feature = "egui-overlay",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_plot_surface
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface)
     ))]
     pub(crate) async fn read_for_input(
         self,

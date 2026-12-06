@@ -158,7 +158,10 @@ pub enum SelectedAppInput {
 pub enum AppImeInput {
     Start,
     /// The composed text so far and its length in characters.
-    Update { text: String, cursor: usize },
+    Update {
+        text: String,
+        cursor: usize,
+    },
     Commit(String),
     End,
 }
@@ -582,8 +585,8 @@ impl WebRenderer {
         };
 
         #[cfg(feature = "egui-overlay")]
-        let native_editing = matches!(canvas, WebCanvas::Native(_))
-            .then(text_input::NativeEditing::default);
+        let native_editing =
+            matches!(canvas, WebCanvas::Native(_)).then(text_input::NativeEditing::default);
         let mut renderer = Self {
             canvas,
             surface,

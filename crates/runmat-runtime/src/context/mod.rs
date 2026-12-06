@@ -67,10 +67,7 @@ pub use graphics_presentation::AppControlFocusCompletion;
 pub use graphics_presentation::RuntimeContextPopupCompletion;
 #[cfg(all(
     feature = "app-ui",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
 ))]
 #[doc(hidden)]
 pub use graphics_presentation::RuntimeGridScrollCompletion;
@@ -79,16 +76,10 @@ pub use graphics_presentation::RuntimeGridScrollCompletion;
 pub use graphics_presentation::{NativeFigureWaitCompletion, NativeOrdinaryHandleWaitCompletion};
 #[cfg(runmat_surface_host)]
 mod web_graphics;
-#[cfg(any(
-    all(test, feature = "plot-core"),
-    runmat_surface_host
-))]
+#[cfg(any(all(test, feature = "plot-core"), runmat_surface_host))]
 #[path = "web_graphics/routes.rs"]
 pub(crate) mod web_surface_routes;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 #[doc(hidden)]
 pub use crate::builtins::plotting::state::ChildWaitRequest;
 #[cfg(runmat_surface_host)]
@@ -115,16 +106,10 @@ pub use crate::builtins::plotting::state::app_control::NativeAppControlWaitReque
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 #[doc(hidden)]
 pub use crate::builtins::plotting::state::NativeAxesWaitRequest;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 #[doc(hidden)]
 pub use crate::builtins::plotting::state::PreparedAxesTickLabelProjection;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 #[doc(hidden)]
 pub use crate::builtins::plotting::state::{FigureWaitCondition, FigureWaitOutcome};
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -323,10 +308,7 @@ pub(crate) use graphics_presentation::complete_fresh_selected as complete_fresh_
 pub(crate) use graphics_presentation::complete_selected as complete_selected_graphics;
 #[cfg(feature = "plot-core")]
 pub(crate) use graphics_presentation::native_placement_unavailable;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) use graphics_presentation::retire_selected_scene;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub(crate) use graphics_presentation::stage_selected_scene;

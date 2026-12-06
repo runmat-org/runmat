@@ -71,10 +71,7 @@ impl LifecycleAction {
     /// True when the callback is a value of `runtime`'s session. A Figure
     /// set up by another (or an ended) session keeps that session's callback.
     #[cfg_attr(
-        not(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        )),
+        not(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)),
         allow(dead_code)
     )]
     pub(in super::super) fn belongs_to(&self, runtime: &RuntimeContext) -> bool {
@@ -135,10 +132,7 @@ impl LifecycleAction {
         let work = CoordinateWork::admit(Some(runtime), self.name)?;
         #[cfg(all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host,
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
         ))]
         let foreground_policy = super::super::app_control::foreground_lifecycle_policy(
             runtime,
@@ -147,10 +141,7 @@ impl LifecycleAction {
         );
         #[cfg(all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host,
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
         ))]
         let foreground_queue = runtime
             .service_ports()
@@ -162,10 +153,7 @@ impl LifecycleAction {
             .filter(|_| foreground_policy.is_some());
         #[cfg(all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host,
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
         ))]
         if foreground_queue.is_none()
             && foreground_policy.is_some_and(|(_, _, interruptible)| !interruptible)
@@ -177,10 +165,7 @@ impl LifecycleAction {
         }
         #[cfg(all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host,
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
         ))]
         let foreground = foreground_queue
             .as_ref()
@@ -194,10 +179,7 @@ impl LifecycleAction {
             .transpose()?;
         #[cfg(all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host,
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
         ))]
         if let Some(foreground) = &foreground {
             selected = selected.with_foreground_graphics_lifecycle(foreground.permit());
@@ -205,10 +187,7 @@ impl LifecycleAction {
         let check = || {
             #[cfg(all(
                 feature = "app-ui",
-                any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    runmat_surface_host,
-                )
+                any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
             ))]
             if foreground.as_ref().is_some_and(|scope| !scope.is_live()) {
                 return Err(error(

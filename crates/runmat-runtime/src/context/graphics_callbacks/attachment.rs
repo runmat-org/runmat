@@ -44,10 +44,7 @@ impl RuntimeGraphicsCallbackQueue {
             }
             prepared.commit()?;
             // ThemeChangedFcn claims follow the session to its new queue.
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             crate::builtins::plotting::state::sync_all_theme_host_requests(selected)?;
             Ok(())
         })();

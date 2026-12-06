@@ -109,10 +109,17 @@ enum TextInput {
     KeyDown(KeyInput),
     #[serde(rename_all = "camelCase")]
     KeyUp(KeyInput),
-    Text { text: String },
+    Text {
+        text: String,
+    },
     ImeStart,
-    ImeUpdate { text: String, cursor: usize },
-    ImeCommit { text: String },
+    ImeUpdate {
+        text: String,
+        cursor: usize,
+    },
+    ImeCommit {
+        text: String,
+    },
     ImeEnd,
     FocusLost,
 }
@@ -173,9 +180,7 @@ impl SelectedAppInput {
             let key = match MenuInput::deserialize(value).map_err(|error| error.to_string())? {
                 MenuInput::Hints { pressed } => MenuKey::Hints(pressed),
                 MenuInput::Mnemonic { key } if !key.is_control() => MenuKey::Mnemonic(key),
-                MenuInput::Accelerator { key } if !key.is_control() => {
-                    MenuKey::Accelerator(key)
-                }
+                MenuInput::Accelerator { key } if !key.is_control() => MenuKey::Accelerator(key),
                 MenuInput::Dismiss => MenuKey::Dismiss,
                 MenuInput::Context => MenuKey::OpenContext,
                 _ => return Err("invalid selected menu key".into()),
@@ -254,10 +259,12 @@ mod tests {
             SelectedAppInput::Pointer(PlotEvent::MousePress { button: MouseButton::Left, modifiers, .. })
                 if modifiers.shift
         ));
-        let menu =
-            SelectedAppInput::from_host_json(&json!({ "kind": "menuMnemonic", "key": "f" }))
-                .unwrap();
-        assert!(matches!(menu, SelectedAppInput::Menu(MenuKey::Mnemonic('f'))));
+        let menu = SelectedAppInput::from_host_json(&json!({ "kind": "menuMnemonic", "key": "f" }))
+            .unwrap();
+        assert!(matches!(
+            menu,
+            SelectedAppInput::Menu(MenuKey::Mnemonic('f'))
+        ));
     }
 
     #[test]

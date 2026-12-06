@@ -103,11 +103,7 @@ fn propagate_to_plot_crate(context: &WgpuContextHandle) {
     //
     // Note: `runmat-plot` owns its own global context store; we install into it whenever
     // a provider exports a plotting-capable WGPU context.
-    #[cfg(any(
-        feature = "gui",
-        feature = "plot-core",
-        runmat_surface_host
-    ))]
+    #[cfg(any(feature = "gui", feature = "plot-core", runmat_surface_host))]
     {
         use runmat_plot::context::{
             install_shared_wgpu_context as install_plot_context, SharedWgpuContext,

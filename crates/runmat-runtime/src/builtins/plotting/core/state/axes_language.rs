@@ -111,10 +111,7 @@ pub(crate) struct AxesLanguage {
     button_down: Option<LifecycleAction>,
     /// The callback queue's claim for a ButtonDownFcn press. It holds no
     /// callable: a press runs `button_down` as it is when the press runs.
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     press: Option<press::PressClaim>,
     create: Option<LifecycleAction>,
     delete: Option<LifecycleAction>,
@@ -267,10 +264,7 @@ pub(crate) fn set(
     };
     drop(guard);
     drop(retired);
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     if property == "buttondownfcn" {
         if let Some(runtime) = runtime {
             press::register(runtime, selection, index, name)?;
@@ -302,10 +296,7 @@ pub(crate) fn owned_by(runtime: &RuntimeContext, receiver: &GraphicsReceiverRef)
 /// Axes ButtonDownFcn on a primary press. The host reports a press on the
 /// presented plot box as an Axes press gesture; this selects the Axes' queue
 /// claim and runs its ButtonDownFcn with the Axes as source.
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) mod press {
     use super::*;
     use crate::builtins::plotting::coordinate_admission::CoordinateWork;

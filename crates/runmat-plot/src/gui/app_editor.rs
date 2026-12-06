@@ -467,9 +467,7 @@ impl AppEditors {
                 field.observed && field.exit.is_none() && widget == Some(field.widget)
             }) {
                 if let Some(binding) = binding(bindings, slot) {
-                    if let Some(focus) =
-                        surface.focus_editor(figure, scene, &binding.receiver)
-                    {
+                    if let Some(focus) = surface.focus_editor(figure, scene, &binding.receiver) {
                         let mut last_draft = binding.committed.clone();
                         // Focus arrived on the display face: edit the value.
                         if binding.face != binding.committed && field.text.as_str() == binding.face

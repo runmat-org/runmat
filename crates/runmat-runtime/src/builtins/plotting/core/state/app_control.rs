@@ -80,19 +80,13 @@ pub(crate) use language::set;
 pub(crate) use language::PUBLIC_CONTROL_CONSTRUCTORS;
 #[cfg(all(
     feature = "app-ui",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host,
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
 ))]
 pub(crate) use lifecycle::foreground_lifecycle_policy;
 // Direct fixture helpers for builds without the selected product bindings.
 #[cfg(all(
     feature = "menu-qualification",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
 ))]
 pub(super) use language::create_grid_parent_container;
 #[cfg(test)]
@@ -104,10 +98,7 @@ use language::{
     test,
     all(
         feature = "menu-qualification",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
     )
 ))]
 pub(super) use language::{create_grid_layout, create_label};
@@ -115,10 +106,7 @@ pub(super) use language::{create_grid_layout, create_label};
 mod activation;
 #[cfg(any(test, feature = "app-ui"))]
 pub(super) use activation::present_context_opening_successor;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(super) use activation::present_successor;
 #[cfg(test)]
 use activation::request_activation;
@@ -135,10 +123,7 @@ pub(super) mod grid;
 
 /// Bind scroll state to live Runtime receivers, not reusable paint slots.
 /// The binding travels with this exact host frame, never into Figure replay.
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) fn project_grid_viewports(
     scene: &RuntimeGraphicsScene,
 ) -> Option<runmat_plot::plots::app_geometry::GridViewportScene> {
@@ -187,10 +172,7 @@ pub(crate) fn project_grid_viewports(
 }
 #[cfg(all(
     feature = "menu-qualification",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
 ))]
 #[path = "app_control/grid_scroll.rs"]
 pub(super) mod grid_scroll;
@@ -579,10 +561,7 @@ pub(super) fn tab_selection_matches(
 /// Interruptible and BusyAction of a classic uicontrol, read by the callback
 /// dispatcher from the exact live control in its original session. Other
 /// controls have no policy (None): the dispatcher uses the defaults.
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) fn callback_execution_policy(
     runtime: &RuntimeContext,
     control: &GraphicsReceiverRef,
@@ -780,10 +759,7 @@ struct PreparedControl {
         test,
         all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
         )
     ))]
     context_menu: Option<GraphicsPropertySelection>,
@@ -879,10 +855,7 @@ async fn create_with_action(
             test,
             all(
                 feature = "app-ui",
-                any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    runmat_surface_host
-                )
+                any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
             )
         ))]
         context_menu,
@@ -892,10 +865,7 @@ async fn create_with_action(
         test,
         all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
         )
     ))]
     if let Some(menu) = &context_menu {
@@ -948,10 +918,7 @@ async fn create_with_action(
             test,
             all(
                 feature = "app-ui",
-                any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    runmat_surface_host
-                )
+                any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)
             )
         ))]
         let entry = {

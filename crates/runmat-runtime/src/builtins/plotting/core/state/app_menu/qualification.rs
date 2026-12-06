@@ -14,49 +14,28 @@ use runmat_builtins::{BuiltinBindingIdentity, BuiltinCatalogIdentity};
 const ITEM: &str = "uimenu";
 const CONTEXT: &str = "uicontextmenu";
 const PRESS_TARGET: &str = "uibutton";
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 const LABEL: &str = "uilabel";
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 const GRID: &str = "uigridlayout";
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 use super::app_control::grid_scroll::{IN_VIEW as GRID_IN_VIEW, NAME as GRID_SCROLL};
 
 #[derive(Clone, Copy)]
 enum Constructor {
     Menu(Role),
     PressTarget,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     Label,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     GridLayout,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     GridParentContainer,
 }
 
 type Invoke = fn(RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture;
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 fn grid_parent_binding(name: &str) -> Option<(&'static str, Invoke)> {
     Some(match name {
         "uipanel" => ("uipanel", |invocation| {
@@ -96,35 +75,17 @@ pub(crate) fn selected_qualification_binding(
         ITEM => (ITEM, invoke_item),
         CONTEXT => (CONTEXT, invoke_context),
         PRESS_TARGET => (PRESS_TARGET, invoke_press_target),
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         LABEL => (LABEL, invoke_label),
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         GRID => (GRID, invoke_grid_layout),
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         GRID_SCROLL => (GRID_SCROLL, invoke_grid_scroll),
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         GRID_IN_VIEW => (GRID_IN_VIEW, invoke_grid_in_view),
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         _ => grid_parent_binding(name)?,
-        #[cfg(not(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        )))]
+        #[cfg(not(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)))]
         _ => return None,
     };
     admits(runtime, builtin).then(|| {
@@ -150,26 +111,17 @@ fn invoke_press_target(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuilt
     invoke(invocation, PRESS_TARGET, Constructor::PressTarget)
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 fn invoke_label(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
     invoke(invocation, LABEL, Constructor::Label)
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 fn invoke_grid_layout(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
     invoke(invocation, GRID, Constructor::GridLayout)
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 fn invoke_grid_scroll(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
     let BuiltinContinuationInput {
         args,
@@ -195,10 +147,7 @@ fn invoke_grid_scroll(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuilti
     })
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 fn invoke_grid_in_view(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
     let BuiltinContinuationInput {
         args,
@@ -255,22 +204,13 @@ fn invoke(
             Constructor::PressTarget => {
                 super::app_control::qualify_press_target(runtime, args.view()).await?
             }
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             Constructor::Label => super::app_control::create_label(runtime, args.view()).await?,
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             Constructor::GridLayout => {
                 super::app_control::create_grid_layout(runtime, args.view()).await?
             }
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             Constructor::GridParentContainer => {
                 super::app_control::create_grid_parent_container(runtime, args.view(), name).await?
             }

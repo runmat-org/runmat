@@ -11,10 +11,7 @@ pub(super) struct Properties {
     pub(super) delete: Option<LifecycleAction>,
     #[cfg(all(
         feature = "app-ui",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host,
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
     ))]
     pub(super) interruptible: Option<bool>,
 }
@@ -23,10 +20,7 @@ impl Properties {
     pub(super) fn has_replacement(&self) -> bool {
         #[cfg(all(
             feature = "app-ui",
-            any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host,
-            )
+            any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
         ))]
         if self.interruptible.is_some() {
             return true;
@@ -44,10 +38,7 @@ impl Properties {
                 .and_then(|action| current.delete.replace(action)),
             #[cfg(all(
                 feature = "app-ui",
-                any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    runmat_surface_host,
-                )
+                any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
             ))]
             interruptible: self
                 .interruptible
@@ -95,10 +86,7 @@ pub(super) fn source_labels(kind: AppControlKind) -> Option<(&'static str, &'sta
 
 #[cfg(all(
     feature = "app-ui",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host,
-    )
+    any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
 ))]
 pub(crate) fn foreground_lifecycle_policy(
     runtime: &RuntimeContext,
@@ -175,10 +163,7 @@ pub(super) fn read(
     let being_deleted = key.eq_ignore_ascii_case("BeingDeleted");
     #[cfg(all(
         feature = "app-ui",
-        any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host,
-        )
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host,)
     ))]
     if key.eq_ignore_ascii_case("Interruptible") {
         let guard = registry();

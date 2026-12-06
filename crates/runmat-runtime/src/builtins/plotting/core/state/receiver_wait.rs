@@ -317,10 +317,7 @@ fn invalid_figure() -> crate::RuntimeError {
 
 /// Observe one admitted Axes/UIAxes through its parent window. A committed
 /// edit to the parent scene does not replace the Axes lifetime.
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 #[doc(hidden)]
 pub struct AxesWaitRequest {
     runtime: crate::context::RuntimeContextLocalId,
@@ -331,10 +328,7 @@ pub struct AxesWaitRequest {
     arguments: crate::call::BuiltinArguments,
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 enum AxesObservation {
     Settled(FigureWaitOutcome),
     Pending {
@@ -343,10 +337,7 @@ enum AxesObservation {
     },
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 impl AxesWaitRequest {
     pub(crate) fn prepare(
         runtime: &RuntimeContext,
@@ -539,10 +530,7 @@ impl AxesWaitRequest {
     }
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) fn invalid_axes(message: &'static str) -> crate::RuntimeError {
     crate::build_runtime_error(format!("waitfor: {message}"))
         .with_builtin("waitfor")

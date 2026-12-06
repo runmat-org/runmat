@@ -85,10 +85,7 @@ impl AxesStoredValue<'_> {
         }
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(crate) fn into_owned(self) -> AxesStoredValue<'static> {
         match self {
             Self::Logical(value) => AxesStoredValue::Logical(value),
@@ -380,10 +377,7 @@ pub(super) fn y_axis_location(
     }
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 impl AxesStoredProperty {
     pub(super) fn normalize(
         self,

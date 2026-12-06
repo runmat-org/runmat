@@ -87,10 +87,7 @@ pub(super) fn get_state_mut(registry: &mut PlotRegistry, handle: FigureHandle) -
 /// Install an already-admitted successor for the only mutation in a fresh
 /// exact registry transaction. The caller validated the current receiver and
 /// the preallocated replacement before transferring it here.
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(super) fn install_prepared_successor(
     registry: &mut PlotRegistry,
     handle: FigureHandle,

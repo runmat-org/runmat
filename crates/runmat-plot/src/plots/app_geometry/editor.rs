@@ -419,10 +419,7 @@ pub struct AppEditorReceipt {
 }
 
 impl AppEditorReceipt {
-    #[cfg(all(
-        feature = "egui-overlay",
-        any(test, runmat_plot_surface)
-    ))]
+    #[cfg(all(feature = "egui-overlay", any(test, runmat_plot_surface)))]
     pub(super) fn open_focus_center(&self, frame: &Frame) -> Option<[f32; 2]> {
         let editor = frame.editor.as_ref()?;
         if !self.owns_open_focus(&frame.figure, &frame.scene, &frame.input, editor)

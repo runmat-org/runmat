@@ -159,10 +159,7 @@ fn is_child_or_table(value: &Value) -> bool {
 }
 
 /// `Ok(None)`: the object was deleted before the wait was admitted.
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 fn child_request(
     runtime: &RuntimeContext,
     arguments: BuiltinArguments,

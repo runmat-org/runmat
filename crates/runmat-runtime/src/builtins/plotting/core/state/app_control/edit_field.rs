@@ -354,15 +354,9 @@ pub(crate) struct AppEditorProjection {
     pub(crate) receiver: GraphicsReceiverRef,
     pub(crate) ingress: GraphicsCallbackIngress,
     pub(crate) input_mode: AppEditorInputMode,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(crate) committed: String,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(crate) placeholder: String,
 }
 
@@ -399,24 +393,15 @@ pub(crate) fn project_editor(
         control,
         GraphicsCallbackKind::AppEditorInput,
     )?;
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     let (committed, placeholder) = editor.presenter_buffer();
     Some(AppEditorProjection {
         receiver: control.clone(),
         ingress,
         input_mode,
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         committed,
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         placeholder,
     })
 }

@@ -48,38 +48,23 @@ mod property_mutation;
 ))]
 #[path = "state/receiver_wait.rs"]
 mod receiver_wait;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 #[path = "state/axes_wait_property.rs"]
 mod axes_wait_property;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 #[path = "state/child_wait.rs"]
 mod child_wait;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 #[doc(hidden)]
 pub use child_wait::ChildWaitRequest;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 #[path = "state/axis_label_preparation.rs"]
 mod axis_label_preparation;
 pub(crate) use axes_modes::{
     set_axis_limit_method_for_axes_for_property, set_hidden_line_removal_for_axes_for_property,
     set_ruler_style_for_axes_for_property, set_y_direction_for_axes_for_property,
 };
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub use axis_label_preparation::PreparedAxesTickLabelProjection;
 pub(crate) use colorbar::{
     set_colorbar_enabled_for_axes_for_property, set_colorbar_visible_for_property,
@@ -155,10 +140,7 @@ use property_mutation::{
 };
 pub(crate) use property_mutation::{AppFigureLanguage, FigureUnits};
 pub(crate) use property_mutation::{PropertyMutationError, PropertyMutationTarget};
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) use receiver_wait::invalid_axes;
 #[cfg(runmat_surface_host)]
 pub(crate) use receiver_wait::prepare_browser_figure_wait;
@@ -168,10 +150,7 @@ pub(crate) use receiver_wait::wait_for_captured_figure;
 pub use receiver_wait::AxesWaitRequest as NativeAxesWaitRequest;
 #[cfg(runmat_surface_host)]
 pub use receiver_wait::AxesWaitRequest;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub use receiver_wait::{FigureWaitCondition, FigureWaitOutcome};
 #[path = "state/callback_payload.rs"]
 mod callback_payload;
@@ -242,10 +221,7 @@ pub(crate) use clear_axes::clear_axes_target_for_property;
 #[cfg(test)]
 pub use clear_axes::clear_current_axes;
 pub(crate) use clear_axes::{delete_numeric_object_for_property, NumericDeleteTarget};
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) use graphics_receiver::axes_receiver_retired;
 #[cfg(any(
     test,
@@ -609,10 +585,7 @@ struct FigureState {
     theme_changed: Option<axes_language::LifecycleAction>,
     /// The callback-queue claim that lets a host palette change run
     /// ThemeChangedFcn on a Figure with ThemeMode 'auto'.
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     theme_host: Option<figure_theme_callback::host::ThemeHostClaim>,
     /// Figure Units; Position is stored in pixels.
     units: FigureUnits,
@@ -757,10 +730,7 @@ impl FigureState {
             tag: String::new(),
             user_data: None,
             theme_changed: None,
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             theme_host: None,
             units: FigureUnits::Pixels,
             line_style_cycles: HashMap::new(),
@@ -961,10 +931,7 @@ struct PlotRegistry {
     axes_aliases: HashMap<u64, (FigureHandle, usize)>,
     retired_axes_receivers: Vec<AxesReceiverEntry>,
     link_axes_groups: Vec<LinkAxesGroup>,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     child_waiters: child_wait::Waiters,
 }
 
@@ -1328,10 +1295,7 @@ pub(crate) mod axes_language;
 #[path = "state/figure_theme_callback.rs"]
 mod figure_theme_callback;
 pub(crate) use app_axes::{create_app_axes, create_grid_app_axes};
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) use figure_theme_callback::host::{
     request_host_palette_changed, sync_all_theme_host_requests, sync_theme_host_request,
 };
@@ -1346,10 +1310,7 @@ pub mod app_control;
 pub(crate) mod app_menu;
 #[path = "state/property_snapshot.rs"]
 mod property_snapshot;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) use property_snapshot::committed_axes_limit;
 pub(crate) use property_snapshot::{
     axes_property_snapshot_alias, figure_property_snapshot_alias, AxesDerivedQuery,
@@ -1635,10 +1596,7 @@ impl Default for PlotRegistry {
             axes_aliases: HashMap::new(),
             retired_axes_receivers: Vec::new(),
             link_axes_groups: Vec::new(),
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             child_waiters: child_wait::Waiters::default(),
         }
     }
@@ -1782,15 +1740,9 @@ struct PlotRegistryGuard<'a> {
     _extra_scene_transaction_leases: Vec<GraphicsSceneLease>,
     _retired_plot_children: Vec<PlotChildEntry>,
     _retired_axes_receivers: Vec<AxesReceiverEntry>,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     axes_property_wakeups: axes_wait_property::Wakeups,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     child_wakeups: child_wait::Wakeups,
 }
 
@@ -1807,15 +1759,9 @@ impl<'a> PlotRegistryGuard<'a> {
             _extra_scene_transaction_leases: Vec::new(),
             _retired_plot_children: Vec::new(),
             _retired_axes_receivers: Vec::new(),
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             axes_property_wakeups: axes_wait_property::Wakeups::default(),
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             child_wakeups: child_wait::Wakeups::default(),
         }
     }
@@ -1828,15 +1774,9 @@ impl<'a> PlotRegistryGuard<'a> {
             _extra_scene_transaction_leases: Vec::new(),
             _retired_plot_children: Vec::new(),
             _retired_axes_receivers: Vec::new(),
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             axes_property_wakeups: axes_wait_property::Wakeups::default(),
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             child_wakeups: child_wait::Wakeups::default(),
         }
     }
@@ -1847,10 +1787,7 @@ impl Drop for PlotRegistryGuard<'_> {
         self._scene_transaction_lease = self.inner.scene_transaction_lease.take();
         self._extra_scene_transaction_leases =
             std::mem::take(&mut self.inner.extra_scene_transaction_leases);
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         for predecessor in self
             ._scene_transaction_lease
             .iter()
@@ -1864,10 +1801,7 @@ impl Drop for PlotRegistryGuard<'_> {
                 self.axes_property_wakeups.latch_scene(state);
             }
         }
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         if !self.inner.child_waiters.is_empty() {
             // Plot child and uitable waits latch in the same pass. A deleted
             // object or closed Figure retires its waits on any guard release.
@@ -4759,10 +4693,7 @@ fn publish_app_figure(
         receiver: Some(&receiver),
         scene: Some(&scene),
     });
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     if let Some(runtime) = runtime {
         figure_theme_callback::host::sync_theme_host_request(runtime, handle, builtin)?;
     }
@@ -5411,10 +5342,7 @@ fn close_figure_selected_with_notice(
 
     drop(reg);
     // A provisional creation retires its captured host explicitly.
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     if let Some(receiver) = retired_receiver {
         crate::context::retire_selected_scene(receiver);
     }
@@ -5612,10 +5540,7 @@ fn present_figure_update_with_staging(
         }
     }
     if !figure_clone.visible {
-        #[cfg(all(
-            feature = "gui",
-            not(runmat_surface_host)
-        ))]
+        #[cfg(all(feature = "gui", not(runmat_surface_host)))]
         {
             if !rendering_disabled && !host_managed_rendering {
                 let rendered = render_figure(handle, figure_clone)
@@ -5866,10 +5791,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(
-        feature = "gui",
-        not(runmat_surface_host)
-    ))]
+    #[cfg(all(feature = "gui", not(runmat_surface_host)))]
     #[test]
     fn hidden_figure_update_uses_native_close_path_when_rendering_available() {
         let _guard = lock_plot_test_registry();

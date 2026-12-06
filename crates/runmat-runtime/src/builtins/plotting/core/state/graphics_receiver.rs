@@ -52,10 +52,7 @@ pub(crate) fn figure_receiver_retired(receiver: &GraphicsReceiverRef) -> bool {
     FIGURE_RECEIVER_ISSUER.is_retired(receiver)
 }
 
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    runmat_surface_host
-))]
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
 pub(crate) fn axes_receiver_retired(receiver: &GraphicsReceiverRef) -> bool {
     AXES_RECEIVER_ISSUER.is_retired(receiver)
 }
@@ -912,10 +909,7 @@ mod tests {
         );
     }
 
-    #[cfg_attr(
-        runmat_surface_host,
-        wasm_bindgen_test::wasm_bindgen_test
-    )]
+    #[cfg_attr(runmat_surface_host, wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     #[allow(clippy::arc_with_non_send_sync)]
     fn receiver_object_has_canonical_class_and_retires_with_figure() {
@@ -1317,10 +1311,7 @@ mod tests {
             assert!(prepare_open(&foreign, app_context.value(), &coordinates).is_err());
             // open(cm, x, y) presents pending changes first, as drawnow
             // nocallbacks does; this fixture's flush presents nothing.
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             host.enable_callback_flush();
             let invoke_open = |selected: &RuntimeContext, args: &[Value], outputs| {
                 futures::executor::block_on(
@@ -3632,10 +3623,7 @@ mod tests {
                 .is_none());
             close_figure(Some(copied)).unwrap();
 
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             {
                 host.enable_callback_flush();
                 let figure = new_figure_handle();
@@ -4452,10 +4440,7 @@ mod tests {
                         _ => "<menu callback>",
                     }
                 );
-                #[cfg(any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    runmat_surface_host
-                ))]
+                #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
                 if request.source() == "self_delete_drawnow" {
                     // The running item deletes itself, then processes queued
                     // input and finishes, as a MATLAB callback does.
@@ -4487,10 +4472,7 @@ mod tests {
                         Ok(crate::execution::RootedValueSequence::empty())
                     });
                 }
-                #[cfg(any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    runmat_surface_host
-                ))]
+                #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
                 if matches!(
                     request.source(),
                     "selected_drawnow"

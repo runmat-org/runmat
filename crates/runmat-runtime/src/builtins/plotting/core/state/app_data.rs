@@ -114,15 +114,9 @@ pub(super) struct AxesReceiverEntry {
     pub(super) language: super::axes_language::AxesLanguage,
     app_data: AppData,
     owner: Option<runmat_value::GraphicsReceiverOwner>,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     retirement: Option<runmat_execution::CancellationSource>,
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(super) property_waiters: super::axes_wait_property::Waiters,
 }
 
@@ -145,15 +139,9 @@ impl AxesReceiverEntry {
             language: Default::default(),
             app_data: AppData::default(),
             owner: Some(owner),
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             retirement: None,
-            #[cfg(any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                runmat_surface_host
-            ))]
+            #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
             property_waiters: super::axes_wait_property::Waiters::default(),
         }
     }
@@ -168,10 +156,7 @@ impl AxesReceiverEntry {
         entry
     }
 
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(super) fn retirement_token(&mut self) -> runmat_execution::CancellationToken {
         self.retirement
             .get_or_insert_with(runmat_execution::CancellationSource::new)
@@ -183,10 +168,7 @@ impl Drop for AxesReceiverEntry {
     fn drop(&mut self) {
         // Registry removal defers entry drop until after unlocking.
         drop(self.owner.take());
-        #[cfg(any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            runmat_surface_host
-        ))]
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         if let Some(retirement) = self.retirement.take() {
             retirement.cancel(runmat_execution::CancellationReason::Shutdown);
         }

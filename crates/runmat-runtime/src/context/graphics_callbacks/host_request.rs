@@ -142,10 +142,7 @@ pub struct GraphicsCallbackHostTicket {
 }
 
 impl GraphicsCallbackHostTicket {
-    #[cfg(any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        runmat_surface_host
-    ))]
+    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
     pub(crate) fn queued_retirement(&self) -> impl FnOnce() + Send + 'static {
         let reply = self.reply.clone();
         move || reply.reject_queued(GraphicsCallbackHostFailure::Retired)

@@ -1394,10 +1394,12 @@ impl RunMatWasm {
             // why its Figures were not presented.
             warn!("command-boundary graphics flush failed: {error}");
             if payload.error.is_none() {
-                payload.warnings.push(crate::wire::payloads::WarningPayload {
-                    identifier: "RunMat:graphics:FlushFailed".to_string(),
-                    message: format!("Figures from this run were not presented: {error}"),
-                });
+                payload
+                    .warnings
+                    .push(crate::wire::payloads::WarningPayload {
+                        identifier: "RunMat:graphics:FlushFailed".to_string(),
+                        message: format!("Figures from this run were not presented: {error}"),
+                    });
             }
         }
         info!(
