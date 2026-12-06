@@ -4,9 +4,14 @@
 use crate::context::{RuntimeContext, VmFusionHostInstruction, VmFusionHostRoute};
 use runmat_value::{NumericDType, Value};
 
-#[expect(
-    clippy::large_enum_variant,
-    reason = "prepared execution stays inline: boxing adds an unadmitted allocation to the finite host route"
+// The variant size gap reaches the lint threshold only with 64-bit native
+// pointers; on wasm32 the variants stay under it.
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    expect(
+        clippy::large_enum_variant,
+        reason = "prepared execution stays inline: boxing adds an unadmitted allocation to the finite host route"
+    )
 )]
 pub(crate) enum NumericHostRoute {
     Vm(VmFusionHostRoute),

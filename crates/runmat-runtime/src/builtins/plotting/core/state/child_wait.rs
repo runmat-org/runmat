@@ -330,6 +330,9 @@ impl ChildWaitRequest {
             }
             _ => return Err(child_error("expected a plot child or uitable")),
         };
+        // Native callback threads share the watch. On wasm32 latched values can
+        // hold WebGPU handles that are not Send or Sync, and there is one thread.
+        #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
         let watch = Arc::new(Watch {
             selection: self.selection.clone(),
             values,

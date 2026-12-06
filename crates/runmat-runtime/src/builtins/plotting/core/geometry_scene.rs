@@ -67,8 +67,12 @@ pub fn replace_geometry_scene(
     handle: u32,
     scene: runmat_plot::GeometryScene,
 ) -> crate::BuiltinResult<()> {
+    // Native renderers share scenes across threads. On wasm32 the WebGPU
+    // handles a scene can hold are not Send or Sync, and there is one thread.
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+    let scene = Arc::new(scene);
     with_geometry_scene_mut(handle, |current| {
-        *current = Arc::new(scene);
+        *current = scene;
     })
 }
 
@@ -266,8 +270,12 @@ fn insert_geometry_scene(
     handle: u32,
     scene: runmat_plot::GeometryScene,
 ) -> crate::BuiltinResult<()> {
+    // The registry holds the same shared scene type as native builds; on wasm32
+    // its WebGPU handles are not Send or Sync, and there is one thread.
+    #[allow(clippy::arc_with_non_send_sync)]
+    let scene = Arc::new(scene);
     GEOMETRY_SCENE_REGISTRY.with(|registry| {
-        registry.borrow_mut().insert(handle, Arc::new(scene));
+        registry.borrow_mut().insert(handle, scene);
     });
     Ok(())
 }
