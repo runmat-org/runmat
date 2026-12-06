@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { convertProject } from '../../bindings/ts/src/convert/project.js';
 import { convertFeaSource, convertFile, convertMarkdown, convertRust, declaredDesign, extractMaterials, materialLibraryModule, materialRecord, RULES } from './convert.mjs';
 
 test('`none` settings take their named words', () => {
@@ -358,10 +359,49 @@ test('a material library becomes a `.module` and its importers name it', () => {
       'import { aluminum } from "./lib/aluminum.module"\nimport { steel } from "./materials.module"\n\nmodel m {}\n',
     );
     assert.equal(fs.readFileSync(path.join(root, 'materials.module'), 'utf8'), 'material steel = { mass_density = 7850 kg/m^3 }\n');
-    // Two studies with materials in one folder: each module is named after its study.
-    assert.ok(fs.existsSync(path.join(root, 'two/a.materials.module')));
-    assert.ok(fs.existsSync(path.join(root, 'two/b.materials.module')));
+    // Two studies with materials in one folder share its materials.module.
+    assert.equal(
+      fs.readFileSync(path.join(root, 'two/materials.module'), 'utf8'),
+      'material x = { mass_density = 1 kg/m^3 }\n\nmaterial y = { mass_density = 2 kg/m^3 }\n',
+    );
+    assert.ok(!fs.existsSync(path.join(root, 'two/a.materials.module')));
+    assert.ok(!fs.existsSync(path.join(root, 'two/b.materials.module')));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('a study imports materials from the materials.module already beside it', () => {
+  const study = 'material steel {\n    mass_density = 7850 kg/m^3\n    elastic {\n        youngs_modulus = 200 GPa\n        poisson_ratio = 0.3\n    }\n}\n\nmodel m {}\n';
+  const shared = 'material steel = {\n    mass_density = 7850 kg/m^3\n    elastic = { youngs_modulus = 200 GPa, poisson_ratio = 0.3 }\n}\n';
+  // The same steel, written another way: the study imports the module's steel.
+  const same = convertProject(new Map([['/fork.fea', study], ['/materials.module', shared]]), { manifest: false });
+  const { created, changed } = same.changes();
+  assert.deepEqual(created.map((entry) => entry.path), []);
+  assert.deepEqual(changed.map((entry) => entry.path), ['/fork.fea']);
+  assert.equal(same.read('/fork.fea'), 'import { steel } from "./materials.module"\n\nmodel m {}\n');
+  assert.equal(same.read('/materials.module'), shared);
+  assert.deepEqual(same.conflicts, []);
+
+  // A material the module lacks is added to it.
+  const added = convertProject(new Map([['/fork.fea', study], ['/materials.module', 'material oak = { mass_density = 700 kg/m^3 }\n']]), { manifest: false });
+  assert.deepEqual(added.changes().created, []);
+  assert.equal(added.read('/fork.fea'), 'import { steel } from "./materials.module"\n\nmodel m {}\n');
+  assert.equal(
+    added.read('/materials.module'),
+    'material oak = { mass_density = 700 kg/m^3 }\n\nmaterial steel = {\n    mass_density = 7850 kg/m^3\n    elastic = {\n        youngs_modulus = 200 GPa\n        poisson_ratio = 0.3\n    }\n}\n',
+  );
+
+  // Same name, different properties: the study's steel moves to its own module and the clash is reported.
+  const clash = convertProject(new Map([
+    ['/fork.fea', 'material steel { mass_density = 7800 kg/m^3 }\nmaterial air { mass_density = 1.2 kg/m^3 }\n\nmodel m {}\n'],
+    ['/materials.module', shared],
+  ]), { manifest: false });
+  assert.equal(
+    clash.read('/fork.fea'),
+    'import { steel } from "./fork.materials.module"\nimport { air } from "./materials.module"\n\nmodel m {}\n',
+  );
+  assert.equal(clash.read('/fork.materials.module'), 'material steel = { mass_density = 7800 kg/m^3 }\n');
+  assert.equal(clash.read('/materials.module'), `${shared}\nmaterial air = { mass_density = 1.2 kg/m^3 }\n`);
+  assert.deepEqual(clash.conflicts, [{ study: '/fork.fea', module: '/materials.module', names: ['steel'], movedTo: '/fork.materials.module' }]);
 });
