@@ -88,7 +88,39 @@ pub(crate) mod wasm {
 
     runmat_thread_local! {
         static SURFACES: RefCell<HashMap<u32, SurfaceEntry>> = RefCell::new(HashMap::new());
+    }
+
+    // The browser worker publishes its palette here. Native hosts publish to
+    // `runmat_plot::styling::publish_native_plot_theme_config`, which every
+    // thread reads, so native surfaces and app defaults share one palette.
+    #[cfg(target_arch = "wasm32")]
+    runmat_thread_local! {
         static ACTIVE_THEME: RefCell<PlotThemeConfig> = RefCell::new(PlotThemeConfig::default());
+    }
+
+    /// The host palette: the one source for surfaces, Figure defaults and app
+    /// control defaults.
+    fn host_theme() -> PlotThemeConfig {
+        #[cfg(target_arch = "wasm32")]
+        {
+            ACTIVE_THEME.with(|slot| slot.borrow().clone())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            runmat_plot::styling::current_native_plot_theme_config()
+        }
+    }
+
+    fn store_host_theme(theme: PlotThemeConfig) -> BuiltinResult<()> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            ACTIVE_THEME.with(|slot| *slot.borrow_mut() = theme);
+            Ok(())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            runmat_plot::styling::publish_native_plot_theme_config(theme).map_err(web_error)
+        }
     }
 
     struct SurfaceEntry {
@@ -165,9 +197,7 @@ pub(crate) mod wasm {
         surface_id: u32,
         mut renderer: WebRenderer,
     ) -> BuiltinResult<()> {
-        ACTIVE_THEME.with(|theme| {
-            renderer.set_theme_config(theme.borrow().clone());
-        });
+        renderer.set_theme_config(host_theme());
         let (previous, wake) = SURFACES.with(|slot| {
             let previous = slot
                 .try_borrow_mut()
@@ -1051,11 +1081,52 @@ pub(crate) mod wasm {
             theme.variant,
             theme.custom_colors.is_some()
         );
-        let previous = ACTIVE_THEME.with(|slot| {
-            let previous = slot.borrow().base_figure_palette();
-            *slot.borrow_mut() = theme.clone();
-            previous
-        });
+        let previous = host_theme().base_figure_palette();
+        store_host_theme(theme.clone())?;
+        apply_theme_to_surfaces(&theme)?;
+        // Figures with ThemeMode 'auto' show the host palette; queue their
+        // ThemeChangedFcn when it changed.
+        crate::builtins::plotting::state::request_host_palette_changed(
+            previous,
+            theme.base_figure_palette(),
+        );
+        Ok(())
+    }
+
+    /// Repaints this thread's surfaces in the host palette after a native host
+    /// published a new one from another thread. Surfaces that already show it
+    /// are left alone; Figures with ThemeMode 'auto' get their ThemeChangedFcn.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn refresh_surface_theme_impl() -> BuiltinResult<()> {
+        let theme = host_theme();
+        let current = theme.base_figure_palette();
+        let shown = SURFACES.with(|slot| {
+            slot.try_borrow()
+                .map_err(|_| surface_owner_busy())
+                .map(|map| {
+                    map.values()
+                        .map(|entry| entry.renderer.theme_config().clone())
+                        .collect::<Vec<_>>()
+                })
+        })?;
+        let Some(previous) = shown.first().map(PlotThemeConfig::base_figure_palette) else {
+            return Ok(());
+        };
+        if shown.iter().all(|shown| same_theme(shown, &theme)) {
+            return Ok(());
+        }
+        apply_theme_to_surfaces(&theme)?;
+        crate::builtins::plotting::state::request_host_palette_changed(previous, current);
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn same_theme(a: &PlotThemeConfig, b: &PlotThemeConfig) -> bool {
+        a.variant == b.variant
+            && serde_json::to_value(a).ok() == serde_json::to_value(b).ok()
+    }
+
+    fn apply_theme_to_surfaces(theme: &PlotThemeConfig) -> BuiltinResult<()> {
         SURFACES.with(|slot| {
             let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             debug!("plot-web: applying theme to {} surfaces", map.len());
@@ -1087,18 +1158,11 @@ pub(crate) mod wasm {
                 }
             }
             Ok::<(), RuntimeError>(())
-        })?;
-        // Figures with ThemeMode 'auto' show the host palette; queue their
-        // ThemeChangedFcn when it changed.
-        crate::builtins::plotting::state::request_host_palette_changed(
-            previous,
-            theme.base_figure_palette(),
-        );
-        Ok(())
+        })
     }
 
     pub(super) fn current_theme_config_impl() -> PlotThemeConfig {
-        ACTIVE_THEME.with(|slot| slot.borrow().clone())
+        host_theme()
     }
 
     pub(super) fn present_figure_on_surface_impl(
@@ -1910,6 +1974,10 @@ pub fn install_surface(surface_id: u32, renderer: wasm::RendererType) -> Builtin
 /// (Desktop's Figure pane). The renderer is the browser's: it draws plots on
 /// the GPU and paints app controls with the shared overlay painter. Size is
 /// in device pixels.
+///
+/// Returns the slot where each present leaves a copy of its finished frame,
+/// for the still image the host shows while an overlay covers the layer, or
+/// `None` when the layer cannot be read back.
 #[cfg(all(runmat_surface_host, not(target_arch = "wasm32")))]
 pub async fn install_native_surface(
     surface_id: u32,
@@ -1917,7 +1985,7 @@ pub async fn install_native_surface(
     width: u32,
     height: u32,
     pixels_per_point: f32,
-) -> BuiltinResult<()> {
+) -> BuiltinResult<Option<runmat_plot::web::PresentedFrameSlot>> {
     use runmat_plot::web::{NativeCanvas, WebCanvas, WebRenderer, WebRendererOptions};
     let (width, height) = (width.max(1), height.max(1));
     let canvas = WebCanvas::Native(NativeCanvas::new(target, width, height));
@@ -1934,8 +2002,11 @@ pub async fn install_native_surface(
             "native plot surface {surface_id} could not start its renderer: {error}"
         ))
     })?;
+    let mut renderer = renderer;
+    let frames = renderer.keep_presented_frames();
     install_surface(surface_id, renderer)?;
-    resize_surface(surface_id, width, height, pixels_per_point)
+    resize_surface(surface_id, width, height, pixels_per_point)?;
+    Ok(frames)
 }
 
 pub fn detach_surface(surface_id: u32) {
@@ -2086,6 +2157,15 @@ pub fn current_plot_theme_config() -> runmat_plot::styling::PlotThemeConfig {
     wasm::current_theme_config_impl()
 }
 
+/// Repaints this thread's selected surfaces in the palette a native host
+/// published with `runmat_plot::styling::publish_native_plot_theme_config`.
+/// A host that publishes from another thread calls this on the thread that
+/// owns the surfaces (Desktop's runtime thread).
+#[cfg(all(runmat_surface_host, not(target_arch = "wasm32")))]
+pub fn refresh_surface_theme() -> BuiltinResult<()> {
+    wasm::refresh_surface_theme_impl()
+}
+
 #[cfg(runmat_surface_host)]
 fn convert_camera_state(state: runmat_plot::web::PlotSurfaceCameraState) -> PlotSurfaceCameraState {
     PlotSurfaceCameraState {
@@ -2178,4 +2258,51 @@ pub fn capture_surface_pointer(
     y: f32,
 ) -> BuiltinResult<Option<runmat_plot::collaboration::PointerPosition>> {
     wasm::capture_surface_pointer_impl(surface_id, x, y)
+}
+
+#[cfg(all(test, runmat_surface_host, not(target_arch = "wasm32")))]
+mod host_theme_tests {
+    use runmat_plot::styling::{publish_native_plot_theme_config, PlotThemeConfig, ThemeVariant};
+
+    /// Desktop publishes its palette from a command thread while apps run on the runtime
+    /// thread. The runtime thread's app defaults (container backgrounds, text) and surfaces
+    /// read that one palette, so a theme switch reaches a mounted app.
+    #[test]
+    fn a_palette_published_on_another_thread_reaches_the_runtime_thread() {
+        for variant in [
+            ThemeVariant::ClassicLight,
+            ThemeVariant::ModernDark,
+            ThemeVariant::ClassicLight,
+        ] {
+            let published = PlotThemeConfig {
+                variant,
+                ..PlotThemeConfig::default()
+            };
+            let sent = published.clone();
+            std::thread::spawn(move || publish_native_plot_theme_config(sent).unwrap())
+                .join()
+                .unwrap();
+            let seen = super::current_plot_theme_config();
+            assert_eq!(seen.variant, variant);
+            assert_eq!(
+                seen.container_background_srgb(),
+                published.container_background_srgb()
+            );
+            assert_eq!(seen.text_srgb(), published.text_srgb());
+            // No surface on this thread: nothing to repaint.
+            super::refresh_surface_theme().unwrap();
+        }
+        // The runtime's own setter publishes to the same palette other threads read.
+        super::set_plot_theme_config(PlotThemeConfig {
+            variant: ThemeVariant::ModernDark,
+            ..PlotThemeConfig::default()
+        })
+        .unwrap();
+        let read = std::thread::spawn(runmat_plot::styling::current_native_plot_theme_config)
+            .join()
+            .unwrap();
+        assert_eq!(read.variant, ThemeVariant::ModernDark);
+        // Leave the default palette for other tests.
+        publish_native_plot_theme_config(PlotThemeConfig::default()).unwrap();
+    }
 }

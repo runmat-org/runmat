@@ -176,3 +176,47 @@ async fn headless_frame_renderer_keeps_one_context_across_frames() {
     renderer.reset();
     assert!(!renderer.is_ready());
 }
+
+/// The still image a host shows while an overlay covers a native surface is a copy of the
+/// frame just rendered: it has the scene's pixels, not a blank clear.
+#[tokio::test]
+async fn a_copied_frame_holds_the_rendered_scene() {
+    if !gpu_tests_enabled() {
+        return;
+    }
+    let mut context = create_headless_context(96, 64).await.unwrap();
+    let texture = target(&context);
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let scene = triangle_scene("snapshot");
+    context
+        .render_shared_geometry_scene_to_view(&scene, &view, None, None)
+        .unwrap();
+    let access = context.renderer.wgpu_renderer.access.clone();
+    let frame = access
+        .with_shared(|emission| PresentedFrame::copy_from(&access, emission, &texture, None))
+        .unwrap();
+    assert_eq!(frame.size(), (96, 64));
+    let rgba = frame.rgba().await.unwrap();
+    assert_eq!(rgba.len(), 96 * 64 * 4);
+    let first = &rgba[..4];
+    let differing = rgba.chunks_exact(4).filter(|pixel| *pixel != first).count();
+    assert!(
+        differing > 96 * 64 / 50,
+        "the copied frame is blank: only {differing} pixels differ from the first"
+    );
+
+    // A second copy reuses the texture no reader holds.
+    let reused = access
+        .with_shared(|emission| {
+            PresentedFrame::copy_from(&access, emission, &texture, Some(frame.clone()))
+        })
+        .unwrap();
+    assert!(!Arc::ptr_eq(&reused, &frame), "a held frame is never overwritten");
+    drop(frame);
+    let again = access
+        .with_shared(|emission| {
+            PresentedFrame::copy_from(&access, emission, &texture, Some(reused.clone()))
+        })
+        .unwrap();
+    assert_eq!(again.rgba().await.unwrap(), rgba);
+}
