@@ -344,7 +344,15 @@ pub struct WebRenderer {
     pending_overlay_events: Vec<PlotEvent>,
     #[cfg(feature = "egui-overlay")]
     overlay: Option<WebOverlayState>,
+    /// Where each present leaves a GPU copy of its finished frame, once a host
+    /// asks for one with [`WebRenderer::keep_presented_frames`].
+    presented_frames: Option<PresentedFrameSlot>,
 }
+
+/// The latest finished frame of a surface, shared with the host thread that
+/// shows a still image while an overlay covers the native surface.
+pub type PresentedFrameSlot =
+    Arc<std::sync::Mutex<Option<Arc<crate::export::native_surface::PresentedFrame>>>>;
 
 /// A device created after the renderer's device was lost.
 type LossReplacement = (runmat_accelerate_api::WgpuDeviceAccess, Arc<wgpu::Adapter>);
@@ -508,7 +516,7 @@ impl WebRenderer {
         };
 
         let capabilities = surface.get_capabilities(&adapter);
-        let format = pick_surface_format(&capabilities);
+        let format = pick_surface_format(&capabilities.formats);
         // Match the renderer's actual depth attachment format. Adapter-specific
         // format capabilities require the corresponding enabled device feature.
         let device_features = access.with_shared(|emission| emission.device().features())?;
@@ -544,8 +552,16 @@ impl WebRenderer {
         let present_mode = pick_present_mode(&capabilities, options.present_mode);
         let alpha_mode = pick_alpha_mode(&capabilities);
 
+        // Native layers can be read back for the still image a host shows
+        // while an overlay covers them (`keep_presented_frames`).
+        let usage = if matches!(canvas, WebCanvas::Native(_)) {
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | (capabilities.usages & wgpu::TextureUsages::COPY_SRC)
+        } else {
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+        };
         let surface_config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage,
             format,
             width,
             height,
@@ -646,6 +662,7 @@ impl WebRenderer {
             pending_overlay_events: Vec::new(),
             #[cfg(feature = "egui-overlay")]
             overlay,
+            presented_frames: None,
         };
         access.with_shared(|emission| renderer.sync_renderer_config(emission))?;
         renderer.watch_device_loss();
@@ -792,7 +809,15 @@ impl WebRenderer {
         adapter: Arc<wgpu::Adapter>,
     ) -> Result<(), WebRendererError> {
         let capabilities = self.surface.get_capabilities(&adapter);
-        self.surface_config.format = pick_surface_format(&capabilities);
+        self.surface_config.format = pick_surface_format(&capabilities.formats);
+        // The new device may lack copy support; a frame kept on the old device
+        // can neither be read nor reused.
+        if !capabilities.usages.contains(wgpu::TextureUsages::COPY_SRC) {
+            self.surface_config.usage -= wgpu::TextureUsages::COPY_SRC;
+        }
+        if let Some(Ok(mut latest)) = self.presented_frames.as_ref().map(|slot| slot.lock()) {
+            *latest = None;
+        }
         let config = self.surface_config.clone();
         access.with_shared(|emission| {
             self.surface.configure(emission.device(), &config);
@@ -2147,6 +2172,58 @@ impl WebRenderer {
             })
     }
 
+    /// The host palette this surface paints with (before a Figure's own
+    /// ThemeMode applies).
+    pub fn theme_config(&self) -> &PlotThemeConfig {
+        self.plot_renderer.host_theme()
+    }
+
+    /// From now on every present leaves a GPU copy of its finished frame in the
+    /// returned slot, for a host that must show the surface as a still image
+    /// (an HTML overlay above a native layer). Reading it does not rerender, so
+    /// app controls, text and plots match the screen exactly. Returns `None`
+    /// when this surface cannot be read back (a browser canvas, or a native
+    /// surface without copy support).
+    pub fn keep_presented_frames(&mut self) -> Option<PresentedFrameSlot> {
+        if !self
+            .surface_config
+            .usage
+            .contains(wgpu::TextureUsages::COPY_SRC)
+        {
+            return None;
+        }
+        Some(Arc::clone(
+            self.presented_frames
+                .get_or_insert_with(|| Arc::new(std::sync::Mutex::new(None))),
+        ))
+    }
+
+    fn retain_presented_frame(
+        &mut self,
+        emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        source: &wgpu::Texture,
+    ) {
+        let Some(slot) = self.presented_frames.as_ref() else {
+            return;
+        };
+        if !self
+            .surface_config
+            .usage
+            .contains(wgpu::TextureUsages::COPY_SRC)
+        {
+            return;
+        }
+        let Ok(mut latest) = slot.lock() else {
+            return;
+        };
+        *latest = Some(crate::export::native_surface::PresentedFrame::copy_from(
+            &self.access,
+            emission,
+            source,
+            latest.take(),
+        ));
+    }
+
     pub fn set_theme_config(&mut self, theme: PlotThemeConfig) {
         self.plot_renderer.set_theme(theme);
         self.apply_background_policy();
@@ -2635,6 +2712,7 @@ impl WebRenderer {
                 occlusion_query_set: None,
             });
             emission.queue().submit(Some(encoder.finish()));
+            self.retain_presented_frame(emission, &frame.texture);
             frame.present();
             return Ok(WebRenderReceipt::Presented);
         }
@@ -3185,6 +3263,7 @@ impl WebRenderer {
                 .into_iter()
                 .chain(std::iter::once(encoder.finish())),
         );
+        self.retain_presented_frame(emission, &frame.texture);
         frame.present();
         if let Some(attempt) = app_attempt {
             #[cfg(feature = "egui-overlay")]
@@ -3544,13 +3623,25 @@ fn desired_canvas_size(
     }
 }
 
-fn pick_surface_format(capabilities: &wgpu::SurfaceCapabilities) -> wgpu::TextureFormat {
-    capabilities
-        .formats
+/// The renderer and the egui overlay write display-space (sRGB-encoded) colors,
+/// as the browser's canvas expects. An sRGB swapchain would encode them a second
+/// time and wash out every fill (a dark axes background presents as mid grey), so
+/// a native surface takes a non-sRGB format when it offers one. Browser canvases
+/// offer only non-sRGB formats.
+fn pick_surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::TextureFormat {
+    let eight_bit = |format: &wgpu::TextureFormat| {
+        matches!(
+            format,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
+        )
+    };
+    formats
         .iter()
         .copied()
-        .find(|format| format.is_srgb())
-        .unwrap_or_else(|| capabilities.formats[0])
+        .find(eight_bit)
+        .or_else(|| formats.iter().copied().find(|format| !format.is_srgb()))
+        .or_else(|| formats.first().copied())
+        .unwrap_or(wgpu::TextureFormat::Bgra8Unorm)
 }
 
 fn pick_present_mode(
@@ -3581,4 +3672,25 @@ fn pick_alpha_mode(capabilities: &wgpu::SurfaceCapabilities) -> wgpu::CompositeA
             )
         })
         .unwrap_or(wgpu::CompositeAlphaMode::Auto)
+}
+
+#[cfg(test)]
+mod surface_format_tests {
+    use super::pick_surface_format;
+    use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba16Float, Rgba8Unorm};
+
+    /// Colors are written display-encoded; an sRGB swapchain would encode them again and
+    /// present a dark axes background as mid grey.
+    #[test]
+    fn a_native_surface_takes_a_non_srgb_format() {
+        assert_eq!(pick_surface_format(&[Bgra8UnormSrgb, Bgra8Unorm]), Bgra8Unorm);
+        assert_eq!(
+            pick_surface_format(&[Bgra8UnormSrgb, Rgba16Float, Rgba8Unorm]),
+            Rgba8Unorm
+        );
+        assert_eq!(pick_surface_format(&[Bgra8UnormSrgb, Rgba16Float]), Rgba16Float);
+        // A surface that offers only sRGB still gets a format.
+        assert_eq!(pick_surface_format(&[Bgra8UnormSrgb]), Bgra8UnormSrgb);
+        assert_eq!(pick_surface_format(&[]), Bgra8Unorm);
+    }
 }

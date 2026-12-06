@@ -332,6 +332,11 @@ impl PlotRenderer {
 
     /// Sets the plot theme. Scene line colors depend on whether the background is light, so a
     /// loaded geometry scene is rebuilt when that changes.
+    /// The host palette set with [`Self::set_theme`], before the Figure's ThemeMode applies.
+    pub fn host_theme(&self) -> &crate::styling::PlotThemeConfig {
+        &self.host_theme
+    }
+
     pub fn set_theme(&mut self, theme: crate::styling::PlotThemeConfig) {
         let was_light = self.theme_background_is_light();
         self.host_theme = theme;

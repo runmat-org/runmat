@@ -89,6 +89,65 @@ impl PresentedFrame {
     }
 }
 
+impl PresentedFrame {
+    /// Copies `source` (a frame the caller rendered and submitted, not yet presented) into a
+    /// retained texture. Reuses `reusable` when no reader holds it and its size and format
+    /// match. The copy is submitted on `emission`'s queue after the caller's render work.
+    // Native presenters share retained frames across threads. On wasm32 WebGPU
+    // textures are not Send or Sync, and there is only one thread.
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+    pub(crate) fn copy_from(
+        access: &runmat_accelerate_api::WgpuDeviceAccess,
+        emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        source: &wgpu::Texture,
+        reusable: Option<Arc<PresentedFrame>>,
+    ) -> Arc<PresentedFrame> {
+        let reusable = reusable.filter(|frame| {
+            Arc::strong_count(frame) == 1
+                && frame.texture.size() == source.size()
+                && frame.texture.format() == source.format()
+        });
+        let frame = reusable.unwrap_or_else(|| {
+            let texture = emission.device().create_texture(&wgpu::TextureDescriptor {
+                label: Some("completed native frame"),
+                size: source.size(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: source.format(),
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            Arc::new(PresentedFrame {
+                texture,
+                access: access.clone(),
+            })
+        });
+        let mut encoder = emission
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("retain native frame"),
+            });
+        encoder.copy_texture_to_texture(
+            crate::wgpu_compat::TexelCopyTextureInfo {
+                texture: source,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            crate::wgpu_compat::TexelCopyTextureInfo {
+                texture: &frame.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            source.size(),
+        );
+        emission.queue().submit(Some(encoder.finish()));
+        frame
+    }
+}
+
 impl NativeSurfaceRenderContext {
     /// Sets which presents keep a GPU copy of their final frame for
     /// [`NativeSurfaceRenderContext::presented_frame`]. The default keeps none.
@@ -118,56 +177,11 @@ impl NativeSurfaceRenderContext {
         self.copy_presented_frame(source);
     }
 
-    // Native presenters share retained frames across threads. On wasm32 WebGPU
-    // textures are not Send or Sync, and there is only one thread.
-    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
     fn copy_presented_frame(&mut self, source: &wgpu::Texture) {
         let access = self.renderer.wgpu_renderer.access.clone();
-        let reusable = self.presented_frame.take().filter(|frame| {
-            Arc::strong_count(frame) == 1
-                && frame.texture.size() == source.size()
-                && frame.texture.format() == source.format()
-        });
+        let reusable = self.presented_frame.take();
         let retained = access.with_shared(|emission| {
-            let frame = reusable.unwrap_or_else(|| {
-                let texture = emission.device().create_texture(&wgpu::TextureDescriptor {
-                    label: Some("completed native frame"),
-                    size: source.size(),
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: source.format(),
-                    usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                });
-                Arc::new(PresentedFrame {
-                    texture,
-                    access: access.clone(),
-                })
-            });
-            let mut encoder =
-                emission
-                    .device()
-                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                        label: Some("retain native frame"),
-                    });
-            encoder.copy_texture_to_texture(
-                crate::wgpu_compat::TexelCopyTextureInfo {
-                    texture: source,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                crate::wgpu_compat::TexelCopyTextureInfo {
-                    texture: &frame.texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                source.size(),
-            );
-            emission.queue().submit(Some(encoder.finish()));
-            frame
+            PresentedFrame::copy_from(&access, emission, source, reusable)
         });
         // A gate failure leaves no stale frame: readers must not observe it.
         self.presented_frame = retained.ok();
