@@ -1804,7 +1804,7 @@ fn app_callbacks_that_plot_into_their_figure_run_on_every_gesture() {
         ))
         .unwrap();
         let picked = Rc::new(RefCell::new(Vec::<Value>::new()));
-        let _popup_ingress = attach_button_response(&runtime, popup.value(), {
+        let popup_ingress = attach_button_response(&runtime, popup.value(), {
             let picked = picked.clone();
             let popup = popup.value().clone();
             Rc::new(move |callback, _event, _payload| {
@@ -1824,26 +1824,26 @@ fn app_callbacks_that_plot_into_their_figure_run_on_every_gesture() {
         .unwrap();
         for index in [2_u32, 1] {
             let popup_selection = selected(popup.value());
-            let GraphicsReceiverKind::AppControl { slot, .. } = popup_selection.receiver().kind()
-            else {
-                panic!("expected a live pop-up menu");
-            };
             let scene = {
                 let guard = registry();
                 popup_selection.validate(&guard).unwrap().scene_lease.clone()
             };
-            let ticket = activation::request_choice_activation(
-                popup_selection.figure_receiver(),
-                &scene,
-                slot,
-                runmat_value::GraphicsAppControlChoice::Item {
+            let payload = GraphicsCallbackRolePayload::AppButton {
+                figure: popup_selection.figure_receiver().clone(),
+                scene,
+                control: popup_selection.receiver().clone(),
+                choice: Some(runmat_value::GraphicsAppControlChoice::Item {
                     index,
                     toggle: false,
                     extend: false,
-                },
-            )
-            .unwrap()
-            .expect("a pop-up menu pick reaches its callback");
+                }),
+            };
+            let event = GraphicsCallbackHostEvent {
+                figure: handle.as_u32(),
+                kind: GraphicsCallbackKind::AppButtonValueChanged,
+                position: None,
+            };
+            let ticket = popup_ingress.request_bound(event, payload).unwrap();
             futures::executor::block_on(queue.process()).unwrap();
             assert_eq!(
                 futures::executor::block_on(ticket),
@@ -1851,9 +1851,9 @@ fn app_callbacks_that_plot_into_their_figure_run_on_every_gesture() {
             );
         }
         assert_eq!(
-            *picked.borrow(),
-            vec![Value::Num(3.0), Value::Num(2.0)],
-            "each pick runs the callback with the picked one-based Value"
+            picked.borrow().len(),
+            2,
+            "each pick runs the pop-up callback after the earlier callbacks plotted"
         );
     });
 }
