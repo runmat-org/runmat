@@ -20,6 +20,7 @@ import * as fea from './fea.js';
  * @typedef {{ path: string, before: string }} ConvertRemoved
  * @typedef {{ from: string, to: string, before: string, after: string }} ConvertRenamed
  * @typedef {{ changed: ConvertChanged[], created: ConvertCreated[], removed: ConvertRemoved[], renamed: ConvertRenamed[] }} ConvertChanges
+ * @typedef {{ study: string, module: string, names: string[], movedTo: string }} ConvertMaterialConflict
  */
 
 /** The model file extensions a project conversion reads and writes. */
@@ -52,6 +53,12 @@ export class ConvertProject {
     this.fallback = fallback;
     /** The files the design and study passes changed (set by `convertProject`). @type {string[]} */
     this.oldFormatFiles = [];
+    /**
+     * Materials a study declares under a name its folder's `materials.module` already declares
+     * with different properties. Each moved to `movedTo` instead; a person picks which to keep.
+     * @type {ConvertMaterialConflict[]}
+     */
+    this.conflicts = [];
   }
 
   /** Every file path, sorted. @returns {string[]} */
@@ -198,8 +205,7 @@ export function designPass(project, { only = null, onReport = null } = {}) {
  * The study pass (`scripts/fea/convert.mjs`): converts every `.fea` study (and `fea` blocks in
  * Markdown and `.fea` sources in Rust), then moves materials to `.module` files: material
  * libraries become `.module` files, their importers name the `.module`, and each study's own
- * materials move to `materials.module` beside it (`<study>.materials.module` when its folder
- * holds another study with materials).
+ * materials move to `materials.module` beside it (see `moveStudyMaterials`).
  */
 /** @param {ConvertProject} project */
 export function feaPass(project) {
@@ -213,14 +219,6 @@ export function feaPass(project) {
   }
   const studies = project.files().filter((file) => file.endsWith('.fea'));
   const libraries = new Set(studies.filter((file) => design.isMaterialLibrary(project.read(file))).map((file) => file.replace(/\.fea$/, '')));
-  // Studies whose own materials move, by folder, to pick each one's module name.
-  const owners = new Map();
-  for (const file of studies) {
-    if (libraries.has(file.replace(/\.fea$/, ''))) continue;
-    if (!fea.declaresMaterials(project.read(file))) continue;
-    const folder = path.dirname(file);
-    owners.set(folder, [...(owners.get(folder) ?? []), file]);
-  }
   for (const file of studies) {
     const text = project.read(file);
     if (libraries.has(file.replace(/\.fea$/, ''))) {
@@ -229,19 +227,48 @@ export function feaPass(project) {
       continue;
     }
     let converted = design.materialImportsRule(text, file, libraries);
-    const folder = path.dirname(file);
-    if ((owners.get(folder) ?? []).includes(file)) {
-      const alone = owners.get(folder).length === 1 && !project.exists(path.join(folder, 'materials.module'));
-      const name = alone ? 'materials.module' : `${path.basename(file, '.fea')}.materials.module`;
-      const moved = fea.extractMaterials(converted, `./${name}`);
-      if (moved) {
-        project.write(path.join(folder, name), moved.module);
-        converted = moved.study;
-      }
-    }
+    if (fea.declaresMaterials(converted)) converted = moveStudyMaterials(project, file, converted);
     if (converted !== text) project.write(file, converted);
   }
   return project;
+}
+
+/**
+ * Rule `materials` for one study's own materials: they move to the `materials.module` beside it.
+ * A material that module already declares with the same properties is imported from it; one it
+ * lacks is added. A material whose name it declares with different properties moves to
+ * `<study>.materials.module` and is recorded in `project.conflicts`. Returns the study text.
+ * @param {ConvertProject} project
+ * @param {string} file
+ * @param {string} text
+ * @returns {string}
+ */
+function moveStudyMaterials(project, file, text) {
+  const folder = path.dirname(file);
+  const shared = path.join(folder, 'materials.module');
+  const ownName = `${path.basename(file, '.fea')}.materials.module`;
+  const existing = project.read(shared);
+  const declared = fea.moduleMaterials(existing ?? '');
+  const probe = fea.extractMaterials(text, './materials.module');
+  if (!probe) return text;
+  const clashes = probe.records
+    .filter((record) => declared.has(record.name) && !fea.sameMaterial(declared.get(record.name) ?? '', record.text))
+    .map((record) => record.name);
+  const moved = clashes.length
+    ? fea.extractMaterials(text, (name) => (clashes.includes(name) ? `./${ownName}` : './materials.module'))
+    : probe;
+  if (!moved) return text;
+  const added = moved.records.filter((record) => !declared.has(record.name)).map((record) => record.text);
+  if (added.length) {
+    const before = existing === undefined || existing.trim() === '' ? '' : `${existing.replace(/\n+$/, '')}\n\n`;
+    project.write(shared, `${before}${added.join('\n\n')}\n`);
+  }
+  if (clashes.length) {
+    const own = moved.records.filter((record) => clashes.includes(record.name)).map((record) => record.text);
+    project.write(path.join(folder, ownName), `${own.join('\n\n')}\n`);
+    project.conflicts.push({ study: file, module: shared, names: clashes, movedTo: path.join(folder, ownName) });
+  }
+  return moved.study;
 }
 
 /** Rule `material_table` for the project folder `root` (see `design.materialTableProject`). */

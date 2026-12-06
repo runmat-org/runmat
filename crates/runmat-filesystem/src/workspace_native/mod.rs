@@ -26,7 +26,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-pub(crate) const JOURNAL: &str = ".artifacts/workspace-publications";
+pub(crate) use crate::workspace_access::PUBLICATION_JOURNAL as JOURNAL;
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)

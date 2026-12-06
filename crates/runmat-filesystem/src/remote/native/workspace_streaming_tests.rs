@@ -101,6 +101,33 @@ async fn control(
                     revision: ABSENT_REVISION,
                 });
             }
+            if request.selection.root == "/journaled/.artifacts" {
+                // A previous run's results beside journals other scopes wrote.
+                let entry = |path: &str, version: &str| WorkspaceManifestEntry {
+                    path: path.into(),
+                    version: version.into(),
+                    content: identity(FILE),
+                    readonly: false,
+                };
+                return reply(WorkspaceManifestOutcome::Page {
+                    page: WorkspaceManifestPage {
+                        revision: REVISION,
+                        entries: vec![
+                            entry(".artifacts/workspace-publications/pending.json", "journal-1"),
+                            entry(
+                                ".artifacts/workspace-publications/records/stale/request.json",
+                                "journal-2",
+                            ),
+                            entry("runs/previous.json", "frontier-12"),
+                            entry(
+                                "studies/.artifacts/workspace-publications/pending.json",
+                                "journal-3",
+                            ),
+                        ],
+                        next: None,
+                    },
+                });
+            }
             assert!(matches!(
                 request.selection.root.as_str(),
                 "/design" | "/design/.artifacts"
@@ -130,6 +157,16 @@ async fn control(
         }
         "content/read" => {
             let request: WorkspaceContentReadRequest = wire::decode(&body).unwrap();
+            if request.selection.root == "/journaled/.artifacts" {
+                assert_eq!(
+                    (request.path.as_str(), request.version.as_str()),
+                    ("runs/previous.json", "frontier-12"),
+                    "a captured journal is never read into a stage",
+                );
+                return reply(WorkspaceContentReadGrant {
+                    download_url: Some(format!("{}/object", harness.host)),
+                });
+            }
             assert!(matches!(
                 (request.path.as_str(), request.version.as_str()),
                 ("selected.m", "frontier-13") | ("old.m", "frontier-12")
@@ -1243,6 +1280,68 @@ fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
             "recovery may not stage, append, or finish again",
         );
     });
+}
+
+#[test]
+fn streamed_results_publish_beside_journals_already_in_the_workspace() {
+    use crate::workspace_access::WorkspaceTransaction;
+    let (harness, provider, _rt) = spawn_streaming_server();
+    let sandbox_dir = tempfile::tempdir().unwrap();
+    let mount = crate::SandboxFsProvider::new(sandbox_dir.path().to_path_buf())
+        .unwrap()
+        .with_captured_io(Arc::new(CapturedMount {
+            provider,
+            misroute: false,
+        }))
+        .with_workspace_transfer_prefix("/journaled".into())
+        .unwrap();
+    let selected: Arc<dyn FsProvider> =
+        Arc::new(crate::SelectedFsProvider::new(Arc::new(mount), true, true).unwrap());
+    block_on(async {
+        // The result store's scope is `.artifacts`. The workspace already
+        // holds that scope's journal, a nested study journal and a previous
+        // run's results, as a project copied from another workspace can.
+        let transaction = WorkspaceTransaction::capture(
+            selected,
+            ".artifacts".into(),
+            true,
+            1 << 20,
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap();
+        let view = transaction.view();
+        let scope = view
+            .workspace_access(std::path::Path::new(".artifacts"), true, 1 << 20)
+            .unwrap();
+        assert_eq!(
+            scope
+                .read(std::path::Path::new("runs/previous.json"), 64)
+                .unwrap(),
+            FILE
+        );
+        scope
+            .create_dir_all(std::path::Path::new("publications/next"))
+            .unwrap();
+        scope
+            .atomic_create_new(
+                std::path::Path::new("publications/next/manifest.json"),
+                FILE,
+                64,
+            )
+            .unwrap();
+        drop(scope);
+        assert!(matches!(
+            transaction.commit(&mut || Ok(())).await.unwrap(),
+            Some(WorkspacePublicationOutcome::Published { .. })
+        ));
+    });
+    // Only the new result is published. The previous results stay, and the
+    // journals are neither rewritten nor removed.
+    assert_eq!(
+        *harness.edited.lock().unwrap(),
+        ["publications/next/manifest.json"]
+    );
 }
 
 #[test]

@@ -5,6 +5,7 @@ use crate::{
     workspace::{
         streaming::*, WorkspacePublicationId, WorkspacePublicationOutcome, WorkspaceRevision,
     },
+    workspace_access::within_publication_journal,
     CapturedFsResourceLease, FileHandle, FsPathNamespace, FsProvider,
 };
 use sha2::{Digest, Sha256};
@@ -204,6 +205,13 @@ impl WorkspaceTransaction {
                 WorkspaceManifestOutcome::Page { page } => {
                     for entry in page.entries {
                         check()?;
+                        // A journal under the selected scope belongs to the
+                        // workspace that wrote it. The stage keeps its own, so
+                        // the captured one is neither staged nor recorded as
+                        // original, and its publication never removes it.
+                        if within_publication_journal(Path::new(&entry.path)) {
+                            continue;
+                        }
                         let mut target = stage.create_file(&entry)?;
                         #[cfg(target_arch = "wasm32")]
                         let scratch_empty = stage.scratch_empty(&entry);

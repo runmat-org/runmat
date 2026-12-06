@@ -26,6 +26,9 @@ function main(argv) {
   const check = argv.includes('--check');
   const project = loadProject(walk(argv.filter((arg) => !arg.startsWith('--'))), /\.(fea|md|mdx|rs)$/);
   feaPass(project);
+  for (const conflict of project.conflicts) {
+    console.error(`${conflict.study}: ${conflict.names.join(', ')} already declared differently in ${conflict.module}; moved to ${conflict.movedTo}`);
+  }
   const changed = applyChanges(project, { check });
   console.error(`${check ? 'would convert' : 'converted'} ${changed} file(s)`);
   if (check && changed) process.exit(1);
