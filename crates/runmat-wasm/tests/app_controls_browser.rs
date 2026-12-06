@@ -293,6 +293,80 @@ drawnow;
     shot(&canvas, surface, "uigridlayout-example-browser").await;
 }
 
+/// Count the pixels of one saturated magenta in a PNG data URL encoded from
+/// the presented canvas.
+async fn count_magenta(url: &str) -> usize {
+    let count = js_sys::Function::new_with_args(
+        "url",
+        r#"
+        const image = new Image();
+        image.src = url;
+        return image.decode().then(() => {
+            const copy = document.createElement('canvas');
+            copy.width = image.width;
+            copy.height = image.height;
+            const context = copy.getContext('2d');
+            context.drawImage(image, 0, 0);
+            const data = context.getImageData(0, 0, copy.width, copy.height).data;
+            let magenta = 0;
+            for (let i = 0; i < data.length; i += 4) {
+                if (data[i] > 200 && data[i + 1] < 90 && data[i + 2] > 200) {
+                    magenta += 1;
+                }
+            }
+            return magenta;
+        });
+        "#,
+    );
+    let promise = count
+        .call1(&JsValue::NULL, &url.into())
+        .unwrap()
+        .dyn_into::<js_sys::Promise>()
+        .unwrap();
+    JsFuture::from(promise).await.unwrap().as_f64().unwrap() as usize
+}
+
+/// A script that ends on a plot into a grid `uiaxes` (as an app's draw
+/// function does) shows the plot when the command returns, with no `drawnow`.
+/// The plot stages its scene for the next flush; the command boundary is
+/// that flush. `present_surface` only repaints the scene the presenter last
+/// received, so a missing boundary flush leaves the line out of the frame.
+#[wasm_bindgen_test(async)]
+async fn a_plot_into_grid_uiaxes_shows_when_the_command_returns_without_drawnow() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Boundary', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let layout = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+g = uigridlayout(fig, [1 1]);
+ax = uiaxes(g);
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(layout.error.is_none(), "{:?}", layout.error);
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        "plot(ax, 1:3, [1 3 2], 'Color', [1 0 1], 'LineWidth', 6);",
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    wait_for_frames(2).await;
+    runmat_wasm::present_surface(surface).expect("repaint the bound app Figure");
+    let url = canvas.to_data_url().unwrap();
+    let magenta = count_magenta(&url).await;
+    web_sys::console::log_1(&format!("RUNMAT_UI_SHOT grid-uiaxes-boundary-flush {url}").into());
+    assert!(
+        magenta > 50,
+        "the plot into the grid uiaxes is presented when the command returns ({magenta} magenta pixels)"
+    );
+}
+
 /// A subscript after a property of an app handle indexes the property value,
 /// as it does for any other class: `ax.Position(3)`, `src.UserData(1)`.
 #[wasm_bindgen_test(async)]

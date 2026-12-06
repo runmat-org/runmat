@@ -669,6 +669,17 @@ fn encode_web_app_editor_focus(
     }
 }
 
+/// When an app callback returns, present the graphics it deferred, as MATLAB
+/// redraws when a callback returns. A callback that only re-plots (an app's
+/// draw function plotting into a `uiaxes`) stages its scene for the next
+/// flush. A failed flush leaves the callback's own result unchanged.
+#[cfg(target_arch = "wasm32")]
+async fn flush_after_callback(session: &RunMatSession) {
+    if let Err(error) = session.flush_graphics().await {
+        warn!("graphics flush after an app callback failed: {error}");
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 fn web_app_editor_status(outcome: Option<runmat_value::GraphicsAppEditorOutcome>) -> String {
     use runmat_value::GraphicsAppEditorOutcome;
@@ -1332,6 +1343,12 @@ impl RunMatWasm {
         if error_namespace_override.is_some() {
             session.set_error_namespace(self.config.borrow().error_namespace.clone());
         }
+        // A command boundary presents the graphics the command deferred, as
+        // MATLAB does when a script returns and the CLI does after a script.
+        // App Figure plots (for example `plot(ax, ...)` into a grid `uiaxes`)
+        // stage their scene for the next flush; without this flush a script
+        // that ends on a plot call leaves the presented scene without it.
+        let graphics_flush = session.flush_graphics().await;
         drop(session);
         let mut payload = match exec_response.result {
             Ok(outcome) => {
@@ -1383,6 +1400,17 @@ impl RunMatWasm {
             },
         };
         payload.dependency_lock = exec_response.dependency_lock;
+        if let Err(error) = graphics_flush {
+            // A failed run reports its own error; a run that succeeded reports
+            // why its Figures were not presented.
+            warn!("command-boundary graphics flush failed: {error}");
+            if payload.error.is_none() {
+                payload.warnings.push(crate::wire::payloads::WarningPayload {
+                    identifier: "RunMat:graphics:FlushFailed".to_string(),
+                    message: format!("Figures from this run were not presented: {error}"),
+                });
+            }
+        }
         info!(
             target = "runmat.runtime",
             workspace_entries = payload.workspace.values.len(),
@@ -1935,10 +1963,13 @@ impl RunMatWasm {
     ) -> Result<bool, JsValue> {
         self.ensure_not_disposed()?;
         let event = super::plot::selected_app_input_event(payload)?;
-        self.take_session()?
+        let mut session = self.take_session()?;
+        let applied = session
             .handle_web_app_input(surface, epoch, event)
             .await
-            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
+        flush_after_callback(&session).await;
+        Ok(applied)
     }
 
     /// Capture the opted-in running command and the current surface epoch.
@@ -2094,11 +2125,12 @@ impl RunMatWasm {
     ) -> Result<String, JsValue> {
         self.ensure_not_disposed()?;
         let event = web_app_editor_input(payload)?;
-        let outcome = self
-            .take_session()?
+        let mut session = self.take_session()?;
+        let outcome = session
             .handle_web_app_editor(surface, epoch, generation, event)
             .await
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
+        flush_after_callback(&session).await;
         Ok(web_app_editor_status(outcome))
     }
 
