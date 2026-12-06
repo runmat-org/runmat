@@ -246,7 +246,10 @@ mod egui_input_tests {
         ));
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    // The native wheel path drops modifiers and emits one clamped Zoom. The
+    // selected-surface path (`runmat_plot_surface`, which `surface-host` turns
+    // on under --all-features) keeps them, as asserted above.
+    #[cfg(all(not(target_arch = "wasm32"), not(runmat_plot_surface)))]
     #[test]
     fn native_modified_wheel_uses_original_zoom_clamps() {
         for (delta_y, expected) in [(-1.0, 0.92), (-100.0, 0.2), (100.0, 5.0)] {
