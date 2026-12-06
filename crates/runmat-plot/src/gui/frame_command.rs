@@ -4,14 +4,11 @@
 //! blocking window loop or treats command delivery as a presented frame.
 
 use crate::plots::{
-    app_geometry::{AppControlGeometry, AppEditorEvent, AppGeometrySurface, AppSurfaceGesture},
+    app_geometry::{AppControlGeometry, AppGeometrySurface, AppSurfaceGesture},
     Figure,
 };
 use futures::channel::oneshot;
-use runmat_value::{
-    GraphicsAppEditorOutcome, GraphicsCallbackHostFailure, GraphicsCallbackIngressFailure,
-    GraphicsReceiverRef, GraphicsSceneLease,
-};
+use runmat_value::{GraphicsReceiverRef, GraphicsSceneLease};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -134,26 +131,9 @@ pub(super) struct SelectedFrameScene {
     pub(super) grid_viewports: Option<crate::plots::app_geometry::GridViewportScene>,
 }
 
-/// Live bindings only. FigureScene replay contains no edit authority.
-pub struct NativeAppEditorBinding {
-    pub receiver: GraphicsReceiverRef,
-    /// The editing text of the committed value (a numeric field's number).
-    pub committed: String,
-    /// What the field shows while it doesn't have focus (a numeric field's
-    /// ValueDisplayFormat face). Equal to `committed` for text fields.
-    pub face: String,
-    pub placeholder: String,
-    pub submit: NativeAppEditorSink,
-}
-
-pub type NativeAppEditorTicket = Pin<
-    Box<dyn Future<Output = Result<GraphicsAppEditorOutcome, GraphicsCallbackHostFailure>> + Send>,
->;
-pub type NativeAppEditorSink = Arc<
-    dyn Fn(AppEditorEvent) -> Result<NativeAppEditorTicket, GraphicsCallbackIngressFailure>
-        + Send
-        + Sync,
->;
+pub use crate::overlay::app_editor::{
+    NativeAppEditorBinding, NativeAppEditorSink, NativeAppEditorTicket,
+};
 
 /// Admitted native windows can submit only a renderer-issued exact gesture.
 pub type NativeAppGestureSink = Arc<dyn Fn(AppSurfaceGesture) + Send + Sync>;
@@ -619,6 +599,7 @@ impl Drop for FrameTicket {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use runmat_value::GraphicsCallbackHostFailure;
     use std::sync::Barrier;
 
     #[test]

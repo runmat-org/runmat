@@ -123,8 +123,11 @@ impl AppFrameGeometry {
     }
 
     /// The native TextEdit supplies focus from the widget that actually
-    /// handled input. Browser focus belongs to the separate DOM editor.
-    #[cfg(all(feature = "egui-overlay", feature = "gui", not(target_arch = "wasm32")))]
+    /// handled input, on the CLI windows and on a selected surface.
+    #[cfg(all(
+        feature = "egui-overlay",
+        any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface)
+    ))]
     pub(crate) fn record_secondary_editor_focus(
         &mut self,
         control: &GraphicsReceiverRef,
@@ -340,7 +343,7 @@ impl AppEditorFocus {
             .then(|| self.receipt(&binding, false))
     }
 
-    #[cfg(feature = "gui")]
+    #[cfg(any(feature = "gui", runmat_plot_surface))]
     pub(crate) fn retains_draft_in(&self, bounds: [f32; 4]) -> bool {
         self.editor.is_open() && self.editor.bounds() == bounds
     }

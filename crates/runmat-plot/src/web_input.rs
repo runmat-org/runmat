@@ -2,7 +2,7 @@
 //! sends: the browser worker's `appPlotPointer` event and Desktop's
 //! `runtime_app_surface_input` event carry the same object.
 
-use super::SelectedAppInput;
+use super::{AppImeInput, SelectedAppInput};
 use crate::core::interaction::{Modifiers, MouseButton};
 use crate::core::PlotEvent;
 use crate::plots::menu_bar::MenuKey;
@@ -95,6 +95,56 @@ enum MenuInput {
     MenuContext,
 }
 
+/// Keyboard, text and composition input for the focused edit field, in the
+/// shapes the host's hidden text input forwards.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum TextInput {
+    #[serde(rename_all = "camelCase")]
+    KeyDown(KeyInput),
+    #[serde(rename_all = "camelCase")]
+    KeyUp(KeyInput),
+    Text { text: String },
+    ImeStart,
+    ImeUpdate { text: String, cursor: usize },
+    ImeCommit { text: String },
+    ImeEnd,
+    FocusLost,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct KeyInput {
+    key: String,
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    repeat: bool,
+    #[serde(default)]
+    shift_key: bool,
+    #[serde(default)]
+    ctrl_key: bool,
+    #[serde(default)]
+    alt_key: bool,
+    #[serde(default)]
+    meta_key: bool,
+}
+
+const TEXT_KINDS: [&str; 8] = [
+    "keyDown",
+    "keyUp",
+    "text",
+    "imeStart",
+    "imeUpdate",
+    "imeCommit",
+    "imeEnd",
+    "focusLost",
+];
+
+/// Longest text one event may carry. Edit fields bound their own drafts;
+/// this only refuses a runaway paste before it reaches the painter.
+const MAX_TEXT_EVENT_BYTES: usize = 64 * 1024;
+
 const MENU_KINDS: [&str; 5] = [
     "menuHints",
     "menuMnemonic",
@@ -109,6 +159,11 @@ impl SelectedAppInput {
     /// buttons must be 0, 1 or 2.
     pub fn from_host_json(value: &serde_json::Value) -> Result<Self, String> {
         let kind = value.get("kind").and_then(serde_json::Value::as_str);
+        if kind.is_some_and(|kind| TEXT_KINDS.contains(&kind)) {
+            return Self::from_text_input(
+                TextInput::deserialize(value).map_err(|error| error.to_string())?,
+            );
+        }
         if kind.is_some_and(|kind| MENU_KINDS.contains(&kind)) {
             let key = match MenuInput::deserialize(value).map_err(|error| error.to_string())? {
                 MenuInput::MenuHints { pressed } => MenuKey::Hints(pressed),
@@ -136,6 +191,46 @@ impl SelectedAppInput {
             .map(Self::Pointer)
             .ok_or_else(|| "invalid selected app input kind".into())
     }
+
+    fn from_text_input(input: TextInput) -> Result<Self, String> {
+        let bounded = |text: String| {
+            if text.len() > MAX_TEXT_EVENT_BYTES {
+                Err("selected app text input is too long".to_owned())
+            } else {
+                Ok(text)
+            }
+        };
+        let key = |input: KeyInput, pressed: bool| {
+            if input.key.is_empty() || input.key.len() > 64 || input.code.len() > 64 {
+                return Err("invalid selected app key".to_owned());
+            }
+            Ok(Self::Key {
+                modifiers: Modifiers {
+                    shift: input.shift_key,
+                    ctrl: input.ctrl_key,
+                    alt: input.alt_key,
+                    meta: input.meta_key,
+                },
+                key: input.key,
+                code: input.code,
+                pressed,
+                repeat: input.repeat,
+            })
+        };
+        Ok(match input {
+            TextInput::KeyDown(input) => key(input, true)?,
+            TextInput::KeyUp(input) => key(input, false)?,
+            TextInput::Text { text } => Self::Text(bounded(text)?),
+            TextInput::ImeStart => Self::Ime(AppImeInput::Start),
+            TextInput::ImeUpdate { text, cursor } => Self::Ime(AppImeInput::Update {
+                text: bounded(text)?,
+                cursor,
+            }),
+            TextInput::ImeCommit { text } => Self::Ime(AppImeInput::Commit(bounded(text)?)),
+            TextInput::ImeEnd => Self::Ime(AppImeInput::End),
+            TextInput::FocusLost => Self::FocusLost,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -158,6 +253,73 @@ mod tests {
             SelectedAppInput::from_host_json(&json!({ "kind": "menuMnemonic", "key": "f" }))
                 .unwrap();
         assert!(matches!(menu, SelectedAppInput::Menu(MenuKey::Mnemonic('f'))));
+    }
+
+    #[test]
+    fn host_json_parses_keys_text_ime_and_focus_loss() {
+        let down = SelectedAppInput::from_host_json(&json!({
+            "kind": "keyDown", "key": "a", "code": "KeyA", "repeat": false,
+            "shiftKey": false, "ctrlKey": false, "altKey": true, "metaKey": false,
+        }))
+        .unwrap();
+        assert!(matches!(
+            down,
+            SelectedAppInput::Key { ref key, ref code, pressed: true, repeat: false, modifiers }
+                if key == "a" && code == "KeyA" && modifiers.alt && !modifiers.shift
+        ));
+        let up =
+            SelectedAppInput::from_host_json(&json!({ "kind": "keyUp", "key": "Alt" })).unwrap();
+        assert!(matches!(
+            up,
+            SelectedAppInput::Key { ref key, pressed: false, .. } if key == "Alt"
+        ));
+        let repeat = SelectedAppInput::from_host_json(&json!({
+            "kind": "keyDown", "key": "ArrowLeft", "code": "ArrowLeft", "repeat": true, "metaKey": true,
+        }))
+        .unwrap();
+        assert!(matches!(
+            repeat,
+            SelectedAppInput::Key { repeat: true, modifiers, .. } if modifiers.meta
+        ));
+        assert!(matches!(
+            SelectedAppInput::from_host_json(&json!({ "kind": "text", "text": "pasted" })).unwrap(),
+            SelectedAppInput::Text(ref text) if text == "pasted"
+        ));
+        assert!(matches!(
+            SelectedAppInput::from_host_json(&json!({ "kind": "imeStart" })).unwrap(),
+            SelectedAppInput::Ime(AppImeInput::Start)
+        ));
+        assert!(matches!(
+            SelectedAppInput::from_host_json(&json!({ "kind": "imeUpdate", "text": "かな", "cursor": 2 }))
+                .unwrap(),
+            SelectedAppInput::Ime(AppImeInput::Update { ref text, cursor: 2 }) if text == "かな"
+        ));
+        assert!(matches!(
+            SelectedAppInput::from_host_json(&json!({ "kind": "imeCommit", "text": "仮名" })).unwrap(),
+            SelectedAppInput::Ime(AppImeInput::Commit(ref text)) if text == "仮名"
+        ));
+        assert!(matches!(
+            SelectedAppInput::from_host_json(&json!({ "kind": "imeEnd" })).unwrap(),
+            SelectedAppInput::Ime(AppImeInput::End)
+        ));
+        assert!(matches!(
+            SelectedAppInput::from_host_json(&json!({ "kind": "focusLost" })).unwrap(),
+            SelectedAppInput::FocusLost
+        ));
+    }
+
+    #[test]
+    fn host_json_refuses_invalid_text_input() {
+        for value in [
+            json!({ "kind": "keyDown" }),
+            json!({ "kind": "keyDown", "key": "" }),
+            json!({ "kind": "text" }),
+            json!({ "kind": "imeUpdate", "text": "a" }),
+            json!({ "kind": "imeCommit", "text": 4 }),
+            json!({ "kind": "text", "text": "x".repeat(MAX_TEXT_EVENT_BYTES + 1) }),
+        ] {
+            assert!(SelectedAppInput::from_host_json(&value).is_err(), "{value}");
+        }
     }
 
     #[test]

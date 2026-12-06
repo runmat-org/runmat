@@ -427,7 +427,7 @@ impl<'window> PlotWindow<'window> {
             )
         })?;
 
-        let app_editor_waker = super::app_editor::AppEditors::redraw_waker(Arc::clone(&window));
+        let app_editor_waker = crate::overlay::app_editor::AppEditors::redraw_waker(Arc::clone(&window));
         Ok(Self {
             window,
             event_loop: None,
@@ -459,7 +459,7 @@ impl<'window> PlotWindow<'window> {
             native_context_release: None,
             native_menu_key: None,
             app_editor_bindings: Arc::from([]),
-            app_editors: super::app_editor::AppEditors::default(),
+            app_editors: crate::overlay::app_editor::AppEditors::default(),
             app_editor_waker,
         })
     }
@@ -2003,7 +2003,8 @@ impl<'window> PlotWindow<'window> {
                         if self.app_editors.after_present(
                             &self.egui_ctx,
                             &surface,
-                            scene,
+                            &scene.figure,
+                            &scene.scene,
                             &self.app_editor_bindings,
                         ) {
                             self.window.request_redraw();

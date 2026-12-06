@@ -569,7 +569,7 @@ pub struct AppGeometryAttempt {
     previous_secondary: Option<SecondaryMap>,
     #[cfg(any(feature = "egui-overlay", test))]
     secondary_press: Option<SecondaryHit>,
-    #[cfg(feature = "gui")]
+    #[cfg(any(feature = "gui", runmat_plot_surface))]
     editor_epoch: Option<u64>,
 }
 
@@ -885,7 +885,7 @@ impl AppGeometryAttempt {
         })
     }
 
-    #[cfg(feature = "gui")]
+    #[cfg(any(feature = "gui", runmat_plot_surface))]
     pub(crate) fn editor_epoch(&self) -> Option<u64> {
         self.editor_epoch
     }
@@ -1788,7 +1788,7 @@ impl AppGeometrySurface {
             previous_secondary,
             #[cfg(any(feature = "egui-overlay", test))]
             secondary_press,
-            #[cfg(feature = "gui")]
+            #[cfg(any(feature = "gui", runmat_plot_surface))]
             editor_epoch: preserved_editor_epoch,
         })
     }

@@ -35,6 +35,11 @@ use egui_wgpu::ScreenDescriptor;
 #[path = "web_input.rs"]
 mod input;
 pub use input::PlotSurfaceInput;
+#[cfg(feature = "egui-overlay")]
+#[path = "web_text_input.rs"]
+mod text_input;
+#[cfg(feature = "egui-overlay")]
+pub use text_input::{SelectedAppEditor, SelectedAppEditorReply, SelectedAppEditorRequest};
 
 /// Canvas handle accepted by the web renderer.
 #[derive(Clone)]
@@ -129,6 +134,35 @@ pub enum SelectedAppInput {
     EditorContextKey {
         focus_generation: u32,
     },
+    /// A key press or release from the host's keyboard focus. The focused
+    /// edit field receives it; with no focused field, Alt keys become menu
+    /// keys ([`MenuKey::Hints`] and [`MenuKey::Mnemonic`]).
+    Key {
+        /// `KeyboardEvent.key`: "a", "Enter", "ArrowLeft", "Alt", ...
+        key: String,
+        /// `KeyboardEvent.code`: the physical key, such as "KeyA".
+        code: String,
+        pressed: bool,
+        repeat: bool,
+        modifiers: crate::core::interaction::Modifiers,
+    },
+    /// Typed or pasted characters for the focused edit field.
+    Text(String),
+    /// An input-method composition step for the focused edit field.
+    Ime(AppImeInput),
+    /// The host's keyboard focus left the surface. The focused edit field
+    /// commits as a blur; an open composition ends first.
+    FocusLost,
+}
+
+/// One composition step, in the order the host's input method reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppImeInput {
+    Start,
+    /// The composed text so far and its length in characters.
+    Update { text: String, cursor: usize },
+    Commit(String),
+    End,
 }
 
 #[derive(Default)]
@@ -289,6 +323,10 @@ pub struct WebRenderer {
     context_line_issued: Option<std::sync::Weak<()>>,
     #[cfg(feature = "egui-overlay")]
     app_editor_receivers: Vec<runmat_value::GraphicsReceiverRef>,
+    /// Native text editing in the shared egui editor (native surfaces).
+    /// Without it, a focused edit field belongs to the host's DOM editor.
+    #[cfg(feature = "egui-overlay")]
+    native_editing: Option<text_input::NativeEditing>,
     #[cfg(feature = "egui-overlay")]
     pending_overlay_events: Vec<PlotEvent>,
     #[cfg(feature = "egui-overlay")]
@@ -533,6 +571,9 @@ impl WebRenderer {
             None
         };
 
+        #[cfg(feature = "egui-overlay")]
+        let native_editing = matches!(canvas, WebCanvas::Native(_))
+            .then(text_input::NativeEditing::default);
         let mut renderer = Self {
             canvas,
             surface,
@@ -586,6 +627,8 @@ impl WebRenderer {
             adapter_flags: adapter.get_downlevel_capabilities().flags,
             #[cfg(feature = "egui-overlay")]
             app_editor_receivers: Vec::new(),
+            #[cfg(feature = "egui-overlay")]
+            native_editing,
             #[cfg(feature = "egui-overlay")]
             pending_overlay_events: Vec::new(),
             #[cfg(feature = "egui-overlay")]
@@ -1144,6 +1187,44 @@ impl WebRenderer {
         false
     }
 
+    /// Whether focused edit fields edit in this renderer's shared egui
+    /// editor. Native surfaces start with it; the browser keeps its DOM
+    /// editor unless it opts in.
+    #[cfg(feature = "egui-overlay")]
+    pub fn edits_text_natively(&self) -> bool {
+        self.native_editing.is_some()
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub fn set_native_text_editing(&mut self, enabled: bool) {
+        if enabled != self.native_editing.is_some() {
+            self.native_editing = enabled.then(text_input::NativeEditing::default);
+        }
+    }
+
+    /// The live edit fields of the scene the next selected render presents.
+    #[cfg(feature = "egui-overlay")]
+    pub fn stage_selected_app_editors(&mut self, editors: Vec<SelectedAppEditor>) {
+        if let Some(editing) = &mut self.native_editing {
+            editing.staged = Some(editors);
+        }
+    }
+
+    /// Drafts and commits the native editor produced since the last call.
+    #[cfg(feature = "egui-overlay")]
+    pub fn take_app_editor_requests(&mut self) -> Vec<SelectedAppEditorRequest> {
+        self.native_editing
+            .as_ref()
+            .map(text_input::NativeEditing::take_requests)
+            .unwrap_or_default()
+    }
+
+    /// Text the focused edit field copied or cut, for the host clipboard.
+    #[cfg(feature = "egui-overlay")]
+    pub fn take_copied_text(&mut self) -> Option<String> {
+        self.native_editing.as_mut()?.copied_text.take()
+    }
+
     /// Drop ownership when the host changes its exact surface attachment.
     pub fn clear_selected_app_geometry(&mut self) {
         self.reset_selected_app_geometry(false, false, false);
@@ -1174,6 +1255,11 @@ impl WebRenderer {
             self.context_line_issued = None;
             self.app_gesture = None;
             self.app_editor_receivers.clear();
+            if let Some(editing) = &mut self.native_editing {
+                editing.bindings.clear();
+                editing.events.clear();
+                editing.focus_lost = false;
+            }
             self.app_interaction_presented = false;
             self.pending_overlay_events.clear();
             if let Some(overlay) = &mut self.overlay {
@@ -1470,6 +1556,21 @@ impl WebRenderer {
         resolve_popup: Option<&crate::plots::app_geometry::ScopedContextPopupResolver<'_>>,
         editor: Option<&crate::plots::app_geometry::AppEditorReceipt>,
     ) -> Result<SelectedAppInputReceipt, WebRendererError> {
+        let event = match &self.native_editing {
+            Some(editing) => editing.route_key(event),
+            None => event,
+        };
+        let keyboard = matches!(
+            &event,
+            SelectedAppInput::Key { .. }
+                | SelectedAppInput::Text(_)
+                | SelectedAppInput::Ime(_)
+                | SelectedAppInput::FocusLost
+        );
+        if keyboard && self.native_editing.is_none() {
+            // The DOM editor owns keyboard input on this surface.
+            return Ok(SelectedAppInputReceipt::default());
+        }
         let overlay = self.overlay.as_ref().ok_or_else(|| {
             WebRendererError::Render("the selected surface has no interactive app overlay".into())
         })?;
@@ -1561,6 +1662,14 @@ impl WebRenderer {
                     });
                 }
                 SelectedAppInput::EditorContextKey { .. } => {}
+                event @ (SelectedAppInput::Key { .. }
+                | SelectedAppInput::Text(_)
+                | SelectedAppInput::Ime(_)
+                | SelectedAppInput::FocusLost) => {
+                    if let Some(editing) = &mut self.native_editing {
+                        editing.push_input(event);
+                    }
+                }
                 SelectedAppInput::Menu(key) => {
                     self.app_menu_key = Some(key);
                     if key == MenuKey::Dismiss {
@@ -1576,6 +1685,23 @@ impl WebRenderer {
                 self.render_current_scene_with_input_sample(emission, resolve_popup.is_some())?;
             if receipt != WebRenderReceipt::Presented {
                 return Ok(receipt);
+            }
+            if self
+                .native_editing
+                .as_mut()
+                .is_some_and(|editing| std::mem::take(&mut editing.redraw))
+            {
+                // The editor changed focus or its shown text after the frame
+                // (focus arriving on a numeric field shows its value). Paint
+                // that once; the repaint carries no input.
+                let gesture = self.app_gesture.take();
+                let repaint = self.render_current_scene_with_emission(emission)?;
+                if gesture.is_some() {
+                    self.app_gesture = gesture;
+                }
+                if repaint != WebRenderReceipt::Presented {
+                    return Ok(repaint);
+                }
             }
             if self.context_line.is_some() {
                 // A second paint would retire the exact frame that owns the
@@ -2190,6 +2316,11 @@ impl WebRenderer {
                         self.app_grid_viewports =
                             grid_viewports.filter(|viewports| viewports.admits(receiver, scene));
                         self.app_editor_receivers = editors;
+                        if let Some(editing) = &mut self.native_editing {
+                            if let Some(staged) = editing.staged.take() {
+                                editing.set_editors(staged);
+                            }
+                        }
                     }
                 }
                 passive
@@ -2519,6 +2650,8 @@ impl WebRenderer {
         let mut app_activation = None;
         #[cfg(feature = "egui-overlay")]
         let mut menu_activation = None;
+        #[cfg(feature = "egui-overlay")]
+        let mut focus_lost = false;
         #[cfg(not(feature = "egui-overlay"))]
         let app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
         if !use_overlay {
@@ -2632,6 +2765,21 @@ impl WebRenderer {
                     self.pixels_per_point,
                     std::mem::take(&mut self.pending_overlay_events),
                 );
+                if let Some(editing) = &mut self.native_editing {
+                    editing.editors.begin_frame(
+                        app_attempt
+                            .as_ref()
+                            .and_then(|attempt| attempt.editor_epoch()),
+                        std::task::Waker::noop(),
+                        &overlay.egui_ctx,
+                    );
+                    if self.app_input {
+                        raw_input.events.append(&mut editing.events);
+                        focus_lost = std::mem::take(&mut editing.focus_lost);
+                        // A blur is one frame without host focus.
+                        raw_input.focused = !focus_lost;
+                    }
+                }
                 let menu_key = self.app_menu_key.take();
                 if let Some(key) = menu_key {
                     raw_input.modifiers.alt = match key {
@@ -2682,7 +2830,18 @@ impl WebRenderer {
                             .as_ref()
                             .map(|attempt| (attempt, self.app_input)),
                         menu_key,
-                        |_, field, _, clip, _, geometry| {
+                        |ui, field, bounds, clip, layer, geometry| {
+                            if let Some(editing) = &mut self.native_editing {
+                                return editing.editors.paint(
+                                    ui,
+                                    field,
+                                    bounds,
+                                    clip,
+                                    layer,
+                                    geometry,
+                                    &editing.bindings,
+                                );
+                            }
                             // The selected DOM input occupies this region
                             // only while focused. The shared painter draws
                             // the field and its committed text; the canvas
@@ -2709,6 +2868,9 @@ impl WebRenderer {
                     menu_activation = frame_info.menu_activation;
                 });
 
+                if let Some(editing) = &mut self.native_editing {
+                    editing.observe_output(&full_output.platform_output);
+                }
                 let cad_actions = overlay.plot_overlay.take_cad_actions();
                 overlay.host_actions.extend(apply_cad_overlay_actions(
                     &mut self.plot_renderer,
@@ -3053,6 +3215,29 @@ impl WebRenderer {
                     overlay
                         .plot_overlay
                         .settle_menu_selection(&overlay.egui_ctx, gesture);
+                }
+                if let Some(((editing, overlay), (figure, scene))) = self
+                    .native_editing
+                    .as_mut()
+                    .zip(self.overlay.as_ref())
+                    .zip(self.app_geometry_scene.as_ref())
+                {
+                    // Focus, drafts and commits follow the frame that the
+                    // host saw, as in the CLI windows.
+                    editing.redraw |= editing.editors.after_present(
+                        &overlay.egui_ctx,
+                        &self.app_geometry,
+                        figure,
+                        scene,
+                        &editing.bindings,
+                    );
+                    if focus_lost {
+                        // The host's focus left: the blurred field stays
+                        // unfocused until a press focuses it again.
+                        overlay
+                            .egui_ctx
+                            .memory_mut(|memory| memory.stop_text_input());
+                    }
                 }
             }
             #[cfg(not(feature = "egui-overlay"))]

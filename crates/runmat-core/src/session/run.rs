@@ -430,13 +430,13 @@ impl RunMatSession {
         self.execute_request_at_selected_owner(
             request,
             selection,
-            #[cfg(target_arch = "wasm32")]
+            #[cfg(runmat_core_surface_host)]
             None,
         )
         .await
     }
 
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     pub(super) async fn execute_request_with_browser_input_owner(
         &mut self,
         request: crate::abi::ExecutionRequest,
@@ -450,7 +450,7 @@ impl RunMatSession {
         &mut self,
         request: crate::abi::ExecutionRequest,
         selection: SourceSelection,
-        #[cfg(target_arch = "wasm32")] app_input: Option<
+        #[cfg(runmat_core_surface_host)] app_input: Option<
             super::host_services::WebAppExecutionInputPublisher,
         >,
     ) -> crate::abi::ExecutionResponse {
@@ -464,11 +464,19 @@ impl RunMatSession {
             let mut request = Some(request);
             return match local_tasks
                 .participate_foreground(async {
-                    self.execute_request_with_cleanup(
-                        request.take().expect("execution request polled only once"),
-                        selection,
-                    )
-                    .await
+                    let request = request.take().expect("execution request polled only once");
+                    #[cfg(runmat_core_surface_host)]
+                    if let Some(publish) = app_input {
+                        return self
+                            .execute_request_with_app_input_owner(
+                                request,
+                                selection,
+                                publish,
+                                &_admission,
+                            )
+                            .await;
+                    }
+                    self.execute_request_with_cleanup(request, selection).await
                 })
                 .await
             {
@@ -488,50 +496,64 @@ impl RunMatSession {
         #[cfg(target_arch = "wasm32")]
         {
             if let Some(publish) = app_input {
-                let failure_context = unresolved_source_context(&request.source);
-                let failure = |error| crate::abi::ExecutionResponse {
-                    dependency_lock: None,
-                    source_context: failure_context,
-                    result: Err(RunError::Runtime(error)),
-                };
-                let Some(queue) = self.graphics_callbacks.clone() else {
-                    return failure(
-                        build_runtime_error("no selected Browser app input owner")
-                            .with_identifier("RunMat:graphics:WebInputUnavailable")
-                            .build(),
-                    );
-                };
-                let runtime = self
-                    .runtime_context
-                    .clone()
-                    .with_cancellation_token(_admission.token());
-                if !runtime.service_ports().supports_web_app_execution_input() {
-                    return failure(
-                        build_runtime_error(
-                            "the selected Browser host does not provide foreground app input",
-                        )
-                        .with_identifier("RunMat:graphics:WebInputUnavailable")
-                        .build(),
-                    );
-                }
-                let owning_runtime = runtime.clone();
-                return match queue
-                    .drive_execution_with_host_input(&runtime, move |ingress| async move {
-                        let _input = super::host_services::WebAppExecutionInputOwner::publish(
-                            owning_runtime,
-                            ingress,
-                            publish,
-                        )?;
-                        Ok(self.execute_request_with_cleanup(request, selection).await)
-                    })
-                    .await
-                {
-                    Ok(Ok(response)) => response,
-                    Ok(Err(error)) => failure(error),
-                    Err(error) => failure(error.into_runtime_error()),
-                };
+                return self
+                    .execute_request_with_app_input_owner(request, selection, publish, &_admission)
+                    .await;
             }
             self.execute_request_with_cleanup(request, selection).await
+        }
+    }
+
+    /// Run one command with the foreground app input view published, so
+    /// host input on the selected surfaces reaches its callbacks while the
+    /// script waits.
+    #[cfg(runmat_core_surface_host)]
+    async fn execute_request_with_app_input_owner(
+        &mut self,
+        request: crate::abi::ExecutionRequest,
+        selection: SourceSelection,
+        publish: super::host_services::WebAppExecutionInputPublisher,
+        admission: &super::cancellation::Admission,
+    ) -> crate::abi::ExecutionResponse {
+        let failure_context = unresolved_source_context(&request.source);
+        let failure = |error| crate::abi::ExecutionResponse {
+            dependency_lock: None,
+            source_context: failure_context,
+            result: Err(RunError::Runtime(error)),
+        };
+        let Some(queue) = self.graphics_callbacks.clone() else {
+            return failure(
+                build_runtime_error("no selected app input owner")
+                    .with_identifier("RunMat:graphics:WebInputUnavailable")
+                    .build(),
+            );
+        };
+        let runtime = self
+            .runtime_context
+            .clone()
+            .with_cancellation_token(admission.token());
+        if !runtime.service_ports().supports_web_app_execution_input() {
+            return failure(
+                build_runtime_error("the selected app host does not provide foreground app input")
+                .with_identifier("RunMat:graphics:WebInputUnavailable")
+                .build(),
+            );
+        }
+        let owning_runtime = runtime.clone();
+        match queue
+            .drive_execution_with_host_input(&runtime, move |ingress| async move {
+                let _input = super::host_services::WebAppExecutionInputOwner::publish(
+                    owning_runtime,
+                    ingress,
+                    publish,
+                )?;
+                Ok(self.execute_request_with_cleanup(request, selection).await)
+            })
+            .await
+        {
+            Ok(Ok(response)) => response,
+            Ok(Err(error)) => failure(error),
+            Err(error) => failure(error.into_runtime_error()),
         }
     }
 

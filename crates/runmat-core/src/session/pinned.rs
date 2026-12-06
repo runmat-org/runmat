@@ -108,17 +108,19 @@ impl RunMatSession {
         self.execute_request_with_input_scope(
             request,
             inputs,
-            #[cfg(target_arch = "wasm32")]
+            #[cfg(runmat_core_surface_host)]
             None,
         )
         .await
     }
 
-    /// Arm the original same-worker graphics callback queue for this Browser
-    /// command. This publishes a revocable view, never the session or a drain.
-    #[cfg(target_arch = "wasm32")]
-    #[doc(hidden)]
-    pub async fn execute_request_with_browser_app_input(
+    /// Arm the original same-worker graphics callback queue for this
+    /// command, so app input reaches the script while it waits (`waitfor`,
+    /// `uiwait`, `pause`, `drawnow`). This publishes a revocable view, never
+    /// the session or a drain. The browser worker and Desktop's runtime
+    /// thread both use it.
+    #[cfg(runmat_core_surface_host)]
+    pub async fn execute_request_with_app_input(
         &mut self,
         request: ExecutionRequest,
         inputs: Option<RunInputSelection>,
@@ -128,22 +130,35 @@ impl RunMatSession {
             .await
     }
 
+    /// The browser's name for [`Self::execute_request_with_app_input`].
+    #[cfg(target_arch = "wasm32")]
+    #[doc(hidden)]
+    pub async fn execute_request_with_browser_app_input(
+        &mut self,
+        request: ExecutionRequest,
+        inputs: Option<RunInputSelection>,
+        publish: impl FnOnce(crate::WebAppExecutionInput) + 'static,
+    ) -> ExecutionResponse {
+        self.execute_request_with_app_input(request, inputs, publish)
+            .await
+    }
+
     async fn execute_request_with_input_scope(
         &mut self,
         request: ExecutionRequest,
         inputs: Option<RunInputSelection>,
-        #[cfg(target_arch = "wasm32")] app_input: Option<
+        #[cfg(runmat_core_surface_host)] app_input: Option<
             super::host_services::WebAppExecutionInputPublisher,
         >,
     ) -> ExecutionResponse {
         let Some(inputs) = inputs else {
             self.pinned_inputs = None;
             self.captured_project = None;
-            #[cfg(target_arch = "wasm32")]
+            #[cfg(runmat_core_surface_host)]
             return self
                 .execute_request_with_browser_input_owner(request, app_input)
                 .await;
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(runmat_core_surface_host))]
             return self.execute_request(request).await;
         };
         let (captured_filesystem, _) =
@@ -244,9 +259,9 @@ impl RunMatSession {
             text: None,
             identity: None,
         };
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(runmat_core_surface_host)]
         let execute = self.execute_request_with_browser_input_owner(request, app_input);
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(runmat_core_surface_host))]
         let execute = self.execute_request(request);
         let mut response = match filesystem.run(execute).await {
             Ok(response) => response,

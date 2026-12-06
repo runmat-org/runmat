@@ -1,6 +1,11 @@
-//! Selected editors on the native PlotOverlay, using its real egui focus.
+//! Selected editors on the shared PlotOverlay, using its real egui focus.
+//!
+//! The CLI's winit windows and the selected-surface renderer (`web`, used by
+//! the browser and by Desktop's Figure pane) both edit text through this one
+//! implementation. Each host turns its keyboard, text and IME input into egui
+//! events; the TextEdit owns the caret, selection and composition, and the
+//! bindings below carry drafts and commits to the Runtime.
 
-use super::frame_command::{NativeAppEditorBinding, NativeAppEditorTicket, SelectedFrameScene};
 use crate::plots::app_control::{
     AppControlFrame, AppEditorInputMode, AppTextAlignment, MAX_APP_CONTROLS_PER_FIGURE,
     MAX_APP_CONTROL_TEXT_BYTES,
@@ -9,16 +14,42 @@ use crate::plots::app_geometry::{
     AppEditorEvent, AppEditorFocus, AppFrameGeometry, AppGeometrySurface,
 };
 use egui::{Context, Event, Id, ImeEvent, Key, Rect, TextBuffer};
-use runmat_value::{GraphicsAppEditorCommit, GraphicsAppEditorOutcome, GraphicsReceiverKind};
+use runmat_value::{
+    GraphicsAppEditorCommit, GraphicsAppEditorOutcome, GraphicsCallbackHostFailure,
+    GraphicsCallbackIngressFailure, GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease,
+};
 use std::{
     collections::BTreeMap,
+    future::Future,
     ops::Range,
+    pin::Pin,
     sync::Arc,
     task::{Context as TaskContext, Poll, Waker},
 };
 
+/// Live bindings only. FigureScene replay contains no edit authority.
+pub struct NativeAppEditorBinding {
+    pub receiver: GraphicsReceiverRef,
+    /// The editing text of the committed value (a numeric field's number).
+    pub committed: String,
+    /// What the field shows while it doesn't have focus (a numeric field's
+    /// ValueDisplayFormat face). Equal to `committed` for text fields.
+    pub face: String,
+    pub placeholder: String,
+    pub submit: NativeAppEditorSink,
+}
+
+pub type NativeAppEditorTicket = Pin<
+    Box<dyn Future<Output = Result<GraphicsAppEditorOutcome, GraphicsCallbackHostFailure>> + Send>,
+>;
+pub type NativeAppEditorSink = Arc<
+    dyn Fn(AppEditorEvent) -> Result<NativeAppEditorTicket, GraphicsCallbackIngressFailure>
+        + Send
+        + Sync,
+>;
+
 #[derive(Default)]
-pub(super) struct AppEditors {
+pub(crate) struct AppEditors {
     epoch: Option<u64>,
     fields: BTreeMap<u32, Field>,
     focused: Option<Focused>,
@@ -86,8 +117,10 @@ impl TextBuffer for BoundedText {
     }
 }
 
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 struct Redraw(Arc<winit::window::Window>);
 
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 impl futures::task::ArcWake for Redraw {
     fn wake_by_ref(arc_self: &Arc<Self>) {
         arc_self.0.request_redraw();
@@ -95,17 +128,18 @@ impl futures::task::ArcWake for Redraw {
 }
 
 impl AppEditors {
-    pub(super) fn captures_escape(&self) -> bool {
+    pub(crate) fn captures_escape(&self) -> bool {
         self.focused
             .as_ref()
             .is_some_and(|active| active.focus.live())
     }
 
-    pub(super) fn redraw_waker(window: Arc<winit::window::Window>) -> Waker {
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(crate) fn redraw_waker(window: Arc<winit::window::Window>) -> Waker {
         futures::task::waker(Arc::new(Redraw(window)))
     }
 
-    pub(super) fn begin_frame(&mut self, epoch: Option<u64>, waker: &Waker, ctx: &Context) {
+    pub(crate) fn begin_frame(&mut self, epoch: Option<u64>, waker: &Waker, ctx: &Context) {
         if self.epoch != epoch {
             if let Some(field) = self
                 .focused
@@ -146,7 +180,7 @@ impl AppEditors {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn paint(
+    pub(crate) fn paint(
         &mut self,
         ui: &mut egui::Ui,
         frame: &AppControlFrame,
@@ -356,11 +390,12 @@ impl AppEditors {
         true
     }
 
-    pub(super) fn after_present(
+    pub(crate) fn after_present(
         &mut self,
         ctx: &Context,
         surface: &AppGeometrySurface,
-        scene: &SelectedFrameScene,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
         bindings: &[NativeAppEditorBinding],
     ) -> bool {
         let Some(epoch) = self.epoch else {
@@ -433,7 +468,7 @@ impl AppEditors {
             }) {
                 if let Some(binding) = binding(bindings, slot) {
                     if let Some(focus) =
-                        surface.focus_editor(&scene.figure, &scene.scene, &binding.receiver)
+                        surface.focus_editor(figure, scene, &binding.receiver)
                     {
                         let mut last_draft = binding.committed.clone();
                         // Focus arrived on the display face: edit the value.
@@ -507,8 +542,13 @@ fn submit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use runmat_value::{GraphicsAppEditorChange, GraphicsReceiverRef, GraphicsSceneLease};
+    use runmat_value::GraphicsAppEditorChange;
     use std::sync::Mutex;
+
+    struct SelectedFrameScene {
+        figure: GraphicsReceiverRef,
+        scene: GraphicsSceneLease,
+    }
 
     fn key(key: Key) -> Event {
         Event::Key {
@@ -525,10 +565,10 @@ mod tests {
         let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 7 }, 1);
         let receiver =
             GraphicsReceiverRef::issued(GraphicsReceiverKind::AppControl { figure: 7, slot: 3 }, 2);
-        let scene = std::cell::RefCell::new(SelectedFrameScene::new(
+        let scene = std::cell::RefCell::new(SelectedFrameScene {
             figure,
-            GraphicsSceneLease::candidate(7),
-        ));
+            scene: GraphicsSceneLease::candidate(7),
+        });
         let surface = AppGeometrySurface::default();
         let ctx = Context::default();
         let sent = Arc::new(Mutex::new(Vec::new()));
@@ -589,7 +629,7 @@ mod tests {
                 },
             );
             assert!(surface.presented(attempt, geometry));
-            editors.after_present(&ctx, &surface, &scene, &bindings);
+            editors.after_present(&ctx, &surface, &scene.figure, &scene.scene, &bindings);
         };
         draw(&mut editors, vec![], true);
         draw(&mut editors, vec![], true);

@@ -278,7 +278,7 @@ fn egui_pos(position: Vec2, pixels_per_point: f32) -> egui::Pos2 {
 }
 
 #[cfg(feature = "egui-overlay")]
-fn egui_modifiers(value: Modifiers) -> egui::Modifiers {
+pub(crate) fn egui_modifiers(value: Modifiers) -> egui::Modifiers {
     egui::Modifiers {
         alt: value.alt,
         ctrl: value.ctrl,

@@ -47,7 +47,7 @@ pub use session::{
     RunMatSession, SelectedFeaDraftAuthority, SelectedNativeSourceEvaluator, SessionGraphicsHost,
     SessionRetirement, StagedFeaWorkspacePublication, NUMERICAL_BENCHMARK_RECIPE_V1,
 };
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_core_surface_host)]
 pub use session::WebAppExecutionInput;
 #[cfg(runmat_core_surface_host)]
 pub use session::WebAppInputEffect;

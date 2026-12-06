@@ -353,5 +353,8 @@ pub use self::web::{
 #[cfg(runmat_surface_host)]
 pub use self::web::{
     configure_surface_viewer, handle_plot_surface_event, handle_surface_trackpad_scroll,
-    surface_antialiasing_modes, take_surface_host_actions, PlotSurfaceHostAction,
+    surface_antialiasing_modes, take_surface_copied_text, take_surface_host_actions,
+    PlotSurfaceHostAction,
 };
+#[cfg(all(runmat_surface_host, not(target_arch = "wasm32")))]
+pub use self::web::install_native_surface;

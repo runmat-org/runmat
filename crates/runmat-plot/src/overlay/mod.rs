@@ -7,6 +7,11 @@
 pub mod plot_overlay;
 #[path = "../gui/app_control.rs"]
 pub mod app_control;
+/// The one native app editor, shared by the CLI windows and the selected
+/// surface renderer.
+#[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_plot_surface))]
+#[path = "../gui/app_editor.rs"]
+pub mod app_editor;
 pub(crate) mod ordered_axes;
 pub(crate) mod ui_font;
 #[path = "../gui/text_markup.rs"]

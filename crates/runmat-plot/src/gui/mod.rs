@@ -5,8 +5,6 @@
 
 #[cfg(feature = "gui")]
 pub mod controls;
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-mod app_editor;
 
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub mod frame_command;

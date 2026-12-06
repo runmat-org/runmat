@@ -669,17 +669,6 @@ fn encode_web_app_editor_focus(
     }
 }
 
-/// When an app callback returns, present the graphics it deferred, as MATLAB
-/// redraws when a callback returns. A callback that only re-plots (an app's
-/// draw function plotting into a `uiaxes`) stages its scene for the next
-/// flush. A failed flush leaves the callback's own result unchanged.
-#[cfg(target_arch = "wasm32")]
-async fn flush_after_callback(session: &RunMatSession) {
-    if let Err(error) = session.flush_graphics().await {
-        warn!("graphics flush after an app callback failed: {error}");
-    }
-}
-
 #[cfg(target_arch = "wasm32")]
 fn web_app_editor_status(outcome: Option<runmat_value::GraphicsAppEditorOutcome>) -> String {
     use runmat_value::GraphicsAppEditorOutcome;
@@ -1963,13 +1952,11 @@ impl RunMatWasm {
     ) -> Result<bool, JsValue> {
         self.ensure_not_disposed()?;
         let event = super::plot::selected_app_input_event(payload)?;
-        let mut session = self.take_session()?;
-        let applied = session
+        // The session presents the graphics the callbacks deferred.
+        self.take_session()?
             .handle_web_app_input(surface, epoch, event)
             .await
-            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
-        flush_after_callback(&session).await;
-        Ok(applied)
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
     }
 
     /// Capture the opted-in running command and the current surface epoch.
@@ -2125,12 +2112,12 @@ impl RunMatWasm {
     ) -> Result<String, JsValue> {
         self.ensure_not_disposed()?;
         let event = web_app_editor_input(payload)?;
-        let mut session = self.take_session()?;
-        let outcome = session
+        // The session presents the graphics the callbacks deferred.
+        let outcome = self
+            .take_session()?
             .handle_web_app_editor(surface, epoch, generation, event)
             .await
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
-        flush_after_callback(&session).await;
         Ok(web_app_editor_status(outcome))
     }
 

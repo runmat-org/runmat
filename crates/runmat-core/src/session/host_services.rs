@@ -8,22 +8,22 @@ use super::RunMatSession;
 
 /// Input-only view of the foreground Browser invocation. Retaining a view
 /// cannot retain the Runtime or keep its command alive.
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_core_surface_host)]
 #[doc(hidden)]
 #[derive(Clone)]
 pub struct WebAppExecutionInput(std::rc::Weak<WebAppExecutionInputOwner>);
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_core_surface_host)]
 pub(super) struct WebAppExecutionInputOwner {
     runtime: runmat_runtime::context::RuntimeContext,
     ingress: runmat_runtime::context::GraphicsCallbackExecutionIngress,
     presentation: Rc<dyn RuntimeGraphicsPresentationService>,
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_core_surface_host)]
 pub(super) type WebAppExecutionInputPublisher = Box<dyn FnOnce(WebAppExecutionInput)>;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_core_surface_host)]
 impl WebAppExecutionInputOwner {
     pub(super) fn publish(
         runtime: runmat_runtime::context::RuntimeContext,
@@ -43,7 +43,7 @@ impl WebAppExecutionInputOwner {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_core_surface_host)]
 impl Drop for WebAppExecutionInputOwner {
     fn drop(&mut self) {
         self.presentation
@@ -64,7 +64,7 @@ impl WebAppInputEffect {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_core_surface_host)]
 impl WebAppExecutionInput {
     fn selected(&self) -> Result<Rc<WebAppExecutionInputOwner>, runmat_runtime::RuntimeError> {
         self.0
@@ -515,6 +515,14 @@ impl RunMatSession {
             .await
     }
 
+    /// Text the surface's focused edit field copied or cut during the last
+    /// input, for the host to put on its clipboard. A cut has already
+    /// removed the selection from the field.
+    #[cfg(runmat_core_surface_host)]
+    pub fn take_app_surface_copied_text(&self, surface: u32) -> Option<String> {
+        runmat_runtime::builtins::plotting::take_surface_copied_text(surface)
+    }
+
     #[cfg(runmat_core_surface_host)]
     pub async fn handle_web_app_input(
         &mut self,
@@ -527,8 +535,33 @@ impl RunMatSession {
             .map(|effect| effect.applied())
     }
 
+    /// Handle one input on an idle app surface, run the callbacks it queued,
+    /// and present the graphics they deferred.
     #[cfg(runmat_core_surface_host)]
     pub async fn handle_web_app_input_with_presentation(
+        &mut self,
+        surface: u32,
+        epoch: u32,
+        event: runmat_runtime::context::WebGraphicsInputEvent,
+    ) -> Result<WebAppInputEffect, runmat_runtime::RuntimeError> {
+        let effect = self.handle_idle_web_app_input(surface, epoch, event).await;
+        self.flush_after_app_callback().await;
+        effect
+    }
+
+    /// When an app callback returns, present the graphics it deferred, as
+    /// MATLAB redraws when a callback returns. A callback that only re-plots
+    /// (an app's draw function plotting into a `uiaxes`) stages its scene for
+    /// the next flush. A failed flush leaves the callback's result unchanged.
+    #[cfg(runmat_core_surface_host)]
+    async fn flush_after_app_callback(&self) {
+        if let Err(error) = self.flush_graphics().await {
+            log::warn!("graphics flush after an app callback failed: {error}");
+        }
+    }
+
+    #[cfg(runmat_core_surface_host)]
+    async fn handle_idle_web_app_input(
         &mut self,
         surface: u32,
         epoch: u32,
@@ -627,8 +660,25 @@ impl RunMatSession {
             .begin_web_app_editor(&self.runtime_context, surface, epoch, point)
     }
 
+    /// Handle one DOM editor event and present the graphics its callbacks
+    /// deferred.
     #[cfg(runmat_core_surface_host)]
     pub async fn handle_web_app_editor(
+        &mut self,
+        surface: u32,
+        epoch: u32,
+        generation: u32,
+        event: runmat_runtime::context::WebAppEditorInput,
+    ) -> Result<Option<runmat_value::GraphicsAppEditorOutcome>, runmat_runtime::RuntimeError> {
+        let outcome = self
+            .handle_idle_web_app_editor(surface, epoch, generation, event)
+            .await;
+        self.flush_after_app_callback().await;
+        outcome
+    }
+
+    #[cfg(runmat_core_surface_host)]
+    async fn handle_idle_web_app_editor(
         &mut self,
         surface: u32,
         epoch: u32,

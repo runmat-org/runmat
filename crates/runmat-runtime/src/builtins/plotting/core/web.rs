@@ -550,6 +550,7 @@ pub(crate) mod wasm {
                 )
             })?
             .map_err(|cause| web_error(format!("selected app input rendering failed: {cause}")))?;
+            let editor_requests = entry.renderer.take_app_editor_requests();
             if let Some(gesture) = &receipt.gesture {
                 validate_selected_surface(entry, port, runtime, gesture.figure(), gesture.scene())?;
             }
@@ -557,7 +558,14 @@ pub(crate) mod wasm {
                 receipt,
                 entry.renderer.take_context_opening_handle(),
                 entry.renderer.take_context_line_handle(),
+                editor_requests,
             ))
+        })
+        .map(|(receipt, opening, picking, editor_requests)| {
+            // Submit after the surface registry is released: the queue may
+            // run nothing here, but it must never find the registry held.
+            submit_app_editor_requests(editor_requests, queue, execution);
+            (receipt, opening, picking)
         })
     }
 
@@ -822,16 +830,33 @@ pub(crate) mod wasm {
                     receiver,
                     scene.scene(),
                 );
-            let editors = scene
+            let projections: Vec<_> = scene
                 .figure()
                 .app_control_frames()
                 .iter()
                 .filter(|frame| frame.kind.is_edit_field())
                 .filter_map(|frame| {
                     crate::builtins::plotting::state::app_control::project_editor(scene, frame.slot)
-                        .map(|projection| projection.receiver)
+                        .map(|projection| (projection, frame.text.clone()))
                 })
                 .collect();
+            let editors = projections
+                .iter()
+                .map(|(projection, _)| projection.receiver.clone())
+                .collect();
+            if entry.renderer.edits_text_natively() {
+                entry.renderer.stage_selected_app_editors(
+                    projections
+                        .into_iter()
+                        .map(|(projection, face)| runmat_plot::web::SelectedAppEditor {
+                            receiver: projection.receiver,
+                            committed: projection.committed,
+                            face,
+                            placeholder: projection.placeholder,
+                        })
+                        .collect(),
+                );
+            }
             let grid_viewports =
                 crate::builtins::plotting::state::app_control::project_grid_viewports(scene);
             let device = entry.renderer.web_surface_device_identity();
@@ -1539,6 +1564,57 @@ pub(crate) mod wasm {
         })
     }
 
+    pub(super) fn take_surface_copied_text_impl(surface_id: u32) -> Option<String> {
+        SURFACES.with(|slot| {
+            slot.try_borrow_mut()
+                .ok()?
+                .get_mut(&surface_id)?
+                .renderer
+                .take_copied_text()
+        })
+    }
+
+    /// Submit the native editor's drafts and commits through the selected
+    /// callback queue, as the CLI windows' editor bindings do.
+    pub(super) fn submit_app_editor_requests(
+        requests: Vec<runmat_plot::web::SelectedAppEditorRequest>,
+        queue: &crate::context::RuntimeGraphicsCallbackQueue,
+        execution: Option<&crate::context::GraphicsCallbackExecutionIngress>,
+    ) {
+        use runmat_value::{
+            GraphicsAppEditorChange, GraphicsCallbackHostFailure, GraphicsCallbackResult,
+        };
+        let host_queue = queue.host_admission_token();
+        for request in requests {
+            let (event, reply) = request.into_parts();
+            let terminal = matches!(event.change(), GraphicsAppEditorChange::Commit { .. });
+            let Some(ingress) =
+                crate::builtins::plotting::state::app_control::presented_editor_ingress(&event)
+            else {
+                // Dropping the reply reports the edit as not confirmed.
+                continue;
+            };
+            match ingress.request_app_editor_with_execution(event, &host_queue, execution) {
+                Ok(ticket) => reply.send(Box::pin(async move {
+                    match ticket.await? {
+                        GraphicsCallbackResult::AppEditor(result)
+                            if terminal != result.is_draft() =>
+                        {
+                            Ok(result)
+                        }
+                        _ => Err(GraphicsCallbackHostFailure::InvalidResult),
+                    }
+                })),
+                Err(error) => {
+                    log::warn!(
+                        "selected app editor input was not queued: {:?}",
+                        error.error.failure
+                    );
+                }
+            }
+        }
+    }
+
     pub fn render_current_scene(handle: u32) -> BuiltinResult<()> {
         debug!("plot-web: render_current_scene(handle={handle})");
         // If nothing is currently bound to this handle, try to claim the lowest-id unbound
@@ -1805,6 +1881,10 @@ pub(crate) mod wasm {
     ) -> BuiltinResult<Vec<PlotSurfaceHostAction>> {
         Err(web_error(ERR_PLOTTING_UNAVAILABLE))
     }
+
+    pub(super) fn take_surface_copied_text_impl(_surface_id: u32) -> Option<String> {
+        None
+    }
 }
 
 pub use wasm::invalidate_surface_revisions;
@@ -1979,6 +2059,12 @@ pub fn handle_surface_trackpad_scroll(
 
 pub fn take_surface_host_actions(surface_id: u32) -> BuiltinResult<Vec<PlotSurfaceHostAction>> {
     wasm::take_surface_host_actions_impl(surface_id)
+}
+
+/// Text the surface's focused edit field copied or cut since the last call,
+/// for the host to put on the clipboard.
+pub fn take_surface_copied_text(surface_id: u32) -> Option<String> {
+    wasm::take_surface_copied_text_impl(surface_id)
 }
 
 pub fn set_plot_theme_config(theme: runmat_plot::styling::PlotThemeConfig) -> BuiltinResult<()> {

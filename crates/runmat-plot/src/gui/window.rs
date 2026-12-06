@@ -65,7 +65,7 @@ pub struct PlotWindow<'window> {
     pub(super) native_context_release: Option<super::window_impl::NativeContextRelease>,
     pub(super) native_menu_key: Option<super::window_impl::NativeMenuKey>,
     pub(super) app_editor_bindings: std::sync::Arc<[super::frame_command::NativeAppEditorBinding]>,
-    pub(super) app_editors: super::app_editor::AppEditors,
+    pub(super) app_editors: crate::overlay::app_editor::AppEditors,
     pub(super) app_editor_waker: std::task::Waker,
 }
 
