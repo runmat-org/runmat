@@ -7,7 +7,7 @@ mod retirement;
 mod retirement_observation;
 mod spawn;
 #[cfg(windows)]
-mod inherited_handles;
+mod detached_windows;
 mod startup;
 mod output_capture;
 

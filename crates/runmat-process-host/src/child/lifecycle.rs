@@ -25,13 +25,31 @@ pub struct ProcessExit {
 }
 
 pub struct ChildProcess {
-    child: Child,
+    child: ProcessHandle,
     process_id: Option<u32>,
     stderr: CapturedProcessOutput,
     stdio: Option<ChildStdio>,
     _containment: Option<super::process_tree::ProcessContainment>,
     process_group_placement: ProcessGroupPlacement,
     retirement: RetirementPhase,
+}
+
+/// The OS process behind a [`ChildProcess`]. On Windows a detached child is
+/// created without std (see `detached_windows`), so it has no tokio `Child`.
+enum ProcessHandle {
+    Spawned(Box<Child>),
+    #[cfg(windows)]
+    Detached(super::detached_windows::DetachedProcess),
+}
+
+impl ProcessHandle {
+    fn spawned(&mut self) -> Option<&mut Child> {
+        match self {
+            Self::Spawned(child) => Some(child),
+            #[cfg(windows)]
+            Self::Detached(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -64,11 +82,28 @@ impl ChildProcess {
         process_group_placement: ProcessGroupPlacement,
     ) -> Self {
         Self {
-            child,
+            child: ProcessHandle::Spawned(Box::new(child)),
             process_id,
             stderr,
             stdio: None,
             _containment: containment,
+            process_group_placement,
+            retirement: RetirementPhase::Live,
+        }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn detached(
+        process: super::detached_windows::DetachedProcess,
+        stderr: CapturedProcessOutput,
+        process_group_placement: ProcessGroupPlacement,
+    ) -> Self {
+        Self {
+            process_id: Some(process.id()),
+            child: ProcessHandle::Detached(process),
+            stderr,
+            stdio: None,
+            _containment: None,
             process_group_placement,
             retirement: RetirementPhase::Live,
         }
@@ -79,15 +114,15 @@ impl ChildProcess {
     }
 
     pub(super) fn child_stdin(&mut self) -> Option<ChildStdin> {
-        self.child.stdin.take()
+        self.child.spawned()?.stdin.take()
     }
 
     pub(super) fn child_stdout(&mut self) -> Option<ChildStdout> {
-        self.child.stdout.take()
+        self.child.spawned()?.stdout.take()
     }
 
     pub(super) fn child_stderr(&mut self) -> Option<ChildStderr> {
-        self.child.stderr.take()
+        self.child.spawned()?.stderr.take()
     }
 
     pub fn take_stdio(&mut self) -> ProcessHostResult<ChildStdio> {
@@ -99,15 +134,19 @@ impl ChildProcess {
     pub(crate) fn take_complete_output(
         &mut self,
     ) -> ProcessHostResult<(Option<ChildStdin>, ChildStdout, ChildStderr)> {
-        if self.stdio.is_some() || self.child.stdout.is_none() || self.child.stderr.is_none() {
-            return Err(ProcessHostError::Protocol(
-                "complete child output pipes are unavailable".into(),
-            ));
+        let unavailable =
+            || ProcessHostError::Protocol("complete child output pipes are unavailable".into());
+        if self.stdio.is_some() {
+            return Err(unavailable());
+        }
+        let child = self.child.spawned().ok_or_else(unavailable)?;
+        if child.stdout.is_none() || child.stderr.is_none() {
+            return Err(unavailable());
         }
         Ok((
-            self.child.stdin.take(),
-            self.child.stdout.take().expect("checked stdout"),
-            self.child.stderr.take().expect("checked stderr"),
+            child.stdin.take(),
+            child.stdout.take().expect("checked stdout"),
+            child.stderr.take().expect("checked stderr"),
         ))
     }
 
@@ -136,8 +175,11 @@ impl ChildProcess {
     }
 
     pub async fn wait(&mut self) -> ProcessHostResult<ProcessExit> {
-        let status = self.child.wait().await?;
-        Ok(process_exit(status))
+        match &mut self.child {
+            ProcessHandle::Spawned(child) => Ok(process_exit(child.wait().await?)),
+            #[cfg(windows)]
+            ProcessHandle::Detached(process) => Ok(exit_code_exit(process.wait().await?)),
+        }
     }
 
     /// Preserve the direct child's Unix PID until its owned group is signaled
@@ -152,13 +194,17 @@ impl ChildProcess {
             self.retirement = RetirementPhase::ExitObserved;
         }
         #[cfg(not(unix))]
-        let _ = self.child.wait().await?;
+        let _ = self.wait().await?;
         self.terminate_tree().await?;
         self.wait().await
     }
 
     pub fn try_wait(&mut self) -> ProcessHostResult<Option<ProcessExit>> {
-        Ok(self.child.try_wait()?.map(process_exit))
+        match &mut self.child {
+            ProcessHandle::Spawned(child) => Ok(child.try_wait()?.map(process_exit)),
+            #[cfg(windows)]
+            ProcessHandle::Detached(process) => Ok(process.try_wait()?.map(exit_code_exit)),
+        }
     }
 
     /// Observe leader exit while retaining the OS process-group owner for
@@ -183,10 +229,19 @@ impl ChildProcess {
         if self.retirement == RetirementPhase::Retired {
             return Ok(());
         }
+        #[cfg(windows)]
+        if let ProcessHandle::Detached(process) = &self.child {
+            // A detached child has no containment; end its tree by identity,
+            // as the std path does for a child without a Job Object.
+            super::process_tree::terminate_id(process.id()).await?;
+            process.wait().await?;
+            self.retirement = RetirementPhase::Retired;
+            return Ok(());
+        }
         self.begin_retirement()?;
         let initial_probe_error = initial_retirement_error(self.retirement);
         super::process_tree::await_retirement(
-            &mut self.child,
+            self.child.spawned().expect("spawned child"),
             self.process_id,
             self._containment.as_ref(),
             self.process_group_placement,
@@ -204,10 +259,15 @@ impl ChildProcess {
         if self.retirement == RetirementPhase::Retired {
             return Ok(());
         }
+        if self.child.spawned().is_none() {
+            return Err(ProcessHostError::Configuration(
+                "blocking retirement applies only to owned children".into(),
+            ));
+        }
         self.begin_retirement()?;
         let initial_probe_error = initial_retirement_error(self.retirement);
         super::process_tree::await_retirement_blocking(
-            &mut self.child,
+            self.child.spawned().expect("spawned child"),
             self.process_id,
             self._containment.as_ref(),
             self.process_group_placement,
@@ -222,8 +282,11 @@ impl ChildProcess {
             self.retirement,
             RetirementPhase::Live | RetirementPhase::ExitObserved
         ) {
+            let child = self.child.spawned().ok_or_else(|| {
+                ProcessHostError::Configuration("a detached child has no owned process tree".into())
+            })?;
             let start = super::process_tree::begin_termination(
-                &mut self.child,
+                child,
                 self.process_id,
                 self._containment.as_ref(),
                 self.process_group_placement,
@@ -291,5 +354,14 @@ fn process_exit(status: std::process::ExitStatus) -> ProcessExit {
         code: status.code(),
         signal,
         success: status.success(),
+    }
+}
+
+#[cfg(windows)]
+fn exit_code_exit(code: u32) -> ProcessExit {
+    ProcessExit {
+        code: Some(code as i32),
+        signal: None,
+        success: code == 0,
     }
 }

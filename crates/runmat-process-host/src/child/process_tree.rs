@@ -30,7 +30,13 @@ pub(super) fn configure(command: &mut Command, placement: ProcessGroupPlacement)
 
 #[cfg(windows)]
 pub(super) fn configure(command: &mut Command, _placement: ProcessGroupPlacement) {
-    command.creation_flags(windows_creation_flags(!host_has_terminal()));
+    command.creation_flags(creation_flags());
+}
+
+/// The creation flags of every child this process starts on Windows.
+#[cfg(windows)]
+pub(super) fn creation_flags() -> u32 {
+    windows_creation_flags(!host_has_terminal())
 }
 
 /// Whether this process's standard streams reach a terminal. The Desktop app and its workers are

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
 
 use tokio::process::Command;
 
@@ -18,23 +19,42 @@ pub fn apply_environment(
     policy: &EnvironmentPolicy,
     explicit: &BTreeMap<String, String>,
 ) {
-    match policy {
-        EnvironmentPolicy::Inherit => {}
-        EnvironmentPolicy::InheritExcept(names) => {
-            for name in names {
-                command.env_remove(name);
-            }
-        }
-        EnvironmentPolicy::Clear => {
-            command.env_clear();
-        }
-        EnvironmentPolicy::Allow(allowlist) => {
-            let allowed = std::env::vars_os()
-                .filter(|(name, _)| allowlist.contains(&name.to_string_lossy()))
-                .collect::<Vec<_>>();
-            command.env_clear();
-            command.envs(allowed);
-        }
+    command.env_clear();
+    command.envs(resolved_environment(policy, explicit));
+}
+
+/// The complete environment a child receives under `policy`, with `explicit`
+/// entries set last. Names compare case-insensitively on Windows, as the
+/// Windows environment does.
+pub(crate) fn resolved_environment(
+    policy: &EnvironmentPolicy,
+    explicit: &BTreeMap<String, String>,
+) -> Vec<(OsString, OsString)> {
+    let mut environment: Vec<(OsString, OsString)> = match policy {
+        EnvironmentPolicy::Clear => Vec::new(),
+        EnvironmentPolicy::Inherit => std::env::vars_os().collect(),
+        EnvironmentPolicy::InheritExcept(names) => std::env::vars_os()
+            .filter(|(name, _)| {
+                !names
+                    .iter()
+                    .any(|removed| same_name(name, OsStr::new(removed)))
+            })
+            .collect(),
+        EnvironmentPolicy::Allow(allowlist) => std::env::vars_os()
+            .filter(|(name, _)| allowlist.contains(&name.to_string_lossy()))
+            .collect(),
+    };
+    for (name, value) in explicit {
+        environment.retain(|(existing, _)| !same_name(existing, OsStr::new(name)));
+        environment.push((name.into(), value.into()));
     }
-    command.envs(explicit);
+    environment
+}
+
+fn same_name(left: &OsStr, right: &OsStr) -> bool {
+    if cfg!(windows) {
+        left.to_string_lossy().to_uppercase() == right.to_string_lossy().to_uppercase()
+    } else {
+        left == right
+    }
 }

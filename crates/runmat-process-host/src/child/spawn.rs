@@ -37,6 +37,23 @@ async fn spawn_internal(
     install_file_control: impl FnOnce(&mut Command) -> ProcessHostResult<()>,
 ) -> ProcessHostResult<ChildProcess> {
     super::process_tree::validate_join_parent(spec.process_group_placement)?;
+    // std gives every Windows child all inheritable handles of this process.
+    // A detached child outlives this process, so it is created with exactly
+    // its own stdio instead (see `detached_windows`).
+    #[cfg(windows)]
+    if spec.lifetime == ChildLifetime::Detached {
+        let stderr = CapturedProcessOutput::new(spec.max_stderr_bytes);
+        let process =
+            super::detached_windows::spawn(&spec, super::process_tree::creation_flags(), &stderr)?;
+        if let Some(evidence) = evidence {
+            evidence.mark_child_created();
+        }
+        return Ok(ChildProcess::detached(
+            process,
+            stderr,
+            spec.process_group_placement,
+        ));
+    }
     let mut command = Command::new(&spec.executable);
     command
         .args(&spec.arguments)
@@ -113,14 +130,7 @@ async fn spawn_internal(
     install_file_control(&mut command)?;
     super::process_tree::configure(&mut command, spec.process_group_placement);
     super::limits::configure(&mut command, spec.resource_limits);
-    let child = {
-        // A detached child outlives this process. On Windows it must receive
-        // only its own stdio, not every inheritable handle this process holds.
-        #[cfg(windows)]
-        let _withheld = (spec.lifetime == ChildLifetime::Detached)
-            .then(super::inherited_handles::WithheldHandles::new);
-        command.spawn()?
-    };
+    let child = command.spawn()?;
     if let Some(evidence) = evidence {
         evidence.mark_child_created();
     }
@@ -173,7 +183,7 @@ fn install_private_control(
     Ok(())
 }
 
-fn append_file(path: &std::path::Path) -> ProcessHostResult<std::fs::File> {
+pub(super) fn append_file(path: &std::path::Path) -> ProcessHostResult<std::fs::File> {
     let file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
