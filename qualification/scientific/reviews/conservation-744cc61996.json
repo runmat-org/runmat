@@ -6,7 +6,7 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "54e9cbd56b51286d826bb32a3b5c3ba0f6f89db492420e9af2c2696ce1eb20d8",
+  "sha256": "17ed26d808c5c17ac402b2760d4d9d37f93a8fb9ed34a68052f02538611a33bc",
   "files": 27849,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
@@ -17,6 +17,20 @@
   "driver-recovery-physics"
  ],
  "changed_inputs": [
+  {
+   "path": "crates/runmat-builtins/src/catalog/inference.rs",
+   "before": [
+    "100644",
+    "blob",
+    "54c3121f19415101e946b84d1bde258df6b223d0"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "9d0c697c3bf8fbdcd99e101b546f01072272957a"
+   ],
+   "reason": "d6d0e166e9: re-export regrouping only (routing's two plain uses into one braced use; two support::text uses into one); same items, names and visibility; no code change."
+  },
   {
    "path": "crates/runmat-plot/src/core/interaction.rs",
    "before": [
@@ -68,7 +82,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-00f346f95e.json",
    "sha256": "e887ecdad3cdfdc58df913c5acc725762701cfaad74f3d9333e9f49a660aed76"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-d6d0e166e9.json",
+   "sha256": "68bb26cc83186f69868d28f5cd682ffbdc0300158c3f4babf10ec0bf4ffebf88"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on a8ccca6fcd across 744cc61996. 744cc61996 (waitfor in the plotting builtins' wait route, one file +13/-3): a handle that is no longer valid now returns through the Runtime-lane wait, and the Browser foreground-input error is raised only for a live handle when a Browser callback queue exists. No cohort test, example or script in the scientific inputs calls waitfor (git grep over the cohort crates, crates/runmat/tests, docs/simulation/examples, scripts and verification), and no FEA, meshing, circuit, driver-recovery or CAD drawing path reaches the plotting wait route. The fresh measurements on a8ccca6fcd stand. Also conserved across 49e83a30aa and 00f346f95e (two files). 49e83a30aa narrows the cfg on one runmat-plot unit test (native_modified_wheel_uses_original_zoom_clamps) to builds without runmat_plot_surface; no non-test code changes, and runmat-plot's unit tests are in no cohort's measured binary. 00f346f95e updates REGISTRY_SOURCE_FINGERPRINT in generated_wasm_registry.rs after the waitfor.rs change; no registry entry changes, and the file is included only for target_arch = \"wasm32\" (builtins/wasm_registry.rs), so no cohort's native build compiles it. The fresh measurements on a8ccca6fcd stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on a8ccca6fcd across 744cc61996. 744cc61996 (waitfor in the plotting builtins' wait route, one file +13/-3): a handle that is no longer valid now returns through the Runtime-lane wait, and the Browser foreground-input error is raised only for a live handle when a Browser callback queue exists. No cohort test, example or script in the scientific inputs calls waitfor (git grep over the cohort crates, crates/runmat/tests, docs/simulation/examples, scripts and verification), and no FEA, meshing, circuit, driver-recovery or CAD drawing path reaches the plotting wait route. The fresh measurements on a8ccca6fcd stand. Also conserved across 49e83a30aa and 00f346f95e (two files). 49e83a30aa narrows the cfg on one runmat-plot unit test (native_modified_wheel_uses_original_zoom_clamps) to builds without runmat_plot_surface; no non-test code changes, and runmat-plot's unit tests are in no cohort's measured binary. 00f346f95e updates REGISTRY_SOURCE_FINGERPRINT in generated_wasm_registry.rs after the waitfor.rs change; no registry entry changes, and the file is included only for target_arch = \"wasm32\" (builtins/wasm_registry.rs), so no cohort's native build compiles it. The fresh measurements on a8ccca6fcd stand. Also conserved across d6d0e166e9 (one file, +3/-5): crates/runmat-builtins/src/catalog/inference.rs regroups its pub use re-exports into braced lists so the facade stays within its 40-line architecture bound. The same items are re-exported under the same names with the same visibility; no item, signature or non-use line changes, so the compiled crate is unchanged. The fresh measurements on a8ccca6fcd stand."
 }

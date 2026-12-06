@@ -1,0 +1,23 @@
+{
+ "schema_version": 1,
+ "name": "conservation-d6d0e166e9",
+ "source_revision": "d6d0e166e9c87774ecf6d23241dc3aa8cfa4e035",
+ "previous_accepted_revision": "00f346f95ef44d0f6b0228b063a3543e45ee280e",
+ "changed_scientific_inputs": [
+  "crates/runmat-builtins/src/catalog/inference.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "d6d0e166e9c87774ecf6d23241dc3aa8cfa4e035",
+   "host": "local (python, no build)",
+   "method": "git diff 00f346f95e d6d0e166e9 over the policy input roots: 1 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-d6d0e166e9",
+   "revision": "d6d0e166e9c87774ecf6d23241dc3aa8cfa4e035",
+   "result": "d6d0e166e9 (one file, +3/-5): crates/runmat-builtins/src/catalog/inference.rs regroups its pub use re-exports into braced lists so the facade stays within its 40-line architecture bound. The same items are re-exported under the same names with the same visibility; no item, signature or non-use line changes, so the compiled crate is unchanged. The fresh measurements on a8ccca6fcd stand."
+  }
+ ],
+ "review": "d6d0e166e9 (one file, +3/-5): crates/runmat-builtins/src/catalog/inference.rs regroups its pub use re-exports into braced lists so the facade stays within its 40-line architecture bound. The same items are re-exported under the same names with the same visibility; no item, signature or non-use line changes, so the compiled crate is unchanged. The fresh measurements on a8ccca6fcd stand."
+}
