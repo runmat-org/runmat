@@ -86,14 +86,14 @@
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "accepted_inputs": {
-      "sha256": "35059d9704c5b4a91c6d36b864af0196dc7299137a06d3b1dd5c599e45f42d62",
+      "sha256": "54e9cbd56b51286d826bb32a3b5c3ba0f6f89db492420e9af2c2696ce1eb20d8",
       "files": 27849,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
-    "reason": "Conserves the fresh 0.7.3 measurements on a8ccca6fcd across 744cc61996. 744cc61996 (waitfor in the plotting builtins' wait route, one file +13/-3): a handle that is no longer valid now returns through the Runtime-lane wait, and the Browser foreground-input error is raised only for a live handle when a Browser callback queue exists. No cohort test, example or script in the scientific inputs calls waitfor (git grep over the cohort crates, crates/runmat/tests, docs/simulation/examples, scripts and verification), and no FEA, meshing, circuit, driver-recovery or CAD drawing path reaches the plotting wait route. The fresh measurements on a8ccca6fcd stand.",
+    "reason": "Conserves the fresh 0.7.3 measurements on a8ccca6fcd across 744cc61996. 744cc61996 (waitfor in the plotting builtins' wait route, one file +13/-3): a handle that is no longer valid now returns through the Runtime-lane wait, and the Browser foreground-input error is raised only for a live handle when a Browser callback queue exists. No cohort test, example or script in the scientific inputs calls waitfor (git grep over the cohort crates, crates/runmat/tests, docs/simulation/examples, scripts and verification), and no FEA, meshing, circuit, driver-recovery or CAD drawing path reaches the plotting wait route. The fresh measurements on a8ccca6fcd stand. Also conserved across 49e83a30aa and 00f346f95e (two files). 49e83a30aa narrows the cfg on one runmat-plot unit test (native_modified_wheel_uses_original_zoom_clamps) to builds without runmat_plot_surface; no non-test code changes, and runmat-plot's unit tests are in no cohort's measured binary. 00f346f95e updates REGISTRY_SOURCE_FINGERPRINT in generated_wasm_registry.rs after the waitfor.rs change; no registry entry changes, and the file is included only for target_arch = \"wasm32\" (builtins/wasm_registry.rs), so no cohort's native build compiles it. The fresh measurements on a8ccca6fcd stand.",
     "review": {
       "path": "qualification/scientific/reviews/conservation-744cc61996.json",
-      "sha256": "50cb1debff3d965d6f1a0bf9a4b3c316c9343aebd4a93aff5ecda8957d8a5059"
+      "sha256": "090e5552384bab13fa7c18e20b0553bb0d1679faf0799868570cf9deb90dbf63"
     }
   }
 }

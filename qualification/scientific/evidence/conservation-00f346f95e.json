@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "name": "conservation-00f346f95e",
+ "source_revision": "00f346f95ef44d0f6b0228b063a3543e45ee280e",
+ "previous_accepted_revision": "744cc61996024685bb1bbddfb8ab921c800bc077",
+ "changed_scientific_inputs": [
+  "crates/runmat-plot/src/core/interaction.rs",
+  "crates/runmat-runtime/src/builtins/generated_wasm_registry.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "00f346f95ef44d0f6b0228b063a3543e45ee280e",
+   "host": "local (python, no build)",
+   "method": "git diff 744cc61996 00f346f95e over the policy input roots: 2 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-00f346f95e",
+   "revision": "00f346f95ef44d0f6b0228b063a3543e45ee280e",
+   "result": "49e83a30aa and 00f346f95e (two files). 49e83a30aa narrows the cfg on one runmat-plot unit test (native_modified_wheel_uses_original_zoom_clamps) to builds without runmat_plot_surface; no non-test code changes, and runmat-plot's unit tests are in no cohort's measured binary. 00f346f95e updates REGISTRY_SOURCE_FINGERPRINT in generated_wasm_registry.rs after the waitfor.rs change; no registry entry changes, and the file is included only for target_arch = \"wasm32\" (builtins/wasm_registry.rs), so no cohort's native build compiles it. The fresh measurements on a8ccca6fcd stand."
+  }
+ ],
+ "review": "49e83a30aa and 00f346f95e (two files). 49e83a30aa narrows the cfg on one runmat-plot unit test (native_modified_wheel_uses_original_zoom_clamps) to builds without runmat_plot_surface; no non-test code changes, and runmat-plot's unit tests are in no cohort's measured binary. 00f346f95e updates REGISTRY_SOURCE_FINGERPRINT in generated_wasm_registry.rs after the waitfor.rs change; no registry entry changes, and the file is included only for target_arch = \"wasm32\" (builtins/wasm_registry.rs), so no cohort's native build compiles it. The fresh measurements on a8ccca6fcd stand."
+}

@@ -6,7 +6,7 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "35059d9704c5b4a91c6d36b864af0196dc7299137a06d3b1dd5c599e45f42d62",
+  "sha256": "54e9cbd56b51286d826bb32a3b5c3ba0f6f89db492420e9af2c2696ce1eb20d8",
   "files": 27849,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
@@ -17,6 +17,34 @@
   "driver-recovery-physics"
  ],
  "changed_inputs": [
+  {
+   "path": "crates/runmat-plot/src/core/interaction.rs",
+   "before": [
+    "100644",
+    "blob",
+    "d1502db669fbb5016d7a70c25e253809d5607b22"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "09b87ed4c31e396a46b5bc7be20b1757e015de0b"
+   ],
+   "reason": "49e83a30aa: one #[cfg] on a unit test, all(not(wasm32), not(runmat_plot_surface)); test code only, in no cohort's measured binary."
+  },
+  {
+   "path": "crates/runmat-runtime/src/builtins/generated_wasm_registry.rs",
+   "before": [
+    "100644",
+    "blob",
+    "22c7284e6999c10fa7edc86d7acce72a3251ae3b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7c215b7680c84586ca3cc9c5239cf55cf45efedb"
+   ],
+   "reason": "00f346f95e: REGISTRY_SOURCE_FINGERPRINT line only, regenerated after waitfor.rs; no entry changes; compiled only for wasm32, never in a cohort's native build."
+  },
   {
    "path": "crates/runmat-runtime/src/builtins/plotting/ops/waitfor.rs",
    "before": [
@@ -36,7 +64,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-744cc61996.json",
    "sha256": "9d0328377c870c644cd5b6ee601499eadc5b205ff39bbcd69aa1519a29430389"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-00f346f95e.json",
+   "sha256": "e887ecdad3cdfdc58df913c5acc725762701cfaad74f3d9333e9f49a660aed76"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on a8ccca6fcd across 744cc61996. 744cc61996 (waitfor in the plotting builtins' wait route, one file +13/-3): a handle that is no longer valid now returns through the Runtime-lane wait, and the Browser foreground-input error is raised only for a live handle when a Browser callback queue exists. No cohort test, example or script in the scientific inputs calls waitfor (git grep over the cohort crates, crates/runmat/tests, docs/simulation/examples, scripts and verification), and no FEA, meshing, circuit, driver-recovery or CAD drawing path reaches the plotting wait route. The fresh measurements on a8ccca6fcd stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on a8ccca6fcd across 744cc61996. 744cc61996 (waitfor in the plotting builtins' wait route, one file +13/-3): a handle that is no longer valid now returns through the Runtime-lane wait, and the Browser foreground-input error is raised only for a live handle when a Browser callback queue exists. No cohort test, example or script in the scientific inputs calls waitfor (git grep over the cohort crates, crates/runmat/tests, docs/simulation/examples, scripts and verification), and no FEA, meshing, circuit, driver-recovery or CAD drawing path reaches the plotting wait route. The fresh measurements on a8ccca6fcd stand. Also conserved across 49e83a30aa and 00f346f95e (two files). 49e83a30aa narrows the cfg on one runmat-plot unit test (native_modified_wheel_uses_original_zoom_clamps) to builds without runmat_plot_surface; no non-test code changes, and runmat-plot's unit tests are in no cohort's measured binary. 00f346f95e updates REGISTRY_SOURCE_FINGERPRINT in generated_wasm_registry.rs after the waitfor.rs change; no registry entry changes, and the file is included only for target_arch = \"wasm32\" (builtins/wasm_registry.rs), so no cohort's native build compiles it. The fresh measurements on a8ccca6fcd stand."
 }
