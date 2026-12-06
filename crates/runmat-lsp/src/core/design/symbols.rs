@@ -192,12 +192,14 @@ impl SymbolTable {
                 next = 2;
             }
         }
-        if current.is_none() && (segments.len() >= 2 || is_circuit(dialect)) {
+        if current.is_none() && !segments.is_empty() {
             if let Some(symbol) = self.lookup(None, &segments[0].0, path.scope) {
                 // A part's bare names are words (`mode = cut`, `through_all`); only a dotted
-                // path into a sketch (`s1.l1`) or another block names a symbol there.
+                // path into a sketch (`s1.l1`) or another block names a symbol there, and a
+                // name an `import` or `use` line brings in (`material = polycarbonate`).
                 let dotted_into = segments.len() >= 2 && self.children(symbol).next().is_some();
-                if is_circuit(dialect) || dotted_into {
+                let imported = self.symbols[symbol].path.is_some();
+                if is_circuit(dialect) || dotted_into || imported {
                     out.push((symbol, segments[0].1));
                     current = Some(symbol);
                     next = 1;
