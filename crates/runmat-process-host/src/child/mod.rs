@@ -6,6 +6,8 @@ mod process_tree;
 mod retirement;
 mod retirement_observation;
 mod spawn;
+#[cfg(windows)]
+mod inherited_handles;
 mod startup;
 mod output_capture;
 

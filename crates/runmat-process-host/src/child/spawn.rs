@@ -113,7 +113,14 @@ async fn spawn_internal(
     install_file_control(&mut command)?;
     super::process_tree::configure(&mut command, spec.process_group_placement);
     super::limits::configure(&mut command, spec.resource_limits);
-    let child = command.spawn()?;
+    let child = {
+        // A detached child outlives this process. On Windows it must receive
+        // only its own stdio, not every inheritable handle this process holds.
+        #[cfg(windows)]
+        let _withheld = (spec.lifetime == ChildLifetime::Detached)
+            .then(super::inherited_handles::WithheldHandles::new);
+        command.spawn()?
+    };
     if let Some(evidence) = evidence {
         evidence.mark_child_created();
     }

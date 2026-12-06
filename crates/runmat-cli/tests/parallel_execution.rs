@@ -1,6 +1,9 @@
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
@@ -19,14 +22,78 @@ fn run_script(script: &Path, config: &Path) -> Output {
         .parent()
         .expect("test configuration has a parent")
         .join("execution-state");
-    Command::new(runmat_binary())
+    let mut command = Command::new(runmat_binary());
+    command
         .args(["--no-jit", "run"])
         .arg(script)
         .env("RUNMAT_CONFIG", config)
         .env("RUNMAT_EXECUTION_STATE_DIR", state)
-        .env("NO_GUI", "1")
-        .output()
-        .expect("runmat starts")
+        .env("NO_GUI", "1");
+    bounded_output(command)
+}
+
+/// Longest a single `runmat run` in this file may take, including slow
+/// unoptimized Windows builds. A run that exceeds it fails its test instead
+/// of holding the CI lane until the job limit.
+const RUN_LIMIT: Duration = Duration::from_secs(600);
+/// After `runmat` exits, its output pipes must close promptly. A detached
+/// descendant that inherited them (the local supervisor) would keep them open.
+const PIPE_CLOSE_LIMIT: Duration = Duration::from_secs(30);
+
+/// `Command::output` with a deadline: the run must exit within [`RUN_LIMIT`]
+/// and its stdout and stderr must reach end of stream within
+/// [`PIPE_CLOSE_LIMIT`] after that. Either failure panics with the reason.
+fn bounded_output(mut command: Command) -> Output {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("runmat starts");
+    let read_to_end = |mut pipe: Box<dyn Read + Send>| {
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = pipe.read_to_end(&mut bytes);
+            let _ = sender.send(bytes);
+        });
+        receiver
+    };
+    let stdout = read_to_end(Box::new(child.stdout.take().expect("piped stdout")));
+    let stderr = read_to_end(Box::new(child.stderr.take().expect("piped stderr")));
+    let deadline = Instant::now() + RUN_LIMIT;
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("wait for runmat") {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            let stdout = stdout.recv_timeout(PIPE_CLOSE_LIMIT).unwrap_or_default();
+            let stderr = stderr.recv_timeout(PIPE_CLOSE_LIMIT).unwrap_or_default();
+            panic!(
+                "runmat did not exit within {RUN_LIMIT:?} and was killed. stdout: {} stderr: {}",
+                String::from_utf8_lossy(&stdout),
+                String::from_utf8_lossy(&stderr)
+            );
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let collect = |receiver: mpsc::Receiver<Vec<u8>>, stream: &str| {
+        receiver.recv_timeout(PIPE_CLOSE_LIMIT).unwrap_or_else(|_| {
+            panic!(
+                "runmat exited with {status} but its {stream} stayed open for {PIPE_CLOSE_LIMIT:?}; \
+                 a process it started still holds the pipe"
+            )
+        })
+    };
+    let stdout = collect(stdout, "stdout");
+    let stderr = collect(stderr, "stderr");
+    Output {
+        status,
+        stdout,
+        stderr,
+    }
 }
 
 #[test]
@@ -1727,15 +1794,15 @@ fn run_script_with_home(script: &Path, config: &Path, home: &Path) -> Output {
         .parent()
         .expect("test configuration has a parent")
         .join("execution-state");
-    Command::new(runmat_binary())
+    let mut command = Command::new(runmat_binary());
+    command
         .args(["--no-jit", "run"])
         .arg(script)
         .env("RUNMAT_CONFIG", config)
         .env("RUNMAT_EXECUTION_STATE_DIR", state)
         .env("HOME", home)
-        .env("NO_GUI", "1")
-        .output()
-        .expect("runmat starts")
+        .env("NO_GUI", "1");
+    bounded_output(command)
 }
 
 /// MATLAB R2026a parallel.defaultProfile, saveProfile and saveAsProfile:
@@ -2323,15 +2390,15 @@ fprintf('TASK_HOOK_TIERS_OK\n');
     )
     .expect("write task hook script");
     let state = root.join("execution-state");
-    let output = Command::new(runmat_binary())
+    let mut command = Command::new(runmat_binary());
+    command
         .args(["--no-jit", "run"])
         .arg(&script)
         .env("RUNMAT_CONFIG", &config)
         .env("RUNMAT_EXECUTION_STATE_DIR", state)
         .env("RUNMAT_ROOT", &install)
-        .env("NO_GUI", "1")
-        .output()
-        .expect("runmat starts");
+        .env("NO_GUI", "1");
+    let output = bounded_output(command);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
