@@ -120,7 +120,7 @@ fn empty(runtime: &RuntimeContext) -> BuiltinResult<Value> {
     crate::aggregate::structure::operations::empty_numeric_in_context(Some(runtime))
 }
 
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 async fn route(
     runtime: &RuntimeContext,
     _kind: Option<GraphicsReceiverKind>,
@@ -166,7 +166,7 @@ async fn route(
 
 #[cfg(not(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 )))]
 async fn route(
     runtime: &RuntimeContext,

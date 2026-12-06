@@ -163,7 +163,7 @@ impl RuntimeGraphicsScene {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     #[doc(hidden)]
     pub fn record_app_editor_region(

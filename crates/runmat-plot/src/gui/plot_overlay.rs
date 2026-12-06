@@ -1704,7 +1704,7 @@ impl PlotOverlay {
         true
     }
 
-    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    #[cfg(any(feature = "gui", runmat_plot_surface))]
     pub(crate) fn settle_menu_selection(
         &mut self,
         ctx: &Context,
@@ -1726,24 +1726,24 @@ impl PlotOverlay {
         true
     }
 
-    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    #[cfg(any(feature = "gui", runmat_plot_surface))]
     pub(crate) fn has_non_menu_keyboard_focus(&self, ctx: &Context) -> bool {
         ctx.wants_keyboard_input() && !self.menu_bar_state.owns_focus(ctx)
     }
 
-    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    #[cfg(any(feature = "gui", runmat_plot_surface))]
     pub(crate) fn has_context_popup(&self) -> bool {
         self.context_popup.is_some()
     }
 
-    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    #[cfg(any(feature = "gui", runmat_plot_surface))]
     pub(crate) fn app_grid_wheel_is_priority_blocked(&self) -> bool {
         self.has_context_popup()
             || self.menu_bar_state.is_open()
             || self.cad_overlay.pointer_captured()
     }
 
-    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    #[cfg(any(feature = "gui", runmat_plot_surface))]
     pub(crate) fn context_popup_is_current(&self) -> bool {
         self.context_popup
             .as_ref()
@@ -5103,7 +5103,7 @@ mod positioned_axes_tests {
         let point = pos2(15.0, 20.0);
         #[cfg(any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "web", target_arch = "wasm32")
+            runmat_plot_surface
         ))]
         {
             let line_frame = |contact, xmax| {

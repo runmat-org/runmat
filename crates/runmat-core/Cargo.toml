@@ -65,6 +65,9 @@ default = ["jit"]
 jit = []
 occt-native = ["runmat-runtime/occt-native"]
 occt-wasm-host = ["runmat-runtime/occt-wasm-host"]
+# The selected-surface app host for a native embedding host (Desktop): app
+# Figure mounts, their input and retirement, as in the browser session.
+surface-host = ["runmat-runtime/surface-host"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 runmat-accelerate = { workspace = true, features = ["cuda"] }

@@ -85,7 +85,7 @@ pub(super) struct Entry {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     callback: Option<activation::MenuCallback>,
 }
@@ -125,7 +125,7 @@ pub(super) struct MenuTree {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     figure_context: Option<GraphicsReceiverRef>,
 }
@@ -135,7 +135,7 @@ pub(super) struct MenuTree {
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[derive(Debug, Default)]
 pub(super) struct AxesContextState {
@@ -149,7 +149,7 @@ pub(super) struct AxesContextState {
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[derive(Debug, Default)]
 pub(super) struct LineContextState {
@@ -161,7 +161,7 @@ pub(super) struct LineContextState {
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum LinePickability {
@@ -326,7 +326,7 @@ pub(crate) fn owns_action(
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) struct CallbackExecutionPolicy {
     pub(crate) interruptible: bool,
@@ -337,7 +337,7 @@ pub(crate) struct CallbackExecutionPolicy {
 /// in its original session, never from a painted row or numeric coordinate.
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) fn callback_execution_policy(
     runtime: &RuntimeContext,
@@ -754,13 +754,13 @@ pub(crate) fn native_figure_close_selected(
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[path = "app_menu/activation.rs"]
 mod activation;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) use activation::select_presented_action;
 #[cfg(test)]
@@ -795,7 +795,7 @@ mod lifecycle;
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[path = "app_menu/context.rs"]
 mod context;
@@ -807,7 +807,7 @@ pub(crate) use context::dispatch_explicit_context_open;
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) use context::needs_selected_context_input;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -815,19 +815,19 @@ pub(crate) use context::popup_resolver;
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(super) use context::{
     context_selection_matches, opening_attachment_matches, programmatic_context_selection_matches,
 };
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub(crate) use context::{editor_context_available, resolve_web_popup};
 #[cfg(feature = "menu-qualification")]
 pub(crate) use qualification::selected_qualification_binding;
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[path = "app_menu/projection.rs"]
 mod projection;
@@ -855,7 +855,7 @@ pub(super) use context::{attach_context, project_context, selected_context};
         feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )
     )
 ))]

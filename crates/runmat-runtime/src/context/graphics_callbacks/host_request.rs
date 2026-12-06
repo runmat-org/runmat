@@ -144,7 +144,7 @@ pub struct GraphicsCallbackHostTicket {
 impl GraphicsCallbackHostTicket {
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(crate) fn queued_retirement(&self) -> impl FnOnce() + Send + 'static {
         let reply = self.reply.clone();

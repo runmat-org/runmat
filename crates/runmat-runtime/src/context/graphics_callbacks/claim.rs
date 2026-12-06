@@ -79,7 +79,7 @@ impl CallbackClaim {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(super) fn interruptible_at_source_deletion(&self) -> Option<bool> {
         let state = self.0.load(Ordering::Acquire);

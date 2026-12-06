@@ -91,7 +91,7 @@ struct ExactBinding {
 pub struct WebSurfacePresentationPort {
     surface: u32,
     lifetime: Weak<()>,
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     frame_owner: Rc<()>,
     selected: RefCell<ExactBinding>,
     fresh_origin: bool,
@@ -106,7 +106,7 @@ impl WebSurfacePresentationPort {
         self.surface
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub(super) fn frame_owner(&self) -> &Rc<()> {
         &self.frame_owner
     }
@@ -144,7 +144,7 @@ impl WebSurfacePresentationPort {
         )
     }
 
-    #[cfg(any(test, all(target_arch = "wasm32", feature = "plot-web")))]
+    #[cfg(any(test, runmat_surface_host))]
     pub(super) fn reserve_matches(&self, reservation: &Weak<()>) -> bool {
         let selected = self.selected.borrow();
         selected.receiver.is_none()
@@ -155,7 +155,7 @@ impl WebSurfacePresentationPort {
             })
     }
 
-    #[cfg(any(test, all(target_arch = "wasm32", feature = "plot-web")))]
+    #[cfg(any(test, runmat_surface_host))]
     pub(super) fn bind_first_scene(
         &self,
         new_binding: &Rc<WebSurfaceBinding>,
@@ -170,7 +170,7 @@ impl WebSurfacePresentationPort {
 
     /// Side-effect-free same-host preflight for the current property proposal.
     /// Presentation independently revalidates the resulting exact scene.
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn admit_scene_update(
         &self,
         runtime: &RuntimeContext,
@@ -179,7 +179,7 @@ impl WebSurfacePresentationPort {
         super::wasm::admit_selected_surface(self, runtime, proposal)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn presented_app_geometry(
         &self,
         runtime: &RuntimeContext,
@@ -190,7 +190,7 @@ impl WebSurfacePresentationPort {
         super::wasm::presented_app_geometry(self, runtime, figure, scene, slot)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn presented_grid_axes_geometry(
         &self,
         runtime: &RuntimeContext,
@@ -201,7 +201,7 @@ impl WebSurfacePresentationPort {
         super::wasm::presented_grid_axes_geometry(self, runtime, figure, scene, index)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web", feature = "app-ui"))]
+    #[cfg(all(runmat_surface_host, feature = "app-ui"))]
     pub(crate) fn presented_grid_components_in_view(
         &self,
         runtime: &RuntimeContext,
@@ -210,7 +210,7 @@ impl WebSurfacePresentationPort {
         super::wasm::presented_grid_components_in_view(self, runtime, request)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn presented_table_position(
         &self,
         runtime: &RuntimeContext,
@@ -221,11 +221,7 @@ impl WebSurfacePresentationPort {
         super::wasm::presented_table_position(self, runtime, figure, scene, id)
     }
 
-    #[cfg(all(
-        target_arch = "wasm32",
-        feature = "plot-web",
-        any(test, feature = "app-ui")
-    ))]
+    #[cfg(all(runmat_surface_host, any(test, feature = "app-ui")))]
     pub fn context_popup_readback(
         &self,
         runtime: &RuntimeContext,
@@ -236,7 +232,7 @@ impl WebSurfacePresentationPort {
         super::wasm::context_popup_readback(self, runtime, figure, scene, menu)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn render_app_input(
         &self,
         runtime: &RuntimeContext,
@@ -257,7 +253,7 @@ impl WebSurfacePresentationPort {
         super::wasm::render_selected_app_input(self, runtime, event, queue, execution, editor_owner)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn poll_context_opening(
         &self,
         runtime: &RuntimeContext,
@@ -273,7 +269,7 @@ impl WebSurfacePresentationPort {
         super::wasm::poll_context_opening(self, runtime, handle, accepted, cx)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn poll_context_line(
         &self,
         runtime: &RuntimeContext,
@@ -287,7 +283,7 @@ impl WebSurfacePresentationPort {
         super::wasm::poll_context_line(self, runtime, handle, queue, execution, cx)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn present_explicit_context_popup(
         &self,
         runtime: &RuntimeContext,
@@ -297,7 +293,7 @@ impl WebSurfacePresentationPort {
         super::wasm::present_explicit_context_popup(self, runtime, request)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web", feature = "app-ui"))]
+    #[cfg(all(runmat_surface_host, feature = "app-ui"))]
     pub(crate) fn present_grid_scroll(
         &self,
         runtime: &RuntimeContext,
@@ -307,7 +303,7 @@ impl WebSurfacePresentationPort {
         super::wasm::present_grid_scroll(self, runtime, request)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub(crate) fn focus_app_editor(
         &self,
         runtime: &RuntimeContext,
@@ -319,7 +315,7 @@ impl WebSurfacePresentationPort {
         super::wasm::focus_selected_app_editor(self, runtime, point)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub(crate) fn check_app_editor(
         &self,
         runtime: &RuntimeContext,
@@ -330,7 +326,7 @@ impl WebSurfacePresentationPort {
         super::wasm::check_selected_app_editor(self, runtime, focus)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub(crate) fn prepare_app_editor_successor(
         &self,
         runtime: &RuntimeContext,
@@ -340,7 +336,7 @@ impl WebSurfacePresentationPort {
         super::wasm::prepare_selected_editor_successor(self, runtime, original, successor)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub(crate) fn check_surface_route(
         &self,
         runtime: &RuntimeContext,
@@ -352,7 +348,7 @@ impl WebSurfacePresentationPort {
         self.check_live(runtime)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub(crate) fn admit_inspector_frame(
         &self,
         runtime: &RuntimeContext,
@@ -376,7 +372,7 @@ impl WebSurfacePresentationPort {
         }
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub(crate) fn watch_lifetime(
         &self,
         runtime: &RuntimeContext,
@@ -408,7 +404,7 @@ impl WebSurfacePresentationPort {
         Ok(watch)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn retire_selected_figure(&self, receiver: &runmat_value::GraphicsReceiverRef) {
         if self.fresh_origin {
             super::wasm::retire_fresh_surface_figure(self, receiver);
@@ -416,7 +412,7 @@ impl WebSurfacePresentationPort {
         self.retire();
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub(super) fn binding_matches(
         &self,
         lifetime: &Rc<()>,
@@ -433,7 +429,7 @@ impl WebSurfacePresentationPort {
                 .is_some_and(|original| Rc::ptr_eq(&original, binding))
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn check_context(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
         if self.retired.get() || self.context != runtime.local_identity() {
             return Err(super::web_error(
@@ -448,7 +444,7 @@ impl WebSurfacePresentationPort {
         )
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn check_live(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
         self.check_context(runtime)?;
         let (lifetime, binding, receiver) = super::wasm::surface_selection(self.surface)?;
@@ -466,13 +462,13 @@ impl WebSurfacePresentationPort {
         Ok(())
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn check_fresh(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
         self.check_context(runtime)?;
         super::wasm::check_reserved_fresh_surface(self, runtime)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn present_first_scene(
         self: Rc<Self>,
         runtime: &RuntimeContext,
@@ -491,7 +487,7 @@ impl WebSurfacePresentationPort {
 
     /// Admit one lazy exact-scene operation. This owner alone couples dispatch,
     /// abandonment and successful visible/hidden presentation disposition.
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     pub fn present_scene_update(
         self: Rc<Self>,
         runtime: &RuntimeContext,
@@ -511,7 +507,7 @@ impl WebSurfacePresentationPort {
 
 /// Trusted same-worker host selection. This does not install a presentation
 /// service, infer a surface from figure handles or grant callbacks to a session.
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 pub fn capture_surface_presentation_port(
     runtime: &RuntimeContext,
     surface: u32,
@@ -541,7 +537,7 @@ pub fn capture_surface_presentation_port(
     })
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 pub fn reserve_fresh_surface_presentation_port(
     runtime: &RuntimeContext,
     surface: u32,
@@ -569,7 +565,7 @@ pub fn reserve_fresh_surface_presentation_port(
     })
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 struct SelectedPresentation {
     port: Rc<WebSurfacePresentationPort>,
     runtime: RuntimeContext,
@@ -577,7 +573,7 @@ struct SelectedPresentation {
     fresh: bool,
     disposition: crate::context::GraphicsFlushDisposition,
 }
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 impl std::future::Future for SelectedPresentation {
     type Output = Result<crate::context::GraphicsFlushReceipt, RuntimeError>;
     fn poll(
@@ -599,7 +595,7 @@ impl std::future::Future for SelectedPresentation {
         ))
     }
 }
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 impl crate::context::RuntimeGraphicsFlushOperation for SelectedPresentation {
     fn disposition(&self) -> crate::context::GraphicsFlushDisposition {
         self.disposition
@@ -637,7 +633,7 @@ mod tests {
         let port = WebSurfacePresentationPort {
             surface: 7,
             lifetime: Rc::downgrade(&installed),
-            #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+            #[cfg(runmat_surface_host)]
             frame_owner: Rc::new(()),
             selected: RefCell::new(ExactBinding {
                 binding: Rc::downgrade(&binding),
@@ -669,7 +665,7 @@ mod tests {
         let retired = WebSurfacePresentationPort {
             surface: 7,
             lifetime: Rc::downgrade(&installed),
-            #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+            #[cfg(runmat_surface_host)]
             frame_owner: Rc::new(()),
             selected: RefCell::new(ExactBinding {
                 binding: Rc::downgrade(&binding),
@@ -689,7 +685,7 @@ mod tests {
         let fresh = WebSurfacePresentationPort {
             surface: 8,
             lifetime: Rc::downgrade(&installed_b),
-            #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+            #[cfg(runmat_surface_host)]
             frame_owner: Rc::new(()),
             selected: RefCell::new(ExactBinding {
                 binding: Rc::downgrade(&binding),

@@ -551,7 +551,7 @@ pub(crate) async fn clear_selected_figure(
                 not(any(test, feature = "app-ui")),
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32")
+                    runmat_surface_host
                 )
             ))]
             for entry in successor.app_controls.values_mut() {

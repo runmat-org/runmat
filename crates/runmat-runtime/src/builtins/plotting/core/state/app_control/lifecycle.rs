@@ -13,7 +13,7 @@ pub(super) struct Properties {
         feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
+            runmat_surface_host,
         )
     ))]
     pub(super) interruptible: Option<bool>,
@@ -25,7 +25,7 @@ impl Properties {
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
+                runmat_surface_host,
             )
         ))]
         if self.interruptible.is_some() {
@@ -46,7 +46,7 @@ impl Properties {
                 feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32"),
+                    runmat_surface_host,
                 )
             ))]
             interruptible: self
@@ -97,7 +97,7 @@ pub(super) fn source_labels(kind: AppControlKind) -> Option<(&'static str, &'sta
     feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32"),
+        runmat_surface_host,
     )
 ))]
 pub(crate) fn foreground_lifecycle_policy(
@@ -177,7 +177,7 @@ pub(super) fn read(
         feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
+            runmat_surface_host,
         )
     ))]
     if key.eq_ignore_ascii_case("Interruptible") {

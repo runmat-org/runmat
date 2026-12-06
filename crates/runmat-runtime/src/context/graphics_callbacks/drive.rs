@@ -60,7 +60,7 @@ pub struct GraphicsCallbackExecutionIngress(Weak<HostInputFlight>);
 impl GraphicsCallbackExecutionIngress {
     /// Wait for this exact flight without retaining the Runtime, queue or
     /// invocation owner. A pre-callback paint observation uses this fence.
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     #[doc(hidden)]
     pub fn retirement(&self) -> impl Future<Output = ()> + use<> {
         let owned = self
@@ -89,7 +89,7 @@ impl GraphicsCallbackExecutionIngress {
         }
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     pub(crate) fn shares_flight(&self, other: &Self) -> bool {
         Weak::ptr_eq(&self.0, &other.0)
     }
@@ -114,7 +114,7 @@ impl GraphicsCallbackExecutionIngress {
         Ok(flight)
     }
 
-    #[cfg(any(test, all(feature = "plot-web", target_arch = "wasm32")))]
+    #[cfg(any(test, runmat_surface_host))]
     pub(crate) fn matches_queue(
         &self,
         queue: &RuntimeGraphicsCallbackQueue,
@@ -166,7 +166,7 @@ impl RuntimeGraphicsCallbackQueue {
             .drive_execution_with_host_callbacks_classified(async move {
                 // The existing driver admits this future before the slot is
                 // published. A rejected reentrant run cannot replace it.
-                #[cfg(any(test, all(feature = "plot-web", target_arch = "wasm32")))]
+                #[cfg(any(test, runmat_surface_host))]
                 let _active = {
                     struct Active<'a>(&'a RefCell<Option<GraphicsCallbackExecutionIngress>>);
                     impl Drop for Active<'_> {
@@ -188,7 +188,7 @@ impl RuntimeGraphicsCallbackQueue {
 
     /// Borrow the input lease of the already-admitted foreground owner.
     /// An idle queue and a nested callback cannot make progress on this route.
-    #[cfg(any(test, all(feature = "plot-web", target_arch = "wasm32")))]
+    #[cfg(any(test, runmat_surface_host))]
     pub(crate) fn selected_foreground_host_input(
         &self,
         runtime: &RuntimeContext,
@@ -216,7 +216,7 @@ impl RuntimeGraphicsCallbackQueue {
     /// callback's stack (`drive_selected_graphics_wait`), which runs the
     /// callbacks of later page input until the wait ends. An idle drain
     /// outside any callback still has no input owner.
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     pub(crate) fn selected_wait_host_input(
         &self,
         runtime: &RuntimeContext,
@@ -238,7 +238,7 @@ impl RuntimeGraphicsCallbackQueue {
             .cloned()
     }
 
-    #[cfg(any(test, all(feature = "plot-web", target_arch = "wasm32")))]
+    #[cfg(any(test, runmat_surface_host))]
     pub(crate) async fn wait_for_foreground_host_input_retirement(
         &self,
         runtime: &RuntimeContext,
@@ -325,7 +325,7 @@ impl RuntimeGraphicsCallbackQueue {
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
+                runmat_surface_host,
             )
         ))]
         if self.foreground_lifecycle_active() {

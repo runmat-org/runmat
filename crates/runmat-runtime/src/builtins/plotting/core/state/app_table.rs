@@ -31,7 +31,7 @@ pub(super) struct AppTableEntry {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(super) context_menu: Option<GraphicsReceiverRef>,
     styles: Arc<[styles::AppliedStyle]>,
@@ -546,7 +546,7 @@ pub(crate) async fn create(
                 #[cfg(any(
                     test,
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32")
+                    runmat_surface_host
                 ))]
                 context_menu: None,
                 styles: Arc::default(),

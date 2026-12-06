@@ -23,6 +23,7 @@ fn split_list(value: &str) -> Vec<String> {
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(runmat_generating_wasm_registry)");
+    emit_surface_host_cfg();
     ensure_wasm_registry_state();
     write_unicode_decimal_ranges();
     write_ratio_lexicon();
@@ -189,6 +190,20 @@ fn write_unicode_decimal_ranges() {
 /// modify that file during generation; adding rerun-if-changed would trigger build.rs
 /// to re-run after every proc-macro write during generation, forcing repeated
 /// runmat-runtime recompiles.
+/// `runmat_surface_host` selects the selected-surface app host: the Figure
+/// presenter, app surfaces, their input routes and editors. The browser build
+/// (`wasm32` with `plot-web`) has it, and a native embedding host selects it
+/// with `surface-host`. Code gated on it must stay free of browser-only APIs.
+fn emit_surface_host_cfg() {
+    println!("cargo:rustc-check-cfg=cfg(runmat_surface_host)");
+    let wasm = env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch == "wasm32");
+    if (wasm && env::var_os("CARGO_FEATURE_PLOT_WEB").is_some())
+        || env::var_os("CARGO_FEATURE_SURFACE_HOST").is_some()
+    {
+        println!("cargo:rustc-cfg=runmat_surface_host");
+    }
+}
+
 fn ensure_wasm_registry_state() {
     // Cargo may reuse this compiled build script across worktrees sharing a
     // target directory. Select the source root for this execution, not the

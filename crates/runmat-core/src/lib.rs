@@ -48,7 +48,9 @@ pub use session::{
     SessionRetirement, StagedFeaWorkspacePublication, NUMERICAL_BENCHMARK_RECIPE_V1,
 };
 #[cfg(target_arch = "wasm32")]
-pub use session::{WebAppExecutionInput, WebAppInputEffect};
+pub use session::WebAppExecutionInput;
+#[cfg(runmat_core_surface_host)]
+pub use session::WebAppInputEffect;
 pub use telemetry::{
     TelemetryFailureInfo, TelemetryHost, TelemetryPlatformInfo, TelemetryRunConfig,
     TelemetryRunFinish, TelemetryRunGuard, TelemetrySink,

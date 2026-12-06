@@ -26,7 +26,7 @@ pub(super) struct MenuCallback {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     command_source: bool,
 }
@@ -636,7 +636,7 @@ pub(in super::super) fn capture_context_opening_at(
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) fn select_presented_action(
     gesture: &runmat_plot::plots::app_geometry::AppSurfaceGesture,

@@ -234,6 +234,9 @@ test-classes = []
 # App controls, layouts and menus on the native and browser presenters.
 # `gui` and `plot-web` enable it; it compiles nothing on its own.
 app-ui = ["plot-core"]
+# The selected-surface app host on a native embedding host (Desktop): the
+# browser's Figure presenter, app surfaces and input routes over host surfaces.
+surface-host = ["app-ui", "runmat-plot/surface-host"]
 # Internal selected-graphics qualification hooks (Grid scroll probes and the
 # staged Browser editor opener); never enable in release assets.
 menu-qualification = ["app-ui"]

@@ -49,7 +49,7 @@ pub mod gui;
 pub mod overlay;
 
 // WASM/WebGPU bridge
-#[cfg(all(target_arch = "wasm32", feature = "web"))]
+#[cfg(runmat_plot_surface)]
 pub mod web;
 
 // Styling and themes

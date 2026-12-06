@@ -74,9 +74,10 @@ pub(crate) fn resolve_font_family(context: &egui::Context, request: &str) -> egu
 
 // egui 0.27 painted native rect strokes centered on their bounds. The
 // existing browser overlay used inside strokes. Preserve each presentation.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(runmat_plot_surface))]
 pub(crate) const OUTLINE_STROKE_KIND: egui::StrokeKind = egui::StrokeKind::Middle;
-#[cfg(target_arch = "wasm32")]
+// Selected surfaces (browser and Desktop Figure pane) share one outline.
+#[cfg(runmat_plot_surface)]
 pub(crate) const OUTLINE_STROKE_KIND: egui::StrokeKind = egui::StrokeKind::Inside;
 
 /// The text color for a fill that was set without a text color (a styled

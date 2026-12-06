@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_core_surface_host)]
 use runmat_runtime::context::{FigureInspectorSnapshot, WebContextPopupPresentation};
 use runmat_runtime::context::{RuntimeGraphicsPresentationService, RuntimeHostService};
 
@@ -51,13 +51,13 @@ impl Drop for WebAppExecutionInputOwner {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_core_surface_host)]
 pub enum WebAppInputEffect {
     Action(bool),
     Context(WebContextPopupPresentation),
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_core_surface_host)]
 impl WebAppInputEffect {
     pub fn applied(&self) -> bool {
         matches!(self, Self::Action(true) | Self::Context(_))
@@ -235,7 +235,7 @@ impl WebAppExecutionInput {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_core_surface_host)]
 async fn settle_web_app_input(
     ticket: runmat_runtime::context::GraphicsCallbackHostTicket,
 ) -> Result<bool, runmat_runtime::RuntimeError> {
@@ -252,7 +252,7 @@ async fn settle_web_app_input(
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_core_surface_host)]
 fn web_editor_is_terminal(event: &runmat_runtime::context::WebAppEditorInput) -> bool {
     matches!(
         event,
@@ -260,7 +260,7 @@ fn web_editor_is_terminal(event: &runmat_runtime::context::WebAppEditorInput) ->
     )
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_core_surface_host)]
 async fn settle_web_app_editor(
     ticket: runmat_runtime::context::GraphicsCallbackHostTicket,
     terminal: bool,
@@ -280,7 +280,7 @@ async fn settle_web_app_editor(
 impl RunMatSession {
     /// Explicit same-worker host selection. The application must have already
     /// bound this exact live surface to a typed Figure. Reset never rebinds it.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     pub fn attach_web_graphics_surface(
         &mut self,
         surface: u32,
@@ -294,7 +294,7 @@ impl RunMatSession {
     }
 
     /// Select an existing, owned unbound canvas for one new App Figure.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     pub fn reserve_web_graphics_surface(
         &mut self,
         surface: u32,
@@ -308,7 +308,7 @@ impl RunMatSession {
         self.install_web_graphics_port(port, gui)
     }
 
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     fn install_web_graphics_port(
         &mut self,
         port: runmat_runtime::builtins::plotting::web::WebSurfacePresentationPort,
@@ -321,7 +321,7 @@ impl RunMatSession {
 
     /// Install an inert selected host for future app Figure requests on this
     /// session's own worker. It does not select or mount a canvas.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     pub fn install_lazy_web_app_surface_opener(
         &mut self,
         opener: runmat_runtime::context::WebAppSurfaceOpener,
@@ -352,7 +352,7 @@ impl RunMatSession {
         })
     }
 
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     fn install_web_graphics_owner(
         &mut self,
         gui: &runmat_config::runtime::GuiConfig,
@@ -401,7 +401,7 @@ impl RunMatSession {
     /// Detach the canvas host. The session keeps a callback queue of its own
     /// (see `install_web_session_graphics_callbacks`), so host requests such
     /// as ThemeChangedFcn after a host palette change still run at `drawnow`.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     pub fn detach_web_graphics_surface(
         &mut self,
         gui: &runmat_config::runtime::GuiConfig,
@@ -428,7 +428,7 @@ impl RunMatSession {
     /// when `drawnow` flushes through the headless presenter. Attaching a
     /// canvas replaces this queue with the canvas host's queue; detaching
     /// installs a fresh one. Retained Figure callbacks move to each new queue.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     pub fn install_web_session_graphics_callbacks(
         &mut self,
         gui: &runmat_config::runtime::GuiConfig,
@@ -467,7 +467,7 @@ impl RunMatSession {
 
     /// Release one selected Browser surface without changing the session's
     /// graphics services or the execution's shared callback queue.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     pub fn retire_web_app_surface(
         &self,
         surface: u32,
@@ -482,7 +482,7 @@ impl RunMatSession {
 
     /// Used by the same-worker SDK while it owns this session's foreground
     /// slot. Never run an independent drain concurrently with that caller.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     pub fn web_app_input_epoch(&self, surface: u32) -> Result<u32, runmat_runtime::RuntimeError> {
         self.runtime_context
             .service_ports()
@@ -491,7 +491,7 @@ impl RunMatSession {
             .web_app_input_epoch(&self.runtime_context, surface)
     }
 
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     pub fn read_web_figure_inspector(
         &self,
         surface: u32,
@@ -515,7 +515,7 @@ impl RunMatSession {
             .await
     }
 
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     pub async fn handle_web_app_input(
         &mut self,
         surface: u32,
@@ -527,7 +527,7 @@ impl RunMatSession {
             .map(|effect| effect.applied())
     }
 
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     pub async fn handle_web_app_input_with_presentation(
         &mut self,
         surface: u32,
@@ -612,7 +612,7 @@ impl RunMatSession {
     }
 
     /// Resolve one real DOM editor focus against the selected canvas geometry.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     pub fn begin_web_app_editor(
         &self,
         surface: u32,
@@ -627,7 +627,7 @@ impl RunMatSession {
             .begin_web_app_editor(&self.runtime_context, surface, epoch, point)
     }
 
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(runmat_core_surface_host)]
     pub async fn handle_web_app_editor(
         &mut self,
         surface: u32,

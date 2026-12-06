@@ -18,7 +18,7 @@ mod async_readback;
 mod scatter3_data;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) use async_readback::get_child_property_from_snapshot;
 pub use async_readback::get_properties_async;
@@ -32,7 +32,7 @@ mod axes_read;
 pub(crate) mod axes_stored;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[path = "properties/axes_wait_condition.rs"]
 pub(crate) mod axes_wait_condition;
@@ -43,7 +43,7 @@ pub(crate) use app_axes_plan::{prepare_app_axes, AppAxesEdits};
 mod figure_plan;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) use figure_plan::figure_wait_condition;
 pub(crate) use figure_plan::prepare_app_figure;
@@ -7762,7 +7762,7 @@ fn set_manual_tick_labels(
     let labels = tick_labels_from_value(value, builtin)?;
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     let labels = if let Some(runtime) = runtime {
         match runtime.try_commit_axis_tick_label_property(authority, axis, labels)? {
@@ -7774,7 +7774,7 @@ fn set_manual_tick_labels(
     };
     #[cfg(not(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     )))]
     let _ = runtime;
 

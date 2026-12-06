@@ -70,7 +70,7 @@ pub struct FigureInspectorSnapshot {
 
 impl RuntimeContext {
     /// Read an already attached Figure without opening or replacing a panel.
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     pub fn read_web_figure_inspector(
         &self,
         surface: u32,
@@ -79,7 +79,7 @@ impl RuntimeContext {
         presentation(self)?.read_web_figure_inspector(self, surface, attachment_epoch)
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     pub(crate) fn read_attached_figure_inspector(
         &self,
         receiver: &GraphicsReceiverRef,

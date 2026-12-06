@@ -59,7 +59,7 @@ type CallbackDrain = Pin<Box<dyn Future<Output = Result<(), RuntimeError>>>>;
 /// callbacks. Builds without a host callback driver have nothing to drain.
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 fn session_callback_drain(
     runtime: &crate::context::RuntimeContext,
@@ -84,7 +84,7 @@ fn session_callback_drain(
 
 #[cfg(not(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 )))]
 fn session_callback_drain(
     _runtime: &crate::context::RuntimeContext,

@@ -20,7 +20,7 @@ use thiserror::Error;
 #[cfg(test)]
 use super::common::default_figure;
 use super::common::ERR_PLOTTING_UNAVAILABLE;
-#[cfg(not(all(target_arch = "wasm32", feature = "plot-web")))]
+#[cfg(not(runmat_surface_host))]
 use super::engine::render_figure;
 pub(crate) use super::error::{
     presentation_failure_kind, presentation_unavailable, with_render_cause,
@@ -44,31 +44,31 @@ mod property_mutation;
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[path = "state/receiver_wait.rs"]
 mod receiver_wait;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[path = "state/axes_wait_property.rs"]
 mod axes_wait_property;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[path = "state/child_wait.rs"]
 mod child_wait;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[doc(hidden)]
 pub use child_wait::ChildWaitRequest;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[path = "state/axis_label_preparation.rs"]
 mod axis_label_preparation;
@@ -78,7 +78,7 @@ pub(crate) use axes_modes::{
 };
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub use axis_label_preparation::PreparedAxesTickLabelProjection;
 pub(crate) use colorbar::{
@@ -157,20 +157,20 @@ pub(crate) use property_mutation::{AppFigureLanguage, FigureUnits};
 pub(crate) use property_mutation::{PropertyMutationError, PropertyMutationTarget};
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) use receiver_wait::invalid_axes;
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub(crate) use receiver_wait::prepare_browser_figure_wait;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub(crate) use receiver_wait::wait_for_captured_figure;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub use receiver_wait::AxesWaitRequest as NativeAxesWaitRequest;
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub use receiver_wait::AxesWaitRequest;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub use receiver_wait::{FigureWaitCondition, FigureWaitOutcome};
 #[path = "state/callback_payload.rs"]
@@ -244,19 +244,19 @@ pub use clear_axes::clear_current_axes;
 pub(crate) use clear_axes::{delete_numeric_object_for_property, NumericDeleteTarget};
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) use graphics_receiver::axes_receiver_retired;
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) use graphics_receiver::figure_receiver_retired;
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(target_arch = "wasm32", feature = "plot-web")
+    runmat_surface_host
 ))]
 pub(crate) use graphics_receiver::figure_scene_is_current;
 pub(crate) use graphics_receiver::graphics_receiver_class;
@@ -611,7 +611,7 @@ struct FigureState {
     /// ThemeChangedFcn on a Figure with ThemeMode 'auto'.
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     theme_host: Option<figure_theme_callback::host::ThemeHostClaim>,
     /// Figure Units; Position is stored in pixels.
@@ -759,7 +759,7 @@ impl FigureState {
             theme_changed: None,
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             theme_host: None,
             units: FigureUnits::Pixels,
@@ -963,7 +963,7 @@ struct PlotRegistry {
     link_axes_groups: Vec<LinkAxesGroup>,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     child_waiters: child_wait::Waiters,
 }
@@ -1330,7 +1330,7 @@ mod figure_theme_callback;
 pub(crate) use app_axes::{create_app_axes, create_grid_app_axes};
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) use figure_theme_callback::host::{
     request_host_palette_changed, sync_all_theme_host_requests, sync_theme_host_request,
@@ -1348,7 +1348,7 @@ pub(crate) mod app_menu;
 mod property_snapshot;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) use property_snapshot::committed_axes_limit;
 pub(crate) use property_snapshot::{
@@ -1637,7 +1637,7 @@ impl Default for PlotRegistry {
             link_axes_groups: Vec::new(),
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             child_waiters: child_wait::Waiters::default(),
         }
@@ -1784,12 +1784,12 @@ struct PlotRegistryGuard<'a> {
     _retired_axes_receivers: Vec<AxesReceiverEntry>,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     axes_property_wakeups: axes_wait_property::Wakeups,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     child_wakeups: child_wait::Wakeups,
 }
@@ -1809,12 +1809,12 @@ impl<'a> PlotRegistryGuard<'a> {
             _retired_axes_receivers: Vec::new(),
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             axes_property_wakeups: axes_wait_property::Wakeups::default(),
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             child_wakeups: child_wait::Wakeups::default(),
         }
@@ -1830,12 +1830,12 @@ impl<'a> PlotRegistryGuard<'a> {
             _retired_axes_receivers: Vec::new(),
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             axes_property_wakeups: axes_wait_property::Wakeups::default(),
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             child_wakeups: child_wait::Wakeups::default(),
         }
@@ -1849,7 +1849,7 @@ impl Drop for PlotRegistryGuard<'_> {
             std::mem::take(&mut self.inner.extra_scene_transaction_leases);
         #[cfg(any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         for predecessor in self
             ._scene_transaction_lease
@@ -1866,7 +1866,7 @@ impl Drop for PlotRegistryGuard<'_> {
         }
         #[cfg(any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         if !self.inner.child_waiters.is_empty() {
             // Plot child and uitable waits latch in the same pass. A deleted
@@ -3448,7 +3448,7 @@ struct FigureObservers {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     waiters: Vec<(
         FigureHandle,
@@ -3478,7 +3478,7 @@ impl FigureObserverRegistry {
         #[cfg(any(
             test,
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         if view.kind == FigureEventKind::Closed {
             self.wake_waiters(Some(view.handle));
@@ -3491,7 +3491,7 @@ impl FigureObserverRegistry {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     fn wake_waiters(&self, handle: Option<FigureHandle>) {
         let waiters = self
@@ -3508,7 +3508,7 @@ impl FigureObserverRegistry {
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 impl FigureObservers {
     fn wakers(&self, handle: Option<FigureHandle>) -> Vec<Arc<receiver_wait::FigureWaitState>> {
@@ -4573,7 +4573,7 @@ fn notify_figure_retired(handle: FigureHandle, notify_closed: bool) {
         #[cfg(any(
             test,
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         if let Some(observers) = FIGURE_OBSERVERS.get() {
             observers.wake_waiters(Some(handle));
@@ -4628,7 +4628,7 @@ pub fn reset_plot_state() {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     if let Some(observers) = FIGURE_OBSERVERS.get() {
         observers.wake_waiters(None);
@@ -4761,7 +4761,7 @@ fn publish_app_figure(
     });
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     if let Some(runtime) = runtime {
         figure_theme_callback::host::sync_theme_host_request(runtime, handle, builtin)?;
@@ -5218,7 +5218,7 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     let before = reg
         .figures
@@ -5272,7 +5272,7 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     let waiters = receiver_wait::latch_figure_property_commit(handle, current, before);
     drop(reg);
@@ -5281,7 +5281,7 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     receiver_wait::wake_figure_property_waiters(waiters);
     notify_with_figure(handle, &figure_clone, FigureEventKind::Cleared);
@@ -5413,7 +5413,7 @@ fn close_figure_selected_with_notice(
     // A provisional creation retires its captured host explicitly.
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     if let Some(receiver) = retired_receiver {
         crate::context::retire_selected_scene(receiver);
@@ -5614,7 +5614,7 @@ fn present_figure_update_with_staging(
     if !figure_clone.visible {
         #[cfg(all(
             feature = "gui",
-            not(all(target_arch = "wasm32", feature = "plot-web"))
+            not(runmat_surface_host)
         ))]
         {
             if !rendering_disabled && !host_managed_rendering {
@@ -5644,13 +5644,13 @@ fn present_figure_update_with_staging(
     // On Web/WASM we deliberately decouple "mutate figure state" from "present pixels".
     // The host coalesces figure events and presents on a frame cadence, and `drawnow()` /
     // `pause()` provide explicit "flush" boundaries for scripts.
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     {
         let _ = figure_clone;
         Ok(updated())
     }
 
-    #[cfg(not(all(target_arch = "wasm32", feature = "plot-web")))]
+    #[cfg(not(runmat_surface_host))]
     {
         let rendered = render_figure(handle, figure_clone)
             .map_err(|flow| map_control_flow_with_builtin(flow, builtin))?;
@@ -5868,7 +5868,7 @@ mod tests {
 
     #[cfg(all(
         feature = "gui",
-        not(all(target_arch = "wasm32", feature = "plot-web"))
+        not(runmat_surface_host)
     ))]
     #[test]
     fn hidden_figure_update_uses_native_close_path_when_rendering_available() {

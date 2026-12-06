@@ -8,7 +8,7 @@ pub(crate) fn instance_new(desc: wgpu::InstanceDescriptor) -> wgpu::Instance {
     wgpu::Instance::new(&desc)
 }
 
-#[cfg(any(test, feature = "web", feature = "gui"))]
+#[cfg(any(test, feature = "web", feature = "gui", runmat_plot_surface))]
 pub(crate) fn device_descriptor<'a>(
     label: Option<&'a str>,
     required_features: wgpu::Features,

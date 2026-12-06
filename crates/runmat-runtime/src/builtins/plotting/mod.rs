@@ -147,7 +147,7 @@ pub(crate) mod imshow;
 pub(crate) mod isgraphics;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[path = "ops/waitfor.rs"]
 mod waitfor;
@@ -350,7 +350,7 @@ pub use self::web::{
     set_surface_presence, web_renderer_ready, PlotCameraProjection, PlotCameraState,
     PlotSurfaceCameraState,
 };
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 pub use self::web::{
     configure_surface_viewer, handle_plot_surface_event, handle_surface_trackpad_scroll,
     surface_antialiasing_modes, take_surface_host_actions, PlotSurfaceHostAction,

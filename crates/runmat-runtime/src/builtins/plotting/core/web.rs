@@ -1,13 +1,13 @@
-#[cfg(not(all(target_arch = "wasm32", feature = "plot-web")))]
+#[cfg(not(runmat_surface_host))]
 use super::common::ERR_PLOTTING_UNAVAILABLE;
 
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use serde::{Deserialize, Serialize};
 
-#[cfg(any(all(target_arch = "wasm32", feature = "plot-web"), test))]
+#[cfg(any(runmat_surface_host, test))]
 #[path = "web/selected_surface.rs"]
 mod selected_surface;
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 pub use selected_surface::{
     capture_surface_presentation_port, reserve_fresh_surface_presentation_port,
     WebSurfacePresentationPort,
@@ -72,7 +72,7 @@ fn web_error_with_source(
         .build()
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 pub(crate) mod wasm {
     use super::selected_surface::{WakeSurfaceLifetime, WebSurfaceBinding};
     use super::*;
@@ -1627,7 +1627,7 @@ pub(crate) mod wasm {
     }
 }
 
-#[cfg(not(all(target_arch = "wasm32", feature = "plot-web")))]
+#[cfg(not(runmat_surface_host))]
 pub(crate) mod wasm {
     use super::*;
 
@@ -1815,6 +1815,38 @@ pub fn install_surface(surface_id: u32, renderer: wasm::RendererType) -> Builtin
     wasm::install_surface_impl(surface_id, renderer)
 }
 
+/// Install a selected surface on a native layer owned by an embedding host
+/// (Desktop's Figure pane). The renderer is the browser's: it draws plots on
+/// the GPU and paints app controls with the shared overlay painter. Size is
+/// in device pixels.
+#[cfg(all(runmat_surface_host, not(target_arch = "wasm32")))]
+pub async fn install_native_surface(
+    surface_id: u32,
+    target: runmat_plot::web::NativeSurfaceTarget,
+    width: u32,
+    height: u32,
+    pixels_per_point: f32,
+) -> BuiltinResult<()> {
+    use runmat_plot::web::{NativeCanvas, WebCanvas, WebRenderer, WebRendererOptions};
+    let (width, height) = (width.max(1), height.max(1));
+    let canvas = WebCanvas::Native(NativeCanvas::new(target, width, height));
+    let options = WebRendererOptions {
+        enable_overlay: true,
+        ..WebRendererOptions::default()
+    };
+    let renderer = match runmat_plot::shared_wgpu_context() {
+        Some(shared) => WebRenderer::with_shared_context(canvas, options, shared).await,
+        None => WebRenderer::new(canvas, options).await,
+    }
+    .map_err(|error| {
+        web_error(format!(
+            "native plot surface {surface_id} could not start its renderer: {error}"
+        ))
+    })?;
+    install_surface(surface_id, renderer)?;
+    resize_surface(surface_id, width, height, pixels_per_point)
+}
+
 pub fn detach_surface(surface_id: u32) {
     wasm::detach_surface_impl(surface_id)
 }
@@ -1845,7 +1877,7 @@ pub fn present_surface(surface_id: u32) -> BuiltinResult<()> {
     wasm::present_surface_impl(surface_id)
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 pub fn handle_plot_surface_event(
     surface_id: u32,
     event: runmat_plot::core::PlotEvent,
@@ -1919,7 +1951,7 @@ pub fn set_surface_camera_state(
     wasm::set_surface_camera_state_impl(surface_id, state, expected_target)
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 pub fn configure_surface_viewer(
     surface_id: u32,
     navigation: runmat_plot::core::NavigationOptions,
@@ -1928,14 +1960,14 @@ pub fn configure_surface_viewer(
     wasm::configure_surface_viewer_impl(surface_id, navigation, antialiasing)
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 pub fn surface_antialiasing_modes(
     surface_id: u32,
 ) -> BuiltinResult<Vec<runmat_plot::core::Antialiasing>> {
     wasm::surface_antialiasing_modes_impl(surface_id)
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 pub fn handle_surface_trackpad_scroll(
     surface_id: u32,
     position: glam::Vec2,
@@ -1957,7 +1989,7 @@ pub fn current_plot_theme_config() -> runmat_plot::styling::PlotThemeConfig {
     wasm::current_theme_config_impl()
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 fn convert_camera_state(state: runmat_plot::web::PlotSurfaceCameraState) -> PlotSurfaceCameraState {
     PlotSurfaceCameraState {
         active_axes: state.active_axes,
@@ -1995,7 +2027,7 @@ fn convert_camera_state(state: runmat_plot::web::PlotSurfaceCameraState) -> Plot
     }
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 fn convert_camera_state_back(
     state: PlotSurfaceCameraState,
 ) -> runmat_plot::web::PlotSurfaceCameraState {

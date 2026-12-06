@@ -26,7 +26,7 @@ enum Outcome {
 }
 
 impl Watch {
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     pub(super) fn settled(&self) -> bool {
         self.outcome.load(Ordering::Acquire) != Outcome::Pending as u8
     }

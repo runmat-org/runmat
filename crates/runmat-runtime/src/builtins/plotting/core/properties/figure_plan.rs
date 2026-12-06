@@ -125,7 +125,7 @@ impl PreparedFigureProperties {
 /// Equality uses the same scalar normalization as the canonical setter.
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) fn figure_wait_condition(
     property: &Value,
@@ -160,7 +160,7 @@ pub(crate) fn figure_wait_condition(
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 fn wait_property_unavailable(property: &str) -> crate::RuntimeError {
     crate::build_runtime_error(format!(
@@ -359,7 +359,7 @@ impl FigurePropertyEdit {
                 // session's graphics callback queue.
                 #[cfg(any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32")
+                    runmat_surface_host
                 ))]
                 if let Some(runtime) = crate::context::legacy::active() {
                     state::sync_theme_host_request(&runtime, handle, builtin)?;

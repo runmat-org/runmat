@@ -6,7 +6,7 @@ pub(crate) use capability::ensure_png_export_available;
 #[cfg(all(test, not(feature = "plot-core")))]
 pub(crate) use capability::PngExportUnavailable;
 
-#[cfg(not(any(feature = "gui", all(target_arch = "wasm32", feature = "plot-web"))))]
+#[cfg(not(any(feature = "gui", runmat_surface_host)))]
 use super::common::ERR_PLOTTING_UNAVAILABLE;
 use super::state::{clone_figure, FigureHandle};
 use thiserror::Error;
@@ -42,7 +42,7 @@ fn engine_error_with_source(
         .build()
 }
 
-#[cfg(not(all(target_arch = "wasm32", feature = "plot-web")))]
+#[cfg(not(runmat_surface_host))]
 pub fn render_figure(handle: FigureHandle, figure: Figure) -> BuiltinResult<String> {
     #[cfg(feature = "gui")]
     {

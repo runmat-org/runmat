@@ -89,7 +89,7 @@ pub(super) fn get_state_mut(registry: &mut PlotRegistry, handle: FigureHandle) -
 /// the preallocated replacement before transferring it here.
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(super) fn install_prepared_successor(
     registry: &mut PlotRegistry,

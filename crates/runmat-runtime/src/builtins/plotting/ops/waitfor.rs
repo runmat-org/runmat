@@ -148,7 +148,7 @@ fn figure_arguments(
 }
 
 /// A plot child (line, surface, text, patch, image, ...) or a uitable.
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 fn is_child_or_table(value: &Value) -> bool {
     handle_graphics_receiver_matches(value, |_, receiver| {
         matches!(
@@ -161,7 +161,7 @@ fn is_child_or_table(value: &Value) -> bool {
 /// `Ok(None)`: the object was deleted before the wait was admitted.
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 fn child_request(
     runtime: &RuntimeContext,
@@ -304,7 +304,7 @@ impl RuntimeContext {
     }
 }
 
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 impl RuntimeContext {
     /// Language argument ingress for the selected Browser hop. Full builtin
     /// registration remains gated on the remaining object and host forms.

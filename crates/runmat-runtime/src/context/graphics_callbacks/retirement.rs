@@ -57,7 +57,7 @@ impl RuntimeGraphicsCallbackQueue {
 
         #[cfg(any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         {
             let deferred = std::mem::take(&mut *self.0.deferred.borrow_mut());

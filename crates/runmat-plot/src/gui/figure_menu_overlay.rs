@@ -14,7 +14,7 @@ pub(super) struct MenuPaint {
     pub(super) mnemonic: Option<SelectedMenuMnemonic>,
     pub(super) regions: Vec<[f32; 4]>,
     pub(super) popup_drawn: bool,
-    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    #[cfg(any(feature = "gui", runmat_plot_surface))]
     focus: Vec<Id>,
 }
 
@@ -25,7 +25,7 @@ pub(super) struct MenuWidgetState {
     epoch: Option<MenuWidgetEpoch>,
     path: MenuPath,
     regions: Vec<[f32; 4]>,
-    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    #[cfg(any(feature = "gui", runmat_plot_surface))]
     focus: Vec<Id>,
 }
 
@@ -43,12 +43,12 @@ impl MenuWidgetState {
         self.path.close();
     }
 
-    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    #[cfg(any(feature = "gui", runmat_plot_surface))]
     pub(super) fn is_open(&self) -> bool {
         self.path.open.is_some()
     }
 
-    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    #[cfg(any(feature = "gui", runmat_plot_surface))]
     pub(super) fn owns_focus(&self, ctx: &Context) -> bool {
         ctx.memory(|memory| memory.focused().is_some_and(|id| self.focus.contains(&id)))
     }
@@ -125,7 +125,7 @@ pub(super) fn paint_menu_bar(
     }
     if epoch.is_some() {
         state.regions.clone_from(&paint.regions);
-        #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+        #[cfg(any(feature = "gui", runmat_plot_surface))]
         state.focus.clone_from(&paint.focus);
         record_region(&mut paint, bar_rect);
     }
@@ -224,7 +224,7 @@ fn paint_children(
             let rect = response.rect.intersect(ui.clip_rect());
             if !ui.is_sizing_pass() && rect.is_positive() {
                 paint.branches.painted |= 1_u64 << item.slot;
-                #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+                #[cfg(any(feature = "gui", runmat_plot_surface))]
                 paint.focus.push(response.id);
                 record_region(paint, rect);
                 branches.push((item.slot, response));
@@ -249,7 +249,7 @@ fn paint_children(
         let rect = button.rect.intersect(ui.clip_rect());
         if active && is_leaf && !ui.is_sizing_pass() && rect.is_positive() {
             paint.leaves |= 1_u64 << item.slot;
-            #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+            #[cfg(any(feature = "gui", runmat_plot_surface))]
             paint.focus.push(button.id);
             record_region(paint, rect);
             hovering_leaf |= button.hovered();

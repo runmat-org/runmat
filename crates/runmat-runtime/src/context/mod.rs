@@ -69,7 +69,7 @@ pub use graphics_presentation::RuntimeContextPopupCompletion;
     feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     )
 ))]
 #[doc(hidden)]
@@ -77,33 +77,33 @@ pub use graphics_presentation::RuntimeGridScrollCompletion;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 #[doc(hidden)]
 pub use graphics_presentation::{NativeFigureWaitCompletion, NativeOrdinaryHandleWaitCompletion};
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 mod web_graphics;
 #[cfg(any(
     all(test, feature = "plot-core"),
-    all(target_arch = "wasm32", feature = "plot-web")
+    runmat_surface_host
 ))]
 #[path = "web_graphics/routes.rs"]
 pub(crate) mod web_surface_routes;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[doc(hidden)]
 pub use crate::builtins::plotting::state::ChildWaitRequest;
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 #[doc(hidden)]
 pub use crate::builtins::plotting::state::{app_control::AppControlWaitRequest, AxesWaitRequest};
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 #[doc(hidden)]
 pub use graphics_presentation::WebGraphicsWait;
 #[cfg(feature = "plot-core")]
 pub use runmat_plot::core::PlotEvent as WebGraphicsPointerEvent;
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub use runmat_plot::web::SelectedAppInput as WebGraphicsInputEvent;
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub use web_graphics::{WebAppEditorCommit, WebAppEditorFocus, WebAppEditorInput};
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 pub use web_graphics::{
     WebAppSurfaceMode, WebAppSurfaceOpener, WebGraphicsAttachment, WebMountedAppSurface,
 };
@@ -117,13 +117,13 @@ pub use crate::builtins::plotting::state::app_control::NativeAppControlWaitReque
 pub use crate::builtins::plotting::state::NativeAxesWaitRequest;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[doc(hidden)]
 pub use crate::builtins::plotting::state::PreparedAxesTickLabelProjection;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[doc(hidden)]
 pub use crate::builtins::plotting::state::{FigureWaitCondition, FigureWaitOutcome};
@@ -143,7 +143,7 @@ mod graphics_callbacks;
 #[cfg(feature = "plot-core")]
 pub use graphics_callbacks::GraphicsAppEditorIngressError;
 pub(crate) use graphics_callbacks::GraphicsCallbackMutationScope;
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub use graphics_presentation::{
     WebContextLinePickingResult, WebContextPopupPresentation, WebGraphicsInputRequest,
 };
@@ -325,7 +325,7 @@ pub(crate) use graphics_presentation::complete_selected as complete_selected_gra
 pub(crate) use graphics_presentation::native_placement_unavailable;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) use graphics_presentation::retire_selected_scene;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -426,7 +426,7 @@ pub use runtime::{
     SelectedGraphFunctionResolver, SelectedMethodBodyOwner, SelectedMethodDispatch,
     DEFAULT_CALLSTACK_LIMIT, DEFAULT_ERROR_NAMESPACE,
 };
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 pub(crate) use scope::with_selected_web_render;
 pub(crate) use scope::{
     with_original_scope, LazyRuntimeScope, PreparedUnselectedScope, RuntimeScopeFactory,

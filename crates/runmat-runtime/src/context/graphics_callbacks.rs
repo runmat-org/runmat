@@ -52,7 +52,7 @@ mod workspace_handoff;
 pub use workspace_handoff::GraphicsCallbackWorkspaceHandoff;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[path = "graphics_callbacks/suspension.rs"]
 mod suspension;
@@ -60,7 +60,7 @@ mod suspension;
     feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32"),
+        runmat_surface_host,
     )
 ))]
 #[path = "graphics_callbacks/foreground.rs"]
@@ -69,7 +69,7 @@ mod foreground;
     feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32"),
+        runmat_surface_host,
     )
 ))]
 pub(crate) use foreground::ForegroundLifecycle;
@@ -504,7 +504,7 @@ impl GraphicsCallbackIngress {
 
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(crate) fn request_app_gesture(
         &self,
@@ -927,17 +927,17 @@ struct ActiveCallback {
     source: CallbackFrameSource,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     receiver: Option<GraphicsReceiverRef>,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     mutation: Option<GraphicsCallbackMutationScope>,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     cancellation: runmat_execution::cancellation::CancellationToken,
 }
@@ -948,7 +948,7 @@ enum CallbackFrameSource {
         feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
+            runmat_surface_host,
         )
     ))]
     Foreground(Rc<ForegroundLifecycle>),
@@ -962,7 +962,7 @@ impl ActiveCallback {
                 feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32"),
+                    runmat_surface_host,
                 )
             ))]
             CallbackFrameSource::Foreground(_) => None,
@@ -971,7 +971,7 @@ impl ActiveCallback {
 
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32"),
+        runmat_surface_host,
     ))]
     fn accepts_nested_dispatch(&self) -> bool {
         match &self.source {
@@ -1005,7 +1005,7 @@ struct Inner {
     maximum_registrations: NonZeroUsize,
     next_registration: Cell<u64>,
     driving: Cell<bool>,
-    #[cfg(any(test, all(feature = "plot-web", target_arch = "wasm32")))]
+    #[cfg(any(test, runmat_surface_host))]
     active_host_input: RefCell<Option<GraphicsCallbackExecutionIngress>>,
     draining: Cell<bool>,
     in_flight: RefCell<Option<InFlight>>,
@@ -1013,7 +1013,7 @@ struct Inner {
     active: RefCell<Vec<ActiveCallback>>,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     deferred: RefCell<std::collections::VecDeque<suspension::DeferredCallback>>,
 }
@@ -1088,7 +1088,7 @@ impl RuntimeGraphicsCallbackQueue {
     fn next_envelope(&self, _wait_override: bool) -> Option<Arc<Envelope>> {
         #[cfg(any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         if let Some(envelope) = self.take_unblocked_deferred(_wait_override) {
             return Some(envelope);
@@ -1109,7 +1109,7 @@ impl RuntimeGraphicsCallbackQueue {
 
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(crate) fn selected_owner(&self) -> Option<RuntimeContextLocalId> {
         self.0.owner
@@ -1141,7 +1141,7 @@ impl RuntimeGraphicsCallbackQueue {
     #[cfg(any(
         all(test, feature = "plot-core"),
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(crate) fn host_admission_token(&self) -> Arc<AtomicBool> {
         self.0.closed.clone()
@@ -1187,7 +1187,7 @@ impl RuntimeGraphicsCallbackQueue {
             maximum_registrations,
             next_registration: Cell::new(1),
             driving: Cell::new(false),
-            #[cfg(any(test, all(feature = "plot-web", target_arch = "wasm32")))]
+            #[cfg(any(test, runmat_surface_host))]
             active_host_input: RefCell::new(None),
             draining: Cell::new(false),
             in_flight: RefCell::new(None),
@@ -1195,7 +1195,7 @@ impl RuntimeGraphicsCallbackQueue {
             active: RefCell::new(Vec::new()),
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             deferred: RefCell::new(std::collections::VecDeque::new()),
         }))
@@ -1684,7 +1684,7 @@ impl RuntimeGraphicsCallbackQueue {
             (None, None) => true,
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             (Some(frame), Some(parent)) => frame.id == parent && frame.accepts_nested_dispatch(),
             _ => false,
@@ -1791,7 +1791,7 @@ impl RuntimeGraphicsCallbackQueue {
         };
         #[cfg(any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         let selected = if let Some(parent) = parent {
             let frames = queue.0.active.borrow();
@@ -1838,12 +1838,12 @@ impl RuntimeGraphicsCallbackQueue {
         };
         #[cfg(any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         let nested_scene_admitted = || queue.nested_scene_admitted(parent, &envelope);
         #[cfg(not(any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )))]
         let nested_scene_admitted = || parent.is_none();
         let input_live = || {
@@ -1975,17 +1975,17 @@ impl RuntimeGraphicsCallbackQueue {
             source: CallbackFrameSource::Host(Arc::clone(&envelope)),
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             receiver: receiver.clone(),
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             mutation: mutation.as_ref().map(|(scope, _)| scope.clone()),
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             cancellation: callback_selected.cancellation(),
         });
@@ -2070,7 +2070,7 @@ impl RuntimeGraphicsCallbackQueue {
             );
         #[cfg(any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         let authority_lost = authority_lost
             || !queue.adopt_nested_scene(

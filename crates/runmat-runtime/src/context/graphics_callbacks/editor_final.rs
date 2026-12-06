@@ -11,7 +11,7 @@ use std::{
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 impl GraphicsCallbackIngress {
     /// Compose two already-issued property claims without exposing callable

@@ -214,7 +214,7 @@ mod egui_input_tests {
             matches!(input.events[2], egui::Event::Zoom(factor) if (factor - 1.08).abs() < 1e-6)
         );
 
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(runmat_plot_surface))]
         {
             assert!(matches!(
                 input.events[1],
@@ -236,7 +236,7 @@ mod egui_input_tests {
             assert!((observed.expect("zoom factor") - 1.08).abs() < 1e-6);
         }
 
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(runmat_plot_surface)]
         assert!(matches!(
             input.events[1],
             egui::Event::MouseWheel {
@@ -288,14 +288,14 @@ fn egui_modifiers(value: Modifiers) -> egui::Modifiers {
     }
 }
 
-#[cfg(all(feature = "egui-overlay", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "egui-overlay", not(runmat_plot_surface)))]
 fn egui_wheel_modifiers(_value: Modifiers) -> egui::Modifiers {
     // Native's old Scroll event carried no modifiers. Keep its plain scrolling
     // (including Shift) and separately emit the original clamped Zoom event.
     egui::Modifiers::NONE
 }
 
-#[cfg(all(feature = "egui-overlay", target_arch = "wasm32"))]
+#[cfg(all(feature = "egui-overlay", runmat_plot_surface))]
 fn egui_wheel_modifiers(value: Modifiers) -> egui::Modifiers {
     egui_modifiers(value)
 }

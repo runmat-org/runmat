@@ -77,7 +77,7 @@ impl EditFieldState {
         not(any(
             test,
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )),
         allow(dead_code)
     )] // read by the waitfor owners
@@ -163,7 +163,7 @@ impl EditFieldState {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(super) fn presenter_buffer(&self) -> (String, String) {
         match self {
@@ -348,7 +348,7 @@ impl EditFieldState {
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) struct AppEditorProjection {
     pub(crate) receiver: GraphicsReceiverRef,
@@ -356,12 +356,12 @@ pub(crate) struct AppEditorProjection {
     pub(crate) input_mode: AppEditorInputMode,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(crate) committed: String,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(crate) placeholder: String,
 }
@@ -369,7 +369,7 @@ pub(crate) struct AppEditorProjection {
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) fn project_editor(
     scene: &RuntimeGraphicsScene,
@@ -401,7 +401,7 @@ pub(crate) fn project_editor(
     )?;
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     let (committed, placeholder) = editor.presenter_buffer();
     Some(AppEditorProjection {
@@ -410,12 +410,12 @@ pub(crate) fn project_editor(
         input_mode,
         #[cfg(any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         committed,
         #[cfg(any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         placeholder,
     })
@@ -427,7 +427,7 @@ pub(crate) fn project_editor(
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) fn presented_editor_ingress(
     event: &runmat_plot::plots::app_geometry::AppEditorEvent,
@@ -474,7 +474,7 @@ pub(crate) fn presented_editor_ingress(
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 fn editor_scene_matches(
     state: &FigureState,
@@ -492,7 +492,7 @@ fn editor_scene_matches(
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 fn editor_ingress(
     state: &FigureState,

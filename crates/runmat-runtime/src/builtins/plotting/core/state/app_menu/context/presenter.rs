@@ -23,7 +23,7 @@ pub(crate) fn popup_resolver(queue: &RuntimeGraphicsCallbackQueue) -> Option<Con
     }))
 }
 
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub(crate) fn resolve_web_popup(
     queue: &RuntimeGraphicsCallbackQueue,
     click: runmat_plot::plots::app_geometry::PresentedContextTrigger,
@@ -41,7 +41,7 @@ pub(crate) fn resolve_web_popup(
 
 /// Input eligibility for the exact focused editor. This is only a display
 /// hint; request and presentation still resolve the original painted hit.
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub(crate) fn editor_context_available(
     runtime: &RuntimeContext,
     focus: &runmat_plot::plots::app_geometry::AppEditorFocus,

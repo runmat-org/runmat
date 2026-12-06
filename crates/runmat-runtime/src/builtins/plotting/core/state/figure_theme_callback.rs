@@ -146,7 +146,7 @@ pub(crate) async fn run_theme_changed(
 /// session processes the queue, as a button press callback does.
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) mod host {
     use super::*;

@@ -25,7 +25,7 @@ use secondary::Hit as SecondaryHit;
 use secondary::PopupVisibility;
 #[cfg(any(feature = "egui-overlay", test))]
 pub(crate) use secondary::SecondaryContact;
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_plot_surface)]
 pub use secondary::{ContextLinePickingHandle, ContextLinePickingResult};
 pub use secondary::{
     ContextMenuPosition, ContextPopup, ContextPopupAnchor, ContextPopupAttachment,
@@ -39,7 +39,7 @@ pub use secondary::{
     feature = "egui-overlay",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "web", target_arch = "wasm32")
+        runmat_plot_surface
     )
 ))]
 pub(crate) use secondary::{LineContactCamera, PendingLineContext};
@@ -782,7 +782,7 @@ type RequestedGridScroll = std::convert::Infallible;
 impl AppGeometryAttempt {
     #[cfg(all(
         feature = "egui-overlay",
-        any(test, feature = "gui", all(target_arch = "wasm32", feature = "web"))
+        any(test, feature = "gui", runmat_plot_surface)
     ))]
     pub(crate) fn grid_request_admits_paint(
         &self,
@@ -830,7 +830,7 @@ impl AppGeometryAttempt {
         feature = "egui-overlay",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "web", target_arch = "wasm32")
+            runmat_plot_surface
         )
     ))]
     pub(crate) fn line_pixel(&self, geometry: &AppFrameGeometry) -> Option<[u32; 2]> {
@@ -994,7 +994,7 @@ pub struct MenuBarPresentation {
     feature = "egui-overlay",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "web", target_arch = "wasm32")
+        runmat_plot_surface
     )
 ))]
 pub(crate) struct FocusedContextPresentation {
@@ -1006,7 +1006,7 @@ pub(crate) struct FocusedContextPresentation {
     feature = "egui-overlay",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "web", target_arch = "wasm32")
+        runmat_plot_surface
     )
 ))]
 impl FocusedContextPresentation {
@@ -1288,7 +1288,7 @@ impl AppGeometrySurface {
     /// hits, a pending wheel request, or an in-flight paint acknowledgement.
     #[cfg(all(
         feature = "egui-overlay",
-        any(test, all(target_arch = "wasm32", feature = "web"))
+        any(test, runmat_plot_surface)
     ))]
     pub(crate) fn invalidate_grid_pointer_frame(
         &self,
@@ -1305,7 +1305,7 @@ impl AppGeometrySurface {
         any(
             test,
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "web", target_arch = "wasm32")
+            runmat_plot_surface
         )
     ))]
     pub(crate) fn invalidate_grid_reflow(
@@ -1423,7 +1423,7 @@ impl AppGeometrySurface {
         any(
             test,
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "web", target_arch = "wasm32")
+            runmat_plot_surface
         )
     ))]
     pub(crate) fn begin_with_grid_viewports(
@@ -1802,7 +1802,7 @@ impl AppGeometrySurface {
     /// never from the first frame of a new selection, resize or rebind.
     #[cfg(any(
         test,
-        all(target_arch = "wasm32", feature = "web", feature = "egui-overlay")
+        all(runmat_plot_surface, feature = "egui-overlay")
     ))]
     pub(crate) fn presented_with_gesture(
         &self,
@@ -2246,7 +2246,7 @@ impl AppGeometrySurface {
         feature = "egui-overlay",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "web", target_arch = "wasm32")
+            runmat_plot_surface
         )
     ))]
     pub(crate) fn focused_context_presentation(
@@ -2327,7 +2327,7 @@ impl AppGeometrySurface {
         feature = "egui-overlay",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "web", target_arch = "wasm32")
+            runmat_plot_surface
         )
     ))]
     pub(crate) fn take_line_context_trigger(
@@ -2901,7 +2901,7 @@ mod tests {
             feature = "egui-overlay",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "web", target_arch = "wasm32")
+                runmat_plot_surface
             )
         ))]
         let pressed_focus = {
@@ -2918,7 +2918,7 @@ mod tests {
             feature = "egui-overlay",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "web", target_arch = "wasm32")
+                runmat_plot_surface
             )
         ))]
         assert!(

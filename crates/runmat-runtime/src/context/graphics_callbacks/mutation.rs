@@ -37,13 +37,13 @@ impl Drop for MutationInvocation {
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(super) struct MutationSuspension(GraphicsCallbackMutationScope);
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 impl Drop for MutationSuspension {
     fn drop(&mut self) {
@@ -70,7 +70,7 @@ impl GraphicsCallbackMutationScope {
 
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(crate) fn same_scope(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
@@ -137,7 +137,7 @@ impl GraphicsCallbackMutationScope {
 
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(super) fn suspend(&self) -> Option<MutationSuspension> {
         (self.0.live.get() && !self.0.retired.get() && !self.0.suspended.replace(true))
@@ -146,7 +146,7 @@ impl GraphicsCallbackMutationScope {
 
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(super) fn is_suspended(&self) -> bool {
         self.0.live.get() && !self.0.retired.get() && self.0.suspended.get()
@@ -154,7 +154,7 @@ impl GraphicsCallbackMutationScope {
 
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(super) fn can_delegate(
         &self,
@@ -166,7 +166,7 @@ impl GraphicsCallbackMutationScope {
 
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(super) fn adopt_child(
         &self,

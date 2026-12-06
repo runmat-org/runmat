@@ -94,9 +94,13 @@ pub use fea_workspace::{
 #[cfg(not(target_arch = "wasm32"))]
 mod host_driver;
 mod host_services;
+#[cfg(all(test, runmat_core_surface_host, not(target_arch = "wasm32")))]
+mod surface_host_tests;
 pub use host_services::SessionGraphicsHost;
 #[cfg(target_arch = "wasm32")]
-pub use host_services::{WebAppExecutionInput, WebAppInputEffect};
+pub use host_services::WebAppExecutionInput;
+#[cfg(runmat_core_surface_host)]
+pub use host_services::WebAppInputEffect;
 mod http_host;
 mod init;
 mod pinned;

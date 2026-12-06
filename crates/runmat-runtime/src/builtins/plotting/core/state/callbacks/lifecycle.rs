@@ -73,7 +73,7 @@ impl LifecycleAction {
     #[cfg_attr(
         not(any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )),
         allow(dead_code)
     )]
@@ -137,7 +137,7 @@ impl LifecycleAction {
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
+                runmat_surface_host,
             )
         ))]
         let foreground_policy = super::super::app_control::foreground_lifecycle_policy(
@@ -149,7 +149,7 @@ impl LifecycleAction {
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
+                runmat_surface_host,
             )
         ))]
         let foreground_queue = runtime
@@ -164,7 +164,7 @@ impl LifecycleAction {
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
+                runmat_surface_host,
             )
         ))]
         if foreground_queue.is_none()
@@ -179,7 +179,7 @@ impl LifecycleAction {
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
+                runmat_surface_host,
             )
         ))]
         let foreground = foreground_queue
@@ -196,7 +196,7 @@ impl LifecycleAction {
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
+                runmat_surface_host,
             )
         ))]
         if let Some(foreground) = &foreground {
@@ -207,7 +207,7 @@ impl LifecycleAction {
                 feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32"),
+                    runmat_surface_host,
                 )
             ))]
             if foreground.as_ref().is_some_and(|scope| !scope.is_live()) {

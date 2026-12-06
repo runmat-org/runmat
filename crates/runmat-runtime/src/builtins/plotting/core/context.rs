@@ -106,7 +106,7 @@ fn propagate_to_plot_crate(context: &WgpuContextHandle) {
     #[cfg(any(
         feature = "gui",
         feature = "plot-core",
-        all(target_arch = "wasm32", feature = "plot-web")
+        runmat_surface_host
     ))]
     {
         use runmat_plot::context::{
@@ -126,7 +126,7 @@ fn propagate_to_plot_crate(context: &WgpuContextHandle) {
         }
     }
 
-    #[cfg(not(any(feature = "gui", all(target_arch = "wasm32", feature = "plot-web"))))]
+    #[cfg(not(any(feature = "gui", runmat_surface_host)))]
     {
         let _ = context;
     }

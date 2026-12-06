@@ -253,7 +253,7 @@ pub struct RuntimeContextFields {
         feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
+            runmat_surface_host,
         )
     ))]
     foreground_graphics_lifecycle:
@@ -419,7 +419,7 @@ impl RuntimeContext {
         feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
+            runmat_surface_host,
         )
     ))]
     pub(crate) fn with_foreground_graphics_lifecycle(
@@ -434,7 +434,7 @@ impl RuntimeContext {
         feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
+            runmat_surface_host,
         )
     ))]
     pub(crate) fn foreground_graphics_lifecycle(
@@ -526,7 +526,7 @@ impl RuntimeContext {
                 feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32"),
+                    runmat_surface_host,
                 )
             ))]
             foreground_graphics_lifecycle: None,
@@ -2549,7 +2549,7 @@ impl RuntimeContext {
         feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
+            runmat_surface_host,
         )
     ))]
     pub(crate) fn has_execution_assignment(&self) -> bool {

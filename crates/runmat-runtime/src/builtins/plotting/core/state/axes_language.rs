@@ -113,7 +113,7 @@ pub(crate) struct AxesLanguage {
     /// callable: a press runs `button_down` as it is when the press runs.
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     press: Option<press::PressClaim>,
     create: Option<LifecycleAction>,
@@ -269,7 +269,7 @@ pub(crate) fn set(
     drop(retired);
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     if property == "buttondownfcn" {
         if let Some(runtime) = runtime {
@@ -304,7 +304,7 @@ pub(crate) fn owned_by(runtime: &RuntimeContext, receiver: &GraphicsReceiverRef)
 /// claim and runs its ButtonDownFcn with the Axes as source.
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) mod press {
     use super::*;

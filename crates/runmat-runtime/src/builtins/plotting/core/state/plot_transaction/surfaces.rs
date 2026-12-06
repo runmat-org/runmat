@@ -86,7 +86,7 @@ impl PreparedPlotTarget {
                         #[cfg(any(
                             test,
                             all(feature = "gui", not(target_arch = "wasm32")),
-                            all(feature = "plot-web", target_arch = "wasm32")
+                            runmat_surface_host
                         ))]
                         context: Default::default(),
                     },

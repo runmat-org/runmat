@@ -113,7 +113,7 @@ pub(super) fn empty_axes_limits(log: bool) -> (f64, f64) {
 /// the MATLAB empty-axes limits (see `empty_axes_limits`).
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) fn committed_axes_limit(
     figure: &Figure,

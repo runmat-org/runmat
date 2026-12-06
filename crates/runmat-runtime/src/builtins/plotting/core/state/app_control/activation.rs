@@ -1,7 +1,7 @@
 //! Turn exact selected control input into the state change and callback.
 
 use super::*;
-#[cfg(any(test, all(feature = "plot-web", target_arch = "wasm32")))]
+#[cfg(any(test, runmat_surface_host))]
 use crate::context::GraphicsCallbackHostTicket;
 use crate::context::{
     GraphicsCallbackHostEvent, GraphicsCallbackResult, GraphicsCallbackRolePayload,
@@ -14,13 +14,13 @@ pub(super) struct RegisteredAction {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     role: GraphicsCallbackKind,
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     ingress: GraphicsCallbackIngress,
 }
@@ -31,13 +31,13 @@ impl RegisteredAction {
         #[cfg(any(
             test,
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         self.ingress.revoke_for_source_deletion(interruptible);
         #[cfg(not(any(
             test,
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )))]
         let _ = interruptible;
     }
@@ -46,7 +46,7 @@ impl RegisteredAction {
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 impl RegisteredAction {
     pub(super) fn editor_ingress(&self) -> Option<GraphicsCallbackIngress> {
@@ -57,7 +57,7 @@ impl RegisteredAction {
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 impl Drop for RegisteredAction {
     fn drop(&mut self) {
@@ -233,13 +233,13 @@ pub(super) fn install(
                     #[cfg(any(
                         test,
                         all(feature = "gui", not(target_arch = "wasm32")),
-                        all(feature = "plot-web", target_arch = "wasm32")
+                        runmat_surface_host
                     ))]
                     role,
                     #[cfg(any(
                         test,
                         all(feature = "gui", not(target_arch = "wasm32")),
-                        all(feature = "plot-web", target_arch = "wasm32")
+                        runmat_surface_host
                     ))]
                     ingress: _ingress,
                 }),
@@ -443,7 +443,7 @@ pub(crate) fn submit_presented_activation(
         })
 }
 
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub(crate) fn request_presented_activation(
     gesture: runmat_plot::plots::app_geometry::AppSurfaceGesture,
     host_queue: &std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -468,7 +468,7 @@ pub(crate) fn request_presented_activation(
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 fn select_surface_activation(
     gesture: &runmat_plot::plots::app_geometry::AppSurfaceGesture,
@@ -510,7 +510,7 @@ fn select_surface_activation(
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 fn select_activation(
     figure: &GraphicsReceiverRef,

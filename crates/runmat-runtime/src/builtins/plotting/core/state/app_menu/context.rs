@@ -429,7 +429,7 @@ fn is_empty_attachment(value: &Value) -> bool {
         feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )
     )
 ))]
@@ -472,7 +472,7 @@ fn resolve_attachment(
         feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )
     )
 ))]
@@ -1298,11 +1298,11 @@ pub(super) fn detach_removed(
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[path = "context/presenter.rs"]
 mod presenter;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub(crate) use presenter::popup_resolver;
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub(crate) use presenter::{editor_context_available, resolve_web_popup};

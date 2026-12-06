@@ -1119,7 +1119,7 @@ pub(in super::super) struct Host {
     menu_owner: Cell<Option<RuntimeContextLocalId>>,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     callback_flush: Cell<bool>,
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -1157,7 +1157,7 @@ impl Host {
 
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(in super::super) fn enable_callback_flush(&self) {
         self.callback_flush.set(true);
@@ -1166,7 +1166,7 @@ impl Host {
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 struct CallbackFlush {
     completion: RuntimeServiceFuture<BuiltinResult<GraphicsFlushReceipt>>,
@@ -1175,7 +1175,7 @@ struct CallbackFlush {
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 impl Future for CallbackFlush {
     type Output = BuiltinResult<GraphicsFlushReceipt>;
@@ -1192,7 +1192,7 @@ impl Future for CallbackFlush {
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 impl RuntimeGraphicsFlushOperation for CallbackFlush {
     fn disposition(&self) -> GraphicsFlushDisposition {
@@ -1315,7 +1315,7 @@ impl RuntimeGraphicsPresentationService for Host {
 
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     fn prepare_flush_in_context(
         &self,

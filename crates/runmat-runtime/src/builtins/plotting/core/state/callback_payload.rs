@@ -99,7 +99,7 @@ fn validate(
         #[cfg(any(
             test,
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         GraphicsCallbackRolePayload::ContextMenuSelection {
             target,
@@ -128,7 +128,7 @@ fn validate(
         #[cfg(any(
             test,
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         GraphicsCallbackRolePayload::ContextMenuOpening {
             target, context, ..
@@ -142,7 +142,7 @@ fn validate(
         #[cfg(not(any(
             test,
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )))]
         GraphicsCallbackRolePayload::ContextMenuSelection { .. }
         | GraphicsCallbackRolePayload::ContextMenuOpening { .. } => false,

@@ -44,7 +44,7 @@ pub type RuntimeContextPopupCompletion<'a> = Pin<
     feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     )
 ))]
 #[doc(hidden)]
@@ -53,7 +53,7 @@ pub type RuntimeGridScrollCompletion<'a> =
 
 /// Work admitted by one exact browser input. A deferred popup remains owned
 /// by the selected renderer while the session drains its existing queue.
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub enum WebGraphicsInputRequest {
     NoCallback,
     ContextPresented(WebContextPopupPresentation),
@@ -62,7 +62,7 @@ pub enum WebGraphicsInputRequest {
     ContextPicking(runmat_plot::plots::app_geometry::ContextLinePickingHandle),
 }
 
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub use runmat_plot::plots::app_geometry::{
     ContextLinePickingResult as WebContextLinePickingResult,
     ContextPopupPresentation as WebContextPopupPresentation,
@@ -79,7 +79,7 @@ pub type NativeFigureWaitCompletion<'a> =
 pub type NativeOrdinaryHandleWaitCompletion<'a> =
     Pin<Box<dyn Future<Output = Result<(), RuntimeError>> + 'a>>;
 
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 #[doc(hidden)]
 pub type WebGraphicsWait<'a> =
     Pin<Box<dyn Future<Output = Result<super::FigureWaitOutcome, RuntimeError>> + 'a>>;
@@ -388,7 +388,7 @@ pub trait RuntimeGraphicsPresentationService {
         feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )
     ))]
     #[doc(hidden)]
@@ -423,7 +423,7 @@ pub trait RuntimeGraphicsPresentationService {
         feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )
     ))]
     #[doc(hidden)]
@@ -569,7 +569,7 @@ pub trait RuntimeGraphicsPresentationService {
 
     /// The browser SDK routes input through the installed
     /// selected surface. A replay-only or external host exports no callback.
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn web_app_input_epoch(
         &self,
         _runtime: &super::RuntimeContext,
@@ -580,7 +580,7 @@ pub trait RuntimeGraphicsPresentationService {
 
     /// Retire one attachment by its original ID and epoch, without closing
     /// the Runtime Figure or any sibling surface.
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn retire_web_app_surface(
         &self,
         _runtime: &super::RuntimeContext,
@@ -591,7 +591,7 @@ pub trait RuntimeGraphicsPresentationService {
     }
 
     /// Read inspector fields using the existing Web attachment; no edit grant.
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn read_web_figure_inspector(
         &self,
         _runtime: &super::RuntimeContext,
@@ -601,7 +601,7 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn request_web_app_input(
         &self,
         _runtime: &super::RuntimeContext,
@@ -612,7 +612,7 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn poll_web_context_opening(
         &self,
         _runtime: &super::RuntimeContext,
@@ -626,7 +626,7 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn poll_web_context_line(
         &self,
         _runtime: &super::RuntimeContext,
@@ -639,14 +639,14 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn supports_web_app_execution_input(&self) -> bool {
         false
     }
 
     /// Capture the already-selected surface routes for this admitted flight.
     /// A renderer bound to a different session grants no foreground access.
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn select_web_app_execution_input(
         &self,
         _runtime: &super::RuntimeContext,
@@ -655,7 +655,7 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn web_app_execution_input_epoch(
         &self,
         _runtime: &super::RuntimeContext,
@@ -668,7 +668,7 @@ pub trait RuntimeGraphicsPresentationService {
     /// Admit the exact selected Browser Figure in the opted-in foreground run.
     /// A live Figure supports its observed properties. Canvas loss before a
     /// result is an error and cannot be mistaken for Figure retirement.
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     #[doc(hidden)]
     fn prepare_web_figure_wait<'a>(
         &'a self,
@@ -685,7 +685,7 @@ pub trait RuntimeGraphicsPresentationService {
         .build())
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     #[doc(hidden)]
     fn prepare_web_child_wait<'a>(
         &'a self,
@@ -700,7 +700,7 @@ pub trait RuntimeGraphicsPresentationService {
         .build())
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     #[doc(hidden)]
     fn prepare_web_axes_wait<'a>(
         &'a self,
@@ -715,7 +715,7 @@ pub trait RuntimeGraphicsPresentationService {
         .build())
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     #[doc(hidden)]
     fn prepare_web_app_control_wait<'a>(
         &'a self,
@@ -732,7 +732,7 @@ pub trait RuntimeGraphicsPresentationService {
 
     /// Admit input without starting a second drain. The existing foreground
     /// driver owns the execution lease and the eventual callback receipt.
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn request_web_app_execution_input(
         &self,
         _runtime: &super::RuntimeContext,
@@ -744,7 +744,7 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn begin_web_app_editor(
         &self,
         _runtime: &super::RuntimeContext,
@@ -755,7 +755,7 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn request_web_app_editor(
         &self,
         _runtime: &super::RuntimeContext,
@@ -769,7 +769,7 @@ pub trait RuntimeGraphicsPresentationService {
 
     /// Focus and subsequent DOM events are owned by one exact running
     /// Browser invocation. These routes must never start an idle drain.
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn begin_web_app_execution_editor(
         &self,
         _runtime: &super::RuntimeContext,
@@ -781,7 +781,7 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn request_web_app_execution_editor(
         &self,
         _runtime: &super::RuntimeContext,
@@ -795,7 +795,7 @@ pub trait RuntimeGraphicsPresentationService {
     }
 
     /// Release this invocation’s route grants and focus; leave surfaces attached.
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn retire_web_app_execution_input(&self, _execution: &super::GraphicsCallbackExecutionIngress) {
     }
 
@@ -885,7 +885,7 @@ pub(crate) fn stage_selected_scene(
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) fn retire_selected_scene(receiver: &runmat_value::GraphicsReceiverRef) {
     if let Some(service) = super::scope::active_runtime_context()

@@ -54,7 +54,7 @@ pub struct PresentedContextTrigger {
 
 #[cfg(all(
     feature = "egui-overlay",
-    any(test, all(feature = "web", target_arch = "wasm32"))
+    any(test, runmat_plot_surface)
 ))]
 impl super::AppGeometrySurface {
     /// The actual Browser DOM focus has no egui keyboard focus ID. Admit its
@@ -298,7 +298,7 @@ pub enum ContextPopupRequest {
     feature = "egui-overlay",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "web", target_arch = "wasm32")
+        runmat_plot_surface
     )
 ))]
 pub(crate) struct PendingLineContext {
@@ -320,21 +320,21 @@ pub(crate) struct PendingLineContext {
 }
 
 /// One Browser input owns this exact observation until it settles or drops.
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_plot_surface)]
 pub struct ContextLinePickingHandle {
-    #[cfg(all(feature = "web", feature = "egui-overlay"))]
+    #[cfg(all(runmat_plot_surface, feature = "egui-overlay"))]
     identity: Arc<()>,
-    #[cfg(all(feature = "web", feature = "egui-overlay"))]
+    #[cfg(all(runmat_plot_surface, feature = "egui-overlay"))]
     pending: std::cell::RefCell<Option<PendingLineContext>>,
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(runmat_plot_surface)]
 pub enum ContextLinePickingResult {
     Settled(bool),
     Opening(ContextPopupOpeningHandle),
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "web", feature = "egui-overlay"))]
+#[cfg(all(runmat_plot_surface, feature = "egui-overlay"))]
 impl ContextLinePickingHandle {
     pub(crate) fn belongs_to(&self, identity: &Weak<()>) -> bool {
         Weak::ptr_eq(&Arc::downgrade(&self.identity), identity)
@@ -361,7 +361,7 @@ impl ContextLinePickingHandle {
     feature = "egui-overlay",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "web", target_arch = "wasm32")
+        runmat_plot_surface
     )
 ))]
 impl PendingLineContext {
@@ -382,7 +382,7 @@ impl PendingLineContext {
         })
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "web"))]
+    #[cfg(runmat_plot_surface)]
     pub(crate) fn into_browser_handle(self) -> (Weak<()>, ContextLinePickingHandle) {
         let identity = Arc::new(());
         (
@@ -434,7 +434,7 @@ pub struct ContextPopupOpening {
     anchor: Option<ContextPopupAnchor>,
     #[cfg(feature = "egui-overlay")]
     projection: Pin<Box<dyn Future<Output = Option<ContextPopupProjection>> + Send>>,
-    #[cfg(all(feature = "egui-overlay", any(test, target_arch = "wasm32")))]
+    #[cfg(all(feature = "egui-overlay", any(test, runmat_plot_surface)))]
     retire_queued: Option<Box<dyn FnOnce() + Send>>,
 }
 
@@ -505,13 +505,13 @@ impl ContextPopupOpening {
         projection: impl Future<Output = Option<ContextPopupProjection>> + Send + 'static,
         retire_queued: impl FnOnce() + Send + 'static,
     ) -> Self {
-        #[cfg(not(all(feature = "egui-overlay", any(test, target_arch = "wasm32"))))]
+        #[cfg(not(all(feature = "egui-overlay", any(test, runmat_plot_surface))))]
         let _ = retire_queued;
         #[cfg(feature = "egui-overlay")]
         return Self {
             anchor: Some(anchor),
             projection: Box::pin(projection),
-            #[cfg(all(feature = "egui-overlay", any(test, target_arch = "wasm32")))]
+            #[cfg(all(feature = "egui-overlay", any(test, runmat_plot_surface)))]
             retire_queued: Some(Box::new(retire_queued)),
         };
         #[cfg(not(feature = "egui-overlay"))]
@@ -521,7 +521,7 @@ impl ContextPopupOpening {
         }
     }
 
-    #[cfg(all(feature = "egui-overlay", any(test, target_arch = "wasm32")))]
+    #[cfg(all(feature = "egui-overlay", any(test, runmat_plot_surface)))]
     pub(crate) fn take_browser_handle(&mut self) -> Option<ContextPopupOpeningHandle> {
         Some(ContextPopupOpeningHandle {
             live: self.anchor.as_ref()?.live.clone(),
@@ -529,7 +529,7 @@ impl ContextPopupOpening {
         })
     }
 
-    #[cfg(all(feature = "egui-overlay", any(test, target_arch = "wasm32")))]
+    #[cfg(all(feature = "egui-overlay", any(test, runmat_plot_surface)))]
     pub(crate) fn owns_browser_handle(&self, handle: &ContextPopupOpeningHandle) -> bool {
         self.anchor
             .as_ref()
@@ -1075,7 +1075,7 @@ impl LineContactCamera {
         feature = "egui-overlay",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "web", target_arch = "wasm32")
+            runmat_plot_surface
         )
     ))]
     pub(crate) fn new(

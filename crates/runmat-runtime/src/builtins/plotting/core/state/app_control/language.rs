@@ -16,7 +16,7 @@ const EDIT_FIELD_NAME: &str = "uieditfield";
         feature = "menu-qualification",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )
     )
 ))]
@@ -145,7 +145,7 @@ pub(super) async fn create_tab(
         feature = "menu-qualification",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )
     )
 ))]
@@ -168,7 +168,7 @@ async fn create_tab_control(
     feature = "menu-qualification",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     )
 ))]
 pub(in super::super) async fn create_grid_parent_container(
@@ -194,7 +194,7 @@ pub(in super::super) async fn create_grid_parent_container(
         feature = "menu-qualification",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )
     )
 ))]
@@ -398,7 +398,7 @@ async fn construct(
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             )
         )
     ))]
@@ -413,7 +413,7 @@ async fn construct(
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             )
         )
     ))]
@@ -510,7 +510,7 @@ async fn construct(
                 feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32")
+                    runmat_surface_host
                 )
             )
         ))]
@@ -866,7 +866,7 @@ struct EditedControl<'a> {
         feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
+            runmat_surface_host,
         )
     ))]
     grid_interruptible: Option<bool>,
@@ -876,7 +876,7 @@ struct EditedControl<'a> {
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             )
         )
     ))]
@@ -893,7 +893,7 @@ impl EditedControl<'_> {
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
+                runmat_surface_host,
             )
         ))]
         if self.grid_interruptible.is_some()
@@ -934,7 +934,7 @@ impl EditedControl<'_> {
                     feature = "app-ui",
                     any(
                         all(feature = "gui", not(target_arch = "wasm32")),
-                        all(feature = "plot-web", target_arch = "wasm32"),
+                        runmat_surface_host,
                     )
                 ))]
                 interruptible: self.grid_interruptible,
@@ -1248,7 +1248,7 @@ fn edit<'a>(
                 feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32"),
+                    runmat_surface_host,
                 )
             ))]
             "interruptible" if frame.kind == AppControlKind::GridLayout => {
@@ -1271,7 +1271,7 @@ fn edit<'a>(
                     feature = "app-ui",
                     any(
                         all(feature = "gui", not(target_arch = "wasm32")),
-                        all(feature = "plot-web", target_arch = "wasm32")
+                        runmat_surface_host
                     )
                 )
             ))]

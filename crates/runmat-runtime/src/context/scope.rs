@@ -36,21 +36,21 @@ pub(super) fn with_active_runtime_context<T>(read: impl FnOnce(Option<&RuntimeCo
     ACTIVE_CONTEXTS.with(|contexts| read(contexts.borrow().last().and_then(Option::as_ref)))
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 struct SelectedWebRender {
     context: super::RuntimeContextLocalId,
     device: runmat_accelerate_api::WgpuWebSurfaceDeviceIdentity,
     used: bool,
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 runmat_thread_local! {
     static SELECTED_WEB_RENDER: RefCell<Option<SelectedWebRender>> = const { RefCell::new(None) };
 }
 
 /// The exact surface owner calls this only after checking its attachment and
 /// retained scene. Never retain the presentation admission across a poll.
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 pub(crate) fn with_selected_web_render<T>(
     runtime: &RuntimeContext,
     device: runmat_accelerate_api::WgpuWebSurfaceDeviceIdentity,
@@ -103,7 +103,7 @@ pub(crate) fn with_selected_web_render<T>(
     Ok(render())
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 fn take_selected_web_render_admission(
     runtime: Option<&RuntimeContext>,
     access: &runmat_accelerate_api::WgpuDeviceAccess,
@@ -177,7 +177,6 @@ pub(super) fn execution_provider_authorization(
             | ExecutionProviderAdmission::CanonicalWgpuSubmit(_) => {
                 policy.enabled && policy.provider != super::RuntimeProviderPreference::InProcess
             }
-            #[cfg(target_arch = "wasm32")]
             ExecutionProviderAdmission::SelectedWebSurfaceRender(_) => true,
             ExecutionProviderAdmission::DeviceEffect(_) => true,
         };
@@ -186,13 +185,12 @@ pub(super) fn execution_provider_authorization(
         }
     }
     match admission {
-        #[cfg(target_arch = "wasm32")]
         ExecutionProviderAdmission::SelectedWebSurfaceRender(access) => {
-            #[cfg(feature = "plot-web")]
+            #[cfg(runmat_surface_host)]
             if take_selected_web_render_admission(context.as_ref(), access) {
                 return Authorization::Allowed;
             }
-            #[cfg(not(feature = "plot-web"))]
+            #[cfg(not(runmat_surface_host))]
             let _ = access;
             Authorization::Denied
         }

@@ -16,7 +16,7 @@ pub(super) struct PlotChildEntry {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(super) context: super::app_menu::LineContextState,
 }
@@ -31,7 +31,7 @@ impl PlotChildEntry {
             #[cfg(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             context: Default::default(),
         }
@@ -81,7 +81,7 @@ impl PreparedPlotChildEdits<'_> {
                         #[cfg(any(
                             test,
                             all(feature = "gui", not(target_arch = "wasm32")),
-                            all(feature = "plot-web", target_arch = "wasm32")
+                            runmat_surface_host
                         ))]
                         context: Default::default(),
                     });
@@ -105,7 +105,7 @@ impl Drop for PreparedPlotChildEdits<'_> {
                     #[cfg(any(
                         test,
                         all(feature = "gui", not(target_arch = "wasm32")),
-                        all(feature = "plot-web", target_arch = "wasm32")
+                        runmat_surface_host
                     ))]
                     context: Default::default(),
                 });
@@ -241,7 +241,7 @@ impl PlotChildRegistry {
             #[cfg(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             context: Default::default(),
         });

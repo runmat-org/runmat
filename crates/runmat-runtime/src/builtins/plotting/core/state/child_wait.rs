@@ -56,7 +56,7 @@ pub(super) struct Watch {
     latched: Mutex<Latched>,
     /// Read by the Browser canvas-loss probe.
     #[cfg_attr(
-        not(all(feature = "plot-web", target_arch = "wasm32")),
+        not(runmat_surface_host),
         allow(dead_code)
     )]
     matched: AtomicBool,
@@ -70,7 +70,7 @@ impl Watch {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     fn settled(&self) -> bool {
         self.matched.load(Ordering::Acquire) || self.latched().retired
     }
@@ -488,7 +488,7 @@ impl ChildWaitRequest {
         self.observe_prepared(runtime, subscription).await
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     pub(crate) fn prepare_browser(
         self,
         runtime: &RuntimeContext,

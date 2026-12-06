@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use crate::builtins::common::gpu_helpers;
 use crate::builtins::common::tensor as tensor_utils;
-#[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+#[cfg(runmat_surface_host)]
 use crate::builtins::plotting;
 use crate::context::RuntimeContext;
 #[cfg(not(test))]
@@ -102,7 +102,7 @@ async fn perform_wait(runtime: &RuntimeContext, wait: PauseWait) -> Result<(), R
         return Ok(());
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    #[cfg(runmat_surface_host)]
     {
         // MATLAB semantics: `pause` gives the UI a chance to update.
         // In RunMat Web/WASM this is an explicit flush boundary for plotting.
@@ -142,7 +142,7 @@ async fn perform_wait(runtime: &RuntimeContext, wait: PauseWait) -> Result<(), R
             )
             .await
             .map_err(crate::execution::ExecutionServiceError::into_runtime_error)??;
-            #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+            #[cfg(runmat_surface_host)]
             {
                 // Present again after the wait to ensure the compositor sees the most recent frame.
                 // Some browser/driver combinations appear to delay presentation unless we yield across

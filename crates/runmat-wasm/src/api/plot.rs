@@ -275,130 +275,17 @@ pub fn pick_geometry_scene_region(
         .map_err(|err| js_error(&err.to_string()))
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PlotSurfaceEventPayload {
-    kind: String,
-    x: f32,
-    y: f32,
-    #[serde(default)]
-    dx: f32,
-    #[serde(default)]
-    dy: f32,
-    #[serde(default)]
-    button: i32,
-    #[serde(default)]
-    buttons: u32,
-    #[serde(default)]
-    wheel_delta_x: f32,
-    #[serde(default)]
-    wheel_delta_y: f32,
-    #[serde(default)]
-    wheel_delta_mode: u32,
-    #[serde(default)]
-    trackpad: Option<bool>,
-    #[serde(default)]
-    shift_key: bool,
-    #[serde(default)]
-    ctrl_key: bool,
-    #[serde(default)]
-    alt_key: bool,
-    #[serde(default)]
-    meta_key: bool,
-}
-
 #[cfg(target_arch = "wasm32")]
-impl PlotSurfaceEventPayload {
-    fn modifiers(&self) -> runmat_plot::core::interaction::Modifiers {
-        runmat_plot::core::interaction::Modifiers {
-            shift: self.shift_key,
-            ctrl: self.ctrl_key,
-            alt: self.alt_key,
-            meta: self.meta_key,
-        }
-    }
-
-    fn pointer_event(&self) -> Option<runmat_plot::core::PlotEvent> {
-        use runmat_plot::core::{interaction::MouseButton, PlotEvent};
-        let position = Vec2::new(self.x, self.y);
-        let button = match self.button {
-            2 => MouseButton::Right,
-            1 => MouseButton::Middle,
-            _ => MouseButton::Left,
-        };
-        let modifiers = self.modifiers();
-        Some(match self.kind.as_str() {
-            "mouseDown" => PlotEvent::MousePress {
-                position,
-                button,
-                modifiers,
-            },
-            "mouseUp" => PlotEvent::MouseRelease {
-                position,
-                button,
-                modifiers,
-            },
-            "mouseMove" => PlotEvent::MouseMove {
-                position,
-                delta: Vec2::new(self.dx, self.dy),
-                buttons: self.buttons,
-                modifiers,
-            },
-            "mouseLeave" => PlotEvent::MouseLeave,
-            _ => return None,
-        })
-    }
-}
-
-#[cfg(all(target_arch = "wasm32", not(feature = "graphics-replay")))]
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-enum MenuInputPayload {
-    MenuHints { pressed: bool },
-    MenuMnemonic { key: char },
-    MenuAccelerator { key: char },
-    MenuDismiss,
-    MenuContext,
-}
+use runmat_plot::web::PlotSurfaceInput as PlotSurfaceEventPayload;
 
 #[cfg(all(target_arch = "wasm32", not(feature = "graphics-replay")))]
 pub(crate) fn selected_app_input_event(
     value: JsValue,
 ) -> Result<runmat_plot::web::SelectedAppInput, JsValue> {
-    use runmat_plot::{plots::menu_bar::MenuKey, web::SelectedAppInput};
-    let kind = js_sys::Reflect::get(&value, &JsValue::from_str("kind"))?;
-    if matches!(
-        kind.as_string().as_deref(),
-        Some("menuHints" | "menuMnemonic" | "menuAccelerator" | "menuDismiss" | "menuContext")
-    ) {
-        let key = match serde_wasm_bindgen::from_value(value)
-            .map_err(|error| js_error(&error.to_string()))?
-        {
-            MenuInputPayload::MenuHints { pressed } => MenuKey::Hints(pressed),
-            MenuInputPayload::MenuMnemonic { key } if !key.is_control() => MenuKey::Mnemonic(key),
-            MenuInputPayload::MenuAccelerator { key } if !key.is_control() => {
-                MenuKey::Accelerator(key)
-            }
-            MenuInputPayload::MenuDismiss => MenuKey::Dismiss,
-            MenuInputPayload::MenuContext => MenuKey::OpenContext,
-            _ => return Err(js_error("invalid selected menu key")),
-        };
-        return Ok(SelectedAppInput::Menu(key));
-    }
-    let payload: PlotSurfaceEventPayload =
+    // One parser for every embedding host: Desktop sends the same object.
+    let value: serde_json::Value =
         serde_wasm_bindgen::from_value(value).map_err(|error| js_error(&error.to_string()))?;
-    if [payload.x, payload.y, payload.dx, payload.dy]
-        .iter()
-        .any(|value| !value.is_finite())
-        || (matches!(payload.kind.as_str(), "mouseDown" | "mouseUp")
-            && !(0..=2).contains(&payload.button))
-    {
-        return Err(js_error("invalid selected app pointer input"));
-    }
-    payload
-        .pointer_event()
-        .map(SelectedAppInput::Pointer)
-        .ok_or_else(|| js_error("invalid selected app input kind"))
+    runmat_plot::web::SelectedAppInput::from_host_json(&value).map_err(|error| js_error(&error))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1133,6 +1020,7 @@ async fn install_surface_renderer(surface_id: u32, canvas: WebCanvas) -> Result<
     let canvas_kind = match &canvas {
         WebCanvas::Html(_) => "html",
         WebCanvas::Offscreen(_) => "offscreen",
+        WebCanvas::Native(_) => "native",
     };
     log::debug!(
         "plot-web: install_surface_renderer(surface_id={surface_id}, canvas_kind={})",

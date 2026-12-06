@@ -107,7 +107,7 @@ pub(super) struct AxesReceiverEntry {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(super) context: super::app_menu::AxesContextState,
     /// Tag, UserData and the ButtonDownFcn/CreateFcn/DeleteFcn values.
@@ -116,12 +116,12 @@ pub(super) struct AxesReceiverEntry {
     owner: Option<runmat_value::GraphicsReceiverOwner>,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     retirement: Option<runmat_execution::CancellationSource>,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(super) property_waiters: super::axes_wait_property::Waiters,
 }
@@ -139,7 +139,7 @@ impl AxesReceiverEntry {
             #[cfg(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             context: super::app_menu::AxesContextState::default(),
             language: Default::default(),
@@ -147,12 +147,12 @@ impl AxesReceiverEntry {
             owner: Some(owner),
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             retirement: None,
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             property_waiters: super::axes_wait_property::Waiters::default(),
         }
@@ -170,7 +170,7 @@ impl AxesReceiverEntry {
 
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(super) fn retirement_token(&mut self) -> runmat_execution::CancellationToken {
         self.retirement
@@ -185,7 +185,7 @@ impl Drop for AxesReceiverEntry {
         drop(self.owner.take());
         #[cfg(any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         if let Some(retirement) = self.retirement.take() {
             retirement.cancel(runmat_execution::CancellationReason::Shutdown);

@@ -35,7 +35,7 @@ impl RuntimeContext {
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
+                runmat_surface_host,
             )
         ))]
         {
@@ -129,7 +129,7 @@ impl RuntimeContext {
                 feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32"),
+                    runmat_surface_host,
                 )
             ))]
             foreground_graphics_lifecycle: None,
@@ -219,7 +219,7 @@ impl RuntimeContext {
                 feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32"),
+                    runmat_surface_host,
                 )
             ))]
                 foreground_graphics_lifecycle: _,
@@ -323,7 +323,7 @@ impl RuntimeContext {
                         feature = "app-ui",
                         any(
                             all(feature = "gui", not(target_arch = "wasm32")),
-                            all(feature = "plot-web", target_arch = "wasm32"),
+                            runmat_surface_host,
                         )
                     ))]
                     foreground_graphics_lifecycle: None,

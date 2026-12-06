@@ -361,7 +361,7 @@ impl RuntimeContext {
             }
             // In the Browser, a wait inside a callback blocks on that
             // callback's stack and runs the callbacks of later page input.
-            #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+            #[cfg(runmat_surface_host)]
             if let Some(queue) = self
                 .service_ports()
                 .graphics_callback_queue()

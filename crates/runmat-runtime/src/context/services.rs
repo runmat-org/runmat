@@ -2785,7 +2785,7 @@ impl RuntimeServicePorts {
     }
 
     /// Check dormant lazy app ownership without granting access to a surface.
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     #[doc(hidden)]
     pub fn supports_web_app_execution_input(&self) -> bool {
         self.installed_graphics_presentation()
@@ -2794,7 +2794,7 @@ impl RuntimeServicePorts {
 
     /// Bind the foreground callback flight to this exact installed host.
     /// A dormant lazy host can admit the flight before opening any surface.
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     #[doc(hidden)]
     pub fn select_web_app_execution_input(
         &self,

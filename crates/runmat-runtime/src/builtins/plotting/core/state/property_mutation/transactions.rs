@@ -76,7 +76,7 @@ fn with_figure_target_mut<P, Q, R, O>(
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     let before = receiver_wait::FigurePropertyWaitSnapshot::capture(handle, state);
     let (prepared, result) = apply(state, prepared);
@@ -85,7 +85,7 @@ fn with_figure_target_mut<P, Q, R, O>(
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     let waiters = receiver_wait::latch_figure_property_commit(handle, state, before);
     let result = finish(&mut reg, prepared, result);
@@ -93,7 +93,7 @@ fn with_figure_target_mut<P, Q, R, O>(
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     receiver_wait::wake_figure_property_waiters(waiters);
     Ok((result, figure))

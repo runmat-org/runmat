@@ -46,7 +46,7 @@ pub(super) fn issue_figure_receiver(
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) fn figure_receiver_retired(receiver: &GraphicsReceiverRef) -> bool {
     FIGURE_RECEIVER_ISSUER.is_retired(receiver)
@@ -54,7 +54,7 @@ pub(crate) fn figure_receiver_retired(receiver: &GraphicsReceiverRef) -> bool {
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) fn axes_receiver_retired(receiver: &GraphicsReceiverRef) -> bool {
     AXES_RECEIVER_ISSUER.is_retired(receiver)
@@ -261,7 +261,7 @@ pub fn axes_graphics_receiver_for_scene(
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(target_arch = "wasm32", feature = "plot-web")
+    runmat_surface_host
 ))]
 pub(crate) fn figure_scene_is_current(
     receiver: &GraphicsReceiverRef,
@@ -273,7 +273,7 @@ pub(crate) fn figure_scene_is_current(
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(target_arch = "wasm32", feature = "plot-web")
+    runmat_surface_host
 ))]
 fn figure_scene_matches(
     registry: &PlotRegistry,
@@ -913,7 +913,7 @@ mod tests {
     }
 
     #[cfg_attr(
-        all(feature = "plot-web", target_arch = "wasm32"),
+        runmat_surface_host,
         wasm_bindgen_test::wasm_bindgen_test
     )]
     #[test]
@@ -1319,7 +1319,7 @@ mod tests {
             // nocallbacks does; this fixture's flush presents nothing.
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             host.enable_callback_flush();
             let invoke_open = |selected: &RuntimeContext, args: &[Value], outputs| {
@@ -3634,7 +3634,7 @@ mod tests {
 
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             {
                 host.enable_callback_flush();
@@ -4454,7 +4454,7 @@ mod tests {
                 );
                 #[cfg(any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32")
+                    runmat_surface_host
                 ))]
                 if request.source() == "self_delete_drawnow" {
                     // The running item deletes itself, then processes queued
@@ -4489,7 +4489,7 @@ mod tests {
                 }
                 #[cfg(any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32")
+                    runmat_surface_host
                 ))]
                 if matches!(
                     request.source(),

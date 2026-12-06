@@ -173,7 +173,7 @@ impl LinePlot {
         self.gpu_line_inputs.is_some()
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "web"))]
+    #[cfg(runmat_plot_surface)]
     pub(crate) fn is_host_render_source(&self) -> bool {
         self.gpu_line_inputs.is_none()
             && self.gpu_vertices.is_none()

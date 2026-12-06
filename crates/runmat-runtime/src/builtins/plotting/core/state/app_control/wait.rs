@@ -480,7 +480,7 @@ impl AppControlWaitRequest {
 
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(crate) fn parent_scene(&self) -> (&GraphicsReceiverRef, &GraphicsSceneLease) {
         (
@@ -588,7 +588,7 @@ impl AppControlWaitRequest {
         self.observe_prepared(runtime, work, observation).await
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     pub(crate) fn prepare_browser(
         self,
         runtime: &RuntimeContext,

@@ -497,13 +497,13 @@ pub(crate) async fn set_receiver_properties_with_runtime(
     .then(|| selection.figure_receiver().clone());
     match set_selected_properties_with_runtime(runtime, selection, args, builtin).await? {
         PropertySetOutcome::Complete => {
-            #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+            #[cfg(runmat_surface_host)]
             if let (Some(runtime), Some(figure)) = (runtime, staged_figure) {
                 if let Some(service) = runtime.service_ports().graphics_presentation() {
                     service.stage_scene(figure)?;
                 }
             }
-            #[cfg(not(all(target_arch = "wasm32", feature = "plot-web")))]
+            #[cfg(not(runmat_surface_host))]
             let _ = staged_figure;
             Ok(Some(()))
         }

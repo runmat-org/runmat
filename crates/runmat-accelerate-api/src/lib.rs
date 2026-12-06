@@ -112,7 +112,7 @@ mod wgpu_access;
 #[cfg(feature = "wgpu")]
 mod wgpu_buffer_owner;
 pub mod wgpu_ieee_words;
-#[cfg(all(feature = "wgpu", target_arch = "wasm32"))]
+#[cfg(feature = "wgpu")]
 pub use wgpu_access::WgpuWebSurfaceDeviceIdentity;
 #[cfg(feature = "wgpu")]
 pub use wgpu_access::{
@@ -190,7 +190,7 @@ pub enum ExecutionProviderAdmission<'a> {
     DeviceAccess(&'a WgpuDeviceAccess),
     /// Lexical WebRenderer emission for a Runtime-selected surface. This is
     /// not provider access, tensor readback, or permission to submit compute.
-    #[cfg(all(feature = "wgpu", target_arch = "wasm32"))]
+    #[cfg(feature = "wgpu")]
     SelectedWebSurfaceRender(&'a WgpuDeviceAccess),
     DeviceEffect(ExecutionDeviceEffect),
     #[cfg(feature = "wgpu")]

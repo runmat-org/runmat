@@ -211,7 +211,7 @@ pub(crate) fn prepare_figure_wait(
     Ok(observe_figure(runtime, receiver, subscription))
 }
 
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub(crate) fn prepare_browser_figure_wait(
     runtime: &RuntimeContext,
     receiver: GraphicsReceiverRef,
@@ -311,7 +311,7 @@ fn invalid_figure() -> crate::RuntimeError {
 /// edit to the parent scene does not replace the Axes lifetime.
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[doc(hidden)]
 pub struct AxesWaitRequest {
@@ -325,7 +325,7 @@ pub struct AxesWaitRequest {
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 enum AxesObservation {
     Settled(FigureWaitOutcome),
@@ -337,7 +337,7 @@ enum AxesObservation {
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 impl AxesWaitRequest {
     pub(crate) fn prepare(
@@ -470,7 +470,7 @@ impl AxesWaitRequest {
         self.observe_prepared(runtime, observation).await
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(runmat_surface_host)]
     pub(crate) fn prepare_browser(
         mut self,
         runtime: &RuntimeContext,
@@ -533,7 +533,7 @@ impl AxesWaitRequest {
 
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) fn invalid_axes(message: &'static str) -> crate::RuntimeError {
     crate::build_runtime_error(format!("waitfor: {message}"))

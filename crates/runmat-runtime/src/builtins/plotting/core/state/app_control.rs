@@ -6,7 +6,7 @@ use crate::builtins::plotting::style::GraphicsHandleVisibility;
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 use crate::context::GraphicsCallbackIngress;
 use crate::context::{GraphicsCallbackKind, GraphicsSelectedBoundCallbackResponder};
@@ -39,13 +39,13 @@ pub use focus::{AppControlFocusReceipt, AppControlFocusRequest};
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 #[path = "app_control/wait.rs"]
 mod wait;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub use wait::AppControlWaitRequest as NativeAppControlWaitRequest;
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub use wait::AppControlWaitRequest;
 #[path = "app_control/fresh_passive.rs"]
 mod fresh_passive;
@@ -66,7 +66,7 @@ mod edit_field;
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) use edit_field::{presented_editor_ingress, project_editor, AppEditorProjection};
 #[cfg(feature = "menu-qualification")]
@@ -82,7 +82,7 @@ pub(crate) use language::PUBLIC_CONTROL_CONSTRUCTORS;
     feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32"),
+        runmat_surface_host,
     )
 ))]
 pub(crate) use lifecycle::foreground_lifecycle_policy;
@@ -91,7 +91,7 @@ pub(crate) use lifecycle::foreground_lifecycle_policy;
     feature = "menu-qualification",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     )
 ))]
 pub(super) use language::create_grid_parent_container;
@@ -106,7 +106,7 @@ use language::{
         feature = "menu-qualification",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )
     )
 ))]
@@ -117,12 +117,12 @@ mod activation;
 pub(super) use activation::present_context_opening_successor;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(super) use activation::present_successor;
 #[cfg(test)]
 use activation::request_activation;
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[cfg(runmat_surface_host)]
 pub(crate) use activation::request_presented_activation;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub(crate) use activation::submit_presented_activation;
@@ -137,7 +137,7 @@ pub(super) mod grid;
 /// The binding travels with this exact host frame, never into Figure replay.
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) fn project_grid_viewports(
     scene: &RuntimeGraphicsScene,
@@ -189,7 +189,7 @@ pub(crate) fn project_grid_viewports(
     feature = "menu-qualification",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     )
 ))]
 #[path = "app_control/grid_scroll.rs"]
@@ -227,7 +227,7 @@ pub(super) struct Entry {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     pub(super) context_menu: Option<GraphicsReceiverRef>,
     pub(super) receiver_value: callbacks::GraphicsValueToken,
@@ -243,7 +243,7 @@ pub(super) struct Entry {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     presented_size: Option<[f64; 2]>,
     // Language properties belong to the control. Scene frames contain only
@@ -254,7 +254,7 @@ pub(super) struct Entry {
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     waiters: wait::ControlWaiters,
 }
@@ -581,7 +581,7 @@ pub(super) fn tab_selection_matches(
 /// controls have no policy (None): the dispatcher uses the defaults.
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) fn callback_execution_policy(
     runtime: &RuntimeContext,
@@ -782,7 +782,7 @@ struct PreparedControl {
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             )
         )
     ))]
@@ -827,7 +827,7 @@ fn prepare_control_entry(
             #[cfg(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             context_menu: None,
             receiver_lifetime: Some(lifetime),
@@ -843,7 +843,7 @@ fn prepare_control_entry(
             #[cfg(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             presented_size: None,
             properties,
@@ -852,7 +852,7 @@ fn prepare_control_entry(
             #[cfg(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             waiters: wait::ControlWaiters::default(),
         },
@@ -881,7 +881,7 @@ async fn create_with_action(
                 feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32")
+                    runmat_surface_host
                 )
             )
         ))]
@@ -894,7 +894,7 @@ async fn create_with_action(
             feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             )
         )
     ))]
@@ -950,7 +950,7 @@ async fn create_with_action(
                 feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32")
+                    runmat_surface_host
                 )
             )
         ))]
@@ -1692,7 +1692,7 @@ fn update_frame_with_properties<T>(
             #[cfg(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             let wakeups;
             let displaced = {
@@ -1714,7 +1714,7 @@ fn update_frame_with_properties<T>(
                 #[cfg(any(
                     test,
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32")
+                    runmat_surface_host
                 ))]
                 let before = entry.waiters.capture_language(&entry.properties);
                 let displaced = properties.replace_present(&mut entry.properties);
@@ -1723,7 +1723,7 @@ fn update_frame_with_properties<T>(
                 #[cfg(any(
                     test,
                     all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32")
+                    runmat_surface_host
                 ))]
                 {
                     wakeups = before.map(|before| {
@@ -1741,7 +1741,7 @@ fn update_frame_with_properties<T>(
             #[cfg(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             if let Some(wakeups) = wakeups {
                 wakeups.wake();
@@ -1845,7 +1845,7 @@ fn commit_control_update<T>(
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     let language_before = entry.waiters.capture_language(&entry.properties);
     let old = replace_entry(entry);
@@ -1853,7 +1853,7 @@ fn commit_control_update<T>(
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     let wakeups = latch_control_waiters(
         state,
@@ -1865,7 +1865,7 @@ fn commit_control_update<T>(
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
+        runmat_surface_host
     ))]
     for wakeups in wakeups {
         wakeups.wake();
@@ -1876,7 +1876,7 @@ fn commit_control_update<T>(
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 /// Latches the waiters of every control whose committed frame changed. The
 /// updated control's language properties were replaced before this call, so
@@ -2419,13 +2419,13 @@ impl Drop for UnreturnedControl<'_> {
             #[cfg(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             ))]
             let wakeups = latch_control_waiters(state, &original, &restored, None);
             #[cfg(not(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32")
+                runmat_surface_host
             )))]
             let wakeups: Vec<std::convert::Infallible> = {
                 let _ = (&original, &restored);
@@ -2439,7 +2439,7 @@ impl Drop for UnreturnedControl<'_> {
         #[cfg(any(
             test,
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         ))]
         for wakeups in wakeups {
             wakeups.wake();
@@ -2447,7 +2447,7 @@ impl Drop for UnreturnedControl<'_> {
         #[cfg(not(any(
             test,
             all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
+            runmat_surface_host
         )))]
         drop(wakeups);
         let mut table_retirement = callbacks::retire_revoked_values_on_exit(Some(self.runtime));

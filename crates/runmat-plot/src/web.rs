@@ -1,11 +1,11 @@
-//! WebGPU renderer integration for browser builds.
+//! Selected-surface renderer for browser and native embedding hosts.
 //!
-//! This module owns the WGPU surface that backs a `<canvas>` element and
-//! exposes a light-weight wrapper around [`PlotRenderer`] so wasm callers can
-//! drive the full RunMat plotting stack without bouncing through JavaScript
-//! custom events.
+//! This module owns the WGPU surface that backs a `<canvas>` element, or a
+//! native layer supplied by an embedding host (Desktop's Figure pane), and
+//! exposes a light-weight wrapper around [`PlotRenderer`] so hosts can drive
+//! the full RunMat plotting stack, including app controls and their input.
 
-#![cfg(all(target_arch = "wasm32", feature = "web"))]
+#![cfg(runmat_plot_surface)]
 
 use crate::context::SharedWgpuContext;
 use crate::core::plot_renderer::{PlotRenderConfig, PlotRenderer, RenderTarget};
@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use thiserror::Error;
+#[cfg(target_arch = "wasm32")]
 use web_sys::{HtmlCanvasElement, OffscreenCanvas};
 
 #[cfg(feature = "egui-overlay")]
@@ -31,11 +32,77 @@ use crate::overlay::plot_overlay::{OverlayConfig, OverlayMetrics, PlotOverlay};
 #[cfg(feature = "egui-overlay")]
 use egui_wgpu::ScreenDescriptor;
 
+#[path = "web_input.rs"]
+mod input;
+pub use input::PlotSurfaceInput;
+
 /// Canvas handle accepted by the web renderer.
 #[derive(Clone)]
 pub enum WebCanvas {
+    #[cfg(target_arch = "wasm32")]
     Html(HtmlCanvasElement),
+    #[cfg(target_arch = "wasm32")]
     Offscreen(OffscreenCanvas),
+    /// A native layer owned by the embedding host, sized in device pixels.
+    Native(Rc<NativeCanvas>),
+}
+
+/// A native drawing target supplied by an embedding host. The host keeps
+/// the underlying layer or window alive until the surface is detached.
+pub struct NativeSurfaceTarget(wgpu::SurfaceTargetUnsafe);
+
+impl NativeSurfaceTarget {
+    /// A CAMetalLayer (macOS).
+    ///
+    /// # Safety
+    /// `layer` must be a live `CAMetalLayer` that outlives the surface.
+    #[cfg(target_os = "macos")]
+    pub unsafe fn core_animation_layer(layer: *mut std::ffi::c_void) -> Self {
+        Self(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer))
+    }
+
+    /// A child HWND (Windows), such as the Figure pane's native layer window.
+    ///
+    /// # Safety
+    /// `hwnd` must be a live window that outlives the surface.
+    #[cfg(target_os = "windows")]
+    pub unsafe fn win32_hwnd(hwnd: std::num::NonZeroIsize) -> Self {
+        Self::raw(
+            wgpu::rwh::RawWindowHandle::Win32(wgpu::rwh::Win32WindowHandle::new(hwnd)),
+            wgpu::rwh::RawDisplayHandle::Windows(wgpu::rwh::WindowsDisplayHandle::new()),
+        )
+    }
+
+    /// A raw window and display (any native platform).
+    ///
+    /// # Safety
+    /// Both handles must stay valid until the surface is detached.
+    pub unsafe fn raw(
+        window: wgpu::rwh::RawWindowHandle,
+        display: wgpu::rwh::RawDisplayHandle,
+    ) -> Self {
+        Self(wgpu::SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: display,
+            raw_window_handle: window,
+        })
+    }
+}
+
+/// The native canvas: its target and the device-pixel size the host set.
+pub struct NativeCanvas {
+    target: std::cell::RefCell<Option<NativeSurfaceTarget>>,
+    width: std::cell::Cell<u32>,
+    height: std::cell::Cell<u32>,
+}
+
+impl NativeCanvas {
+    pub fn new(target: NativeSurfaceTarget, width: u32, height: u32) -> Rc<Self> {
+        Rc::new(Self {
+            target: std::cell::RefCell::new(Some(target)),
+            width: std::cell::Cell::new(width),
+            height: std::cell::Cell::new(height),
+        })
+    }
 }
 
 /// Completion of one actual surface attempt, not browser compositor scanout.
@@ -73,29 +140,41 @@ pub struct SelectedAppInputReceipt {
 impl WebCanvas {
     fn width(&self) -> u32 {
         match self {
+            #[cfg(target_arch = "wasm32")]
             WebCanvas::Html(canvas) => canvas.width(),
+            #[cfg(target_arch = "wasm32")]
             WebCanvas::Offscreen(canvas) => canvas.width(),
+            WebCanvas::Native(canvas) => canvas.width.get(),
         }
     }
 
     fn height(&self) -> u32 {
         match self {
+            #[cfg(target_arch = "wasm32")]
             WebCanvas::Html(canvas) => canvas.height(),
+            #[cfg(target_arch = "wasm32")]
             WebCanvas::Offscreen(canvas) => canvas.height(),
+            WebCanvas::Native(canvas) => canvas.height.get(),
         }
     }
 
     fn set_width(&self, width: u32) {
         match self {
+            #[cfg(target_arch = "wasm32")]
             WebCanvas::Html(canvas) => canvas.set_width(width),
+            #[cfg(target_arch = "wasm32")]
             WebCanvas::Offscreen(canvas) => canvas.set_width(width),
+            WebCanvas::Native(canvas) => canvas.width.set(width),
         }
     }
 
     fn set_height(&self, height: u32) {
         match self {
+            #[cfg(target_arch = "wasm32")]
             WebCanvas::Html(canvas) => canvas.set_height(height),
+            #[cfg(target_arch = "wasm32")]
             WebCanvas::Offscreen(canvas) => canvas.set_height(height),
+            WebCanvas::Native(canvas) => canvas.height.set(height),
         }
     }
 }
@@ -161,6 +240,7 @@ pub struct WebRenderer {
     access: runmat_accelerate_api::WgpuDeviceAccess,
     instance: Arc<wgpu::Instance>,
     device_loss: Rc<std::cell::RefCell<DeviceLoss<LossReplacement>>>,
+    #[cfg(target_arch = "wasm32")]
     loss_watch: Option<wasm_bindgen::closure::Closure<dyn FnMut(wasm_bindgen::JsValue)>>,
     #[cfg(feature = "egui-overlay")]
     adapter_flags: wgpu::DownlevelFlags,
@@ -172,7 +252,13 @@ pub struct WebRenderer {
     supported_antialiasing: Vec<crate::core::Antialiasing>,
     msaa_texture: Option<wgpu::Texture>,
     msaa_extent: (u32, u32),
+    /// The effective scale: the host's device pixel ratio times
+    /// `content_fit`.
     pixels_per_point: f32,
+    /// The device pixel ratio the host set.
+    host_pixels_per_point: f32,
+    /// The declared logical size of the presented app Figure, when it has one.
+    app_content_size: Option<(f32, f32)>,
     last_axes_viewports_px: Vec<(u32, u32, u32, u32)>,
     last_pointer_position: glam::Vec2,
     grid_drag_axes: Option<usize>,
@@ -321,11 +407,23 @@ impl WebRenderer {
             )
         };
         let surface = match &canvas {
+            #[cfg(target_arch = "wasm32")]
             WebCanvas::Html(element) => {
                 instance.create_surface(wgpu::SurfaceTarget::Canvas(element.clone()))?
             }
+            #[cfg(target_arch = "wasm32")]
             WebCanvas::Offscreen(element) => {
                 instance.create_surface(wgpu::SurfaceTarget::OffscreenCanvas(element.clone()))?
+            }
+            WebCanvas::Native(native) => {
+                let target = native
+                    .target
+                    .borrow_mut()
+                    .take()
+                    .ok_or(WebRendererError::CanvasZeroArea)?;
+                // SAFETY: `NativeSurfaceTarget`'s constructors require the
+                // host to keep the layer or window alive until detach.
+                unsafe { instance.create_surface_unsafe(target.0)? }
             }
         };
 
@@ -441,6 +539,7 @@ impl WebRenderer {
             access: access.clone(),
             instance,
             device_loss: Default::default(),
+            #[cfg(target_arch = "wasm32")]
             loss_watch: None,
             surface_config,
             plot_renderer,
@@ -456,6 +555,8 @@ impl WebRenderer {
             msaa_texture: None,
             msaa_extent: (0, 0),
             pixels_per_point: 1.0,
+            host_pixels_per_point: 1.0,
+            app_content_size: None,
             last_axes_viewports_px: vec![(0, 0, width.max(1), height.max(1))],
             last_pointer_position: glam::Vec2::ZERO,
             grid_drag_axes: None,
@@ -498,11 +599,19 @@ impl WebRenderer {
     /// Follow the `lost` promise of the device configured on this canvas, so
     /// a later present can report the loss and move to a new device instead
     /// of issuing GPU calls on a lost device (which aborts the module).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn watch_device_loss(&mut self) {
+        // A native device reports loss through wgpu's device-lost callback,
+        // which the shared context owner already follows.
+    }
+
+    #[cfg(target_arch = "wasm32")]
     fn watch_device_loss(&mut self) {
         use wasm_bindgen::{closure::Closure, JsCast, JsValue};
         let context = match &self.canvas {
             WebCanvas::Html(canvas) => canvas.get_context("webgpu"),
             WebCanvas::Offscreen(canvas) => canvas.get_context("webgpu"),
+            WebCanvas::Native(_) => return,
         };
         let field = |object: &JsValue, name: &str| {
             js_sys::Reflect::get(object, &JsValue::from_str(name)).ok()
@@ -574,7 +683,7 @@ impl WebRenderer {
         let instance = self.instance.clone();
         let power_preference = self.options.power_preference;
         let state = Rc::downgrade(&self.device_loss);
-        wasm_bindgen_futures::spawn_local(async move {
+        let recreate = async move {
             let outcome = async {
                 let adapter = instance
                     .request_adapter(&wgpu::RequestAdapterOptions {
@@ -610,7 +719,13 @@ impl WebRenderer {
                     state.finish_recreation(outcome);
                 }
             }
-        });
+        };
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(recreate);
+        // A native host owns no browser task queue; the request finishes on
+        // the owning thread before the next present.
+        #[cfg(not(target_arch = "wasm32"))]
+        pollster::block_on(recreate);
     }
 
     /// Move every GPU object onto a new device: the canvas configuration,
@@ -988,17 +1103,38 @@ impl WebRenderer {
         self.canvas.set_height(height);
         self.msaa_texture = None;
         self.msaa_extent = (0, 0);
+        self.apply_pixels_per_point();
         let access = self.live_access()?;
         access.with_shared(|emission| self.reconfigure_surface(emission))??;
         self.render_current_scene()
     }
 
-    /// Update egui scaling (devicePixelRatio) used by the overlay.
+    /// Update egui scaling (devicePixelRatio) used by the overlay. An app
+    /// Figure larger than the surface is scaled down to fit; input maps
+    /// through the same scale.
     pub fn set_pixels_per_point(&mut self, pixels_per_point: f32) -> bool {
-        if pixels_per_point.is_finite()
-            && pixels_per_point > 0.0
-            && pixels_per_point != self.pixels_per_point
-        {
+        if !pixels_per_point.is_finite() || pixels_per_point <= 0.0 {
+            return false;
+        }
+        self.host_pixels_per_point = pixels_per_point;
+        self.apply_pixels_per_point()
+    }
+
+    /// The share of an app Figure's declared size that fits the surface:
+    /// 1 when it fits, less than 1 when the surface is smaller.
+    fn content_fit(&self) -> f32 {
+        let Some((width, height)) = self.app_content_size else {
+            return 1.0;
+        };
+        let host = self.host_pixels_per_point;
+        let fit_width = self.surface_config.width.max(1) as f32 / host / width;
+        let fit_height = self.surface_config.height.max(1) as f32 / host / height;
+        fit_width.min(fit_height).clamp(0.05, 1.0)
+    }
+
+    fn apply_pixels_per_point(&mut self) -> bool {
+        let pixels_per_point = self.host_pixels_per_point * self.content_fit();
+        if pixels_per_point != self.pixels_per_point {
             self.invalidate_app_viewport();
             self.grid_drag_axes = None;
             self.pixels_per_point = pixels_per_point;
@@ -1900,6 +2036,12 @@ impl WebRenderer {
         continue_editor: bool,
     ) {
         self.reset_selected_app_geometry(continue_figure, retain_viewport, continue_editor);
+        self.app_content_size = (figure.kind() == crate::plots::figure::FigureKind::Ui
+            && figure.position_explicit
+            && figure.position[2] > 0.0
+            && figure.position[3] > 0.0)
+            .then(|| (figure.position[2] as f32, figure.position[3] as f32));
+        self.apply_pixels_per_point();
         let bg = figure.background_color;
         self.background_policy = if is_default_figure_bg(bg) {
             BackgroundPolicy::ThemeDriven
@@ -3202,6 +3344,7 @@ fn desired_canvas_size(
         return Ok((width, height));
     }
     match canvas {
+        #[cfg(target_arch = "wasm32")]
         WebCanvas::Html(element) => {
             let rect = element.get_bounding_client_rect();
             let w = rect.width().round() as u32;
@@ -3212,7 +3355,9 @@ fn desired_canvas_size(
                 Err(WebRendererError::CanvasZeroArea)
             }
         }
+        #[cfg(target_arch = "wasm32")]
         WebCanvas::Offscreen(_) => Err(WebRendererError::CanvasZeroArea),
+        WebCanvas::Native(_) => Err(WebRendererError::CanvasZeroArea),
     }
 }
 

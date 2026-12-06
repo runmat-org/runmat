@@ -97,7 +97,7 @@ pub(super) async fn get_selected_child_properties(
 /// reads it. `waitfor` reads each latched commit this way.
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
+    runmat_surface_host
 ))]
 pub(crate) async fn get_child_property_from_snapshot(
     snapshot: &super::super::state::GraphicsPropertySnapshot,

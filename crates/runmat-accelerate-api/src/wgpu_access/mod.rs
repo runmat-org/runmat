@@ -9,9 +9,9 @@
 //! alone. Nested helpers borrow the same permit; reacquiring a shared lock can
 //! deadlock behind a queued writer. No guard may span an await or progress wait.
 #[cfg(target_arch = "wasm32")]
-use std::rc::Rc as Shared;
+use std::rc::{Rc as Shared, Weak as WeakShared};
 #[cfg(not(target_arch = "wasm32"))]
-use std::sync::Arc as Shared;
+use std::sync::{Arc as Shared, Weak as WeakShared};
 use std::{error::Error, fmt, future::Future, pin::Pin};
 use wgpu::util::DeviceExt;
 
@@ -88,11 +88,10 @@ pub struct WgpuDeviceAccess {
     inner: Shared<Inner>,
 }
 
-/// Browser renderer identity without a raw device, queue, or strong owner.
-#[cfg(target_arch = "wasm32")]
-pub struct WgpuWebSurfaceDeviceIdentity(std::rc::Weak<Inner>);
+/// Selected-surface renderer identity without a raw device, queue, or
+/// strong owner.
+pub struct WgpuWebSurfaceDeviceIdentity(WeakShared<Inner>);
 
-#[cfg(target_arch = "wasm32")]
 impl WgpuWebSurfaceDeviceIdentity {
     pub fn matches(&self, access: &WgpuDeviceAccess) -> bool {
         self.0.ptr_eq(&Shared::downgrade(&access.inner))
@@ -189,19 +188,16 @@ impl WgpuDeviceAccess {
         same_authority(&self.inner, &other.inner)
     }
 
-    #[cfg(target_arch = "wasm32")]
     pub fn web_surface_device_identity(&self) -> WgpuWebSurfaceDeviceIdentity {
         WgpuWebSurfaceDeviceIdentity(Shared::downgrade(&self.inner))
     }
 
-    #[cfg(target_arch = "wasm32")]
     pub fn session_allows_device_access(&self) -> bool {
         self.check_session_selection().is_ok()
     }
 
-    /// Use the existing device-local gate for an explicitly selected browser
+    /// Use the existing device-local gate for an explicitly selected surface
     /// frame. Unrestricted/absent Runtime authorization cannot use this path.
-    #[cfg(target_arch = "wasm32")]
     pub fn with_selected_web_surface_render<T>(
         &self,
         operation: impl for<'p> FnOnce(&WgpuEmission<'p>) -> T,
