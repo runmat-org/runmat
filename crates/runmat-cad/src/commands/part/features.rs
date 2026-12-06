@@ -141,7 +141,7 @@ pub(super) fn features() -> Vec<CommandDescriptor> {
             .inputs(vec![
                 choice("type", "Type", &[("simple", "Simple"), ("counterbore", "Counterbore"), ("countersink", "Countersink"), ("tapped", "Tapped"), ("pipe_tap", "Pipe tap"), ("slot", "Slot")]),
                 choice("standard", "Standard", &[("iso", "ISO"), ("ansi_metric", "ANSI metric"), ("ansi_inch", "ANSI inch")]),
-                text("size", "Size", Some("M6")),
+                text_value("size", "Size", "M6"),
                 choice("fit", "Fit", &[("normal", "Normal"), ("close", "Close"), ("loose", "Loose")]).shown("type", &["simple", "counterbore", "countersink", "slot"]),
                 length("diameter", "Diameter", 6.0).shown("type", &["simple"]).drag(Manipulator::Radius),
                 length("cbore_diameter", "Counterbore diameter", 11.0).shown("type", &["counterbore"]),
