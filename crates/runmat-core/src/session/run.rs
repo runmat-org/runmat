@@ -1381,13 +1381,11 @@ async fn resolve_path_source_input(
             .await
             .map_err(|error| RunError::Runtime(error.into_runtime_error("source resolution")))?
         {
-            return Ok(
-                runmat_runtime::builtins::io::repl_fs::pcode::prefer_pcode_source_path(&candidate)
-                    .await
-                    .map_err(|error| {
-                        RunError::Runtime(error.into_runtime_error("source resolution"))
-                    })?,
-            );
+            return runmat_runtime::builtins::io::repl_fs::pcode::prefer_pcode_source_path(
+                &candidate,
+            )
+            .await
+            .map_err(|error| RunError::Runtime(error.into_runtime_error("source resolution")));
         }
 
         if source_path.extension().is_none() {
@@ -1399,15 +1397,13 @@ async fn resolve_path_source_input(
                         RunError::Runtime(error.into_runtime_error("source resolution"))
                     })?
                 {
-                    return Ok(
-                        runmat_runtime::builtins::io::repl_fs::pcode::prefer_pcode_source_path(
-                            &with_ext,
-                        )
-                        .await
-                        .map_err(|error| {
-                            RunError::Runtime(error.into_runtime_error("source resolution"))
-                        })?,
-                    );
+                    return runmat_runtime::builtins::io::repl_fs::pcode::prefer_pcode_source_path(
+                        &with_ext,
+                    )
+                    .await
+                    .map_err(|error| {
+                        RunError::Runtime(error.into_runtime_error("source resolution"))
+                    });
                 }
             }
         }
