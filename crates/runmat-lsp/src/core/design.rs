@@ -79,13 +79,48 @@ pub fn design_dependencies(dialect: Dialect, path: &str, text: &str) -> Vec<Stri
         // design files it names by path.
         Dialect::Assembly | Dialect::Drawing => runmat_cad::modules::dependencies(path, text),
         // The folders its values' `.m` functions can be in, as the Desktop's compile lists them:
-        // without them the browser server has no `.m` file to resolve a call to.
-        Dialect::Part => runmat_cad::syntax::parse_part(path, text)
-            .document
-            .map(|doc| runmat_cad::value::m_functions::call_folders(path, text, &doc))
-            .unwrap_or_default(),
+        // without them the browser server has no `.m` file to resolve a call to. And the files
+        // its imports name (`import { oak } from "../materials.module"`): without them an
+        // imported name resolves to no declaration, so hover has no properties and Go to
+        // Definition has no line to open.
+        Dialect::Part => {
+            let mut out = runmat_cad::syntax::parse_part(path, text)
+                .document
+                .map(|doc| runmat_cad::value::m_functions::call_folders(path, text, &doc))
+                .unwrap_or_default();
+            for file in import_files(dialect, path, text) {
+                if !out.contains(&file) {
+                    out.push(file);
+                }
+            }
+            out
+        }
         _ => Vec::new(),
     }
+}
+
+/// The design files a document's `import { … } from "<file>"` lines name, as workspace paths
+/// (`//lib/shop.module` is `/lib/shop.module`; a relative path is resolved from the document).
+fn import_files(dialect: Dialect, path: &str, text: &str) -> Vec<String> {
+    let syntax = parse_source(dialect, text);
+    let mut out = Vec::new();
+    for node in syntax.syntax().descendants() {
+        let Some(import) = runmat_language::ast::Import::cast(node) else {
+            continue;
+        };
+        let Some(from) = import.path() else { continue };
+        if Dialect::for_path(&from).is_none() {
+            continue;
+        }
+        let file = match from.strip_prefix("//") {
+            Some(rooted) => format!("/{rooted}"),
+            None => workspace_path::resolve_path(path, &from),
+        };
+        if !out.contains(&file) {
+            out.push(file);
+        }
+    }
+    out
 }
 
 /// A compiler problem at a byte range of this file.

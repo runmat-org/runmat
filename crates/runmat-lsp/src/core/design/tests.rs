@@ -839,3 +839,15 @@ fn local_feature_and_sketch_references_go_to_their_declarations() {
         at(ARMREST, "feature body =", 0, "feature ".len())
     );
 }
+
+#[test]
+fn a_parts_dependencies_list_the_modules_its_imports_name() {
+    let listed = design_dependencies(Dialect::Part, "/air/cabin/seat_armrest.part", ARMREST);
+    assert!(
+        listed.iter().any(|d| d == "/air/materials.module"),
+        "{listed:?}"
+    );
+    let rooted = ARMREST.replace("../materials.module", "//lib/shop.module");
+    let listed = design_dependencies(Dialect::Part, "/air/cabin/seat_armrest.part", &rooted);
+    assert!(listed.iter().any(|d| d == "/lib/shop.module"), "{listed:?}");
+}
