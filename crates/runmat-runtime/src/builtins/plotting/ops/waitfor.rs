@@ -377,9 +377,19 @@ impl RuntimeContext {
                 drop(arguments);
                 return result.map(|_| ());
             }
-            if self.service_ports().graphics_callback_queue()
-                .and_then(|queue| queue.upgrade())
-                .is_none_or(|queue| queue.selected_wait_host_input(self).is_none())
+            // An ordinary handle waits on the Runtime lane, which returns at
+            // once for a deleted handle. A live handle in a Browser run can be
+            // released only through foreground page input. A runtime without
+            // a Browser callback queue keeps the Runtime-lane wait of every
+            // other build.
+            let live = matches!(receiver, Value::HandleObject(handle) if runmat_gc::gc_with_value(
+                &handle.target,
+                |target| matches!(target, Value::Object(object) if crate::object_handle_flag_valid(object)),
+            ).unwrap_or(false));
+            if live
+                && self.service_ports().graphics_callback_queue()
+                    .and_then(|queue| queue.upgrade())
+                    .is_some_and(|queue| queue.selected_wait_host_input(self).is_none())
             {
                 return Err(build_runtime_error(
                     "waitfor: the original Browser foreground input driver is unavailable",
