@@ -1,0 +1,23 @@
+{
+ "schema_version": 1,
+ "name": "conservation-744cc61996",
+ "source_revision": "744cc61996024685bb1bbddfb8ab921c800bc077",
+ "measured_revision": "a8ccca6fcd8ae45059cda3051c55b2da0feff571",
+ "changed_scientific_inputs": [
+  "crates/runmat-runtime/src/builtins/plotting/ops/waitfor.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "744cc61996024685bb1bbddfb8ab921c800bc077",
+   "host": "local (python, no build)",
+   "method": "git diff a8ccca6fcd 744cc61996 over the policy input roots: 1 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-first.py refuses any other file)."
+  },
+  {
+   "name": "fea-review-conservation-744cc61996",
+   "revision": "744cc61996024685bb1bbddfb8ab921c800bc077",
+   "result": "744cc61996 (waitfor in the plotting builtins' wait route, one file +13/-3): a handle that is no longer valid now returns through the Runtime-lane wait, and the Browser foreground-input error is raised only for a live handle when a Browser callback queue exists. No cohort test, example or script in the scientific inputs calls waitfor (git grep over the cohort crates, crates/runmat/tests, docs/simulation/examples, scripts and verification), and no FEA, meshing, circuit, driver-recovery or CAD drawing path reaches the plotting wait route. The fresh measurements on a8ccca6fcd stand."
+  }
+ ],
+ "review": "744cc61996 (waitfor in the plotting builtins' wait route, one file +13/-3): a handle that is no longer valid now returns through the Runtime-lane wait, and the Browser foreground-input error is raised only for a live handle when a Browser callback queue exists. No cohort test, example or script in the scientific inputs calls waitfor (git grep over the cohort crates, crates/runmat/tests, docs/simulation/examples, scripts and verification), and no FEA, meshing, circuit, driver-recovery or CAD drawing path reaches the plotting wait route. The fresh measurements on a8ccca6fcd stand."
+}

@@ -3,7 +3,7 @@
   "cohort": "authored-cli-physics",
   "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
   "measured": {
-    "source_revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
+    "source_revision": "a8ccca6fcd8ae45059cda3051c55b2da0feff571",
     "target": "linux-x86_64",
     "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int)",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,8 +27,8 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "c749a39b29a86bbea648ed9a0d9e1e30d07471b05693709a114fcf7b60d9cc3e",
-    "log_location": "design-073-int:/home/nallana/runs/r073d/authored-cli-physics.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-4fef9755fa/int)",
+    "log_sha256": "7ed501cac7efa9598f7e6830e849b5348acfc600ca44098edda01327f0339a68",
+    "log_location": "design-073-int:/home/nallana/runs/r073e/authored-cli-physics.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-a8ccca6fcd/int)",
     "passed": 12,
     "failed": 0,
     "ignored": 0,
@@ -50,66 +50,66 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "f49d77027bd131485cfc9a50cc0c82f78064d4d2511cf0f7cfa00734909a9b8b",
-      "files": 27832,
+      "sha256": "980834e17316a2e8fd7276169d8fb356e0524c39c7e9361e61f6794f8a5bbf38",
+      "files": 27849,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "91cdea283f3bd624d608dd106893b6e246c970eecd65e2ca2f241259325f0878",
-        "location": "design-073-int:/home/nallana/targets/r073-receipts/release/deps/typed_fea_geometry_cli-00bf95c35988c3fc"
+        "sha256": "fff6daa86dfcbc35f38266ef49493c59f74f1f4b2ab7b6cd4ad3ef0b02a27879",
+        "location": "design-073-int:/home/nallana/targets/r073-receipts/release/deps/typed_fea_geometry_cli-f2a6b23db588bade"
       },
       {
-        "sha256": "7e0d7146c3892fcc15fab54a928f51a4fb483f81c2a536a7f24f683162c3eefb",
-        "bytes": 1010047976,
-        "location": "design-073-int:/home/nallana/runs/r073d/authored-cli-physics.runmat-cli.bin (hard link)",
+        "sha256": "cdd5098c4deca9a38b80d09e3bd2c4d0136b2c33ee5572fd6e5de208aeb28e08",
+        "bytes": 1011327472,
+        "location": "design-073-int:/home/nallana/runs/r073e/authored-cli-physics.runmat-cli.bin (hard link)",
         "executed_path": "/home/nallana/targets/r073-receipts/release/runmat"
       }
     ],
-    "test_seconds": 951.34,
+    "test_seconds": 1044.92,
     "source_verification": {
       "status": "verified",
-      "revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
-      "files": 29131,
+      "revision": "a8ccca6fcd8ae45059cda3051c55b2da0feff571",
+      "files": 29162,
       "before_and_after": true,
       "checks": [
         {
-          "revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
+          "revision": "a8ccca6fcd8ae45059cda3051c55b2da0feff571",
           "host": "design-073-int",
-          "tracked_files": 29131,
+          "tracked_files": 29162,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-04T22:51:26Z",
+          "checked_at": "2026-12-06T15:55:35Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         },
         {
-          "revision": "4fef9755fa2c932e71a6e56733163010cf7abe27",
+          "revision": "a8ccca6fcd8ae45059cda3051c55b2da0feff571",
           "host": "design-073-int",
-          "tracked_files": 29131,
+          "tracked_files": 29162,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-04T23:49:07Z",
+          "checked_at": "2026-12-06T17:22:58Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.3 qualification run on the final candidate 4fef9755fa (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int)).",
+  "scope": "Fresh 0.7.3 qualification run on the final candidate a8ccca6fcd (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int)).",
   "conservation": {
     "measured_inputs": {
-      "sha256": "f49d77027bd131485cfc9a50cc0c82f78064d4d2511cf0f7cfa00734909a9b8b",
-      "files": 27832,
+      "sha256": "980834e17316a2e8fd7276169d8fb356e0524c39c7e9361e61f6794f8a5bbf38",
+      "files": 27849,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "accepted_inputs": {
-      "sha256": "59deb88d4d183a715354447d5bba7999a3561bcddcae3919b97fc4ff607d3774",
-      "files": 27837,
+      "sha256": "35059d9704c5b4a91c6d36b864af0196dc7299137a06d3b1dd5c599e45f42d62",
+      "files": 27849,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
-    "reason": "Conserves the fresh 0.7.3 measurements on 4fef9755fa across 4a48aaa9dc (streamed-project reopen, runner test-helper gating and design.seat_part). FEA read the full diff 4fef9755fa..4a48aaa9dc over the scientific input roots: 14 files. No solver, mesher, material value, model input, publication format, runner protocol, assessment or threshold changes. The source changes keep a streamed cloud project's staged snapshot alive for its read view (so its runs can be reopened), gate two Unix-only runner test helpers (identical on Linux), and change design-tools seat editing; the rest are tests and the action-matrix bless. Also conserved across FEA read 9690bb0db6..1602d81496 (inputs since 4a48aaa9dc): 15 files, all render path. runmat-plot adds geometry_scene::view_overlay (new types: items, layers, projector, pick), an egui painter (gui/view_overlay_paint.rs), an in-memory PlotRenderer.view_overlay field (default empty) with set/replace/clear/pick methods, NativeSurface set/pick passthroughs and web.rs bindings; runmat-runtime plotting/core/web.rs and plotting/mod.rs export the web overlay entry points; the wasm registry fingerprint is regenerated; runmat-wasm adds the plot API. No existing serialized struct gains a field (the serde derives are on the new overlay types only), and the CLI, FEA analysis, native runner and runtime analysis sources do not reference the overlay, so no FEA result, snapshot or scene digest changes; with no overlay set, the overlay pass paints nothing. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. Also conserved across FEA read 2033f6195f..ab0e41abbb: 6 input files in two commits. e0c2c1a87d moves the footprint field fill ({reference}, {value}, properties) from the Gerber writer's private expand_fields into Footprint::fill_fields with identical logic (Gerber output unchanged) and applies it to footprint texts in display::footprint, which the board index's footprint_row calls. In runtime_scale (circuit-large-board-performance) that adds one template fill per footprint text on the first compile and per rebuilt footprint row on an incremental recompile: the move edit rebuilds one row, the track delete rebuilds none, so the timed delete path is untouched and the move adds microseconds against its ~250 ms. The test's assertions (delta under 64 KiB, the patched projection equal to a fresh compile) hold for any text content. ab0e41abbb recolors near-black CAD edges in Wireframe on a dark background (runmat-plot render only). No scientific or product qualification covers Gerber output. No solver, mesher, FEA, CAD drawing compile, runner, assessment or threshold changes. Also conserved across FEA read c7884ba313..9fa67b3d00 over the scientific input roots: one file, crates/runmat-cli/tests/test_selectors.rs, the runmat-cli test_selectors integration test. 9fa67b3d00 changes one MATLAB fixture string so HasBaseFolder matches the folder feature2 instead of any '2' in the temporary path. That integration test is its own binary; it is not authored-cli-physics' typed_fea_geometry_cli and runs none of any cohort's cases. The other commits in the range (942f29cb8d's release packaging, d799267265 design docs, c700dbd6b6 meshing guide) change no scientific input. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. Also conserved across FEA read a8c23b380f..cdd1bdaedd over the scientific input roots: six test-only files. fa20cf1a41 relaxes runmat-gc's safepoint unit-test timing bound from EXPLICIT_STOP_WAIT/2 to EXPLICIT_STOP_WAIT (safepoint/tests.rs, included only under #[cfg(test)]; the answer-is-some check is unchanged). cdd1bdaedd makes the runmat-design-tools action-matrix test compare outcomes only when the build's OCCT version matches the baseline's (7.8.1): the test's ledger.rs and main.rs, its README and SUMMARY, and a version field in baseline.json. Neither is compiled into any cohort's measured binary, and no non-test source changes. Also conserved across FEA read 3c49521dae..88d23c6b4e over the scientific input roots: two files. runmat-runtime execution/batch_settings.rs adds host_job_folder, which turns a rooted but driveless folder ('/', '/project') into the same folder on the current drive with std::path::absolute. It acts only when a path has a root and is not absolute, which happens only on Windows; on Linux and macOS, where every cohort ran, a rooted path is absolute and is returned unchanged, so a batch job's folder is the same as before (only the refusal message for an unmappable folder gains detail). No cohort calls batch. The runner-native output_process_conformance test changes only an assertion message. No solver, mesher, material, model input, publication, runner protocol, assessment or threshold changes. Also conserved across FEA read d70f95c196..5a109875cc over the scientific input roots: 17 files in two commits. cfd44d71d7 makes the CAD Plane command write Number of planes and Flip (runmat-cad wasm features, feature_form, edit, direct_edits): command-to-source editing, not reached by the airliner drawing compile, which only reads an assembly and projects views. 5a109875cc changes how runmat-plot renders CAD views: instanced hairline edges at their instance placements, wireframe surface silhouettes and one edge-stroke depth rule (camera_pass, render_frame, renderer, instanced and line pipelines, edge-stroke, line and triangle vertex shaders), plus GeometrySceneChunk::presented, which builds RenderData for a display mode; in Wireframe a triangle chunk is no longer hidden but drawn through the silhouette pipeline. The scene's own data and its stable node ids are unchanged; only the RenderData handed to the GPU renderer differs. The runtime field_scene unit test flips its wireframe assertion accordingly. None of the four cohorts' tests renders a view or reads RenderData, display modes or shaders. No solver, mesher, material, model input, publication, runner, assessment or threshold changes. Also conserved across FEA read 37f348dd67..104c067cc5 (Design's 79b111e49c, eb22660f0f, 38cf8b6b9c and 6e36ccc837, cherry-picked onto public dev 37f348dd67; inputs equal 6e36ccc837's) over the scientific input roots: 7 files in four commits. 79b111e49c: when Auto plot mode selects native graphics and no window can open, the CLI now falls back to headless with one stderr notice (bootstrap.rs, native_graphics.rs, cli.rs tests). Auto selects native graphics only when a display variable is set (select_native_graphics); the cohorts ran on Linux VMs with no DISPLAY or WAYLAND variable and on the build Mac's test binaries, so authored-cli-physics takes the unchanged headless route and never reaches the fallback. eb22660f0f: the OCCT exact offset-faces operation (exact kernel instruction 21, used by the CAD Offset face, Move face and push-pull direct edits) takes face orientation from the body and refuses an inward offset through it; FEA construct geometry has no offset feature and no cohort study uses a direct edit, so no cohort geometry runs it (plus a new wasm-host test). 38cf8b6b9c: assembly face frames take a curved face's axis from its surface's axis_direction; callers are assembly editing, the assembly hole check and drawing hole tables, and the airliner drawing declares no hole table, so cad-airliner-drawing-memory does not reach it. 6e36ccc837: a bottom-side designator starts at 180 degrees, one constant per designator text in the board index; runtime_scale's timed edits are unaffected. No solver, mesher, material, model input, publication, runner, assessment or threshold changes.",
+    "reason": "Conserves the fresh 0.7.3 measurements on a8ccca6fcd across 744cc61996. 744cc61996 (waitfor in the plotting builtins' wait route, one file +13/-3): a handle that is no longer valid now returns through the Runtime-lane wait, and the Browser foreground-input error is raised only for a live handle when a Browser callback queue exists. No cohort test, example or script in the scientific inputs calls waitfor (git grep over the cohort crates, crates/runmat/tests, docs/simulation/examples, scripts and verification), and no FEA, meshing, circuit, driver-recovery or CAD drawing path reaches the plotting wait route. The fresh measurements on a8ccca6fcd stand.",
     "review": {
-      "path": "qualification/scientific/reviews/fea-073-streamed-reopen-20261205.json",
-      "sha256": "18101d1d462fe39a099d966dfe5238445c6b4b95bce80dc8a85eb4e9073f778f"
+      "path": "qualification/scientific/reviews/conservation-744cc61996.json",
+      "sha256": "50cb1debff3d965d6f1a0bf9a4b3c316c9343aebd4a93aff5ecda8957d8a5059"
     }
   }
 }

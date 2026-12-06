@@ -1,0 +1,42 @@
+{
+ "schema_version": 1,
+ "measured_inputs": {
+  "sha256": "980834e17316a2e8fd7276169d8fb356e0524c39c7e9361e61f6794f8a5bbf38",
+  "files": 27849,
+  "encoding": "git-mode-type-blob-path-tuples-v1"
+ },
+ "accepted_inputs": {
+  "sha256": "35059d9704c5b4a91c6d36b864af0196dc7299137a06d3b1dd5c599e45f42d62",
+  "files": 27849,
+  "encoding": "git-mode-type-blob-path-tuples-v1"
+ },
+ "cohorts": [
+  "authored-cli-physics",
+  "cad-airliner-drawing-memory",
+  "circuit-large-board-performance",
+  "driver-recovery-physics"
+ ],
+ "changed_inputs": [
+  {
+   "path": "crates/runmat-runtime/src/builtins/plotting/ops/waitfor.rs",
+   "before": [
+    "100644",
+    "blob",
+    "e758c087a051ea53cdda085369eed44e06ff5daf"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "38f4a77e294aaf40c4c1a71fdd4de17d7174336a"
+   ],
+   "reason": "Plotting builtins' waitfor route only: deleted handles return through the Runtime-lane wait; the Browser foreground-input error now requires a live handle and a Browser callback queue. Not reached by any cohort."
+  }
+ ],
+ "qualification_evidence": [
+  {
+   "path": "qualification/scientific/evidence/conservation-744cc61996.json",
+   "sha256": "9d0328377c870c644cd5b6ee601499eadc5b205ff39bbcd69aa1519a29430389"
+  }
+ ],
+ "reason": "Conserves the fresh 0.7.3 measurements on a8ccca6fcd across 744cc61996. 744cc61996 (waitfor in the plotting builtins' wait route, one file +13/-3): a handle that is no longer valid now returns through the Runtime-lane wait, and the Browser foreground-input error is raised only for a live handle when a Browser callback queue exists. No cohort test, example or script in the scientific inputs calls waitfor (git grep over the cohort crates, crates/runmat/tests, docs/simulation/examples, scripts and verification), and no FEA, meshing, circuit, driver-recovery or CAD drawing path reaches the plotting wait route. The fresh measurements on a8ccca6fcd stand."
+}
