@@ -27,10 +27,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
             ValueKindFact::Unknown => None,
             ValueKindFact::Object(_) => {
-                if known_invalid_scalar_object_handle(first, &[standard::FIGURE, standard::AXES]) {
+                let parent = known_invalid_scalar_object_handle(first, standard::APP_COMPONENT_PARENTS);
+                if parent && known_invalid_scalar_object_handle(first, &[standard::AXES]) {
                     diagnostics.push(argument_error(
                         "RM-CATALOG-AXES-TARGET",
-                        "axes target must be a scalar Figure or Axes handle",
+                        "axes target must be a scalar Axes, Figure, Panel, Tab, ButtonGroup or GridLayout handle",
                         0,
                     ));
                 }

@@ -85,6 +85,10 @@ pub(super) const EXAMPLE_EXEMPTION: &str = "App controls need a live native wind
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     use crate::catalog::inference::finish_fixed;
+    let diagnostics =
+        crate::catalog::inference::app_parent_diagnostic(request, entry.identity.name)
+            .into_iter()
+            .collect();
     finish_fixed(
         entry,
         request,
@@ -96,7 +100,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             properties_complete: false,
             handle_semantics: Some(true),
         })),
-        Vec::new(),
+        diagnostics,
     )
 }
 
@@ -175,5 +179,98 @@ mod tests {
             class_of("uibutton", vec![LiteralValue::String("state".into())]),
             "matlab.ui.control.StateButton"
         );
+    }
+
+    fn object_of(class: runmat_types::StaticClassIdentity) -> ValueFact {
+        ValueFact::scalar(ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(class.owned()),
+            properties: Default::default(),
+            properties_complete: false,
+            handle_semantics: Some(true),
+        }))
+    }
+
+    fn parent_codes(entry: &BuiltinCatalogEntry, parent: ValueFact) -> Vec<String> {
+        let request = CallRequest {
+            arguments: vec![parent],
+            literals: LiteralContext::new(vec![LiteralValue::Unknown]),
+            outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
+        };
+        crate::catalog::inference::infer_catalog_call(entry, &request)
+            .diagnostics
+            .into_iter()
+            .map(|diagnostic| diagnostic.code)
+            .filter(|code| code.ends_with("-PARENT"))
+            .collect()
+    }
+
+    /// Every app constructor in the catalog accepts each container MATLAB
+    /// admits as its parent, and rejects a component that is not a container.
+    #[test]
+    fn every_app_constructor_accepts_each_matlab_container_parent() {
+        use runmat_types::standard;
+        let constructors: Vec<_> = crate::public_builtin_catalog_entries()
+            .iter()
+            .copied()
+            .filter(|entry| !standard::app_parent_classes(entry.identity.name).is_empty())
+            .collect();
+        let mut names: Vec<_> = constructors.iter().map(|e| e.identity.name).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            [
+                "uiaxes",
+                "uibutton",
+                "uibuttongroup",
+                "uicheckbox",
+                "uicontextmenu",
+                "uicontrol",
+                "uieditfield",
+                "uigridlayout",
+                "uilabel",
+                "uimenu",
+                "uipanel",
+                "uitab",
+                "uitabgroup",
+                "uitable",
+            ]
+        );
+        for entry in constructors {
+            let name = entry.identity.name;
+            for &parent in standard::app_parent_classes(name) {
+                assert_eq!(
+                    parent_codes(entry, object_of(parent)),
+                    Vec::<String>::new(),
+                    "{name} must accept a {} parent",
+                    parent.display_name()
+                );
+            }
+            // A table object is uitable's data argument, never its parent.
+            if name != "uitable" {
+                assert_eq!(
+                    parent_codes(entry, object_of(standard::UI_PUSH_BUTTON)),
+                    vec![format!("RM-CATALOG-{}-PARENT", name.to_ascii_uppercase())],
+                    "{name} must reject a Button parent"
+                );
+            }
+        }
+        for container in [
+            standard::UI_PANEL,
+            standard::UI_GRID_LAYOUT,
+            standard::UI_TAB,
+        ] {
+            let axes = crate::public_builtin_catalog_entry_by_name("axes").expect("axes");
+            let request = CallRequest {
+                arguments: vec![object_of(container)],
+                literals: LiteralContext::new(vec![LiteralValue::Unknown]),
+                outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
+            };
+            assert!(
+                crate::catalog::inference::infer_catalog_call(axes, &request)
+                    .diagnostics
+                    .is_empty()
+            );
+        }
     }
 }

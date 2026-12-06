@@ -1,5 +1,5 @@
 use crate::catalog::inference::{
-    argument_error, finish_fixed, known_invalid_scalar_object_handle, known_invalid_text_scalar,
+    app_parent_diagnostic, argument_error, finish_fixed, known_invalid_text_scalar,
 };
 use crate::*;
 use runmat_types::{standard, CallInference, CallRequest, ObjectFact, ValueFact, ValueKindFact};
@@ -9,7 +9,7 @@ const PARENT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "A live app figure.",
+    description: "A live figure, panel, tab, button group or grid layout.",
 };
 const PROPERTIES: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "properties",
@@ -70,7 +70,7 @@ pub(super) const UIAXES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry
         title: Some("uiaxes"),
         slug: Some("uiaxes"),
         summary: "Create Cartesian axes for an app.",
-        description: "Pass an app figure to add axes to it. When you omit the parent, RunMat creates a new app figure. Pass the returned axes handle to plotting functions such as `plot`.",
+        description: "Pass an app figure, panel, tab, button group or grid layout to add axes to it. When you omit the parent, RunMat creates a new app figure. Pass the returned axes handle to plotting functions such as `plot`.",
         related: &["axes", "uifigure", "plot"],
         keywords: &["app", "axes", "graphics"],
         sections: &[BuiltinDocumentationSection {
@@ -124,12 +124,8 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         _ => false,
     });
     let offset = usize::from(has_parent);
-    if has_parent && known_invalid_scalar_object_handle(&args[0], &[standard::FIGURE]) {
-        diagnostics.push(argument_error(
-            "RM-CATALOG-UIAXES-PARENT",
-            "parent must be a scalar Figure handle",
-            0,
-        ));
+    if has_parent {
+        diagnostics.extend(app_parent_diagnostic(request, entry.identity.name));
     }
     if !(args.len() - offset).is_multiple_of(2) {
         diagnostics.push(argument_error(

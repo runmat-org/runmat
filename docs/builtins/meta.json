@@ -281716,7 +281716,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "A live app figure."
+              "description": "A live figure, panel, tab, button group or grid layout."
             }
           ],
           "outputs": [
@@ -281737,7 +281737,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "A live app figure."
+              "description": "A live figure, panel, tab, button group or grid layout."
             },
             {
               "name": "properties",
