@@ -357,15 +357,15 @@ pub(crate) fn infer_rvalue_outputs(
     let mut arguments = Vec::new();
     let mut literals = Vec::new();
     for argument in &call.args {
-        arguments.extend(argument_facts(
-            argument,
-            &current_facts,
-            state.sequence_facts(),
-            summaries,
-        ));
-        if let Some(operand) = argument.operand() {
-            literals.push(operand_literal(operand, state));
+        let facts = argument_facts(argument, &current_facts, state.sequence_facts(), summaries);
+        // Literals are indexed like argument facts. A captured sequence has
+        // no single operand, so each of its facts gets an unknown literal;
+        // skipping it would shift every later literal onto the wrong argument.
+        match argument.operand() {
+            Some(operand) => literals.push(operand_literal(operand, state)),
+            None => literals.extend(std::iter::repeat_n(LiteralValue::Unknown, facts.len())),
         }
+        arguments.extend(facts);
         if matches!(argument, crate::MirCallArg::Expansion(source) if expansion_exposes_current_workspace(source))
         {
             state.invalidate_current_workspace_bindings();

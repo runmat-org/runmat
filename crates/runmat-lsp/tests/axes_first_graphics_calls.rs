@@ -97,6 +97,13 @@ fn arity_errors_after_an_axes_target_are_still_reported() {
             ("axis(TARGET, 'equal', 'tight');", "RM-CATALOG-AXIS-ARITY"),
             ("grid(TARGET, 'sideways');", "RM-CATALOG-GRID-ARGUMENT"),
         ] {
+            // A struct field has no static kind, so a lone `shading(ui.ax3)`
+            // may be `shading(mode)` with a text mode in the field. Only an
+            // argument known to be a handle or axes object proves the mode is
+            // missing.
+            if call == "shading(TARGET);" && target.contains('.') {
+                continue;
+            }
             let text = format!("{setup}{}\n", call.replace("TARGET", target));
             let diagnostics = catalog_diagnostics(&text);
             assert!(

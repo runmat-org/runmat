@@ -11706,10 +11706,10 @@
           "inputs": [
             {
               "name": "ax",
-              "ty": "NumericScalar",
+              "ty": "AxesHandle",
               "arity": "Required",
               "default": null,
-              "description": "Existing axes handle whose limits are queried."
+              "description": "Existing axes or uiaxes handle; it selects the axes the call reads or changes."
             }
           ],
           "outputs": [
@@ -11751,6 +11751,66 @@
         {
           "label": "axis(visibility)",
           "inputs": [
+            {
+              "name": "visibility",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Axes visibility as on/off, logical true/false, or numeric 1/0."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "axis(ax, [xmin xmax ymin ymax | ... cmin cmax])",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Existing axes or uiaxes handle; it selects the axes the call reads or changes."
+            },
+            {
+              "name": "limits",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Four-, six-, or eight-element x/y, x/y/z, or x/y/z/color limits vector."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "axis(ax, mode)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Existing axes or uiaxes handle; it selects the axes the call reads or changes."
+            },
+            {
+              "name": "mode",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Mode token: 'equal'|'image'|'auto'|'tight'|'manual'|'ij'|'xy'|'on'|'off'."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "axis(ax, visibility)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Existing axes or uiaxes handle; it selects the axes the call reads or changes."
+            },
             {
               "name": "visibility",
               "ty": "Any",
@@ -18405,6 +18465,55 @@
               "name": "mode",
               "ty": "StringScalar",
               "arity": "Optional",
+              "default": null,
+              "description": "Box mode token ('on'|'off')."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "enabled",
+              "ty": "LogicalArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Box outline enabled state after command execution."
+            }
+          ]
+        },
+        {
+          "label": "enabled = box(ax)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes or uiaxes handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "enabled",
+              "ty": "LogicalArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Box outline enabled state after command execution."
+            }
+          ]
+        },
+        {
+          "label": "enabled = box(ax, mode)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes or uiaxes handle."
+            },
+            {
+              "name": "mode",
+              "ty": "StringScalar",
+              "arity": "Required",
               "default": null,
               "description": "Box mode token ('on'|'off')."
             }
@@ -137520,6 +137629,55 @@
               "description": "Grid enabled state after command execution."
             }
           ]
+        },
+        {
+          "label": "enabled = grid(ax)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes or uiaxes handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "enabled",
+              "ty": "LogicalArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid enabled state after command execution."
+            }
+          ]
+        },
+        {
+          "label": "enabled = grid(ax, mode)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes or uiaxes handle."
+            },
+            {
+              "name": "mode",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid mode token ('on'|'off'|'minor')."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "enabled",
+              "ty": "LogicalArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Grid enabled state after command execution."
+            }
+          ]
         }
       ],
       "errors": [
@@ -253104,6 +253262,34 @@
               "description": "True on successful shading mode update."
             }
           ]
+        },
+        {
+          "label": "ok = shading(ax, mode)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes or uiaxes handle."
+            },
+            {
+              "name": "mode",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Shading mode token: 'flat'|'interp'|'faceted'."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "ok",
+              "ty": "LogicalArray",
+              "arity": "Required",
+              "default": null,
+              "description": "True on successful shading mode update."
+            }
+          ]
         }
       ],
       "errors": [
@@ -295426,6 +295612,68 @@
             }
           ],
           "outputs": []
+        },
+        {
+          "label": "h = xline(ax, x, ___)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes or uiaxes handle."
+            },
+            {
+              "name": "x",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "X-coordinate scalar or numeric vector of vertical line positions."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Style arguments and Name/Value pairs (Color, LineWidth, LineStyle, LabelOrientation, Visible)."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Reference line handle scalar or row vector when multiple coordinates are provided."
+            }
+          ]
+        },
+        {
+          "label": "xline(ax, x, ___)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes or uiaxes handle."
+            },
+            {
+              "name": "x",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "X-coordinate scalar or numeric vector of vertical line positions."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Style arguments and Name/Value pairs (Color, LineWidth, LineStyle, LabelOrientation, Visible)."
+            }
+          ],
+          "outputs": []
         }
       ],
       "errors": [
@@ -298339,6 +298587,68 @@
         {
           "label": "yline(y, Name, Value, ...)",
           "inputs": [
+            {
+              "name": "y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Y-coordinate scalar or numeric vector of horizontal line positions."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Style arguments and Name/Value pairs (Color, LineWidth, LineStyle, LabelOrientation, Visible)."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "h = yline(ax, y, ___)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes or uiaxes handle."
+            },
+            {
+              "name": "y",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Y-coordinate scalar or numeric vector of horizontal line positions."
+            },
+            {
+              "name": "props",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Style arguments and Name/Value pairs (Color, LineWidth, LineStyle, LabelOrientation, Visible)."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Reference line handle scalar or row vector when multiple coordinates are provided."
+            }
+          ]
+        },
+        {
+          "label": "yline(ax, y, ___)",
+          "inputs": [
+            {
+              "name": "ax",
+              "ty": "AxesHandle",
+              "arity": "Required",
+              "default": null,
+              "description": "Target axes or uiaxes handle."
+            },
             {
               "name": "y",
               "ty": "NumericArray",

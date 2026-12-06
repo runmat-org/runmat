@@ -30,18 +30,18 @@ fn leading_axes_handle_targets_that_axes() {
         Value::Num(2.0),
     )
     .unwrap();
-    let enabled = box_builtin(crate::builtins::common::test_support::builtin_arguments(
-        vec![Value::Num(ax1), Value::String("on".into())],
-    ))
-    .unwrap();
-    assert!(enabled);
     let get = crate::builtins::plotting::get::get_builtin;
-    assert_eq!(
-        get(vec![Value::Num(ax1), Value::String("Box".into())]).unwrap(),
-        Value::Bool(true)
-    );
-    assert_eq!(
-        get(vec![Value::Num(ax2), Value::String("Box".into())]).unwrap(),
-        Value::Bool(false)
-    );
+    let box_of = |ax: f64| get(vec![Value::Num(ax), Value::String("Box".into())]).unwrap();
+    let ax2_before = box_of(ax2);
+    for (mode, expected) in [("off", false), ("on", true)] {
+        let enabled = box_builtin(crate::builtins::common::test_support::builtin_arguments(
+            vec![Value::Num(ax1), Value::String(mode.into())],
+        ))
+        .unwrap();
+        assert_eq!(enabled, expected);
+        assert_eq!(box_of(ax1), Value::Bool(expected));
+        // RunMat axes start with Box on, so the untouched axes keep their
+        // own state rather than a fixed default.
+        assert_eq!(box_of(ax2), ax2_before);
+    }
 }

@@ -469,12 +469,11 @@ mod tests {
             vec![Value::Num(ax1), Value::Num(0.5), Value::String("--".into())],
         ))
         .unwrap();
-        let Value::Num(handle) = handle else {
-            panic!("expected scalar handle");
-        };
-        let (_, axes, _) =
-            crate::builtins::plotting::state::decode_plot_object_handle(handle).unwrap();
-        assert_eq!(axes, 0);
+        // Reference lines are plot children, so their target shows in `Parent`.
+        assert_eq!(
+            get_builtin(vec![handle, Value::String("Parent".into())]).unwrap(),
+            Value::Num(ax1)
+        );
     }
 
     #[test]
