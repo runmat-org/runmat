@@ -448,9 +448,7 @@ impl DesignDocumentAnalysis {
             return Some(location);
         }
         if let Some((r, _)) = self.material_reference(offset) {
-            let mut uri = self.uri.clone();
-            uri.set_path(&r.file);
-            return Some(Location::new(uri, r.at.unwrap_or_default()));
+            return Some(self.resolved_location(r));
         }
         // A design named by symbol (anywhere on its `use` line): its declaration, in whichever
         // file of its folder holds it.
@@ -459,15 +457,13 @@ impl DesignDocumentAnalysis {
             span.start <= offset && offset <= span.end
         });
         if let Some((_, r)) = on_use {
-            let mut uri = self.uri.clone();
-            uri.set_path(&if r.file.starts_with('/') {
-                r.file.clone()
-            } else {
-                format!("/{}", r.file)
-            });
-            return Some(Location::new(uri, r.at.unwrap_or_default()));
+            return Some(self.resolved_location(r));
         }
         let (symbol, _) = self.symbols.at(offset)?;
+        // A use of an imported name: the declaration the import resolved to.
+        if let Some(r) = self.uses.get(&symbol) {
+            return Some(self.resolved_location(r));
+        }
         let s = &self.symbols.symbols[symbol];
         if let Some(path) = s.path.as_deref() {
             if let Some(location) = self.file_location(path) {
@@ -475,6 +471,17 @@ impl DesignDocumentAnalysis {
             }
         }
         Some(Location::new(self.uri.clone(), self.range(s.name_span)))
+    }
+
+    /// Where an imported or `use`d name is declared: its name in the file that declares it.
+    fn resolved_location(&self, r: &modules::Resolved) -> Location {
+        let mut uri = self.uri.clone();
+        uri.set_path(&if r.file.starts_with('/') {
+            r.file.clone()
+        } else {
+            format!("/{}", r.file)
+        });
+        Location::new(uri, r.at.unwrap_or_default())
     }
 
     /// A `material.<name>` reference under the cursor whose name a module import gives: the

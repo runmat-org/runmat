@@ -774,3 +774,68 @@ fn material_completion_offers_imported_then_declared_then_marked_library_names()
         "{names:?}"
     );
 }
+
+const ARMREST: &str = "// An armrest.\n\nimport { polycarbonate } from \"../materials.module\"\n\npart seat_armrest {\n    sketch s on origin.zx {\n        l1 = line(start = [595 mm, -150 mm], end = [595 mm, 200 mm])\n        l2 = line(start = [595 mm, 200 mm], end = [420 mm, 200 mm])\n        l3 = line(start = [420 mm, 200 mm], end = [595 mm, -150 mm])\n    }\n    feature body = extrude(profile = sketch.s, distance = 40 mm, symmetric = true)\n\n    output seat_armrest = {\n        body = feature.body.body\n        part_number = \"CAB-ST-130\"\n        material = polycarbonate\n        color = \"#4C535B\"\n    }\n}\n";
+const ARMREST_MATERIALS: &str = "/// Shop materials.\nmaterial leather = {}\n\nmaterial polycarbonate = { mass_density = 1200 kg/m^3, color = \"#e6e6e0\" }\n";
+
+fn armrest_files(part: &str) -> DesignFiles {
+    DesignFiles::from([
+        (
+            "/air/materials.module".to_string(),
+            ARMREST_MATERIALS.to_string(),
+        ),
+        ("/air/cabin/seat_armrest.part".to_string(), part.to_string()),
+    ])
+}
+
+#[test]
+fn an_imported_name_goes_to_its_module_declaration_from_the_import_and_each_use() {
+    let analysis = analyze(
+        "/air/cabin/seat_armrest.part",
+        ARMREST,
+        &armrest_files(ARMREST),
+    );
+    let declaration = at(ARMREST_MATERIALS, "polycarbonate =", 0, 0);
+    for (needle, into) in [
+        ("{ polycarbonate }", 4),
+        ("= polycarbonate", 5),
+        ("= polycarbonate", "= polycarbonate".len()),
+    ] {
+        let target = analysis
+            .definition(&at(ARMREST, needle, 0, into))
+            .unwrap_or_else(|| panic!("a definition at {needle}+{into}"));
+        assert_eq!(
+            target.uri.path(),
+            "/air/materials.module",
+            "{needle}+{into}"
+        );
+        assert_eq!(target.range.start, declaration, "{needle}+{into}");
+    }
+    // References from a use list the import and the use, in this file.
+    let refs = analysis.references(&at(ARMREST, "= polycarbonate", 0, 5), true);
+    assert_eq!(refs.len(), 2, "{refs:#?}");
+}
+
+#[test]
+fn local_feature_and_sketch_references_go_to_their_declarations() {
+    let analysis = analyze(
+        "/air/cabin/seat_armrest.part",
+        ARMREST,
+        &armrest_files(ARMREST),
+    );
+    let sketch = analysis
+        .definition(&at(ARMREST, "sketch.s,", 0, "sketch.".len()))
+        .expect("the sketch");
+    assert_eq!(sketch.uri.path(), "/air/cabin/seat_armrest.part");
+    assert_eq!(
+        sketch.range.start,
+        at(ARMREST, "sketch s on", 0, "sketch ".len())
+    );
+    let feature = analysis
+        .definition(&at(ARMREST, "feature.body.body", 0, "feature.".len() + 1))
+        .expect("the feature");
+    assert_eq!(
+        feature.range.start,
+        at(ARMREST, "feature body =", 0, "feature ".len())
+    );
+}
