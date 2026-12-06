@@ -870,9 +870,11 @@ pub(crate) mod wasm {
                     port.frame_owner(),
                     receiver,
                     scene.scene(),
-                    context_input,
-                    editors,
-                    grid_viewports,
+                    runmat_plot::web::SelectedAppScene {
+                        context_input,
+                        editors,
+                        grid_viewports,
+                    },
                     || {
                         *last_revision = None;
                         *disposition = GraphicsFlushDisposition::Indeterminate;

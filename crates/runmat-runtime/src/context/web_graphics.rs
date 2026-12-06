@@ -419,16 +419,17 @@ impl WebGraphicsAttachment {
             editor_owner.as_ref(),
         )?;
         if let Some(picking) = picking {
-            return Ok(WebGraphicsInputRequest::ContextPicking(picking));
+            return Ok(WebGraphicsInputRequest::ContextPicking(Box::new(picking)));
         }
         if let Some(opening) = opening {
             return Ok(WebGraphicsInputRequest::ContextOpening(opening));
         }
         let Some(gesture) = receipt.gesture else {
-            return Ok(receipt.context_popup.map_or(
-                WebGraphicsInputRequest::NoCallback,
-                WebGraphicsInputRequest::ContextPresented,
-            ));
+            return Ok(receipt
+                .context_popup
+                .map_or(WebGraphicsInputRequest::NoCallback, |popup| {
+                    WebGraphicsInputRequest::ContextPresented(Box::new(popup))
+                }));
         };
         Ok(state::app_control::request_presented_activation(
             gesture,
@@ -1538,7 +1539,7 @@ struct Flush {
     owner: Rc<Inner>,
     scenes: VecDeque<PendingFrame>,
     frame: Option<InFlightFrame>,
-    callbacks: Option<Pin<Box<dyn Future<Output = Result<(), RuntimeError>>>>>,
+    callbacks: Option<RuntimeServiceFuture<Result<(), RuntimeError>>>,
     runtime: RuntimeContext,
     request: GraphicsFlushRequest,
     phase: u8,

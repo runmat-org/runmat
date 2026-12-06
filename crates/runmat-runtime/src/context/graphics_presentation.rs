@@ -56,10 +56,10 @@ pub type RuntimeGridScrollCompletion<'a> =
 #[cfg(runmat_surface_host)]
 pub enum WebGraphicsInputRequest {
     NoCallback,
-    ContextPresented(WebContextPopupPresentation),
+    ContextPresented(Box<WebContextPopupPresentation>),
     Callback(super::GraphicsCallbackHostTicket),
     ContextOpening(runmat_plot::plots::app_geometry::ContextPopupOpeningHandle),
-    ContextPicking(runmat_plot::plots::app_geometry::ContextLinePickingHandle),
+    ContextPicking(Box<runmat_plot::plots::app_geometry::ContextLinePickingHandle>),
 }
 
 #[cfg(runmat_surface_host)]

@@ -5,8 +5,6 @@
 //! exposes a light-weight wrapper around [`PlotRenderer`] so hosts can drive
 //! the full RunMat plotting stack, including app controls and their input.
 
-#![cfg(runmat_plot_surface)]
-
 use crate::context::SharedWgpuContext;
 use crate::core::plot_renderer::{PlotRenderConfig, PlotRenderer, RenderTarget};
 use crate::core::{camera::MouseButton as CameraMouseButton, CameraController, PlotEvent};
@@ -211,6 +209,18 @@ impl WebCanvas {
             WebCanvas::Native(canvas) => canvas.height.set(height),
         }
     }
+}
+
+/// The app layers a selected-surface render draws over the Figure scene.
+#[derive(Default)]
+pub struct SelectedAppScene {
+    /// The scene takes context-menu input, so it is an app scene even
+    /// without controls.
+    pub context_input: bool,
+    /// Edit fields whose editors the overlay draws.
+    pub editors: Vec<runmat_value::GraphicsReceiverRef>,
+    /// Scroll viewports of the Figure's grid layouts.
+    pub grid_viewports: Option<crate::plots::app_geometry::GridViewportScene>,
 }
 
 /// Configuration for the WebGPU renderer.
@@ -1840,10 +1850,12 @@ impl WebRenderer {
         {
             let (identity, handle) = self.context_line.take()?.into_browser_handle();
             self.context_line_issued = Some(identity);
-            return Some(handle);
+            Some(handle)
         }
         #[cfg(not(feature = "egui-overlay"))]
-        None
+        {
+            None
+        }
     }
 
     pub fn poll_context_line(
@@ -1871,7 +1883,7 @@ impl WebRenderer {
                 return Poll::Pending;
             };
             self.context_line_issued = None;
-            return Poll::Ready(request);
+            Poll::Ready(request)
         }
         #[cfg(not(feature = "egui-overlay"))]
         {
@@ -1888,17 +1900,17 @@ impl WebRenderer {
     ) -> Result<crate::plots::app_geometry::ContextLinePickingResult, WebRendererError> {
         use crate::plots::app_geometry::ContextLinePickingResult as ResultKind;
         #[cfg(feature = "egui-overlay")]
-        match request {
-            crate::plots::app_geometry::ContextPopupRequest::Ready(popup) => {
-                return self
+        {
+            match request {
+                crate::plots::app_geometry::ContextPopupRequest::Ready(popup) => self
                     .paint_selected_context_popup(popup)
-                    .map(|popup| ResultKind::Settled(popup.is_some()));
-            }
-            crate::plots::app_geometry::ContextPopupRequest::Opening(opening) => {
-                self.context_opening = Some(opening);
-                return Ok(self
-                    .take_context_opening_handle()
-                    .map_or(ResultKind::Settled(false), ResultKind::Opening));
+                    .map(|popup| ResultKind::Settled(popup.is_some())),
+                crate::plots::app_geometry::ContextPopupRequest::Opening(opening) => {
+                    self.context_opening = Some(opening);
+                    Ok(self
+                        .take_context_opening_handle()
+                        .map_or(ResultKind::Settled(false), ResultKind::Opening))
+                }
             }
         }
         #[cfg(not(feature = "egui-overlay"))]
@@ -1939,10 +1951,10 @@ impl WebRenderer {
                 return Ok(Poll::Pending);
             };
             self.context_opening = None;
-            return match popup {
+            match popup {
                 Some(popup) => self.paint_selected_context_popup(popup).map(Poll::Ready),
                 None => Ok(Poll::Ready(None)),
-            };
+            }
         }
         #[cfg(not(feature = "egui-overlay"))]
         {
@@ -2197,35 +2209,15 @@ impl WebRenderer {
         context_input: bool,
         started: impl FnOnce(),
     ) -> Result<WebRenderReceipt, WebRendererError> {
-        self.render_selected_scene_with_editors(
-            figure,
-            attachment,
-            receiver,
-            scene,
-            context_input,
-            Vec::new(),
-            started,
-        )
-    }
-
-    pub fn render_selected_scene_with_editors(
-        &mut self,
-        figure: Option<&Figure>,
-        attachment: &Rc<()>,
-        receiver: &runmat_value::GraphicsReceiverRef,
-        scene: &runmat_value::GraphicsSceneLease,
-        context_input: bool,
-        editors: Vec<runmat_value::GraphicsReceiverRef>,
-        started: impl FnOnce(),
-    ) -> Result<WebRenderReceipt, WebRendererError> {
         self.render_selected_scene_with_app_controls(
             figure,
             attachment,
             receiver,
             scene,
-            context_input,
-            editors,
-            None,
+            SelectedAppScene {
+                context_input,
+                ..SelectedAppScene::default()
+            },
             started,
         )
     }
@@ -2237,11 +2229,14 @@ impl WebRenderer {
         attachment: &Rc<()>,
         receiver: &runmat_value::GraphicsReceiverRef,
         scene: &runmat_value::GraphicsSceneLease,
-        context_input: bool,
-        editors: Vec<runmat_value::GraphicsReceiverRef>,
-        grid_viewports: Option<crate::plots::app_geometry::GridViewportScene>,
+        app: SelectedAppScene,
         started: impl FnOnce(),
     ) -> Result<WebRenderReceipt, WebRendererError> {
+        let SelectedAppScene {
+            context_input,
+            editors,
+            grid_viewports,
+        } = app;
         #[cfg(not(feature = "egui-overlay"))]
         if !editors.is_empty() || grid_viewports.is_some() {
             return Err(WebRendererError::Render(

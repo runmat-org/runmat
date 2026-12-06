@@ -23,9 +23,11 @@ fn declining_opener(requests: Rc<Cell<u32>>) -> WebAppSurfaceOpener {
     )
 }
 
+/// The script's failure, whether the run reports it as a language error in
+/// the result or fails the request itself.
 fn error_identifier(session: &mut RunMatSession, source: &str) -> Option<String> {
     match crate::execute_text_request_for_testing(session, source) {
-        Ok(_) => None,
+        Ok(result) => result.error.as_ref().map(|error| format!("{error:?}")),
         Err(error) => Some(format!("{error:?}")),
     }
 }

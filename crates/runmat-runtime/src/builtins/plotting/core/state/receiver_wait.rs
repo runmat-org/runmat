@@ -26,6 +26,14 @@ pub enum FigureWaitCondition {
     Position(Option<[f64; 4]>),
 }
 
+/// Reports whether a prepared Figure wait has already completed.
+#[cfg(runmat_surface_host)]
+pub(crate) type FigureWaitCompleted = Box<dyn Fn() -> bool>;
+
+/// The result a Figure wait resolves to.
+#[cfg(runmat_surface_host)]
+pub(crate) type FigureWaitResult = BuiltinResult<FigureWaitOutcome>;
+
 /// Keep retirement distinct from a satisfied property for the language caller.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,8 +225,8 @@ pub(crate) fn prepare_browser_figure_wait(
     receiver: GraphicsReceiverRef,
     condition: FigureWaitCondition,
 ) -> BuiltinResult<(
-    impl std::future::Future<Output = BuiltinResult<FigureWaitOutcome>> + '_,
-    Box<dyn Fn() -> bool>,
+    impl std::future::Future<Output = FigureWaitResult> + '_,
+    FigureWaitCompleted,
 )> {
     let subscription = subscribe_figure(runtime, &receiver, condition)?;
     let watch = subscription.as_ref().map(|entry| Arc::clone(&entry.waiter));
@@ -475,8 +483,8 @@ impl AxesWaitRequest {
         mut self,
         runtime: &RuntimeContext,
     ) -> BuiltinResult<(
-        impl std::future::Future<Output = BuiltinResult<FigureWaitOutcome>> + '_,
-        Box<dyn Fn() -> bool>,
+        impl std::future::Future<Output = FigureWaitResult> + '_,
+        FigureWaitCompleted,
     )> {
         let observation = self.subscribe(runtime)?;
         let complete: Box<dyn Fn() -> bool> = match &observation {

@@ -88,11 +88,16 @@ impl PlotSurfaceInput {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum MenuInput {
-    MenuHints { pressed: bool },
-    MenuMnemonic { key: char },
-    MenuAccelerator { key: char },
-    MenuDismiss,
-    MenuContext,
+    #[serde(rename = "menuHints")]
+    Hints { pressed: bool },
+    #[serde(rename = "menuMnemonic")]
+    Mnemonic { key: char },
+    #[serde(rename = "menuAccelerator")]
+    Accelerator { key: char },
+    #[serde(rename = "menuDismiss")]
+    Dismiss,
+    #[serde(rename = "menuContext")]
+    Context,
 }
 
 /// Keyboard, text and composition input for the focused edit field, in the
@@ -166,13 +171,13 @@ impl SelectedAppInput {
         }
         if kind.is_some_and(|kind| MENU_KINDS.contains(&kind)) {
             let key = match MenuInput::deserialize(value).map_err(|error| error.to_string())? {
-                MenuInput::MenuHints { pressed } => MenuKey::Hints(pressed),
-                MenuInput::MenuMnemonic { key } if !key.is_control() => MenuKey::Mnemonic(key),
-                MenuInput::MenuAccelerator { key } if !key.is_control() => {
+                MenuInput::Hints { pressed } => MenuKey::Hints(pressed),
+                MenuInput::Mnemonic { key } if !key.is_control() => MenuKey::Mnemonic(key),
+                MenuInput::Accelerator { key } if !key.is_control() => {
                     MenuKey::Accelerator(key)
                 }
-                MenuInput::MenuDismiss => MenuKey::Dismiss,
-                MenuInput::MenuContext => MenuKey::OpenContext,
+                MenuInput::Dismiss => MenuKey::Dismiss,
+                MenuInput::Context => MenuKey::OpenContext,
                 _ => return Err("invalid selected menu key".into()),
             };
             return Ok(Self::Menu(key));

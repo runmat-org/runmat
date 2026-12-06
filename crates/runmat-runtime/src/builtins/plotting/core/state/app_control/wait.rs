@@ -593,8 +593,8 @@ impl AppControlWaitRequest {
         self,
         runtime: &RuntimeContext,
     ) -> BuiltinResult<(
-        impl std::future::Future<Output = BuiltinResult<FigureWaitOutcome>> + '_,
-        Box<dyn Fn() -> bool>,
+        impl std::future::Future<Output = super::super::receiver_wait::FigureWaitResult> + '_,
+        super::super::receiver_wait::FigureWaitCompleted,
     )> {
         self.check(runtime)?;
         let work = CoordinateWork::admit(Some(runtime), NAME)?;

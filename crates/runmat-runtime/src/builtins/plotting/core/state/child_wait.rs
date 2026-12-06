@@ -493,8 +493,8 @@ impl ChildWaitRequest {
         self,
         runtime: &RuntimeContext,
     ) -> BuiltinResult<(
-        impl std::future::Future<Output = BuiltinResult<FigureWaitOutcome>> + '_,
-        Box<dyn Fn() -> bool>,
+        impl std::future::Future<Output = super::receiver_wait::FigureWaitResult> + '_,
+        super::receiver_wait::FigureWaitCompleted,
     )> {
         let subscription = self.subscribe(runtime)?;
         let complete: Box<dyn Fn() -> bool> = match &subscription {

@@ -121,7 +121,7 @@ impl WebAppExecutionInput {
             let opening = match input {
                 WebGraphicsInputRequest::NoCallback => return Ok(WebAppInputEffect::Action(false)),
                 WebGraphicsInputRequest::ContextPresented(popup) => {
-                    return Ok(WebAppInputEffect::Context(popup))
+                    return Ok(WebAppInputEffect::Context(*popup))
                 }
                 WebGraphicsInputRequest::Callback(ticket) => {
                     return settle_web_app_input(ticket)
@@ -585,7 +585,7 @@ impl RunMatSession {
             match input {
                 WebGraphicsInputRequest::NoCallback => return Ok(WebAppInputEffect::Action(false)),
                 WebGraphicsInputRequest::ContextPresented(popup) => {
-                    return Ok(WebAppInputEffect::Context(popup))
+                    return Ok(WebAppInputEffect::Context(*popup))
                 }
                 WebGraphicsInputRequest::Callback(ticket) => break ticket,
                 WebGraphicsInputRequest::ContextPicking(handle) => {
