@@ -35,6 +35,38 @@ struct Parser {
     function_help: Option<FunctionHelpCollector>,
     /// Names the source assigns; their statements are never command syntax.
     assigned_names: std::collections::HashSet<String>,
+    /// Editor recovery for `x.`; see [`parse_recovering_incomplete_members`].
+    recover_incomplete_member_access: bool,
+    /// Dots of `x.` member accesses accepted under editor recovery.
+    incomplete_member_dots: Vec<Span>,
+}
+
+/// A program parsed with editor recovery, and the dots of the member accesses
+/// it accepted without a member name (`x.` at the end of a statement).
+#[derive(Debug)]
+pub struct RecoveredProgram {
+    pub program: Program,
+    /// Each span covers one `.` whose member name has not been typed yet. The
+    /// program holds the receiver alone in its place.
+    pub incomplete_member_dots: Vec<Span>,
+}
+
+/// Parse for an editor. A member access whose name is missing (`plots.` at
+/// the end of a line, or before `;`, `,` or a closing bracket) parses as its
+/// receiver and is listed in `incomplete_member_dots`, so the rest of the
+/// file still lowers and checks. Every other syntax error still fails. The
+/// caller reports each listed dot as a syntax error of its own.
+pub fn parse_recovering_incomplete_members(
+    input: &str,
+    profile: ParseProfile,
+) -> Result<RecoveredProgram, SyntaxError> {
+    let profile = profile.with_incomplete_member_recovery();
+    let mut parser = prepare_parser(input, profile, |_, _| {}, None)?;
+    let program = parser.parse_program()?;
+    Ok(RecoveredProgram {
+        program,
+        incomplete_member_dots: std::mem::take(&mut parser.incomplete_member_dots),
+    })
 }
 
 pub fn parse(input: &str) -> Result<Program, SyntaxError> {
@@ -187,6 +219,8 @@ fn prepare_parser(
         superclass_constructor_output: None,
         sections,
         function_help,
+        recover_incomplete_member_access: profile.recover_incomplete_member_access,
+        incomplete_member_dots: Vec::new(),
     })
 }
 

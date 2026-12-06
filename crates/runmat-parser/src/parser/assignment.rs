@@ -54,6 +54,23 @@ impl Parser {
                 {
                     break;
                 }
+                if self.recover_incomplete_member_access
+                    && matches!(
+                        self.peek_token_at(1),
+                        None | Some(
+                            Token::Newline
+                                | Token::Semicolon
+                                | Token::Comma
+                                | Token::RParen
+                                | Token::RBracket
+                                | Token::RBrace
+                        )
+                    )
+                {
+                    // Not an assignment target; the expression parser
+                    // recovers the incomplete member access.
+                    break;
+                }
                 self.pos += 1; // consume '.'
                 if self.consume(&Token::LParen) {
                     let name_expr = self.parse_expr()?;

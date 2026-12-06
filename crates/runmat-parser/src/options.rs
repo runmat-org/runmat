@@ -34,11 +34,27 @@ impl ParserOptions {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ParseProfile {
     pub(crate) options: ParserOptions,
+    /// Editor-only recovery: accept `x.` before the end of a statement or a
+    /// closing bracket as `x` and report the dot separately. Compilers never
+    /// select it, so `x.` stays a syntax error for execution.
+    pub(crate) recover_incomplete_member_access: bool,
 }
 
 impl From<ParserOptions> for ParseProfile {
     fn from(options: ParserOptions) -> Self {
-        Self { options }
+        Self {
+            options,
+            recover_incomplete_member_access: false,
+        }
+    }
+}
+
+impl ParseProfile {
+    /// The same syntax with editor recovery for a member access the user is
+    /// still typing. See [`crate::parse_recovering_incomplete_members`].
+    pub fn with_incomplete_member_recovery(mut self) -> Self {
+        self.recover_incomplete_member_access = true;
+        self
     }
 }
 

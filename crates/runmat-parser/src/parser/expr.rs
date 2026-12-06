@@ -273,6 +273,27 @@ impl Parser {
                 {
                     break;
                 }
+                if self.recover_incomplete_member_access
+                    && matches!(
+                        self.peek_token_at(1),
+                        None | Some(
+                            Token::Newline
+                                | Token::Semicolon
+                                | Token::Comma
+                                | Token::RParen
+                                | Token::RBracket
+                                | Token::RBrace
+                        )
+                    )
+                {
+                    let dot = &self.tokens[self.pos];
+                    self.incomplete_member_dots.push(Span {
+                        start: dot.position,
+                        end: dot.end,
+                    });
+                    self.pos += 1;
+                    break;
+                }
                 self.pos += 1;
                 if self.consume(&Token::LParen) {
                     let name_expr = self.parse_nested_expr()?;

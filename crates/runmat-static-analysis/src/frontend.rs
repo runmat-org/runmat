@@ -180,41 +180,97 @@ pub fn analyze_source_with_catalog_profile(
         profile.parse_profile(ParserOptions::new(compat)),
     ) {
         Ok(ast) => ast,
-        Err(error) => {
-            let failure = ParseFailure {
-                message: error.message,
-                position: error.position,
-                found_token: error.found_token,
-                expected: error.expected,
-            };
-            let message = parse_failure_message(&failure);
-            let span = source_position_span(source, failure.position);
-            return FrontendAnalysis {
-                lowering: None,
-                mir: None,
-                facts: None,
-                semantic_facts: None,
-                diagnostics: vec![HirDiagnostic::new(
-                    "RunMat:ParseError",
-                    HirDiagnosticSeverity::Error,
-                    message,
-                    span,
-                )
-                .with_primary_label("syntax error occurs here")
-                .with_category("syntax")],
-                diagnostic_stages: vec![DiagnosticStage::Syntax],
-                parse_failure: Some(failure),
-                lowering_failure: None,
-                compile_failure: None,
-                bytecode: None,
-                resolution: Vec::new(),
-                project_revision: source_catalog.and_then(|catalog| catalog.project_revision()),
-                domains: AnalysisDomains::unavailable_after_syntax(),
-            };
-        }
+        Err(error) => return parse_failure_analysis(source, error, source_catalog),
     };
 
     analyze_program_with_catalog_profile(&ast, lowering_context, source_catalog, profile)
+}
+
+/// Diagnostic code of a member access whose name is still missing (`x.`),
+/// reported by [`analyze_editor_source_with_catalog`].
+pub const DIAGNOSTIC_INCOMPLETE_MEMBER_ACCESS: &str = "RunMat:IncompleteMemberAccess";
+
+/// The editor's frontend. It parses with recovery for a member access the
+/// user is still typing (`plots.` at the end of a line), so lowering, facts
+/// and the remaining diagnostics cover the rest of the file. Each recovered
+/// dot is reported as a syntax error with code
+/// [`DIAGNOSTIC_INCOMPLETE_MEMBER_ACCESS`]; the editor decides when to show
+/// it. Any other syntax error fails as in [`analyze_source_with_catalog`].
+pub fn analyze_editor_source_with_catalog(
+    source: &str,
+    compat: CompatMode,
+    lowering_context: &LoweringContext<'_>,
+    source_catalog: Option<&runmat_package::DiscoveredSourceSymbols>,
+) -> FrontendAnalysis {
+    let profile = FrontendProfile::default();
+    let recovered = match runmat_parser::parse_recovering_incomplete_members(
+        source,
+        profile.parse_profile(ParserOptions::new(compat)),
+    ) {
+        Ok(recovered) => recovered,
+        Err(error) => return parse_failure_analysis(source, error, source_catalog),
+    };
+    let mut analysis = analyze_program_with_catalog_profile(
+        &recovered.program,
+        lowering_context,
+        source_catalog,
+        profile,
+    );
+    if !recovered.incomplete_member_dots.is_empty() {
+        // The recovered program is not the authored one; nothing may run it.
+        analysis.bytecode = None;
+    }
+    for dot in recovered.incomplete_member_dots {
+        analysis.diagnostics.push(
+            HirDiagnostic::new(
+                DIAGNOSTIC_INCOMPLETE_MEMBER_ACCESS,
+                HirDiagnosticSeverity::Error,
+                "expected member name after '.'; expected identifier",
+                dot,
+            )
+            .with_primary_label("member name is missing here")
+            .with_category("syntax"),
+        );
+        analysis.diagnostic_stages.push(DiagnosticStage::Syntax);
+    }
+    analysis
+}
+
+fn parse_failure_analysis(
+    source: &str,
+    error: runmat_parser::SyntaxError,
+    source_catalog: Option<&runmat_package::DiscoveredSourceSymbols>,
+) -> FrontendAnalysis {
+    let failure = ParseFailure {
+        message: error.message,
+        position: error.position,
+        found_token: error.found_token,
+        expected: error.expected,
+    };
+    let message = parse_failure_message(&failure);
+    let span = source_position_span(source, failure.position);
+    FrontendAnalysis {
+        lowering: None,
+        mir: None,
+        facts: None,
+        semantic_facts: None,
+        diagnostics: vec![HirDiagnostic::new(
+            "RunMat:ParseError",
+            HirDiagnosticSeverity::Error,
+            message,
+            span,
+        )
+        .with_primary_label("syntax error occurs here")
+        .with_category("syntax")],
+        diagnostic_stages: vec![DiagnosticStage::Syntax],
+        parse_failure: Some(failure),
+        lowering_failure: None,
+        compile_failure: None,
+        bytecode: None,
+        resolution: Vec::new(),
+        project_revision: source_catalog.and_then(|catalog| catalog.project_revision()),
+        domains: AnalysisDomains::unavailable_after_syntax(),
+    }
 }
 
 /// Run the canonical frontend from a parsed program. Runtime compilation uses
@@ -935,6 +991,37 @@ mod tests {
             analysis.domains.name_resolution,
             AnalysisCompleteness::Unavailable
         );
+    }
+
+    #[test]
+    fn editor_frontend_recovers_a_trailing_member_dot_and_checks_the_rest() {
+        let source = "s.a = 1;\ns.\ny = definitely_missing(42);\n";
+        let analysis = analyze_editor_source_with_catalog(
+            source,
+            CompatMode::default(),
+            &LoweringContext::empty(),
+            None,
+        );
+        assert!(analysis.parse_failure.is_none());
+        assert!(analysis.lowering.is_some());
+        assert!(analysis.bytecode.is_none());
+        let incomplete: Vec<_> = analysis
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.code == DIAGNOSTIC_INCOMPLETE_MEMBER_ACCESS)
+            .collect();
+        assert_eq!(incomplete.len(), 1);
+        assert_eq!(
+            incomplete[0].primary.span.start,
+            source.find("s.\n").unwrap() + 1
+        );
+        assert!(analysis
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == DIAGNOSTIC_UNRESOLVED_FUNCTION));
+        assert_eq!(analysis.diagnostics.len(), analysis.diagnostic_stages.len());
+        // The compiler's frontend still rejects the same text.
+        assert!(analyze(source).parse_failure.is_some());
     }
 
     #[test]
