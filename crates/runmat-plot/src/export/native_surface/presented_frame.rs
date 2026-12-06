@@ -118,6 +118,9 @@ impl NativeSurfaceRenderContext {
         self.copy_presented_frame(source);
     }
 
+    // Native presenters share retained frames across threads. On wasm32 WebGPU
+    // textures are not Send or Sync, and there is only one thread.
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
     fn copy_presented_frame(&mut self, source: &wgpu::Texture) {
         let access = self.renderer.wgpu_renderer.access.clone();
         let reusable = self.presented_frame.take().filter(|frame| {

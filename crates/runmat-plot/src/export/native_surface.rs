@@ -423,6 +423,9 @@ impl NativeSurfaceRenderContext {
         camera: Option<&Camera>,
         presentation: Option<&GeometryScenePresentation>,
     ) -> Result<RenderResult, String> {
+        // Native renderers share this scene across threads. On wasm32 the WebGPU
+        // handles it can hold are not Send or Sync, and there is only one thread.
+        #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
         let scene = Arc::new(scene.clone());
         self.render_shared_geometry_scene_to_view(&scene, view, camera, presentation)
     }
@@ -567,6 +570,9 @@ impl NativeSurfaceRenderContext {
         camera: Option<&Camera>,
         presentation: Option<&GeometryScenePresentation>,
     ) -> Result<Vec<u8>, String> {
+        // Native renderers share this scene across threads. On wasm32 the WebGPU
+        // handles it can hold are not Send or Sync, and there is only one thread.
+        #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
         let scene = Arc::new(scene.clone());
         self.render_shared_geometry_scene_to_rgba(&scene, camera, presentation)
             .await
@@ -1288,11 +1294,15 @@ pub async fn render_geometry_scene_rgba_bytes_with_camera_theme_and_scale(
     theme: PlotThemeConfig,
     pixels_per_point: f32,
 ) -> Result<Vec<u8>, String> {
+    // Native renderers share this scene across threads. On wasm32 the WebGPU
+    // handles it can hold are not Send or Sync, and there is only one thread.
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+    let scene = Arc::new(scene);
     let mut context = create_headless_context(width.max(1), height.max(1)).await?;
     context.set_theme_config(theme);
     context.set_pixels_per_point(pixels_per_point);
     context
-        .render_shared_geometry_scene_to_rgba(&Arc::new(scene), Some(camera), None)
+        .render_shared_geometry_scene_to_rgba(&scene, Some(camera), None)
         .await
 }
 
@@ -1307,11 +1317,15 @@ pub async fn render_geometry_scene_rgba_bytes_with_presentation(
     pixels_per_point: f32,
     presentation: &GeometryScenePresentation,
 ) -> Result<Vec<u8>, String> {
+    // Native renderers share this scene across threads. On wasm32 the WebGPU
+    // handles it can hold are not Send or Sync, and there is only one thread.
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+    let scene = Arc::new(scene);
     let mut context = create_headless_context(width.max(1), height.max(1)).await?;
     context.set_theme_config(theme);
     context.set_pixels_per_point(pixels_per_point);
     context
-        .render_shared_geometry_scene_to_rgba(&Arc::new(scene), Some(camera), Some(presentation))
+        .render_shared_geometry_scene_to_rgba(&scene, Some(camera), Some(presentation))
         .await
 }
 
@@ -1323,6 +1337,9 @@ pub async fn render_geometry_scene_rgba_bytes_interactive_and_theme(
 ) -> Result<Vec<u8>, String> {
     let mut context = create_headless_context(width.max(1), height.max(1)).await?;
     context.set_theme_config(theme);
+    // Native renderers share this scene across threads. On wasm32 the WebGPU
+    // handles it can hold are not Send or Sync, and there is only one thread.
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
     let scene = Arc::new(scene);
     context
         .render_shared_geometry_scene_to_rgba(&scene, None, None)

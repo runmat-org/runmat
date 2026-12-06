@@ -13,6 +13,9 @@ use crate::geometry_scene::GeometryScene;
 
 impl Figure {
     /// Attach the geometry scene this figure was imported from.
+    // Native renderers share this scene across threads. On wasm32 the WebGPU
+    // handles it can hold are not Send or Sync, and there is only one thread.
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
     pub fn with_geometry_source(mut self, scene: GeometryScene) -> Self {
         self.geometry_source = Some(Arc::new(scene));
         self
