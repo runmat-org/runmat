@@ -11,7 +11,7 @@ use crate::execution::RootedValue;
 use crate::BuiltinResult;
 use runmat_types::StaticClassIdentity;
 use runmat_value::Value;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 pub(super) const FILES: StaticClassIdentity = runmat_types::standard::BUILD_FILE_COLLECTION;
 pub(super) const PATTERNS: &str = "Patterns";
@@ -248,18 +248,31 @@ pub async fn expand_file_patterns(root: &Path, patterns: &[String]) -> Vec<PathB
         } else {
             root.join(pattern)
         };
-        let text = full.to_string_lossy().into_owned();
-        let segments = text.split(['/', '\\']).collect::<Vec<_>>();
+        // The drive, share or verbatim prefix and the root are the anchor of
+        // the search, never pattern segments: the `?` of a Windows verbatim
+        // `\\?\` prefix is not a wildcard.
+        let mut anchor = PathBuf::new();
+        let mut components = full.components().peekable();
+        while let Some(component @ (Component::Prefix(_) | Component::RootDir)) =
+            components.peek().copied()
+        {
+            anchor.push(component);
+            components.next();
+        }
+        let relative = components.collect::<PathBuf>();
+        let text = relative.to_string_lossy().into_owned();
+        let segments = text
+            .split(['/', '\\'])
+            .filter(|segment| !segment.is_empty())
+            .collect::<Vec<_>>();
         let Some(first_wild) = segments.iter().position(|segment| has_wildcard(segment)) else {
             found.push(full);
             continue;
         };
-        let base = segments[..first_wild].join("/");
-        let base = if base.is_empty() && text.starts_with('/') {
-            PathBuf::from("/")
-        } else {
-            PathBuf::from(base)
-        };
+        let mut base = anchor;
+        for segment in &segments[..first_wild] {
+            base.push(segment);
+        }
         let rest = segments[first_wild..]
             .iter()
             .map(|segment| (*segment).to_owned())
@@ -328,6 +341,39 @@ mod tests {
         assert!(!matches("*.m", "a.p"));
         assert!(matches("a?c*", "abcde"));
         assert!(!matches("a?c", "ac"));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn wildcards_expand_under_a_canonical_root() {
+        // On Windows a canonical root has the verbatim `\\?\` prefix; its
+        // `?` must not act as a wildcard.
+        let folder = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(folder.path()).unwrap();
+        std::fs::create_dir_all(root.join("src").join("sub")).unwrap();
+        for name in ["a.txt", "b.txt", "c.m"] {
+            std::fs::write(root.join("src").join(name), "x").unwrap();
+        }
+        std::fs::write(root.join("src").join("sub").join("d.txt"), "x").unwrap();
+        let expand = |pattern: &str| {
+            futures::executor::block_on(expand_file_patterns(&root, &[pattern.to_owned()]))
+        };
+        assert_eq!(
+            expand("src/*.txt"),
+            [
+                root.join("src").join("a.txt"),
+                root.join("src").join("b.txt")
+            ]
+        );
+        assert_eq!(
+            expand("src/**/*.txt"),
+            [
+                root.join("src").join("a.txt"),
+                root.join("src").join("b.txt"),
+                root.join("src").join("sub").join("d.txt"),
+            ]
+        );
+        assert_eq!(expand("src/c.m"), [root.join("src").join("c.m")]);
     }
 
     #[test]

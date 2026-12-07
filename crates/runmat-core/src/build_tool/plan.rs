@@ -323,7 +323,7 @@ impl AdmittedBuildTaskFunctions {
         let root = self
             .captured
             .as_ref()
-            .and_then(|capture| capture.path.parent())
+            .and_then(|capture| capture.root.as_deref())
             .and_then(Path::to_str)
             .ok_or_else(|| authoring_error("no captured BuildFile directory"))?;
         let actions = self
@@ -642,7 +642,7 @@ impl SelectedBuildPlan {
     pub fn root_folder(&self) -> Option<&Path> {
         self.captured
             .as_ref()
-            .and_then(|captured| captured.path.parent())
+            .and_then(|captured| captured.root.as_deref())
     }
 
     /// The original BuildFile's project probe. The task runner and editable
