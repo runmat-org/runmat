@@ -3,7 +3,7 @@
   "cohort": "cad-airliner-drawing-memory",
   "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
   "measured": {
-    "source_revision": "a8ccca6fcd8ae45059cda3051c55b2da0feff571",
+    "source_revision": "1dd596831d17b90aa51cea9937a76652e979a96b",
     "target": "linux-x86_64",
     "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int)",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -28,8 +28,8 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "d6bc11fad722750ee47ba34e593640e15bb126dd242c9fa3c350385d1a5d6dd8",
-    "log_location": "design-073-int:/home/nallana/runs/r073e/cad-airliner-drawing-memory.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-a8ccca6fcd/int)",
+    "log_sha256": "b5819bf9c1038bafe65d752deed69d7e327f61bd92be67be704cf49eebbc9ec6",
+    "log_location": "design-073-int:/home/nallana/runs/r073f/cad-airliner-drawing-memory.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-1dd596831d/int)",
     "passed": 1,
     "failed": 0,
     "ignored": 0,
@@ -40,60 +40,43 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "980834e17316a2e8fd7276169d8fb356e0524c39c7e9361e61f6794f8a5bbf38",
-      "files": 27849,
+      "sha256": "66184657b254ae740f6107ba8985fb018f3a7b82afd16ab169c8e600226bb800",
+      "files": 27861,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "5abcc202c06aff033badeaa5f7321740671e786cba826c1a51bf641e04870fa2",
+        "sha256": "8f3238cbd8c6b778d19bc9e09452fd3f455dfeea94b56001d3fb20a94f0bf1d4",
         "location": "design-073-int:/home/nallana/targets/r073-receipts/release/deps/cad_airliner_drawing-c7bd797cf4e91b22"
       }
     ],
-    "test_seconds": 168.72,
+    "test_seconds": 165.86,
     "source_verification": {
       "status": "verified",
-      "revision": "a8ccca6fcd8ae45059cda3051c55b2da0feff571",
-      "files": 29162,
+      "revision": "1dd596831d17b90aa51cea9937a76652e979a96b",
+      "files": 29178,
       "before_and_after": true,
       "checks": [
         {
-          "revision": "a8ccca6fcd8ae45059cda3051c55b2da0feff571",
+          "revision": "1dd596831d17b90aa51cea9937a76652e979a96b",
           "host": "design-073-int",
-          "tracked_files": 29162,
+          "tracked_files": 29178,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-06T15:55:35Z",
+          "checked_at": "2026-12-07T05:19:42Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         },
         {
-          "revision": "a8ccca6fcd8ae45059cda3051c55b2da0feff571",
+          "revision": "1dd596831d17b90aa51cea9937a76652e979a96b",
           "host": "design-073-int",
-          "tracked_files": 29162,
+          "tracked_files": 29178,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-06T17:22:58Z",
+          "checked_at": "2026-12-07T06:42:26Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.3 qualification run on the final candidate a8ccca6fcd (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int)).",
-  "conservation": {
-    "measured_inputs": {
-      "sha256": "980834e17316a2e8fd7276169d8fb356e0524c39c7e9361e61f6794f8a5bbf38",
-      "files": 27849,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "accepted_inputs": {
-      "sha256": "17ed26d808c5c17ac402b2760d4d9d37f93a8fb9ed34a68052f02538611a33bc",
-      "files": 27849,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "reason": "Conserves the fresh 0.7.3 measurements on a8ccca6fcd across 744cc61996. 744cc61996 (waitfor in the plotting builtins' wait route, one file +13/-3): a handle that is no longer valid now returns through the Runtime-lane wait, and the Browser foreground-input error is raised only for a live handle when a Browser callback queue exists. No cohort test, example or script in the scientific inputs calls waitfor (git grep over the cohort crates, crates/runmat/tests, docs/simulation/examples, scripts and verification), and no FEA, meshing, circuit, driver-recovery or CAD drawing path reaches the plotting wait route. The fresh measurements on a8ccca6fcd stand. Also conserved across 49e83a30aa and 00f346f95e (two files). 49e83a30aa narrows the cfg on one runmat-plot unit test (native_modified_wheel_uses_original_zoom_clamps) to builds without runmat_plot_surface; no non-test code changes, and runmat-plot's unit tests are in no cohort's measured binary. 00f346f95e updates REGISTRY_SOURCE_FINGERPRINT in generated_wasm_registry.rs after the waitfor.rs change; no registry entry changes, and the file is included only for target_arch = \"wasm32\" (builtins/wasm_registry.rs), so no cohort's native build compiles it. The fresh measurements on a8ccca6fcd stand. Also conserved across d6d0e166e9 (one file, +3/-5): crates/runmat-builtins/src/catalog/inference.rs regroups its pub use re-exports into braced lists so the facade stays within its 40-line architecture bound. The same items are re-exported under the same names with the same visibility; no item, signature or non-use line changes, so the compiled crate is unchanged. The fresh measurements on a8ccca6fcd stand.",
-    "review": {
-      "path": "qualification/scientific/reviews/conservation-744cc61996.json",
-      "sha256": "d45083f4059700c32d7f97c81ddd0baec7122e5b618e1d4941fd1d5b74036922"
-    }
-  }
+  "scope": "Fresh 0.7.3 qualification run on the final candidate 1dd596831d (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int)). The run script did not record the revision; the source checks before and after the run show the tree matched 1dd596831d in every tracked file."
 }
