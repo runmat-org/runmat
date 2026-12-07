@@ -1,0 +1,23 @@
+// A rack shelf: a 6061 plate that rests on two brackets, one on each post.
+
+import { aluminum_6061 } from "../materials.module"
+
+part shelf {
+    input span : length = 560 mm
+    input depth : length = 300 mm
+    input thickness : length = 10 mm
+
+    sketch plate_s on origin.xy {
+        p1 = line(start = [-input.span / 2, -input.depth / 2], end = [input.span / 2, -input.depth / 2])
+        p2 = line(start = [input.span / 2, -input.depth / 2], end = [input.span / 2, input.depth / 2])
+        p3 = line(start = [input.span / 2, input.depth / 2], end = [-input.span / 2, input.depth / 2])
+        p4 = line(start = [-input.span / 2, input.depth / 2], end = [-input.span / 2, -input.depth / 2])
+    }
+    feature plate = extrude(profile = sketch.plate_s, distance = input.thickness)
+
+    output shelf = {
+        body = feature.plate.body
+        material = aluminum_6061
+        part_number = "RS-560-300"
+    }
+}

@@ -1,0 +1,14 @@
+// Aluminum 6061-T6: E = 68.9 GPa, nu = 0.33, yield 276 MPa. Source: ASM Aerospace Specification
+// Metals data sheet (typical values).
+material aluminum_6061 = {
+    mass_density = 2700 kg/m^3
+    elastic = { youngs_modulus = 68.9 GPa, poisson_ratio = 0.33 }
+    color = "#c7ccd4"
+}
+
+// Structural steel, S235: E = 210 GPa, nu = 0.3.
+material steel_s235 = {
+    mass_density = 7850 kg/m^3
+    elastic = { youngs_modulus = 210 GPa, poisson_ratio = 0.3 }
+    color = "#5b6068"
+}
