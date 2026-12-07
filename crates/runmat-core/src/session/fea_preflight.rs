@@ -124,19 +124,17 @@ impl CheckedFeaSessionSource {
                 static_solid_operations: operations.then_some((counts, curved_share)),
             })
         };
-        if !resolved.study.inputs.is_empty()
-            || resolved.study.assessments.iter().any(|a| {
-                matches!(
-                    a.rule,
-                    runmat_analysis_core::AssessmentRule::Function { .. }
-                )
-            })
-        {
+        if resolved.study.assessments.iter().any(|a| {
+            matches!(
+                a.rule,
+                runmat_analysis_core::AssessmentRule::Function { .. }
+            )
+        }) {
             return Ok(FeaExecutionPreflight {
                 estimate: element_estimate(None, u64::MAX, false),
                 browser_supported: false,
                 desktop_reason: Some(
-                    "Run simulations with custom input or assessment functions in the desktop app.",
+                    "Run simulations with assessment functions in the desktop app.",
                 ),
             });
         }
