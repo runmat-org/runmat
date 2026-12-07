@@ -128,7 +128,7 @@ jobs:
         platform:
           
           - release_for: windows-x86_64
-            os: runmat-gcp-windows-x64
+            os: runmat-gcp-windows-build
             target: x86_64-pc-windows-msvc
             bin: runmat.exe
             name: runmat-windows-x86_64.zip
@@ -307,6 +307,9 @@ jobs:
           RUNMAT_OCCT_LINK_MODE: dylib
         run: |
           $ErrorActionPreference = 'Stop'
+          # The dedicated build VM (448 GiB) runs no other job: use every core.
+          if ($env:RUNNER_NAME -like 'gcp-ci-windows-build-*') { $env:CARGO_BUILD_JOBS = $env:NUMBER_OF_PROCESSORS }
+          Write-Host "CARGO_BUILD_JOBS=$env:CARGO_BUILD_JOBS on $env:RUNNER_NAME"
           & ./scripts/build-runmat-with-aot-runtime.ps1 --locked --release --target "${{ matrix.platform.target }}" --bin runmat --features "blas-lapack,vendored-openssl,occt-native"
           if ($LASTEXITCODE -ne 0) { throw "separate-runtime release build failed with exit code $LASTEXITCODE" }
 
@@ -532,7 +535,7 @@ jobs:
           prerelease: false
 
   publish-crates:
-    # crates.io publication is off for v0.7.2 and v0.7.3 (owner, 2026-11-17) and resumes with 0.7.4.
+    # crates.io publication is off for v0.7.2 and v0.7.3 (nallana, 2026-11-17) and resumes with 0.7.4.
     # The job is skipped for those tags. Finalize the GitHub Release with
     # finalize-release.yml and defer_crates=true, as for v0.7.1.
     if: github.event_name == 'push' && !startsWith(github.ref_name, 'v0.7.2') && !startsWith(github.ref_name, 'v0.7.3')

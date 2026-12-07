@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { BASELINE, CI_RUN, validateDelta, validateRun, requiredJobs } from "./release-ci-checkpoint.mjs";
+import { BASELINE, CI_RUN, validateDelta, validateRun, requiredJobs, revertWindowsBuildRunner } from "./release-ci-checkpoint.mjs";
 
 const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
 const names = requiredJobs(ci, 21);
@@ -71,4 +71,22 @@ test("release publication changes preserve the complete native build job", () =>
   const base = "  build-release:\n    command: original\n  create-release:\n    name: Release\n";
   validateDelta([changed(file)], () => base, () => base + "  publish-crates:\n    runs-on: ubuntu-latest\n");
   assert.throws(() => validateDelta([changed(file)], () => base, () => base.replace("command: original", "command: changed")));
+});
+test("admits only the named macOS job as failed", () => {
+  const failed = name => jobs().map(job => job.name === name ? { ...job, conclusion: "failure" } : job);
+  validateRun({ ...run(), conclusion: "failure" }, failed("macos-tests-tooling-distributed"), names);
+  assert.throws(() => validateRun({ ...run(), conclusion: "failure" }, failed("linux-tests-language"), names));
+  const both = failed("macos-tests-tooling-distributed").map(job => job.name === "linux-tests-language" ? { ...job, conclusion: "failure" } : job);
+  assert.throws(() => validateRun({ ...run(), conclusion: "failure" }, both, names));
+  assert.throws(() => validateRun({ ...run(), conclusion: "cancelled" }, failed("macos-tests-tooling-distributed"), names));
+});
+test("admits only the exact Windows build-runner change in the native build", () => {
+  const file = ".github/workflows/release.yml";
+  const build = readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8");
+  const original = revertWindowsBuildRunner(build);
+  assert.notEqual(original, build);
+  validateDelta([changed(file)], () => original, () => build);
+  assert.throws(() => validateDelta([changed(file)], () => original, () => build.replace("NUMBER_OF_PROCESSORS", "4")));
+  assert.throws(() => validateDelta([changed(file)], () => original,
+    () => build.replace("os: runmat-gcp-windows-build", "os: runmat-gcp-windows-other")));
 });
