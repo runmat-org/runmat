@@ -211,7 +211,10 @@ async fn a_copied_frame_holds_the_rendered_scene() {
             PresentedFrame::copy_from(&access, emission, &texture, Some(frame.clone()))
         })
         .unwrap();
-    assert!(!Arc::ptr_eq(&reused, &frame), "a held frame is never overwritten");
+    assert!(
+        !Arc::ptr_eq(&reused, &frame),
+        "a held frame is never overwritten"
+    );
     drop(frame);
     let again = access
         .with_shared(|emission| {

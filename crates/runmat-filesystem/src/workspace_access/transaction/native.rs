@@ -233,7 +233,8 @@ impl Files {
                 .map_err(|_| invalid("workspace staging path escaped its root"))?;
             // Each scope opened inside the stage keeps its journal under its
             // own root. Journals are local bookkeeping, never published.
-            if self.skip_journal && crate::workspace_access::within_publication_journal(path_relative)
+            if self.skip_journal
+                && crate::workspace_access::within_publication_journal(path_relative)
             {
                 continue;
             }

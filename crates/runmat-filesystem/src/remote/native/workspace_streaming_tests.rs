@@ -113,7 +113,10 @@ async fn control(
                     page: WorkspaceManifestPage {
                         revision: REVISION,
                         entries: vec![
-                            entry(".artifacts/workspace-publications/pending.json", "journal-1"),
+                            entry(
+                                ".artifacts/workspace-publications/pending.json",
+                                "journal-1",
+                            ),
                             entry(
                                 ".artifacts/workspace-publications/records/stale/request.json",
                                 "journal-2",

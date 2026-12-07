@@ -2192,10 +2192,9 @@ impl WebRenderer {
         {
             return None;
         }
-        Some(Arc::clone(
-            self.presented_frames
-                .get_or_insert_with(|| Arc::new(std::sync::Mutex::new(None))),
-        ))
+        Some(Arc::clone(self.presented_frames.get_or_insert_with(|| {
+            Arc::new(std::sync::Mutex::new(None))
+        })))
     }
 
     fn retain_presented_frame(
@@ -3683,12 +3682,18 @@ mod surface_format_tests {
     /// present a dark axes background as mid grey.
     #[test]
     fn a_native_surface_takes_a_non_srgb_format() {
-        assert_eq!(pick_surface_format(&[Bgra8UnormSrgb, Bgra8Unorm]), Bgra8Unorm);
+        assert_eq!(
+            pick_surface_format(&[Bgra8UnormSrgb, Bgra8Unorm]),
+            Bgra8Unorm
+        );
         assert_eq!(
             pick_surface_format(&[Bgra8UnormSrgb, Rgba16Float, Rgba8Unorm]),
             Rgba8Unorm
         );
-        assert_eq!(pick_surface_format(&[Bgra8UnormSrgb, Rgba16Float]), Rgba16Float);
+        assert_eq!(
+            pick_surface_format(&[Bgra8UnormSrgb, Rgba16Float]),
+            Rgba16Float
+        );
         // A surface that offers only sRGB still gets a format.
         assert_eq!(pick_surface_format(&[Bgra8UnormSrgb]), Bgra8UnormSrgb);
         assert_eq!(pick_surface_format(&[]), Bgra8Unorm);

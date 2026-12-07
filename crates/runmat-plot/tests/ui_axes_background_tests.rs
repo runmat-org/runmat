@@ -72,12 +72,12 @@ async fn ui_axes_fill_with_the_app_container_background_in_2d_and_3d() {
         // The color app panels and grid layouts paint when BackgroundColor is unset.
         let container = theme.container_background_srgb();
         context.set_theme_config(theme);
-        let rgba = context.render_to_rgba(&app_figure(), None, None).await.unwrap();
+        let rgba = context
+            .render_to_rgba(&app_figure(), None, None)
+            .await
+            .unwrap();
         // Middle of each plot box, clear of the tick labels and titles.
-        for (name, region) in [
-            ("2-D", [120, 120, 280, 280]),
-            ("3-D", [520, 120, 680, 280]),
-        ] {
+        for (name, region) in [("2-D", [120, 120, 280, 280]), ("3-D", [520, 120, 680, 280])] {
             let share = share_of(&rgba, region, container);
             assert!(
                 share > 0.9,

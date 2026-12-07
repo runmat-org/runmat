@@ -1799,8 +1799,7 @@ impl PlotRegistryGuard<'_> {
         }) else {
             return;
         };
-        for predecessor in
-            std::iter::once(predecessor).chain(&self._extra_scene_transaction_leases)
+        for predecessor in std::iter::once(predecessor).chain(&self._extra_scene_transaction_leases)
         {
             if predecessor.figure() != scope.figure() {
                 continue;

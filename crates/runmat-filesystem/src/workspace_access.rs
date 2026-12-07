@@ -29,7 +29,9 @@ pub(crate) const PUBLICATION_JOURNAL: &str = ".artifacts/workspace-publications"
 /// Whether a scope-relative path is a publication journal or lies inside one,
 /// at any depth.
 pub(crate) fn within_publication_journal(path: &Path) -> bool {
-    let journal = Path::new(PUBLICATION_JOURNAL).components().collect::<Vec<_>>();
+    let journal = Path::new(PUBLICATION_JOURNAL)
+        .components()
+        .collect::<Vec<_>>();
     path.components()
         .collect::<Vec<_>>()
         .windows(journal.len())

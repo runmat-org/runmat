@@ -312,7 +312,9 @@ mod tests {
             !owner.retire_indeterminate_for_new_command(),
             "a healthy session keeps its registrations"
         );
-        owner.abandon_started_callback_for_testing(selected()).unwrap();
+        owner
+            .abandon_started_callback_for_testing(selected())
+            .unwrap();
         assert_eq!(
             futures::executor::block_on(owner.process())
                 .unwrap_err()
@@ -328,9 +330,8 @@ mod tests {
             Some("RunMat:graphics:CallbackIndeterminate")
         );
         let calls = Rc::new(Cell::new(0));
-        let earlier: Rc<GraphicsCallbackResponder> = Rc::new(|_| {
-            Box::pin(async { Ok(GraphicsCallbackResult::Completed) })
-        });
+        let earlier: Rc<GraphicsCallbackResponder> =
+            Rc::new(|_| Box::pin(async { Ok(GraphicsCallbackResult::Completed) }));
         assert!(owner
             .register_response(selected(), 7, GraphicsCallbackKind::PanActionPre, earlier)
             .is_err());
@@ -359,7 +360,10 @@ mod tests {
             assert_eq!(calls.get(), expected);
         }
         assert!(!owner.retire_indeterminate_for_new_command());
-        assert!(ingress.is_live(), "the new command's callback stays registered");
+        assert!(
+            ingress.is_live(),
+            "the new command's callback stays registered"
+        );
     }
 
     #[test]

@@ -1122,8 +1122,7 @@ pub(crate) mod wasm {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn same_theme(a: &PlotThemeConfig, b: &PlotThemeConfig) -> bool {
-        a.variant == b.variant
-            && serde_json::to_value(a).ok() == serde_json::to_value(b).ok()
+        a.variant == b.variant && serde_json::to_value(a).ok() == serde_json::to_value(b).ok()
     }
 
     fn apply_theme_to_surfaces(theme: &PlotThemeConfig) -> BuiltinResult<()> {

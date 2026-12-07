@@ -123,11 +123,12 @@ impl PresentedFrame {
                 access: access.clone(),
             })
         });
-        let mut encoder = emission
-            .device()
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("retain native frame"),
-            });
+        let mut encoder =
+            emission
+                .device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("retain native frame"),
+                });
         encoder.copy_texture_to_texture(
             crate::wgpu_compat::TexelCopyTextureInfo {
                 texture: source,
@@ -180,9 +181,8 @@ impl NativeSurfaceRenderContext {
     fn copy_presented_frame(&mut self, source: &wgpu::Texture) {
         let access = self.renderer.wgpu_renderer.access.clone();
         let reusable = self.presented_frame.take();
-        let retained = access.with_shared(|emission| {
-            PresentedFrame::copy_from(&access, emission, source, reusable)
-        });
+        let retained = access
+            .with_shared(|emission| PresentedFrame::copy_from(&access, emission, source, reusable));
         // A gate failure leaves no stale frame: readers must not observe it.
         self.presented_frame = retained.ok();
     }

@@ -1749,7 +1749,11 @@ fn app_callbacks_that_plot_into_their_figure_run_on_every_gesture() {
             let control_selection = selected(control.value());
             let scene = {
                 let guard = registry();
-                control_selection.validate(&guard).unwrap().scene_lease.clone()
+                control_selection
+                    .validate(&guard)
+                    .unwrap()
+                    .scene_lease
+                    .clone()
             };
             let event = GraphicsCallbackHostEvent {
                 figure: handle.as_u32(),
@@ -1772,7 +1776,13 @@ fn app_callbacks_that_plot_into_their_figure_run_on_every_gesture() {
             assert!(ingress.is_live());
         }
         assert_eq!(
-            read(Some(&runtime), &selected(control.value()), Some("Text"), "test").unwrap(),
+            read(
+                Some(&runtime),
+                &selected(control.value()),
+                Some("Text"),
+                "test"
+            )
+            .unwrap(),
             Value::string("run 3")
         );
 
@@ -1826,7 +1836,11 @@ fn app_callbacks_that_plot_into_their_figure_run_on_every_gesture() {
             let popup_selection = selected(popup.value());
             let scene = {
                 let guard = registry();
-                popup_selection.validate(&guard).unwrap().scene_lease.clone()
+                popup_selection
+                    .validate(&guard)
+                    .unwrap()
+                    .scene_lease
+                    .clone()
             };
             let payload = GraphicsCallbackRolePayload::AppButton {
                 figure: popup_selection.figure_receiver().clone(),
