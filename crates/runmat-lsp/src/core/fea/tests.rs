@@ -472,6 +472,29 @@ fn a_study_reads_a_sibling_folder_inside_the_project_root() {
 }
 
 #[test]
+fn a_double_slash_import_starts_at_the_project_root() {
+    let (_temporary, project, study) = project_with_study_folder();
+    std::fs::write(
+        project.join("runmat.toml"),
+        "[package]\nname = \"rack\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let source = "import { steel } from \"//materials.module\"\n";
+    // The Desktop opens the project's folder; without a workspace root the project's folder
+    // is the source root as well.
+    let none: &[PathBuf] = &[];
+    for roots in [std::slice::from_ref(&project), none] {
+        let analysis = check_in_roots(source, &study, roots).unwrap();
+        assert!(
+            import_codes(&analysis, source).is_empty(),
+            "{:#?}",
+            analysis.diagnostics(source)
+        );
+        assert!(imports_steel(&analysis));
+    }
+}
+
+#[test]
 fn a_study_cannot_read_above_the_project_root() {
     let (_temporary, project, study) = project_with_study_folder();
     let source = "import { steel } from \"../../outside.module\"\n";

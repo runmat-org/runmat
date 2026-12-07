@@ -11,6 +11,7 @@
 
 use super::{folder_of, is_file_path, join, kind_of_file, normalize, ModuleScope};
 use crate::scope::edit_distance;
+use runmat_language::semantic::workspace_path;
 use std::collections::BTreeSet;
 
 /// `"a"` or `"an"` before `word`.
@@ -97,14 +98,20 @@ impl ModuleScope {
         }
     }
 
+    /// The project root (`//`) seen from `folder`: the outermost folder at or above it that
+    /// holds a `runmat.toml`.
+    pub fn project_root(&self, folder: &str) -> Option<String> {
+        workspace_path::project_root(folder, |marker| self.manifests.contains(marker))
+    }
+
     /// The workspace path a `from` path names, seen from `folder`: `//` is the project root, a
     /// leading `/` the workspace root, anything else is relative to `folder`.
     pub(super) fn path_of(&self, folder: &str, from: &str) -> Result<String, String> {
-        if let Some(rest) = from.strip_prefix("//") {
-            let root = self.root.as_deref().ok_or_else(|| {
+        if let Some(rest) = workspace_path::project_root_relative(from) {
+            let root = self.project_root(folder).ok_or_else(|| {
                 format!("`{from}` is root-relative, and no runmat.toml marks the project root")
             })?;
-            return Ok(join(root, rest));
+            return Ok(join(&root, rest));
         }
         Ok(if from.starts_with('/') {
             normalize(from)

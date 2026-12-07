@@ -388,20 +388,32 @@ pub fn is_fea_uri(uri: &Url) -> bool {
     uri.path().to_ascii_lowercase().ends_with(".fea")
 }
 
-/// The folder a study's relative paths (`import … from`, `file =`) may reach: the deepest
-/// workspace root that holds the study, else the enclosing project's folder, else the root of
-/// the study's filesystem. The last case matches the runtime check, whose source root is the
-/// provider root; a document never narrows the root to its own folder.
+/// The folder a study's relative paths (`import … from`, `file =`) may reach: the project root
+/// (the outermost folder above the study holding a `runmat.toml`, which `//` paths start at,
+/// as in design files), else the deepest workspace root that holds the study, else the
+/// enclosing project's folder, else the root of the study's filesystem. The last case matches
+/// the runtime check, whose source root is the provider root; a document never narrows the
+/// root to its own folder.
 pub(crate) fn fea_source_root(
     path: &Path,
     workspace_roots: &[PathBuf],
     project: Option<&super::project::ProjectContext>,
 ) -> PathBuf {
-    workspace_roots
-        .iter()
-        .filter(|root| path.starts_with(root))
-        .max_by_key(|root| root.components().count())
-        .cloned()
+    path.parent()
+        .and_then(|folder| {
+            runmat_language::semantic::workspace_path::project_root(
+                &folder.to_string_lossy().replace('\\', "/"),
+                |manifest| Path::new(manifest).is_file(),
+            )
+        })
+        .map(PathBuf::from)
+        .or_else(|| {
+            workspace_roots
+                .iter()
+                .filter(|root| path.starts_with(root))
+                .max_by_key(|root| root.components().count())
+                .cloned()
+        })
         .or_else(|| {
             project.and_then(|project| project.manifest_path().parent().map(Path::to_path_buf))
         })
