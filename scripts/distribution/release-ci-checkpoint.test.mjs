@@ -6,18 +6,24 @@ import { BASELINE, CI_RUN, validateDelta, validateRun, requiredJobs } from "./re
 const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
 const names = requiredJobs(ci, 21);
 const run = () => ({ id: CI_RUN, head_sha: BASELINE, head_repository: { full_name: "runmat-org/runmat" },
-  head_branch: "main", event: "push", path: ".github/workflows/ci.yml", status: "completed", conclusion: "success" });
+  head_branch: "dev", event: "workflow_dispatch", path: ".github/workflows/ci.yml", status: "completed", conclusion: "success" });
 const jobs = () => names.map(name => ({ name, status: "completed", conclusion: "success" }));
 const changed = path => ({ path, beforeMode: "100644", afterMode: "100644" });
 
 test("requires the complete successful cross-platform checkpoint", () => {
-  assert.equal(names.length, 30);
+  assert.equal(names.length, 25);
   validateRun(run(), jobs(), names);
   for (const change of [{ status: "in_progress" }, { conclusion: "failure" }, { head_sha: "a".repeat(40) },
-    { head_branch: "dev" }, { event: "pull_request" }, { head_repository: { full_name: "other/runmat" } },
+    { head_branch: "main" }, { event: "push" }, { event: "pull_request" }, { head_repository: { full_name: "other/runmat" } },
     { path: ".github/workflows/other.yml" }, { id: CI_RUN + 1 }]) {
     assert.throws(() => validateRun({ ...run(), ...change }, jobs(), names));
   }
+});
+test("admits only the two push-only jobs as skipped", () => {
+  const skipped = name => ({ name, status: "completed", conclusion: "skipped" });
+  validateRun(run(), [...jobs(), skipped("Cross build ${{ matrix.platform.release_for }}"), skipped("runtime-artifacts-ready")], names);
+  assert.throws(() => validateRun(run(), [...jobs(), skipped("other-job")], names));
+  assert.throws(() => validateRun(run(), [...jobs(), { ...skipped("runtime-artifacts-ready"), conclusion: "failure" }], names));
 });
 test("rejects missing, duplicate, skipped and failed jobs", () => {
   assert.throws(() => validateRun(run(), jobs().slice(1), names));

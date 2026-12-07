@@ -4,8 +4,11 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 
-export const BASELINE = "b218f8ad66dcb1def5fab80875c8c6f7b05940ce";
-export const CI_RUN = 44870312552;
+// 0.7.3: the full CI run dispatched on dev at the release commit (owner, 2026-12-07).
+// A dispatched run skips the push-only cross builds and runtime-artifacts-ready;
+// the Release workflow builds the four native products itself.
+export const BASELINE = "aa3530f1830831554b3a0566dbfe020fd0b0ab6c";
+export const CI_RUN = 47817606522;
 const REPOSITORY = "runmat-org/runmat";
 const COHORTS = ["authored-cli-physics", "driver-recovery-physics", "circuit-large-board-performance", "cad-airliner-drawing-memory"];
 const MANIFESTS = new Set(["crates/runmat-cad/wasm/Cargo.toml", "crates/runmat-design-tools/Cargo.toml"]);
@@ -53,22 +56,25 @@ export function validateDelta(changes, before, after) {
   }
 }
 
-// The baseline CI run's matrix had 17 groups; verifyCheckpoint() reads the
+// The baseline CI run's matrix has 21 groups; verifyCheckpoint() reads the
 // baseline's ci.yml. Tests pass the current workflow's group count.
-export function requiredJobs(ci, expectedGroups = 17) {
+export function requiredJobs(ci, expectedGroups = 21) {
   const groups = [...ci.matchAll(/^            name: ([a-z][a-z0-9-]+)\s*$/gm)].map(match => match[1]);
   assert.equal(groups.length, expectedGroups, "Unexpected baseline test matrix");
-  return [...groups, "changes", "distribution-contracts", "Verify committed scientific qualification", "docs-lint",
-    "Cross build macos-aarch64", "Cross build macos-x86_64", "Cross build linux-x86_64", "Cross build windows-x86_64",
-    "runtime-artifacts-ready"];
+  return [...groups, "changes", "distribution-contracts", "Verify committed scientific qualification", "docs-lint"];
 }
 
-export function validateRun(run, jobs, expected) {
+// Push-only jobs a dispatched run reports as skipped; nothing else may be skipped.
+const PUSH_ONLY = new Set(["Cross build ${{ matrix.platform.release_for }}", "runtime-artifacts-ready"]);
+export const dispatchedJobs = jobs => jobs.filter(job => !(PUSH_ONLY.has(job.name) && job.conclusion === "skipped"));
+
+export function validateRun(run, allJobs, expected) {
+  const jobs = dispatchedJobs(allJobs);
   assert.equal(run.id, CI_RUN, "Wrong CI run");
   assert.equal(run.head_sha, BASELINE, "CI source does not match the qualified checkpoint");
   assert.equal(run.head_repository?.full_name, REPOSITORY, "CI ran on a different repository");
-  assert.equal(run.event, "push", "CI was not the main push qualification");
-  assert.equal(run.head_branch, "main", "CI was not the main qualification");
+  assert.equal(run.event, "workflow_dispatch", "CI was not the full dispatched qualification");
+  assert.equal(run.head_branch, "dev", "CI was not the dev qualification");
   assert.equal(run.path, ".github/workflows/ci.yml", "Unexpected CI workflow");
   assert.equal(run.status, "completed", "CI is not finished");
   assert.equal(run.conclusion, "success", "CI did not pass");
@@ -108,13 +114,14 @@ export function verifyCheckpoint() {
     if (response.jobs.length < 100) break;
   }
   validateRun(run, jobs, requiredJobs(ci));
+  const accepted = dispatchedJobs(jobs);
   const proof = { schema_version: 1, source_revision: source, source_tree: git("rev-parse", "HEAD^{tree}").trim(),
     baseline_revision: BASELINE, ci_run: CI_RUN, ci_attempt: run.run_attempt, ci_url: run.html_url,
     changed_paths: changed.map(change => change.path),
-    jobs: jobs.map(job => ({ id: job.id, name: job.name, conclusion: job.conclusion, url: job.html_url })),
+    jobs: accepted.map(job => ({ id: job.id, name: job.name, conclusion: job.conclusion, url: job.html_url })),
     scope: "Passing full baseline CI; executable source, dependencies, features and native build policy unchanged. Release publication tooling and publish metadata are checked separately." };
   fs.writeFileSync("release-ci-checkpoint.json", JSON.stringify(proof, null, 2) + "\n");
-  console.log(`Verified ${jobs.length} successful CI jobs at ${BASELINE}; ${changed.length} publication-only paths at ${source}.`);
+  console.log(`Verified ${accepted.length} successful CI jobs at ${BASELINE}; ${changed.length} publication-only paths at ${source}.`);
   return proof;
 }
 
