@@ -7712,3 +7712,6 @@ fn control_wait_satisfied(wait: &mut PendingControlWait<'_>) -> bool {
         std::task::Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
     )
 }
+
+#[path = "tests/grid_axes_replot.rs"]
+mod grid_axes_replot;
