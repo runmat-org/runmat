@@ -115,6 +115,8 @@ RunMat 0.7.3 lets you write parts, assemblies, drawings, circuits, board layouts
   ```
 
   The loaded array has the right size and field names; only the values sit on the wrong elements, and the regrouping moves each one back. A struct array nested in a field or cell has the same fault: repair the array that holds it first, then repair the nested array with the same steps, for example `t(1).inner` after `t`.
+* On Windows, piping `runmat run` output to another program (for example `runmat run job.m | more`) no longer waits forever: the background execution helper no longer keeps the command's output pipe open.
+* Studies whose inputs have default values now run in the browser, the same as on the desktop.
 
 ### Desktop
 
@@ -135,6 +137,8 @@ RunMat 0.7.3 lets you write parts, assemblies, drawings, circuits, board layouts
 * In drawings, Edit reopens GD&T frames, datums, datum targets, surface finishes and toleranced dimensions from the part's annotations, and ordinate, baseline and chain dimensions. Confirm updates the part and the drawing in one change.
 * Delete removes a drawing sheet. Model edges can be selected on a sheet before a command starts.
 * In part and assembly commands, a preselected item fills a selection field that appears only after you choose an option. Commands that need several picks say how many.
+* `runmat fmt` changes only layout in design files: imports, aliases, field order and quoted text are kept exactly as written.
+* `//` paths resolve from the project root (the outermost folder holding `runmat.toml`) in the command line, in design `use` and in `.fea` imports.
 
 ### Documentation
 
