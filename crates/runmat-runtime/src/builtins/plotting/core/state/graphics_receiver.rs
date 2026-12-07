@@ -4665,12 +4665,9 @@ mod tests {
                 // Each selection resolves the item against the Figure's
                 // current scene, as the presented bar does.
                 let select = || {
-                    super::super::super::properties::select_graphics_property(
-                        item.value(),
-                        "test",
-                    )
-                    .unwrap()
-                    .unwrap()
+                    super::super::super::properties::select_graphics_property(item.value(), "test")
+                        .unwrap()
+                        .unwrap()
                 };
                 *opening_context.borrow_mut() = Some(select().receiver().clone());
                 for selected in 1..=3_usize {
@@ -4688,8 +4685,9 @@ mod tests {
                             payload,
                         )
                         .unwrap();
-                    futures::executor::block_on(queue.process())
-                        .unwrap_or_else(|error| panic!("{property} selection {selected}: {error:?}"));
+                    futures::executor::block_on(queue.process()).unwrap_or_else(|error| {
+                        panic!("{property} selection {selected}: {error:?}")
+                    });
                     assert_eq!(
                         futures::executor::block_on(ticket),
                         Ok(GraphicsCallbackResult::Completed),
