@@ -678,8 +678,11 @@ assert(inspection.ReadOnly && strcmp(inspection.RootFolder, fileparts(plan.RootF
     std::fs::write(&name_definition, r#"<Info Name="bad & entity"/>"#).unwrap();
     let invalid_name = run(&["--tasks", "--matlab-project-file", project_arg]);
     assert_eq!(invalid_name.status.code(), Some(1), "{invalid_name:#?}");
-    assert!(String::from_utf8_lossy(&invalid_name.stderr)
-        .contains("the selected Project has no verified name record"));
+    assert!(
+        String::from_utf8_lossy(&invalid_name.stderr)
+            .contains("the selected Project has no verified name record"),
+        "{invalid_name:#?}"
+    );
     std::fs::write(&name_definition, name_bytes).unwrap();
     let inspected = run(&["--tasks", "--matlab-project-file", project_arg]);
     assert!(inspected.status.success(), "{inspected:#?}");

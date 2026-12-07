@@ -614,8 +614,11 @@ impl SelectedMatlabProject {
             }
             Arc::downgrade(&inspection.proof)
         };
-        let text = properties
-            .root_folder
+        // RootFolder uses the ordinary host spelling, like the Plan's
+        // RootFolder: on Windows the captured root is canonical and carries
+        // the verbatim \\?\ prefix.
+        let root_folder = runmat_filesystem::ordinary_host_path(properties.root_folder);
+        let text = root_folder
             .to_str()
             .ok_or_else(|| unavailable("the selected Project root folder is not valid UTF-8"))?;
         let backing = ObjectInstance::new(MATLAB_PROJECT).with_matlab_project_inspection(
@@ -984,7 +987,7 @@ mod tests {
                     .read_matlab_project_inspection_member(receiver, "RootFolder")
                     .unwrap()
                     .string_text(),
-                local.root().to_str()
+                runmat_filesystem::ordinary_host_path(local.root()).to_str()
             );
             assert_eq!(
                 standalone
