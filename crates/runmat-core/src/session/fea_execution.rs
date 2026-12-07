@@ -136,16 +136,14 @@ impl CheckedFeaSessionSource {
                 "Run this simulation group in the desktop app.",
             ));
         };
-        if !resolved.study.inputs.is_empty()
-            || resolved.study.assessments.iter().any(|assessment| {
-                matches!(
-                    assessment.rule,
-                    runmat_analysis_core::AssessmentRule::Function { .. }
-                )
-            })
-        {
+        if resolved.study.assessments.iter().any(|assessment| {
+            matches!(
+                assessment.rule,
+                runmat_analysis_core::AssessmentRule::Function { .. }
+            )
+        }) {
             return Err(FeaStudyPreparationError::RequiresDesktop(
-                "Run simulations with custom input or assessment functions in the desktop app.",
+                "Run simulations with assessment functions in the desktop app.",
             ));
         }
         let realized = resolved
