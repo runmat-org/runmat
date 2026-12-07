@@ -5,7 +5,7 @@
 <h1 align="center">RunMat</h1>
 
 <p align="center">
-  <strong>Design compiler for math, simulation, geometry and circuits.</strong>
+  <strong>Compiler for math, simulation, geometry and circuits.</strong>
 </p>
 
 <p align="center">
