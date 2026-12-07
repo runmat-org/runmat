@@ -1,0 +1,56 @@
+{
+ "schema_version": 1,
+ "measured_inputs": {
+  "sha256": "66184657b254ae740f6107ba8985fb018f3a7b82afd16ab169c8e600226bb800",
+  "files": 27861,
+  "encoding": "git-mode-type-blob-path-tuples-v1"
+ },
+ "accepted_inputs": {
+  "sha256": "e7cf953bd3f9a32974165fb27ef3a622c4244f0e55ac46253de234934f94ff12",
+  "files": 27861,
+  "encoding": "git-mode-type-blob-path-tuples-v1"
+ },
+ "cohorts": [
+  "authored-cli-physics",
+  "cad-airliner-drawing-memory",
+  "circuit-large-board-performance",
+  "driver-recovery-physics"
+ ],
+ "changed_inputs": [
+  {
+   "path": "crates/runmat-cli/tests/test_command.rs",
+   "before": [
+    "100644",
+    "blob",
+    "eb3209e490ad2607ae6923c1a8182cd2b87b759e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "e7279c7a91df9c7161667ed9e85f17bc6107d158"
+   ],
+   "reason": "e821028aa3: one assertion message in a buildtool CLI test now prints the run output; the test is in no cohort's measured binary."
+  },
+  {
+   "path": "crates/runmat-runtime/src/context/matlab_project.rs",
+   "before": [
+    "100644",
+    "blob",
+    "40ca611b1be087e286cf00910f8669ef43673fd4"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7ca11fdb453500a8652bb3c2c5f5ee84c03d35d6"
+   ],
+   "reason": "e821028aa3: Project inspection RootFolder uses ordinary_host_path, which changes only Windows verbatim (\\\\?\\) paths; identical on the Linux/macOS measurement hosts; no cohort reaches MATLAB Project inspection."
+  }
+ ],
+ "qualification_evidence": [
+  {
+   "path": "qualification/scientific/evidence/conservation-e821028aa3.json",
+   "sha256": "fec5cb3967832dcb5959f68ef5615142b8a726bfd82c8e93c601361046d75b66"
+  }
+ ],
+ "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand."
+}
