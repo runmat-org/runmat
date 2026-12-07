@@ -1,0 +1,22 @@
+// A rack post: 40 x 40 mm steel bar, 900 mm tall, standing on the floor at the origin.
+
+import { steel_s235 } from "../materials.module"
+
+part post {
+    input height : length = 900 mm
+    input size : length = 40 mm
+
+    sketch section_s on origin.xy {
+        s1 = line(start = [-input.size, -input.size / 2], end = [0 mm, -input.size / 2])
+        s2 = line(start = [0 mm, -input.size / 2], end = [0 mm, input.size / 2])
+        s3 = line(start = [0 mm, input.size / 2], end = [-input.size, input.size / 2])
+        s4 = line(start = [-input.size, input.size / 2], end = [-input.size, -input.size / 2])
+    }
+    feature bar = extrude(profile = sketch.section_s, distance = input.height)
+
+    output post = {
+        body = feature.bar.body
+        material = steel_s235
+        part_number = "RP-40-900"
+    }
+}

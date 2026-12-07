@@ -34,7 +34,11 @@ pub fn resolve_logical_path(
     if imported.contains('\\') {
         return Err(LogicalPathError::PlatformSeparator);
     }
-    if imported.starts_with('/') || imported.starts_with("//") {
+    // `//` is the project root, as in design files
+    // (`crate::semantic::workspace_path::project_root_relative`). A study is checked with its
+    // project's folder as its source root, so the project root is the source root.
+    let project_rooted = crate::semantic::workspace_path::project_root_relative(imported);
+    if project_rooted.is_none() && imported.starts_with('/') {
         return Err(LogicalPathError::Absolute);
     }
 
@@ -43,9 +47,14 @@ pub fn resolve_logical_path(
     if !has_prefix(&referrer, &root) {
         return Err(LogicalPathError::EscapesRoot);
     }
-    let mut base = referrer;
-    base.pop();
-    let resolved = normalize(imported, &base)?;
+    let resolved = match project_rooted {
+        Some(rest) => normalize(rest, &root)?,
+        None => {
+            let mut base = referrer;
+            base.pop();
+            normalize(imported, &base)?
+        }
+    };
     if !has_prefix(&resolved, &root) {
         return Err(LogicalPathError::EscapesRoot);
     }
@@ -98,6 +107,34 @@ mod tests {
                 .unwrap()
                 .as_str(),
             "materials/steel.fea"
+        );
+    }
+
+    #[test]
+    fn a_double_slash_path_starts_at_the_project_root() {
+        let root = LogicalSourcePath::new("project").unwrap();
+        let source = LogicalSourcePath::new("project/rack/shelf_loads.fea").unwrap();
+        assert_eq!(
+            resolve_logical_path(&root, &source, "//bracket/load_check.fea")
+                .unwrap()
+                .as_str(),
+            "project/bracket/load_check.fea"
+        );
+        let top = LogicalSourcePath::root();
+        let source = LogicalSourcePath::new("rack/shelf_loads.fea").unwrap();
+        assert_eq!(
+            resolve_logical_path(&top, &source, "//bracket/load_check.fea")
+                .unwrap()
+                .as_str(),
+            "bracket/load_check.fea"
+        );
+        assert_eq!(
+            resolve_logical_path(&top, &source, "//../outside.fea"),
+            Err(LogicalPathError::EscapesRoot)
+        );
+        assert_eq!(
+            resolve_logical_path(&top, &source, "/bracket/load_check.fea"),
+            Err(LogicalPathError::Absolute)
         );
     }
 

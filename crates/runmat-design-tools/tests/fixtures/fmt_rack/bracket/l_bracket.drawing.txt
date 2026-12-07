@@ -1,0 +1,60 @@
+// The shelf bracket's detail drawing at 2:1 on A3, third-angle projection: the front view with
+// the plate thickness and the upright's height, the plan view with the base's length and width,
+// and an isometric.
+import { l_bracket } from "./l_bracket.part"
+
+drawing l_bracket {
+    format a3 = {
+        size = iso(name = A3)
+        title_block = [
+            { label = Title, source = literal(text = "Shelf bracket") },
+            { label = "Part number", source = property(name = part_number) },
+            { label = Material, source = property(name = material) },
+            { label = Scale, source = scale() },
+            { label = Sheet, source = sheet_number() },
+            { label = Rev, source = revision() },
+        ]
+    }
+
+    sheet s1 {
+        format = a3
+        scale = 2/1
+        projection = third_angle
+
+        view front = standard(orientation = front, model = l_bracket, at = [130, 110] mm, display = hidden_lines)
+        view top = projected(
+            from = front,
+            direction = up,
+            model = l_bracket,
+            at = [130, 220] mm,
+            display = hidden_lines,
+        )
+        view iso = standard(orientation = isometric, model = l_bracket, at = [310, 165] mm, display = visible_lines)
+
+        table revisions = revision(
+            rows = [{ rev = "A", description = "Initial release", date = "2026-12-06", by = "RunMat" }],
+            at = [290, 260] mm,
+        )
+    }
+
+    annotation thickness = dimension(
+        style = linear,
+        references = [feature.base.face.start, feature.base.face.end],
+        view = front,
+    )
+    annotation upright_height = dimension(
+        style = linear,
+        references = [feature.base.face.start, feature.upright.face.side(upright_s.u3)],
+        view = front,
+    )
+    annotation base_length = dimension(
+        style = linear,
+        references = [feature.upright.face.start, feature.base.face.side(base_s.b2)],
+        view = top,
+    )
+    annotation base_width = dimension(
+        style = linear,
+        references = [feature.base.face.side(base_s.b1), feature.base.face.side(base_s.b3)],
+        view = top,
+    )
+}

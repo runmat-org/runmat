@@ -37,8 +37,8 @@ pub fn project_root(file: &Path) -> PathBuf {
         .to_path_buf()
 }
 
-/// Every design file under `dir`, keyed by [`source_path`]. Hidden folders,
-/// `target` and `node_modules` are skipped.
+/// Every design file under `dir`, and every `runmat.toml` (the project roots `//` paths start
+/// at), keyed by [`source_path`]. Hidden folders, `target` and `node_modules` are skipped.
 pub fn read_workspace(dir: &Path) -> Files {
     let mut files = Files::new();
     walk(dir, &mut files, 0);
@@ -57,7 +57,9 @@ fn walk(dir: &Path, files: &mut Files, depth: usize) {
         }
         if p.is_dir() && depth < 12 {
             walk(&p, files, depth + 1);
-        } else if DESIGN_EXTENSIONS.iter().any(|x| name.ends_with(x)) {
+        } else if DESIGN_EXTENSIONS.iter().any(|x| name.ends_with(x))
+            || name == runmat_language::semantic::workspace_path::PROJECT_MANIFEST
+        {
             if let Ok(text) = std::fs::read_to_string(&p) {
                 files.insert(source_path(&p), text);
             }
@@ -152,6 +154,36 @@ mod tests {
             )
             .is_err());
         }
+    }
+
+    #[test]
+    fn the_workspace_reads_runmat_toml_so_double_slash_paths_resolve() {
+        let dir = std::env::temp_dir().join(format!("runmat-root-paths-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("rack")).unwrap();
+        std::fs::create_dir_all(dir.join("bracket")).unwrap();
+        std::fs::write(dir.join("runmat.toml"), "[package]\nname = \"rack\"\n").unwrap();
+        std::fs::write(dir.join("bracket/l_bracket.part"), "part l_bracket {\n}\n").unwrap();
+        let assembly = "import { l_bracket } from \"//bracket\"\n\nassembly rack {\n    instance a : l_bracket\n}\n";
+        let file = dir.join("rack/rack.assembly");
+        std::fs::write(&file, assembly).unwrap();
+
+        let base = super::project_root(&file);
+        let files = read_workspace(&base);
+        let manifest = source_path(&base.join("runmat.toml"));
+        assert!(files.contains_key(&manifest), "{:?}", files.keys());
+        let path = source_path(&file);
+        let scope = runmat_cad_wasm::runtime::module_scope(&path, assembly, &files);
+        let parsed = runmat_cad::syntax::parse_assembly_in(&path, assembly, &scope);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let doc = parsed.document.unwrap();
+        assert_eq!(
+            doc.occurrences[0].source.definition.file.as_str(),
+            source_path(&base.join("bracket/l_bracket.part"))
+        );
+        // Formatting resolves it the same way and keeps the import as written.
+        let formatted = crate::format::format_design(&path, assembly, &files).unwrap();
+        assert!(formatted.contains("from \"//bracket\""), "{formatted}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

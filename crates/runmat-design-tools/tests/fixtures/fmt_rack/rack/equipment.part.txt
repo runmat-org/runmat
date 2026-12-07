@@ -1,0 +1,17 @@
+// An equipment unit as a plain box, sitting on a shelf. Its weight is set in shelf_loads.fea.
+
+part equipment {
+    input width : length = 400 mm
+    input depth : length = 250 mm
+    input height : length = 200 mm
+
+    sketch footprint_s on origin.xy {
+        f1 = line(start = [-input.width / 2, -input.depth / 2], end = [input.width / 2, -input.depth / 2])
+        f2 = line(start = [input.width / 2, -input.depth / 2], end = [input.width / 2, input.depth / 2])
+        f3 = line(start = [input.width / 2, input.depth / 2], end = [-input.width / 2, input.depth / 2])
+        f4 = line(start = [-input.width / 2, input.depth / 2], end = [-input.width / 2, -input.depth / 2])
+    }
+    feature box = extrude(profile = sketch.footprint_s, distance = input.height)
+
+    output equipment = { body = feature.box.body, part_number = "EQ-UNIT" }
+}

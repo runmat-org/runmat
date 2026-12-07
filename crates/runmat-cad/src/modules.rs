@@ -137,8 +137,11 @@ pub fn scan(path: &str, text: &str) -> FileHeader {
 #[derive(Clone, Debug, Default)]
 pub struct ModuleScope {
     pub scope: ProjectScope,
-    /// The project root (`//`): the outermost folder holding a `runmat.toml`.
+    /// The outermost folder holding a `runmat.toml` in the whole workspace. A file's own `//`
+    /// is the outermost one above it ([`workspace_path::project_root`]).
     pub root: Option<String>,
+    /// The workspace's `runmat.toml` files, which mark project roots.
+    manifests: BTreeSet<String>,
     /// Each design file's declared `(kind, name)` pairs.
     pub declared: BTreeMap<String, Vec<(String, String)>>,
     /// Folder-to-folder edges from occurrence `use` lines, for the cycle check.
@@ -159,6 +162,7 @@ impl ModuleScope {
         for (path, text) in files {
             let folder = folder_of(path).to_string();
             if path.ends_with("/runmat.toml") || path == "runmat.toml" {
+                s.manifests.insert(normalize(path));
                 roots.push(folder);
                 continue;
             }
@@ -785,12 +789,21 @@ pub fn dependencies(path: &str, text: &str) -> Vec<String> {
 /// The folder listings (`<folder>/`) and files a `from` names, seen from the file `doc`: the
 /// folder of a path (`./cabin`, `../wing`), the file of a file path (`../arm.part`), or each
 /// `+package` folder a package can be in, from `doc`'s folder up to the workspace root. An alias
-/// names a folder the file's own `use` line lists; a root path (`//lib`) names none.
+/// names a folder the file's own `use` line lists. A root path (`//lib`) names every
+/// `runmat.toml` above `doc` and, under each of those folders, what the rest of the path names,
+/// since the outermost `runmat.toml` the host finds decides the root.
 pub fn from_listings(doc: &str, from: &str) -> Vec<String> {
     let folder = folder_of(doc);
     let listing = |f: String| if f.ends_with('/') { f } else { format!("{f}/") };
-    if from.starts_with("//") {
-        return Vec::new();
+    if let Some(rest) = runmat_language::semantic::workspace_path::project_root_relative(from) {
+        return runmat_language::semantic::workspace_path::project_root_markers(folder)
+            .into_iter()
+            .flat_map(|(root, marker)| {
+                let at = join(&root, rest);
+                let named = if is_file_path(rest) { at } else { listing(at) };
+                [marker, named]
+            })
+            .collect();
     }
     if is_file_path(from) {
         return vec![if from.starts_with('/') {

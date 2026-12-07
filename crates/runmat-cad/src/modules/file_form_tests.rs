@@ -140,3 +140,64 @@ fn relative_paths_read_from_the_folder() {
     assert_eq!(relative("/p", "/p/cabin"), "./cabin");
     assert_eq!(relative("/p", "/p"), ".");
 }
+
+#[test]
+fn a_double_slash_path_starts_at_the_outermost_runmat_toml_above_the_file() {
+    let text = "import { l_bracket } from \"//bracket\"\nimport { post } from \"//rack/post.part\"\n\nassembly rack {\n    instance a : l_bracket\n    instance b : post\n}\n";
+    let (bracket, post) = (part("l_bracket"), part("post"));
+    let files = [
+        ("/w/project/runmat.toml", ""),
+        ("/w/project/rack/runmat.toml", ""),
+        ("/w/project/rack/rack.assembly", text),
+        ("/w/project/rack/post.part", post.as_str()),
+        ("/w/project/bracket/l_bracket.part", bracket.as_str()),
+        ("/w/other/x.part", bracket.as_str()),
+    ];
+    let scope = scope(&files);
+    assert_eq!(
+        scope.project_root("/w/project/rack").as_deref(),
+        Some("/w/project")
+    );
+    assert_eq!(scope.project_root("/w/other"), None);
+    let parsed = parse_assembly_in("/w/project/rack/rack.assembly", text, &scope);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let doc = parsed.document.unwrap();
+    let files: Vec<&str> = doc
+        .occurrences
+        .iter()
+        .map(|o| o.source.definition.file.as_str())
+        .collect();
+    assert_eq!(
+        files,
+        [
+            "/w/project/bracket/l_bracket.part",
+            "/w/project/rack/post.part"
+        ]
+    );
+    // A host that supplies files lists every `runmat.toml` above the file and the folder under
+    // each, so it reads whichever is the root.
+    let listed = from_listings("/w/project/rack/rack.assembly", "//bracket");
+    assert!(
+        listed.contains(&"/w/project/runmat.toml".to_string()),
+        "{listed:?}"
+    );
+    assert!(
+        listed.contains(&"/w/project/bracket/".to_string()),
+        "{listed:?}"
+    );
+    assert!(
+        listed.contains(&"/w/project/rack/runmat.toml".to_string()),
+        "{listed:?}"
+    );
+    // Outside every project, `//` says why it doesn't resolve.
+    let loose = "import { l_bracket } from \"//bracket\"\n\nassembly loose {\n    instance a : l_bracket\n}\n";
+    let parsed = parse_assembly_in("/w/other/loose.assembly", loose, &scope);
+    assert!(
+        parsed
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("no runmat.toml marks the project root")),
+        "{:?}",
+        parsed.diagnostics
+    );
+}

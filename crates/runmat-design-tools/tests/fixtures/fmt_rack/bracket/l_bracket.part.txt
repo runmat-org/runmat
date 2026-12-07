@@ -1,0 +1,72 @@
+// A shelf bracket from 6061 plate: a base the shelf sits on, an upright bolted flat to the rack
+// post, two M6 clearance holes in each leg, and a fillet inside the corner. Every size comes from
+// the inputs. The base carries the shelf like a cantilever from the corner, so `thickness` sets
+// the bracket's strength.
+
+import { aluminum_6061 } from "../materials.module"
+
+part l_bracket {
+    input length : length = 60 mm
+    input width : length = 40 mm
+    input height : length = 50 mm
+    input thickness : length = 6 mm
+
+    let half = input.width / 2
+
+    // The bracket's origin is the shelf seat: the base's top face lies on origin.xy, so a thicker
+    // bracket grows downward and the shelf it carries stays where it is.
+    feature underside = plane.offset(base = origin.xy, distance = -input.thickness)
+    sketch base_s on plane.underside {
+        b1 = line(start = [0 mm, -let.half], end = [input.length, -let.half])
+        b2 = line(start = [input.length, -let.half], end = [input.length, let.half])
+        b3 = line(start = [input.length, let.half], end = [0 mm, let.half])
+        b4 = line(start = [0 mm, let.half], end = [0 mm, -let.half])
+    }
+    feature base = extrude(profile = sketch.base_s, distance = input.thickness)
+
+    sketch upright_s on origin.yz {
+        u1 = line(start = [-let.half, -input.thickness], end = [let.half, -input.thickness])
+        u2 = line(start = [let.half, -input.thickness], end = [let.half, input.height - input.thickness])
+        u3 = line(start = [let.half, input.height - input.thickness], end = [-let.half, input.height - input.thickness])
+        u4 = line(start = [-let.half, input.height - input.thickness], end = [-let.half, -input.thickness])
+    }
+    feature upright = extrude(
+        profile = sketch.upright_s,
+        distance = input.thickness,
+        mode = add,
+    )
+
+    feature base_holes = hole(
+        face = feature.base.face.end,
+        at = {
+            h1 = point(input.length - 18 mm, let.half / 2, 0 mm)
+            h2 = point(input.length - 18 mm, -let.half / 2, 0 mm)
+        },
+        diameter = 6.6 mm,
+        through_all = true,
+    )
+    feature upright_holes = hole(
+        face = feature.upright.face.end,
+        at = {
+            h1 = point(input.thickness, let.half / 2, input.height - input.thickness - 16 mm)
+            h2 = point(input.thickness, -let.half / 2, input.height - input.thickness - 16 mm)
+        },
+        diameter = 6.6 mm,
+        through_all = true,
+    )
+    feature corner = fillet(
+        edges = [edges_between(feature.base.face.end, feature.upright.face.end)],
+        radius = input.thickness,
+    )
+
+    // The mounting faces the load check names: the shelf sits on the base's top face, and the
+    // upright's back face is bolted flat to the post.
+    region shelf_seat : face = { select = [feature.base.face.end], expect = one_or_more }
+    region post_face : face = { select = [feature.upright.face.start], expect = one_or_more }
+
+    output l_bracket = {
+        body = feature.base.body
+        material = aluminum_6061
+        part_number = "BR-6061-60"
+    }
+}

@@ -1,0 +1,63 @@
+// An equipment rack: two steel posts, two shelves, and four shelf brackets from the bracket
+// folder, one under each end of each shelf. Each bracket's upright bolts flat to a post's inner
+// face, and each shelf rests on the bases of two brackets. A bracket's origin is its shelf seat,
+// so a thicker bracket leaves the shelves where they are. shelf_loads.fea checks every bracket
+// with its own load check.
+
+import { l_bracket } from "../bracket"
+import { post } from "./post.part"
+import { shelf } from "./shelf.part"
+import { equipment } from "./equipment.part"
+
+assembly rack {
+    input lower_shelf_height : length = 300 mm
+    input top_shelf_height : length = 700 mm
+    // The top unit sits 120 mm off centre, toward the right post.
+    input top_unit_offset : length = 120 mm
+
+    instance post_left : post = {
+        placement = offset(translation = [-300 mm, 0 mm, 0 mm])
+    }
+    instance post_right : post = {
+        placement = offset(
+            translation = [300 mm, 0 mm, 0 mm],
+            rotation = euler(yaw = 180 deg, pitch = 0 deg, roll = 0 deg),
+        )
+    }
+
+    instance bracket_lower_left : l_bracket = {
+        placement = offset(translation = [-300 mm, 0 mm, input.lower_shelf_height])
+    }
+    instance bracket_lower_right : l_bracket = {
+        placement = offset(
+            translation = [300 mm, 0 mm, input.lower_shelf_height],
+            rotation = euler(yaw = 180 deg, pitch = 0 deg, roll = 0 deg),
+        )
+    }
+    instance bracket_top_left : l_bracket = {
+        placement = offset(translation = [-300 mm, 0 mm, input.top_shelf_height])
+    }
+    // The corner bracket: under the top shelf, on the side the top unit leans toward.
+    instance bracket_top_right : l_bracket = {
+        placement = offset(
+            translation = [300 mm, 0 mm, input.top_shelf_height],
+            rotation = euler(yaw = 180 deg, pitch = 0 deg, roll = 0 deg),
+        )
+    }
+
+    instance shelf_lower : shelf = {
+        placement = offset(translation = [0 mm, 0 mm, input.lower_shelf_height])
+    }
+    instance shelf_top : shelf = {
+        placement = offset(translation = [0 mm, 0 mm, input.top_shelf_height])
+    }
+
+    instance unit_lower : equipment = {
+        inputs = { height = 150 mm }
+        placement = offset(translation = [0 mm, 0 mm, input.lower_shelf_height + 10 mm])
+    }
+    instance unit_top : equipment = {
+        inputs = { width = 300 mm, height = 220 mm }
+        placement = offset(translation = [input.top_unit_offset, 0 mm, input.top_shelf_height + 10 mm])
+    }
+}

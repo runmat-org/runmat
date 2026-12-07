@@ -22,9 +22,7 @@
 use crate::units::{QuantityKindId, Units};
 use crate::value::{Evaluator, NoDynamicValues, ValueEnv, ValueExpr};
 use runmat_language::document::UseItem;
-use runmat_language::semantic::workspace_path::{
-    ancestors, folder_of, host_root_len, normalize, resolve_path,
-};
+use runmat_language::semantic::workspace_path::{self, folder_of, normalize, resolve_path};
 use runmat_language::shared::material::Material;
 use runmat_language::shared::resolve::{self, ModuleFiles};
 use runmat_language::shared::{read_module, SharedDecl, SharedKind, SharedValue};
@@ -79,7 +77,7 @@ impl ModuleFiles for ProjectFiles<'_> {
     }
 
     fn locate(&self, importer: &str, from: &str) -> Option<String> {
-        match from.strip_prefix("//") {
+        match workspace_path::project_root_relative(from) {
             Some(rest) => project_root(self.0, importer).map(|root| under(&root, rest)),
             None => self.0.locate(importer, from),
         }
@@ -89,35 +87,20 @@ impl ModuleFiles for ProjectFiles<'_> {
 /// The project root seen from `importer`: the outermost folder above it that holds a
 /// `runmat.toml` (the `//` of a `from` path).
 pub fn project_root(files: &dyn ModuleFiles, importer: &str) -> Option<String> {
-    root_markers(importer)
-        .into_iter()
-        .filter(|(_, marker)| files.text(marker).is_some())
-        .map(|(folder, _)| folder)
-        .last()
+    workspace_path::project_root(folder_of(importer), |marker| files.text(marker).is_some())
 }
 
 /// Each folder above `importer`, nearest first, with the `runmat.toml` path that would make it
 /// the project root.
 pub fn root_markers(importer: &str) -> Vec<(String, String)> {
-    let folder = folder_of(importer);
-    // An absolute path (`/w/p`, `C:/w/p`, `//server/share/p`) ends at its root; a relative one
-    // at the workspace's.
-    let absolute = host_root_len(folder) > 0;
-    ancestors(folder)
-        .into_iter()
-        .filter(|at| !(absolute && at.is_empty()))
-        .map(|at| {
-            let marker = under(&at, "runmat.toml");
-            (at, marker)
-        })
-        .collect()
+    workspace_path::project_root_markers(folder_of(importer))
 }
 
 /// The files that can hold what `from` names, seen from `importer`, for a host that supplies
 /// files before they are read: the file itself, or for a `//` path every `runmat.toml` above the
 /// importer and the file under each of those folders.
 pub fn candidates(importer: &str, from: &str) -> Vec<String> {
-    match from.strip_prefix("//") {
+    match workspace_path::project_root_relative(from) {
         Some(rest) => root_markers(importer)
             .into_iter()
             .flat_map(|(folder, marker)| [marker, under(&folder, rest)])

@@ -1,13 +1,23 @@
-//! The canonical formatter for design files (`runmat fmt`): a file is read into its model,
-//! printed by its document printer, and given back its comments and blank-line grouping
-//! ([`runmat_language::comments::keep_comments`]). The printed form is the one structured
-//! edits write, so a formatted file and an edited file look the same.
+//! The canonical formatter for design files (`runmat fmt`). Formatting changes layout only:
+//! the formatted file has the same syntax tree as the source, apart from whitespace, comments'
+//! placement and `,`/`;` separators ([`same_syntax`]).
+//!
+//! A file is read into its model, printed by its document printer, and given back its comments
+//! and blank-line grouping ([`runmat_language::comments::keep_comments`]). The printed form is
+//! the one structured edits write, so a formatted file and an edited file look the same. When
+//! the printed form would say something else than the source (an import the model resolved
+//! and printed under a new alias, a field the model doesn't hold, fields in another order, a
+//! string printed as a name), the formatter keeps the source's lines and only re-indents them
+//! ([`reindent`]) instead.
 //!
 //! A file with errors is not formatted: the formatter reports the errors and leaves the text.
 //! A result that would drop a comment is refused the same way.
 
 use crate::{DesignKind, Files};
 use runmat_language::comments::{comment_texts, keep_comments};
+use runmat_language::lexical::FeaTokenKind;
+use runmat_language::tree::{GreenElement, GreenNode};
+use runmat_language::Dialect;
 
 /// Why a design file was not formatted.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +30,8 @@ pub enum FormatError {
     Print(String),
     /// The printed form would not keep every comment of the source.
     LostComment(String),
+    /// The formatted text would not have the source's syntax tree.
+    Changed,
 }
 
 impl std::fmt::Display for FormatError {
@@ -33,6 +45,7 @@ impl std::fmt::Display for FormatError {
             ),
             FormatError::Print(e) => write!(f, "didn't print: {e}"),
             FormatError::LostComment(c) => write!(f, "formatting would drop the comment `{c}`"),
+            FormatError::Changed => f.write_str("formatting would change what the file says"),
         }
     }
 }
@@ -107,10 +120,150 @@ fn printed(path: &str, text: &str, files: &Files) -> Result<String, FormatError>
     }
 }
 
-/// The canonical text of the design file `path`: its printed form with its comments kept.
+/// One step of a walk over a syntax tree: a node opens or closes, or a token is read.
+#[derive(Debug, PartialEq, Eq)]
+enum Step<'a> {
+    Open(runmat_language::tree::NodeKind),
+    Close,
+    Token(FeaTokenKind, &'a str),
+}
+
+/// Whether a token is layout: trivia (whitespace, newlines, comments), the `,` and `;` that
+/// separate items (a newline separates them as well), and the end of the file.
+fn is_layout(kind: FeaTokenKind) -> bool {
+    kind.is_trivia()
+        || matches!(
+            kind,
+            FeaTokenKind::Comma | FeaTokenKind::Semicolon | FeaTokenKind::EndOfFile
+        )
+}
+
+fn walk<'a>(node: &'a GreenNode, out: &mut Vec<Step<'a>>) {
+    let start = out.len();
+    out.push(Step::Open(node.kind()));
+    for child in node.children() {
+        match child {
+            GreenElement::Node(child) => walk(child, out),
+            GreenElement::Token(token) if !is_layout(token.kind()) => {
+                out.push(Step::Token(token.kind(), token.text()));
+            }
+            GreenElement::Token(_) => {}
+        }
+    }
+    if out.len() == start + 1 {
+        // A node of layout only (a lone separator) says nothing.
+        out.truncate(start);
+    } else {
+        out.push(Step::Close);
+    }
+}
+
+/// Whether two texts of `dialect` have the same syntax tree apart from layout: the same nodes,
+/// and in them the same tokens spelled the same way, ignoring whitespace, comments and the `,`
+/// and `;` separators. Formatting keeps this true.
+pub fn same_syntax(dialect: Dialect, before: &str, after: &str) -> bool {
+    let before = runmat_language::parse_source(dialect, before);
+    let after = runmat_language::parse_source(dialect, after);
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    walk(&before.tree, &mut a);
+    walk(&after.tree, &mut b);
+    a == b
+}
+
+/// The source with layout fixed and nothing else changed: each line indented four spaces per
+/// bracket (`{`, `(`, `[`) open at its start, one less when it starts by closing one; trailing
+/// whitespace removed; runs of blank lines cut to one; one newline at the end. Lines that start
+/// inside a token (a string or comment over several lines) keep their text.
+fn reindent(text: &str) -> String {
+    let tokens = runmat_language::lexical::tokenize_design(text);
+    let mut out = String::with_capacity(text.len());
+    let mut line = String::new();
+    let (mut depth, mut at_start, mut blank_lines) = (0usize, true, 0usize);
+    for token in tokens.tokens.iter().copied() {
+        let lexeme = tokens.lexeme(token);
+        match token.kind {
+            FeaTokenKind::Trivia(runmat_language::lexical::FeaTriviaKind::Newline) => {
+                let finished = line.trim_end();
+                if finished.is_empty() {
+                    blank_lines += 1;
+                } else {
+                    if blank_lines > 0 && !out.is_empty() {
+                        out.push('\n');
+                    }
+                    blank_lines = 0;
+                    out.push_str(finished);
+                    out.push('\n');
+                }
+                line.clear();
+                at_start = true;
+            }
+            FeaTokenKind::Trivia(runmat_language::lexical::FeaTriviaKind::Whitespace)
+                if at_start => {}
+            FeaTokenKind::EndOfFile => {}
+            kind => {
+                let closes = matches!(
+                    kind,
+                    FeaTokenKind::RightBrace
+                        | FeaTokenKind::RightParen
+                        | FeaTokenKind::RightBracket
+                );
+                if at_start {
+                    let indent = if closes {
+                        depth.saturating_sub(1)
+                    } else {
+                        depth
+                    };
+                    line.extend(std::iter::repeat_n(' ', indent * 4));
+                    at_start = false;
+                }
+                line.push_str(lexeme);
+                if closes {
+                    depth = depth.saturating_sub(1);
+                } else if matches!(
+                    kind,
+                    FeaTokenKind::LeftBrace | FeaTokenKind::LeftParen | FeaTokenKind::LeftBracket
+                ) {
+                    depth += 1;
+                }
+                // A comment or string over several lines ends on a line of its own.
+                if lexeme.contains('\n') {
+                    let (done, rest) = line.rsplit_once('\n').unwrap_or(("", &line));
+                    let (done, rest) = (done.to_string(), rest.to_string());
+                    if blank_lines > 0 && !out.is_empty() {
+                        out.push('\n');
+                    }
+                    blank_lines = 0;
+                    out.push_str(&done);
+                    out.push('\n');
+                    line = rest;
+                }
+            }
+        }
+    }
+    let finished = line.trim_end();
+    if !finished.is_empty() {
+        if blank_lines > 0 && !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(finished);
+        out.push('\n');
+    }
+    out
+}
+
+/// The canonical text of the design file `path`: its printed form with its comments kept, or,
+/// when the printed form would not have the source's syntax tree, the source re-indented.
 pub fn format_design(path: &str, text: &str, files: &Files) -> Result<String, FormatError> {
+    let dialect = Dialect::for_path(path).ok_or(FormatError::NotDesign)?;
     let printed = printed(path, text, files)?;
-    let formatted = keep_comments(text, &printed);
+    let mut formatted = keep_comments(text, &printed);
+    if !same_syntax(dialect, text, &formatted) {
+        formatted = reindent(text);
+        let visible = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+        if visible(text) != visible(&formatted) || !same_syntax(dialect, text, &formatted) {
+            return Err(FormatError::Changed);
+        }
+    }
     // Every comment, as often as it is written; the printer may order statements differently.
     let mut kept: std::collections::BTreeMap<String, usize> = Default::default();
     for comment in comment_texts(&formatted) {
@@ -141,6 +294,17 @@ mod tests {
             "{once}"
         );
         assert_eq!(format_design("/w/plate.part", &once, &files).unwrap(), once);
+    }
+
+    #[test]
+    fn reindenting_changes_only_whitespace() {
+        let text = "\n\npart p {\n  input w : length = 1 mm   \n\n\n\n      output p = {\nbody = x\n  material = \"a  b\"\n }\n    }";
+        let once = reindent(text);
+        assert_eq!(
+            once,
+            "part p {\n    input w : length = 1 mm\n\n    output p = {\n        body = x\n        material = \"a  b\"\n    }\n}\n"
+        );
+        assert_eq!(reindent(&once), once);
     }
 
     #[test]

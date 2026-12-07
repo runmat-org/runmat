@@ -1,0 +1,9 @@
+[package]
+name = "equipment-rack"
+version = "0.1.0"
+
+[sources]
+roots = ["."]
+
+[entrypoints.main]
+path = "rack/rack.assembly"

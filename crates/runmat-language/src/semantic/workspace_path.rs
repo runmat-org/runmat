@@ -178,6 +178,45 @@ pub fn ancestors(folder: &str) -> Vec<String> {
     out
 }
 
+/// The project marker: the folder that holds it, outermost first, is the project root.
+pub const PROJECT_MANIFEST: &str = "runmat.toml";
+
+/// The rest of a project-root path, `//bracket` → `bracket`: in a `from` or `import` path of a
+/// design file, a `.m` import or a `.fea` import, a leading `//` names the project root.
+pub fn project_root_relative(from: &str) -> Option<&str> {
+    from.strip_prefix("//")
+}
+
+/// Each folder at or above `folder`, nearest first, with the `runmat.toml` path that would make
+/// it the project root. An absolute folder (`/w/p`, `C:/w/p`) ends at its root; a relative one
+/// at the workspace's (`""`).
+pub fn project_root_markers(folder: &str) -> Vec<(String, String)> {
+    let absolute = host_root_len(folder) > 0;
+    ancestors(folder)
+        .into_iter()
+        .filter(|at| !(absolute && at.is_empty()))
+        .map(|at| {
+            let marker = if at.is_empty() {
+                normalize(PROJECT_MANIFEST)
+            } else {
+                normalize(&format!("{at}/{PROJECT_MANIFEST}"))
+            };
+            (at, marker)
+        })
+        .collect()
+}
+
+/// The project root (`//`) seen from `folder`: the outermost folder at or above it that holds a
+/// `runmat.toml`. `has_file` says whether a workspace path names a file. Every host resolves
+/// `//` with this function: the design scope, `.m` imports and the command-line workspace.
+pub fn project_root(folder: &str, has_file: impl Fn(&str) -> bool) -> Option<String> {
+    project_root_markers(folder)
+        .into_iter()
+        .filter(|(_, marker)| has_file(marker))
+        .map(|(folder, _)| folder)
+        .last()
+}
+
 /// The `+a/+b` folder path of the package `a.b`.
 pub fn package_path(package: &str) -> String {
     package
