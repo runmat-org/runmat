@@ -127,6 +127,12 @@ pub struct SelectedBuildFile {
 
 struct BuildFileAccess {
     path: PathBuf,
+    /// The BuildFile's folder in ordinary host spelling: the Plan's
+    /// `RootFolder` and the folder tasks resolve relative paths against.
+    /// On Windows `path` is canonical and carries the verbatim `\\?\`
+    /// prefix, which wildcard expansion and external tools such as the C
+    /// compiler do not accept.
+    root: Option<PathBuf>,
     read_scope: runmat_filesystem::CapturedReadScope,
     project: BuildProjectAssociation,
 }
@@ -381,8 +387,10 @@ impl SelectedBuildFile {
         scope: runmat_filesystem::CapturedReadScope,
         project: BuildProjectAssociation,
     ) -> Self {
+        let root = path.parent().map(runmat_filesystem::ordinary_host_path);
         self.captured = Some(Rc::new(BuildFileAccess {
             path,
+            root,
             read_scope: scope,
             project,
         }));

@@ -12,6 +12,7 @@ const KNOWN_RUNTIME_FEATURES: &[&str] = &[
     "occt-wasm-host",
     "plot-core",
     "plot-web",
+    "surface-host",
     "test-classes",
     "wgpu",
 ];
@@ -32,6 +33,7 @@ pub(super) fn build_configuration() -> BuildConfiguration {
         (cfg!(feature = "occt-wasm-host"), "occt-wasm-host"),
         (cfg!(feature = "plot-core"), "plot-core"),
         (cfg!(feature = "plot-web"), "plot-web"),
+        (cfg!(feature = "surface-host"), "surface-host"),
         (cfg!(feature = "test-classes"), "test-classes"),
         (cfg!(feature = "wgpu"), "wgpu"),
     ]

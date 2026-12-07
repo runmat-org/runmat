@@ -356,8 +356,11 @@ async fn function_file_excludes_primary_from_localfunctions() {
         let earlier = earlier
             .into_plan(BuildPlanConfiguration::default())
             .unwrap();
-        let root = path.canonicalize().unwrap();
-        assert_eq!(earlier.root_folder(), root.parent());
+        // RootFolder is the BuildFile folder in ordinary spelling, without
+        // the verbatim prefix canonicalize adds on Windows.
+        let root =
+            runmat_filesystem::ordinary_host_path(path.canonicalize().unwrap().parent().unwrap());
+        assert_eq!(earlier.root_folder(), Some(root.as_path()));
         let Some(BuildProjectAssociation::Present(project)) = earlier.project_association() else {
             panic!("the descendant BuildFile belongs to the selected MATLAB project");
         };

@@ -1445,6 +1445,12 @@ disp('check ok');
 }
 
 fn run_runmat_in(project: &std::path::Path, arguments: &[&str]) -> (bool, String) {
+    let (ok, stdout, stderr) = run_runmat_stdout_in(project, arguments);
+    (ok, format!("{stdout}{stderr}"))
+}
+
+/// Run `runmat` in `project` and keep stdout and stderr apart.
+fn run_runmat_stdout_in(project: &std::path::Path, arguments: &[&str]) -> (bool, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_runmat"))
         .current_dir(project)
         .env(
@@ -1455,12 +1461,11 @@ fn run_runmat_in(project: &std::path::Path, arguments: &[&str]) -> (bool, String
         .args(arguments)
         .output()
         .unwrap();
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    (output.status.success(), text)
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
 }
 
 #[test]
@@ -2147,27 +2152,24 @@ end
 "#,
     )
     .unwrap();
+    // The listing is on stdout. Stderr can carry log records from the
+    // graphics probe, such as the multi-line wgpu downlevel warning on
+    // Windows, so the listing is read from stdout alone.
     let lines = |text: &str| {
-        // Listing lines start with a task name; the log lines of the
-        // graphics probe on stderr start with `[` or whitespace.
         text.lines()
-            .filter(|line| {
-                line.chars()
-                    .next()
-                    .is_some_and(|first| first.is_ascii_alphabetic())
-            })
+            .filter(|line| !line.trim().is_empty())
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
-    let (ok, top) = run_runmat_in(&project, &["buildtool", "-tasks"]);
-    assert!(ok, "{top}");
+    let (ok, top, stderr) = run_runmat_stdout_in(&project, &["buildtool", "-tasks"]);
+    assert!(ok, "{top}{stderr}");
     assert_eq!(
         lines(&top),
         ["solo - Run alone", "g1   - Outer group"],
-        "{top}"
+        "{top}{stderr}"
     );
-    let (ok, all) = run_runmat_in(&project, &["buildtool", "-tasks", "all"]);
-    assert!(ok, "{all}");
+    let (ok, all, stderr) = run_runmat_stdout_in(&project, &["buildtool", "-tasks", "all"]);
+    assert!(ok, "{all}{stderr}");
     assert_eq!(
         lines(&all),
         [
@@ -2178,7 +2180,7 @@ end
             "g1:g2:t2 - Second task",
             "g1:g2:t3 - Third task",
         ],
-        "{all}"
+        "{all}{stderr}"
     );
     let (ok, nested) = run_runmat_in(&project, &["buildtool", "g1:g2"]);
     assert!(
