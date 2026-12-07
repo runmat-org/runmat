@@ -52,3 +52,18 @@ test("unsafe or colliding exported filenames and duplicate identities reject bef
     assert.throws(collect, /Duplicate builtin documentation identity/);
     assert.deepEqual(readdirSync(join(root, "output")), ["documents.json"]);
 }));
+
+test("a guide's relative images are exported beside it and linked at their served URL", () => fixture(({ root, collect }) => {
+    mkdirSync(join(root, "docs/plotting/apps"), { recursive: true });
+    writeFileSync(join(root, "docs/plotting/apps/modal-light.webp"), "image");
+    writeFileSync(join(root, "docs/plotting/apps.md"), "# Apps\n\n![Modal app](./apps/modal-light.webp)\n![Web](https://example.com/a.png) ![Root](/docs-assets/x.png)\n");
+    writeFileSync(join(root, "docs/catalog.json"), JSON.stringify({ schema_version: 1, documents: [{ id: "doc:runtime/plotting/apps", path: "docs/plotting/apps.md" }] }));
+    collect();
+    const page = readFileSync(join(root, "output/documents/docs/plotting/apps.md"), "utf8");
+    assert.match(page, /!\[Modal app\]\(\/docs-assets\/documents\/docs\/plotting\/apps\/modal-light\.webp\)/);
+    assert.match(page, /\(https:\/\/example\.com\/a\.png\)/);
+    assert.match(page, /\(\/docs-assets\/x\.png\)/);
+    assert.equal(readFileSync(join(root, "output/documents/docs/plotting/apps/modal-light.webp"), "utf8"), "image");
+    writeFileSync(join(root, "docs/plotting/apps.md"), "![Escape](../../../secret.png)\n");
+    assert.throws(collect, /escapes the source tree/);
+}));
