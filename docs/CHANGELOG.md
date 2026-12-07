@@ -4,9 +4,9 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
 
 ## v0.7.3 - December 2026
 
-_December 2, 2026_
+_December 7, 2026_
 
-RunMat 0.7.3 brings one language for everything you model, RunMat Model Language (RML), and adds or completes about 100 MATLAB functions across data and file I/O, app UI and dialogs, developer tools, parallel computing, numerics and deep learning. It also brings the language closer to MATLAB. `.part`, `.assembly`, `.drawing`, `.circuit`, `.circuit.layout` and `.fea` files written for 0.7.2 need one pass of the converter; see Breaking Changes below.
+RunMat 0.7.3 lets you write parts, assemblies, drawings, circuits, board layouts and simulation studies as code in [RunMat Model Language (RML)](https://runmat.com/docs/rml), with the math in MATLAB syntax. A model file can import parts, materials and studies from other files, call MATLAB functions for computed values, and [reach Python, C and C++, Java and Fortran libraries](https://runmat.com/runtime/interop) through a MATLAB wrapper. This release also adds or completes about 100 MATLAB functions across data and file I/O, app UI and dialogs, developer tools, [parallel computing](https://runmat.com/runtime/parallel), numerics and deep learning, and matches MATLAB more closely in how names resolve and values display. `.part`, `.assembly`, `.drawing`, `.circuit`, `.circuit.layout` and `.fea` files written for 0.7.2 need one pass of the converter; see Breaking Changes below.
 
 ### RunMat Model Language (RML)
 
@@ -39,7 +39,7 @@ RunMat 0.7.3 brings one language for everything you model, RunMat Model Language
 
 #### App UI, Graphics and Dialogs
 
-* App components: `uifigure`, `uiaxes`, `uibutton`, `uicheckbox`, `uieditfield`, `uilabel`, `uicontrol`, `uigridlayout`, `uitabgroup`, `uitab`, `uimenu`, `uicontextmenu` and `uistyle` (with `addStyle`). An app can open several `uifigure` windows.
+* [App components](https://runmat.com/docs/runtime/plotting/apps): `uifigure`, `uiaxes`, `uibutton`, `uicheckbox`, `uieditfield`, `uilabel`, `uicontrol`, `uigridlayout`, `uitabgroup`, `uitab`, `uimenu`, `uicontextmenu` and `uistyle` (with `addStyle`). An app can open several `uifigure` windows.
 * Dialogs and window placement: `questdlg`, `inputdlg` and `movegui`.
 * `waitfor` pauses a script until a figure or component closes or a property reaches a value, including while the user clicks and types in the app. A `waitfor` inside a callback pauses that callback while later clicks run.
 * `theme` reads and sets a figure's light or dark theme, and `ThemeChangedFcn` runs when the theme changes, including in a browser session with no canvas attached.

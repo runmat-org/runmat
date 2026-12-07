@@ -114,6 +114,10 @@
       "path": "docs/plotting/index.md"
     },
     {
+      "id": "doc:runtime/plotting/apps",
+      "path": "docs/plotting/apps.md"
+    },
+    {
       "id": "doc:runtime/plotting/state-and-handles",
       "path": "docs/plotting/state-and-handles.md"
     },
