@@ -367,10 +367,16 @@ pub(super) fn menu_bar_matches(
     activating: bool,
 ) -> bool {
     let tree = &state.app_menus;
-    if !state
-        .figure
-        .app_menu_bar()
-        .is_some_and(|bar| bar.revision().shares_lease(menu_tree))
+    // A selection activates only from the exact painted menu tree. Once the
+    // item's callback has run, its own edits (`Checked`, `Text`, a redraw that
+    // replaces the bar) revise that tree; the dispatcher then checks the
+    // item's identity at the callback's successor scene, as it does for an
+    // app control, so the presented tree revision no longer applies.
+    if activating
+        && !state
+            .figure
+            .app_menu_bar()
+            .is_some_and(|bar| bar.revision().shares_lease(menu_tree))
     {
         return false;
     }

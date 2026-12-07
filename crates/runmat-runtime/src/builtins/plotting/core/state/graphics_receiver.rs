@@ -4556,6 +4556,45 @@ mod tests {
                         Ok(crate::execution::RootedValueSequence::empty())
                     });
                 }
+                if let Some(property) = request
+                    .source()
+                    .strip_prefix("menu_redraw_then_set_")
+                    .map(str::to_owned)
+                {
+                    // impeller-viewer.m's View items: the callback plots into
+                    // its Figure (a registry transaction that mints the next
+                    // scene), then writes a property.
+                    self.commands.borrow_mut().push(request.source().to_owned());
+                    let menu = self.opening_context.borrow().clone().unwrap();
+                    return Box::pin(async move {
+                        use crate::builtins::plotting::state::app_menu;
+                        let figure = GraphicsPropertySelection::capture(menu.clone())
+                            .unwrap()
+                            .figure_handle();
+                        {
+                            let mut guard = registry();
+                            let _ = get_state_mut(&mut guard, figure);
+                        }
+                        // A property write resolves its target afresh, as
+                        // `ui.az.Value = az` does.
+                        let selection = GraphicsPropertySelection::capture(menu).unwrap();
+                        let value = match property.as_str() {
+                            "Checked" => Value::Bool(true),
+                            _ => Value::from("redrawn"),
+                        };
+                        app_menu::set(
+                            Some(&runtime),
+                            &selection,
+                            crate::call::FunctionArgumentView::from_slice(&[
+                                Value::from(property.as_str()),
+                                value,
+                            ]),
+                            "test",
+                        )
+                        .await?;
+                        Ok(crate::execution::RootedValueSequence::empty())
+                    });
+                }
                 if request.source() == "context_error" {
                     return Box::pin(async {
                         Err(crate::build_runtime_error("context command failed")
@@ -4584,6 +4623,94 @@ mod tests {
                 })),
         );
         (runtime, queue, commands, opening_context, host)
+    }
+
+    /// A menu bar item whose callback plots into its own Figure and then
+    /// writes a property (impeller-viewer.m: View > Isometric runs
+    /// `setView`) completes on every selection, and the session keeps
+    /// accepting app input afterwards. A callback that changes its own
+    /// item's presentation (`Checked`) completes too.
+    #[test]
+    fn menu_items_that_redraw_their_figure_complete_on_every_selection() {
+        let _guard = setup();
+        runmat_gc::gc_test_context(|| {
+            use crate::builtins::plotting::state::app_menu::{self, Role};
+            use crate::call::FunctionArgumentView;
+            use crate::context::{
+                GraphicsCallbackHostEvent, GraphicsCallbackKind, GraphicsCallbackResult,
+            };
+
+            let (runtime, queue, commands, opening_context, _host) = menu_callback_runtime();
+            let _scope = runtime.enter();
+            let create = |args: &[Value]| {
+                futures::executor::block_on(app_menu::construct(
+                    &runtime,
+                    Role::Item,
+                    FunctionArgumentView::from_slice(args),
+                ))
+                .unwrap()
+            };
+            let figure = new_figure_handle();
+            let numeric = Value::Num(f64::from(figure.as_u32()));
+            let view = create(&[numeric, Value::from("Text"), Value::from("View")]);
+            for property in ["Tag", "Checked"] {
+                let command = format!("menu_redraw_then_set_{property}");
+                let item = create(&[
+                    view.value().clone(),
+                    Value::from("Text"),
+                    Value::from(property),
+                    Value::from("MenuSelectedFcn"),
+                    Value::from(command.as_str()),
+                ]);
+                // Each selection resolves the item against the Figure's
+                // current scene, as the presented bar does.
+                let select = || {
+                    super::super::super::properties::select_graphics_property(
+                        item.value(),
+                        "test",
+                    )
+                    .unwrap()
+                    .unwrap()
+                };
+                *opening_context.borrow_mut() = Some(select().receiver().clone());
+                for selected in 1..=3_usize {
+                    let selection = select();
+                    let (ingress, payload) = app_menu::capture_bar_selection(&runtime, &selection)
+                        .unwrap()
+                        .expect("the item has a callback");
+                    let ticket = ingress
+                        .request_menu_fixture(
+                            GraphicsCallbackHostEvent {
+                                figure: figure.as_u32(),
+                                kind: GraphicsCallbackKind::MenuSelected,
+                                position: None,
+                            },
+                            payload,
+                        )
+                        .unwrap();
+                    futures::executor::block_on(queue.process())
+                        .unwrap_or_else(|error| panic!("{property} selection {selected}: {error:?}"));
+                    assert_eq!(
+                        futures::executor::block_on(ticket),
+                        Ok(GraphicsCallbackResult::Completed),
+                        "{property} selection {selected}"
+                    );
+                    assert!(ingress.is_live(), "{property} selection {selected}");
+                }
+                assert_eq!(
+                    std::mem::take(&mut *commands.borrow_mut()),
+                    vec![command; 3]
+                );
+                // The session still admits new callback registrations.
+                futures::executor::block_on(app_menu::set_on_select(
+                    &runtime,
+                    &select(),
+                    &Value::from("menu_after"),
+                ))
+                .expect("the session keeps accepting callbacks");
+            }
+            close_figure(Some(figure)).unwrap();
+        });
     }
 
     #[test]
