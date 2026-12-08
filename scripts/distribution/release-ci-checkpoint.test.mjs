@@ -90,3 +90,13 @@ test("admits only the exact Windows build-runner change in the native build", ()
   assert.throws(() => validateDelta([changed(file)], () => original,
     () => build.replace("os: runmat-gcp-windows-build", "os: runmat-gcp-windows-other")));
 });
+test("admits only the exact empty-array guard and GCP Rust PATH step", () => {
+  const file = ".github/workflows/release.yml";
+  const build = readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8");
+  const original = revertWindowsBuildRunner(build);
+  assert(!original.includes("Put the runner's Rust toolchain on PATH"));
+  assert(!original.includes('${hdf5_args[@]+'));
+  assert.throws(() => validateDelta([changed(file)], () => original, () => build.replace('"${CARGO_HOME}/bin"', '"/tmp/bin"')));
+  assert.throws(() => validateDelta([changed(file)], () => original,
+    () => build.replace('${hdf5_args[@]+"${hdf5_args[@]}"}', '--extra ${hdf5_args[@]+"${hdf5_args[@]}"}')));
+});

@@ -34,8 +34,23 @@ const WINDOWS_BUILD_JOBS = `          # The dedicated build VM (448 GiB) runs no
           if ($env:RUNNER_NAME -like 'gcp-ci-windows-build-*') { $env:CARGO_BUILD_JOBS = $env:NUMBER_OF_PROCESSORS }
           Write-Host "CARGO_BUILD_JOBS=$env:CARGO_BUILD_JOBS on $env:RUNNER_NAME"
 `;
+// 0.7.3 (nallana, 2026-12-08): two more admitted build fixes, reverted before comparison.
+// macOS runs /bin/bash 3.2, where an empty "${hdf5_args[@]}" under `set -u` is an unbound
+// variable, so the empty-array expansion is guarded; and the GCP Linux runner's Rust
+// toolchain goes on PATH, the same step ci.yml runs.
+const HDF5_GUARDED = '${hdf5_args[@]+"${hdf5_args[@]}"}';
+const GCP_RUST_PATH = `      # Hosted images put rustup on PATH. The GCP runners keep it in CARGO_HOME
+      # on their cache disk (infra/ci-runners), which the job PATH lacks.
+      - name: Put the runner's Rust toolchain on PATH (GCP runners)
+        if: runner.os == 'Linux' && startsWith(runner.name, 'gcp-')
+        shell: bash
+        run: printf '%s\\n' "\${CARGO_HOME}/bin" >> "$GITHUB_PATH"
+
+`;
 export function revertWindowsBuildRunner(build) {
   return build
+    .split(HDF5_GUARDED).join('"${hdf5_args[@]}"')
+    .replace(GCP_RUST_PATH + "      - name: Install Rust release target\n", "      - name: Install Rust release target\n")
     .replace("          - release_for: windows-x86_64\n            os: runmat-gcp-windows-build\n",
       "          - release_for: windows-x86_64\n            os: runmat-gcp-windows-x64\n")
     .replace(`          $ErrorActionPreference = 'Stop'\n${WINDOWS_BUILD_JOBS}          & ./scripts/build-runmat-with-aot-runtime.ps1`,
