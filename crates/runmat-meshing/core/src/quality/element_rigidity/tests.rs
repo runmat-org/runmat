@@ -31,6 +31,36 @@ fn assembly_floor_separates_admitted_and_refused_slivers() {
     ));
 }
 
+// Regression: a run whose ledger refuses the derivation's work must not set the process-wide
+// floor. Before the derivation ran detached, every sliver failed under such a ledger and the
+// Tet10 floor became 1.0 (the tuning-fork example then failed at volume meshing).
+#[test]
+fn assembly_floor_does_not_depend_on_the_callers_ledger() {
+    use runmat_simulation_usage::{OperationCount, UsageContext, UsageLedger};
+    let refusing = UsageContext::new(std::sync::Arc::new(
+        UsageLedger::new(OperationCount::from_operations(1), OperationCount::ZERO).unwrap(),
+    ));
+    for order in [ElementOrder::Tet10, ElementOrder::Tet4] {
+        let detached = derive_assembly_minimum_scaled_jacobian(order);
+        let under_refusal = refusing.run_sync(|| derive_assembly_minimum_scaled_jacobian(order));
+        assert_eq!(
+            under_refusal, detached,
+            "{order:?} floor under a refusing ledger"
+        );
+    }
+    assert!(derive_assembly_minimum_scaled_jacobian(ElementOrder::Tet10) < 1.0e-2);
+    assert_eq!(
+        refusing
+            .ledger()
+            .snapshot()
+            .unwrap()
+            .completed
+            .total()
+            .unwrap(),
+        OperationCount::ZERO
+    );
+}
+
 #[test]
 fn rigidity_test_names_a_degenerate_element() {
     let corners = [[0.0, 0.0, 0.0]; 4];

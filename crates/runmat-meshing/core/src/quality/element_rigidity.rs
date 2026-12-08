@@ -332,7 +332,19 @@ pub fn assembly_minimum_scaled_jacobian(order: ElementOrder) -> f64 {
         ElementOrder::Tet4 => &TET4,
         ElementOrder::Tet10 => &TET10,
     };
-    *cell.get_or_init(|| {
+    *cell.get_or_init(|| derive_assembly_minimum_scaled_jacobian(order))
+}
+
+/// The bisection behind [`assembly_minimum_scaled_jacobian`], run with no usage ledger.
+///
+/// The floor is a property of the element formulation, cached once for the process. The Tet10
+/// stiffness moments charge the ledger of the calling run when one is installed. When that
+/// ledger refused the charge, for example a run whose grant did not yet cover the work, every
+/// sliver failed the test, the bisection never moved, and the floor became the unit-height
+/// sliver's scaled Jacobian, 1.0. Every later volume in the process then had to meet a shape
+/// target of 1.0. Running detached makes the floor the same whichever run asks first.
+fn derive_assembly_minimum_scaled_jacobian(order: ElementOrder) -> f64 {
+    runmat_simulation_usage::UsageContext::run_detached(|| {
         // The unit-height sliver passes for both orders; a vanishing one fails.
         let (mut fails, mut passes) = (0.0_f64, 1.0_f64);
         for _ in 0..60 {

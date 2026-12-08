@@ -48,6 +48,18 @@ impl UsageContext {
         work()
     }
 
+    /// Run `work` with no ledger installed and restore the caller's context afterwards, including
+    /// on unwinding. This is for process-wide constants that no run owns, such as a quality floor
+    /// derived once and cached for every later run: if the first caller's ledger charged that
+    /// work or refused it, the cached value would depend on which run asked first.
+    pub fn run_detached<T>(work: impl FnOnce() -> T) -> T {
+        let _guard = UsageContextGuard {
+            previous: CURRENT.with(|slot| slot.replace(None)),
+            thread_affinity: PhantomData,
+        };
+        work()
+    }
+
     /// Install only while polling this invocation. Pending futures leave their
     /// executor's previous context intact. Pinning introduces no heap allocation.
     pub async fn scope<F: Future>(&self, work: F) -> F::Output {
@@ -148,6 +160,21 @@ mod tests {
                 .unwrap(),
             OperationCount::ZERO
         );
+    }
+
+    #[test]
+    fn detached_work_sees_no_ledger_and_restores_the_caller() {
+        let outer = context();
+        outer.run_sync(|| {
+            UsageContext::run_detached(|| assert!(UsageContext::capture().is_none()));
+            assert_current(&outer);
+            let unwound = std::panic::catch_unwind(|| {
+                UsageContext::run_detached(|| panic!("detached work unwinds"))
+            });
+            assert!(unwound.is_err());
+            assert_current(&outer);
+        });
+        assert!(UsageContext::capture().is_none());
     }
 
     async fn work(context: &UsageContext, operations: u64) {
