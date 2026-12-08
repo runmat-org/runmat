@@ -455,6 +455,11 @@ fn source_identity(
             runmat_runtime::analysis::logical_source_path(&source_root, &physical_path)?;
         return Ok((source_root, physical_path, logical_path));
     }
+    // Every path the check derives from the source root inherits its form: imported modules,
+    // geometry files, and the files a referenced part or assembly reads. A design's `../`
+    // imports can climb above the study's folder only from a rooted path, so a relative request
+    // is rooted at the filesystem's current folder, the folder its reads resolve against.
+    let requested_path = &rooted_request(requested_path)?;
     let file_name = requested_path
         .file_name()
         .and_then(std::ffi::OsStr::to_str)
@@ -472,6 +477,21 @@ fn source_identity(
     let physical_path = runmat_runtime::analysis::physical_source_path(&source_root, &logical_path)
         .map_err(|diagnostic| diagnostic.message)?;
     Ok((source_root, physical_path, logical_path))
+}
+
+/// `path` as a rooted path in the selected filesystem's namespace: as given when absolute, else
+/// joined to the current folder, without `.` components.
+fn rooted_request(path: &Path) -> Result<PathBuf, String> {
+    if crate::diagnostic_path::source_path_is_absolute(path) {
+        return Ok(path.to_path_buf());
+    }
+    let current = runmat_filesystem::current_dir().map_err(|error| {
+        format!(
+            "cannot resolve FEA source path `{}` against the current folder: {error}",
+            path.display()
+        )
+    })?;
+    Ok(current.join(path).components().collect())
 }
 
 async fn project_manifest(

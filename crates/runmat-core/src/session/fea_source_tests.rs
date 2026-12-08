@@ -521,3 +521,64 @@ end
     // The wrapper's own text is unchanged.
     assert_eq!(first.source_digest, rebuilt.source_digest);
 }
+
+/// A study opened by a relative path, with no `runmat.toml`, on a provider shaped like
+/// Desktop's cloud project: a sandbox over the project's cache folder, rooted at `/`. Its
+/// assembly sits beside it and places a part from a sibling folder (`../mechanical/…`), and
+/// the part imports its material from the project root (`../../materials.module`). The design
+/// files resolve from the rooted study path, so the assembly places its part and the regions
+/// resolve.
+#[cfg(feature = "occt-native")]
+#[test]
+fn a_relative_study_reads_an_assembly_whose_parts_sit_in_a_sibling_folder() {
+    let cache = tempfile::tempdir().unwrap();
+    let files: [(&str, &str); 4] = [
+        (
+            "materials.module",
+            "material aluminum_6061 = { mass_density = 2700 kg/m^3 }\n",
+        ),
+        (
+            "mechanical/puck/puck.part",
+            "import { aluminum_6061 } from \"../../materials.module\"\n\npart puck {\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    region top : face = { select = [feature.puck.face.end], expect = exactly_one }\n    output puck = { body = feature.puck.body, material = aluminum_6061 }\n}\n",
+        ),
+        (
+            "simulation/puck_study.assembly",
+            "import { puck } from \"../mechanical/puck/puck.part\"\n\nassembly puck_study {\n    instance puck : puck\n}\n",
+        ),
+        (
+            "simulation/pressed.fea",
+            "import { puck_study } from \"./puck_study.assembly\"\n\ngeometry puck {\n    design = puck_study\n    region body : solid { select name \"puck\"; expect exactly_one }\n    region top : face { select name \"top\"; expect exactly_one }\n}\n",
+        ),
+    ];
+    for (path, text) in files {
+        let path = cache.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let provider =
+        Arc::new(runmat_filesystem::SandboxFsProvider::new(cache.path().to_path_buf()).unwrap());
+    assert_eq!(
+        provider.path_namespace(),
+        runmat_filesystem::FsPathNamespace::VirtualRooted
+    );
+    for study in ["simulation/pressed.fea", "/simulation/pressed.fea"] {
+        // Pinned to this thread, so tests running beside this one keep the process provider.
+        let result = {
+            let _pinned = runmat_filesystem::pin_thread_provider(provider.clone());
+            let mut session = RunMatSession::with_options(false, false).unwrap();
+            futures::executor::block_on(session.check_fea_source_path(Path::new(study))).unwrap()
+        };
+        let messages = messages(&result);
+        assert!(
+            !messages
+                .iter()
+                .any(|message| message.contains("design_geometry_failed")),
+            "{study}: {messages:#?}"
+        );
+        assert_eq!(
+            result.status,
+            FeaCheckStatus::Valid,
+            "{study}: {messages:#?}"
+        );
+    }
+}
