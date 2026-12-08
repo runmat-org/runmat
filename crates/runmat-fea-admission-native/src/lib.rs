@@ -181,6 +181,10 @@ fn denial(error: SimulationLeaseError) -> FeaRunDenied {
             code: SimulationErrorCode::LeaseNotFound,
             ..
         } => FeaRunDenied::LeaseExpired,
+        SimulationLeaseError::Rejected {
+            code: SimulationErrorCode::Forbidden,
+            ..
+        } => FeaRunDenied::OrganizationForbidden,
         SimulationLeaseError::Transport(_) => FeaRunDenied::ServerUnreachable,
         _ => FeaRunDenied::LicenseInvalid,
     }
@@ -681,6 +685,32 @@ mod tests {
         assert!(budget(ops(0), ops(0), expiry, 30).is_err());
         assert!(budget(ops(1), ops(2), expiry, 30).is_err());
         assert!(budget(ops(1), ops(1), expiry, 0).is_err());
+    }
+
+    #[test]
+    fn a_refused_organization_is_reported_as_such_and_not_as_stale_authorization() {
+        let rejected = |status, code| SimulationLeaseError::Rejected {
+            status,
+            code,
+            message: None,
+            details: SimulationErrorDetails::default(),
+        };
+        assert_eq!(
+            denial(rejected(403, SimulationErrorCode::Forbidden)),
+            FeaRunDenied::OrganizationForbidden
+        );
+        assert_eq!(
+            FeaRunDenied::OrganizationForbidden.error_code(),
+            "RM.FEA.OrganizationForbidden"
+        );
+        assert!(FeaRunDenied::OrganizationForbidden
+            .to_string()
+            .contains("--org"));
+        // A sign-in the server no longer accepts still asks for `runmat login`.
+        assert_eq!(
+            denial(rejected(401, SimulationErrorCode::SignInRequired)),
+            FeaRunDenied::SignInRequired
+        );
     }
 
     #[test]

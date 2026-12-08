@@ -95,6 +95,7 @@ pub(super) fn denied_to_js(denied: FeaRunDenied) -> JsValue {
         FeaRunDenied::AllowanceUsed { .. } => "allowanceUsed",
         FeaRunDenied::LeaseExpired => "leaseExpired",
         FeaRunDenied::LicenseInvalid => "licenseInvalid",
+        FeaRunDenied::OrganizationForbidden => "organizationForbidden",
         FeaRunDenied::ServerUnreachable => "serverUnreachable",
         FeaRunDenied::AllowanceUnpublished => "allowanceUnpublished",
         FeaRunDenied::BudgetUnavailable { .. } => "budgetUnavailable",

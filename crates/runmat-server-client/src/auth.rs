@@ -120,6 +120,10 @@ pub async fn execute_login(
     credential_store: Option<CredentialStoreMode>,
 ) -> Result<()> {
     let mut config = RemoteConfig::load()?;
+    let previous_server = config
+        .server_url
+        .clone()
+        .unwrap_or_else(|| DEFAULT_SERVER_URL.to_owned());
     let server_url = resolve_server_url(&config, server)?;
     let credential_store = credential_store
         .or(config.credential_store)
@@ -154,14 +158,39 @@ pub async fn execute_login(
     config.token_endpoint = auth.token_endpoint;
     config.token_client_id = auth.client_id;
     config.server_url = Some(server_url.clone());
-    if let Some(org) = org {
-        config.org_id = Some(org);
-    }
-    if let Some(project) = project {
-        config.project_id = Some(project);
-    }
+    // A saved organization belongs to the sign-in that chose it. Keep it only while the new
+    // sign-in can still use it; otherwise every FEA lease would ask for an organization this
+    // person is not a member of.
+    let membership = match (org, config.org_id) {
+        (None, Some(saved)) if previous_server == server_url => Some(
+            organization::is_member(&server_url, auth.access_token.trim(), saved)
+                .await
+                .context(
+                    "Signed in, but could not list your organizations to check the saved one",
+                )?,
+        ),
+        _ => None,
+    };
+    let previous_org = config.org_id;
+    let outcome = organization::settle_after_login(
+        &mut config,
+        previous_server != server_url,
+        org,
+        project,
+        membership,
+    );
     config.save()?;
     println!("Stored credentials for {server_url}");
+    match (outcome, previous_org) {
+        (organization::SavedContext::ClearedForServer, Some(_)) => println!(
+            "Cleared the organization saved for {previous_server}. Choose one with `runmat login --org <id>`; `runmat org list` shows yours."
+        ),
+        (organization::SavedContext::ClearedForMembership, Some(saved)) => println!(
+            "The saved organization {} is not one of yours, so it was cleared. Choose one with `runmat login --org <id>`; `runmat org list` shows yours.",
+            crate::ids::OrgId::from_uuid(saved)
+        ),
+        _ => {}
+    }
     Ok(())
 }
 

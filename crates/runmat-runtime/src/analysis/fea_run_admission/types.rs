@@ -110,6 +110,8 @@ pub enum FeaRunDenied {
     },
     LeaseExpired,
     LicenseInvalid,
+    /// The signed-in person is not a member of the organization selected for the run.
+    OrganizationForbidden,
     ServerUnreachable,
     AllowanceUnpublished,
     BudgetUnavailable {
@@ -138,6 +140,7 @@ impl FeaRunDenied {
             Self::SignInRequired => "RM.FEA.SignInRequired",
             Self::AllowanceUsed { .. } => "RM.FEA.AllowanceUsed",
             Self::LeaseExpired | Self::LicenseInvalid => "RM.FEA.LeaseInvalid",
+            Self::OrganizationForbidden => "RM.FEA.OrganizationForbidden",
             Self::ServerUnreachable => "RM.FEA.ServerUnreachable",
             Self::AllowanceUnpublished => "RM.FEA.AllowanceUnpublished",
             Self::BudgetUnavailable { .. } => "RM.FEA.BudgetUnavailable",
@@ -196,6 +199,11 @@ impl std::fmt::Display for FeaRunDenied {
             }
             Self::LeaseExpired | Self::LicenseInvalid => f.write_str(
                 "Your FEA authorization needs refreshing. Run `runmat login`, then try again.",
+            ),
+            Self::OrganizationForbidden => f.write_str(
+                "You are not a member of the organization selected for this run. \
+                 `runmat org list` shows yours; choose one with --org, RUNMAT_ORG_ID, \
+                 or `runmat login --org <id>`.",
             ),
             Self::ServerUnreachable => {
                 f.write_str("Meshing and solving need a connection to RunMat.")
