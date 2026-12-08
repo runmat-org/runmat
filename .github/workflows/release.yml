@@ -203,6 +203,13 @@ jobs:
         if: runner.os == 'macOS'
         run: bash scripts/ci-install-macos-cross-dependencies.sh "${{ matrix.platform.target }}"
 
+      # Hosted images put rustup on PATH. The GCP runners keep it in CARGO_HOME
+      # on their cache disk (infra/ci-runners), which the job PATH lacks.
+      - name: Put the runner's Rust toolchain on PATH (GCP runners)
+        if: runner.os == 'Linux' && startsWith(runner.name, 'gcp-')
+        shell: bash
+        run: printf '%s\n' "${CARGO_HOME}/bin" >> "$GITHUB_PATH"
+
       - name: Install Rust release target
         shell: bash
         run: rustup target add "${{ matrix.platform.target }}"
@@ -360,10 +367,10 @@ jobs:
             bash scripts/distribution/check-linux-symbol-ceiling.sh \
               "$root/product/${{ matrix.platform.bin }}" "$root/product/runmat-aot-runtime.zip"
           fi
-          node scripts/distribution/accept-native-product.mjs "${hdf5_args[@]}" \
+          node scripts/distribution/accept-native-product.mjs ${hdf5_args[@]+"${hdf5_args[@]}"} \
             "$root/${{ matrix.platform.release_for }}.artifact-manifest.json" \
             "$root/${{ matrix.platform.release_for }}.acceptance.json"
-          node scripts/distribution/accept-aot-runtime-pack.mjs "${hdf5_args[@]}" \
+          node scripts/distribution/accept-aot-runtime-pack.mjs ${hdf5_args[@]+"${hdf5_args[@]}"} \
             "$root/product/${{ matrix.platform.bin }}" "$root/product/runmat-aot-runtime.zip" \
             "$root/${{ matrix.platform.release_for }}.aot-runtime-acceptance.json"
 

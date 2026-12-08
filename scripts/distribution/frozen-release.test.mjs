@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { buildArtifactManifest } from "../runtime/builtin-example-verifier/artifacts.mjs";
-import { PLATFORMS, latestJobs, validateFrozenProducts, validateRetirement, validateAcceptance, validateAotRuntimeAcceptance } from "./frozen-release.mjs";
+import { PLATFORMS, latestJobs, sdkJobOutcome, validatePublishedBrowserProduct, validateFrozenProducts, validateRetirement, validateAcceptance, validateAotRuntimeAcceptance } from "./frozen-release.mjs";
 
 const source = "a".repeat(40);
 const options = { source, tag: "v0.7.1" };
@@ -169,4 +173,72 @@ test("separate-runtime acceptance requires the exact pair and every cache/compil
     const changed = structuredClone(receipt); mutate(changed);
     assert.throws(() => validateAotRuntimeAcceptance(manifest, changed));
   }
+  const elf = name => ({ name, signal: null, exitCode: 0, stdout: "\nDynamic section at offset 0x10 contains 30 entries:\n libc.so.6\n" });
+  const linux = structuredClone(receipt);
+  linux.results.push(elf("cli-elf-imports"), elf("standalone-elf-imports"));
+  validateAotRuntimeAcceptance(manifest, linux, "linux-x86_64");
+  assert.throws(() => validateAotRuntimeAcceptance(manifest, receipt, "linux-x86_64"));
+  assert.throws(() => validateAotRuntimeAcceptance(manifest, linux, "macos-aarch64"));
+  const hdf5 = structuredClone(linux);
+  hdf5.results.at(-1).stdout += " libhdf5_serial.so.103\n";
+  assert.throws(() => validateAotRuntimeAcceptance(manifest, hdf5, "linux-x86_64"), /standalone-elf-imports/);
+});
+
+const SDK = "Publish wasm bindings to npm / build-and-publish";
+const sdkJob = (publish = "failure", after = [["Promote production release to latest", "skipped"]]) => ({
+  name: SDK, run_attempt: 2, status: "completed", conclusion: publish === "success" ? "success" : "failure", steps: [
+    step("Build publishable bindings once"), step("Accept exact browser product in Chrome workers"),
+    step("Retain browser product identity"), step("Pack the already-built package without lifecycle rebuilds"),
+    { name: "Publish bindings package to npm", status: "completed", conclusion: publish },
+    ...after.map(([name, conclusion]) => ({ name, status: "completed", conclusion })),
+    step("Record warm lane source times"), step("Post Checkout"), step("Complete job"),
+  ] });
+const withSdk = job => [...jobs().filter(entry => entry.name !== SDK), job];
+
+test("accepts an SDK job that qualified the package and stopped only because npm already holds the version", () => {
+  assert.deepEqual(sdkJobOutcome(withSdk(sdkJob())), { status: "already-published", attempt: 2 });
+  assert.equal(validateFrozenProducts(run(), withSdk(sdkJob()), options).length, PLATFORMS.length);
+  assert.deepEqual(sdkJobOutcome(jobs()), { status: "published" });
+});
+
+test("rejects SDK jobs that failed before qualifying the package or moved the latest tag", () => {
+  const early = sdkJob();
+  early.steps[1] = { ...early.steps[1], conclusion: "failure" };
+  assert.throws(() => sdkJobOutcome(withSdk(early)), /Accept exact browser product/);
+  assert.throws(() => sdkJobOutcome(withSdk(sdkJob("failure", [["Promote production release to latest", "success"]]))), /Promote/);
+  assert.throws(() => sdkJobOutcome(withSdk(sdkJob("failure", [["Upload anything else", "success"]]))), /unexpected step/);
+  assert.throws(() => sdkJobOutcome(withSdk({ ...sdkJob(), conclusion: "cancelled" })));
+  const noPublish = sdkJob();
+  noPublish.steps = noPublish.steps.filter(entry => entry.name !== "Publish bindings package to npm");
+  assert.throws(() => sdkJobOutcome(withSdk(noPublish)), /missing Publish bindings package/);
+});
+
+test("proves the registry package holds the exact accepted browser product", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "frozen-sdk-"));
+  fs.mkdirSync(path.join(root, "dist"));
+  fs.writeFileSync(path.join(root, "dist/runtime.wasm"), "wasm-bytes");
+  fs.writeFileSync(path.join(root, "dist/runtime.js"), "js-bytes");
+  const file = name => { const bytes = fs.readFileSync(path.join(root, name));
+    return { path: name, size: bytes.length, sha256: `sha256:${createHash("sha256").update(bytes).digest("hex")}` }; };
+  const manifest = buildArtifactManifest({ product: "browser-wasm", artifactProfile: "web", sourceRevision: source,
+    layout: { kind: "exact-files" }, files: [file("dist/runtime.wasm"), file("dist/runtime.js")],
+    entrypoints: [{ role: "wasm-binary", path: "dist/runtime.wasm" }, { role: "wasm-js", path: "dist/runtime.js" }] });
+  assert.equal(validatePublishedBrowserProduct(manifest, source, root).length, 2);
+  fs.writeFileSync(path.join(root, "dist/runtime.wasm"), "other-bytes");
+  assert.throws(() => validatePublishedBrowserProduct(manifest, source, root), /differ/);
+  assert.throws(() => validatePublishedBrowserProduct(manifest, "b".repeat(40), root));
+});
+
+test("accepts per-runner build step names and GCP runner closing steps", () => {
+  const renamed = jobs().map(job => !job.steps ? job : { ...job, steps: job.steps.flatMap(entry => {
+    if (!entry.name.startsWith("Build release CLI ")) return [entry];
+    const runner = job.name.endsWith("linux-x86_64") ? "Linux, Enterprise Linux 9 container"
+      : job.name.includes("macos") ? "macOS" : "Windows";
+    return [{ ...entry, name: `Build release CLI and separate AOT runtime (${runner})` }, step("Stage versioned AOT runtime assets"),
+      { name: "Build release CLI and separate AOT runtime (Unix)", status: "completed", conclusion: "skipped" }];
+  }).concat([step("Record warm lane source times"), step("Complete runner")]) });
+  assert.equal(validateFrozenProducts(run(), renamed, options).length, PLATFORMS.length);
+  const twoBuilds = renamed.map(job => !job.steps ? job : { ...job, steps: job.steps.map(entry =>
+    entry.conclusion === "skipped" ? { ...entry, conclusion: "success" } : entry) });
+  assert.throws(() => validateFrozenProducts(run(), twoBuilds, options), /exactly one executed release CLI build/);
 });

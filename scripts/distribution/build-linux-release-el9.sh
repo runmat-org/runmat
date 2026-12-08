@@ -43,7 +43,14 @@ for name in CARGO_BUILD_JOBS RUNMAT_TELEMETRY_KEY CARGO_TERM_COLOR; do
 done
 # Keep build products owned by the invoking user.
 user_args=(--user "${RUNMAT_CONTAINER_USER:-$(id -u):$(id -g)}")
-volumes=(-v "$repo:$repo" -v "$cargo_home:/cargo-home")
+# On a GCP runner slot the checkout is at /ci/w only inside the slot's mount
+# namespace (infra/ci-runners: BindPaths=/ci/work/<slot>/w:/ci/w); the container
+# engine runs outside it, so mount the slot's host path at the same path.
+mount_source=$repo
+if [[ -n ${CI_SLOT:-} && $repo == /ci/w/* && -d /ci/work/$CI_SLOT/w${repo#/ci/w} ]]; then
+  mount_source=/ci/work/$CI_SLOT/w${repo#/ci/w}
+fi
+volumes=(-v "$mount_source:$repo" -v "$cargo_home:/cargo-home")
 case $target_dir in
   "$repo"|"$repo"/*) ;;
   *) volumes+=(-v "$target_dir:$target_dir") ;;
