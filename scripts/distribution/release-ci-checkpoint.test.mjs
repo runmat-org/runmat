@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { BASELINE, CI_RUN, validateDelta, validateRun, requiredJobs, revertWindowsBuildRunner } from "./release-ci-checkpoint.mjs";
+import { BASELINE, CI_RUN, validateDelta, validateRun, requiredJobs, revertWindowsBuildRunner, revertEl9SlotMount } from "./release-ci-checkpoint.mjs";
 
 const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
 const names = requiredJobs(ci, 21);
@@ -99,4 +99,13 @@ test("admits only the exact empty-array guard and GCP Rust PATH step", () => {
   assert.throws(() => validateDelta([changed(file)], () => original, () => build.replace('"${CARGO_HOME}/bin"', '"/tmp/bin"')));
   assert.throws(() => validateDelta([changed(file)], () => original,
     () => build.replace('${hdf5_args[@]+"${hdf5_args[@]}"}', '--extra ${hdf5_args[@]+"${hdf5_args[@]}"}')));
+});
+test("admits only the exact GCP slot mount in the Linux release build script", () => {
+  const file = "scripts/distribution/build-linux-release-el9.sh";
+  const script = readFileSync(new URL("../../scripts/distribution/build-linux-release-el9.sh", import.meta.url), "utf8");
+  const original = revertEl9SlotMount(script);
+  assert.notEqual(original, script);
+  const mode = { path: file, beforeMode: "100755", afterMode: "100755" };
+  validateDelta([mode], () => original, () => script);
+  assert.throws(() => validateDelta([mode], () => original, () => script.replace("--init", "--init --privileged")));
 });

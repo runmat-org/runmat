@@ -14,8 +14,22 @@ const COHORTS = ["authored-cli-physics", "driver-recovery-physics", "circuit-lar
 const MANIFESTS = new Set(["crates/runmat-cad/wasm/Cargo.toml", "crates/runmat-design-tools/Cargo.toml"]);
 const WASM_REGISTRY = "crates/runmat-runtime/src/builtins/generated_wasm_registry.rs";
 const REGISTRY_FINGERPRINT = /^pub const REGISTRY_SOURCE_FINGERPRINT: &str = "sha256:[0-9a-f]{64}";$/m;
+const EL9_BUILD = "scripts/distribution/build-linux-release-el9.sh";
+// 0.7.3 (nallana, 2026-12-08): on a GCP runner slot the EL9 container mounts the slot's
+// host path, because the checkout is at /ci/w only inside the slot's mount namespace.
+const EL9_SLOT_MOUNT = `# On a GCP runner slot the checkout is at /ci/w only inside the slot's mount
+# namespace (infra/ci-runners: BindPaths=/ci/work/<slot>/w:/ci/w); the container
+# engine runs outside it, so mount the slot's host path at the same path.
+mount_source=$repo
+if [[ -n \${CI_SLOT:-} && $repo == /ci/w/* && -d /ci/work/$CI_SLOT/w\${repo#/ci/w} ]]; then
+  mount_source=/ci/work/$CI_SLOT/w\${repo#/ci/w}
+fi
+volumes=(-v "$mount_source:$repo" -v "$cargo_home:/cargo-home")
+`;
+export const revertEl9SlotMount = text =>
+  text.replace(EL9_SLOT_MOUNT, 'volumes=(-v "$repo:$repo" -v "$cargo_home:/cargo-home")\n');
 const ALLOWED = new Set([
-  ...MANIFESTS, WASM_REGISTRY, ".github/workflows/ci.yml", ".github/workflows/release.yml",
+  ...MANIFESTS, WASM_REGISTRY, EL9_BUILD, ".github/workflows/ci.yml", ".github/workflows/release.yml",
   "scripts/verify-release-version.mjs", "scripts/publish-crates.mjs", "scripts/publish-crates.test.mjs",
   "scripts/distribution/release-ci-checkpoint.mjs", "scripts/distribution/release-ci-checkpoint.test.mjs",
   "qualification/scientific/evidence/publication-metadata-20261113.json",
@@ -76,6 +90,9 @@ export function validateDelta(changes, before, after) {
       const normalized = after(change.path).replace(/^          scripts\/publish-crates\.test\.mjs\n/m, "")
         .replace(/^          scripts\/distribution\/release-ci-checkpoint\.test\.mjs\n/m, "");
       assert.equal(normalized, before(change.path), "Full CI required for changed ordinary test configuration");
+    }
+    if (change.path === EL9_BUILD) {
+      assert.equal(revertEl9SlotMount(after(change.path)), before(change.path), "Linux release build script changed");
     }
     if (change.path === ".github/workflows/release.yml") {
       const nativeBuild = text => text.match(/^  build-release:\n[\s\S]*?(?=^  create-release:)/m)?.[0];
