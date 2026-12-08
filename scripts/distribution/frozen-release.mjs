@@ -36,6 +36,52 @@ export function latestJobs(jobs) {
   });
 }
 
+const SDK_JOB = "Publish wasm bindings to npm / build-and-publish";
+const SDK_PUBLISH_STEP = "Publish bindings package to npm";
+
+// The SDK job either published the package, or qualified the exact package and
+// stopped only because npm already holds that version: npm never accepts a second
+// publish of a version, so a moved release tag can only reach this state. The
+// stager then proves the registry package holds this run's accepted browser product.
+export function sdkJobOutcome(jobs) {
+  const matches = jobs.filter(job => job.name === SDK_JOB);
+  assert.equal(matches.length, 1, `Missing or duplicate source gate: ${SDK_JOB}`);
+  const job = matches[0];
+  if (job.conclusion === "success") return { status: "published" };
+  assert.equal(job.conclusion, "failure", SDK_JOB);
+  assert.ok(Number.isSafeInteger(job.run_attempt) && job.run_attempt > 0, "Missing SDK job attempt");
+  const boundary = job.steps?.findIndex(step => step.name === SDK_PUBLISH_STEP) ?? -1;
+  assert.ok(boundary >= 0, `${SDK_JOB}: missing ${SDK_PUBLISH_STEP}`);
+  for (const step of job.steps.slice(0, boundary)) {
+    assert.equal(step.status, "completed", `${SDK_JOB}: ${step.name}`);
+    assert.ok(["success", "skipped"].includes(step.conclusion), `${SDK_JOB}: ${step.name} did not pass`);
+  }
+  for (const name of ["Build publishable bindings once", "Accept exact browser product in Chrome workers",
+    "Retain browser product identity", "Pack the already-built package without lifecycle rebuilds"]) {
+    assert.equal(job.steps.find(step => step.name === name)?.conclusion, "success", `${SDK_JOB}: ${name}`);
+  }
+  assert.equal(job.steps[boundary].conclusion, "failure", `${SDK_JOB}: ${SDK_PUBLISH_STEP}`);
+  for (const step of job.steps.slice(boundary + 1)) {
+    if (step.name === "Promote production release to latest") assert.equal(step.conclusion, "skipped", step.name);
+    else assert.ok(step.name === "Record warm lane source times" || step.name.startsWith("Post ")
+      || step.name.startsWith("Complete "), `${SDK_JOB}: unexpected step after a failed publish: ${step.name}`);
+  }
+  return { status: "already-published", attempt: job.run_attempt };
+}
+
+// Every browser-product file this run accepted at the release source is byte-identical in the registry package.
+export function validatePublishedBrowserProduct(manifest, source, packageRoot) {
+  validateArtifactManifest(manifest, { sourceRevision: source });
+  assert.equal(manifest.product, "browser-wasm");
+  assert.ok(manifest.files.length > 0, "Accepted browser product lists no files");
+  return manifest.files.map(file => {
+    const bytes = fs.readFileSync(path.join(packageRoot, file.path));
+    assert.equal(bytes.length, file.size, `Registry package size differs: ${file.path}`);
+    assert.equal(hash(bytes), file.sha256, `Registry package bytes differ: ${file.path}`);
+    return { path: file.path, size: file.size, sha256: file.sha256 };
+  });
+}
+
 export function validateFrozenProducts(run, jobs, { tag, source, completed = true }) {
   assert.match(tag, /^v\d+\.\d+\.\d+$/);
   assert.match(source, /^[a-f0-9]{40}$/);
@@ -46,11 +92,12 @@ export function validateFrozenProducts(run, jobs, { tag, source, completed = tru
   assert.equal(run.event, "push");
   if (completed) assert.equal(run.status, "completed", "Original release run must be terminal before finalization");
   for (const name of ["validate-release-state", "Verify qualified CI checkpoint and publication contracts",
-    "Verify meshing catalogs and scientific release evidence", "Publish wasm bindings to npm / build-and-publish"]) {
+    "Verify meshing catalogs and scientific release evidence"]) {
     const matches = jobs.filter(job => job.name === name);
     assert.equal(matches.length, 1, `Missing or duplicate source gate: ${name}`);
     assert.equal(matches[0].conclusion, "success", name);
   }
+  sdkJobOutcome(jobs);
   return PLATFORMS.map(platform => {
     const matches = jobs.filter(job => job.name === `Build ${platform}`);
     assert.equal(matches.length, 1, `Missing or duplicate native job: ${platform}`);
@@ -63,9 +110,14 @@ export function validateFrozenProducts(run, jobs, { tag, source, completed = tru
       assert.ok(["success", "skipped"].includes(step.conclusion), `${platform}: ${step.name} did not pass`);
     }
     const system = platform.startsWith("windows") ? "Windows" : "Unix";
-    const separateBuild = `Build release CLI and separate AOT runtime (${system})`;
-    const build = job.steps.some(step => step.name === separateBuild) ? separateBuild
-      : `Build release CLI with embedded AOT runtime (${system})`;
+    // Build steps are named per runner, e.g. "(Unix)", "(macOS)" or "(Linux, Enterprise Linux 9 container)";
+    // exactly one of them runs for a platform and must pass.
+    const builds = job.steps.filter(step => step.name.startsWith("Build release CLI ") && step.conclusion !== "skipped");
+    assert.equal(builds.length, 1, `${platform}: expected exactly one executed release CLI build`);
+    const build = builds[0].name;
+    assert.ok(build.startsWith("Build release CLI and separate AOT runtime (")
+      || build.startsWith("Build release CLI with embedded AOT runtime ("), `${platform}: unknown build step ${build}`);
+    const separateBuild = build.startsWith("Build release CLI and separate AOT runtime (") ? build : null;
     for (const name of [build,
       ...(build === separateBuild ? ["Stage versioned AOT runtime assets"] : []),
       `Stage and accept distributed product (${system})`, `Package as archive (${system})`, ARTIFACT_STEP,
@@ -75,8 +127,9 @@ export function validateFrozenProducts(run, jobs, { tag, source, completed = tru
     // Cancellation is acceptable only after all build, signing, acceptance and
     // packaging work has passed. A cancelled compiler never satisfies this gate.
     for (const step of job.steps.slice(boundary + 1)) {
-      assert.ok(step.name === "Save rolling native checkpoint" || step.name === "Upload rolling native checkpoint"
-        || step.name.startsWith("Post ") || step.name === "Complete job", `Unexpected post-product step: ${step.name}`);
+      assert.ok(["Save rolling native checkpoint", "Upload rolling native checkpoint", "Record warm lane source times",
+        "Complete job", "Complete runner"].includes(step.name) || step.name.startsWith("Post "),
+      `Unexpected post-product step: ${step.name}`);
     }
     return { platform, job: job.id, attempt: job.run_attempt,
       artifact: `runmat-${tag}-${platform}-${job.run_attempt}` };
@@ -111,7 +164,10 @@ export function validateAcceptance(manifest, receipt, source) {
   assert.deepEqual(probe.result, { kind: "compile-and-execute", status: "passed", failureKind: "none", prepareExitCode: 0, executeExitCode: 0 });
 }
 
-export function validateAotRuntimeAcceptance(manifest, receipt) {
+// Linux products bundle HDF5; their receipts add readelf checks that neither executable imports a system libhdf5.
+const LINUX_ELF_IMPORT_CASES = ["cli-elf-imports", "standalone-elf-imports"];
+
+export function validateAotRuntimeAcceptance(manifest, receipt, platform) {
   assert.equal(manifest.artifactProfile, "distributed-aot");
   assert.equal(receipt.schema, "runmat.aot-pack.acceptance.v1");
   assert.equal(receipt.status, "passed");
@@ -127,6 +183,7 @@ export function validateAotRuntimeAcceptance(manifest, receipt) {
     "unattended-missing-pack": false, "concurrent-install-1": true,
     "concurrent-install-2": true, "cached-offline-compile": true,
     "standalone-execution": true, "corrupt-pack-refused-with-valid-cache": false,
+    ...(platform?.startsWith("linux") ? Object.fromEntries(LINUX_ELF_IMPORT_CASES.map(name => [name, true])) : {}),
   };
   assert.equal(receipt.results.length, Object.keys(cases).length);
   assert.deepEqual(receipt.results.map(result => result.name).toSorted(), Object.keys(cases).toSorted());
@@ -136,6 +193,10 @@ export function validateAotRuntimeAcceptance(manifest, receipt) {
     assert.ok(Number.isInteger(result.exitCode));
     assert.equal(result.exitCode === 0, cases[result.name], result.name);
     if (["ordinary-script-without-pack", "standalone-execution"].includes(result.name)) assert.equal(result.stdout.trim(), "5");
+    if (LINUX_ELF_IMPORT_CASES.includes(result.name)) {
+      assert.match(result.stdout, /Dynamic section/, result.name);
+      assert.doesNotMatch(result.stdout, /libhdf5[^\s]*\.so|HDF5_SERIAL_/i, result.name);
+    }
   }
 }
 
@@ -151,12 +212,13 @@ function pages(route, key) {
   }
 }
 
-export function stageFrozenRelease({ runId, tag, source, sourceRoot, output, downloadRoot }) {
+export function stageFrozenRelease({ runId, tag, source, sourceRoot, output, downloadRoot, sdkIntegrity }) {
   assert.match(String(runId), /^[1-9]\d*$/);
   const run = api(`actions/runs/${runId}`);
   assert.equal(String(run.id), String(runId));
   const jobs = latestJobs(pages(`actions/runs/${runId}/jobs?filter=all`, "jobs"));
   const products = validateFrozenProducts(run, jobs, { tag, source });
+  const sdkJob = sdkJobOutcome(jobs);
   const artifacts = pages(`actions/runs/${runId}/artifacts`, "artifacts");
   assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: sourceRoot, encoding: "utf8" }).trim(), source);
   assert.equal(execFileSync("git", ["rev-parse", `${tag}^{commit}`], { cwd: sourceRoot, encoding: "utf8" }).trim(), source);
@@ -177,7 +239,7 @@ export function stageFrozenRelease({ runId, tag, source, sourceRoot, output, dow
     validateAcceptance(manifest, json(acceptancePath), source);
     const aotAcceptancePath = manifest.artifactProfile === "distributed-aot"
       ? path.join(root, `${product.platform}.aot-runtime-acceptance.json`) : null;
-    if (aotAcceptancePath) validateAotRuntimeAcceptance(manifest, json(aotAcceptancePath));
+    if (aotAcceptancePath) validateAotRuntimeAcceptance(manifest, json(aotAcceptancePath), product.platform);
     const zip = product.platform.startsWith("windows");
     const filename = `runmat-${tag}-${product.platform}.${zip ? "zip" : "tar.gz"}`;
     const archive = path.join(destination, filename);
@@ -226,7 +288,29 @@ export function stageFrozenRelease({ runId, tag, source, sourceRoot, output, dow
   const name = `runmat-${tag}-qualification-evidence.zip`;
   fs.writeFileSync(path.join(output, name), archive, { flag: "wx" });
   records.push({ name, size: archive.length, sha256: hash(archive) });
-  const proof = { source, tag, runId, products, files: records };
+  let sdk = { job: "published" };
+  if (sdkJob.status === "already-published") {
+    assert.match(sdkIntegrity ?? "", /^sha512-[A-Za-z0-9+/]+={0,2}$/, "Verified SDK integrity is required for an already-published SDK");
+    const name = `wasm-bindings-product-evidence-${sdkJob.attempt}`;
+    const matching = artifacts.filter(artifact => artifact.name === name && !artifact.expired);
+    assert.equal(matching.length, 1, `Missing or duplicate SDK product evidence: ${name}`);
+    assert.equal(matching[0].workflow_run?.head_sha, source);
+    assert.equal(String(matching[0].workflow_run?.id), String(runId));
+    const evidenceRoot = path.join(downloadRoot, "sdk-evidence");
+    execFileSync("gh", ["run", "download", String(runId), "-R", REPOSITORY, "-n", name, "-D", evidenceRoot], { stdio: "inherit" });
+    const packRoot = path.join(downloadRoot, "sdk-registry");
+    fs.mkdirSync(packRoot);
+    const [packed] = JSON.parse(execFileSync("npm", ["pack", `runmat@${tag.slice(1)}`, "--json", "--pack-destination", packRoot],
+      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }));
+    const tarball = path.join(packRoot, packed.filename);
+    const integrity = `sha512-${createHash("sha512").update(fs.readFileSync(tarball)).digest("base64")}`;
+    assert.equal(integrity, sdkIntegrity, "Registry tarball differs from the verified SDK integrity");
+    execFileSync("tar", ["-xzf", tarball, "-C", packRoot]);
+    const files = validatePublishedBrowserProduct(json(path.join(evidenceRoot, "browser-product.artifacts.json")),
+      source, path.join(packRoot, "package"));
+    sdk = { job: "already-published", attempt: sdkJob.attempt, integrity, browserProductFiles: files };
+  }
+  const proof = { source, tag, runId, products, sdk, files: records };
   fs.writeFileSync(path.join(output, "release-publication.json"), JSON.stringify(proof, null, 2) + "\n", { flag: "wx" });
   return proof;
 }
@@ -234,5 +318,6 @@ export function stageFrozenRelease({ runId, tag, source, sourceRoot, output, dow
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [runId, tag, source, sourceRoot, output, downloadRoot] = process.argv.slice(2);
   assert.ok(sourceRoot && output && downloadRoot, "Expected run ID, tag, source SHA, frozen checkout, asset directory and download directory");
-  console.log(JSON.stringify(stageFrozenRelease({ runId, tag, source, sourceRoot, output, downloadRoot })));
+  console.log(JSON.stringify(stageFrozenRelease({ runId, tag, source, sourceRoot, output, downloadRoot,
+    sdkIntegrity: process.env.RELEASE_SDK_INTEGRITY })));
 }
