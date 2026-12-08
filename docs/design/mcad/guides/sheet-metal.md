@@ -26,7 +26,7 @@ so a 90° bend with $R$ = 2 mm, $T$ = 1.5 mm and $K$ = 0.44 develops 4.18 mm of 
 
 A shop orders sheet by gauge and bends it to its own bend table. The part keeps both as data, in one line that every sheet body of the part follows:
 
-```text
+```part fragment
 sheet_metal = { gauges = steel, gauge = "16", bend_table = din6935 }
 ```
 

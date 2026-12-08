@@ -94,7 +94,7 @@ The X, Y and Z fields hold how far the handle was pulled, in millimeters, so a d
 
 A mate position saves values for a set of mates under a name, so the mechanism can move between named states such as open and closed:
 
-```text
+```assembly fragment
 position closed = { values = [{ mate = hinge, value = 0 deg }] }
 ```
 
@@ -111,7 +111,7 @@ A dynamic study lets the mechanism move under gravity, springs and motors instea
 
 This study releases the arm and lets it swing under gravity along −Y for 2 seconds, with a torsion spring and damper on the hinge:
 
-```text
+```assembly fragment
 motion fall = { kind = dynamic, duration = 2 s, gravity = [0 m/s^2, -9.80665 m/s^2, 0 m/s^2],
                 springs = [{ mate = hinge, stiffness = 0.05 N*m/rad, damping = 0.0005 N*m*s/rad, free = 0 deg }] }
 ```

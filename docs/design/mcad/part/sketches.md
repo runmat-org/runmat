@@ -60,7 +60,7 @@ To move a sketch to another plane, select it in the Outline and click **Edit pla
 
 For example, a pocket inset 4 mm from the top face's outline:
 
-```text
+```part fragment
 sketch inset on feature.body.face.end {
     l1 = line(start = [-16 mm, -6 mm], end = [16 mm, -6 mm], from = offset_on_surface(edges_between(feature.body.face.end, feature.body.face.side(s1.l1)), face = feature.body.face.end, distance = 4 mm))
     ...

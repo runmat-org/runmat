@@ -99,7 +99,7 @@ The sketch is solved before the mates that read it, so it can't move with them. 
 
 A sketch entity written with `from` takes its shape from edges a component publishes. The assembly reads those edges where the component sits, projects them onto the sketch's plane and holds the entity fixed there. When the component moves, or its part changes, the entity moves with the edges, and the curves related or dimensioned to it follow.
 
-```text
+```assembly fragment
 sketch outline on origin.xy {
     c1 = circle(center = [60 mm, 30 mm], radius = 5 mm, from = published(occurrence = pin, name = rim))
     c2 = circle(center = [60 mm, 30 mm], radius = 8 mm)
@@ -116,7 +116,7 @@ sketch outline on origin.xy {
 
 **Offset of a component edge:** in **Offset**, a click on a component's edge (outside the sketch's own curves) picks it. Confirm brings the edge in as construction geometry and adds the offset copy, related to it so it follows the edge:
 
-```text
+```assembly fragment
 l1 = line(start = [30 mm, 10 mm], end = [50 mm, 10 mm], construction, from = published(occurrence = block, name = mate_edge1))
 l2 = line(start = [30 mm, 15 mm], end = [50 mm, 15 mm])
 constrain parallel(l1, l2)

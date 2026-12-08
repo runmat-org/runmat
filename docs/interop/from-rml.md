@@ -75,7 +75,7 @@ f = shakerForce((0:0.1:0.3)', 2000)
 
 The study imports the wrapper and generates the signal from it:
 
-```text
+```fea
 import { shakerForce } from "./shakerForce.m"
 
 model shaker_test {

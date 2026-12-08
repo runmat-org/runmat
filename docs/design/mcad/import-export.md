@@ -26,7 +26,7 @@ Direct edits (`direct.move_faces`, `direct.replace_faces`, `direct.delete_faces`
 
 For a 60 x 40 x 10 mm plate with two holes and two rounded corners, the import
 
-```text
+```part fragment
 feature step = import(source = "supplier/plate.step", digest = sha256_9f2c…)
 ```
 

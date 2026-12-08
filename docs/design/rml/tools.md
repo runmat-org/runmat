@@ -159,7 +159,7 @@ through an unchecked study graph.
 
 - A record on one line separates its entries with `, `. Written over several lines, a record has one entry per line and no commas:
 
-  ```text
+  ```part fragment
   part plate {
       output plate = {
           body = feature.body.body
