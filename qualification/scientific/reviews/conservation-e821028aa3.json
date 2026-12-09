@@ -6,7 +6,7 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "5b4af163788dfd6d563cc387b74238d7db629e8cc98c8a875681095422774551",
+  "sha256": "3978f11f8c4714dbfbabcd14ce33a62909aff0e3308cde8e5fef5d075dcc5ef1",
   "files": 27862,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
@@ -110,6 +110,20 @@
     "4224d5d36c23d6a77af234afde3e02c5ba9cbe7b"
    ],
    "reason": "cb7cfc500c: a Forbidden lease rejection maps to OrganizationForbidden; admitted leases are unchanged."
+  },
+  {
+   "path": "crates/runmat-geometry/io/build.rs",
+   "before": [
+    "100644",
+    "blob",
+    "68b97bdf8f37086c640ee555dc723f08d93b3991"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "0febaba8d878fe2ad4847f517a34ac5adb507cf6"
+   ],
+   "reason": "c2443a5fcf: emits cargo:rerun-if-changed for the OCCT version header in every link mode; build-script rerun tracking only, with no change to compiled code, flags or linking; the static bundled-7.8.1 receipt builds already tracked it."
   },
   {
    "path": "crates/runmat-meshing/core/src/quality/element_rigidity.rs",
@@ -232,7 +246,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-b50bba1092.json",
    "sha256": "a7692b518ecdc02c0d86c302b6de02f3313b702860eab8428fd73a135c2e1119"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-c2443a5fcf.json",
+   "sha256": "266e1a7f8cae6e5799c2de5f73323d4a053c945028ad667476e7ccb281414eff"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand."
 }

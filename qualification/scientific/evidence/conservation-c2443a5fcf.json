@@ -1,0 +1,23 @@
+{
+ "schema_version": 1,
+ "name": "conservation-c2443a5fcf",
+ "source_revision": "c2443a5fcf",
+ "previous_accepted_revision": "a77a96cc30",
+ "changed_scientific_inputs": [
+  "crates/runmat-geometry/io/build.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "c2443a5fcf",
+   "host": "local (python, no build)",
+   "method": "git diff a77a96cc30 c2443a5fcf over the policy input roots: 1 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-c2443a5fcf",
+   "revision": "c2443a5fcf",
+   "result": "c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand."
+}
