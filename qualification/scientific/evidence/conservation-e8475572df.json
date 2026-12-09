@@ -1,0 +1,25 @@
+{
+ "schema_version": 1,
+ "name": "conservation-e8475572df",
+ "source_revision": "e8475572df",
+ "previous_accepted_revision": "aaea4a6508",
+ "changed_scientific_inputs": [
+  "crates/runmat-geometry/io/src/occt/exact_extend.cc",
+  "crates/runmat-geometry/io/src/occt/exact_field.cc",
+  "crates/runmat-geometry/io/src/occt/exact_offset_faces.cc"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "e8475572df",
+   "host": "local (python, no build)",
+   "method": "git diff aaea4a6508 e8475572df over the policy input roots: 3 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-e8475572df",
+   "revision": "e8475572df",
+   "result": "e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand."
+}
