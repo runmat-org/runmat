@@ -9,6 +9,9 @@ LOCK_FILE="${VCPKG_ROOT}.flock"
 OVERLAY_TRIPLETS="${VCPKG_ROOT}/triplets/runmat"
 REPOSITORY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OVERLAY_PORTS="${REPOSITORY_ROOT}/infra/vcpkg-linux-ports"
+# The pinned opencascade port (infra/OCCT_VERSION); shared with the Windows installer.
+OCCT_OVERLAY_PORT="${REPOSITORY_ROOT}/infra/vcpkg-ports/opencascade"
+PINNED_OCCT_VERSION="$(tr -d '[:space:]' < "${REPOSITORY_ROOT}/infra/OCCT_VERSION")"
 
 mkdir -p "$(dirname "${VCPKG_ROOT}")"
 
@@ -69,10 +72,24 @@ has_occt() {
     [[ -e "${LIB_DIR}/libTKIGES.so" || -e "${LIB_DIR}/libTKDEIGES.so" || -e "${LIB_DIR}/libTKXDEIGES.so" ]]
 }
 
+occt_header_version() {
+  local header="${INCLUDE_DIR}/Standard_Version.hxx"
+  [[ -f "${header}" ]] || return 0
+  sed -nE 's/^[[:space:]]*#[[:space:]]*define[[:space:]]+OCC_VERSION_COMPLETE[[:space:]]+"([^"]+)".*/\1/p' "${header}" | head -n 1
+}
+
+# A restored cache or a runner's persistent vcpkg root can hold another OpenCASCADE: replace it.
+installed_version="$(occt_header_version)"
+if [[ -n "${installed_version}" && "${installed_version}" != "${PINNED_OCCT_VERSION}" ]]; then
+  echo "vcpkg root holds OpenCASCADE ${installed_version}; replacing it with the pinned ${PINNED_OCCT_VERSION}"
+  "${VCPKG_ROOT}/vcpkg" remove "opencascade:${VCPKG_TRIPLET}" --recurse \
+    --overlay-triplets="${OVERLAY_TRIPLETS}" --overlay-ports="${OVERLAY_PORTS}" --overlay-ports="${OCCT_OVERLAY_PORT}"
+fi
+
 if ! has_occt; then
-  echo "Installing OpenCASCADE via vcpkg (${VCPKG_TRIPLET})"
+  echo "Installing OpenCASCADE ${PINNED_OCCT_VERSION} via vcpkg (${VCPKG_TRIPLET})"
   "${VCPKG_ROOT}/vcpkg" install "opencascade:${VCPKG_TRIPLET}" \
-    --overlay-triplets="${OVERLAY_TRIPLETS}" --overlay-ports="${OVERLAY_PORTS}"
+    --overlay-triplets="${OVERLAY_TRIPLETS}" --overlay-ports="${OVERLAY_PORTS}" --overlay-ports="${OCCT_OVERLAY_PORT}"
 fi
 
 if ! has_occt; then
@@ -80,7 +97,13 @@ if ! has_occt; then
   exit 1
 fi
 
-echo "Using pinned OpenCASCADE from ${PREFIX}"
+installed_version="$(occt_header_version)"
+if [[ "${installed_version}" != "${PINNED_OCCT_VERSION}" ]]; then
+  echo "OpenCASCADE in ${PREFIX} is ${installed_version:-unknown}; RunMat pins ${PINNED_OCCT_VERSION} (infra/OCCT_VERSION)" >&2
+  exit 1
+fi
+
+echo "Using pinned OpenCASCADE ${installed_version} from ${PREFIX}"
 
 if [[ -n "${GITHUB_ENV:-}" ]]; then
   {

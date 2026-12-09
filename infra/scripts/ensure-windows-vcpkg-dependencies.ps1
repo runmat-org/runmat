@@ -77,6 +77,35 @@ if ($LASTEXITCODE -ne 0 -or $actualPkgconfVersion.Trim() -ne $pkgconfVersion) {
 }
 $env:PKG_CONFIG = $pkgconf
 
+# OpenCASCADE is pinned to infra/OCCT_VERSION through the opencascade port in the overlay. A persistent
+# or restored vcpkg root can hold another version: remove it so the loop below installs the pinned one.
+$pinnedOcctVersion = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\OCCT_VERSION') -Raw).Trim()
+if (-not (Test-Path -LiteralPath (Join-Path $OverlayPorts 'opencascade\vcpkg.json'))) {
+    throw "RunMat's pinned opencascade overlay was not found under $OverlayPorts"
+}
+
+function Get-OcctHeaderVersion {
+    $header = Join-Path $prefix 'include\opencascade\Standard_Version.hxx'
+    if (-not (Test-Path -LiteralPath $header)) {
+        return $null
+    }
+    $match = Select-String -LiteralPath $header -Pattern '^\s*#\s*define\s+OCC_VERSION_COMPLETE\s+"([^"]+)"' |
+        Select-Object -First 1
+    if ($match) {
+        return $match.Matches[0].Groups[1].Value
+    }
+    return $null
+}
+
+$installedOcctVersion = Get-OcctHeaderVersion
+if ($installedOcctVersion -and $installedOcctVersion -ne $pinnedOcctVersion) {
+    Write-Host "opencascade: vcpkg root holds $installedOcctVersion; replacing it with the pinned $pinnedOcctVersion"
+    & $vcpkg remove "opencascade:$Triplet" --recurse "--overlay-ports=$OverlayPorts"
+    if ($LASTEXITCODE -ne 0) {
+        throw "vcpkg remove opencascade:$Triplet failed with exit code $LASTEXITCODE"
+    }
+}
+
 $opencascadeExtraArguments = @()
 if ($Triplet -eq 'arm64-windows') {
     $opencascadeExtraArguments = @('--allow-unsupported')
@@ -150,6 +179,12 @@ foreach ($relativePath in $requiredArtifacts) {
         throw "Required Windows dependency artifact is missing after vcpkg maintenance: $path"
     }
 }
+
+$installedOcctVersion = Get-OcctHeaderVersion
+if ($installedOcctVersion -ne $pinnedOcctVersion) {
+    throw "OpenCASCADE in $prefix is $installedOcctVersion; RunMat pins $pinnedOcctVersion (infra/OCCT_VERSION)"
+}
+Write-Host "opencascade: $installedOcctVersion, the pinned version"
 
 $zmqImportLibraries = @(
     Get-ChildItem -LiteralPath (Join-Path $prefix 'lib') -Filter '*zmq*.lib' -File -ErrorAction SilentlyContinue

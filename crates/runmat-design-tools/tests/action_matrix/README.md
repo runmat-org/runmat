@@ -121,11 +121,10 @@ OCCT 8.0.0 names an edge of the drone's `body_top` vent
 and OCCT 7.8.1 names the same edge with the two faces swapped.
 
 On another OCCT version the test runs the same cells and fails only when a cell panics or
-crashes. It prints the two versions. CI builds link different OCCT versions: macOS builds
-the bundled OCCT 7.8.1 (`occt-sys`), and the Linux and Windows runners link vcpkg's OCCT
-8.0.0. Bless on a machine that builds the bundled OCCT, as the macOS check does, so that a
-CI check compares outcomes. A bless of the flips (without `full`) must run on the baseline's
-version; a full bless records the version it ran on.
+crashes. It prints the two versions. CI builds link OCCT 7.8.1 on every platform: macOS builds
+the bundled OCCT (`occt-sys`), and the Linux and Windows runners install the pinned vcpkg port
+in `infra/vcpkg-ports/opencascade` (version in `infra/OCCT_VERSION`). A bless of the flips
+(without `full`) must run on the baseline's version; a full bless records the version it ran on.
 
 ## Reading the summary
 
