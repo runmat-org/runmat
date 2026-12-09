@@ -81,16 +81,23 @@ fn markdown_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn blocks(page: &str, text: &str) -> Vec<Block> {
     let mut found = Vec::new();
-    let mut open: Option<(String, usize, Vec<String>)> = None;
+    // A fence indented under a list item keeps its code at the fence's indentation; the code is
+    // read with that indentation removed, as Markdown renders it.
+    let mut open: Option<(String, usize, usize, Vec<String>)> = None;
     for (index, line) in text.lines().enumerate() {
         let trimmed = line.trim_start();
         let is_fence = trimmed.starts_with("```");
         match open.take() {
             None if is_fence => {
-                open = Some((trimmed[3..].trim().to_owned(), index + 1, Vec::new()))
+                open = Some((
+                    trimmed[3..].trim().to_owned(),
+                    index + 1,
+                    line.len() - trimmed.len(),
+                    Vec::new(),
+                ))
             }
             None => {}
-            Some((info, start, code)) if is_fence && trimmed[3..].trim().is_empty() => {
+            Some((info, start, _, code)) if is_fence && trimmed[3..].trim().is_empty() => {
                 let mut words = info.split_whitespace();
                 let language = words.next().unwrap_or_default().to_owned();
                 let support = !LANGUAGES.contains(&language.as_str());
@@ -123,9 +130,10 @@ fn blocks(page: &str, text: &str) -> Vec<Block> {
                 }
                 found.push(block);
             }
-            Some((info, start, mut code)) => {
-                code.push(line.to_owned());
-                open = Some((info, start, code));
+            Some((info, start, indent, mut code)) => {
+                let leading = line.len() - line.trim_start().len();
+                code.push(line[leading.min(indent)..].to_owned());
+                open = Some((info, start, indent, code));
             }
         }
     }

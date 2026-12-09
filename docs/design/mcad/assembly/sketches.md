@@ -117,10 +117,12 @@ sketch outline on origin.xy {
 **Offset of a component edge:** in **Offset**, a click on a component's edge (outside the sketch's own curves) picks it. Confirm brings the edge in as construction geometry and adds the offset copy, related to it so it follows the edge:
 
 ```assembly fragment
-l1 = line(start = [30 mm, 10 mm], end = [50 mm, 10 mm], construction, from = published(occurrence = block, name = mate_edge1))
-l2 = line(start = [30 mm, 15 mm], end = [50 mm, 15 mm])
-constrain parallel(l1, l2)
-constrain distance(l2.start, l1) = 5 mm
+sketch offsets on origin.xy {
+    l1 = line(start = [30 mm, 10 mm], end = [50 mm, 10 mm], construction = true, from = published(occurrence = block, name = mate_edge1))
+    l2 = line(start = [30 mm, 15 mm], end = [50 mm, 15 mm])
+    constrain parallel(l1, l2)
+    constrain distance(l2.start, l1) = 5 mm
+}
 ```
 
 A circular edge's copy is concentric with it and takes the offset radius as a dimension.

@@ -140,7 +140,7 @@ The source view marks each problem at its line as you type. A feature that fails
 Replacing `feature.body.face.end` with `feature.body.face.start` in the motor plate's `bore` changes the face it starts from, and nothing else:
 
 ```part fragment
-feature bore = hole(face = feature.body.face.start, at = { c = point(input.size / 2, input.size / 2, input.thickness) }, diameter = 22 mm, through_all)
+feature bore = hole(face = feature.body.face.start, at = { c = point(input.size / 2, input.size / 2, input.thickness) }, diameter = 22 mm, through_all = true)
 ```
 
 The editor's bottom strip then lists every feature that used the old reference, with the parameter that held it (`bore (face)`, or `corners (edges[0].a)` for a face inside an edge set), names the features still on the old reference, and lists each error the rebuild reports that the part did not have before. A feature that now uses a reference made later in the history is one such error; move it below that feature, or replace the reference again. Undo restores the previous text.
