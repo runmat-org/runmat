@@ -11,12 +11,13 @@ on:
         description: Run validation lanes when CI is called from the Release workflow
         type: boolean
         default: false
+  # Pushes run CI only on dev and main. Any other branch (integration and lane branches) runs it by
+  # workflow_dispatch when a candidate is ready, so pushing work to share it costs no CI
+  # (nallana, 2026-12-09).
   push:
     branches:
-      - '**'
-      # integration/075 collects 0.7.5 work so others can follow the latest commit; CI runs on it
-      # only by workflow_dispatch, when a candidate is ready (nallana, 2026-12-09).
-      - '!integration/075'
+      - dev
+      - main
   pull_request:
     branches:
       - '**'
