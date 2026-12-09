@@ -1,6 +1,6 @@
 [package]
 name = "runmat-circuit-wasm"
-version = "0.7.3"
+version = "0.7.4"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../../LICENSE.md"
@@ -13,10 +13,10 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-runmat-circuit = { path = "..", version = "=0.7.3" }
+runmat-circuit = { path = "..", version = "=0.7.4" }
 # Circuit simulation: the native engine (ours), its reports and its operation counts.
-runmat-circuit-spice = { path = "../../runmat-circuit-spice", version = "=0.7.3" }
-runmat-circuit-sim = { path = "../../runmat-circuit-sim", version = "=0.7.3" }
+runmat-circuit-spice = { path = "../../runmat-circuit-spice", version = "=0.7.4" }
+runmat-circuit-sim = { path = "../../runmat-circuit-sim", version = "=0.7.4" }
 runmat-simulation-usage = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
