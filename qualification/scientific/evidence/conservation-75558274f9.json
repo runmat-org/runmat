@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "name": "conservation-75558274f9",
+ "source_revision": "75558274f9",
+ "previous_accepted_revision": "19620cfbdc",
+ "changed_scientific_inputs": [
+  "crates/runmat-meshing/tetrahedron/src/cdt/solver_topology/order_elevation/jacobian.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/solver_topology/order_elevation/jacobian/tests.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "75558274f9",
+   "host": "local (python, no build)",
+   "method": "git diff 19620cfbdc 75558274f9 over the policy input roots: 2 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-75558274f9",
+   "revision": "75558274f9",
+   "result": "75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand."
+}
