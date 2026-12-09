@@ -35,6 +35,13 @@ fn build_occt_backend() {
         panic!("RUNMAT_OCCT_LINK_MODE must be either 'static' or 'dylib'");
     }
     let (occt_include, occt_lib, uses_bundled_occt) = occt_paths(&link_mode);
+    // The bridge compiles OCCT's inline header code, so an OCCT upgrade or downgrade under the
+    // same include folder must rebuild it, in every link mode; otherwise objects built against
+    // one version's headers link against another version's libraries.
+    println!(
+        "cargo:rerun-if-changed={}",
+        occt_include.join("Standard_Version.hxx").display()
+    );
 
     let occt_link_libs = occt_link_libs(&occt_lib);
     let k1 = env::var_os("CARGO_FEATURE_OCCT_KERNEL").is_some();
