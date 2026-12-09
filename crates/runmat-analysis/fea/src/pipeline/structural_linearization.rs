@@ -392,12 +392,15 @@ fn assemble_element_matrix<const D: usize>(
     Ok(())
 }
 
+/// The largest `|a_ij - a_ji|`. Only a stored entry can make a pair differ, so this visits the
+/// stored entries and looks up each one's transpose: work grows with the stored entries, not with
+/// the square of the size (a dense sweep took over 30 minutes on a column-buckling model).
 fn symmetry_residual(matrix: &RealSparseMatrix) -> f64 {
+    let pattern = matrix.pattern();
+    let values = matrix.values();
     (0..matrix.rows())
-        .flat_map(|row| {
-            (row..matrix.columns())
-                .map(move |column| (matrix.get(row, column) - matrix.get(column, row)).abs())
-        })
+        .flat_map(|row| pattern.row_range(row).map(move |entry| (row, entry)))
+        .map(|(row, entry)| (values[entry] - matrix.get(pattern.column(entry), row)).abs())
         .fold(0.0, f64::max)
 }
 
@@ -417,5 +420,52 @@ fn element_error(element_id: &str, error: impl std::fmt::Display) -> StructuralL
     StructuralLinearizationError::InvalidElement {
         element_id: element_id.into(),
         message: error.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod symmetry_residual_tests {
+    use super::*;
+
+    fn dense_residual(dense: &[f64], n: usize) -> f64 {
+        (0..n)
+            .flat_map(|row| (row..n).map(move |column| (row, column)))
+            .map(|(row, column)| (dense[row * n + column] - dense[column * n + row]).abs())
+            .fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn the_stored_entry_sweep_matches_the_dense_definition() {
+        // Symmetric, one-sided entries (stored only above or only below the diagonal), a
+        // mismatched pair and a negative difference.
+        let n = 5;
+        let mut dense = vec![0.0; n * n];
+        let mut set = |row: usize, column: usize, value: f64| dense[row * n + column] = value;
+        set(0, 0, 4.0);
+        set(1, 1, 3.0);
+        set(0, 1, 1.5);
+        set(1, 0, 1.5);
+        set(0, 3, 2.0e-9);
+        set(4, 2, -7.0e-10);
+        set(2, 3, 1.0);
+        set(3, 2, 1.25);
+        let matrix = RealSparseMatrix::from_dense(
+            &dense,
+            n,
+            OperatorRole::GeometricStiffness,
+            MatrixProperties::GENERAL,
+        )
+        .expect("matrix");
+        assert_eq!(symmetry_residual(&matrix), dense_residual(&dense, n));
+        assert_eq!(symmetry_residual(&matrix), 0.25);
+
+        let symmetric = RealSparseMatrix::from_dense(
+            &[2.0, -1.0, 0.0, -1.0, 2.0, -1.0, 0.0, -1.0, 2.0],
+            3,
+            OperatorRole::GeometricStiffness,
+            MatrixProperties::GENERAL,
+        )
+        .expect("matrix");
+        assert_eq!(symmetry_residual(&symmetric), 0.0);
     }
 }
