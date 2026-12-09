@@ -147,7 +147,7 @@ impl RunMatSession {
             .as_ref()
             .map(|handoff| handoff.project.clone());
         let (source_root, physical_path, logical_path) =
-            source_identity(requested_path, project.as_ref())?;
+            source_identity(requested_path, project.as_ref()).await?;
         let source = read_source(&physical_path, "FEA source").await?;
         let root = FeaSourceSnapshotBuilder::source_module(logical_path, source);
         let mut snapshot = FeaSourceSnapshotBuilder::new(&source_root, root)?;
@@ -438,7 +438,7 @@ async fn interop_digest(
     )
 }
 
-fn source_identity(
+async fn source_identity(
     requested_path: &Path,
     project: Option<&runmat_package::FrozenProject>,
 ) -> Result<(PathBuf, PathBuf, LogicalSourcePath), String> {
@@ -460,17 +460,25 @@ fn source_identity(
     // imports can climb above the study's folder only from a rooted path, so a relative request
     // is rooted at the filesystem's current folder, the folder its reads resolve against.
     let requested_path = &rooted_request(requested_path)?;
-    let file_name = requested_path
-        .file_name()
-        .and_then(std::ffi::OsStr::to_str)
-        .ok_or_else(|| "FEA source path must name a UTF-8 file".to_string())?;
-    let source_root = requested_path
+    let study_folder = requested_path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
         .to_path_buf();
-    let logical_path =
-        LogicalSourcePath::new(file_name.to_owned()).map_err(|error| error.to_string())?;
+    // A study inside a project reads from the project's folder, the folder that holds the
+    // nearest enclosing runmat.toml, as it does when the host hands the resolved project over
+    // and as the editor checks it. So a study in a subfolder may import `../materials.module`
+    // from the project root; an import that climbs above the project folder is still refused.
+    // A study outside any project reads from its own folder.
+    let source_root =
+        match runmat_config::project::discover_project_manifest_from_async(&study_folder).await {
+            Some(manifest) => manifest
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| study_folder.clone()),
+            None => study_folder,
+        };
+    let logical_path = runmat_runtime::analysis::logical_source_path(&source_root, requested_path)?;
     // The runtime rebuilds this file's path from its root and logical path. Use
     // that one spelling here too, so `study.fea` and `./study.fea` name the same
     // checked source when a preview revision is compared with the run.

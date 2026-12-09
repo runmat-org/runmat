@@ -582,3 +582,40 @@ fn a_relative_study_reads_an_assembly_whose_parts_sit_in_a_sibling_folder() {
         );
     }
 }
+
+/// A project with `runmat.toml` at its root and a study in a subfolder, checked with no resolved
+/// project handed over (Desktop opening a local folder): the study reads from the project
+/// folder, so its `../materials.module` import resolves, by absolute and by relative path. An
+/// import that climbs above the project folder is still refused.
+#[test]
+fn a_study_in_a_project_subfolder_imports_a_module_from_the_project_root() {
+    let _guard = runmat_filesystem::provider_override_lock();
+    let manifest =
+        "[package]\nname = \"rack\"\nversion = \"0.1.0\"\n\n[sources]\nroots = [\".\"]\n";
+    let materials = "material aluminum_6061 = { mass_density = 2700 kg/m^3 }\n";
+    let inside = "import { aluminum_6061 } from \"../materials.module\"\n";
+    let above = "import { aluminum_6061 } from \"../../outside.module\"\n";
+    let files: [(&str, &[u8]); 5] = [
+        ("/project/runmat.toml", manifest.as_bytes()),
+        ("/project/materials.module", materials.as_bytes()),
+        ("/project/bracket/load_check.fea", inside.as_bytes()),
+        ("/project/bracket/above.fea", above.as_bytes()),
+        ("/outside.module", materials.as_bytes()),
+    ];
+    let escapes = |result: &FeaSourceCheckResult| {
+        result.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "fea.module.invalid_path"
+                && diagnostic
+                    .message
+                    .contains("escapes the declared source root")
+        })
+    };
+    for study in ["/project/bracket/load_check.fea", "bracket/load_check.fea"] {
+        let result = full_check(project(&files), study);
+        assert!(!escapes(&result), "{study}: {:?}", messages(&result));
+        assert_eq!(result.root_module.as_str(), "bracket/load_check.fea");
+        assert!(result.status.is_valid(), "{study}: {:?}", messages(&result));
+    }
+    let result = full_check(project(&files), "/project/bracket/above.fea");
+    assert!(escapes(&result), "{:?}", messages(&result));
+}
