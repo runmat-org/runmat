@@ -489,9 +489,11 @@ async fn source_identity(
 
 /// `path` as a rooted path in the selected filesystem's namespace: as given when absolute, else
 /// joined to the current folder, without `.` components.
+/// The request as a rooted path with its `.` and `..` components resolved, so the project folder
+/// found above it, and every path derived from that root, is lexically normalized.
 fn rooted_request(path: &Path) -> Result<PathBuf, String> {
     if crate::diagnostic_path::source_path_is_absolute(path) {
-        return Ok(path.to_path_buf());
+        return Ok(runmat_runtime::analysis::lexically_normalized(path));
     }
     let current = runmat_filesystem::current_dir().map_err(|error| {
         format!(
@@ -499,7 +501,9 @@ fn rooted_request(path: &Path) -> Result<PathBuf, String> {
             path.display()
         )
     })?;
-    Ok(current.join(path).components().collect())
+    Ok(runmat_runtime::analysis::lexically_normalized(
+        &current.join(path),
+    ))
 }
 
 async fn project_manifest(

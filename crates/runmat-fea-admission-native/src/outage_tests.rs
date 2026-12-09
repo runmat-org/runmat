@@ -281,7 +281,7 @@ async fn denials_and_unreadable_answers_are_not_retried() {
     );
     assert_eq!(
         session.settle(&lease, &settlement(1)).await,
-        Err(FeaRunDenied::LicenseInvalid)
+        Err(FeaRunDenied::OrganizationForbidden)
     );
     // An unreadable 4xx keeps today's denial and is not resent.
     assert_eq!(

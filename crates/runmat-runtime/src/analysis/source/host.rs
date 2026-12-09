@@ -230,7 +230,7 @@ pub(super) fn diagnostic(
 }
 
 /// Resolves `.` and `..` components without touching the filesystem.
-fn lexically_normalized(path: &Path) -> PathBuf {
+pub fn lexically_normalized(path: &Path) -> PathBuf {
     let mut normalized = PathBuf::new();
     for component in path.components() {
         match component {
