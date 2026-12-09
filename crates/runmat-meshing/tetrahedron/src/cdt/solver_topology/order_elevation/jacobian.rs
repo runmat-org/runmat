@@ -2,7 +2,7 @@ use crate::cdt::solver_topology::storage::{ReservedBuffer, Storage};
 
 use runmat_meshing_core::{
     quality::predicate::{orient3d, PredicateSign},
-    MeshingCancellationSignal, SolverMeshTopology,
+    MeshingCancellationSignal, SolverMeshTopology, Tet10ElementInvalidity,
 };
 
 use crate::cdt::solver_topology::{
@@ -183,7 +183,13 @@ pub(super) fn certify_indices(
                 Err(failure)
             }
             Err(_) => Ok(true),
-            Ok(()) => Ok(shared_element_rule(coordinates).is_err()),
+            Ok(()) => match shared_element_rule(coordinates) {
+                Ok(()) => Ok(false),
+                Err(failure) if failure.kind == DelaunaySolverTopologyErrorKind::InvalidMesh => {
+                    Ok(true)
+                }
+                Err(failure) => Err(failure),
+            },
         };
         (result, element_work)
     });
@@ -472,14 +478,19 @@ fn certify_element(
 
 /// A positive Jacobian is necessary but not sufficient: the element must also pass the shared
 /// Tet10 rule (Jacobian margin and stiffness-quadrature convergence) that analysis applies
-/// before integrating it, so the mesher never publishes an element it rejects.
+/// before integrating it, so the mesher never publishes an element it rejects. A refused usage
+/// charge stays an accounting failure, so it is never counted as an invalid element.
 fn shared_element_rule(coordinates: &[[f64; 3]; 10]) -> Result<(), DelaunaySolverTopologyError> {
     runmat_meshing_core::tetrahedron10_stiffness_moments(coordinates)
         .map(|_| ())
-        .map_err(|invalidity| {
-            invalid(format!(
+        .map_err(|invalidity| match invalidity {
+            Tet10ElementInvalidity::Accounting(cause) => {
+                let reason = format!("Tet10 element-validity work was not admitted: {cause}");
+                error::failure(DelaunaySolverTopologyErrorKind::Accounting(cause), reason)
+            }
+            invalidity => invalid(format!(
                 "Tet10 element fails the shared element-validity rule: {invalidity:?}"
-            ))
+            )),
         })
 }
 

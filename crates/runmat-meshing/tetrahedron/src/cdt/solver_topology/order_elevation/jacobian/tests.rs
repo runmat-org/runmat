@@ -338,3 +338,24 @@ fn interval_certificate_bounds_each_element_and_honors_cancellation() {
 fn midpoint(left: [f64; 3], right: [f64; 3]) -> [f64; 3] {
     std::array::from_fn(|axis| left[axis] * 0.5 + right[axis] * 0.5)
 }
+
+// Regression: when the run's ledger refuses the shared rule's work, the element is not invalid.
+// Before, the refusal became an invalid-mesh failure and certification counted a valid Tet10 as
+// invalid, so a quadratic mesh under a small allowance reported invalid elements in place of the
+// allowance.
+#[test]
+fn a_refused_charge_in_the_shared_rule_is_an_accounting_failure() {
+    use runmat_simulation_usage::{OperationCount, UsageContext, UsageLedger};
+    let element = straight();
+    assert_eq!(shared_element_rule(&element), Ok(()));
+    let refusing = UsageContext::new(std::sync::Arc::new(
+        UsageLedger::new(OperationCount::from_operations(1), OperationCount::ZERO).unwrap(),
+    ));
+    let failure = refusing
+        .run_sync(|| shared_element_rule(&element))
+        .expect_err("a zero-grant ledger refuses the shared rule's work");
+    assert!(
+        matches!(failure.kind, DelaunaySolverTopologyErrorKind::Accounting(_)),
+        "{failure}"
+    );
+}
