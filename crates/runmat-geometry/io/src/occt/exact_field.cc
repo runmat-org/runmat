@@ -89,9 +89,9 @@ rust::Vec<double> surface_field(const Body& b, rust::Slice<const double> r) {
       {
         BRepClass_FaceClassifier cls(face, gp_Pnt2d(u, v), 1e-7);
         if (cls.State() == TopAbs_OUT) {
-          BRepExtrema_DistShapeShape near(BRepBuilderAPI_MakeVertex(p).Vertex(), face);
-          if (near.IsDone() && near.NbSolution() > 0) {
-            boundary = near.PointOnShape2(1);
+          BRepExtrema_DistShapeShape nearest(BRepBuilderAPI_MakeVertex(p).Vertex(), face);
+          if (nearest.IsDone() && nearest.NbSolution() > 0) {
+            boundary = nearest.PointOnShape2(1);
             gp_Pnt off;
             surface->D0(u, v, off);
             gp_Vec d(off, boundary);

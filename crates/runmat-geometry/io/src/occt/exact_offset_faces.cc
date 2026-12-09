@@ -118,11 +118,11 @@ bool tangent_along(const TopoDS_Face& f, const TopoDS_Face& g, const TopoDS_Edge
 }
 
 // A round along an edge of a moved face: the cylinder tangent to the moved face on one side and
-// to `far` on the other.
+// to `opposite` on the other.
 struct Round {
   TopoDS_Face face;
   TopoDS_Face moved;  // the picked face it is tangent to
-  TopoDS_Face far;    // the face across the round
+  TopoDS_Face opposite;    // the face across the round
   double radius = 0;
 };
 
@@ -155,7 +155,7 @@ std::vector<Round> rounds_along(const TopoDS_Shape& shape, const std::vector<Top
         fail("the faces could not be offset: a face along the edge of a moved face is tangent to it "
              "and is not a round of constant radius, so it can't move with the face");
       // The round's other tangent neighbour: the face it blends into.
-      TopoDS_Face far;
+      TopoDS_Face opposite;
       for (TopExp_Explorer qx(q, TopAbs_EDGE); qx.More(); qx.Next()) {
         const TopoDS_Edge qe = TopoDS::Edge(qx.Current());
         if (BRep_Tool::Degenerated(qe)) continue;
@@ -163,15 +163,15 @@ std::vector<Round> rounds_along(const TopoDS_Shape& shape, const std::vector<Top
         if (g.IsNull() || g.IsSame(p) || !tangent_along(q, g, qe)) continue;
         if (chosen.Contains(g))
           fail("the faces could not be offset: a round joins two of the moved faces");
-        if (!far.IsNull() && !far.IsSame(g))
+        if (!opposite.IsNull() && !opposite.IsSame(g))
           fail("the faces could not be offset: a round along a moved face blends into more than one "
                "face, so it can't be rebuilt after the move");
-        far = g;
+        opposite = g;
       }
-      if (far.IsNull())
+      if (opposite.IsNull())
         fail("the faces could not be offset: a round along a moved face doesn't blend into another "
              "face");
-      out.push_back({q, p, far, s.Cylinder().Radius()});
+      out.push_back({q, p, opposite, s.Cylinder().Radius()});
     }
   }
   return out;
@@ -302,7 +302,7 @@ std::optional<Tracked> offset_with_rounds(const Tracked& work, const std::vector
   std::vector<std::pair<TopoDS_Edge, const Round*>> edges;
   for (const Round& r : rounds) {
     const auto m = images_of(*mk, defeatured_image(df, r.moved), present);
-    const auto g = images_of(*mk, defeatured_image(df, r.far), present);
+    const auto g = images_of(*mk, defeatured_image(df, r.opposite), present);
     TopoDS_Edge e;
     for (const TopoDS_Face& a : m)
       for (const TopoDS_Face& b : g)
