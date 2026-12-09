@@ -8,13 +8,13 @@ generated: node scripts/docs/generate-pages.mjs
 
 <!-- Generated from docs/simulation/ledger.json by scripts/docs/generate-pages.mjs; do not edit by hand. -->
 
-Validation for RunMat 0.7.3, by physics family. Each family page lists its reference checks with the problem, reference, tolerance and result.
+Validation for RunMat 0.7.4, by physics family. Each family page lists its reference checks with the problem, reference, tolerance and result.
 
-Reference checks are published benchmark problems compared against a known answer within a stated tolerance. Automated tests are the unit, regression and qualification tests in the RunMat source for that family. Another <!-- tests -->2,719<!-- /tests --> tests cover meshing, the sparse solvers and study planning, which every family uses. Last run is the latest evidence-report run or receipt date among the family's reference checks.
+Reference checks are published benchmark problems compared against a known answer within a stated tolerance. Automated tests are the unit, regression and qualification tests in the RunMat source for that family. Another <!-- tests -->2,723<!-- /tests --> tests cover meshing, the sparse solvers and study planning, which every family uses. Last run is the latest evidence-report run or receipt date among the family's reference checks.
 
 | Family | Analysis types with a reference check | Reference checks | Automated tests | Last run |
 | --- | --- | ---: | ---: | --- |
-| [Structural mechanics](./structural.md) | Static, Modal, Harmonic, Transient, Buckling, Response spectrum, Nonlinear (plasticity) | 13 | 682 | 2026-11-08 |
+| [Structural mechanics](./structural.md) | Static, Modal, Harmonic, Transient, Buckling, Response spectrum, Nonlinear (plasticity) | 13 | 683 | 2026-11-08 |
 | [Heat transfer](./thermal.md) | Steady, Transient | 7 | 316 | 2026-11-08 |
 | [Electromagnetics](./electromagnetic.md) | Electrostatics and steady current, Magnetostatics, Harmonic, Transmission-line parameters | 12 | 193 | 2026-11-19 |
 | [Acoustics](./acoustic.md) | Modal, Harmonic | 13 | 120 | 2026-11-19 |
