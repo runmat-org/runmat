@@ -487,10 +487,9 @@ async fn source_identity(
     Ok((source_root, physical_path, logical_path))
 }
 
-/// `path` as a rooted path in the selected filesystem's namespace: as given when absolute, else
-/// joined to the current folder, without `.` components.
-/// The request as a rooted path with its `.` and `..` components resolved, so the project folder
-/// found above it, and every path derived from that root, is lexically normalized.
+/// `path` as a rooted path in the selected filesystem's namespace, joined to the current folder
+/// when relative, with its `.` and `..` components resolved, so the project folder found above it,
+/// and every path derived from that root, is lexically normalized.
 fn rooted_request(path: &Path) -> Result<PathBuf, String> {
     if crate::diagnostic_path::source_path_is_absolute(path) {
         return Ok(runmat_runtime::analysis::lexically_normalized(path));
