@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "name": "conservation-b50bba1092",
+ "source_revision": "b50bba1092",
+ "previous_accepted_revision": "585cb363df",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/execution/tests/tuning_fork_meshing.rs",
+  "crates/runmat-core/src/session/fea_source.rs",
+  "crates/runmat-core/src/session/fea_source_tests.rs",
+  "crates/runmat-core/tests/fea_source_root_level.rs",
+  "crates/runmat-design-tools/tests/action_matrix/README.md",
+  "crates/runmat-fea-admission-native/src/lib.rs",
+  "crates/runmat-meshing/core/src/quality/element_rigidity.rs",
+  "crates/runmat-meshing/core/src/quality/element_rigidity/tests.rs",
+  "crates/runmat-runtime/src/analysis/fea_run_admission/types.rs",
+  "crates/runmat-server-client/src/auth.rs",
+  "crates/runmat-server-client/src/auth/organization.rs",
+  "crates/runmat-simulation-usage/src/context.rs",
+  "crates/runmat-wasm/src/api/fea_lease.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "b50bba1092",
+   "host": "local (python, no build)",
+   "method": "git diff 585cb363df b50bba1092 over the policy input roots: 13 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-b50bba1092",
+   "revision": "b50bba1092",
+   "result": "585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand."
+}
