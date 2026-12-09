@@ -14,6 +14,9 @@ on:
   push:
     branches:
       - '**'
+      # integration/075 collects 0.7.5 work so others can follow the latest commit; CI runs on it
+      # only by workflow_dispatch, when a candidate is ready (nallana, 2026-12-09).
+      - '!integration/075'
   pull_request:
     branches:
       - '**'
