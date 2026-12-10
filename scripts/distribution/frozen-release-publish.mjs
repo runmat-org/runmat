@@ -69,7 +69,10 @@ export async function publishStagedRelease({ directory, tag, source, deferCrates
   let object = (await api(`git/ref/tags/${tag}`)).object;
   if (object.type === "tag") object = (await api(`git/tags/${object.sha}`)).object;
   assert.equal(object.type, "commit"); assert.equal(object.sha, source, "Remote release tag moved");
-  let release = await api(`releases/tags/${tag}`, { missing: true });
+  // The tag lookup does not return drafts. The Release workflow leaves its native
+  // archives on a draft, so look for that draft before creating a new release.
+  let release = await api(`releases/tags/${tag}`, { missing: true })
+    ?? (await api("releases?per_page=100")).find(candidate => candidate.draft && candidate.tag_name === tag) ?? null;
   if (release === null) release = await api("releases", { method: "POST", body: {
     tag_name: tag, target_commitish: source, name: `RunMat ${tag}`, draft: true, prerelease: false,
     body: `[Changelog](https://github.com/${REPOSITORY}/blob/${source}/docs/CHANGELOG.md)\n\nDownload the archive for your platform below.${registryComplete ? "" : CRATES_PENDING_NOTICE}`,

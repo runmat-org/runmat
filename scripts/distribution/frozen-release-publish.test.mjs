@@ -39,6 +39,7 @@ test("publishes a draft only after every uploaded asset is verified", async t =>
     const route = url.split("/runmat-org/runmat/")[1]; calls.push([options.method, route]);
     if (route.startsWith("git/ref/tags/")) return { ok: true, json: async () => ({ object: { type: "commit", sha: input.source } }) };
     if (route.startsWith("releases/tags/")) return { status: 404 };
+    if (route === "releases?per_page=100") return { ok: true, json: async () => [] };
     if (route === "releases" && options.method === "POST") { assert.equal(JSON.parse(options.body).draft, true); return { ok: true, json: async () => release }; }
     if (route.endsWith("/assets?per_page=100")) return { ok: true, json: async () => assets };
     if (options.method === "PATCH") { assert.equal(assets.length, 4); return { ok: true, json: async () => ({ ...release, draft: false }) }; }
@@ -98,7 +99,8 @@ test("publishes native and SDK first, then adds crate proof without replacing ex
   const request = async (url, options) => {
     const route = url.split("/runmat-org/runmat/")[1];
     if (route.startsWith("git/ref/tags/")) return { ok: true, json: async () => ({ object: { type: "commit", sha: input.source } }) };
-    if (route.startsWith("releases/tags/")) return release ? { ok: true, json: async () => ({ ...release }) } : { status: 404 };
+    if (route.startsWith("releases/tags/")) return release && !release.draft ? { ok: true, json: async () => ({ ...release }) } : { status: 404 };
+    if (route === "releases?per_page=100") return { ok: true, json: async () => (release ? [{ ...release }] : []) };
     if (route === "releases" && options.method === "POST") {
       release = { ...JSON.parse(options.body), id: 1, html_url: "https://example.test/release" };
       assert.equal(release.draft, true); assert.match(release.body, /Crates.io publication is in progress/);
@@ -156,4 +158,27 @@ test("verifies an annotated tag and existing matching release without mutation",
     return { ok: true, json: async () => data };
   };
   await publishStagedRelease({ ...input, token: "test", request, upload: () => { throw Error("Matching assets must not upload again"); } });
+});
+
+test("adopts the draft the Release workflow created and verifies its native assets", async t => {
+  const input = fixture(t), calls = [];
+  const release = { id: 7, tag_name: input.tag, draft: true, prerelease: false, html_url: "https://example.test/draft" };
+  const digest = name => { const filename = path.join(input.directory, name);
+    return { name, size: fs.statSync(filename).size, digest: `sha256:${createHash("sha256").update(fs.readFileSync(filename)).digest("hex")}` }; };
+  const staged = fs.readdirSync(input.directory).toSorted();
+  let assets = [digest(staged[0])];
+  const request = async (url, options) => {
+    const route = url.split("/runmat-org/runmat/")[1]; calls.push([options.method, route]);
+    if (route.startsWith("git/ref/tags/")) return { ok: true, json: async () => ({ object: { type: "commit", sha: input.source } }) };
+    if (route.startsWith("releases/tags/")) return { status: 404 };
+    if (route === "releases?per_page=100") return { ok: true, json: async () => [{ id: 3, tag_name: "v0.0.1", draft: true }, release] };
+    if (route.endsWith("/assets?per_page=100")) return { ok: true, json: async () => assets };
+    if (options.method === "PATCH") return { ok: true, json: async () => ({ ...release, draft: false }) };
+    throw Error(`Unexpected API request: ${options.method} ${route}`);
+  };
+  const upload = files => { assets = [...assets, ...files.map(filename => digest(path.basename(filename)))]; };
+  await publishStagedRelease({ ...input, token: "test", request, upload });
+  assert.ok(!calls.some(([method, route]) => method === "POST" && route === "releases"));
+  assert.deepEqual(calls.at(-1), ["PATCH", "releases/7"]);
+  assert.equal(assets.length, staged.length);
 });

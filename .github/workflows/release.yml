@@ -503,9 +503,15 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.ref_name }}
 
-      - name: Download all artifacts
+      # Download only the four native product artifacts. The run also holds the WASM
+      # SDK candidate and scientific evidence; uploading every artifact put ~150 stray
+      # files on the 0.7.4 release and failed on a duplicate name before the Windows
+      # archive went up (2026-12-10).
+      - name: Download native product artifacts
         uses: actions/download-artifact@v8
         with:
+          pattern: runmat-${{ github.ref_name }}-*
+          merge-multiple: true
           path: artifacts/
 
       - name: Create release
@@ -536,9 +542,12 @@ jobs:
             
             ### Documentation
             - [Getting Started](https://runmat.com/docs/getting-started)
+          # Top-level archives and AOT runtimes only. The release stays a draft until
+          # the Finalize frozen release workflow adds the acceptance receipts, the
+          # publication and SDK proofs, verifies every asset's bytes and publishes it.
           files: |
-            artifacts/**/*
-          draft: false
+            artifacts/runmat-*
+          draft: true
           prerelease: false
 
   publish-crates:
