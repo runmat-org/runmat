@@ -8,6 +8,15 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 $CI = 'C:\ci'
 
+# Runners must not take a job until this setup finishes: slot-start at the end
+# empties every slot's workspace, and a job that started early loses its files and
+# its runner (12-10: four jobs on ci-windows-x64-2). Stop any runner service that
+# started at boot and keep all of them on manual start; the last step starts them.
+Get-Service 'actions.runner.*' -ErrorAction SilentlyContinue | ForEach-Object {
+    & sc.exe config $_.Name start= demand | Out-Null
+    Stop-Service $_.Name -Force -ErrorAction SilentlyContinue
+}
+
 function Get-Md([string]$Key) {
     try {
         # Invoke-WebRequest keeps the value as text; Invoke-RestMethod would parse JSON values.
