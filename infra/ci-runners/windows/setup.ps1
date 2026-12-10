@@ -94,6 +94,15 @@ if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
 }
 Start-Service sshd -ErrorAction SilentlyContinue
 
+# Windows Update restarts the VM on its own schedule, which kills every running job
+# (12-10: a 03:12Z restart failed 7 test jobs after 2.5 hours). Updates are offered
+# but never installed or restarted automatically; operators patch while the VM is idle.
+$au = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
+New-Item -Force -Path $au | Out-Null
+Set-ItemProperty -Path $au -Name AUOptions -Value 2 -Type DWord
+Set-ItemProperty -Path $au -Name NoAutoRebootWithLoggedOnUsers -Value 1 -Type DWord
+Set-ItemProperty -Path $au -Name NoAutoUpdate -Value 0 -Type DWord
+
 # Java 21 for runmat-java and the AOT Java adapter tests (GitHub's images ship a JDK).
 if (-not (Test-Path "$state\jdk21-v1")) {
     & 'C:\ProgramData\chocolatey\bin\choco.exe' install temurin21 --no-progress
