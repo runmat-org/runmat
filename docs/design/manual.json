@@ -21,7 +21,7 @@
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -54,7 +54,7 @@
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -92,11 +92,11 @@
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         }
       ]
@@ -130,11 +130,11 @@
           "href": "/docs/rml"
         },
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         }
       ]
@@ -166,11 +166,11 @@
           "href": "/docs/rml"
         },
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         }
       ]
@@ -202,11 +202,11 @@
           "href": "/docs/rml"
         },
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         }
       ]
@@ -238,11 +238,11 @@
           "href": "/docs/rml"
         },
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         }
       ]
@@ -274,11 +274,11 @@
           "href": "/docs/rml"
         },
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         }
       ]
@@ -310,11 +310,11 @@
           "href": "/docs/rml"
         },
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         }
       ]
@@ -576,11 +576,11 @@
           "href": "/docs/rml"
         },
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         }
       ]
@@ -627,13 +627,13 @@
         "mass properties",
         "text CAD"
       ],
-      "group": "MCAD guides",
+      "group": "Mechanical CAD guides",
       "order": 0,
       "narrative": "docs/design/mcad/guides/model-a-part.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -663,13 +663,13 @@
         "clearance check",
         "motion"
       ],
-      "group": "MCAD guides",
+      "group": "Mechanical CAD guides",
       "order": 1,
       "narrative": "docs/design/mcad/guides/build-an-assembly.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -700,13 +700,13 @@
         "DXF export",
         "auto drawing"
       ],
-      "group": "MCAD guides",
+      "group": "Mechanical CAD guides",
       "order": 2,
       "narrative": "docs/design/mcad/guides/make-a-drawing.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -738,13 +738,13 @@
         "bend table",
         "DXF flat pattern"
       ],
-      "group": "MCAD guides",
+      "group": "Mechanical CAD guides",
       "order": 3,
       "narrative": "docs/design/mcad/guides/sheet-metal.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -775,13 +775,13 @@
         "mirror",
         "family of parts"
       ],
-      "group": "MCAD guides",
+      "group": "Mechanical CAD guides",
       "order": 4,
       "narrative": "docs/design/mcad/guides/configurations.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -797,7 +797,7 @@
     {
       "id": "mcad-files",
       "route": "/docs/mcad/files",
-      "title": "MCAD file reference",
+      "title": "Mechanical CAD file reference",
       "summary": "Reference for RunMat MCAD files. Every statement a .part, .assembly and .drawing file can hold, what it does, and where its full reference lives, with examples that check.",
       "keywords": [
         ".part file",
@@ -809,7 +809,7 @@
         "assembly file format",
         "drawing file format"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 0,
       "narrative": "docs/design/mcad/files.md",
       "examples": [],
@@ -843,13 +843,13 @@
         "spline",
         "sketch solver"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 1,
       "narrative": "docs/design/mcad/part/sketches.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -889,13 +889,13 @@
         "direct editing",
         "datum planes"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 2,
       "narrative": "docs/design/mcad/part/features.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -929,13 +929,13 @@
         "traceability",
         "links"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 3,
       "narrative": "docs/design/mcad/part/regions-and-publish.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -965,13 +965,13 @@
         "dash numbers",
         "family of parts"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 4,
       "narrative": "docs/design/mcad/part/configurations.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -1007,13 +1007,13 @@
         "kinematics",
         "degrees of freedom"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 5,
       "narrative": "docs/design/mcad/assembly/mates.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -1043,13 +1043,13 @@
         "follow pattern",
         "skip instances"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 6,
       "narrative": "docs/design/mcad/assembly/patterns-and-mirrors.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -1075,7 +1075,7 @@
         "top-down design",
         "sketch in an assembly"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 7,
       "narrative": "docs/design/mcad/assembly/sketches.md",
       "examples": [],
@@ -1089,7 +1089,7 @@
           "href": "/docs/mcad/assembly/mates"
         },
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         }
       ]
@@ -1107,7 +1107,7 @@
         "weld bead",
         "assembly-level machining"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 7,
       "narrative": "docs/design/mcad/assembly/features.md",
       "examples": [],
@@ -1138,7 +1138,7 @@
         "mirror explode",
         "service view"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 8,
       "narrative": "docs/design/mcad/assembly/exploded-views.md",
       "examples": [],
@@ -1152,7 +1152,7 @@
           "href": "/docs/mcad/drawing/views-and-annotations"
         },
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         }
       ]
@@ -1172,7 +1172,7 @@
         "speed plot",
         "acceleration"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 8,
       "narrative": "docs/design/mcad/assembly/motion.md",
       "examples": [],
@@ -1208,13 +1208,13 @@
         "cut list",
         "third angle projection"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 9,
       "narrative": "docs/design/mcad/drawing/views-and-annotations.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -1245,13 +1245,13 @@
         "wall thickness",
         "draft analysis"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 10,
       "narrative": "docs/design/mcad/evaluate.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -1284,13 +1284,13 @@
         "BOM export",
         "CAD interoperability"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 11,
       "narrative": "docs/design/mcad/import-export.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -1324,13 +1324,13 @@
         "design automation",
         "what-if"
       ],
-      "group": "MCAD reference",
+      "group": "Mechanical CAD reference",
       "order": 12,
       "narrative": "docs/design/mcad/scripting.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "MCAD file reference",
+          "title": "Mechanical CAD file reference",
           "href": "/docs/mcad/files"
         },
         {
@@ -1362,13 +1362,13 @@
         "I2C pull-ups",
         "decoupling"
       ],
-      "group": "ECAD guides",
+      "group": "Electrical CAD guides",
       "order": 0,
       "narrative": "docs/design/ecad/guides/draw-a-schematic.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1400,13 +1400,13 @@
         "ground pour",
         "DRC"
       ],
-      "group": "ECAD guides",
+      "group": "Electrical CAD guides",
       "order": 1,
       "narrative": "docs/design/ecad/guides/lay-out-a-board.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1437,13 +1437,13 @@
         "measures",
         "simulation in CI"
       ],
-      "group": "ECAD guides",
+      "group": "Electrical CAD guides",
       "order": 2,
       "narrative": "docs/design/ecad/guides/run-a-simulation.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1474,13 +1474,13 @@
         "PCB manufacturing files",
         "zip"
       ],
-      "group": "ECAD guides",
+      "group": "Electrical CAD guides",
       "order": 3,
       "narrative": "docs/design/ecad/guides/make-fabrication-outputs.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1496,7 +1496,7 @@
     {
       "id": "ecad-files",
       "route": "/docs/ecad/files",
-      "title": "ECAD file reference",
+      "title": "Electrical CAD file reference",
       "summary": "Reference for RunMat ECAD files. Every statement a .circuit schematic and a .circuit.layout board can hold, sheets and hierarchy, repeated channels, components and library parts, nets, buses and net classes, variants, electrical rules and design-review suites, with examples that check.",
       "keywords": [
         ".circuit file",
@@ -1511,7 +1511,7 @@
         "design review",
         "code-first PCB"
       ],
-      "group": "ECAD reference",
+      "group": "Electrical CAD reference",
       "order": 0,
       "narrative": "docs/design/ecad/files.md",
       "examples": [],
@@ -1542,13 +1542,13 @@
         "bus binding",
         "hierarchy"
       ],
-      "group": "ECAD reference",
+      "group": "Electrical CAD reference",
       "order": 1,
       "narrative": "docs/design/ecad/circuit/sheets-and-channels.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1578,13 +1578,13 @@
         "part declaration",
         "component properties"
       ],
-      "group": "ECAD reference",
+      "group": "Electrical CAD reference",
       "order": 2,
       "narrative": "docs/design/ecad/circuit/components-and-parts.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1615,13 +1615,13 @@
         "track width",
         "clearance"
       ],
-      "group": "ECAD reference",
+      "group": "Electrical CAD reference",
       "order": 3,
       "narrative": "docs/design/ecad/circuit/nets-and-classes.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1649,13 +1649,13 @@
         "BOM variants",
         "build options"
       ],
-      "group": "ECAD reference",
+      "group": "Electrical CAD reference",
       "order": 4,
       "narrative": "docs/design/ecad/circuit/variants.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1685,13 +1685,13 @@
         "circuit check",
         "CI"
       ],
-      "group": "ECAD reference",
+      "group": "Electrical CAD reference",
       "order": 5,
       "narrative": "docs/design/ecad/circuit/rules-and-checks.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1723,13 +1723,13 @@
         "noise analysis",
         "simulation in CI"
       ],
-      "group": "ECAD reference",
+      "group": "Electrical CAD reference",
       "order": 6,
       "narrative": "docs/design/ecad/circuit/simulation.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1763,13 +1763,13 @@
         "differential pairs",
         "length matching"
       ],
-      "group": "ECAD reference",
+      "group": "Electrical CAD reference",
       "order": 7,
       "narrative": "docs/design/ecad/layout.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1803,13 +1803,13 @@
         "PCB manufacturing files",
         "fabrication presets"
       ],
-      "group": "ECAD reference",
+      "group": "Electrical CAD reference",
       "order": 8,
       "narrative": "docs/design/ecad/fabrication.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1836,13 +1836,13 @@
         "SPICE models",
         "migrate PCB design"
       ],
-      "group": "ECAD reference",
+      "group": "Electrical CAD reference",
       "order": 9,
       "narrative": "docs/design/ecad/import.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1871,13 +1871,13 @@
         "datasheets",
         "embedded part definitions"
       ],
-      "group": "ECAD reference",
+      "group": "Electrical CAD reference",
       "order": 10,
       "narrative": "docs/design/ecad/parts-library.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {
@@ -1910,7 +1910,7 @@
         "symbols",
         "library .circuit"
       ],
-      "group": "ECAD reference",
+      "group": "Electrical CAD reference",
       "order": 11,
       "narrative": "docs/design/ecad/footprints.md",
       "examples": [],
@@ -1920,7 +1920,7 @@
           "href": "/docs/ecad/parts-library"
         },
         {
-          "title": "ECAD file reference",
+          "title": "Electrical CAD file reference",
           "href": "/docs/ecad/files"
         },
         {

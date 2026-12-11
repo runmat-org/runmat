@@ -8,7 +8,7 @@ A `.part` file is the RunMat Model Language (RML) file kind for one mechanical p
 
 ## What it declares
 
-A part holds inputs and `let` values, sketches, a feature history, the outputs it delivers, named regions, published values, materials, semantic PMI and 3D annotations, and configurations. [MCAD file reference: .part](/docs/mcad/files#part) lists every statement with its reference page.
+A part holds inputs and `let` values, sketches, a feature history, the outputs it delivers, named regions, published values, materials, semantic PMI and 3D annotations, and configurations. [Mechanical CAD file reference: .part](/docs/mcad/files#part) lists every statement with its reference page.
 
 ## What it connects to
 

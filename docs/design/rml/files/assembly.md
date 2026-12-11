@@ -8,7 +8,7 @@ An `.assembly` file is the RunMat Model Language (RML) file kind for a product m
 
 ## What it declares
 
-An assembly imports the parts and assemblies it uses and places each one as an `instance`. It holds connectors, mates, patterns, mirrors, fasteners, sketches and features in the assembly, exploded views, motion studies and configurations. [MCAD file reference: .assembly](/docs/mcad/files#assembly) lists every statement with its reference page.
+An assembly imports the parts and assemblies it uses and places each one as an `instance`. It holds connectors, mates, patterns, mirrors, fasteners, sketches and features in the assembly, exploded views, motion studies and configurations. [Mechanical CAD file reference: .assembly](/docs/mcad/files#assembly) lists every statement with its reference page.
 
 ## What it connects to
 

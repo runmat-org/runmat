@@ -2,7 +2,7 @@
 description: Reference for RunMat MCAD files. Every statement a .part, .assembly and .drawing file can hold, what it does, and where its full reference lives, with examples that check.
 keywords: [.part file, .assembly file, .drawing file, MCAD file format, text CAD format, parametric part file, assembly file format, drawing file format]
 ---
-# MCAD file reference
+# Mechanical CAD file reference
 
 RunMat MCAD keeps each part, assembly and drawing in its own text file. This page lists every statement each file kind takes; the linked pages hold the full reference with examples. The [RunMat Model Language (RML)](/docs/rml) pages cover what every RML file shares: values and units, names, folders and imports.
 
