@@ -27,7 +27,7 @@ sheet main {
 }
 ```
 
-The circuit keeps the call and recomputes the value when an argument changes. See [Calling MATLAB from RML](/docs/rml/calling-matlab#circuit-values).
+The circuit keeps the call and recomputes the value when an argument changes. See [Calling MATLAB from EML](/docs/eml/calling-matlab#circuit-values).
 
 ## Designators and renames
 

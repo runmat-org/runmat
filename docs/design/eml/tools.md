@@ -4,7 +4,7 @@ keywords: [agent tools, language server, rename symbol, formatting, MCP, design.
 ---
 # Formatting, editor and agent tools
 
-One set of tools works on every RunMat Model Language (RML) file kind. The in-app agent calls them, MCP clients see them in the server's tool list, and the `runmat` command line runs the checks and exports from scripts. Each tool is a pure function of its input and the files it reads, so the editor, the agent, the server and a CI job get the same answer from the same files.
+One set of tools works on every Engineering Model Language (EML) file kind. The in-app agent calls them, MCP clients see them in the server's tool list, and the `runmat` command line runs the checks and exports from scripts. Each tool is a pure function of its input and the files it reads, so the editor, the agent, the server and a CI job get the same answer from the same files.
 
 ## Tools
 
@@ -35,7 +35,7 @@ runmat design export <file> --format <format> [options]
 runmat design run <file> <command> [--values <json>] [--select <outline id>]... [--dry-run] [--json]
 ```
 
-`check` is described in [Checks and diagnostics](/docs/rml/checks-and-diagnostics#checking-from-the-command-line).
+`check` is described in [Checks and diagnostics](/docs/eml/checks-and-diagnostics#checking-from-the-command-line).
 
 `fmt` rewrites `.part`, `.assembly`, `.drawing`, `.circuit`, `.module` and `.circuit.layout` files in their canonical form, the form the Desktop's structured edits and the editor's Format Document write. Comments, `///` doc comments and blank lines between statements stay where they are written. A folder is formatted with every design file under it. With `--check`, `fmt` writes nothing, lists the files that are not formatted, and exits with status 1 when there are any, so a CI job can require formatted files:
 
@@ -155,7 +155,7 @@ through an unchecked study graph.
 
 ## How records and lists are laid out
 
-`runmat fmt` writes one printed form for every RML file, and the converter writes the same one:
+`runmat fmt` writes one printed form for every EML file, and the converter writes the same one:
 
 - A record on one line separates its entries with `, `. Written over several lines, a record has one entry per line and no commas:
 
@@ -177,5 +177,5 @@ through an unchecked study graph.
 
 ## Read next
 
-- [.part files](/docs/rml/files/part) and the other file kinds
-- [Edit commands](/docs/rml/reference/commands)
+- [.part files](/docs/eml/files/part) and the other file kinds
+- [Edit commands](/docs/eml/reference/commands)

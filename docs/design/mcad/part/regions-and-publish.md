@@ -70,7 +70,7 @@ part bracket {
 
 ## Regions
 
-A region names a selection and checks its count. The selection forms and `expect` values are in [Names and selectors](/docs/rml/names-and-selectors#regions). Regions travel with the geometry: a STEP export names the faces by the region's `label` (or its name), so a study writes `select name "Mounting bores"` and keeps working when the part changes.
+A region names a selection and checks its count. The selection forms and `expect` values are in [Names and selectors](/docs/eml/names-and-selectors#regions). Regions travel with the geometry: a STEP export names the faces by the region's `label` (or its name), so a study writes `select name "Mounting bores"` and keeps working when the part changes.
 
 To add a region in the editor, run **Simulate › Region**. Give it a name, choose the kind (faces, edges, bodies or vertices), pick the items in the viewport and choose how many the region expects. The command writes one `region` line into the part and the region appears in the Outline's Regions folder. Picks of another kind, a name the part already uses, or a count that `expect = exactly_one` does not allow are refused in the bottom strip, and nothing is written.
 

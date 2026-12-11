@@ -6,7 +6,7 @@ keywords: [RunMat math, MATLAB syntax, .m files, MATLAB compatibility, builtins,
 
 Math in RunMat is written in MATLAB syntax, in `.m` scripts and functions. RunMat Desktop, the `runmat` command line and the agent run the same `.m` files, on the CPU and, where it pays off, on the GPU. The compatibility target is MATLAB R2026a; [MATLAB compatibility](/docs/runtime/matlab-compatibility) lists what that covers.
 
-`.m` code is also the computation behind the model files. A part, a circuit or a `.fea` study written in RunMat Model Language (RML) calls `.m` functions for computed values, generated signals and generated geometry; see [Calling MATLAB from RML](/docs/rml/calling-matlab). Libraries in Python, C and C++, Java and Fortran are called from `.m` code through [Interop](/docs/interop).
+`.m` code is also the computation behind the model files. A part, a circuit or a `.fea` study written in Engineering Model Language (EML) calls `.m` functions for computed values, generated signals and generated geometry; see [Calling MATLAB from EML](/docs/eml/calling-matlab). Libraries in Python, C and C++, Java and Fortran are called from `.m` code through [Interop](/docs/interop).
 
 ## Where to start
 

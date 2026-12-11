@@ -81,4 +81,4 @@ Browser and WebAssembly sessions do not embed CPython. Calls through `py.*`, `py
 ## Read next
 
 - [C and C++ libraries](/docs/interop/c-and-cpp)
-- [Using interop from RML](/docs/interop/from-rml)
+- [Using interop from EML](/docs/interop/from-eml)

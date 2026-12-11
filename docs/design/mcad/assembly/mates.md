@@ -58,7 +58,7 @@ assembly hinge {
 
 ## Occurrences
 
-`instance <occurrence> : <design> = { … }` places a part or assembly that an import at the top of the file gives; see [Imports, modules and materials](/docs/rml/imports-and-modules). The record holds the occurrence's fields:
+`instance <occurrence> : <design> = { … }` places a part or assembly that an import at the top of the file gives; see [Imports, modules and materials](/docs/eml/imports-and-modules). The record holds the occurrence's fields:
 
 | Field | Meaning |
 |---|---|

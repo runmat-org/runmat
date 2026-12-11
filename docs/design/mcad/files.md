@@ -4,7 +4,7 @@ keywords: [.part file, .assembly file, .drawing file, MCAD file format, text CAD
 ---
 # Mechanical CAD file reference
 
-RunMat MCAD keeps each part, assembly and drawing in its own text file. This page lists every statement each file kind takes; the linked pages hold the full reference with examples. The [RunMat Model Language (RML)](/docs/rml) pages cover what every RML file shares: values and units, names, folders and imports.
+RunMat MCAD keeps each part, assembly and drawing in its own text file. This page lists every statement each file kind takes; the linked pages hold the full reference with examples. The [Engineering Model Language (EML)](/docs/eml) pages cover what every EML file shares: values and units, names, folders and imports.
 
 ## `.part`
 
@@ -12,8 +12,8 @@ A part file declares one part: `part <name> { … }`. The name matches the file 
 
 | Statement | Declares | Reference |
 |---|---|---|
-| `input <name> : <kind> = <default>` | a parameter | [Values and units](/docs/rml/values-and-units#inputs) |
-| `let <name> = <value>` | a named value, which may call a `.m` function | [Values and units](/docs/rml/values-and-units#let-values), [MATLAB functions](/docs/rml/calling-matlab) |
+| `input <name> : <kind> = <default>` | a parameter | [Values and units](/docs/eml/values-and-units#inputs) |
+| `let <name> = <value>` | a named value, which may call a `.m` function | [Values and units](/docs/eml/values-and-units#let-values), [MATLAB functions](/docs/eml/calling-matlab) |
 | `sketch <name> on <plane> { … }` | a constrained 2D sketch | [Sketches and constraints](/docs/mcad/part/sketches) |
 | `feature <name> = <operation>(…)` | a step of the feature history | [Features](/docs/mcad/part/features) |
 | `output <name> = { body, part_number, material, … }` | a part the file delivers | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish#outputs) |
@@ -34,7 +34,7 @@ An assembly file declares one assembly: `assembly <name> { … }`.
 
 | Statement | Declares | Reference |
 |---|---|---|
-| `input`, `let` | parameters and values, which occurrences can pass to their designs | [Values and units](/docs/rml/values-and-units) |
+| `input`, `let` | parameters and values, which occurrences can pass to their designs | [Values and units](/docs/eml/values-and-units) |
 | `instance <occurrence> : <design> = { … }`, with the design imported | an occurrence: a placed part or sub-assembly | [Occurrences and mates](/docs/mcad/assembly/mates#occurrences) |
 | `connector <name> = { occurrence, anchor, offset, flip }` | a frame that mates join | [Connectors](/docs/mcad/assembly/mates#connectors) |
 | `mate <name> = { kind, a, b }` | a joint between two connectors | [Mates](/docs/mcad/assembly/mates#mates) |

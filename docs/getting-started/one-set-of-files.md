@@ -1,10 +1,10 @@
 ---
 description: RunMat Desktop, the runmat command line and the RunMat agent read and write the same project files, so a change made in one shows up in the others.
-keywords: [RunMat Desktop, runmat command line, CLI, agent, project files, RML, MATLAB syntax]
+keywords: [RunMat Desktop, runmat command line, CLI, agent, project files, EML, MATLAB syntax]
 ---
 # Desktop, command line and agent
 
-RunMat Desktop, the `runmat` command line and the RunMat agent work on the same project files: `.m` code and the RunMat Model Language (RML) files. None of them keeps a private copy or a binary format, so a change made in one appears in the others as an ordinary text change.
+RunMat Desktop, the `runmat` command line and the RunMat agent work on the same project files: `.m` code and the Engineering Model Language (EML) files. None of them keeps a private copy or a binary format, so a change made in one appears in the others as an ordinary text change.
 
 | | Opens a project | Checks a file | Runs a file |
 |---|---|---|---|

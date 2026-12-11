@@ -2522,7 +2522,7 @@
       ],
       "requirements": [],
       "docs": [
-        "../design/rml/values-and-units.md"
+        "../design/eml/values-and-units.md"
       ]
     },
     {
@@ -2542,8 +2542,8 @@
       ],
       "requirements": [],
       "docs": [
-        "../design/rml/reference/grammar.md",
-        "../design/rml/values-and-units.md"
+        "../design/eml/reference/grammar.md",
+        "../design/eml/values-and-units.md"
       ]
     },
     {
@@ -2842,7 +2842,7 @@
       ],
       "requirements": [],
       "docs": [
-        "../design/rml/values-and-units.md"
+        "../design/eml/values-and-units.md"
       ]
     },
     {

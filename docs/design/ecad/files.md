@@ -124,7 +124,7 @@ A new project uses the standard layout, and a project that already has its own f
 | `simulation/` | `.fea` studies |
 | `drawings/` | `.drawing` files |
 
-Endpoints are `U1.VIN`, `C1."1"`, `net.GND`, `net."+3V3"`, `port.IN`, `bus.D.D0`, `harness.USB.DP` and `instance.pwr.VIN`; see [Names and selectors](/docs/rml/names-and-selectors#pins-nets-and-designators).
+Endpoints are `U1.VIN`, `C1."1"`, `net.GND`, `net."+3V3"`, `port.IN`, `bus.D.D0`, `harness.USB.DP` and `instance.pwr.VIN`; see [Names and selectors](/docs/eml/names-and-selectors#pins-nets-and-designators).
 
 ## Reference pages
 

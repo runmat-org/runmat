@@ -117,5 +117,5 @@ On macOS the library file is `libdamping.dylib`. [C and C++ libraries](/docs/int
 
 ## Read next
 
-- [Using interop from RML](/docs/interop/from-rml): a study whose load comes from a Fortran gateway.
+- [Using interop from EML](/docs/interop/from-eml): a study whose load comes from a Fortran gateway.
 - [MEX functions](/docs/interop/mex)

@@ -1,14 +1,14 @@
 ---
-description: A .fea file is the RunMat Model Language (RML) file kind for a finite-element study, written as typed declarations with units which runmat check, plan and run verify, resolve and solve.
-keywords: [.fea file, RML, RunMat Model Language, FEA study file, declarations, runmat check, runmat run, finite element study]
+description: A .fea file is the Engineering Model Language (EML) file kind for a finite-element study, written as typed declarations with units which runmat check, plan and run verify, resolve and solve.
+keywords: [.fea file, EML, Engineering Model Language, FEA study file, declarations, runmat check, runmat run, finite element study]
 doc_type: language-reference
 examples: [cantilever-static, two-body-static]
 ---
 # .fea files
 
-A `.fea` file is the RunMat Model Language (RML) file kind for simulation. It describes a finite-element study in source form: the geometry and its named regions, the mesh, the materials, the loads and supports, the analysis steps, the results to publish, and, when needed, how the work is placed on cores, GPUs and workers. RunMat checks the whole description before it translates CAD, meshes or solves, so an error in a unit, a region name or a procedure is reported in seconds, at its line.
+A `.fea` file is the Engineering Model Language (EML) file kind for simulation. It describes a finite-element study in source form: the geometry and its named regions, the mesh, the materials, the loads and supports, the analysis steps, the results to publish, and, when needed, how the work is placed on cores, GPUs and workers. RunMat checks the whole description before it translates CAD, meshes or solves, so an error in a unit, a region name or a procedure is reported in seconds, at its line.
 
-RML is declarative and typed. [What RML is](/docs/rml) covers what every RML file kind shares; this page covers what a `.fea` file declares. Every value has a type, every physical value has a unit, and every reference is a path that the checker resolves, such as `geometry.beam.region.fixed_end`. Studies are plain text, so they diff, review and version like code. General computation stays in `.m` functions: a `.fea` module imports a function by file and uses it to generate a signal, a spectrum or a geometry; see [Calling MATLAB from RML](/docs/rml/calling-matlab#in-a-fea-file).
+EML is declarative and typed. [What Engineering Model Language is](/docs/eml) covers what every EML file kind shares; this page covers what a `.fea` file declares. Every value has a type, every physical value has a unit, and every reference is a path that the checker resolves, such as `geometry.beam.region.fixed_end`. Studies are plain text, so they diff, review and version like code. General computation stays in `.m` functions: a `.fea` module imports a function by file and uses it to generate a signal, a spectrum or a geometry; see [Calling MATLAB from EML](/docs/eml/calling-matlab#in-a-fea-file).
 
 RunMat Desktop, the `runmat` command line and the RunMat agent all read and write the same `.fea` files.
 
@@ -20,7 +20,7 @@ A file is a set of top-level declarations. Each one owns one part of the study:
 | --- | --- | --- |
 | `geometry` | An imported, constructed, derived or generated geometric model, and its named regions | [geometry](./reference/declarations.md#geometry) |
 | `mesh` | The meshing request for one geometry: element shape and order, target size, surface deviation and local refinement | [mesh](./reference/declarations.md#mesh) |
-| `material` | A material read from the study's CAD file, `material x from geometry.g.cad_material("…") { … }`. Other materials are declared in `.module` files and imported; see [Materials in a study](/docs/rml/imports-and-modules#materials-in-a-study) | [material](./reference/declarations.md#material) |
+| `material` | A material read from the study's CAD file, `material x from geometry.g.cad_material("…") { … }`. Other materials are declared in `.module` files and imported; see [Materials in a study](/docs/eml/imports-and-modules#materials-in-a-study) | [material](./reference/declarations.md#material) |
 | `model` | Material assignments, sections, constraints, loads, signals, excitations, interfaces, connectors and initial conditions | [model](./reference/declarations.md#model) |
 | `study` | One geometry, mesh and model; the ordered analysis steps; inputs, outputs and assessments | [study](./reference/declarations.md#study) |
 | `sweep` | Named cases of one study's inputs, combined as a product or element by element | [sweep](./reference/declarations.md#sweep) |
@@ -117,18 +117,18 @@ runmat run docs/simulation/examples/cantilever-static.fea
 | `runmat plan` | Selects one study or sweep and prints its logical phases and analysis definition: geometry, mesh, each analysis step, state transfers, outputs and placement. | Meshing and solving. |
 | `runmat run` | Imports the CAD, meshes, solves each analysis step, evaluates outputs and assessments, and publishes the result with its provenance. | |
 
-When a file declares more than one study or sweep, choose one with `--study <name>` or `--sweep <name>`. `--json` prints structured output for tools and scripts. The same `check` and `run` commands take `.m` scripts, so a project that mixes `.m` code and `.fea` studies uses one workflow. [Checking a study](/docs/rml/checks-and-diagnostics#checking-a-study) lists what `check` verifies and how it reports, and [Formatting, editor and agent tools](/docs/rml/tools#the-editor) covers completion, hover, go to definition and rename.
+When a file declares more than one study or sweep, choose one with `--study <name>` or `--sweep <name>`. `--json` prints structured output for tools and scripts. The same `check` and `run` commands take `.m` scripts, so a project that mixes `.m` code and `.fea` studies uses one workflow. [Checking a study](/docs/eml/checks-and-diagnostics#checking-a-study) lists what `check` verifies and how it reports, and [Formatting, editor and agent tools](/docs/eml/tools#the-editor) covers completion, hover, go to definition and rename.
 
 ## Rules that hold everywhere
 
-These rules are shared by every RML file kind and are written once in [Learn RML](/docs/rml/values-and-units). In a `.fea` file they read:
+These rules are shared by every EML file kind and are written once in [Learn EML](/docs/eml/values-and-units). In a `.fea` file they read:
 
 
-- **Every physical value carries a unit.** The checker converts compatible units and rejects incompatible ones, so `target_size = 2 kg` is an error. Dimensionless values, such as Poisson's ratio, are bare numbers. The [units table](/docs/rml/values-and-units#fea-files) lists every accepted spelling, and [Types in .fea files](/docs/rml/values-and-units#types-in-fea-files) every type.
-- **References are typed paths.** `geometry.beam.region.loaded_end` is a face region, `material.steel` a material, `analysis.static.field.node.displacement` a nodal vector field. A reference to something of the wrong kind is a check error. See [References in .fea files](/docs/rml/names-and-selectors#references-in-fea-files).
+- **Every physical value carries a unit.** The checker converts compatible units and rejects incompatible ones, so `target_size = 2 kg` is an error. Dimensionless values, such as Poisson's ratio, are bare numbers. The [units table](/docs/eml/values-and-units#fea-files) lists every accepted spelling, and [Types in .fea files](/docs/eml/values-and-units#types-in-fea-files) every type.
+- **References are typed paths.** `geometry.beam.region.loaded_end` is a face region, `material.steel` a material, `analysis.static.field.node.displacement` a nodal vector field. A reference to something of the wrong kind is a check error. See [References in .fea files](/docs/eml/names-and-selectors#references-in-fea-files).
 - **Region names come from the CAD file.** `select name "Loaded end"` matches a name authored in the STEP or IGES file, `select tag` matches a presentation layer, and `select persistent_id` matches a canonical entity id (`persistent-entity:sha256:…`). Inside the solver, every region is identified by its canonical id. See [geometry, models and assignments](./geometry-models-and-assignments.md).
 - **Nothing runs until everything checks.** CAD import, meshing and solving start only after the study and every module it imports check clean.
-- **Reuse is explicit.** A file imports exactly the declarations it uses (`import { mounting } from "./models/mounting.fea"`), and a model can include another model's declarations. See [Studies: .fea files as modules](/docs/rml/imports-and-modules#studies-fea-files-as-modules).
+- **Reuse is explicit.** A file imports exactly the declarations it uses (`import { mounting } from "./models/mounting.fea"`), and a model can include another model's declarations. See [Studies: .fea files as modules](/docs/eml/imports-and-modules#studies-fea-files-as-modules).
 
 ## The same objects from `.m` code
 
@@ -136,14 +136,14 @@ The `fea.*`, `geometry.*` and `meshing.*` functions build studies from `.m` code
 
 ## Read next
 
-Shared RML syntax, written once for every file kind:
+Shared EML syntax, written once for every file kind:
 
-- [Values, units and expressions](/docs/rml/values-and-units): types, the units table, temperatures, vectors, inputs and `let`
-- [Names, references and selectors](/docs/rml/names-and-selectors#references-in-fea-files)
-- [Imports, modules and materials](/docs/rml/imports-and-modules#studies-fea-files-as-modules), and [.module files](/docs/rml/files/module), where a study's materials are declared
-- [Calling MATLAB from RML](/docs/rml/calling-matlab#in-a-fea-file): generated signals, spectra and geometry
-- [Checks and diagnostics](/docs/rml/checks-and-diagnostics#checking-a-study)
-- [Converting from 0.7.2](/docs/rml/converting-from-072)
+- [Values, units and expressions](/docs/eml/values-and-units): types, the units table, temperatures, vectors, inputs and `let`
+- [Names, references and selectors](/docs/eml/names-and-selectors#references-in-fea-files)
+- [Imports, modules and materials](/docs/eml/imports-and-modules#studies-fea-files-as-modules), and [.module files](/docs/eml/files/module), where a study's materials are declared
+- [Calling MATLAB from EML](/docs/eml/calling-matlab#in-a-fea-file): generated signals, spectra and geometry
+- [Checks and diagnostics](/docs/eml/checks-and-diagnostics#checking-a-study)
+- [Converting from 0.7.2](/docs/eml/converting-from-072)
 
 What a study declares:
 
@@ -157,6 +157,6 @@ Reference:
 
 - [Declarations](./reference/declarations.md): every declaration and member, with types, units and defaults.
 - [Procedures](./reference/procedures.md): every analysis step, by physics family.
-- [RML grammar](/docs/rml/reference/grammar#fea-files): the syntax in EBNF, with the `.fea` productions.
-- [Diagnostic codes](/docs/rml/reference/diagnostic-codes) and [Keywords](/docs/rml/reference/keywords).
+- [EML grammar](/docs/eml/reference/grammar#fea-files): the syntax in EBNF, with the `.fea` productions.
+- [Diagnostic codes](/docs/eml/reference/diagnostic-codes) and [Keywords](/docs/eml/reference/keywords).
 - [Glossary](../glossary.md) and [release status](../validation/status.md).

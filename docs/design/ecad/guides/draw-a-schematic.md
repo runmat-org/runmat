@@ -107,7 +107,7 @@ A sheet can also be placed several times as channels with `repeat`, each copy wi
 
 R3's value in the circuit above comes from `ledResistor.m`, the function shown before it, in the circuit's folder. The function sizes the resistor for 2 mA through the LED: $R = (V_s - V_f)/I = (3.3 - 2.0)/0.002 = 650\ \Omega$.
 
-The arguments arrive in SI units, and `as ohm` reads the result as a resistance. The circuit keeps the call, so changing the supply or the current recomputes the value. See [Calling MATLAB from RML](/docs/rml/calling-matlab#circuit-values).
+The arguments arrive in SI units, and `as ohm` reads the result as a resistance. The circuit keeps the call, so changing the supply or the current recomputes the value. See [Calling MATLAB from EML](/docs/eml/calling-matlab#circuit-values).
 
 ## 5. Check it
 

@@ -6,7 +6,7 @@ examples: [cantilever-static]
 ---
 # First simulation
 
-Every RunMat FEA study is a `.fea` file, written in RunMat Model Language (RML). The same file runs from the command line, in RunMat Desktop, through the RunMat agent and from `.m` code, and each of them produces the same result. This page runs the cantilever example from the [linear static guide](./guides/linear-static.md) each way.
+Every RunMat FEA study is a `.fea` file, written in Engineering Model Language (EML). The same file runs from the command line, in RunMat Desktop, through the RunMat agent and from `.m` code, and each of them produces the same result. This page runs the cantilever example from the [linear static guide](./guides/linear-static.md) each way.
 
 ## Run a study from the command line
 
@@ -79,5 +79,5 @@ A face the CAD file leaves unnamed can be named in the CAD tool and re-exported.
 ## Read next
 
 - Work through a task: [linear static](./guides/linear-static.md), [steady heat transfer](./guides/steady-heat-transfer.md), [modal analysis](./guides/modal-analysis.md), [mesh refinement](./guides/mesh-refinement.md).
-- Learn the file format: [.fea files](/docs/rml/files/fea) and [What RML is](/docs/rml).
+- Learn the file format: [.fea files](/docs/eml/files/fea) and [What Engineering Model Language is](/docs/eml).
 - New to the method: [what is finite element analysis?](./guides/what-is-finite-element-analysis.md)

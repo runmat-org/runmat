@@ -1,10 +1,10 @@
 ---
-description: "A .circuit.layout file declares the board for one circuit in RunMat Model Language (RML): outline, stackup, footprints, routes, vias, pours, rules and fabrication settings."
-keywords: [RML, RunMat Model Language, .circuit.layout, file kind]
+description: "A .circuit.layout file declares the board for one circuit in Engineering Model Language (EML): outline, stackup, footprints, routes, vias, pours, rules and fabrication settings."
+keywords: [EML, Engineering Model Language, .circuit.layout, file kind]
 ---
 # .circuit.layout files
 
-A `.circuit.layout` file is the RunMat Model Language (RML) file kind for a printed circuit board. It holds one declaration, `layout <name> { … }`, and sits beside the `.circuit` it lays out.
+A `.circuit.layout` file is the Engineering Model Language (EML) file kind for a printed circuit board. It holds one declaration, `layout <name> { … }`, and sits beside the `.circuit` it lays out.
 
 ## What it declares
 
@@ -18,4 +18,4 @@ A layout imports its circuit and names it with `circuit = <name>` as its first s
 ## Read next
 
 - [Lay out a board](/docs/ecad/guides/lay-out-a-board)
-- [.fea files](/docs/rml/files/fea)
+- [.fea files](/docs/eml/files/fea)

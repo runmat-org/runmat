@@ -1,10 +1,10 @@
 ---
-description: How RunMat checks RunMat Model Language (RML) files and reports problems. Root causes and cascades, diagnostic codes, typed repairs, the circuit checks that gate continuous integration, and runmat check and runmat plan on .fea studies.
+description: How RunMat checks Engineering Model Language (EML) files and reports problems. Root causes and cascades, diagnostic codes, typed repairs, the circuit checks that gate continuous integration, and runmat check and runmat plan on .fea studies.
 keywords: [diagnostics, .fea diagnostics, runmat check, runmat plan, logical plan, design check, root cause, regeneration errors, ERC, DRC, CI, continuous integration, error codes, repairs]
 ---
 # Checks and diagnostics
 
-The editor checks a RunMat Model Language (RML) file on every change, and the agent and the command line run the same check. A check regenerates what the file declares: a part rebuilds its feature history, an assembly resolves its occurrences and solves its mates, a drawing compiles against the models its views show, and a circuit elaborates and runs its electrical rules. The result lists every problem with where it is written and what it affects.
+The editor checks an Engineering Model Language (EML) file on every change, and the agent and the command line run the same check. A check regenerates what the file declares: a part rebuilds its feature history, an assembly resolves its occurrences and solves its mates, a drawing compiles against the models its views show, and a circuit elaborates and runs its electrical rules. The result lists every problem with where it is written and what it affects.
 
 ## What a diagnostic holds
 
@@ -47,7 +47,7 @@ The check reports *`body` ran but no longer makes `body.side(l9)`* as a root cau
 
 ## Code families
 
-[Diagnostic codes](/docs/rml/reference/diagnostic-codes) lists every code, generated from the checkers' sources. The families:
+[Diagnostic codes](/docs/eml/reference/diagnostic-codes) lists every code, generated from the checkers' sources. The families:
 
 | Prefix | Covers |
 |---|---|
@@ -55,7 +55,7 @@ The check reports *`body` ran but no longer makes `body.side(l9)`* as a root cau
 | `cad.xref.*` | Reads from other files: an unknown file, a name it does not publish, a missing pinned revision |
 | `cad.sketch.*` | Sketches: over- or under-constrained, redundant constraints, open profiles, profiles whose sides cross (named with the crossing point) |
 | `cad.regen.*`, `cad.kernel.*` | Regeneration: cascades, operations the geometry kernel could not build |
-| `cad.value.unit`, `circuit.value.unit` | A value whose unit measures something other than what its field needs. The message, underline and quick fixes are the same in every language; see [Wrong units](/docs/rml/values-and-units#wrong-units) |
+| `cad.value.unit`, `circuit.value.unit` | A value whose unit measures something other than what its field needs. The message, underline and quick fixes are the same in every language; see [Wrong units](/docs/eml/values-and-units#wrong-units) |
 | `cad.body.disconnected` | Added material that touches none of the body it joins, or a body in separate pieces; each piece is named by the features that made it |
 | `cad.region.expectation` | A region that found more or fewer entities than its `expect` |
 | `cad.asm.*` | Assemblies: unknown designs and occurrences, cycles, mates that conflict, are redundant or leave parts under-defined, configuration problems, interference and clearance |
@@ -236,5 +236,5 @@ separates language coverage, executable procedure coverage, and validation evide
 
 ## Read next
 
-- [Formatting, editor and agent tools](/docs/rml/tools)
-- [Calling MATLAB from RML](/docs/rml/calling-matlab)
+- [Formatting, editor and agent tools](/docs/eml/tools)
+- [Calling MATLAB from EML](/docs/eml/calling-matlab)

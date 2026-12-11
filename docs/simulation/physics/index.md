@@ -62,7 +62,7 @@ If no registered realization satisfies the study's `formulation` requirement, ex
 ## Shared references
 
 - [Write and run an FEA study](../get-started.md)
-- [.fea files](/docs/rml/files/fea)
+- [.fea files](/docs/eml/files/fea)
 - [Geometry and region selection](../geometry)
 - [Meshing](../meshing)
 - [Constraints](../constraints/)

@@ -4,10 +4,10 @@ keywords: [feature status, roadmap, not yet released, RunMat MCAD, RunMat ECAD]
 ---
 # Feature status
 
-The docs describe RunMat Model Language (RML) and the MCAD and ECAD features as they are meant to work. Where the docs describe a feature the current release does not include yet, a “Not yet released” badge marks it, and its Status link leads here. Each entry below says what the feature needs before the mark comes off.
+The docs describe Engineering Model Language (EML) and the MCAD and ECAD features as they are meant to work. Where the docs describe a feature the current release does not include yet, a “Not yet released” badge marks it, and its Status link leads here. Each entry below says what the feature needs before the mark comes off.
 
 
-## RML
+## EML
 
 ### design.language.volatile-lock
 

@@ -1,10 +1,10 @@
 ---
-description: Values in RunMat Model Language (RML) files are quantities with units, numbers, strings, lists, records, references and expressions. Learn the types, inputs, let values, tolerances and every unit each file kind reads, .fea studies included.
+description: Values in Engineering Model Language (EML) files are quantities with units, numbers, strings, lists, records, references and expressions. Learn the types, inputs, let values, tolerances and every unit each file kind reads, .fea studies included.
 keywords: [design values, units, quantities, types, inputs, parameters, let, tolerance, expressions, mm, deg, kohm, design parameters, .fea types, units table, temperature units, delta_degC, vectors]
 ---
 # Values, units and expressions
 
-In RunMat Model Language (RML), a value is a number with its unit, a reference to another value, or an expression of them. The compiler checks the dimension of every value against where it is used: a sketch coordinate takes a length, a revolve angle takes an angle, a resistor value takes a resistance. Values are stored in SI units, so `80 mm`, `8 cm` and `0.08 m` are the same length, and a pressure written in `MPa` and one written in `Pa` are the same quantity. Every input, reference, literal and operation has a type before anything is built, meshed or solved, so a length cannot stand in for a force because both are numbers.
+In Engineering Model Language (EML), a value is a number with its unit, a reference to another value, or an expression of them. The compiler checks the dimension of every value against where it is used: a sketch coordinate takes a length, a revolve angle takes an angle, a resistor value takes a resistance. Values are stored in SI units, so `80 mm`, `8 cm` and `0.08 m` are the same length, and a pressure written in `MPa` and one written in `Pa` are the same quantity. Every input, reference, literal and operation has a type before anything is built, meshed or solved, so a length cannot stand in for a force because both are numbers.
 
 ## Value forms
 
@@ -19,7 +19,7 @@ In RunMat Model Language (RML), a value is a number with its unit, a reference t
 | Reference | `input.width`, `let.half`, `feature.body.face.end`, `net.GND` | Another item's value or entity, by kind and name. |
 | Expression | `input.width / 2 + 5 mm`, `-input.offset` | Arithmetic on values. |
 | Tolerance | `10 mm ± 0.1 mm`, `10 mm ± [0.02 mm, 0 mm]`, `10 kohm ± 1 %` | A nominal value with symmetric or `[plus, minus]` bounds. |
-| Function call | `camBaseRadius(lift = input.lift, rise = 120 deg)` | A value computed by a `.m` function. See [Calling MATLAB from RML](/docs/rml/calling-matlab). |
+| Function call | `camBaseRadius(lift = input.lift, rise = 120 deg)` | A value computed by a `.m` function. See [Calling MATLAB from EML](/docs/eml/calling-matlab). |
 | Range | `4..32` | An integer range, as in a `.fea` execution policy's `workers = 4..32`. |
 
 ## Types
@@ -279,5 +279,5 @@ A plain word (`power`, `F.Cu`, `GND`) needs no quotes. A name that is not a plai
 
 ## Read next
 
-- [Names, references and selectors](/docs/rml/names-and-selectors)
-- [What RML is](/docs/rml)
+- [Names, references and selectors](/docs/eml/names-and-selectors)
+- [What Engineering Model Language is](/docs/eml)

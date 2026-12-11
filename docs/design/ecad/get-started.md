@@ -4,7 +4,7 @@ keywords: [get started, RunMat ECAD, first schematic, PCB tutorial, code-first s
 ---
 # First circuit
 
-A RunMat ECAD design is a schematic in a `.circuit` file and its board in a `.circuit.layout` file beside it, both written in RunMat Model Language (RML). The Desktop shows the schematic, the board and the 3D board as tabs of one design; the agent and the command line read and write the same text.
+A RunMat ECAD design is a schematic in a `.circuit` file and its board in a `.circuit.layout` file beside it, both written in Engineering Model Language (EML). The Desktop shows the schematic, the board and the 3D board as tabs of one design; the agent and the command line read and write the same text.
 
 ## 1. A schematic
 

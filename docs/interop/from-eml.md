@@ -1,10 +1,10 @@
 ---
-description: Use a Python, C and C++, Java or Fortran library from a RunMat Model Language (RML) file. The RML file calls a .m wrapper function, and the wrapper calls the library through interop. Examples for a part and a study.
-keywords: [interop, RML, .m wrapper, Python, Fortran, MEX, part, study, generated signal]
+description: Use a Python, C and C++, Java or Fortran library from an Engineering Model Language (EML) file. The EML file calls a .m wrapper function, and the wrapper calls the library through interop. Examples for a part and a study.
+keywords: [interop, EML, .m wrapper, Python, Fortran, MEX, part, study, generated signal]
 ---
-# Using interop from RML
+# Using interop from EML
 
-A RunMat Model Language (RML) file calls MATLAB functions, and a MATLAB function can call any library that [interop](/docs/interop) reaches. To use a library from a part, a circuit or a study, write a short `.m` wrapper that takes SI numbers, calls the library and returns the result, and call the wrapper from the RML file.
+An Engineering Model Language (EML) file calls MATLAB functions, and a MATLAB function can call any library that [interop](/docs/interop) reaches. To use a library from a part, a circuit or a study, write a short `.m` wrapper that takes SI numbers, calls the library and returns the result, and call the wrapper from the EML file.
 
 The wrapper keeps the boundary in one place: it converts arguments for the library, and you can test it on its own from a `.m` script before any model depends on it.
 
@@ -49,7 +49,7 @@ part shaft {
 }
 ```
 
-Change `allowable_shear` and the part regenerates with the new diameter. A value function must be deterministic, so the library call must return the same result for the same arguments; [Calling MATLAB from RML](/docs/rml/calling-matlab#determinism) describes the audit.
+Change `allowable_shear` and the part regenerates with the new diameter. A value function must be deterministic, so the library call must return the same result for the same arguments; [Calling MATLAB from EML](/docs/eml/calling-matlab#determinism) describes the audit.
 
 ## A study load from a Fortran routine
 
@@ -93,9 +93,9 @@ model shaker_test {
 }
 ```
 
-RunMat samples the wrapper at the times the signal declares, in SI units. [Calling MATLAB from RML: In a .fea file](/docs/rml/calling-matlab#in-a-fea-file) describes generated signals, spectra and geometry.
+RunMat samples the wrapper at the times the signal declares, in SI units. [Calling MATLAB from EML: In a .fea file](/docs/eml/calling-matlab#in-a-fea-file) describes generated signals, spectra and geometry.
 
 ## Read next
 
-- [Calling MATLAB from RML](/docs/rml/calling-matlab)
+- [Calling MATLAB from EML](/docs/eml/calling-matlab)
 - [When to use interop](/docs/interop)

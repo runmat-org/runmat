@@ -224,7 +224,7 @@ test('design imports go after the other imports and merge with one of the same p
 });
 
 test('a `.fea` file takes the name its design file declares', () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'rml-convert-'));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'eml-convert-'));
   fs.mkdirSync(path.join(folder, 'parts'));
   fs.writeFileSync(path.join(folder, 'parts', 'arm.part'), '// Arm.\npart arm_study {\n}\n');
   const study = path.join(folder, 'study.fea');
@@ -332,7 +332,7 @@ test('a material library becomes a `.module` and its importers name it', () => {
     materialLibraryModule('import { base } from "./base.fea"\nmaterial steel {\n    elastic { youngs_modulus = 200 GPa }\n}\n'),
     'import { base } from "./base.module"\nmaterial steel = {\n    elastic = { youngs_modulus = 200 GPa }\n}\n',
   );
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rml-convert-materials-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'eml-convert-materials-'));
   try {
     fs.mkdirSync(path.join(root, 'lib'));
     fs.mkdirSync(path.join(root, 'two'));

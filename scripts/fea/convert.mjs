@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Converts RunMat simulation studies (`.fea`) from the 0.7.2 syntax to RunMat Model Language
+// Converts RunMat simulation studies (`.fea`) from the 0.7.2 syntax to Engineering Model Language
 // (0.7.3).
 //
 //   node scripts/fea/convert.mjs [--check] <file or folder>…
@@ -7,7 +7,7 @@
 // The rules live in bindings/ts/src/convert (fea.js, project.js), which RunMat Desktop's
 // Convert project command also runs. This command line loads the files into a project, runs
 // the study pass and writes the result. `--check` writes nothing and exits 1 when a file would
-// change. `docs/design/rml/converting-from-072.md` is the reader's guide to the rules.
+// change. `docs/design/eml/converting-from-072.md` is the reader's guide to the rules.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -1,5 +1,5 @@
-// Runs `runmat check` on every ```fea block in docs/simulation and in the shared RunMat Model Language (RML)
-// pages, docs/design/rml, which hold the rules `.fea` shares with every RML file kind (METHOD §2.4, E-DOC-1).
+// Runs `runmat check` on every ```fea block in docs/simulation and in the shared Engineering Model Language (EML)
+// pages, docs/design/eml, which hold the rules `.fea` shares with every EML file kind (METHOD §2.4, E-DOC-1).
 //
 //   node scripts/docs/check-snippets.mjs --runmat <path-to-runmat> [--legacy-fea] [--only <doc-prefix>] [--json <report>]
 //
@@ -24,8 +24,8 @@ import { fencedBlocks, markdownFiles, readText } from "./markdown-scan.mjs";
 
 export function collectSnippets(root, { only } = {}) {
     const snippets = [];
-    const shared = join(root, "../design/rml");
-    const sharedFiles = existsSync(shared) ? markdownFiles(shared).map(file => `../design/rml/${file}`) : [];
+    const shared = join(root, "../design/eml");
+    const sharedFiles = existsSync(shared) ? markdownFiles(shared).map(file => `../design/eml/${file}`) : [];
     for (const file of [...markdownFiles(root, { skip: ["examples", ".artifacts", "qualification"] }), ...sharedFiles]) {
         if (only && !file.startsWith(only)) continue;
         for (const block of fencedBlocks(readText(join(root, file)))) {

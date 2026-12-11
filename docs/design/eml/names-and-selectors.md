@@ -1,10 +1,10 @@
 ---
-description: How RunMat Model Language (RML) files name faces, edges, bodies, occurrences, pins and nets so references survive edits. Generation names, relational selectors, regions, published names and canonical IDs.
+description: How Engineering Model Language (EML) files name faces, edges, bodies, occurrences, pins and nets so references survive edits. Generation names, relational selectors, regions, published names and canonical IDs.
 keywords: [.fea references, namespaces, topological naming, face selection, edge selection, canonical names, regions, published names, occurrence paths, designators, pin references, net names]
 ---
 # Names, references and selectors
 
-In RunMat Model Language (RML), a reference names a face, edge or other item by the feature or sketch that made it, never by a number the kernel happened to assign. `feature.body.face.end` is the face the `body` extrude made at the end of its extent; `feature.body.face.side(outline.l1)` is the side face the sketch line `l1` swept. When the sketch gains a line or an earlier feature changes, these names still point at the same faces, and a reference that can no longer resolve is an error at the reference, with the features that depend on it.
+In Engineering Model Language (EML), a reference names a face, edge or other item by the feature or sketch that made it, never by a number the kernel happened to assign. `feature.body.face.end` is the face the `body` extrude made at the end of its extent; `feature.body.face.side(outline.l1)` is the side face the sketch line `l1` swept. When the sketch gains a line or an earlier feature changes, these names still point at the same faces, and a reference that can no longer resolve is an error at the reference, with the features that depend on it.
 
 ## Kinds and heads
 
@@ -157,7 +157,7 @@ Namespaces are explicit in references. `mesh.bracket` cannot be confused with th
 
 References resolve through lexical scope and the module's imports. An unresolved or ambiguous reference is a check error; nothing is looked up by string at solve time.
 
-Names are identities, not display labels. Rename a declaration through the language server so its references change with it; see [Renaming](/docs/rml/tools#renaming).
+Names are identities, not display labels. Rename a declaration through the language server so its references change with it; see [Renaming](/docs/eml/tools#renaming).
 
 ## Canonical IDs
 
@@ -165,5 +165,5 @@ The editor, the agent and the 3D view select items by one canonical ID each, suc
 
 ## Read next
 
-- [Imports, modules and materials](/docs/rml/imports-and-modules)
-- [Values, units and expressions](/docs/rml/values-and-units)
+- [Imports, modules and materials](/docs/eml/imports-and-modules)
+- [Values, units and expressions](/docs/eml/values-and-units)

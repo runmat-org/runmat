@@ -1,6 +1,6 @@
 # Projects and runmat.toml
 
-A project is a folder with a `runmat.toml` (or `runmat.json`) manifest at its root. Every file kind uses the same project: `.m` scripts and functions, and the RunMat Model Language (RML) files (`.part`, `.assembly`, `.drawing`, `.circuit`, `.circuit.layout`, `.fea` and `.module`). The project file states the RunMat version the project needs in `[package] runmat-version`, its source roots, its dependencies and its named entrypoints.
+A project is a folder with a `runmat.toml` (or `runmat.json`) manifest at its root. Every file kind uses the same project: `.m` scripts and functions, and the Engineering Model Language (EML) files (`.part`, `.assembly`, `.drawing`, `.circuit`, `.circuit.layout`, `.fea` and `.module`). The project file states the RunMat version the project needs in `[package] runmat-version`, its source roots, its dependencies and its named entrypoints.
 
 The manifest tells RunMat where the source lives, which other projects it depends on, and which workflows can be run by name. RunMat discovers it by walking up from the source file or working directory, so the same project resolves consistently across the CLI, Desktop, and the LSP.
 

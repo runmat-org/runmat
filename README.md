@@ -98,7 +98,7 @@ parfor k = 1:100
 end
 ```
 
-Simulation studies fan out the same way. A sweep in RML runs one case per load:
+Simulation studies fan out the same way. A sweep in Engineering Model Language (EML) runs one case per load:
 
 ```
 sweep envelope over study.bracket_response {
@@ -135,7 +135,7 @@ Cloud projects open in RunMat Desktop, the browser and the CLI. Sign in with `ru
 
 ## CAD, PCB design and FEA simulation
 
-Projects also hold engineering models as text files in the [RunMat Model Language](https://runmat.com/docs/rml), and those files can call your MATLAB-syntax functions:
+Projects also hold engineering models as text files in [EML](https://runmat.com/docs/eml), and those files can call your MATLAB-syntax functions:
 
 - **[MCAD](https://runmat.com/cad):** parametric parts, assemblies and drawings (`.part`, `.assembly`, `.drawing`).
 - **[ECAD](https://runmat.com/pcb-design):** schematics, board layouts and circuit simulation (`.circuit`, `.circuit.layout`).
@@ -179,7 +179,7 @@ console.log(result.stdout);
 - [Command-line guide](https://runmat.com/docs/runtime/getting-started/cli)
 - [MATLAB compatibility](https://runmat.com/docs/runtime/matlab-compatibility)
 - [Function reference](https://runmat.com/docs/reference/builtins)
-- [RunMat Model Language](https://runmat.com/docs/rml)
+- [Engineering Model Language](https://runmat.com/docs/eml)
 - [Build from source and contribute](https://runmat.com/docs/runtime/development)
 
 ## License

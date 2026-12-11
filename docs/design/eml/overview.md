@@ -1,12 +1,12 @@
 ---
-description: RunMat Model Language (RML) describes parts, assemblies, drawings, circuits, boards, studies and shared modules as text files. Learn the file kinds, how RML pairs with MATLAB code, the shared statement forms, and how the files connect.
-keywords: [RML, RunMat Model Language, RunMat MCAD, RunMat ECAD, .part, .assembly, .drawing, .circuit, .circuit.layout, .fea, text CAD, code CAD, parametric CAD]
+description: Engineering Model Language (EML) describes parts, assemblies, drawings, circuits, boards, studies and shared modules as text files. Learn the file kinds, how EML pairs with MATLAB code, the shared statement forms, and how the files connect.
+keywords: [EML, Engineering Model Language, RunMat MCAD, RunMat ECAD, .part, .assembly, .drawing, .circuit, .circuit.layout, .fea, text CAD, code CAD, parametric CAD]
 ---
-# What RML is
+# What Engineering Model Language is
 
-RunMat Model Language (RML) is a text format for parts, assemblies, drawings, circuits, boards, simulation studies and the modules shared across them. It is designed to capture electromechanical system definitions and physics models. Each kind of definition has its own file type, and all of them share one grammar: the same values, units, names, imports, comments and statement forms. The editor, the agent and the command line read and write the same text, so a change made in any of them is a reviewable diff.
+Engineering Model Language (EML) is a text format for parts, assemblies, drawings, circuits, boards, simulation studies and the modules shared across them. It is designed to capture electromechanical system definitions and physics models. Each kind of definition has its own file type, and all of them share one grammar: the same values, units, names, imports, comments and statement forms. The editor, the agent and the command line read and write the same text, so a change made in any of them is a reviewable diff.
 
-RML files hold what you design and how you simulate it: geometry, connections, materials, loads and each study's settings. Calculations stay in `.m` files written in MATLAB syntax. An RML file calls a MATLAB function when it needs a computed value, and MATLAB code reads a study's results. [Calling MATLAB from RML](/docs/rml/calling-matlab) shows how a value comes from a function.
+EML files hold what you design and how you simulate it: geometry, connections, materials, loads and each study's settings. Calculations stay in `.m` files written in MATLAB syntax. An EML file calls a MATLAB function when it needs a computed value, and MATLAB code reads a study's results. [Calling MATLAB from EML](/docs/eml/calling-matlab) shows how a value comes from a function.
 
 ## File kinds
 
@@ -17,8 +17,8 @@ RML files hold what you design and how you simulate it: geometry, connections, m
 | `.drawing` | `drawing <name> { … }` | Sheet formats, sheets, views of a part or an assembly, annotations and tables. |
 | `.circuit` | `circuit <name> { … }` | A schematic: sheets, ports, components, nets, buses, net classes, variants and simulation sections. |
 | `.circuit.layout` | `layout <name> { … }` | The board for one circuit: outline, stackup, footprints, tracks, vias, pours, rules and fabrication settings. |
-| `.fea` | `geometry`, `mesh`, `model`, `study` and other declarations | A simulation study: the geometry it reads, its mesh, materials, loads, steps and outputs. See [.fea files](/docs/rml/files/fea). |
-| `.module` | `material`, `footprint`, `symbol`, `part` and other entries | Shared declarations other files import, such as materials or a circuit library's footprints, symbols and parts. Entries written `private` stay in the module. See [.module files](/docs/rml/files/module). |
+| `.fea` | `geometry`, `mesh`, `model`, `study` and other declarations | A simulation study: the geometry it reads, its mesh, materials, loads, steps and outputs. See [.fea files](/docs/eml/files/fea). |
+| `.module` | `material`, `footprint`, `symbol`, `part` and other entries | Shared declarations other files import, such as materials or a circuit library's footprints, symbols and parts. Entries written `private` stay in the module. See [.module files](/docs/eml/files/module). |
 
 The file kinds connect in one direction:
 
@@ -88,7 +88,7 @@ A blank line or a plain `//` line between a doc comment and its statement detach
 
 ## Statements
 
-A design file holds one declaration (`part`, `assembly`, `drawing`, `circuit` or `layout`) with a block of statements. A `.fea` file and a `.module` file hold several top-level declarations; [.fea files](/docs/rml/files/fea) and [.module files](/docs/rml/files/module) list them. Most statements have one of three shapes:
+A design file holds one declaration (`part`, `assembly`, `drawing`, `circuit` or `layout`) with a block of statements. A `.fea` file and a `.module` file hold several top-level declarations; [.fea files](/docs/eml/files/fea) and [.module files](/docs/eml/files/module) list them. Most statements have one of three shapes:
 
 | Shape | Example | Used for |
 |---|---|---|
@@ -96,13 +96,13 @@ A design file holds one declaration (`part`, `assembly`, `drawing`, `circuit` or
 | `<word> <name> on <target> { … }` | `sketch outline on origin.xy { … }` | Blocks that hold their own statements: sketches, sheets, stackups |
 | `<field> = <value>` | `part_number = "AX-100"`, `root = main` | Fields of the declaration itself |
 
-These statement forms are shared by every RML file kind that takes them:
+These statement forms are shared by every EML file kind that takes them:
 
 | Form | Meaning | Page |
 |---|---|---|
-| `input <name> : <kind> = <default>` | A parameter that configurations, runs and sweeps may set. | [Values and units](/docs/rml/values-and-units) |
-| `let <name> = <value>` | A private named value. | [Values and units](/docs/rml/values-and-units) |
-| `import { <name> [as <alias>] } from "<path>" [@ "<pin>"]`, `import * as <alias> from "<folder>"` | Brings parts, assemblies and materials from another file or folder into scope. | [Imports, modules and materials](/docs/rml/imports-and-modules) |
+| `input <name> : <kind> = <default>` | A parameter that configurations, runs and sweeps may set. | [Values and units](/docs/eml/values-and-units) |
+| `let <name> = <value>` | A private named value. | [Values and units](/docs/eml/values-and-units) |
+| `import { <name> [as <alias>] } from "<path>" [@ "<pin>"]`, `import * as <alias> from "<folder>"` | Brings parts, assemblies and materials from another file or folder into scope. | [Imports, modules and materials](/docs/eml/imports-and-modules) |
 | `export <name> = <value>` | A value, region or frame other files may read. | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish) |
 | `link <kind> <item> to "<target>"` | A traceable link to another file: `derived_from`, `verifies`, `supersedes`, `supplier_doc`. | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish#links) |
 | `constrain <relation>` | A sketch constraint. | [Sketches and constraints](/docs/mcad/part/sketches) |
@@ -111,13 +111,13 @@ These statement forms are shared by every RML file kind that takes them:
 
 Values are numbers with units (`80 mm`, `30 deg`, `10 kohm ± 1 %`), strings, words, lists `[…]` and records `{ key = value }`. A reference names an item by its kind and name: `input.width`, `sketch.outline`, `feature.body.face.end`, `net.GND`. The kind keyword in front keeps references unambiguous when two items share a name.
 
-- [Values, units and expressions](/docs/rml/values-and-units) lists the value forms and units.
-- [Names and selectors](/docs/rml/names-and-selectors) describes how references reach faces, edges, occurrences, pins and nets.
-- [Calling MATLAB from RML](/docs/rml/calling-matlab) shows how a value can come from a `.m` function in the same folder.
+- [Values, units and expressions](/docs/eml/values-and-units) lists the value forms and units.
+- [Names and selectors](/docs/eml/names-and-selectors) describes how references reach faces, edges, occurrences, pins and nets.
+- [Calling MATLAB from EML](/docs/eml/calling-matlab) shows how a value can come from a `.m` function in the same folder.
 
 ## Folders are modules
 
-A file imports every part or assembly it uses: an assembly writes `import { bracket } from "./bracket.part"` at the top and `instance left : bracket` to place the bracket. The path may name the `.part` file itself or the folder that holds it. See [Imports, modules and materials](/docs/rml/imports-and-modules).
+A file imports every part or assembly it uses: an assembly writes `import { bracket } from "./bracket.part"` at the top and `instance left : bracket` to place the bracket. The path may name the `.part` file itself or the folder that holds it. See [Imports, modules and materials](/docs/eml/imports-and-modules).
 
 ## Checking a file
 
@@ -127,10 +127,10 @@ The editor checks a file as you type. The agent and the command line run the sam
 runmat check board/flight_controller.circuit
 ```
 
-Every problem has a severity, a code, the place it is written and, for a root cause, the features that failed because of it. See [Checks and diagnostics](/docs/rml/checks-and-diagnostics).
+Every problem has a severity, a code, the place it is written and, for a root cause, the features that failed because of it. See [Checks and diagnostics](/docs/eml/checks-and-diagnostics).
 
 ## Read next
 
-- [Values, units and expressions](/docs/rml/values-and-units), the first page of Learn RML.
+- [Values, units and expressions](/docs/eml/values-and-units), the first page of Learn EML.
 - A first file for your domain: [First part](/docs/get-started/first-part), [First circuit](/docs/get-started/first-circuit) or [First simulation](/docs/get-started/first-simulation).
-- Files written for RunMat 0.7.2: [Converting from 0.7.2](/docs/rml/converting-from-072).
+- Files written for RunMat 0.7.2: [Converting from 0.7.2](/docs/eml/converting-from-072).

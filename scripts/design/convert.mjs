@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Converts RunMat design sources from the 0.7.2 syntax to RunMat Model Language (0.7.3).
+// Converts RunMat design sources from the 0.7.2 syntax to Engineering Model Language (0.7.3).
 //
 //   node scripts/design/convert.mjs [--check] [--report] [--only=<rule>] <file or folder>…
 //
@@ -7,7 +7,7 @@
 // Convert project command also runs. This command line loads the files into a project, runs
 // the design pass and writes the result. `--check` writes nothing and exits 1 when a file would
 // change. `--only=material_table <project folder>…` writes each project's `materials.module`.
-// `docs/design/rml/converting-from-072.md` is the reader's guide to the rules.
+// `docs/design/eml/converting-from-072.md` is the reader's guide to the rules.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

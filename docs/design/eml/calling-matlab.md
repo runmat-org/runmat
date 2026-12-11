@@ -1,10 +1,10 @@
 ---
-description: A value in a RunMat Model Language (RML) file can call a MATLAB function in the same folder. Resolution, arguments and units across the boundary, determinism, volatile values and caching, with a disc cam whose profile comes from its motion law, and the signals, spectra and geometry a .fea study generates from a .m function.
+description: A value in an Engineering Model Language (EML) file can call a MATLAB function in the same folder. Resolution, arguments and units across the boundary, determinism, volatile values and caching, with a disc cam whose profile comes from its motion law, and the signals, spectra and geometry a .fea study generates from a .m function.
 keywords: [MATLAB, .m functions, generated signals, generated spectra, generated geometry, complex frequency input, design values, parametric CAD, cam profile, motion law, code-driven design, volatile, cache, determinism]
 ---
-# Calling MATLAB from RML
+# Calling MATLAB from EML
 
-A value in a RunMat Model Language (RML) file can be the result of a MATLAB function. The function lives in a `.m` file in the same folder as the RML file, and the RML file calls it by name with named arguments. When an input changes, RunMat calls the function again and regenerates what depends on it. The function is ordinary MATLAB code: it can call other functions in its folder, use `private/` helpers, and be tested on its own.
+A value in an Engineering Model Language (EML) file can be the result of a MATLAB function. The function lives in a `.m` file in the same folder as the EML file, and the EML file calls it by name with named arguments. When an input changes, RunMat calls the function again and regenerates what depends on it. The function is ordinary MATLAB code: it can call other functions in its folder, use `private/` helpers, and be tested on its own.
 
 ## A cam from its motion law
 
@@ -149,7 +149,7 @@ A `.fea` study uses a `.m` function when an input requires bounded computation t
 import { impactPulse } from "./impactPulse.m"
 ```
 
-The study then names the function by its bare name, `impactPulse`. A `.m` import can list several functions or rename one with `as`, as a `.fea` import does. Writing `function.impactPulse` is an error that names the bare form. [A MATLAB function in a study](/docs/rml/imports-and-modules#a-matlab-function-in-a-study) covers the import rules.
+The study then names the function by its bare name, `impactPulse`. A `.m` import can list several functions or rename one with `as`, as a `.fea` import does. Writing `function.impactPulse` is an error that names the bare form. [A MATLAB function in a study](/docs/eml/imports-and-modules#a-matlab-function-in-a-study) covers the import rules.
 
 The imported file must define the named function entrypoint. It is found beside the study, as
 MATLAB finds functions in the current folder: a study in a `runmat.toml` project reads it through
@@ -380,9 +380,9 @@ materializations; an old executable revision cannot silently satisfy the new sou
 
 ## Libraries in other languages
 
-An RML file calls MATLAB functions only. To use a library written in Python, C or C++, Java or Fortran, write a `.m` wrapper function that calls the library through interop, and call the wrapper from the RML file: a part value or a `.fea` generated signal. [Using interop from RML](/docs/interop/from-rml) shows a part and a study that do this.
+An EML file calls MATLAB functions only. To use a library written in Python, C or C++, Java or Fortran, write a `.m` wrapper function that calls the library through interop, and call the wrapper from the EML file: a part value or a `.fea` generated signal. [Using interop from EML](/docs/interop/from-eml) shows a part and a study that do this.
 
 ## Read next
 
-- [Checks and diagnostics](/docs/rml/checks-and-diagnostics)
+- [Checks and diagnostics](/docs/eml/checks-and-diagnostics)
 - [Interop](/docs/interop)

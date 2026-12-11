@@ -1,10 +1,10 @@
 ---
 description: Pick the RunMat file kind for what you want to do first, MATLAB code, a part, a circuit or a simulation study, and go to its first tutorial.
-keywords: [get started, first file, .m, .part, .assembly, .circuit, .fea, RML, MATLAB syntax]
+keywords: [get started, first file, .m, .part, .assembly, .circuit, .fea, EML, MATLAB syntax]
 ---
 # Choose your first file
 
-RunMat keeps all work in text files in a project folder. Math is written in MATLAB syntax in `.m` files. Models (parts, assemblies, circuits, boards and simulation studies) are written in RunMat Model Language (RML). Start with the file kind for the job you came to do:
+RunMat keeps all work in text files in a project folder. Math is written in MATLAB syntax in `.m` files. Models (parts, assemblies, circuits, boards and simulation studies) are written in Engineering Model Language (EML). Start with the file kind for the job you came to do:
 
 | To | Write | Start with |
 |---|---|---|
@@ -18,4 +18,4 @@ The file kinds work together in one project. A part can take a value from a `.m`
 ## Read next
 
 - [Projects and runmat.toml](/docs/get-started/projects)
-- [What RML is](/docs/rml)
+- [What Engineering Model Language is](/docs/eml)

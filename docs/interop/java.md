@@ -95,4 +95,4 @@ Browser and WebAssembly sessions do not embed a JVM. Java builtins remain presen
 ## Read next
 
 - [Fortran](/docs/interop/fortran)
-- [Using interop from RML](/docs/interop/from-rml)
+- [Using interop from EML](/docs/interop/from-eml)

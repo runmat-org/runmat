@@ -1,10 +1,10 @@
 ---
-description: "A .drawing file lays out sheets, views of a part or an assembly, annotations and tables in RunMat Model Language (RML)."
-keywords: [RML, RunMat Model Language, .drawing, file kind]
+description: "A .drawing file lays out sheets, views of a part or an assembly, annotations and tables in Engineering Model Language (EML)."
+keywords: [EML, Engineering Model Language, .drawing, file kind]
 ---
 # .drawing files
 
-A `.drawing` file is the RunMat Model Language (RML) file kind for a technical drawing. It holds one declaration, `drawing <name> { … }`.
+A `.drawing` file is the Engineering Model Language (EML) file kind for a technical drawing. It holds one declaration, `drawing <name> { … }`.
 
 ## What it declares
 
@@ -18,4 +18,4 @@ A drawing imports the parts and assemblies its views show and names each one wit
 
 - [Make a drawing](/docs/mcad/guides/make-a-drawing)
 - [Drawing views and annotations](/docs/mcad/drawing/views-and-annotations)
-- [.circuit files](/docs/rml/files/circuit)
+- [.circuit files](/docs/eml/files/circuit)

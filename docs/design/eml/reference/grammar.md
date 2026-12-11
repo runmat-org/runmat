@@ -1,10 +1,10 @@
 ---
-description: The RunMat Model Language (RML) grammar in EBNF. Files, imports, declarations, statements, expressions, units, tolerances, operator precedence and lexical rules shared by every file kind, with the .fea productions in their own section.
-keywords: [RML grammar, RunMat Model Language, EBNF, syntax, .fea grammar, statements, expressions, operator precedence, parser, tolerance]
+description: The Engineering Model Language (EML) grammar in EBNF. Files, imports, declarations, statements, expressions, units, tolerances, operator precedence and lexical rules shared by every file kind, with the .fea productions in their own section.
+keywords: [EML grammar, Engineering Model Language, EBNF, syntax, .fea grammar, statements, expressions, operator precedence, parser, tolerance]
 ---
-# RML grammar
+# EML grammar
 
-Every RunMat Model Language (RML) file kind (`.part`, `.assembly`, `.drawing`, `.circuit`, `.circuit.layout`, `.module` and `.fea`) is read by one lexer, one expression grammar, one syntax tree and one formatter. Each file kind decides which words head its file-level declarations and which statement forms it takes; the words themselves are listed on [Keywords](/docs/rml/reference/keywords). Domain vocabulary, such as `extrude`, `mate` or `net`, is checked after parsing against each file kind's registry, never by the grammar.
+Every Engineering Model Language (EML) file kind (`.part`, `.assembly`, `.drawing`, `.circuit`, `.circuit.layout`, `.module` and `.fea`) is read by one lexer, one expression grammar, one syntax tree and one formatter. Each file kind decides which words head its file-level declarations and which statement forms it takes; the words themselves are listed on [Keywords](/docs/eml/reference/keywords). Domain vocabulary, such as `extrude`, `mate` or `net`, is checked after parsing against each file kind's registry, never by the grammar.
 
 This EBNF gives the syntax the parser accepts. `word` is any identifier, `name` an identifier or a quoted string where a name is not a plain word, and `string` a double-quoted string.
 
@@ -87,7 +87,7 @@ unit-expression   = unit-factor (("*" | "/") unit-factor)*
 unit-factor       = (unit-symbol | "(" unit-expression ")") ("^" "-"? integer)?
 ```
 
-The toleranced form `±` (also written `+/-`), the result unit `as <unit>`, the pinned revision `@ "<revision>"` and the `%` unit are design-file forms; a `.fea` file does not take them. A record written on one line separates its fields with `, `; written over several lines, it has one field per line and no commas. A unit follows a number (`8 mm`), a list (`[0, 0, -100000] Pa` or `[10, 20.5] mm`) or a parenthesized group. The unit symbols are listed in [Values, units and expressions](/docs/rml/values-and-units#units).
+The toleranced form `±` (also written `+/-`), the result unit `as <unit>`, the pinned revision `@ "<revision>"` and the `%` unit are design-file forms; a `.fea` file does not take them. A record written on one line separates its fields with `, `; written over several lines, it has one field per line and no commas. A unit follows a number (`8 mm`), a list (`[0, 0, -100000] Pa` or `[10, 20.5] mm`) or a parenthesized group. The unit symbols are listed in [Values, units and expressions](/docs/eml/values-and-units#units).
 
 ## Lexical rules
 
@@ -191,10 +191,10 @@ study static_check {
 
 ## Formatting and error recovery
 
-`runmat fmt` and the editor's Format Document write one canonical layout for every file kind; see [How records and lists are laid out](/docs/rml/tools#how-records-and-lists-are-laid-out). After a syntax error the parser resumes at the next statement or declaration boundary, so one error does not hide the rest of the file. Each syntax error carries a stable code; see [Diagnostic codes](/docs/rml/reference/diagnostic-codes).
+`runmat fmt` and the editor's Format Document write one canonical layout for every file kind; see [How records and lists are laid out](/docs/eml/tools#how-records-and-lists-are-laid-out). After a syntax error the parser resumes at the next statement or declaration boundary, so one error does not hide the rest of the file. Each syntax error carries a stable code; see [Diagnostic codes](/docs/eml/reference/diagnostic-codes).
 
 ## Read next
 
-- [Keywords](/docs/rml/reference/keywords)
-- [Diagnostic codes](/docs/rml/reference/diagnostic-codes)
-- [Values, units and expressions](/docs/rml/values-and-units)
+- [Keywords](/docs/eml/reference/keywords)
+- [Diagnostic codes](/docs/eml/reference/diagnostic-codes)
+- [Values, units and expressions](/docs/eml/values-and-units)

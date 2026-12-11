@@ -25,12 +25,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -58,23 +58,23 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
     {
       "id": "language-overview",
-      "route": "/docs/rml",
-      "title": "What RML is",
-      "summary": "RunMat Model Language (RML) is the text format for parts, assemblies, drawings, circuits, boards, studies and shared modules. Learn the file kinds, how RML pairs with MATLAB code, and write a first file.",
+      "route": "/docs/eml",
+      "title": "What Engineering Model Language is",
+      "summary": "Engineering Model Language (EML) is the text format for parts, assemblies, drawings, circuits, boards, studies and shared modules. Learn the file kinds, how EML pairs with MATLAB code, and write a first file.",
       "keywords": [
-        "RML",
-        "RunMat Model Language",
+        "EML",
+        "Engineering Model Language",
         ".part",
         ".assembly",
         ".drawing",
@@ -88,7 +88,7 @@
       ],
       "group": "Overview",
       "order": 0,
-      "narrative": "docs/design/rml/overview.md",
+      "narrative": "docs/design/eml/overview.md",
       "examples": [],
       "related_topics": [
         {
@@ -103,7 +103,7 @@
     },
     {
       "id": "language-values",
-      "route": "/docs/rml/values-and-units",
+      "route": "/docs/eml/values-and-units",
       "title": "Values, units and expressions",
       "summary": "Values in RunMat design files are quantities with units, numbers, strings, lists, records, references and expressions. Learn inputs, let values, tolerances and the units each file kind reads.",
       "keywords": [
@@ -120,14 +120,14 @@
         "kohm",
         "design parameters"
       ],
-      "group": "Learn RML",
+      "group": "Learn EML",
       "order": 0,
-      "narrative": "docs/design/rml/values-and-units.md",
+      "narrative": "docs/design/eml/values-and-units.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Mechanical CAD file reference",
@@ -141,7 +141,7 @@
     },
     {
       "id": "language-names",
-      "route": "/docs/rml/names-and-selectors",
+      "route": "/docs/eml/names-and-selectors",
       "title": "Names, references and selectors",
       "summary": "How RunMat design files name faces, edges, bodies, occurrences, pins and nets so references survive edits. Generation names, relational selectors, regions, published names and canonical IDs.",
       "keywords": [
@@ -156,14 +156,14 @@
         "pin references",
         "net names"
       ],
-      "group": "Learn RML",
+      "group": "Learn EML",
       "order": 1,
-      "narrative": "docs/design/rml/names-and-selectors.md",
+      "narrative": "docs/design/eml/names-and-selectors.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Mechanical CAD file reference",
@@ -177,7 +177,7 @@
     },
     {
       "id": "language-modules",
-      "route": "/docs/rml/imports-and-modules",
+      "route": "/docs/eml/imports-and-modules",
       "title": "Imports, modules and materials",
       "summary": "In RunMat, a design file names every other design it uses through an import at the top of the file. Import forms, folders and +package folders, aliases, pins and errors.",
       "keywords": [
@@ -192,14 +192,14 @@
         "libraries",
         "monorepo CAD"
       ],
-      "group": "Learn RML",
+      "group": "Learn EML",
       "order": 2,
-      "narrative": "docs/design/rml/imports-and-modules.md",
+      "narrative": "docs/design/eml/imports-and-modules.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Mechanical CAD file reference",
@@ -213,8 +213,8 @@
     },
     {
       "id": "language-matlab",
-      "route": "/docs/rml/calling-matlab",
-      "title": "Calling MATLAB from RML",
+      "route": "/docs/eml/calling-matlab",
+      "title": "Calling MATLAB from EML",
       "summary": "A RunMat design value can call a MATLAB function in the same folder. Resolution, arguments and units across the boundary, determinism, volatile values and caching, with a disc cam whose profile comes from its motion law.",
       "keywords": [
         "MATLAB",
@@ -228,14 +228,14 @@
         "cache",
         "determinism"
       ],
-      "group": "Learn RML",
+      "group": "Learn EML",
       "order": 3,
-      "narrative": "docs/design/rml/calling-matlab.md",
+      "narrative": "docs/design/eml/calling-matlab.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Mechanical CAD file reference",
@@ -249,7 +249,7 @@
     },
     {
       "id": "language-checks",
-      "route": "/docs/rml/checks-and-diagnostics",
+      "route": "/docs/eml/checks-and-diagnostics",
       "title": "Checks and diagnostics",
       "summary": "How RunMat checks design files and reports problems. Root causes and cascades, diagnostic codes, typed repairs, and the circuit checks that gate continuous integration.",
       "keywords": [
@@ -264,14 +264,14 @@
         "error codes",
         "repairs"
       ],
-      "group": "Learn RML",
+      "group": "Learn EML",
       "order": 4,
-      "narrative": "docs/design/rml/checks-and-diagnostics.md",
+      "narrative": "docs/design/eml/checks-and-diagnostics.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Mechanical CAD file reference",
@@ -285,7 +285,7 @@
     },
     {
       "id": "language-tools",
-      "route": "/docs/rml/tools",
+      "route": "/docs/eml/tools",
       "title": "Formatting, editor and agent tools",
       "summary": "The design tools the RunMat agent, MCP clients and scripts call over parts, assemblies, drawings, circuits and boards, and the runmat command line for checks and exports.",
       "keywords": [
@@ -300,14 +300,14 @@
         "automation",
         "CI"
       ],
-      "group": "Learn RML",
+      "group": "Learn EML",
       "order": 5,
-      "narrative": "docs/design/rml/tools.md",
+      "narrative": "docs/design/eml/tools.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Mechanical CAD file reference",
@@ -320,144 +320,144 @@
       ]
     },
     {
-      "id": "rml-file-part",
-      "route": "/docs/rml/files/part",
+      "id": "eml-file-part",
+      "route": "/docs/eml/files/part",
       "title": ".part files",
       "summary": "A .part file declares one part: inputs, sketches, features, outputs, regions, materials and configurations.",
       "keywords": [
-        "RML",
+        "EML",
         ".part",
         "file kind",
         "declarations"
       ],
       "group": "File kinds",
       "order": 0,
-      "narrative": "docs/design/rml/files/part.md",
+      "narrative": "docs/design/eml/files/part.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         }
       ]
     },
     {
-      "id": "rml-file-assembly",
-      "route": "/docs/rml/files/assembly",
+      "id": "eml-file-assembly",
+      "route": "/docs/eml/files/assembly",
       "title": ".assembly files",
       "summary": "An .assembly file places parts and other assemblies and mates them.",
       "keywords": [
-        "RML",
+        "EML",
         ".assembly",
         "file kind",
         "declarations"
       ],
       "group": "File kinds",
       "order": 1,
-      "narrative": "docs/design/rml/files/assembly.md",
+      "narrative": "docs/design/eml/files/assembly.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         }
       ]
     },
     {
-      "id": "rml-file-drawing",
-      "route": "/docs/rml/files/drawing",
+      "id": "eml-file-drawing",
+      "route": "/docs/eml/files/drawing",
       "title": ".drawing files",
       "summary": "A .drawing file lays out sheets, views of a part or an assembly, annotations and tables.",
       "keywords": [
-        "RML",
+        "EML",
         ".drawing",
         "file kind",
         "declarations"
       ],
       "group": "File kinds",
       "order": 2,
-      "narrative": "docs/design/rml/files/drawing.md",
+      "narrative": "docs/design/eml/files/drawing.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         }
       ]
     },
     {
-      "id": "rml-file-circuit",
-      "route": "/docs/rml/files/circuit",
+      "id": "eml-file-circuit",
+      "route": "/docs/eml/files/circuit",
       "title": ".circuit files",
       "summary": "A .circuit file declares a schematic: sheets, ports, components, nets, net classes, variants and simulation sections.",
       "keywords": [
-        "RML",
+        "EML",
         ".circuit",
         "file kind",
         "declarations"
       ],
       "group": "File kinds",
       "order": 3,
-      "narrative": "docs/design/rml/files/circuit.md",
+      "narrative": "docs/design/eml/files/circuit.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         }
       ]
     },
     {
-      "id": "rml-file-circuit-layout",
-      "route": "/docs/rml/files/circuit-layout",
+      "id": "eml-file-circuit-layout",
+      "route": "/docs/eml/files/circuit-layout",
       "title": ".circuit.layout files",
       "summary": "A .circuit.layout file declares the board for one circuit: outline, stackup, footprints, routes, pours and rules.",
       "keywords": [
-        "RML",
+        "EML",
         ".circuit.layout",
         "file kind",
         "declarations"
       ],
       "group": "File kinds",
       "order": 4,
-      "narrative": "docs/design/rml/files/circuit-layout.md",
+      "narrative": "docs/design/eml/files/circuit-layout.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         }
       ]
     },
     {
-      "id": "rml-file-module",
-      "route": "/docs/rml/files/module",
+      "id": "eml-file-module",
+      "route": "/docs/eml/files/module",
       "title": ".module files",
       "summary": "A .module file holds shared declarations other files import: materials, inputs, profiles, footprints, symbols and library parts.",
       "keywords": [
-        "RML",
+        "EML",
         ".module",
         "file kind",
         "declarations"
       ],
       "group": "File kinds",
       "order": 5,
-      "narrative": "docs/design/rml/files/module.md",
+      "narrative": "docs/design/eml/files/module.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         }
       ]
     },
     {
-      "id": "rml-grammar",
-      "route": "/docs/rml/reference/grammar",
-      "title": "RML grammar",
-      "summary": "The RunMat Model Language (RML) grammar in EBNF: files, imports, declarations, statements, expressions, units, tolerances, precedence and lexical rules, with the .fea productions.",
+      "id": "eml-grammar",
+      "route": "/docs/eml/reference/grammar",
+      "title": "EML grammar",
+      "summary": "The Engineering Model Language (EML) grammar in EBNF: files, imports, declarations, statements, expressions, units, tolerances, precedence and lexical rules, with the .fea productions.",
       "keywords": [
-        "RML grammar",
+        "EML grammar",
         "EBNF",
         "syntax",
         ".fea grammar",
@@ -465,50 +465,50 @@
       ],
       "group": "Reference",
       "order": 0,
-      "narrative": "docs/design/rml/reference/grammar.md",
+      "narrative": "docs/design/eml/reference/grammar.md",
       "examples": [],
       "related_topics": [
         {
           "title": "Keywords",
-          "href": "/docs/rml/reference/keywords"
+          "href": "/docs/eml/reference/keywords"
         },
         {
           "title": "Diagnostic codes",
-          "href": "/docs/rml/reference/diagnostic-codes"
+          "href": "/docs/eml/reference/diagnostic-codes"
         }
       ]
     },
     {
-      "id": "rml-keywords",
-      "route": "/docs/rml/reference/keywords",
+      "id": "eml-keywords",
+      "route": "/docs/eml/reference/keywords",
       "title": "Keywords",
-      "summary": "The words every RML file kind shares, each file kind's declaration and statement words, and the .fea keywords, generated from the compiler's registries.",
+      "summary": "The words every EML file kind shares, each file kind's declaration and statement words, and the .fea keywords, generated from the compiler's registries.",
       "keywords": [
-        "RML keywords",
+        "EML keywords",
         "reserved words",
         "declarations",
         "statements"
       ],
       "group": "Reference",
       "order": 1,
-      "narrative": "docs/design/rml/reference/keywords.md",
+      "narrative": "docs/design/eml/reference/keywords.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "RML grammar",
-          "href": "/docs/rml/reference/grammar"
+          "title": "EML grammar",
+          "href": "/docs/eml/reference/grammar"
         },
         {
           "title": "Diagnostic codes",
-          "href": "/docs/rml/reference/diagnostic-codes"
+          "href": "/docs/eml/reference/diagnostic-codes"
         }
       ]
     },
     {
-      "id": "rml-diagnostic-codes",
-      "route": "/docs/rml/reference/diagnostic-codes",
+      "id": "eml-diagnostic-codes",
+      "route": "/docs/eml/reference/diagnostic-codes",
       "title": "Diagnostic codes",
-      "summary": "Every stable diagnostic code the RML checkers raise, by family, generated from the checkers' sources.",
+      "summary": "Every stable diagnostic code the EML checkers raise, by family, generated from the checkers' sources.",
       "keywords": [
         "diagnostic codes",
         "error codes",
@@ -519,22 +519,22 @@
       ],
       "group": "Reference",
       "order": 2,
-      "narrative": "docs/design/rml/reference/diagnostic-codes.md",
+      "narrative": "docs/design/eml/reference/diagnostic-codes.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "RML grammar",
-          "href": "/docs/rml/reference/grammar"
+          "title": "EML grammar",
+          "href": "/docs/eml/reference/grammar"
         },
         {
           "title": "Keywords",
-          "href": "/docs/rml/reference/keywords"
+          "href": "/docs/eml/reference/keywords"
         }
       ]
     },
     {
       "id": "language-commands",
-      "route": "/docs/rml/reference/commands",
+      "route": "/docs/eml/reference/commands",
       "title": "Edit commands",
       "summary": "Design commands and their required fields for proposing edits to parts, assemblies, drawings, circuits and boards.",
       "keywords": [
@@ -549,14 +549,14 @@
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         }
       ]
     },
     {
       "id": "language-status",
-      "route": "/docs/rml/status",
+      "route": "/docs/eml/status",
       "title": "Feature status",
       "summary": "Design features that the RunMat design docs describe and the current release does not include yet, with what each needs to ship. Generated from the design feature ledger.",
       "keywords": [
@@ -568,12 +568,12 @@
       ],
       "group": "Reference",
       "order": 5,
-      "narrative": "docs/design/rml/status.md",
+      "narrative": "docs/design/eml/status.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Mechanical CAD file reference",
@@ -587,7 +587,7 @@
     },
     {
       "id": "language-converting",
-      "route": "/docs/rml/converting-from-072",
+      "route": "/docs/eml/converting-from-072",
       "title": "Converting from 0.7.2",
       "summary": "Convert .part, .assembly, .drawing, .circuit, .circuit.layout and .fea files written for RunMat 0.7.2 with the converter, and read old files with the table of changes.",
       "keywords": [
@@ -600,12 +600,12 @@
       ],
       "group": "Reference",
       "order": 6,
-      "narrative": "docs/design/rml/converting-from-072.md",
+      "narrative": "docs/design/eml/converting-from-072.md",
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         }
       ]
     },
@@ -637,12 +637,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -673,12 +673,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -710,12 +710,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -748,12 +748,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -785,12 +785,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -815,12 +815,12 @@
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -853,12 +853,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -899,12 +899,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -939,12 +939,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -975,12 +975,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -1017,12 +1017,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -1053,12 +1053,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -1218,12 +1218,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -1255,12 +1255,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -1294,12 +1294,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -1334,12 +1334,12 @@
           "href": "/docs/mcad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Names and selectors",
-          "href": "/docs/rml/names-and-selectors"
+          "href": "/docs/eml/names-and-selectors"
         }
       ]
     },
@@ -1372,12 +1372,12 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1410,12 +1410,12 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1447,12 +1447,12 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1484,12 +1484,12 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1517,12 +1517,12 @@
       "examples": [],
       "related_topics": [
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1552,12 +1552,12 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1588,12 +1588,12 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1625,12 +1625,12 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1659,12 +1659,12 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1695,12 +1695,12 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1733,12 +1733,12 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1773,12 +1773,12 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1813,12 +1813,12 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1846,12 +1846,12 @@
           "href": "/docs/ecad/files"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },
@@ -1885,12 +1885,12 @@
           "href": "/docs/ecad/footprints"
         },
         {
-          "title": "What RML is",
-          "href": "/docs/rml"
+          "title": "What Engineering Model Language is",
+          "href": "/docs/eml"
         },
         {
           "title": "Values, units and expressions",
-          "href": "/docs/rml/values-and-units"
+          "href": "/docs/eml/values-and-units"
         }
       ]
     },

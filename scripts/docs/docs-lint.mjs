@@ -5,7 +5,7 @@
 //
 // Rules (METHOD §3.1 item 8, §4.3 E-DOC-3/E-DOC-5, §5):
 // - every `pending:<id>` link and ```fea pending=<id> fence names a pending ledger row (docs/simulation/ledger.json);
-//   the shared RunMat Model Language (RML) pages in docs/design/rml hold the rules every file kind shares, `.fea`
+//   the shared Engineering Model Language (EML) pages in docs/design/eml hold the rules every file kind shares, `.fea`
 //   included, so their flags for this ledger's rows count too (their design-ledger flags are design.mjs's);
 // - the ledger is consistent with itself, the code's pending ids and tables, and the docs (ledger.mjs);
 // - an entry with `landed_in` set fails while any doc still flags it (the error names file:line to delete);
@@ -32,8 +32,8 @@ const readJson = path => JSON.parse(readText(path));
 /** Template or meta headings a worked guide must not use (owner, 2026-10-29). */
 export const GUIDE_META_HEADING = /^(\d+\.\s|the engineering question|the physics you already know|how it['’]s modeled|model it\b)/i;
 
-/** The shared RML pages: their flags for docs/simulation/ledger.json rows are read with this tree's. */
-export const SHARED_RML = "docs/design/rml";
+/** The shared EML pages: their flags for docs/simulation/ledger.json rows are read with this tree's. */
+export const SHARED_EML = "docs/design/eml";
 
 /** The ledger as the pending-flag registry: { ledger, byId } over capabilities. */
 export const loadRegistry = loadLedger;
@@ -105,7 +105,7 @@ export function lintDocs(source) {
     // Registry and flags.
     const loaded = loadLedger(source);
     const { byId } = loaded;
-    const shared = existsSync(join(source, SHARED_RML)) ? markdownFiles(join(source, SHARED_RML)).map(file => `../design/rml/${file}`) : [];
+    const shared = existsSync(join(source, SHARED_EML)) ? markdownFiles(join(source, SHARED_EML)).map(file => `../design/eml/${file}`) : [];
     const references = [
         ...pendingReferences(root, files),
         ...pendingReferences(root, shared).filter(reference => byId.has(reference.id)),
