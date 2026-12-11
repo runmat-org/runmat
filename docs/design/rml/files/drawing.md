@@ -8,7 +8,7 @@ A `.drawing` file is the RunMat Model Language (RML) file kind for a technical d
 
 ## What it declares
 
-A drawing holds sheet formats and sheets. Each sheet holds its views of a part or an assembly, its annotations (dimensions, callouts, GD&T frames, notes, balloons) and its tables (BOM, hole, revision, bend, weld and cut-list). [MCAD file reference: .drawing](/docs/mcad/files#drawing) lists every statement with its reference page.
+A drawing holds sheet formats and sheets. Each sheet holds its views of a part or an assembly, its annotations (dimensions, callouts, GD&T frames, notes, balloons) and its tables (BOM, hole, revision, bend, weld and cut-list). [Mechanical CAD file reference: .drawing](/docs/mcad/files#drawing) lists every statement with its reference page.
 
 ## What it connects to
 

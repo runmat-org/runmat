@@ -2,7 +2,7 @@
 description: Reference for RunMat ECAD files. Every statement a .circuit schematic and a .circuit.layout board can hold, sheets and hierarchy, repeated channels, components and library parts, nets, buses and net classes, variants, electrical rules and design-review suites, with examples that check.
 keywords: [.circuit file, .module library, footprint declaration, .circuit.layout file, schematic file format, PCB file format, text schematic, hierarchical schematic, net classes, variants, ERC, design review, code-first PCB]
 ---
-# ECAD file reference
+# Electrical CAD file reference
 
 RunMat ECAD keeps a schematic in a `.circuit` file and its board in a `.circuit.layout` file beside it. A `.module` file is a library of footprints, symbols and parts that other files use. The schematic holds the design intent: components, connections, net classes, variants and simulations. The board holds where everything goes: outline, stackup, footprints, copper and rules. This page covers every `.circuit` statement and the board's top level; [Board layout](/docs/ecad/layout) covers the board in full.
 
