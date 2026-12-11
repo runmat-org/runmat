@@ -180,6 +180,11 @@ async fn reanalyze_document(server: &RunMatLanguageServer, uri: &Url) {
 /// browser provider awaits JavaScript promises). The native server's request handlers must stay
 /// `Send`, so it drives the check to completion off the async runtime and awaits only the
 /// thread's result.
+///
+/// The blocking thread reads through the provider the request sees, pinned to that thread. A
+/// host that gives its language server a filesystem of its own (pinned to the threads that poll
+/// the server) keeps the check on it while other code swaps the process-wide provider, as a
+/// runtime command in the same process does for the length of a run.
 async fn check_study(
     source: String,
     path: PathBuf,
@@ -187,7 +192,9 @@ async fn check_study(
     source_overlays: Arc<BTreeMap<PathBuf, String>>,
     compat: crate::core::analysis::CompatMode,
 ) -> Result<FeaDocumentAnalysis, String> {
+    let provider = runmat_filesystem::current_provider();
     tokio::task::spawn_blocking(move || {
+        let _reads = runmat_filesystem::pin_thread_provider(provider);
         futures::executor::block_on(analyze_fea_source(
             &source,
             &path,
@@ -370,6 +377,65 @@ mod tests {
                 assert!(!import_refused(server, &inside).await);
                 assert!(import_refused(server, &above).await);
             });
+    }
+
+    async fn study_diagnostics(server: &RunMatLanguageServer, uri: &Url) -> Vec<Diagnostic> {
+        let state = server.state.read().await;
+        let document = &state.documents[uri];
+        match document.fea_analysis.as_ref() {
+            Some(analysis) => analysis.diagnostics(&document.text),
+            None => vec![unavailable_diagnostic(None)],
+        }
+    }
+
+    /// The diagnostics of `project/simulation/study.fea`, which imports `../materials.module`,
+    /// checked while `process` is the process-wide provider and, when given, `pinned` is the
+    /// provider pinned to the thread that polls the server.
+    fn diagnostics_reading_through(
+        project: &Path,
+        process: Arc<dyn runmat_filesystem::FsProvider>,
+        pinned: Option<Arc<dyn runmat_filesystem::FsProvider>>,
+    ) -> Vec<Diagnostic> {
+        let simulation = project.join("simulation");
+        let _lock = runmat_filesystem::provider_override_lock();
+        let _process = runmat_filesystem::replace_provider(process);
+        let _pinned = pinned.map(runmat_filesystem::pin_thread_provider);
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let (service, _socket) = crate::native::service();
+                let server = service.inner();
+                initialize(server, project).await;
+                let study = open_study(
+                    server,
+                    &simulation.join("study.fea"),
+                    "import { steel } from \"../materials.module\"\n",
+                )
+                .await;
+                study_diagnostics(server, &study).await
+            })
+    }
+
+    #[test]
+    fn a_study_check_reads_through_the_filesystem_its_request_sees() {
+        let native: Arc<dyn runmat_filesystem::FsProvider> =
+            Arc::new(runmat_filesystem::NativeFsProvider);
+        // Another owner's provider (a run's project sandbox) holds the process-wide slot; it has
+        // none of the project's files.
+        let other: Arc<dyn runmat_filesystem::FsProvider> =
+            Arc::new(runmat_filesystem::MemoryFsProvider::new());
+        let (_temporary, project, _) = project_layout();
+        let expected = diagnostics_reading_through(&project, native.clone(), None);
+        assert_ne!(
+            diagnostics_reading_through(&project, other.clone(), None),
+            expected,
+            "the process-wide provider should decide an unpinned check"
+        );
+        assert_eq!(
+            diagnostics_reading_through(&project, other, Some(native)),
+            expected
+        );
     }
 
     #[test]
