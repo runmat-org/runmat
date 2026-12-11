@@ -255,8 +255,9 @@ async fn execute_command(
             .await
         }
         Commands::Design { args } => {
-            let code =
-                runmat_design_tools::cli::Io::std(|io| runmat_design_tools::cli::design(&args, io));
+            let code = runmat_design_tools::cli::Io::std(crate::brand::command(), |io| {
+                runmat_design_tools::cli::design(&args, io)
+            });
             if code == std::process::ExitCode::SUCCESS {
                 Ok(())
             } else {
@@ -264,8 +265,9 @@ async fn execute_command(
             }
         }
         Commands::Fmt { args } => {
-            let code =
-                runmat_design_tools::cli::Io::std(|io| runmat_design_tools::cli::fmt(&args, io));
+            let code = runmat_design_tools::cli::Io::std(crate::brand::command(), |io| {
+                runmat_design_tools::cli::fmt(&args, io)
+            });
             if code == std::process::ExitCode::SUCCESS {
                 Ok(())
             } else {

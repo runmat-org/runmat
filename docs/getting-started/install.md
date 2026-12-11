@@ -24,6 +24,8 @@ Other distributions use their corresponding ABI-compatible packages. Building ex
 - Linux/macOS: `curl -fsSL https://runmat.com/install.sh | sh`
 - Windows (PowerShell): `iwr https://runmat.com/install.ps1 | iex`
 
+The installers put `runmat`, `buildcad` and `runfea` on the PATH. `buildcad` and `runfea` are the same command; use whichever you like. Each name prints its own name in usage lines, `--help` and `--version`, and `buildcad --help` and `runfea --help` list the CAD and FEA commands first.
+
 ### Package Managers
 
 - Homebrew (macOS/Linux): `brew install runmat-org/tap/runmat`

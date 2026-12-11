@@ -56,18 +56,18 @@ fn resolve_blocking(install: bool, offline: bool, from: Option<&Path>) -> Result
         return Ok(runtime);
     }
     if offline && from.is_none() {
-        anyhow::bail!("the matching AOT runtime is not cached; install it while connected with `runmat aot install`, or provision a downloaded pack with `runmat aot install --from PATH`");
+        anyhow::bail!("the matching AOT runtime is not cached; install it while connected with `{cli} aot install`, or provision a downloaded pack with `{cli} aot install --from PATH`", cli = crate::brand::command());
     }
     if !install {
         if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
-            anyhow::bail!("the compile-time AOT runtime is not installed; run `runmat aot install` or compile with `--install-aot-runtime`");
+            anyhow::bail!("the compile-time AOT runtime is not installed; run `{} aot install` or compile with `--install-aot-runtime`", crate::brand::command());
         }
         if !confirm_install(
             &mut io::stdin().lock(),
             &mut io::stderr().lock(),
             expected.pack_bytes,
         )? {
-            anyhow::bail!("compile-time runtime installation declined; install it later with `runmat aot install`");
+            anyhow::bail!("compile-time runtime installation declined; install it later with `{} aot install`", crate::brand::command());
         }
     }
     // Consent happens before taking the process lock. Recheck after locking:

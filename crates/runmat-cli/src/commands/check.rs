@@ -59,8 +59,9 @@ pub async fn execute_check(
             args.push("--root".into());
             args.push(root.to_string_lossy().into_owned());
         }
-        let code =
-            runmat_design_tools::cli::Io::std(|io| runmat_design_tools::cli::check(&args, io));
+        let code = runmat_design_tools::cli::Io::std(crate::brand::command(), |io| {
+            runmat_design_tools::cli::check(&args, io)
+        });
         return if code == std::process::ExitCode::SUCCESS {
             Ok(())
         } else {
@@ -123,7 +124,8 @@ pub async fn execute_check(
     }
 
     anyhow::bail!(
-        "runmat check supports .m scripts, .fea documents, .part, .assembly and .drawing files, and .circuit or .circuit.layout files; got {}",
+        "{} check supports .m scripts, .fea documents, .part, .assembly and .drawing files, and .circuit or .circuit.layout files; got {}",
+        crate::brand::command(),
         file.display()
     )
 }

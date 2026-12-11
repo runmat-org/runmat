@@ -54,7 +54,10 @@ pub async fn execute(
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| extension.eq_ignore_ascii_case("m"))
     {
-        anyhow::bail!("runmat compile currently accepts a .m entrypoint");
+        anyhow::bail!(
+            "{} compile currently accepts a .m entrypoint",
+            crate::brand::command()
+        );
     }
     let selected_paths = selected::SelectedPaths::from_options(
         selected_pack_manifest,

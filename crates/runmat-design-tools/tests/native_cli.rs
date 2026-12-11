@@ -163,6 +163,7 @@ fn runmat_cli(args: &[String]) -> (bool, Vec<u8>, Vec<u8>) {
         let mut io = Io {
             out: &mut out,
             err: &mut err,
+            command: "runmat",
         };
         if args.first().map(String::as_str) == Some("check") {
             check(&args[1..], &mut io)

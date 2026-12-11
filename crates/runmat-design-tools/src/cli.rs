@@ -63,20 +63,24 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// Where a command prints: its report (`out`) and its errors and notes (`err`). The `runmat`
-/// binary passes stdout and stderr; tests pass buffers.
+/// Where a command prints: its report (`out`) and its errors and notes (`err`), and the command
+/// name its usage lines and suggestions use (`runmat`, or `buildcad` / `runfea` when the binary
+/// was started under one of those names). The binary passes stdout and stderr; tests pass
+/// buffers.
 pub struct Io<'a> {
     pub out: &'a mut dyn Write,
     pub err: &'a mut dyn Write,
+    pub command: &'a str,
 }
 
 impl Io<'_> {
-    /// Runs `f` with stdout and stderr.
-    pub fn std<R>(f: impl FnOnce(&mut Io) -> R) -> R {
+    /// Runs `f` with stdout and stderr, answering as `command`.
+    pub fn std<R>(command: &str, f: impl FnOnce(&mut Io) -> R) -> R {
         let (mut out, mut err) = (std::io::stdout().lock(), std::io::stderr().lock());
         f(&mut Io {
             out: &mut out,
             err: &mut err,
+            command,
         })
     }
 }
@@ -91,10 +95,11 @@ macro_rules! tell {
 fn usage(io: &mut Io) -> ExitCode {
     tell!(
         io,
-        "usage: runmat check <file>... [--json] [--no-simulate] [--interference] [--root <dir>]"
+        "usage: {} check <file>... [--json] [--no-simulate] [--interference] [--root <dir>]",
+        io.command
     );
-    tell!(io, "usage: runmat design run <file> <command> [--values <json>] [--select <outline id>]... [--root <dir>] [--out <dir>] [--dry-run] [--json]");
-    tell!(io, "usage: runmat design export <file> --format <step|3mf|stl|gltf|dxf|dwg|pdf|svg|bom|kicad|fabrication> [--all-configurations] [--configuration <name>] [--sheet <name>] [--root <dir>] [--out <dir>] [--preset <name>] [--outputs <list>] [--layers <list>] [--variant <name>]... [--include-through-hole] [--zip|--no-zip] [--gerber-units mm|inch] [--gerber-decimals 5|6] [--pick-place-sides both|separate|top|bottom] [--pick-place-units mm|inch] [--bom-columns <list>] [--bom-ungrouped] [--revision <text>] [--remember] [--copper] [--no-mask]");
+    tell!(io, "usage: {} design run <file> <command> [--values <json>] [--select <outline id>]... [--root <dir>] [--out <dir>] [--dry-run] [--json]", io.command);
+    tell!(io, "usage: {} design export <file> --format <step|3mf|stl|gltf|dxf|dwg|pdf|svg|bom|kicad|fabrication> [--all-configurations] [--configuration <name>] [--sheet <name>] [--root <dir>] [--out <dir>] [--preset <name>] [--outputs <list>] [--layers <list>] [--variant <name>]... [--include-through-hole] [--zip|--no-zip] [--gerber-units mm|inch] [--gerber-decimals 5|6] [--pick-place-sides both|separate|top|bottom] [--pick-place-units mm|inch] [--bom-columns <list>] [--bom-ungrouped] [--revision <text>] [--remember] [--copper] [--no-mask]", io.command);
     ExitCode::from(2)
 }
 
@@ -146,7 +151,8 @@ pub fn fmt(args: &[String], io: &mut Io) -> ExitCode {
             _ => {
                 tell!(
                     io,
-                    "usage: runmat fmt <file or folder>... [--check] [--root <dir>]"
+                    "usage: {} fmt <file or folder>... [--check] [--root <dir>]",
+                    io.command
                 );
                 return ExitCode::from(2);
             }
@@ -155,7 +161,8 @@ pub fn fmt(args: &[String], io: &mut Io) -> ExitCode {
     if paths.is_empty() {
         tell!(
             io,
-            "usage: runmat fmt <file or folder>... [--check] [--root <dir>]"
+            "usage: {} fmt <file or folder>... [--check] [--root <dir>]",
+            io.command
         );
         return ExitCode::from(2);
     }
@@ -211,7 +218,8 @@ pub fn fmt(args: &[String], io: &mut Io) -> ExitCode {
     if check && changed > 0 {
         tell!(
             io,
-            "{changed} file(s) are not formatted; run `runmat fmt` on them"
+            "{changed} file(s) are not formatted; run `{} fmt` on them",
+            io.command
         );
     }
     if failed > 0 || (check && changed > 0) {

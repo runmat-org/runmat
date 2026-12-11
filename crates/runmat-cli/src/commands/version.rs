@@ -10,8 +10,15 @@ mod runtime_features;
 pub fn show_version(detailed: bool) {
     println!(
         "{}",
-        presentation::stdout().brand(format!("RunMat v{}", env!("CARGO_PKG_VERSION")))
+        presentation::stdout().brand(format!(
+            "{} v{}",
+            crate::brand::current().product(),
+            env!("CARGO_PKG_VERSION")
+        ))
     );
+    if crate::brand::current() != crate::brand::CliBrand::RunMat {
+        println!("RunMat engine v{}", env!("CARGO_PKG_VERSION"));
+    }
 
     if detailed {
         println!(
@@ -39,7 +46,13 @@ pub async fn show_system_info(config: &RunMatRuntimeConfig, json: bool) -> Resul
         return Ok(());
     }
     let styles = presentation::stdout();
-    println!("{}", styles.brand("RunMat System Information"));
+    println!(
+        "{}",
+        styles.brand(format!(
+            "{} System Information",
+            crate::brand::current().product()
+        ))
+    );
     println!("{}", styles.muted("=========================="));
     println!();
 
@@ -104,10 +117,14 @@ pub async fn show_system_info(config: &RunMatRuntimeConfig, json: bool) -> Resul
     println!();
 
     println!("{}", styles.heading("Help:"));
-    println!("  See '{}' for commands.", styles.help("runmat --help"));
+    let cli = crate::brand::command();
+    println!(
+        "  See '{}' for commands.",
+        styles.help(format!("{cli} --help"))
+    );
     println!(
         "  See '{}' for subcommand details.",
-        styles.help("runmat <command> --help")
+        styles.help(format!("{cli} <command> --help"))
     );
 
     Ok(())

@@ -122,7 +122,12 @@ fn run_document_through_cli(
         .arg("--json")
         .stdin(std::process::Stdio::null())
         .output()
-        .map_err(|error| failure(format!("cannot start `runmat run`: {error}")))?;
+        .map_err(|error| {
+            failure(format!(
+                "cannot start `{} run`: {error}",
+                crate::brand::command()
+            ))
+        })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let reason = stderr
@@ -132,7 +137,8 @@ fn run_document_through_cli(
             .or_else(|| stderr.lines().rev().find(|line| !line.trim().is_empty()))
             .unwrap_or("no diagnostic was printed");
         return Err(failure(format!(
-            "`runmat run {}` failed: {reason}",
+            "`{} run {}` failed: {reason}",
+            crate::brand::command(),
             path.display()
         )));
     }
@@ -143,7 +149,8 @@ fn run_document_through_cli(
     }
     let printed: PrintedStudy = serde_json::from_slice(&output.stdout).map_err(|error| {
         failure(format!(
-            "`runmat run {}` did not print one study result: {error}",
+            "`{} run {}` did not print one study result: {error}",
+            crate::brand::command(),
             path.display()
         ))
     })?;

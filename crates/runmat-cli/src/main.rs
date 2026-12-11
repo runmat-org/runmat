@@ -200,7 +200,10 @@ async fn run(
         }
     }
     let requested_color = runmat::presentation::requested_color_mode(&args).unwrap_or_default();
-    let parser = runmat::Cli::command()
+    let brand = runmat::brand::CliBrand::from_argv0(args.first().map(|arg| arg.as_os_str()));
+    runmat::brand::install(brand);
+    let parser = brand
+        .present(runmat::Cli::command())
         .color(runmat::presentation::clap_color_choice(requested_color))
         .styles(runmat::presentation::clap_styles());
     let matches = startup_matches(parser, args).unwrap_or_else(|error| error.exit());

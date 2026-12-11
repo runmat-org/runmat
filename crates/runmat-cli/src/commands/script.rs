@@ -255,7 +255,8 @@ pub(crate) fn validate_local_script_arguments(args: &[String]) -> Result<()> {
     if !args.is_empty() {
         anyhow::bail!(
             "local MATLAB script execution does not accept positional arguments; \
-             invoke a typed function entrypoint through `runmat job submit --function`"
+             invoke a typed function entrypoint through `{} job submit --function`",
+            crate::brand::command()
         );
     }
     Ok(())

@@ -454,7 +454,15 @@ jobs:
           cd artifacts/release-product/${{ matrix.platform.release_for }}/product
           ARTIFACT_NAME="runmat-${{ env.VERSION }}-${{ matrix.platform.release_for }}"
           archive="../../../../${ARTIFACT_NAME}.tar.gz"
-          tar czvf "$archive" ${{ matrix.platform.bin }} THIRD_PARTY_NOTICES.txt LICENSE.md FREE-USE.md
+          # buildcad and runfea are the same command under the names it answers to (argv[0]).
+          for alias in buildcad runfea; do
+            rm -f "$alias"
+            ln -s ${{ matrix.platform.bin }} "$alias"
+          done
+          tar czvf "$archive" ${{ matrix.platform.bin }} buildcad runfea THIRD_PARTY_NOTICES.txt LICENSE.md FREE-USE.md
+          for alias in buildcad runfea; do
+            [ "$(tar -tvzf "$archive" "$alias" | cut -c1)" = "l" ] || { echo "$alias is not a symlink in $archive" >&2; exit 1; }
+          done
           tar -xOf "$archive" THIRD_PARTY_NOTICES.txt | cmp THIRD_PARTY_NOTICES.txt -
           tar -xOf "$archive" LICENSE.md | cmp LICENSE.md -
           tar -xOf "$archive" FREE-USE.md | cmp FREE-USE.md -
