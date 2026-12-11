@@ -1,4 +1,4 @@
-// Converts a whole project from 0.7.2 to RunMat Model Language (0.7.3) in memory.
+// Converts a whole project from 0.7.2 to Engineering Model Language (0.7.3) in memory.
 //
 // Files reference each other (imports, interface frames, material libraries that become
 // `.module` files), so the converter works on every file of a project together. A

@@ -188,7 +188,7 @@ pub(super) const LINKS: &[BuiltinDocumentationLink] = &[
 pub(super) const FUNCTION_LINKS: &[BuiltinDocumentationLink] = &[
     page(
         "RunMat function integration",
-        "/docs/rml/calling-matlab#in-a-fea-file",
+        "/docs/eml/calling-matlab#in-a-fea-file",
     ),
     page("Loads and signals", "/docs/simulation/loads"),
 ];

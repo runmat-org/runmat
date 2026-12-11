@@ -1,4 +1,4 @@
-//! `runmat check` on RunMat Model Language files that call MATLAB (`.m`) functions, run as a
+//! `runmat check` on Engineering Model Language files that call MATLAB (`.m`) functions, run as a
 //! user runs it: from the folder that holds the design and its functions.
 
 use std::path::Path;
@@ -74,7 +74,7 @@ const SHAFT_PART: &str = r#"part shaft {
 }
 "#;
 
-const PROJECT: &str = "[package]\nname = \"rml-check\"\n";
+const PROJECT: &str = "[package]\nname = \"eml-check\"\n";
 
 #[test]
 fn a_part_whose_value_calls_a_constant_function_checks_within_the_limit() {
@@ -93,7 +93,7 @@ fn a_part_whose_value_calls_a_constant_function_checks_within_the_limit() {
     assert!(out.contains("0 error"), "{out}");
 }
 
-/// The disc cam of "Calling MATLAB from RML": 14 values from its motion law in three `.m` files.
+/// The disc cam of "Calling MATLAB from EML": 14 values from its motion law in three `.m` files.
 #[test]
 fn the_documented_disc_cam_checks_within_the_limit() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))

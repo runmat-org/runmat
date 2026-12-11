@@ -64,7 +64,7 @@ const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(Constru
         ),
     ],
     links: &[
-        page("RunMat function integration", "/docs/rml/calling-matlab#in-a-fea-file"),
+        page("RunMat function integration", "/docs/eml/calling-matlab#in-a-fea-file"),
         page("Run a transient study with a generated input", "/docs/simulation/guides/transient-study-with-generated-inputs"),
     ],
     implementation: &[source(

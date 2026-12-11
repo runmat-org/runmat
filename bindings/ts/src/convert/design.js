@@ -1,4 +1,4 @@
-// Converts RunMat design sources from the 0.7.2 syntax to RunMat Model Language (0.7.3).
+// Converts RunMat design sources from the 0.7.2 syntax to Engineering Model Language (0.7.3).
 //
 // The conversion is mechanical and keeps comments and layout wherever the form does not
 // change. `convertDesignSource` takes one file's text and its dialect and returns the new

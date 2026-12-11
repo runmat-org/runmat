@@ -423,7 +423,7 @@ pub(crate) fn request(h: &Handoff) -> String {
     lines.push(String::new());
     if h.turns() {
         lines.push(format!(
-            "Rotation: {file} turns at omega = {} rad/s with angular acceleration alpha = {} rad/s^2, about its centre of mass at {} mm. RunMat Model Language (RML) has no rotational body load for .fea studies yet (the centrifugal density rho omega x (omega x r) or rho alpha x r, which vary over the part), so the study can't apply this part of the inertia. Its resultant about the centre of mass is the moment -(J alpha + omega x J omega) = {} N*m; without it, the loads above leave that moment unbalanced, and the stress the spin itself causes is not in the study.",
+            "Rotation: {file} turns at omega = {} rad/s with angular acceleration alpha = {} rad/s^2, about its centre of mass at {} mm. Engineering Model Language (EML) has no rotational body load for .fea studies yet (the centrifugal density rho omega x (omega x r) or rho alpha x r, which vary over the part), so the study can't apply this part of the inertia. Its resultant about the centre of mass is the moment -(J alpha + omega x J omega) = {} N*m; without it, the loads above leave that moment unbalanced, and the stress the spin itself causes is not in the study.",
             shown(h.angular_velocity, 6),
             shown(h.angular_acceleration, 6),
             shown(h.center, 3),

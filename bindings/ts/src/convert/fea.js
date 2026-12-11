@@ -1,4 +1,4 @@
-// Converts RunMat simulation studies (`.fea`) from the 0.7.2 syntax to RunMat Model Language
+// Converts RunMat simulation studies (`.fea`) from the 0.7.2 syntax to Engineering Model Language
 // (0.7.3).
 //
 // The conversion is mechanical. It keeps comments and layout, and it changes only the

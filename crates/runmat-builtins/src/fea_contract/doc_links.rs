@@ -34,7 +34,7 @@ pub const OUTPUTS_AND_FIELDS: BuiltinDocumentationLink = doc(
 );
 pub const TYPES_AND_UNITS: BuiltinDocumentationLink = doc(
     "Types, units, and expressions",
-    "/docs/rml/values-and-units#types-in-fea-files",
+    "/docs/eml/values-and-units#types-in-fea-files",
 );
 pub const SWEEPS: BuiltinDocumentationLink = doc(
     "Inputs, sweeps, and cases",
