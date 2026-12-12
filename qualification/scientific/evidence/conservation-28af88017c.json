@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "name": "conservation-28af88017c",
+ "source_revision": "28af88017c",
+ "previous_accepted_revision": "8ce5898adc",
+ "changed_scientific_inputs": [
+  "crates/runmat-types/src/physical/materials/catalog/fluids.rs",
+  "crates/runmat-types/src/physical/materials/catalog/mod.rs",
+  "crates/runmat-types/src/physical/materials/citations.rs",
+  "crates/runmat-types/src/physical/materials/fluid.rs",
+  "crates/runmat-types/src/physical/materials/fluid_tests.rs",
+  "crates/runmat-types/src/physical/materials/mod.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "28af88017c",
+   "host": "local (python, no build)",
+   "method": "git diff 8ce5898adc 28af88017c over the policy input roots: 6 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-28af88017c",
+   "revision": "28af88017c",
+   "result": "8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure."
+  }
+ ],
+ "review": "8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure."
+}
