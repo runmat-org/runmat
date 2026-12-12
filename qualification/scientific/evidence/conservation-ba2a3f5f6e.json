@@ -1,0 +1,38 @@
+{
+ "schema_version": 1,
+ "name": "conservation-ba2a3f5f6e",
+ "source_revision": "ba2a3f5f6e",
+ "previous_accepted_revision": "58f11a441d",
+ "changed_scientific_inputs": [
+  "crates/runmat-geometry/io/src/cad/step.rs",
+  "crates/runmat-geometry/io/src/occt/exact_names.cc",
+  "crates/runmat-geometry/io/src/occt/exact_names.hxx",
+  "crates/runmat-geometry/io/src/occt/exact_sweep_loft.cc",
+  "crates/runmat-geometry/io/src/occt/occt_bridge.cc",
+  "crates/runmat-geometry/io/src/selection_projection.rs",
+  "crates/runmat-geometry/io/tests/fixtures/generate_placeholder_names_assembly.cc",
+  "crates/runmat-geometry/io/tests/fixtures/placeholder_names_assembly.step",
+  "crates/runmat-geometry/io/tests/step_placeholder_names.rs",
+  "crates/runmat-plot/src/geometry_scene.rs",
+  "crates/runmat-plot/src/geometry_scene/pick.rs",
+  "crates/runmat-plot/src/geometry_scene/pick_instances.rs",
+  "crates/runmat-plot/src/geometry_scene/tests.rs",
+  "crates/runmat-plot/src/lib.rs",
+  "crates/runmat-runtime/src/geometry/mod.rs",
+  "crates/runmat-runtime/src/geometry/tests.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "ba2a3f5f6e",
+   "host": "local (python, no build)",
+   "method": "git diff 58f11a441d ba2a3f5f6e over the policy input roots: 16 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-ba2a3f5f6e",
+   "revision": "ba2a3f5f6e",
+   "result": "58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure."
+  }
+ ],
+ "review": "58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure."
+}
