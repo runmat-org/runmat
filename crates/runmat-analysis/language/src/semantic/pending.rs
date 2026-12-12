@@ -16,7 +16,6 @@ pub const CHT_BUOYANCY: &str = "cht.buoyancy";
 pub const LUBRICATION_FAMILY: &str = "lubrication.family";
 pub const SIGNAL_TABULATED_FILE: &str = "signal.tabulated-file";
 pub const SIGNAL_HARMONIC_NONCONSTANT_VALUE: &str = "signal.harmonic-nonconstant-value";
-pub const OUTPUT_MODE_LOCATION: &str = "output.mode-location";
 
 /// ` [pending:<id>]`, appended to a diagnostic message.
 pub fn marker(id: &str) -> String {
@@ -123,7 +122,6 @@ mod tests {
             super::LUBRICATION_FAMILY,
             super::SIGNAL_TABULATED_FILE,
             super::SIGNAL_HARMONIC_NONCONSTANT_VALUE,
-            super::OUTPUT_MODE_LOCATION,
         ];
         let ledger = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../docs/simulation/ledger.json");

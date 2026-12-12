@@ -80,6 +80,36 @@ pub fn published_locations(
     locations
 }
 
+/// Whether a step of `family` running `procedure` publishes study outputs at `location`.
+/// Mode-located outputs (`field.mode.<quantity>`, one value per mode) come only from a structural
+/// step that extracts modes, `modal` or `prestressed_modal`, which publishes them as its own run
+/// fields. Every other location depends on the physics alone ([`published_locations`]).
+pub fn procedure_publishes_location(
+    family: PhysicsFamily,
+    procedure: AnalysisProcedure,
+    location: FieldLocation,
+) -> bool {
+    location != FieldLocation::Mode
+        || (family == PhysicsFamily::Structural
+            && matches!(
+                procedure,
+                AnalysisProcedure::ModalExtraction | AnalysisProcedure::PrestressedModalExtraction
+            ))
+}
+
+/// Whether `request` on `step` is a mode-located field output that the step publishes as its
+/// own run fields ([`procedure_publishes_location`]). The observation evaluator has nothing to
+/// evaluate for it: the modal pipeline writes the per-mode values directly.
+pub fn published_as_step_run_field(
+    step: &ProcedureStep,
+    request: &crate::ObservationRequest,
+) -> bool {
+    matches!(request, crate::ObservationRequest::Field(spec)
+        if spec.source_location == FieldLocation::Mode
+            && spec.output_location == FieldLocation::Mode
+            && procedure_publishes_location(step.family, step.procedure, FieldLocation::Mode))
+}
+
 fn is_structural(quantity: ObservationQuantity) -> bool {
     matches!(
         quantity,
@@ -108,6 +138,7 @@ fn is_structural(quantity: ObservationQuantity) -> bool {
             | ObservationQuantity::ModalFrequency
             | ObservationQuantity::ModalParticipation
             | ObservationQuantity::Eigenvalue
+            | ObservationQuantity::BackwardError
     )
 }
 

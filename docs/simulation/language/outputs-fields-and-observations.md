@@ -28,7 +28,7 @@ A field reference has four parts, `analysis.<step>.field.<location>.<quantity>`:
 | `face`, `edge` | Mesh faces and edges, such as tractions on a boundary. |
 | `interface` | Contact and coupled interfaces. |
 | `connector`, `constraint`, `reference_point` | Connector forces, constraint reactions and reference-point results. |
-| `mode` | One value per mode: frequencies, participation. As a study `output` [not yet in the current release](pending:output.mode-location). |
+| `mode` | One value per mode, from a structural `modal` or `prestressed_modal` step: natural frequencies (`modal_frequency`) and each mode's backward error (`backward_error`). Eigenvalues (`eigenvalue`), participation factors (`modal_participation`) and residual norms (`residual`) per mode are [not yet in the current release](pending:output.mode-eigenvalue-participation-residual). |
 | `global` | One value for the whole step: residuals, balances. |
 
 **Quantities, by family:**
@@ -43,7 +43,7 @@ A field reference has four parts, `analysis.<step>.field.<location>.<quantity>`:
 | Magnetic | `magnetic_vector_potential`, `magnetic_flux_density`, `magnetic_field_intensity`, `magnetic_edge_circulation` |
 | Acoustic | `acoustic_pressure`, `acoustic_particle_velocity`, `acoustic_intensity`, `acoustic_port_intensity` (plane-wave power density through an incident or radiation port face), `sound_pressure_level` |
 | Fluid | `fluid_pressure`, `fluid_velocity`, `vorticity`, `wall_shear_stress`, `mass_flow_rate`, `volume_flow_rate` |
-| Modal | `modal_frequency`, `modal_participation`, `eigenvalue` |
+| Modal | `modal_frequency`, `modal_participation`, `eigenvalue`, `backward_error` (per mode, the smallest relative change to the stiffness and mass matrices that makes the computed mode exact) |
 | Solver checks | `residual`, `balance`, `constraint_violation` |
 
 `analysis.static.field.node.von_mises_stress` is the nodal von Mises stress: at each node, the volume-weighted average of the surrounding elements' stress tensors, with von Mises taken from the averaged tensor. `recover(…, to = node, using = volume_weighted_average)` names the same recovery explicitly. The element field (`field.element.von_mises_stress`) is each element's own value.
@@ -104,7 +104,7 @@ The checker verifies that the sampling domain belongs to the field (time for a t
     }
 ```
 
-An assessment compares an output with a `minimum`, a `maximum` or both, in the output's unit, and publishes a pass or fail verdict with the run. `runmat reassess` evaluates revised assessments against a saved result without solving again. See [operations and output queries](./reference/operations-and-output-queries.md).
+An assessment compares an output with a `minimum`, a `maximum` or both, in the output's unit, and publishes a pass or fail verdict with the run. An assessment on a per-mode output, such as `analysis.modes.field.mode.modal_frequency`, holds every mode to the bounds; see [assess a per-mode output](./reference/operations-and-output-queries.md#assess-a-per-mode-output). `runmat reassess` evaluates revised assessments against a saved result without solving again. See [operations and output queries](./reference/operations-and-output-queries.md).
 
 ## Display a field
 

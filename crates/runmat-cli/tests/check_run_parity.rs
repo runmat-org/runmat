@@ -323,16 +323,30 @@ fn modal_study_without_mass_density_is_refused_by_check_and_run_alike() {
     );
 }
 
+/// A modal step publishes one value per mode, so `field.mode.<quantity>` checks clean on it; a
+/// static step extracts no modes, and check refuses the same output at its line.
 #[test]
-fn mode_located_field_output_is_refused_with_its_pending_id() {
-    let source = example("cantilever-modal.fea").replace(
+fn mode_located_field_output_checks_on_a_modal_step_only() {
+    let modal = example("cantilever-modal.fea").replace(
         "output shapes = analysis.modes.field.node.displacement",
-        "output shapes = analysis.modes.field.mode.modal_frequency",
+        "output shapes = analysis.modes.field.node.displacement\n    output frequencies = analysis.modes.field.mode.modal_frequency\n    output backward_errors = analysis.modes.field.mode.backward_error",
     );
+    assert!(modal.contains("output frequencies"));
     let temp = TempDir::new().unwrap();
-    let project = project_with(&temp, "study.fea", &source);
+    let project = project_with(&temp, "study.fea", &modal);
     let checked = runmat(&temp, &project, &["check", "study.fea", "--json"]);
+    assert!(checked.status.success(), "{checked:?}");
+    assert_eq!(json(&checked)["diagnostics"], serde_json::json!([]));
+
+    let fixed = modal.replace(
+        "structural modal { modes = 2 } retain basis",
+        "structural static {}",
+    );
+    assert!(fixed.contains("structural static {}"));
+    let project = project_with(&temp, "static.fea", &fixed);
+    let checked = runmat(&temp, &project, &["check", "static.fea", "--json"]);
     assert!(!checked.status.success(), "{checked:?}");
     let text = serde_json::to_string(&json(&checked)["diagnostics"]).unwrap();
-    assert!(text.contains("pending:output.mode-location"), "{text}");
+    assert!(text.contains("does not produce"), "{text}");
+    assert!(!text.contains("pending:"), "{text}");
 }

@@ -2,6 +2,8 @@
 use std::io::Write;
 use std::path::Path;
 
+use runmat_analysis_core::AnalysisField;
+
 /// Authenticated evidence shared by standard and catalog-backed numerical publications.
 /// An artifact store supplies this projection after validating its own immutable format.
 #[derive(serde::Serialize)]
@@ -20,6 +22,90 @@ impl From<&super::AnalysisRunResult> for AssessmentRunEvidence {
             observation_scalars: run.observation_scalars.clone(),
         }
     }
+}
+
+/// One value per mode of a run's per-mode scalar field (`field.mode.<quantity>`), in mode order.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ModeValues {
+    pub field_id: String,
+    pub values: Vec<f64>,
+}
+
+/// The one per-mode scalar field of `quantity` among `fields`. A run publishes at most one
+/// per-mode scalar field per quantity; two would make the output ambiguous, which is an
+/// invalid run.
+pub(in crate::analysis) fn select_mode_field<'a>(
+    fields: impl IntoIterator<Item = &'a AnalysisField>,
+    quantity: runmat_analysis_core::ObservationQuantity,
+) -> Result<Option<&'a AnalysisField>, AssessmentStoreError> {
+    let mut matching = fields
+        .into_iter()
+        .filter(|field| is_mode_scalar(field) && field.layout.quantity == quantity);
+    let field = matching.next();
+    if matching.next().is_some() {
+        return Err(AssessmentStoreError::Invalid(format!(
+            "run publishes two per-mode fields of {quantity:?}"
+        )));
+    }
+    Ok(field)
+}
+
+/// Whether `field` holds one scalar per mode (`field.mode.<quantity>`).
+pub(in crate::analysis) fn is_mode_scalar(field: &AnalysisField) -> bool {
+    field.layout.location == runmat_analysis_core::FieldLocation::Mode
+        && field.layout.value_shape == runmat_analysis_core::ObservationValueShape::Scalar
+}
+
+/// The per-mode scalar field of `quantity` that the saved run `run_id` stores in `store`,
+/// read from its stored page. `None` when the run or the field is absent. Publication reads
+/// the staged run's in-memory values instead
+/// ([`super::AnalysisPublicationBuilder::load_mode_values`]).
+pub(in crate::analysis) fn load_mode_values(
+    store: &(impl super::AnalysisArtifactStore + ?Sized),
+    run_id: &str,
+    quantity: runmat_analysis_core::ObservationQuantity,
+    maximum_values: usize,
+) -> Result<Option<ModeValues>, AssessmentStoreError> {
+    let Some(inventory) = store
+        .load_field_inventory(run_id)
+        .map_err(AssessmentStoreError::Invalid)?
+    else {
+        return Ok(None);
+    };
+    let Some(field) = select_mode_field(&inventory, quantity)? else {
+        return Ok(None);
+    };
+    let count = field.shape.iter().product::<usize>();
+    if count > maximum_values {
+        return Err(AssessmentStoreError::ResourceLimit);
+    }
+    let page = store
+        .load_field_page(
+            run_id,
+            &super::AnalysisFieldSelection::new(&field.field_id, None),
+            super::AnalysisFieldRequestOptions {
+                offset: Some(0),
+                limit: Some(count),
+            },
+        )
+        .map_err(AssessmentStoreError::Invalid)?;
+    let super::AnalysisFieldPageLookup::Page(page) = page else {
+        return Err(AssessmentStoreError::Invalid(format!(
+            "per-mode field `{}` named by the run inventory is not readable",
+            field.field_id
+        )));
+    };
+    let (super::AnalysisFieldPageValues::Real(values), false) = (page.values, page.truncated)
+    else {
+        return Err(AssessmentStoreError::Invalid(format!(
+            "per-mode field `{}` is not one complete real page",
+            field.field_id
+        )));
+    };
+    Ok(Some(ModeValues {
+        field_id: field.field_id.clone(),
+        values,
+    }))
 }
 
 #[derive(Debug, thiserror::Error)]

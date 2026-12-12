@@ -37,6 +37,10 @@ pub struct AnalysisPublicationBuilder {
     store: InMemoryAnalysisArtifactStore,
     /// Field chunks streamed out of staging; the budget bounds only the bytes in flight.
     spill: std::sync::Mutex<spill::SpilledChunks>,
+    /// Each staged run's per-mode scalar fields with their values, keyed by run id. Their
+    /// chunks stream to the spill like every field; assessments on a per-mode output read the
+    /// values the run computed from here. Staging charges these copies as retained bytes.
+    mode_fields: std::sync::RwLock<HashMap<String, Vec<AnalysisField>>>,
 }
 
 pub struct PreparedAnalysisPublication {
@@ -270,6 +274,7 @@ impl AnalysisPublicationBuilder {
             admission: std::sync::Mutex::new(false),
             store: InMemoryAnalysisArtifactStore::staging(),
             spill: std::sync::Mutex::new(spill::SpilledChunks::default()),
+            mode_fields: std::sync::RwLock::new(HashMap::new()),
         })
     }
     fn admit(&self, additional: u64) -> Result<(), AnalysisPublicationError> {
@@ -288,7 +293,11 @@ impl AnalysisPublicationBuilder {
             .observations
             .read()
             .map_err(|_| "staging lock poisoned")?;
-        let retained = resources::retained(&runs, &chunks, &observations, self.maximum_bytes)?;
+        let retained = resources::retained(&runs, &chunks, &observations, self.maximum_bytes)?
+            .checked_add(self.staged_mode_field_bytes()?)
+            .ok_or_else(|| AnalysisPublicationError::ResourceLimit {
+                message: "staging byte overflow".into(),
+            })?;
         let source = self.active_source_workspace()?;
         let total = retained
             .checked_add(self.preparation_resident_bytes)
@@ -379,9 +388,9 @@ impl AnalysisPublicationBuilder {
         }
         drop(spill);
         let prepared = prepared?;
-        self.store
-            .persist_prepared_run(run, prepared)
-            .map_err(Into::into)
+        let record = self.store.persist_prepared_run(run, prepared)?;
+        self.stage_mode_fields(run)?;
+        Ok(record)
     }
     pub fn stage_structural_frequency(
         &self,

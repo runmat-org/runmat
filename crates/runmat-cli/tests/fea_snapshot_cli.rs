@@ -427,11 +427,18 @@ fn multi_step_snapshot_captures_the_final_step_or_the_named_step() {
 }
 
 /// A modal step shows its geometry and one view per mode; the mass-normalized shapes never
-/// appear as physical displacement or stress. The metadata carries descriptors, not values,
-/// so it stays inside the project file limit and verifies cold; `--view` keeps named views.
+/// appear as physical displacement or stress. The metadata carries descriptors and the values
+/// of the per-mode lists only (natural frequencies, participation), so it stays inside the
+/// project file limit and verifies cold; `--view` keeps named views. The study publishes its
+/// frequencies as a mode-located output.
 #[test]
 fn structural_modal_snapshot_shows_only_mode_shapes_and_verifies() {
-    let project = project(STRUCTURAL_MODAL);
+    let study = STRUCTURAL_MODAL.replace(
+        "retain basis }\n",
+        "retain basis }\n    output frequencies = analysis.modes.field.mode.modal_frequency\n",
+    );
+    assert!(study.contains("output frequencies"));
+    let project = project(&study);
     let snapshot = snapshot(&project, &[]);
     assert_eq!(view_ids(&snapshot), ["geometry", "mode-1", "mode-2"]);
     for id in ["mode-1", "mode-2"] {
@@ -440,7 +447,31 @@ fn structural_modal_snapshot_shows_only_mode_shapes_and_verifies() {
         assert!(mode["label"].as_str().unwrap().contains("Hz"));
         assert!(mode.get("extrema").is_none());
     }
-    assert_eq!(snapshot["results"]["fields"], serde_json::json!([]));
+    // Every inline field is a per-mode list; no mesh-sized values travel with the metadata.
+    let fields = snapshot["results"]["fields"].as_array().unwrap();
+    assert!(!fields.is_empty());
+    for field in fields {
+        assert_eq!(field["layout"]["location"], "mode", "{field}");
+    }
+    let frequencies = fields
+        .iter()
+        .find(|field| field["field_id"] == "modal.frequency_hz")
+        .expect("natural frequencies are inline")["values"]["host_f64"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_f64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(frequencies.len(), 2, "{frequencies:?}");
+    assert!(
+        frequencies[0] > 0.0 && frequencies[0] <= frequencies[1],
+        "{frequencies:?}"
+    );
+    assert_eq!(
+        descriptor(&snapshot, "modal.frequency_hz")["shape"],
+        serde_json::json!([2])
+    );
+    // The mode basis is mesh-sized and stays in its paged artifact.
     assert!(snapshot["results"]["modal_results"].is_null());
     let metadata = fs::metadata(project.path().join("out/snapshot.json"))
         .unwrap()

@@ -1,5 +1,7 @@
 //! Family-aware presentation of already admitted native local completions.
-use super::{local_summary, print_summary, LocalRunSummary, SolvePlacementSummary};
+use super::{
+    local_summary, print_summary, published_modes, LocalRunSummary, SolvePlacementSummary,
+};
 use anyhow::Result;
 use runmat_execution_runner_native::CompletedFeaStudyResult;
 use runmat_runtime::analysis::AnalysisStudyRunData;
@@ -323,6 +325,7 @@ pub(in super::super) fn print_completed_fea_result(
     print_summary(
         study_id,
         completed_summary(study_id, completed, publication)?,
+        published_modes(publication)?,
         json,
     )
 }

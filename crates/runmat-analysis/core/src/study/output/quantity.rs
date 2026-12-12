@@ -75,6 +75,9 @@ pub enum ObservationQuantity {
     ModalParticipation,
     Eigenvalue,
     Residual,
+    /// Normwise relative backward error of a computed mode: the smallest relative perturbation
+    /// of the stiffness and mass matrices for which the computed pair is exact. Dimensionless.
+    BackwardError,
     Balance,
     ConstraintViolation,
     ContactGap,
@@ -187,6 +190,7 @@ impl ObservationQuantity {
             | Self::ModalParticipation
             | Self::Eigenvalue
             | Self::Residual
+            | Self::BackwardError
             | Self::Balance
             | Self::ConstraintViolation
             | Self::LineEffectivePermittivity

@@ -75,6 +75,8 @@ pub use study::{
 pub use validate::physics_family_can_consume_state;
 pub use validate_authored::validate_coordinate_frame;
 pub use validate_outputs::family_supports_quantity as family_produces_observation_quantity;
+pub use validate_outputs::procedure_publishes_location;
+pub use validate_outputs::published_as_step_run_field;
 pub use validate_outputs::published_locations;
 pub use validate_outputs::quantity_supported as procedure_produces_observation_quantity;
 pub use validate_outputs::{

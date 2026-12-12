@@ -222,11 +222,18 @@ The second natural frequency is **[475.17 Hz](receipt:tuning-fork-modal#mode-2-f
 
 **Problem 1.3.** Shorten the stem in the CAD and re-export it with the same face names. Which of the first two frequencies rises more, and why?
 
-**Problem 1.4.** Publish the frequencies as an output, so the criterion can be stated as an assessment in the study ([not yet in the current release](pending:output.mode-location)):
+**Problem 1.4.** Publish the frequencies as an output, so the criterion can be stated as an assessment in the study:
 
 ```fea fragment
 output frequencies = analysis.modes.field.mode.modal_frequency
+assessment first_mode_clearance {
+    value = output.frequencies
+    minimum = 300 Hz
+    evidence = authored_samples
+}
 ```
+
+The output holds one frequency per mode, in mode order. The assessment holds every mode to the 300 Hz minimum, so it passes when the first mode clears the band, and the run reports the first mode as the governing value. `runmat run` also prints the natural frequencies of every modal step, and `runmat run --json` lists them under `modes`.
 
 A retained modal basis also feeds the modal-superposition procedures: harmonic response, transient response, response spectrum and random vibration (see [studies, analyses and state](../language/studies-analyses-and-state.md#order-steps-and-pass-state)).
 

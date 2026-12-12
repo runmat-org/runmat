@@ -2,10 +2,11 @@
 //! [`step_field_admission`] is the one rule: the checker applies it to every authored field
 //! reference ([`super::lower_outputs`]), and Simulation setup's `outputs` item offers exactly the
 //! references it admits ([`step_published_fields`]). A reference is admitted when the quantity
-//! and location are known, the location is one a procedure publishes today (no mode-located
-//! fields yet, [`crate::semantic::pending::OUTPUT_MODE_LOCATION`]), the step's physics produces
-//! the quantity ([`runmat_analysis_core::family_produces_observation_quantity`]), and that physics
-//! publishes it at the location ([`runmat_analysis_core::published_locations`]).
+//! and location are known, the step's physics produces the quantity
+//! ([`runmat_analysis_core::family_produces_observation_quantity`]), and that physics publishes it
+//! at the location ([`runmat_analysis_core::published_locations`]) for the step's procedure
+//! ([`runmat_analysis_core::procedure_publishes_location`]: mode-located fields come from
+//! `modal` and `prestressed_modal` steps).
 use runmat_analysis_core::{AnalysisProcedure, FieldLocation, PhysicsFamily};
 
 use super::fields::{location_name, FIELD_LOCATIONS};
@@ -19,8 +20,6 @@ pub const FIELD_LOCATION_CODE: &str = "fea.semantic.output.field_location";
 pub enum StepFieldRefusal {
     /// The text isn't `field.<location>.<quantity>` with a known location and quantity.
     Unknown,
-    /// No procedure publishes fields at this location yet; the text carries the pending marker.
-    Pending(String),
     /// The step's physics doesn't produce the quantity.
     NotProduced,
     /// The step's physics publishes the quantity, at these locations only (`.fea` spellings).
@@ -32,7 +31,6 @@ impl StepFieldRefusal {
     pub fn message(&self, step: &str, reference: &str) -> String {
         match self {
             Self::Unknown => format!("`{reference}` is not a known field reference"),
-            Self::Pending(text) => text.clone(),
             Self::NotProduced => {
                 let quantity = reference
                     .rsplit('.')
@@ -71,25 +69,34 @@ pub fn step_field_admission(
     };
     let location = field_location(location).ok_or(StepFieldRefusal::Unknown)?;
     let (quantity_kind, _) = field_reference_type(quantity).ok_or(StepFieldRefusal::Unknown)?;
-    if location == FieldLocation::Mode {
-        return Err(StepFieldRefusal::Pending(
-            crate::semantic::pending::with_pending(
-                format!("no procedure publishes mode-located fields (`field.mode.{quantity}`) yet"),
-                Some(crate::semantic::pending::OUTPUT_MODE_LOCATION),
-            ),
-        ));
-    }
     if !runmat_analysis_core::family_produces_observation_quantity(family, procedure, quantity_kind)
     {
         return Err(StepFieldRefusal::NotProduced);
     }
-    let published = runmat_analysis_core::published_locations(family, quantity_kind);
+    let published = step_locations(family, procedure, quantity_kind);
+    if published.is_empty() {
+        return Err(StepFieldRefusal::NotProduced);
+    }
     if !published.contains(&location) {
         return Err(StepFieldRefusal::Location(
             published.into_iter().filter_map(location_name).collect(),
         ));
     }
     Ok(())
+}
+
+/// The locations a step of `family` running `procedure` publishes `quantity` at.
+fn step_locations(
+    family: PhysicsFamily,
+    procedure: AnalysisProcedure,
+    quantity: runmat_analysis_core::ObservationQuantity,
+) -> Vec<FieldLocation> {
+    runmat_analysis_core::published_locations(family, quantity)
+        .into_iter()
+        .filter(|location| {
+            runmat_analysis_core::procedure_publishes_location(family, procedure, *location)
+        })
+        .collect()
 }
 
 /// Every field reference a step of `family` running `procedure` publishes today: each
@@ -100,7 +107,7 @@ pub fn step_published_fields(family: PhysicsFamily, procedure: AnalysisProcedure
     runmat_analysis_core::SOURCE_QUANTITIES
         .iter()
         .flat_map(|row| {
-            let published = runmat_analysis_core::published_locations(family, row.quantity);
+            let published = step_locations(family, procedure, row.quantity);
             FIELD_LOCATIONS
                 .iter()
                 .filter(move |(_, location)| published.contains(location))
@@ -120,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn a_step_publishes_its_physics_fields_and_no_mode_located_ones_yet() {
+    fn a_step_publishes_its_physics_fields_and_a_modal_step_its_per_mode_values() {
         let static_fields = fields(PhysicsFamily::Structural, AnalysisProcedure::Static);
         for expected in [
             "field.node.displacement",
@@ -137,17 +144,41 @@ mod tests {
         assert!(!static_fields
             .iter()
             .any(|field| field == "field.cell.displacement" || field.contains("temperature")));
-        // Prestressed modal offers its mode shapes; the frequencies wait for mode-located fields.
-        let modes = fields(
-            PhysicsFamily::Structural,
-            AnalysisProcedure::PrestressedModalExtraction,
+        // A static step extracts no modes, so it publishes nothing per mode.
+        assert!(!static_fields
+            .iter()
+            .any(|field| field.starts_with("field.mode.")));
+        assert_eq!(
+            step_field_admission(
+                PhysicsFamily::Structural,
+                AnalysisProcedure::Static,
+                "field.mode.modal_frequency"
+            ),
+            Err(StepFieldRefusal::NotProduced)
         );
-        assert!(modes.iter().any(|field| field == "field.node.displacement"));
-        assert!(!modes.iter().any(|field| field.starts_with("field.mode.")));
-        assert!(matches!(
-            step_field_admission(PhysicsFamily::Structural, AnalysisProcedure::PrestressedModalExtraction, "field.mode.modal_frequency"),
-            Err(StepFieldRefusal::Pending(text)) if text.contains("[pending:output.mode-location]")
-        ));
+        // Modal and prestressed modal steps publish their mode shapes and one value per mode.
+        for procedure in [
+            AnalysisProcedure::ModalExtraction,
+            AnalysisProcedure::PrestressedModalExtraction,
+        ] {
+            let modes = fields(PhysicsFamily::Structural, procedure);
+            for expected in [
+                "field.node.displacement",
+                "field.mode.modal_frequency",
+                "field.mode.backward_error",
+            ] {
+                assert!(
+                    modes.iter().any(|field| field == expected),
+                    "{procedure:?} {expected}: {modes:?}"
+                );
+            }
+        }
+        // An acoustic modal step publishes no mode-located outputs.
+        assert!(
+            !fields(PhysicsFamily::Acoustic, AnalysisProcedure::ModalExtraction)
+                .iter()
+                .any(|field| field.starts_with("field.mode."))
+        );
         let thermal = fields(PhysicsFamily::Thermal, AnalysisProcedure::Static);
         assert!(thermal
             .iter()

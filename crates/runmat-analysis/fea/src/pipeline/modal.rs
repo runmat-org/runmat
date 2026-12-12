@@ -510,7 +510,7 @@ fn modal_result_fields(basis: &ModalBasisArtifact) -> Vec<AnalysisField> {
         ),
         AnalysisField::host_f64(
             FEA_FIELD_MODAL_BACKWARD_ERROR,
-            AnalysisFieldLayout::scalar(ObservationQuantity::Residual, FieldLocation::Mode),
+            AnalysisFieldLayout::scalar(ObservationQuantity::BackwardError, FieldLocation::Mode),
             vec![mode_count],
             basis
                 .modes()

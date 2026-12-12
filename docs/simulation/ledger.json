@@ -2894,22 +2894,47 @@
     {
       "id": "output.mode-location",
       "title": "Study outputs at the `mode` location, such as `analysis.modes.field.mode.modal_frequency`",
-      "kind": "output",
+      "kind": "language",
       "area": "results",
-      "status": "pending",
-      "acceptance": "`output frequencies = analysis.modes.field.mode.modal_frequency` checks and runs on tuning-fork-modal and publishes one value per mode.",
+      "status": "release",
+      "landed_in": "0.7.5",
+      "acceptance": "`output frequencies = analysis.modes.field.mode.modal_frequency` checks and runs on a `modal` or `prestressed_modal` step and publishes one value per mode; `runmat run --json` prints each modal step's natural frequencies and `runmat snapshot` writes them inline. An assessment whose value is a per-mode output holds every mode to its bounds and reports the governing mode. `field.mode.backward_error` is each mode's backward error.",
       "owner": "q-structural-linear",
       "gaps": [
         "DOC-Q2-3"
       ],
       "witness": [
-        "q-docs-2 claims, runmat-qdocs1-60daf3650d (runmat-build-mac:~/runs/q-docs-2/out/run-r-tuning-fork.log): unsupported observation contract: this evaluator accepts only nodal, element, integration-point, connector, and constraint-group fields",
-        "runmat run receipts/r-tuning-fork.fea"
+        "runmat-analysis-language test semantic::procedure::output::published::tests::a_step_publishes_its_physics_fields_and_a_modal_step_its_per_mode_values",
+        "check_run_parity mode_located_field_output_checks_on_a_modal_step_only",
+        "check_cli mode_located_output_checks_and_runs_with_one_frequency_per_mode",
+        "runmat-analysis-core test study::assessment::tests::a_per_mode_output_holds_every_mode_to_the_bounds",
+        "fea_snapshot_cli structural_modal_snapshot_shows_only_mode_shapes_and_verifies"
       ],
       "requirements": [],
       "docs": [
         "guides/modal-analysis.md",
-        "language/outputs-fields-and-observations.md"
+        "language/outputs-fields-and-observations.md",
+        "language/reference/operations-and-output-queries.md"
+      ]
+    },
+    {
+      "id": "output.mode-eigenvalue-participation-residual",
+      "title": "Per-mode eigenvalues, participation factors and residual norms as study outputs (`field.mode.eigenvalue`, `field.mode.modal_participation`, `field.mode.residual`)",
+      "kind": "language",
+      "area": "results",
+      "status": "pending",
+      "acceptance": "`output eigenvalues = analysis.modes.field.mode.eigenvalue`, `analysis.modes.field.mode.modal_participation` and `analysis.modes.field.mode.residual` check and run on a `modal` or `prestressed_modal` step, each with the unit of the modal run field it reads (rad^2/s^2 for a modal eigenvalue; the participation factor in the basis's mass normalization; the relative residual norm).",
+      "owner": "q-structural-linear",
+      "gaps": [
+        "DOC-Q2-3"
+      ],
+      "witness": [
+        "fea/075-mode-outputs (2026-12-12): these quantities have no typed dimension (ObservationQuantity::quantity_descriptor returns None), so the checker treats `field.mode.eigenvalue`, `field.mode.modal_participation` and `field.mode.residual` as unknown field references; `field.mode.modal_frequency` and `field.mode.backward_error` check and run"
+      ],
+      "requirements": [],
+      "docs": [
+        "language/outputs-fields-and-observations.md",
+        "language/reference/procedures.md"
       ]
     },
     {

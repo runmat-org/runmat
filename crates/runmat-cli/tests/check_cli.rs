@@ -1345,6 +1345,57 @@ fn run_example_witness(temp: &TempDir, name: &str, extra: &str) -> Value {
     payload
 }
 
+/// A mode-located study output on the public cantilever modal example checks clean and runs,
+/// and the run prints one natural frequency per extracted mode (ledger `output.mode-location`).
+/// An assessment on the per-mode output holds every mode to its bounds and reports the
+/// governing mode.
+#[test]
+fn mode_located_output_checks_and_runs_with_one_frequency_per_mode() {
+    let temp = TempDir::new().unwrap();
+    let extra = concat!(
+        "    output frequencies = analysis.modes.field.mode.modal_frequency\n",
+        "    output backward_errors = analysis.modes.field.mode.backward_error\n",
+        "    assessment lowest_mode { value = output.frequencies; minimum = 1 Hz; evidence = authored_samples }\n",
+        "    assessment mode_ceiling { value = output.frequencies; maximum = 1 Hz; evidence = authored_samples }\n",
+    );
+    let payload = run_example_witness(&temp, "cantilever-modal", extra);
+    assert_fea_checks(
+        &temp,
+        "docs/simulation/examples/cantilever-modal.witness.fea",
+    );
+    let modes = payload["modes"].as_array().expect("run prints its modes");
+    assert_eq!(modes.len(), 1, "{payload:#}");
+    assert_eq!(modes[0]["step"], "modes");
+    let frequencies = modes[0]["frequencies_hz"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_f64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(frequencies.len(), 2, "{frequencies:?}");
+    assert!(
+        frequencies[0] > 0.0 && frequencies[0] <= frequencies[1],
+        "{frequencies:?}"
+    );
+    // Every mode clears the minimum, so the lowest mode governs and passes.
+    assert_eq!(passed_assessment(&payload, "lowest_mode"), frequencies[0]);
+    // Every mode exceeds the maximum: the assessment fails and the highest mode governs.
+    let ceiling = payload["assessments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["result"]["assessment_id"] == "mode_ceiling")
+        .unwrap_or_else(|| panic!("no mode_ceiling in {}", payload["assessments"]));
+    assert!(
+        ceiling["result"]["status"]
+            .as_str()
+            .unwrap_or_default()
+            .eq_ignore_ascii_case("failed"),
+        "{ceiling}"
+    );
+    assert_eq!(ceiling["evidence"]["value"].as_f64(), Some(frequencies[1]));
+}
+
 /// The measured value of a passed assessment.
 fn passed_assessment(payload: &Value, id: &str) -> f64 {
     let assessment = payload["assessments"]

@@ -35,7 +35,8 @@ pub use initial_fields::{
 };
 use metadata_identity::persisted_run_digest;
 mod discovery;
-pub use assessment::{AssessmentRunEvidence, AssessmentStoreError};
+pub(in crate::analysis) use assessment::load_mode_values;
+pub use assessment::{AssessmentRunEvidence, AssessmentStoreError, ModeValues};
 mod filesystem;
 mod frequency;
 pub(super) mod frequency_page;
@@ -53,7 +54,7 @@ use frequency_sample::PersistedAcousticFrequencyArtifact;
 
 /// Format of a stored run record. `record_format` says when it must change; its test pins the
 /// persisted shape this version names.
-pub(super) const ARTIFACT_SCHEMA_VERSION: &str = "analysis_run_artifact/2026-11-002";
+pub(super) const ARTIFACT_SCHEMA_VERSION: &str = "analysis_run_artifact/2026-12-001";
 const FIELD_IDENTITY_PREFIX: &[u8] = b"runmat-analysis-field/v1\0";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

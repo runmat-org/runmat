@@ -33,6 +33,51 @@ pub(super) struct LocalRunSummary {
     result_manifest_artifact_path: String,
 }
 
+/// A local run's summary with the natural frequencies of each step that extracted modes, in
+/// mode order: what `runmat run` prints.
+#[derive(Serialize)]
+struct PrintedRunSummary {
+    #[serde(flatten)]
+    summary: LocalRunSummary,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    modes: Vec<StepModes>,
+}
+
+/// The natural frequencies one modal step published (its `modal.frequency_hz` list).
+#[derive(Serialize)]
+pub(super) struct StepModes {
+    step: String,
+    run_id: String,
+    frequencies_hz: Vec<f64>,
+}
+
+/// The per-mode natural frequencies of every published step that extracted modes, read from
+/// each step's stored results.
+pub(super) fn published_modes(publication: &AnalysisStudyRunData) -> Result<Vec<StepModes>> {
+    let mut modes = Vec::new();
+    for step in &publication.steps {
+        let results = runmat_runtime::analysis::analysis_results_by_run_id_op(
+            &step.run_id,
+            runmat_runtime::analysis::AnalysisResultsQuery::metadata_only(),
+            runmat_runtime::operations::OperationContext::new(None, None),
+        )
+        .map_err(|error| anyhow::anyhow!("{}: {}", error.error_code, error.message))?
+        .data;
+        let frequencies = results.fields.iter().find(|field| {
+            field.layout.quantity == runmat_analysis_core::ObservationQuantity::ModalFrequency
+                && field.layout.location == runmat_analysis_core::FieldLocation::Mode
+        });
+        if let Some(values) = frequencies.and_then(|field| field.as_host_f64()) {
+            modes.push(StepModes {
+                step: step.procedure_step.step_id.as_str().to_string(),
+                run_id: step.run_id.clone(),
+                frequencies_hz: values.to_vec(),
+            });
+        }
+    }
+    Ok(modes)
+}
+
 pub(super) fn definition_run_ids(step_run_ids: &[String]) -> Vec<String> {
     step_run_ids
         .iter()
@@ -165,7 +210,12 @@ pub(crate) fn print_fea_result(
     print_completed_fea_result(study_id, completed, publication, json)
 }
 
-fn print_summary(study_id: &str, mut summary: LocalRunSummary, json: bool) -> Result<()> {
+fn print_summary(
+    study_id: &str,
+    mut summary: LocalRunSummary,
+    modes: Vec<StepModes>,
+    json: bool,
+) -> Result<()> {
     summary.definition_run_ids = definition_run_ids(&summary.step_run_ids);
     summary.attempt_run_ids = summary
         .definition_run_ids
@@ -174,7 +224,10 @@ fn print_summary(study_id: &str, mut summary: LocalRunSummary, json: bool) -> Re
         .collect::<Result<Vec<_>, _>>()
         .map_err(anyhow::Error::msg)?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&summary)?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&PrintedRunSummary { summary, modes })?
+        );
         return Ok(());
     }
     let styles = presentation::stdout();
@@ -223,6 +276,17 @@ fn print_summary(study_id: &str, mut summary: LocalRunSummary, json: bool) -> Re
             styles.label("heat through prescribed temperatures:"),
             balance.prescribed_heat_entering_w,
             balance.prescribed_heat_leaving_w
+        );
+    }
+    for step in &modes {
+        println!(
+            "  {} {}",
+            styles.label(format!("natural frequencies ({}):", step.step)),
+            step.frequencies_hz
+                .iter()
+                .map(|hertz| format!("{hertz:.6} Hz"))
+                .collect::<Vec<_>>()
+                .join(", ")
         );
     }
     for assessment in &summary.assessment_summary.assessments {

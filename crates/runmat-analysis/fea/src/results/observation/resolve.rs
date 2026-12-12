@@ -158,9 +158,11 @@ pub(super) fn resolve_observation_plan_for_topology(
         return Err(ObservationError::Limit("observation count"));
     }
     validate_field_catalog(fields.iter(), limits.maximum_peak_resident_bytes)?;
+    // A modal step writes its mode-located outputs as run fields; there is nothing to evaluate.
     let observations = step
         .observations
         .iter()
+        .filter(|request| !runmat_analysis_core::published_as_step_run_field(step, request))
         .map(|request| {
             resolve_request(
                 step,

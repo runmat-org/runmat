@@ -164,6 +164,14 @@ pub(in crate::analysis) trait ScalarEvidenceSource {
         maximum_bytes: u64,
         retained_workspace_bytes: u64,
     ) -> Result<Option<storage::AssessmentRunEvidence>, storage::AssessmentStoreError>;
+
+    /// The run's per-mode scalar field of `quantity`, read for an assessment on a per-mode output.
+    fn load_mode_values(
+        &self,
+        run_id: &str,
+        quantity: runmat_analysis_core::ObservationQuantity,
+        maximum_values: usize,
+    ) -> Result<Option<storage::ModeValues>, storage::AssessmentStoreError>;
 }
 impl<T: storage::AnalysisArtifactStore + ?Sized> ScalarEvidenceSource for T {
     fn load_scalar_evidence(
@@ -173,6 +181,14 @@ impl<T: storage::AnalysisArtifactStore + ?Sized> ScalarEvidenceSource for T {
         _retained_workspace_bytes: u64,
     ) -> Result<Option<storage::AssessmentRunEvidence>, storage::AssessmentStoreError> {
         self.load_assessment_metadata(run_id, maximum_bytes)
+    }
+    fn load_mode_values(
+        &self,
+        run_id: &str,
+        quantity: runmat_analysis_core::ObservationQuantity,
+        maximum_values: usize,
+    ) -> Result<Option<storage::ModeValues>, storage::AssessmentStoreError> {
+        storage::load_mode_values(self, run_id, quantity, maximum_values)
     }
 }
 impl ScalarEvidenceSource for storage::AnalysisPublicationBuilder {
@@ -188,6 +204,19 @@ impl ScalarEvidenceSource for storage::AnalysisPublicationBuilder {
         retained_workspace_bytes: u64,
     ) -> Result<Option<storage::AssessmentRunEvidence>, storage::AssessmentStoreError> {
         self.load_assessment_metadata_admitted(run_id, maximum_bytes, retained_workspace_bytes)
+    }
+    fn load_mode_values(
+        &self,
+        run_id: &str,
+        quantity: runmat_analysis_core::ObservationQuantity,
+        maximum_values: usize,
+    ) -> Result<Option<storage::ModeValues>, storage::AssessmentStoreError> {
+        storage::AnalysisPublicationBuilder::load_mode_values(
+            self,
+            run_id,
+            quantity,
+            maximum_values,
+        )
     }
 }
 
@@ -252,6 +281,7 @@ pub(in crate::analysis) fn evaluate_with_source(
             .find(|s| s.procedure_step.step_id == producer.step_id);
         let mut evidence = None;
         let mut measurement = None;
+        let mut per_mode_result = None;
         if let Some(step) = step {
             if !metadata_by_run.contains_key(step.run_id.as_str())
                 && metadata_by_run.len() >= limits.maximum_runs
@@ -283,6 +313,29 @@ pub(in crate::analysis) fn evaluate_with_source(
                     return Err(Error::InvalidEvidence(
                         "evidence belongs to another numerical run".into(),
                     ));
+                }
+                if runmat_analysis_core::assessment_output_is_per_mode(
+                    output_types.get(&definition.output_id),
+                ) {
+                    let assessed = assess_per_mode(
+                        source,
+                        definition,
+                        producer,
+                        output_types.get(&definition.output_id),
+                        step,
+                        metadata,
+                    )?;
+                    if let Some((result, candidate)) = assessed {
+                        per_mode_result = Some(result);
+                        workspace.admit(&(
+                            &output_types,
+                            &observations,
+                            &reports,
+                            &metadata_by_run,
+                            &candidate,
+                        ))?;
+                        evidence = Some(candidate);
+                    }
                 }
                 let mut candidates = metadata
                     .observation_scalars
@@ -339,7 +392,7 @@ pub(in crate::analysis) fn evaluate_with_source(
         ))?;
         let mut report = PublishedStudyAssessment {
             definition: definition.clone(),
-            result: evaluate_assessment(definition, measurement),
+            result: per_mode_result.unwrap_or_else(|| evaluate_assessment(definition, measurement)),
             study_definition,
             run_id: step.map(|s| s.run_id.clone()),
             evidence,
@@ -362,6 +415,76 @@ pub(in crate::analysis) fn evaluate_with_source(
         return Err(Error::Cancelled);
     }
     Ok(reports)
+}
+
+/// The most modes an assessment on a per-mode output reads: far above any admitted mode count.
+const MAXIMUM_ASSESSED_MODES: usize = 1 << 20;
+
+/// Assess a per-mode output: read the run's per-mode field of the output's quantity and hold
+/// every mode to the bounds ([`runmat_analysis_core::evaluate_per_mode_assessment`]). The
+/// evidence is the governing mode's value, with its 1-based mode number as the sample. `None`
+/// when the run stores no such field, which leaves the assessment indeterminate (missing output).
+fn assess_per_mode(
+    source: &(impl ScalarEvidenceSource + ?Sized),
+    definition: &AuthoredAssessment,
+    producer: &runmat_analysis_core::LoweredAuthoredObservation,
+    output: Option<&runmat_analysis_core::AuthoredOutputType>,
+    step: &super::AnalysisStudyStepRunData,
+    metadata: &storage::AssessmentRunEvidence,
+) -> Result<Option<(AssessmentResult, ScalarObservationEvidence)>, AssessmentEvaluationError> {
+    use AssessmentEvaluationError as Error;
+    let quantity = producer
+        .request
+        .spec()
+        .map(|spec| spec.quantity)
+        .ok_or_else(|| Error::InvalidCriteria("per-mode output has no field quantity".into()))?;
+    let dimension = runmat_analysis_core::assessment_output_descriptor(output)
+        .ok_or_else(|| Error::InvalidCriteria("output has no scalar physical dimension".into()))?;
+    let Some(modes) = source
+        .load_mode_values(&step.run_id, quantity, MAXIMUM_ASSESSED_MODES)
+        .map_err(|error| match error {
+            storage::AssessmentStoreError::ResourceLimit => Error::ResourceLimit,
+            storage::AssessmentStoreError::Invalid(message) => Error::InvalidEvidence(message),
+        })?
+    else {
+        return Ok(None);
+    };
+    let numerically_acceptable = step.numerically_acceptable && metadata.numerically_acceptable;
+    let measurements = modes
+        .values
+        .iter()
+        .map(|value| {
+            Ok(AssessmentMeasurement {
+                quantity: AssessmentQuantity::try_from_descriptor(dimension, *value).map_err(
+                    |error| Error::InvalidEvidence(format!("invalid assessment quantity: {error}")),
+                )?,
+                complete: true,
+                numerically_acceptable,
+                absolute_error_bound: None,
+            })
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    let (result, governing) =
+        runmat_analysis_core::evaluate_per_mode_assessment(definition, &measurements);
+    let Some(governing) = governing else {
+        return Ok(None);
+    };
+    let source_identity = serde_json::to_vec(&(&metadata.identity, &modes))
+        .map(Digest::sha256)
+        .map_err(|error| Error::InvalidEvidence(error.to_string()))?;
+    Ok(Some((
+        result,
+        ScalarObservationEvidence {
+            observation_id: runmat_analysis_core::ObservationId(definition.output_id.clone()),
+            value: modes.values[governing],
+            source_identity,
+            sample: Some(
+                runmat_analysis_fea::results::field::RecoveredFieldSample::ModeIndex(governing + 1),
+            ),
+            entity: None,
+            source_field_id: Some(modes.field_id),
+        },
+    )))
 }
 
 #[cfg(test)]

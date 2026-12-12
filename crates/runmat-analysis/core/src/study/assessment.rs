@@ -1,4 +1,5 @@
-//! Engineering acceptance over explicit scalar outputs. Independent of solver placement.
+//! Engineering acceptance over explicit scalar outputs and per-mode lists (one real value per
+//! mode of a modal step, every mode held to the bounds). Independent of solver placement.
 use super::{AuthoredOutputType, AuthoredOutputValue};
 use runmat_types::PhysicalDimension;
 use serde::{Deserialize, Serialize};
@@ -146,6 +147,12 @@ pub fn validate_assessments(
             parameters,
         } = &assessment.rule
         {
+            if assessment_output_is_per_mode(outputs.get(&assessment.output_id)) {
+                return Err(format!(
+                    "assessment `{}` applies a function to a per-mode output; a function assessment requires a scalar output",
+                    assessment.assessment_id
+                ));
+            }
             if function.module_path.trim().is_empty()
                 || function.symbol.trim().is_empty()
                 || function.source_digest == [0; 32]
@@ -184,6 +191,20 @@ pub fn assessment_output_dimension(
     Some(assessment_output_descriptor(output)?.dimension())
 }
 
+/// Whether `output` is a per-mode list: a real scalar field at the `mode` location, one value per
+/// mode of a `modal` or `prestressed_modal` step. An assessment on it holds every mode to its
+/// bounds and reports the governing mode.
+pub fn assessment_output_is_per_mode(output: Option<&AuthoredOutputType>) -> bool {
+    matches!(
+        output,
+        Some(AuthoredOutputType::Field {
+            shape: crate::ObservationValueShape::Scalar,
+            location: crate::FieldLocation::Mode,
+            ..
+        })
+    )
+}
+
 pub fn assessment_output_descriptor(
     output: Option<&AuthoredOutputType>,
 ) -> Option<runmat_types::physical::DynamicDimension> {
@@ -193,6 +214,12 @@ pub fn assessment_output_descriptor(
         | AuthoredOutputType::Reduced {
             value,
             shape: crate::ObservationValueShape::Scalar,
+        }
+        | AuthoredOutputType::Field {
+            value,
+            shape: crate::ObservationValueShape::Scalar,
+            location: crate::FieldLocation::Mode,
+            ..
         } => *value,
         _ => return None,
     };
@@ -321,6 +348,59 @@ fn evaluate_with_outcome(
         result.issue = Some(AssessmentIssue::ComparisonUncertain);
     }
     result
+}
+
+/// Evaluate an assessment on a per-mode output: each mode's value against the bounds. Any failed
+/// mode fails the assessment, and the most violating mode governs. Otherwise any indeterminate
+/// mode makes the result indeterminate. When every mode passes, the mode closest to a bound
+/// governs. Returns the governing mode's result and its zero-based index (`None` with no modes).
+pub fn evaluate_per_mode_assessment(
+    assessment: &AuthoredAssessment,
+    measurements: &[AssessmentMeasurement],
+) -> (AssessmentResult, Option<usize>) {
+    if matches!(assessment.rule, AssessmentRule::Function { .. }) {
+        let mut result = evaluate_assessment(assessment, None);
+        result.issue = Some(AssessmentIssue::InvalidDefinition);
+        return (result, None);
+    }
+    if measurements.is_empty() {
+        return (evaluate_assessment(assessment, None), None);
+    }
+    let (minimum, maximum) = assessment.rule.bounds();
+    // Signed distance inside the bounds, in canonical units; negative outside.
+    let margin = |measurement: &AssessmentMeasurement| {
+        let value = measurement.quantity.canonical_value();
+        [
+            minimum.map(|bound| value - bound.canonical_value()),
+            maximum.map(|bound| bound.canonical_value() - value),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(f64::INFINITY, f64::min)
+    };
+    let results = measurements
+        .iter()
+        .map(|measurement| evaluate_assessment(assessment, Some(*measurement)))
+        .collect::<Vec<_>>();
+    let governing = |status: AssessmentStatus| {
+        results
+            .iter()
+            .enumerate()
+            .filter(|(_, result)| result.status == status)
+            .min_by(|(a, _), (b, _)| {
+                margin(&measurements[*a]).total_cmp(&margin(&measurements[*b]))
+            })
+            .map(|(index, _)| index)
+    };
+    let index = governing(AssessmentStatus::Failed)
+        .or_else(|| {
+            results
+                .iter()
+                .position(|result| result.status == AssessmentStatus::Indeterminate)
+        })
+        .or_else(|| governing(AssessmentStatus::Passed))
+        .unwrap_or(0);
+    (results[index].clone(), Some(index))
 }
 
 pub fn evaluate_function_assessment(
@@ -511,6 +591,68 @@ mod tests {
                 1.0,
             )
             .expect("checked finite assessment quantity"),
+        };
+        assert!(validate_assessments(&[definition], &outputs).is_err());
+    }
+
+    #[test]
+    fn a_per_mode_output_holds_every_mode_to_the_bounds() {
+        let frequency = |hz: f64| AssessmentMeasurement {
+            quantity: AssessmentQuantity::try_from_descriptor(
+                crate::ObservationQuantity::ModalFrequency
+                    .quantity_descriptor()
+                    .expect("frequency descriptor"),
+                hz,
+            )
+            .expect("checked finite assessment quantity"),
+            complete: true,
+            numerically_acceptable: true,
+            absolute_error_bound: None,
+        };
+        let mut definition = assessment(AssessmentEvidenceRequirement::AuthoredSamples);
+        definition.output_id = "frequencies".into();
+        definition.rule = AssessmentRule::Minimum {
+            bound: frequency(442.0).quantity,
+        };
+        let outputs = BTreeMap::from([(
+            "frequencies".into(),
+            AuthoredOutputType::Field {
+                value: AuthoredOutputValue::Physical(crate::ObservationQuantity::ModalFrequency),
+                shape: crate::ObservationValueShape::Scalar,
+                domain: crate::AuthoredFieldDomain::Real,
+                location: crate::FieldLocation::Mode,
+            },
+        )]);
+        validate_assessments(&[definition.clone()], &outputs).unwrap();
+        // Every mode clears the bound: the lowest mode governs.
+        let modes = [frequency(533.0), frequency(612.0), frequency(1850.0)];
+        let (result, governing) = evaluate_per_mode_assessment(&definition, &modes);
+        assert_eq!(
+            (result.status, governing),
+            (AssessmentStatus::Passed, Some(0))
+        );
+        assert_eq!(result.measured, Some(modes[0].quantity));
+        // One mode below the bound fails the assessment and governs.
+        let modes = [frequency(433.0), frequency(612.0)];
+        let (result, governing) = evaluate_per_mode_assessment(&definition, &modes);
+        assert_eq!(
+            (result.status, governing),
+            (AssessmentStatus::Failed, Some(0))
+        );
+        // No modes: the output is missing.
+        let (result, governing) = evaluate_per_mode_assessment(&definition, &[]);
+        assert_eq!(
+            (result.issue, governing),
+            (Some(AssessmentIssue::MissingOutput), None)
+        );
+        // A function rule needs a scalar output.
+        definition.rule = AssessmentRule::Function {
+            function: AssessmentFunctionReference {
+                module_path: "./limit.m".into(),
+                symbol: "limit".into(),
+                source_digest: [1; 32],
+            },
+            parameters: Vec::new(),
         };
         assert!(validate_assessments(&[definition], &outputs).is_err());
     }

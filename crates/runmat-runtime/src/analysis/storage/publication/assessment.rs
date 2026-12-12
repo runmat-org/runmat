@@ -2,6 +2,80 @@
 use super::*;
 
 impl AnalysisPublicationBuilder {
+    /// The staged run's per-mode scalar field of `quantity`, for an assessment on a per-mode
+    /// output: the values the run computed, held since [`Self::stage_run`]. The field's chunks
+    /// have already streamed to the spill, so the staging store has no page to read.
+    pub(in crate::analysis) fn load_mode_values(
+        &self,
+        run_id: &str,
+        quantity: runmat_analysis_core::ObservationQuantity,
+        maximum_values: usize,
+    ) -> Result<Option<crate::analysis::storage::ModeValues>, AssessmentStoreError> {
+        validate_run_id_token(run_id).map_err(AssessmentStoreError::Invalid)?;
+        let staged = self
+            .mode_fields
+            .read()
+            .map_err(|_| AssessmentStoreError::Invalid("staged mode lock poisoned".into()))?;
+        let Some(fields) = staged.get(run_id) else {
+            return Ok(None);
+        };
+        let Some(field) = super::super::assessment::select_mode_field(fields, quantity)? else {
+            return Ok(None);
+        };
+        let values = field.as_host_f64().ok_or_else(|| {
+            AssessmentStoreError::Invalid(format!(
+                "per-mode field `{}` holds no host values",
+                field.field_id
+            ))
+        })?;
+        if values.len() > maximum_values {
+            return Err(AssessmentStoreError::ResourceLimit);
+        }
+        Ok(Some(crate::analysis::storage::ModeValues {
+            field_id: field.field_id.clone(),
+            values: values.to_vec(),
+        }))
+    }
+
+    /// Hold the run's per-mode scalar fields with their values for assessment at publication,
+    /// charged to the staging budget before they are kept.
+    pub(super) fn stage_mode_fields(
+        &self,
+        run: &AnalysisRunResult,
+    ) -> Result<(), AnalysisPublicationError> {
+        let fields = run
+            .run
+            .fields
+            .iter()
+            .filter(|field| {
+                super::super::assessment::is_mode_scalar(field) && field.as_host_f64().is_some()
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        if fields.is_empty() {
+            return Ok(());
+        }
+        self.admit(resident(&fields, self.maximum_bytes)?)
+            .map_err(|error| error.context("per-mode fields held for assessment"))?;
+        self.mode_fields
+            .write()
+            .map_err(|_| "staged mode lock poisoned")?
+            .insert(run.run_id.clone(), fields);
+        Ok(())
+    }
+
+    /// Bytes of the per-mode fields held for assessment, counted as retained staging bytes.
+    pub(super) fn staged_mode_field_bytes(&self) -> Result<u64, AnalysisPublicationError> {
+        let staged = self
+            .mode_fields
+            .read()
+            .map_err(|_| "staged mode lock poisoned")?;
+        if staged.is_empty() {
+            return Ok(0);
+        }
+        resident(&*staged, self.maximum_bytes)
+    }
+
     /// Snapshot a remaining phase allowance; manifest admission freezes the inventory.
     /// The evaluator reuses this bound rather than rescanning full fields for every report.
     pub(in crate::analysis) fn assessment_workspace_limit(
@@ -31,7 +105,11 @@ impl AnalysisPublicationBuilder {
                 .read()
                 .map_err(|_| "staging lock poisoned")?,
             self.maximum_bytes,
-        )?;
+        )?
+        .checked_add(self.staged_mode_field_bytes()?)
+        .ok_or_else(|| AnalysisPublicationError::ResourceLimit {
+            message: "assessment phase reservation overflow".into(),
+        })?;
         let fixed = retained
             .checked_add(self.preparation_resident_bytes)
             .ok_or_else(|| AnalysisPublicationError::ResourceLimit {

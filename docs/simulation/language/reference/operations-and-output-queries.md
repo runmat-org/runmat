@@ -101,6 +101,30 @@ available execution evidence. A final-time output cannot answer a peak-over-time
 requirement. Do not replace such a requirement with a final-time comparison or
 claim continuous coverage from a sampled maximum.
 
+### Assess a per-mode output
+
+An assessment can also read a per-mode output: a real scalar field at the `mode`
+location, such as the natural frequencies of a `modal` or `prestressed_modal` step.
+Every mode must satisfy the bounds. Any mode outside them fails the assessment, and
+the published evidence is the value of the governing mode with its mode number: the
+mode furthest outside a bound when the assessment fails, or the mode closest to a
+bound when it passes.
+
+```fea fragment
+output frequencies = analysis.modes.field.mode.modal_frequency
+assessment flap_clearance {
+    value = output.frequencies
+    minimum = 442 Hz
+    evidence = authored_samples
+}
+```
+
+A modal step lists its modes in ascending frequency, so `minimum = 442 Hz` passes
+when the first natural frequency is at least 442 Hz. The check covers only the modes
+the step extracts: a `maximum` bound says nothing about modes above the last one
+requested. A function assessment requires a scalar output, and the checker refuses
+one whose value is a per-mode output.
+
 ### Imported assessment functions
 
 Use an imported function when a comparison needs custom logic. The function receives

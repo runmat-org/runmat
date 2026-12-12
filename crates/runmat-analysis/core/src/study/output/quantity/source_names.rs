@@ -280,6 +280,11 @@ pub const SOURCE_QUANTITIES: &[SourceQuantity] = &[
             (P::Fluid, &[L::Global]),
         ],
     ),
+    row(
+        "backward_error",
+        Q::BackwardError,
+        &[(P::Structural, &[L::Mode])],
+    ),
     row("balance", Q::Balance, &[]),
     row("constraint_violation", Q::ConstraintViolation, &[]),
     row(

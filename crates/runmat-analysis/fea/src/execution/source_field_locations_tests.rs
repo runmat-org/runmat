@@ -86,6 +86,12 @@ const INLINE: &[(P, Q, L, &str)] = &[
     (P::Structural, Q::Residual, L::Mode, "pipeline/modal.rs"),
     (
         P::Structural,
+        Q::BackwardError,
+        L::Mode,
+        "pipeline/modal.rs",
+    ),
+    (
+        P::Structural,
         Q::ContactGap,
         L::Interface,
         "pipeline/nonlinear/recovery.rs",
