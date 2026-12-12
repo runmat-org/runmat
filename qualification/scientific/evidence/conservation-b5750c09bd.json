@@ -1,0 +1,47 @@
+{
+ "schema_version": 1,
+ "name": "conservation-b5750c09bd",
+ "source_revision": "b5750c09bd",
+ "previous_accepted_revision": "e0829cc4fc",
+ "changed_scientific_inputs": [
+  "crates/runmat-execution-runner-native/src/driver.rs",
+  "crates/runmat-execution-runner-native/src/exact_meshing_executor.rs",
+  "crates/runmat-execution-runner-native/src/local_study_geometry.rs",
+  "crates/runmat-execution-runner-native/src/machine_capacity.rs",
+  "crates/runmat-execution-runner-native/src/program_session.rs",
+  "crates/runmat-meshing/core/src/contracts/canonical/request.rs",
+  "crates/runmat-meshing/execution/src/exact_dag.rs",
+  "crates/runmat-meshing/execution/src/exact_dag_run/mod.rs",
+  "crates/runmat-meshing/execution/src/exact_dag_run/stage.rs",
+  "crates/runmat-meshing/execution/src/exact_dag_run/surface.rs",
+  "crates/runmat-meshing/execution/src/serial_tests.rs",
+  "crates/runmat-meshing/execution/src/serial_tests/partition_share.rs",
+  "crates/runmat-meshing/execution/src/serial_tests/surface_restart/dag.rs",
+  "crates/runmat-meshing/surface/src/acceptance/mod.rs",
+  "crates/runmat-meshing/surface/src/acceptance/reuse.rs",
+  "crates/runmat-meshing/surface/src/acceptance/sample.rs",
+  "crates/runmat-meshing/surface/src/exact_metric/memo.rs",
+  "crates/runmat-meshing/surface/src/exact_metric/mod.rs",
+  "crates/runmat-meshing/surface/src/exact_metric/resolved.rs",
+  "crates/runmat-meshing/surface/src/face_geometry/tests.rs",
+  "crates/runmat-meshing/surface/src/face_geometry/tests/acceptance_reuse.rs",
+  "crates/runmat-meshing/surface/src/face_geometry/types.rs",
+  "crates/runmat-meshing/surface/src/face_pipeline.rs",
+  "crates/runmat-meshing/surface/src/refinement/refine.rs",
+  "crates/runmat-meshing/surface/src/refinement/types.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "b5750c09bd",
+   "host": "local (python, no build)",
+   "method": "git diff e0829cc4fc b5750c09bd over the policy input roots: 25 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-b5750c09bd",
+   "revision": "b5750c09bd",
+   "result": "e0829cc4fc..b5750c09bd. Meshing speed only: concurrent partitions under memory shares, merged in fixed order, plus exact memoization and replay inside surface refinement. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Solver allocation is unchanged. Checks: fmt, clippy --no-deps -D warnings on the meshing crates and runner-native, meshing lib tests, runner-native lib (469 passed), algorithm-conformance set. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "e0829cc4fc..b5750c09bd. Meshing speed only: concurrent partitions under memory shares, merged in fixed order, plus exact memoization and replay inside surface refinement. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Solver allocation is unchanged. Checks: fmt, clippy --no-deps -D warnings on the meshing crates and runner-native, meshing lib tests, runner-native lib (469 passed), algorithm-conformance set. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand."
+}
