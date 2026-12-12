@@ -29,6 +29,7 @@ use runmat_runtime::data::{
     DataArrayValues,
 };
 use runmat_runtime::execution::RuntimeExecutionServices;
+use runmat_runtime::geometry::asset_cache::{ImportedAssetCache, ImportedAssetKey};
 use runmat_runtime::geometry::{
     GeometryInspectPayload, GeometryPreviewBudgetPayload, GeometryPreviewBudgetPolicyPayload,
     GeometryPreviewPayload,
@@ -754,6 +755,38 @@ async fn inspect_geometry_path_with_asset(
     };
     ensure_runtime_not_cancelled("geometry inspection")?;
     ensure_geometry_preview_deadline(deadline, "geometry inspection")?;
+    let max_triangles = budget
+        .as_ref()
+        .and_then(|item| item.max_triangles)
+        .or(Some(16_000_000));
+    let import_options = geometry_import_options_from_budget(budget.as_ref(), max_triangles);
+    // A part or an assembly depends on files other than its own text, so only exchange files
+    // (STEP, IGES, meshes) are kept by their bytes.
+    let cache_key =
+        (!runmat_runtime::geometry::design_source::is_design_geometry(&path)).then(|| {
+            ImportedAssetKey::new(
+                &path,
+                &bytes,
+                &(
+                    &import_options,
+                    budget.as_ref().and_then(|item| item.max_vertices),
+                ),
+            )
+        });
+    if let Some(key) = &cache_key {
+        if let Some(hit) = IMPORTED_ASSETS.with(|cache| cache.borrow_mut().get(key)) {
+            info!(
+                target: "runmat.geometry.preview",
+                path = %path,
+                "geometry preview import reused"
+            );
+            let (inspect, asset) = (*hit).clone();
+            return Ok(GeometryInspectWithAsset {
+                inspect,
+                asset: Some(asset),
+            });
+        }
+    }
     let inspect = runmat_runtime::geometry::geometry_inspect_op(
         &path,
         &bytes,
@@ -783,10 +816,6 @@ async fn inspect_geometry_path_with_asset(
         });
     }
 
-    let max_triangles = budget
-        .as_ref()
-        .and_then(|item| item.max_triangles)
-        .or(Some(16_000_000));
     let import_started_ms = js_sys::Date::now();
     info!(
         target: "runmat.geometry.preview",
@@ -795,12 +824,23 @@ async fn inspect_geometry_path_with_asset(
         budget_policy = ?budget.as_ref().and_then(|item| item.budget_policy),
         "geometry preview import started"
     );
-    let asset = match runmat_runtime::geometry::geometry_load_with_options_op(
-        &path,
-        &bytes,
-        geometry_import_options_from_budget(budget.as_ref(), max_triangles),
-        runmat_runtime::operations::OperationContext::new(None, None),
-    ) {
+    let loaded = match (cache_key.is_some(), deadline) {
+        // The deadline reaches into the import, which otherwise runs to its end first.
+        (true, Some(deadline)) => runmat_runtime::geometry::geometry_load_exchange_with_stop_op(
+            &path,
+            &bytes,
+            import_options,
+            runmat_runtime::operations::OperationContext::new(None, None),
+            move || deadline.elapsed(),
+        ),
+        _ => runmat_runtime::geometry::geometry_load_with_options_op(
+            &path,
+            &bytes,
+            import_options,
+            runmat_runtime::operations::OperationContext::new(None, None),
+        ),
+    };
+    let asset = match loaded {
         Ok(envelope) => {
             info!(
                 target: "runmat.geometry.preview",
@@ -811,6 +851,7 @@ async fn inspect_geometry_path_with_asset(
             envelope.data
         }
         Err(err) => {
+            ensure_geometry_preview_deadline(deadline, "geometry inspection")?;
             let message = operation_error_message(err);
             warn!(
                 target: "runmat.geometry.preview",
@@ -845,10 +886,28 @@ async fn inspect_geometry_path_with_asset(
             ));
         }
     }
+    if let Some(key) = cache_key {
+        IMPORTED_ASSETS.with(|cache| {
+            cache
+                .borrow_mut()
+                .insert(key, (payload.clone(), asset.clone()))
+        });
+    }
     Ok(GeometryInspectWithAsset {
         inspect: payload,
         asset: Some(asset),
     })
+}
+
+/// How many imported files a session keeps for reuse.
+const IMPORTED_ASSET_CAPACITY: usize = 2;
+
+thread_local! {
+    /// Imports by path, content digest and options, so the agent's select, render and measure
+    /// calls on one file import it once.
+    static IMPORTED_ASSETS: RefCell<
+        ImportedAssetCache<(GeometryInspectPayload, runmat_geometry_core::GeometryAsset)>,
+    > = const { RefCell::new(ImportedAssetCache::new(IMPORTED_ASSET_CAPACITY)) };
 }
 
 async fn read_geometry_input_file(path: &str) -> Result<GeometryInputFile, String> {
@@ -1011,6 +1070,12 @@ pub(super) fn geometry_preview_deadline(
     })
 }
 
+impl GeometryPreviewDeadline {
+    fn elapsed(&self) -> bool {
+        js_sys::Date::now() - self.started_ms > self.timeout_ms as f64
+    }
+}
+
 fn ensure_geometry_preview_deadline(
     deadline: Option<GeometryPreviewDeadline>,
     context: &str,
@@ -1018,8 +1083,7 @@ fn ensure_geometry_preview_deadline(
     let Some(deadline) = deadline else {
         return Ok(());
     };
-    let elapsed_ms = js_sys::Date::now() - deadline.started_ms;
-    if elapsed_ms > deadline.timeout_ms as f64 {
+    if deadline.elapsed() {
         return Err(format!(
             "{context} timed out after {} ms",
             deadline.timeout_ms
