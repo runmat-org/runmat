@@ -1,0 +1,52 @@
+{
+ "schema_version": 1,
+ "name": "conservation-418145bec9",
+ "source_revision": "418145bec9",
+ "previous_accepted_revision": "75d5475924",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/execution/src/lib.rs",
+  "crates/runmat-analysis/execution/src/structural_thermal_stress_study.rs",
+  "crates/runmat-analysis/fea/src/execution/study_workloads.rs",
+  "crates/runmat-analysis/fea/src/execution/study_workloads/prestress_prefix.rs",
+  "crates/runmat-analysis/fea/src/study/planning/tests/thermal.rs",
+  "crates/runmat-cli/src/commands/fea/remote/materialization.rs",
+  "crates/runmat-cli/tests/fea_snapshot_cli.rs",
+  "crates/runmat-execution-runner-native/src/analysis_placement/thermal.rs",
+  "crates/runmat-execution-runner-native/src/analysis_thermal/tests/prestress.rs",
+  "crates/runmat-execution-runner-native/src/analysis_thermal_prestress.rs",
+  "crates/runmat-execution-runner-native/src/analysis_thermal_prestress/dispatch.rs",
+  "crates/runmat-execution-runner-native/src/analysis_thermal_prestress/tests.rs",
+  "crates/runmat-execution-runner-native/src/analysis_thermal_prestress/thermal_stress.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_study_root.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/closure_validation.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/packaging.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/packaging/prestress.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/packaging/thermal_tests.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/result_import.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/results.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/thermal_prefix.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/thermal_stress_import.rs",
+  "crates/runmat-execution-runner-native/src/lib.rs",
+  "crates/runmat-execution-runner-native/src/remote/driver_replacement_tests/thermal/result.rs",
+  "crates/runmat-execution-runner-native/src/remote/driver_replacement_tests/thermal/source.rs",
+  "crates/runmat-runtime/src/analysis/structural_study/lifecycle.rs",
+  "crates/runmat-runtime/src/analysis/structural_study/lifecycle/thermal_completion.rs",
+  "crates/runmat-runtime/src/analysis/structural_study/lifecycle/thermal_stress_completion.rs",
+  "crates/runmat-runtime/src/analysis/study_result/thermal.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "418145bec9",
+   "host": "local (python, no build)",
+   "method": "git diff 75d5475924 418145bec9 over the policy input roots: 30 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-418145bec9",
+   "revision": "418145bec9",
+   "result": "75d5475924..418145bec9. Adds the thermal stress study (thermal steady then a terminal thermomechanical preload) in planning, execution, the native runner, the runtime and the remote exact-study root. No solver kernel or numerical path changes; existing thermal-prestress consumer chains are unchanged. The driver-recovery-physics thermal matrix gains a ThermalStress branch alongside its unchanged cases; it passed (10 cases) on 1199fb1f18 plus this change, and the final fresh 0.7.5 measurement covers it. Checks: native thermal lib tests 29 passed; fea_snapshot_cli thermomechanical_preload and check_cli thermal_prestress (release) pass; clippy --no-deps -D warnings and fmt clean; FEA lint debt conserved. The measurements on 1dd596831d stand for every measured case."
+  }
+ ],
+ "review": "75d5475924..418145bec9. Adds the thermal stress study (thermal steady then a terminal thermomechanical preload) in planning, execution, the native runner, the runtime and the remote exact-study root. No solver kernel or numerical path changes; existing thermal-prestress consumer chains are unchanged. The driver-recovery-physics thermal matrix gains a ThermalStress branch alongside its unchanged cases; it passed (10 cases) on 1199fb1f18 plus this change, and the final fresh 0.7.5 measurement covers it. Checks: native thermal lib tests 29 passed; fea_snapshot_cli thermomechanical_preload and check_cli thermal_prestress (release) pass; clippy --no-deps -D warnings and fmt clean; FEA lint debt conserved. The measurements on 1dd596831d stand for every measured case."
+}

@@ -6,8 +6,8 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "3bae80978948fa3cbeddf5a90791008002ec8c363405e2a505d4e7f2b23ade61",
-  "files": 27880,
+  "sha256": "d5d6db2614e9895859a99d4c0516cb4c456f1d1989318fd397e1a19b0b2de812",
+  "files": 27884,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "cohorts": [
@@ -116,6 +116,30 @@
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
   },
   {
+   "path": "crates/runmat-analysis/execution/src/lib.rs",
+   "before": [
+    "100644",
+    "blob",
+    "4f642736014173cacdbf467fc82eb916caa17b36"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f84669249aec1fa8019003fb920d303edd6c93ca"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/structural_thermal_stress_study.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "8a0378b2417cd453e97db47c8048733dfabdbd92"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
    "path": "crates/runmat-analysis/execution/tests/tuning_fork_meshing.rs",
    "before": null,
    "after": [
@@ -140,6 +164,34 @@
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/execution/study_workloads.rs",
+   "before": [
+    "100644",
+    "blob",
+    "34066f8cdcc71b819c3ae4dbb42fa9f239491bb3"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "20c990bc4c1a451be76cbc99785c43ef215bcf74"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. Planning accepts a terminal preload after a thermal producer (a lone static step without one is still refused); the existing prestress-consumer chains plan exactly as before."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/study_workloads/prestress_prefix.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b1414f14038897ab3fd2756548ff4be7e6fca119"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7bf1a6f8cc1e2cb960451cff2feb6500b175b73a"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. Planning accepts a terminal preload after a thermal producer (a lone static step without one is still refused); the existing prestress-consumer chains plan exactly as before."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs",
    "before": [
     "100644",
@@ -152,6 +204,20 @@
     "f8d64b81c5cf2ff491ae41817f9787aca7895079"
    ],
    "reason": "3c4e26c0c7: symmetry_residual sweeps stored entries instead of every upper-triangle pair; the residual is bit-identical (strictly increasing columns per row, a symmetric pair term, an order-independent max from 0), so the published evidence and its validation are unchanged; adds a unit test outside every cohort's binary."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/study/planning/tests/thermal.rs",
+   "before": [
+    "100644",
+    "blob",
+    "95e2b2b1d89d5f1c5c543fedd41d0a2813bcda86"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "45de4a00a3af849f8c3ed4eba8b85687832251f5"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. Test code only."
   },
   {
    "path": "crates/runmat-analysis/language/Cargo.toml",
@@ -852,6 +918,20 @@
    "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Admission and CLI only. The run budget is read only by admission and the delegation ledger; no meshing, planning or solver code reads it, and allocated CPU stays None as before."
   },
   {
+   "path": "crates/runmat-cli/src/commands/fea/remote/materialization.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f60c7df5dbc7522fec67ffffe309880a4be866a4"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "e43af7dbb11fbfc414013c921e1987176b190df7"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
    "path": "crates/runmat-cli/src/main.rs",
    "before": [
     "100644",
@@ -888,6 +968,20 @@
     "91a37f2034d61d6555156ef0d5f53ad7fad33363"
    ],
    "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Test code only."
+  },
+  {
+   "path": "crates/runmat-cli/tests/fea_snapshot_cli.rs",
+   "before": [
+    "100644",
+    "blob",
+    "e7f0e66ef09fc5c1c7bdf6a2240df45e9f4805d8"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "ed24b0dc0a4a77b8877d052f55cea8332640bf68"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. Test code only."
   },
   {
    "path": "crates/runmat-cli/tests/rml_matlab_calls.rs",
@@ -1180,6 +1274,86 @@
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change. Then: 5fdded38d9 (fea/075-mesh-defects): periodic-face hole carving, sizing-source index, OCCT UV-bounds cache, per-stage meshing progress lines. Adds the log crate to the native runner for progress lines; no solver dependency changes."
   },
   {
+   "path": "crates/runmat-execution-runner-native/src/analysis_placement/thermal.rs",
+   "before": [
+    "100644",
+    "blob",
+    "62b465d8b385b99942553fac1c8ac5ee2cb35353"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8864bb8584315886a16c448a08b0a598245926df"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_thermal/tests/prestress.rs",
+   "before": [
+    "100644",
+    "blob",
+    "4119930e65917b28c3f5243727c15d2aeabf3eb3"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "949bc45ebaa1488e65dcf18223e73a9c3fc0c2fc"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. Test code only."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_thermal_prestress.rs",
+   "before": [
+    "100644",
+    "blob",
+    "07ec16900802be418c8b4ad8f77af3985d9ec32e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "988255a1f7222264081d10ecf83a0041fb3c5cac"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_thermal_prestress/dispatch.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a2ccaf5bb8458c878b723b77dbcfc4d741fb83b7"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "cd43089a3c9cbd5dca945183096de248ba4cef8f"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_thermal_prestress/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "5919fa65b4058d6524095e80305408c9069b18b5"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "0a835d48b9ef46e8c4421ee08b0ca6309692e1a8"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. Test code only."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_thermal_prestress/thermal_stress.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "f8dfb4aa9b93d513de3aada37459433570cd015d"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
    "path": "crates/runmat-execution-runner-native/src/exact_meshing_executor.rs",
    "before": [
     "100644",
@@ -1204,6 +1378,156 @@
    "reason": "5fdded38d9 (fea/075-mesh-defects): periodic-face hole carving, sizing-source index, OCCT UV-bounds cache, per-stage meshing progress lines. Info-level progress logging only (runmat::meshing target); no meshing inputs or outputs change."
   },
   {
+   "path": "crates/runmat-execution-runner-native/src/exact_structural_study_root.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f2365c70698a35e7e5a2340b11917db51f2261ee"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "b0622f8c2e154fddcf8a6e21c5bc91f2ef50abd2"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication.rs",
+   "before": [
+    "100644",
+    "blob",
+    "0c0542f1b46f5497dd522d4ac4fee4aea3077517"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "dd87720c67ebc45011673f75d3b3418ed446ef50"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/closure_validation.rs",
+   "before": [
+    "100644",
+    "blob",
+    "39992d2326df3212351a282b9efa29b0b72f74c6"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5b092c44c4858a0c6865e3b4edc085561c09ec4c"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/packaging.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f5e5470b551fd7b77c8b79f1702c7a1c18fceeb6"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "0d79ef9ba837f227518221d3de2a4ba0c863efcb"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/packaging/prestress.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a14fe4940c176aeb2ee288d55be9c17ed241ce32"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "688d4d95f023ba57373be17c2f5d1e4706928f71"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/packaging/thermal_tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "e4525093192d6a5efe10addead64cecff7572859"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "4f325f82b14e4fbe2f5c9ef22b3165e33151cee1"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. Test code only."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/result_import.rs",
+   "before": [
+    "100644",
+    "blob",
+    "e4eaeba0c443bf008d1f501c393298a1b60d4111"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "4742b9a8d773cbfbd699785daa8d32b2956b1f32"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/results.rs",
+   "before": [
+    "100644",
+    "blob",
+    "dee45711cd119c99fbc0f13ceff290c2d48ab59f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "404a895f69331ab5c038645faa6e805d7052fed8"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/thermal_prefix.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c559fcfc029ffed158671077a6192486d51c9321"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "89ecf9c694f68aba005dc339260c8d79178e8df6"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/exact_structural_study_root/publication/thermal_stress_import.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "91ef59d9649e32b69e099ea1d7e912a2a6e0e00a"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/lib.rs",
+   "before": [
+    "100644",
+    "blob",
+    "e88fbab926178fe11fa13bb95dbc67b67a1d3203"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "fabbf50043c7c41aa4ed5ef949f101720cb2bc64"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
    "path": "crates/runmat-execution-runner-native/src/local_study_geometry.rs",
    "before": [
     "100644",
@@ -1216,6 +1540,34 @@
     "1cf2a8f677b204d846c91b8dfaa505d443748980"
    ],
    "reason": "5fdded38d9 (fea/075-mesh-defects): periodic-face hole carving, sizing-source index, OCCT UV-bounds cache, per-stage meshing progress lines. Info-level progress logging only (runmat::meshing target); no meshing inputs or outputs change."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/remote/driver_replacement_tests/thermal/result.rs",
+   "before": [
+    "100644",
+    "blob",
+    "d2bde3d1237dd0b8975f8224f7e0f923410d8c55"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "78dfe4aaaa21316ef80df569b8e35cacba9f81ce"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. driver-recovery-physics cohort test: the thermal driver-replacement matrix gains a ThermalStress branch (Tet4 and Tet10). The existing Modal, DirectHarmonic and ModalReducedHarmonic cases, their sources and their assertions are unchanged; the new branch passed in authored_thermal_outer_root_matrix_replays_after_preexecution_driver_replacement (10 cases) on 1199fb1f18 plus this change. The fresh 0.7.5 measurement on the final hash measures the new branch."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/remote/driver_replacement_tests/thermal/source.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a75fdcd0edad59ffd1dfbd0d44e4136bb810a6b0"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "d001602f22501820a600d2c99889a3526942ea55"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. driver-recovery-physics cohort test: the thermal driver-replacement matrix gains a ThermalStress branch (Tet4 and Tet10). The existing Modal, DirectHarmonic and ModalReducedHarmonic cases, their sources and their assertions are unchanged; the new branch passed in authored_thermal_outer_root_matrix_replays_after_preexecution_driver_replacement (10 cases) on 1199fb1f18 plus this change. The fresh 0.7.5 measurement on the final hash measures the new branch."
   },
   {
    "path": "crates/runmat-execution-runner/Cargo.toml",
@@ -2634,6 +2986,58 @@
    "reason": "64e711c6a6: re-exports lexically_normalized; no behavior change."
   },
   {
+   "path": "crates/runmat-runtime/src/analysis/structural_study/lifecycle.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2645ad8753de69c1b7a40c989140dd3a1e6294ba"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "821c1a33501bc072d88ee88748c8955400cd076d"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/structural_study/lifecycle/thermal_completion.rs",
+   "before": [
+    "100644",
+    "blob",
+    "1eb39bf1f6b7882991af016a99a6c8d67bc16016"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7b755583036837d5c8318605ae05f17ed3f37e14"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/structural_study/lifecycle/thermal_stress_completion.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "894a66d0d283a41ef362790acefddae0513cea04"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/study_result/thermal.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ee37debba1aee589a3b084427d9b07a8d51ad9c0"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "319c1e4db73f2896e63c5044feb592eca7792fab"
+   ],
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
    "path": "crates/runmat-runtime/src/analysis/study_step_execution.rs",
    "before": [
     "100644",
@@ -3236,7 +3640,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-a893b6a1d8.json",
    "sha256": "506329aa33f12190f5d87d7128b7567bfc4b322ead405bca5d374421b1745a01"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-418145bec9.json",
+   "sha256": "cdf27a7e06b9bb9ede85d4b622994513911ad2d4f4a4b029ec0a7e4b9e9fa32c"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand. Also conserved across 56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 3ee2866be9..a6da48467a. Part import of STEP files now reads bytes through the RunMat filesystem (any letter case), keyed by content digest, and an imported body keeps exactly the faces its file gives it: op 22 skips same-domain unification for imports. That changes topology (more faces, different indices) for .part STEP imports whose same-surface faces used to merge. There's also a geometry asset cache and an import deadline. None of the qualified cohorts imports a STEP file. typed_fea_geometry_cli, the driver_replacement_tests and runtime_scale have no STEP input. cad_airliner_drawing compiles the text-defined airliner parts (aircraft_text::files()) with no .step/.stp, so the wasm host's step_imports map is empty as before. The topology change does affect runmat-examples studies whose .part imports STEP; the final 0.7.5 fresh re-measure and example checks cover those. The measurements on 1dd596831d stand. Also conserved across f2ff47e61f..ceb74be6d4. Local FEA runs no longer take a server lease: with no installed host the runtime grants an unlimited local budget (LocalFeaRunAdmission). Touched code is fea_run_admission, runmat-fea-admission-native, the AOT runtime's admission choice and the CLI. Budget and granted ops are read only by admission and the fea_delegation/fea_proxy ledgers; runmat-analysis meshing, resource planning and solvers do not read them, and allocated CPU is None as before. The cohorts (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) produce the same physics inputs; only admission errors and messages differ. The measurements on 1dd596831d stand. Also conserved across 581667057f..5fdded38d9. Mesher fixes for the landing heroes. Hole alignment acts only on periodic faces whose inner loops were lifted into another period copy (which failed before); the sizing index, segment chunks and UV-bounds cache return bit-identical values to the code they replace; the rest is logging. runmat mesh solver-mesh cbor sha256 is byte-identical base vs tip for tuning-fork tet10 (6723/11038), pin-fin tet4 (10392/2176) and manifold-oil tet4 (158692/29148). Algorithm-conformance set 1185 passed; fmt, clippy --no-deps -D warnings, geometry-io, native and CLI tests pass; FEA clippy debt conserved (179 sites). The cohorts' meshes are unchanged, so the measurements on 1dd596831d stand. Also conserved across aaa76b9cbf..ad3b25e8c0. Adds the fluid_volume part feature: the cavity enclosed by solids and caps as a body with named ports and wetted walls (OCCT op 49). No qualified cohort declares fluid_volume. The only change to existing behaviour is the export name of a part with exactly one output and no label (now the output's name, as documented); no cohort selects a body by such a name, and geometry, meshes and solver inputs are unchanged. Checks: runtime smoke, cad-wasm, design-tools, clippy, FEA lint debt conserved, architecture check, runmat check of the fixture 0 errors. The measurements on 1dd596831d stand. Also conserved across 1199fb1f18..a893b6a1d8. Study STEP bytes are made deterministic across repeated writes in one process by renumbering assembly occurrence ids in file order (the Model view refused 'geometry changed after checking' on a second write). Receipts record inputs and measured physics, not study STEP bytes; occurrence ids carry no geometry or naming, so the cohorts' geometry, meshes and solves are unchanged. The measurements on 1dd596831d stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand. Also conserved across 56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 3ee2866be9..a6da48467a. Part import of STEP files now reads bytes through the RunMat filesystem (any letter case), keyed by content digest, and an imported body keeps exactly the faces its file gives it: op 22 skips same-domain unification for imports. That changes topology (more faces, different indices) for .part STEP imports whose same-surface faces used to merge. There's also a geometry asset cache and an import deadline. None of the qualified cohorts imports a STEP file. typed_fea_geometry_cli, the driver_replacement_tests and runtime_scale have no STEP input. cad_airliner_drawing compiles the text-defined airliner parts (aircraft_text::files()) with no .step/.stp, so the wasm host's step_imports map is empty as before. The topology change does affect runmat-examples studies whose .part imports STEP; the final 0.7.5 fresh re-measure and example checks cover those. The measurements on 1dd596831d stand. Also conserved across f2ff47e61f..ceb74be6d4. Local FEA runs no longer take a server lease: with no installed host the runtime grants an unlimited local budget (LocalFeaRunAdmission). Touched code is fea_run_admission, runmat-fea-admission-native, the AOT runtime's admission choice and the CLI. Budget and granted ops are read only by admission and the fea_delegation/fea_proxy ledgers; runmat-analysis meshing, resource planning and solvers do not read them, and allocated CPU is None as before. The cohorts (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) produce the same physics inputs; only admission errors and messages differ. The measurements on 1dd596831d stand. Also conserved across 581667057f..5fdded38d9. Mesher fixes for the landing heroes. Hole alignment acts only on periodic faces whose inner loops were lifted into another period copy (which failed before); the sizing index, segment chunks and UV-bounds cache return bit-identical values to the code they replace; the rest is logging. runmat mesh solver-mesh cbor sha256 is byte-identical base vs tip for tuning-fork tet10 (6723/11038), pin-fin tet4 (10392/2176) and manifold-oil tet4 (158692/29148). Algorithm-conformance set 1185 passed; fmt, clippy --no-deps -D warnings, geometry-io, native and CLI tests pass; FEA clippy debt conserved (179 sites). The cohorts' meshes are unchanged, so the measurements on 1dd596831d stand. Also conserved across aaa76b9cbf..ad3b25e8c0. Adds the fluid_volume part feature: the cavity enclosed by solids and caps as a body with named ports and wetted walls (OCCT op 49). No qualified cohort declares fluid_volume. The only change to existing behaviour is the export name of a part with exactly one output and no label (now the output's name, as documented); no cohort selects a body by such a name, and geometry, meshes and solver inputs are unchanged. Checks: runtime smoke, cad-wasm, design-tools, clippy, FEA lint debt conserved, architecture check, runmat check of the fixture 0 errors. The measurements on 1dd596831d stand. Also conserved across 1199fb1f18..a893b6a1d8. Study STEP bytes are made deterministic across repeated writes in one process by renumbering assembly occurrence ids in file order (the Model view refused 'geometry changed after checking' on a second write). Receipts record inputs and measured physics, not study STEP bytes; occurrence ids carry no geometry or naming, so the cohorts' geometry, meshes and solves are unchanged. The measurements on 1dd596831d stand. Also conserved across 75d5475924..418145bec9. Adds the thermal stress study (thermal steady then a terminal thermomechanical preload) in planning, execution, the native runner, the runtime and the remote exact-study root. No solver kernel or numerical path changes; existing thermal-prestress consumer chains are unchanged. The driver-recovery-physics thermal matrix gains a ThermalStress branch alongside its unchanged cases; it passed (10 cases) on 1199fb1f18 plus this change, and the final fresh 0.7.5 measurement covers it. Checks: native thermal lib tests 29 passed; fea_snapshot_cli thermomechanical_preload and check_cli thermal_prestress (release) pass; clippy --no-deps -D warnings and fmt clean; FEA lint debt conserved. The measurements on 1dd596831d stand for every measured case."
 }
