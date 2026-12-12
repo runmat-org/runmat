@@ -31,29 +31,17 @@ not extend the production-use rights granted by this license.
 This grant does not cover a Competing Offering (see its definition in
 section 7), such as a hosted RunMat service.
 
-## 3. Simulation Usage
+## 3. Simulation
 
-Production use of the FEA Engine under section 1 includes the free
-simulation allowance stated at https://runmat.com/pricing for this
-version of RunMat, or any larger allowance the Licensor provides.
-That page specifies the allowance and its renewal period and forms
-part of this grant for those purposes.
+Production use of the FEA Engine under section 1 has no simulation
+usage limit and no simulation usage charge.
 
-Simulation usage is calculated under the version of RunMat Simulation
-Usage Accounting identified by the executing version of RunMat. One
-GFLOP is one billion measured floating-point operations.
+Running a simulation on your own computers does not require a
+connection to the Licensor's services.
 
-Loading, viewing or reusing previously computed outputs, including
-meshes and simulation results, is unmetered. New meshing and solving
-work is measured separately.
-
-Eligible academic institutions may use the FEA Engine without
-simulation usage charges after the Licensor verifies and approves
-their eligibility. Request eligibility verification at
-https://runmat.com/contact?type=academic.
-
-A subscription or commercial agreement may provide an additional
-simulation allowance.
+Running a simulation across more than one computer uses the
+Licensor's coordination service, and the number of computers is set
+by the plan or agreement under which you use RunMat.
 
 ## 4. Growing past the size limit
 
