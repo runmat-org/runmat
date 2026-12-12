@@ -16,6 +16,8 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
 
 * A STEP file that stores `NONE` as a placeholder name no longer shows faces, edges or bodies called "NONE". They are treated as unnamed: bodies are listed as Body 1, Body 2 and so on, in place of "Solid".
 * Picking a body selects that one body, not every body in the file.
+* Importing some STEP assemblies into a part no longer crashes the app. An imported body now keeps exactly the faces its file gives it; same-surface faces are no longer merged, so face numbers in such imports can change.
+* A part finds its STEP file whatever the extension's letter case (`.STEP`, `.stp`) and from another folder (`../geometry/part.STEP`).
 
 ### Simulation
 
