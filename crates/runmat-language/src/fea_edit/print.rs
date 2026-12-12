@@ -16,8 +16,9 @@ pub enum FeaRegionSelector {
     Name(String),
     /// `select tag "<layer>"`.
     Tag(String),
-    /// `select persistent_id "persistent-entity:sha256:…"`.
-    PersistentId(String),
+    /// `select persistent_id "persistent-entity:sha256:…"` for one id, or
+    /// `select persistent_id ["…", "…"]` for several: the union of the entities they name.
+    PersistentId(Vec<String>),
 }
 
 /// The head that identifies an item among its block's statements.
@@ -51,9 +52,17 @@ pub(super) fn item(dialect: Dialect, item: &FeaItem) -> Result<String, FeaEditEr
             let selector = match selector {
                 FeaRegionSelector::Name(value) => format!("name {}", string(value)?),
                 FeaRegionSelector::Tag(value) => format!("tag {}", string(value)?),
-                FeaRegionSelector::PersistentId(value) => {
-                    format!("persistent_id {}", string(value)?)
-                }
+                FeaRegionSelector::PersistentId(ids) => match ids.as_slice() {
+                    [] => return fail("a persistent id region needs at least one id"),
+                    [one] => format!("persistent_id {}", string(one)?),
+                    many => {
+                        let quoted = many
+                            .iter()
+                            .map(|id| string(id))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        format!("persistent_id [{}]", quoted.join(", "))
+                    }
+                },
             };
             let expect = match expect.as_deref() {
                 None => String::new(),

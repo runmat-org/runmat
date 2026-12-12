@@ -60,6 +60,7 @@ A region names part of the geometry so the model can refer to it. Each region de
 | `select name "Fixed end"` | entities with that name authored in the CAD file |
 | `select tag "BOLT_HOLES"` | entities on that CAD presentation layer |
 | `select persistent_id "persistent-entity:sha256:…"` | one entity by its canonical persistent id |
+| `select persistent_id ["persistent-entity:sha256:…", "persistent-entity:sha256:…"]` | every entity the listed ids name |
 | `select feature.<f>` | the entity a construction feature produced |
 | `select boundary_introduced_by feature.<f>` | the boundary a construction feature introduced, such as a hole's wall |
 | `select result` | the result of a `construct` block |
@@ -67,6 +68,18 @@ A region names part of the geometry so the model can refer to it. Each region de
 | bounded geometric predicates, such as faces within a box [not yet in the current release](pending:geometry.select.predicate) | entities whose position or normal satisfies the predicate |
 
 Region names come only from the CAD file. To select a face the file leaves unnamed, import the file into a RunMat part and declare a face `region` there, then use the part as the study's geometry ([Parts and assemblies](../geometry.md#parts-and-assemblies)); or select the face by its persistent id. Each name resolves once, at import, to canonical persistent ids; from then on the mesh, the solver and the results identify the region by those ids.
+
+A region can list several persistent ids, for example faces picked in the Model view that share no CAD name. The region holds every entity the listed ids name, and its `expect` applies to that set. The check fails if an id isn't canonical or appears twice:
+
+```fea fragment
+geometry bracket {
+    file = "./geometry/bracket.step"
+    region picked_faces : face {
+        select persistent_id ["persistent-entity:sha256:…", "persistent-entity:sha256:…"]
+        expect one_or_more
+    }
+}
+```
 
 ```fea fragment
 geometry bracket {

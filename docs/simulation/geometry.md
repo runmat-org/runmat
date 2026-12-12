@@ -159,6 +159,7 @@ Implemented selectors include:
 | --- | --- |
 | `select id "..."` | role-scoped alias published by source inspection |
 | `select persistent_id "..."` | canonical persistent entity identity |
+| `select persistent_id ["...", "..."]` | every entity the listed persistent ids name |
 | `select name "..."` | imported authored face or solid name (see below) |
 | `select tag "..."` | imported presentation layer (STEP `PRESENTATION_LAYER_ASSIGNMENT`) on a face or solid, or on its part |
 | `select result` | final result of constructed geometry |

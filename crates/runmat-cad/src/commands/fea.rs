@@ -12,7 +12,7 @@ use SelectKind as K;
 /// the Outline.
 fn targets(label: &str) -> Field {
     picks("faces", label, &[K::Face, K::Region, K::Body]).help(
-        "Pick faces in the view, or a region in the Outline. Faces with a CAD name, or one unnamed face, make a new region.",
+        "Pick faces in the view, or a region in the Outline. Faces with a CAD name, or unnamed faces, make a new region.",
     )
 }
 
@@ -29,7 +29,17 @@ const DIRECTIONS: &[(&str, &str)] = &[
     ("x", "+X"),
     ("-z", "−Z"),
     ("z", "+Z"),
+    ("normal_in", "Into the picked face"),
+    ("normal_out", "Out of the picked face"),
+    ("vector", "Vector"),
 ];
+
+/// One component of a typed direction vector; the load's size comes from its magnitude field.
+fn direction_component(id: &str, label: &str) -> Field {
+    qty(id, label, "ratio", Some(0.0))
+        .shown("direction", &["vector"])
+        .help("The direction's component; the vector is scaled to the magnitude above")
+}
 
 pub(super) fn fea_commands() -> Vec<CommandDescriptor> {
     let source = |id: &str, label: &str, icon: &str, item: &str, desc: &str| {
@@ -90,7 +100,9 @@ pub(super) fn fea_commands() -> Vec<CommandDescriptor> {
             .inputs(vec![
                 pick("material", "Material", &[K::Material])
                     .help("Select the material in the Outline"),
-                picks("bodies", "Bodies", &[K::Body, K::Region]),
+                picks("bodies", "Bodies", &[K::Body, K::Region]).help(
+                    "Pick bodies in the view, or solid regions in the Outline. A body no region selects gets a new one.",
+                ),
             ])
             .edit(edit(EditOp::Set, Section::Materials).item("assign")),
         source(
@@ -158,7 +170,11 @@ pub(super) fn fea_commands() -> Vec<CommandDescriptor> {
                 qty("body_force", "Body force", "force_density", Some(1.0))
                     .shown("type", &["body_force"]),
                 choice("direction", "Direction", DIRECTIONS)
-                    .shown("type", &["force", "traction", "moment", "body_force"]),
+                    .shown("type", &["force", "traction", "moment", "body_force"])
+                    .help("An axis, the normal of the face picked in the view, or a vector"),
+                direction_component("dx", "X component"),
+                direction_component("dy", "Y component"),
+                direction_component("dz", "Z component"),
                 item_name("load_1"),
             ])
             .edit(edit(EditOp::Add, Section::Loads).item("load")),

@@ -130,7 +130,9 @@ fn a_support_block_and_a_region_by_persistent_id() {
             item: FeaItem::Region {
                 name: "picked_face".into(),
                 role: "face".into(),
-                selector: FeaRegionSelector::PersistentId("persistent-entity:sha256:ab12".into()),
+                selector: FeaRegionSelector::PersistentId(vec![
+                    "persistent-entity:sha256:ab12".into()
+                ]),
                 expect: Some("exactly_one".into()),
             },
         },
@@ -359,9 +361,29 @@ fn values_and_names_that_would_break_the_file_are_refused() {
 
 #[test]
 fn edits_round_trip_through_json() {
-    let json = r#"[{"op":"upsert","parent":[{"word":"model","name":"loaded_bracket"}],"item":{"kind":"definition","keyword":"constraint","name":"held","members":[{"kind":"block","head":"structural.fixed","settings":[{"key":"target","value":"geometry.bracket.region.hook_seat"}]}]}},{"op":"set","path":[{"word":"material","name":"steel"}],"key":["mass_density"],"value":"1 kg/m^3"},{"op":"upsert","parent":[],"item":{"kind":"region","name":"r","role":"face","selector":{"kind":"persistent_id","value":"p"}}}]"#;
+    let json = r#"[{"op":"upsert","parent":[{"word":"model","name":"loaded_bracket"}],"item":{"kind":"definition","keyword":"constraint","name":"held","members":[{"kind":"block","head":"structural.fixed","settings":[{"key":"target","value":"geometry.bracket.region.hook_seat"}]}]}},{"op":"set","path":[{"word":"material","name":"steel"}],"key":["mass_density"],"value":"1 kg/m^3"},{"op":"upsert","parent":[],"item":{"kind":"region","name":"r","role":"face","selector":{"kind":"persistent_id","value":["p"]}}}]"#;
     let edits: Vec<FeaEdit> = serde_json::from_str(json).unwrap();
     assert_eq!(edits.len(), 3);
     let out = edit(&edits[..1]);
     assert!(out.contains("    constraint held {\n        structural.fixed { target = geometry.bracket.region.hook_seat }\n    }\n"), "{out}");
+}
+
+#[test]
+fn a_region_of_several_persistent_ids_prints_a_list() {
+    let out = edit(&[FeaEdit::Upsert {
+        parent: vec![step("geometry", "bracket")],
+        item: FeaItem::Region {
+            name: "picked_faces".into(),
+            role: "face".into(),
+            selector: FeaRegionSelector::PersistentId(vec![
+                "persistent-entity:sha256:ab12".into(),
+                "persistent-entity:sha256:cd34".into(),
+            ]),
+            expect: Some("one_or_more".into()),
+        },
+    }]);
+    assert!(
+        out.contains("    region picked_faces : face { select persistent_id [\"persistent-entity:sha256:ab12\", \"persistent-entity:sha256:cd34\"]; expect one_or_more }\n"),
+        "{out}"
+    );
 }

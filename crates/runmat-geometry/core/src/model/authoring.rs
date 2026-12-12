@@ -289,7 +289,8 @@ pub enum GeometryRegionRole {
 pub enum GeometryRegionSelector {
     Name(String),
     Tag(String),
-    PersistentId(String),
+    /// One or more canonical persistent ids; the region is the union of what each selects.
+    PersistentId(Vec<String>),
     Result,
     FeatureResult(GeometryFeatureRef),
     BoundaryIntroducedBy(GeometryFeatureRef),
@@ -544,8 +545,24 @@ impl GeometryRegionSelector {
             Self::Name(value) | Self::Tag(value) | Self::GeneratedOutput(value) => {
                 token("region selector", value)
             }
-            Self::PersistentId(value) => {
-                super::PersistentEntityId::validate_analysis_selection_id(value)
+            Self::PersistentId(values) => {
+                if values.is_empty() {
+                    return Err(GeometryContractError::invalid(
+                        "region persistent id",
+                        "must name at least one id",
+                    ));
+                }
+                let mut seen = std::collections::BTreeSet::new();
+                for value in values {
+                    super::PersistentEntityId::validate_analysis_selection_id(value)?;
+                    if !seen.insert(value.as_str()) {
+                        return Err(GeometryContractError::invalid(
+                            "region persistent id",
+                            "must not repeat an id",
+                        ));
+                    }
+                }
+                Ok(())
             }
             Self::FeatureResult(reference) | Self::BoundaryIntroducedBy(reference) => {
                 token("region feature", &reference.0)
