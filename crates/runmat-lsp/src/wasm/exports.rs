@@ -468,6 +468,18 @@ pub fn design_dependencies_of(uri: String, text: String) -> Result<JsValue, JsVa
     to_js(&design_dependencies(dialect, parsed.path(), &text))
 }
 
+/// Writes structured edits (`runmat_language::fea_edit::FeaEdit`, as a JSON array) into a
+/// `.fea` study or the `.module` file a material is declared in, and returns the new text. The
+/// study editor's loads, supports, mesh and material forms write the source through this; an
+/// edit that names a missing declaration, or would not parse, fails with the reason.
+#[wasm_bindgen(js_name = "feaEdit")]
+pub fn fea_edit(path: String, text: String, edits_json: String) -> Result<String, JsValue> {
+    let edits: Vec<runmat_language::fea_edit::FeaEdit> = serde_json::from_str(&edits_json)
+        .map_err(|error| JsValue::from_str(&format!("the edit is malformed: {error}")))?;
+    runmat_language::fea_edit::apply_fea_edits(&path, &text, &edits)
+        .map_err(|error| JsValue::from_str(&error.0))
+}
+
 /// Supplies `.m` call results the host ran (`{ "<call key>": [6.58e-3] }`, or
 /// `{ "<call key>": { "error": "…" } }`), over the ones supplied before. A design document's
 /// next analysis reads them: the hover shows a value computed by an `.m` function.

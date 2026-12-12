@@ -10,6 +10,7 @@ pub mod dialect;
 pub mod doc_comment;
 pub mod document;
 pub mod edit;
+pub mod fea_edit;
 pub mod json;
 pub mod lexical;
 pub mod m_calls;
