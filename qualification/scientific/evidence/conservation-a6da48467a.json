@@ -1,0 +1,42 @@
+{
+ "schema_version": 1,
+ "name": "conservation-a6da48467a",
+ "source_revision": "a6da48467a",
+ "previous_accepted_revision": "3ee2866be9",
+ "changed_scientific_inputs": [
+  "Cargo.lock",
+  "crates/runmat-design-tools/src/cli.rs",
+  "crates/runmat-design-tools/src/exchange.rs",
+  "crates/runmat-design-tools/src/kernel.rs",
+  "crates/runmat-design-tools/src/lib.rs",
+  "crates/runmat-design-tools/src/workspace.rs",
+  "crates/runmat-design-tools/tests/tools.rs",
+  "crates/runmat-geometry/io/Cargo.toml",
+  "crates/runmat-geometry/io/src/lib.rs",
+  "crates/runmat-geometry/io/src/occt/exact_kernel.cc",
+  "crates/runmat-geometry/io/src/occt/exact_kernel.hxx",
+  "crates/runmat-geometry/io/src/occt/exact_sweep_loft.cc",
+  "crates/runmat-geometry/io/src/occt/kernel.rs",
+  "crates/runmat-geometry/io/src/occt/kernel_ffi.rs",
+  "crates/runmat-geometry/io/tests/step_import_kernel.rs",
+  "crates/runmat-geometry/wasm-host/src/cad.rs",
+  "crates/runmat-runtime/src/geometry/asset_cache.rs",
+  "crates/runmat-runtime/src/geometry/design_source.rs",
+  "crates/runmat-runtime/src/geometry/mod.rs",
+  "crates/runmat-wasm/src/api/session.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "a6da48467a",
+   "host": "local (python, no build)",
+   "method": "git diff 3ee2866be9 a6da48467a over the policy input roots: 20 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-a6da48467a",
+   "revision": "a6da48467a",
+   "result": "3ee2866be9..a6da48467a. Part import of STEP files now reads bytes through the RunMat filesystem (any letter case), keyed by content digest, and an imported body keeps exactly the faces its file gives it: op 22 skips same-domain unification for imports. That changes topology (more faces, different indices) for .part STEP imports whose same-surface faces used to merge. There's also a geometry asset cache and an import deadline. None of the qualified cohorts imports a STEP file. typed_fea_geometry_cli, the driver_replacement_tests and runtime_scale have no STEP input. cad_airliner_drawing compiles the text-defined airliner parts (aircraft_text::files()) with no .step/.stp, so the wasm host's step_imports map is empty as before. The topology change does affect runmat-examples studies whose .part imports STEP; the final 0.7.5 fresh re-measure and example checks cover those. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "3ee2866be9..a6da48467a. Part import of STEP files now reads bytes through the RunMat filesystem (any letter case), keyed by content digest, and an imported body keeps exactly the faces its file gives it: op 22 skips same-domain unification for imports. That changes topology (more faces, different indices) for .part STEP imports whose same-surface faces used to merge. There's also a geometry asset cache and an import deadline. None of the qualified cohorts imports a STEP file. typed_fea_geometry_cli, the driver_replacement_tests and runtime_scale have no STEP input. cad_airliner_drawing compiles the text-defined airliner parts (aircraft_text::files()) with no .step/.stp, so the wasm host's step_imports map is empty as before. The topology change does affect runmat-examples studies whose .part imports STEP; the final 0.7.5 fresh re-measure and example checks cover those. The measurements on 1dd596831d stand."
+}

@@ -6,8 +6,8 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "0762052c65a8f5408bd7adb2d01ba9e469cf65e444170a7892c12017c986001c",
-  "files": 27865,
+  "sha256": "a2c01c38916ae8310fbe3ae5c4c55e2551af162c9af31884af189d234b8a8578",
+  "files": 27867,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "cohorts": [
@@ -27,9 +27,9 @@
    "after": [
     "100644",
     "blob",
-    "a46cd81aaaca755cb971287e66585f9dc2691a82"
+    "0b34da1155032bd70509e4abe36cc5e7375de10e"
    ],
-   "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
+   "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change. Then: a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Dependency wiring for the import path; no solver crate changes."
   },
   {
    "path": "Cargo.toml",
@@ -692,6 +692,76 @@
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
   },
   {
+   "path": "crates/runmat-design-tools/src/cli.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b367e1814e6d5ef27e0b4fdddb0842963097e340"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f53f240ce2a5cd4f9d6c9195f406306d323590b7"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/exchange.rs",
+   "before": [
+    "100644",
+    "blob",
+    "647896c1d69eb5d122a422c3f80d1261ead3fa25"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "d05328b4b807a0c9c0248bce7656ef09e6a43f87"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/kernel.rs",
+   "before": [
+    "100644",
+    "blob",
+    "d0176c2e8e98c27e115447c26f1722e33cf5371c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "fb06ef81a392d448f440d5e0154137398972bd93"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/lib.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ff2285997ea615729004906d4681ca5860426f26"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "810b964c412c6d2d3f86df59c7301fb7c5c6184f"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/workspace.rs",
+   "before": [
+    "100644",
+    "blob",
+    "0d6350128aa40500b2c85984f4d6c1baa3b94833"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8cf352eafa958ad90fee7d4e3ccfd9b3ce260dc6"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
+  },
+  {
    "path": "crates/runmat-design-tools/tests/action_matrix/README.md",
    "before": [
     "100644",
@@ -718,6 +788,20 @@
     "460cded5766517be1362026aa64154f245240a4b"
    ],
    "reason": "dc85d8c2c2: docs snippet test reads list-indented fences; test code only."
+  },
+  {
+   "path": "crates/runmat-design-tools/tests/tools.rs",
+   "before": [
+    "100644",
+    "blob",
+    "507eea715692961a15b0ae8fc9624852d563c0db"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a74ae30669b7f799dd8421706b270bf59c7d042e"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Test code only."
   },
   {
    "path": "crates/runmat-execution-artifact/Cargo.toml",
@@ -953,9 +1037,9 @@
    "after": [
     "100644",
     "blob",
-    "eb6b6619fdfc11f9f9acdf4b3362cc941b638d56"
+    "62cbbd5d3388aac79bde9698bcaf0889ee301b3d"
    ],
-   "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
+   "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change. Then: a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Dependency wiring for the import path; no solver crate changes."
   },
   {
    "path": "crates/runmat-geometry/io/build.rs",
@@ -986,6 +1070,20 @@
    "reason": "d5ea7fca23: STEP placeholder names (empty or NONE, any case, trimmed) are treated as absent. Text summary skips them; geometry untouched."
   },
   {
+   "path": "crates/runmat-geometry/io/src/lib.rs",
+   "before": [
+    "100644",
+    "blob",
+    "5e4b76bd9bb97d581c91b57c030f9c1ef2e76403"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "cdf7bb2be78d5c99393a31f1f9819aaa67c5caac"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
+  },
+  {
    "path": "crates/runmat-geometry/io/src/occt/exact_extend.cc",
    "before": [
     "100644",
@@ -1012,6 +1110,34 @@
     "437620d76453429e1b8512b1a29d7658fd71d918"
    ],
    "reason": "e8475572df: local near renamed nearest; no behavior change."
+  },
+  {
+   "path": "crates/runmat-geometry/io/src/occt/exact_kernel.cc",
+   "before": [
+    "100644",
+    "blob",
+    "61d14765cb5a26d3582069ad2251ed28b0e1c804"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7dd6bd3154bd4ace43c1d187b1a53e8b967e859f"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
+  },
+  {
+   "path": "crates/runmat-geometry/io/src/occt/exact_kernel.hxx",
+   "before": [
+    "100644",
+    "blob",
+    "b7050f1c77cf5b91b19a8735704b54cab29d4cce"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "65850b17f83560896ce2677452715c0b8de018a1"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
   },
   {
    "path": "crates/runmat-geometry/io/src/occt/exact_names.cc",
@@ -1065,9 +1191,37 @@
    "after": [
     "100644",
     "blob",
-    "3480710ee53622ea907580ff8897b1df1a3deaf0"
+    "564e3b00792c3b5b503b83eb25c2b6f276248219"
    ],
-   "reason": "d5ea7fca23: STEP placeholder names (empty or NONE, any case, trimmed) are treated as absent. Include only."
+   "reason": "d5ea7fca23: STEP placeholder names (empty or NONE, any case, trimmed) are treated as absent. Include only. Then: a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
+  },
+  {
+   "path": "crates/runmat-geometry/io/src/occt/kernel.rs",
+   "before": [
+    "100644",
+    "blob",
+    "989d3205ea2c8d930bc89a758fb32404d851c6fb"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "b053af80688cffed5a85a9a2058f520501783ce5"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
+  },
+  {
+   "path": "crates/runmat-geometry/io/src/occt/kernel_ffi.rs",
+   "before": [
+    "100644",
+    "blob",
+    "1ddd7421c84081c8d913e03f5a58853577623791"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8de2b3737fa617a19a5719d7a20c7e2efae72109"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
   },
   {
    "path": "crates/runmat-geometry/io/src/occt/occt_bridge.cc",
@@ -1116,6 +1270,16 @@
     "be8c07a4c7e964de6b451a5dbd2a6915ada41e0e"
    ],
    "reason": "d5ea7fca23: new synthetic placeholder-names fixture, generator and test; test code only."
+  },
+  {
+   "path": "crates/runmat-geometry/io/tests/step_import_kernel.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "cf5137c03d9e44080ec6f530d6bec1726d26ae38"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Test code only."
   },
   {
    "path": "crates/runmat-geometry/io/tests/step_placeholder_names.rs",
@@ -1168,6 +1332,20 @@
     "e31177a3b9cfe96b5447e8986324198a071e3fe8"
    ],
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
+  },
+  {
+   "path": "crates/runmat-geometry/wasm-host/src/cad.rs",
+   "before": [
+    "100644",
+    "blob",
+    "52f81f39768db05f313f04724b5b9a644c6b0f86"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a6da55b873af0554f1a6d7c67bc85b8b3fd8792b"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
   },
   {
    "path": "crates/runmat-hir/Cargo.toml",
@@ -1828,6 +2006,30 @@
    "reason": "e821028aa3: Project inspection RootFolder uses ordinary_host_path, which changes only Windows verbatim (\\\\?\\) paths; identical on the Linux/macOS measurement hosts; no cohort reaches MATLAB Project inspection."
   },
   {
+   "path": "crates/runmat-runtime/src/geometry/asset_cache.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "6c45b7b5d6736525e1e4cd293d41c7148479f2e4"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
+  },
+  {
+   "path": "crates/runmat-runtime/src/geometry/design_source.rs",
+   "before": [
+    "100644",
+    "blob",
+    "058736fd75be5c99cf6ba460fb168fc0f29930ff"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "4501b4d9456768508cea8af959423a22d6867d56"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
+  },
+  {
    "path": "crates/runmat-runtime/src/geometry/mod.rs",
    "before": [
     "100644",
@@ -1837,9 +2039,9 @@
    "after": [
     "100644",
     "blob",
-    "3420f21edf06c014070d07dd7a4c5d2c64e45ea2"
+    "09ef4c16298a4a2a50111332b22f3fa6a0601153"
    ],
-   "reason": "d5ea7fca23: display labels for repeated CAD body names (region names unchanged) and tests; display only."
+   "reason": "d5ea7fca23: display labels for repeated CAD body names (region names unchanged) and tests; display only. Then: a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
   },
   {
    "path": "crates/runmat-runtime/src/geometry/tests.rs",
@@ -2204,6 +2406,20 @@
    "reason": "cb7cfc500c: browser name for the new denial; not in any cohort's binary path."
   },
   {
+   "path": "crates/runmat-wasm/src/api/session.rs",
+   "before": [
+    "100644",
+    "blob",
+    "8dc368bb3db5bb3ca11da7ee1ace9aafc4f2ddf2"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "86df87bc4c50def4a9fc7721cea607eb78aed76f"
+   ],
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
+  },
+  {
    "path": "crates/runmat-workspace-contracts/Cargo.toml",
    "before": [
     "100644",
@@ -2290,7 +2506,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-803decc0ee.json",
    "sha256": "e42289756ffd96e88c1e9f66c10ab533792d2104d52a3b8c2fab7625b970eedb"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-a6da48467a.json",
+   "sha256": "6f69cc36e96e0a0b3f3c0f4d323b6c99e74f8487db65f47d0a488ab037763f28"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand. Also conserved across 56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure."
+ "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand. Also conserved across 56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 3ee2866be9..a6da48467a. Part import of STEP files now reads bytes through the RunMat filesystem (any letter case), keyed by content digest, and an imported body keeps exactly the faces its file gives it: op 22 skips same-domain unification for imports. That changes topology (more faces, different indices) for .part STEP imports whose same-surface faces used to merge. There's also a geometry asset cache and an import deadline. None of the qualified cohorts imports a STEP file. typed_fea_geometry_cli, the driver_replacement_tests and runtime_scale have no STEP input. cad_airliner_drawing compiles the text-defined airliner parts (aircraft_text::files()) with no .step/.stp, so the wasm host's step_imports map is empty as before. The topology change does affect runmat-examples studies whose .part imports STEP; the final 0.7.5 fresh re-measure and example checks cover those. The measurements on 1dd596831d stand."
 }
