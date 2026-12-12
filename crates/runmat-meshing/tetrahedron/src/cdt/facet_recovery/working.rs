@@ -15,6 +15,20 @@ pub(super) struct FacetRecoveryWorking {
     pub(super) segments: Vec<crate::cdt::DelaunayRecoveredSegment>,
     steiner_node_identities: Vec<StableDigest>,
     recovery_passes: u32,
+    /// Segment splits recorded while an [`Self::atomic`] scope is open, oldest first. A rollback
+    /// undoes the entries its scope added instead of restoring copies of the whole inventory.
+    split_journal: Vec<RecordedSplit>,
+    atomic_depth: u32,
+}
+
+/// One segment split recorded inside an atomic scope.
+struct RecordedSplit {
+    segment_index: usize,
+    /// The node's position in the segment chain after the split.
+    position: usize,
+    identity: StableDigest,
+    /// Whether the split added the identity to the sorted Steiner inventory.
+    new_steiner: bool,
 }
 
 impl FacetRecoveryWorking {
@@ -25,6 +39,8 @@ impl FacetRecoveryWorking {
             segments: source.segments.clone(),
             steiner_node_identities: source.steiner_node_identities.clone(),
             recovery_passes: source.recovery_passes,
+            split_journal: Vec::new(),
+            atomic_depth: 0,
         }
     }
 
@@ -40,6 +56,10 @@ impl FacetRecoveryWorking {
             &mut FacetRecoveryWork<'_>,
         ) -> Result<T, DelaunayFacetRecoveryError>,
     ) -> Result<T, DelaunayFacetRecoveryError> {
+        debug_assert_eq!(
+            self.atomic_depth, 0,
+            "canonical providers run outside atomic scopes"
+        );
         let topology = match self.canonical.take() {
             Some(topology) => topology,
             None => self
@@ -98,18 +118,36 @@ impl FacetRecoveryWorking {
         // The body edits only the working topology, so the retained canonical form is not needed
         // inside it and is valid again after a rollback.
         let canonical = self.canonical.take();
-        let segments = self.segments.clone();
-        let steiner_node_identities = self.steiner_node_identities.clone();
+        let journal_start = self.split_journal.len();
         let nodes_before = self.topology.nodes().len();
+        self.atomic_depth += 1;
         self.topology.begin_detached_trial();
         let outcome = body(self);
         let keep = matches!(outcome, Ok((_, true)));
         self.topology.finish_detached_trial(keep);
-        if !keep {
+        self.atomic_depth -= 1;
+        if keep {
+            if self.atomic_depth == 0 {
+                self.split_journal.clear();
+            }
+        } else {
             debug_assert_eq!(self.topology.nodes().len(), nodes_before);
             self.canonical = canonical;
-            self.segments = segments;
-            self.steiner_node_identities = steiner_node_identities;
+            // Undo newest first, so every recorded position is the one the split produced.
+            while self.split_journal.len() > journal_start {
+                let split = self
+                    .split_journal
+                    .pop()
+                    .expect("journal entry above the scope start");
+                self.segments[split.segment_index]
+                    .nodes
+                    .remove(split.position);
+                if split.new_steiner {
+                    if let Ok(index) = self.steiner_node_identities.binary_search(&split.identity) {
+                        self.steiner_node_identities.remove(index);
+                    }
+                }
+            }
         }
         outcome.map(|(result, _)| result)
     }
@@ -120,6 +158,10 @@ impl FacetRecoveryWorking {
         interval_index: usize,
         node: crate::cdt::DelaunayRecoveredSegmentNode,
     ) -> Result<(), DelaunayFacetRecoveryError> {
+        let new_steiner = self
+            .steiner_node_identities
+            .binary_search(&node.identity)
+            .is_err();
         crate::cdt::segment_recovery::record_recovered_segment_split_on(
             &mut self.segments,
             &mut self.steiner_node_identities,
@@ -127,7 +169,16 @@ impl FacetRecoveryWorking {
             interval_index,
             node,
         )
-        .map_err(super::segment_error)
+        .map_err(super::segment_error)?;
+        if self.atomic_depth > 0 {
+            self.split_journal.push(RecordedSplit {
+                segment_index,
+                position: interval_index + 1,
+                identity: node.identity,
+                new_steiner,
+            });
+        }
+        Ok(())
     }
 
     pub(super) fn steiner_node_count(&self) -> usize {

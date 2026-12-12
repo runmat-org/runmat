@@ -315,9 +315,11 @@ pub(in crate::cdt) fn record_recovered_segment_split_on(
         ));
     }
     segment.nodes.insert(interval_index + 1, node);
-    steiner_node_identities.push(node.identity);
-    steiner_node_identities.sort_unstable();
-    steiner_node_identities.dedup();
+    // The inventory is strictly ascending (recovery validation requires it), so a binary-search
+    // insert keeps it sorted and duplicate-free without re-sorting the whole list per split.
+    if let Err(index) = steiner_node_identities.binary_search(&node.identity) {
+        steiner_node_identities.insert(index, node.identity);
+    }
     Ok(())
 }
 

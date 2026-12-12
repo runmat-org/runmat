@@ -209,22 +209,20 @@ pub(super) enum PatchAdmission {
     CanonicalDeclines,
 }
 
+/// Whether the observed edit removed a recovered segment edge. `protected_edges` is the sorted,
+/// duplicate-free inventory of segment intervals, so each removed edge is looked up in it
+/// instead of scanning every interval per candidate cavity.
 fn segment_edge_removed(
     observed: &crate::cdt::mutation::EdgeChangeObserver<'_>,
     protected_edges: &[[StableDigest; 2]],
 ) -> Result<bool, DelaunayFacetRecoveryError> {
+    debug_assert!(protected_edges.windows(2).all(|pair| pair[0] < pair[1]));
     let mut checkpoint = || Ok::<(), DelaunayFacetRecoveryError>(());
     let removed = observed.removed_edge_candidates(&mut checkpoint)?;
-    if removed.is_empty() {
-        return Ok(false);
-    }
-    Ok(protected_edges.iter().any(|edge| {
-        let [Some(first), Some(second)] = edge.map(|identity| observed.node_index(identity)) else {
-            return false;
-        };
-        let mut key = [first, second];
-        key.sort_unstable();
-        removed.contains(&key) && !observed.has_edge(key)
+    Ok(removed.into_iter().any(|key| {
+        let mut edge = key.map(|index| observed.nodes[index as usize].identity);
+        edge.sort_unstable();
+        protected_edges.binary_search(&edge).is_ok() && !observed.has_edge(key)
     }))
 }
 
