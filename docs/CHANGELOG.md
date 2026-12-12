@@ -6,7 +6,7 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
 
 _December 11, 2026_
 
-RunMat 0.7.4 fixes problems found in 0.7.3: quadratic meshes that failed after an earlier study in the same session, studies that couldn't find parts imported from a sibling or parent folder, a buckling study that ran for over half an hour, and CLI runs that blamed sign-in when the selected organization was the problem. Desktop and the command line on every platform now ship the same OpenCASCADE build.
+RunMat 0.7.4 fixes a problem found in 0.7.3: quadratic meshes that failed after an earlier study in the same session. It also fixes studies that couldn't find parts imported from a sibling or parent folder, a buckling study that ran for over half an hour, and CLI runs that blamed sign-in when the selected organization was the problem. Desktop and the command line on every platform now ship the same OpenCASCADE build.
 
 ### Simulation
 
