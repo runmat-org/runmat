@@ -122,8 +122,9 @@ pub(crate) fn single_output_bodies(doc: &PartDocument, display: &PartDisplay) ->
     }
 }
 
-/// The products a regenerated part exports as. A part with one output (or none) is one product
-/// named `name` (or its output's `label`). A part with several outputs (a block and the fluid
+/// The products a regenerated part exports as. A part with one output is one product named by
+/// the output's `label` or identifier, so a study selects the body by the output's name; a part
+/// with no output is one product named `name`. A part with several outputs (a block and the fluid
 /// that fills its passages) is one product per output, named by its `label` or identifier and
 /// holding the output's body; bodies no output claims stay under `name`.
 fn groups(doc: &PartDocument, display: &PartDisplay, name: &str) -> Vec<Group> {
@@ -137,7 +138,7 @@ fn groups(doc: &PartDocument, display: &PartDisplay, name: &str) -> Vec<Group> {
         let output = doc.parts.first();
         return vec![Group {
             name: output
-                .and_then(|o| o.label.clone())
+                .map(|o| o.label.clone().unwrap_or_else(|| o.name.to_string()))
                 .unwrap_or_else(|| name.to_owned()),
             material: material(output),
             bodies: single_output_bodies(doc, display),

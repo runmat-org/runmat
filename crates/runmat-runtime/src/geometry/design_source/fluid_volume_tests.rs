@@ -1,6 +1,7 @@
 //! A steady internal-flow study on a part's `fluid_volume`: the synthetic manifold in
-//! `tests/fixtures/fluid_manifold` regenerates on OCCT, its ports and wetted walls travel as
-//! named faces, and the study that selects the coolant cell region and those faces by name checks.
+//! `tests/fixtures/fluid_manifold` regenerates on OCCT, its coolant body travels under its
+//! output's name and its ports and wetted walls as named faces, and the study that selects them
+//! by name checks with no errors.
 
 use super::read_design_geometry;
 
@@ -21,6 +22,11 @@ fn a_steady_flow_study_on_the_manifold_fluid_volume_checks() {
             "the {region} region names its faces"
         );
     }
-    crate::analysis::check_fea_path(&dir.path().join("steady_flow.fea"))
+    assert!(
+        text.contains("PRODUCT('coolant'"),
+        "the fluid body travels under its output's name"
+    );
+    let program = crate::analysis::check_fea_path(&dir.path().join("steady_flow.fea"))
         .expect("the steady flow study on the fluid volume checks");
+    assert!(program.is_valid(), "{:#?}", program.diagnostics);
 }

@@ -34,6 +34,10 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
 
 * `fluid_volume` turns the cavity that solids enclose into a solid body for a flow study. Cap each opening with a `surface.planar` or `surface.fill` body; the feature keeps the space inside the caps and outside the solids, names each cap's face as a port (`port_A`, `port_B`, …) and the rest as the wetted walls. A leak names the uncapped opening, several cavities ask for a seed point, and a cap that misses its opening or cuts through a solid says where. **Simulate › Fluid volume** writes the feature, an output for the fluid body and the port and wall regions, and reports the volume. See [Fluid volumes](https://runmat.com/docs/mcad/part/features#fluid-volumes).
 
+#### Fixed
+
+* A part with one output exports its body under the output's name, or its `label`, as [Regions and publish](https://runmat.com/docs/mcad/part/regions-and-publish) describes. A study selects the body by that name. Before, the body took the part's name.
+
 ### Documentation
 
 * A new guide, [Internal flow through a STEP assembly](https://runmat.com/docs/simulation/guides/internal-flow-from-step), sets up a steady coolant flow study from a STEP file: import, caps, the fluid volume, named ports and walls, and the coolant's properties written into your own `.module` with their source cited. Temperature-dependent property tables are planned.
