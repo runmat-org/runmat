@@ -10,6 +10,13 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
 
 * RunMat Model Language (RML) is now called Engineering Model Language (EML). The files, the syntax and the diagnostic codes are unchanged. `.m` files stay MATLAB syntax and are not EML files.
 
+### STEP import
+
+#### Fixed
+
+* A STEP file that stores `NONE` as a placeholder name no longer shows faces, edges or bodies called "NONE". They are treated as unnamed: bodies are listed as Body 1, Body 2 and so on, in place of "Solid".
+* Picking a body selects that one body, not every body in the file.
+
 ### Simulation
 
 #### Added
