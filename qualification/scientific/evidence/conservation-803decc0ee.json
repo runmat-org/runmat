@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "name": "conservation-803decc0ee",
+ "source_revision": "803decc0ee",
+ "previous_accepted_revision": "a305e33e07",
+ "changed_scientific_inputs": [
+  "crates/runmat-types/src/physical/materials/catalog/fluids.rs",
+  "crates/runmat-types/src/physical/materials/catalog/mod.rs",
+  "crates/runmat-types/src/physical/materials/citations.rs",
+  "crates/runmat-types/src/physical/materials/fluid.rs",
+  "crates/runmat-types/src/physical/materials/fluid_tests.rs",
+  "crates/runmat-types/src/physical/materials/mod.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "803decc0ee",
+   "host": "local (python, no build)",
+   "method": "git diff a305e33e07 803decc0ee over the policy input roots: 6 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-803decc0ee",
+   "revision": "803decc0ee",
+   "result": "a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure."
+  }
+ ],
+ "review": "a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure."
+}
