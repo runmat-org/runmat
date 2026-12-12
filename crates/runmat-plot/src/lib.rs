@@ -73,7 +73,7 @@ pub use geometry_scene::{
     GeometryScenePickResult, GeometryScenePresentation, GeometrySceneProjection,
     GeometrySceneRegion, GeometrySceneRegionAnnotation, GeometrySceneRegionColor,
     GeometrySceneRegionSummary, GeometrySceneTopologySelection, GeometrySceneTriangleRange,
-    ViewOverlayItem, ViewOverlayLayer, ViewOverlayPick,
+    ViewOverlayItem, ViewOverlayLayer, ViewOverlayPick, CAD_BODY_REGION_TAG,
 };
 pub use plots::{
     project_figure_for_persistence, AreaPlot, AxesGridCell, ContourFillPlot, ContourPlot, Figure,

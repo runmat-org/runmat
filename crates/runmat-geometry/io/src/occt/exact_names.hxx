@@ -63,6 +63,15 @@ private:
 
 std::string exact_label_name(const TDF_Label& label);
 
+// A common exporter writes the placeholder name NONE on almost every STEP entity (faces, bounds,
+// directions, solids). A STEP name is absent when, trimmed, it is empty or NONE in any case;
+// every other name is the author's and is kept as written.
+bool is_absent_step_name(const std::string& name);
+
+// Removes absent names (see `is_absent_step_name`) from every label of a document read from
+// STEP, so labels fall back to the generated names unnamed geometry gets.
+void forget_absent_step_names(const TDF_Label& root);
+
 void append_names(rust::Vec<rust::String>& destination, const std::vector<std::string>& names);
 
 } // namespace occt_backend

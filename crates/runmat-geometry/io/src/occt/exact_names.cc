@@ -3,6 +3,7 @@
 
 #include <TCollection_AsciiString.hxx>
 #include <TCollection_ExtendedString.hxx>
+#include <TDF_ChildIterator.hxx>
 #include <TDF_LabelSequence.hxx>
 #include <TColStd_HSequenceOfExtendedString.hxx>
 #include <TDataStd_Name.hxx>
@@ -57,6 +58,40 @@ std::vector<std::string> label_layers(const Handle(XCAFDoc_LayerTool)& layers,
 }
 
 } // namespace
+
+bool is_absent_step_name(const std::string& name) {
+  const std::string value = trimmed(name);
+  if (value.empty()) {
+    return true;
+  }
+  static const char placeholder[] = "NONE";
+  if (value.size() != sizeof(placeholder) - 1) {
+    return false;
+  }
+  for (std::size_t index = 0; index < value.size(); ++index) {
+    if (std::toupper(static_cast<unsigned char>(value[index])) != placeholder[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void forget_absent_step_names(const TDF_Label& root) {
+  if (root.IsNull()) {
+    return;
+  }
+  std::vector<TDF_Label> absent;
+  for (TDF_ChildIterator child(root, Standard_True); child.More(); child.Next()) {
+    Handle(TDataStd_Name) name;
+    if (child.Value().FindAttribute(TDataStd_Name::GetID(), name) && !name.IsNull() &&
+        is_absent_step_name(utf8(name->Get()))) {
+      absent.push_back(child.Value());
+    }
+  }
+  for (TDF_Label& label : absent) {
+    label.ForgetAttribute(TDataStd_Name::GetID());
+  }
+}
 
 std::string exact_label_name(const TDF_Label& label) {
   if (label.IsNull()) {

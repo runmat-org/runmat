@@ -7,6 +7,7 @@
 
 #include "runmat-geometry-io/src/occt/kernel_ffi.rs.h"
 #include "exact_kernel.hxx"
+#include "exact_names.hxx"
 
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Common.hxx>
@@ -659,6 +660,8 @@ Handle(TDocStd_Document) read_step(const std::string& path) {
   reader.SetColorMode(Standard_True);
   if (reader.ReadFile(path.c_str()) != IFSelect_RetDone) fail("the STEP file cannot be read: " + path);
   if (!reader.Transfer(doc)) fail("the STEP file's shapes cannot be transferred: " + path);
+  // Placeholder names (NONE, blank) are absent: products and faces take their generated names.
+  runmat_geometry_io::occt_backend::forget_absent_step_names(doc->Main());
   return doc;
 }
 std::string label_name(const TDF_Label& l) {

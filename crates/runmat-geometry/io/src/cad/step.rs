@@ -144,11 +144,18 @@ fn parse_product_labels(text: &str) -> Vec<String> {
         if !upper.contains("=PRODUCT(") {
             continue;
         }
-        if let Some(label) = first_quoted_value(line) {
+        if let Some(label) = first_quoted_value(line).filter(|label| !is_absent_step_name(label)) {
             labels.push(label);
         }
     }
     labels
+}
+
+/// A common exporter writes the placeholder name `NONE` on almost every STEP entity. A STEP name
+/// is absent when, trimmed, it is empty or `NONE` in any case; every other name is kept.
+pub(crate) fn is_absent_step_name(name: &str) -> bool {
+    let name = name.trim();
+    name.is_empty() || name.eq_ignore_ascii_case("NONE")
 }
 
 fn parse_material_evidence(text: &str) -> Vec<MaterialEvidence> {
@@ -209,6 +216,17 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(codes.contains(&"CAD_METADATA_PRODUCT_COUNT"));
         assert!(codes.contains(&"CAD_METADATA_MATERIAL_EVIDENCE_COUNT"));
+    }
+
+    #[test]
+    fn placeholder_product_names_are_absent() {
+        let text = "ISO-10303-21;\nHEADER;\nFILE_NAME('Assembly_A');\nENDSEC;\nDATA;\n#10=PRODUCT('NONE','',(#1));\n#11=PRODUCT(' none ','',(#1));\n#12=PRODUCT('Bracket_A','',(#1));\n#13=PRODUCT('NONE-2','',(#1));\nENDSEC;\nEND-ISO-10303-21;\n";
+        let summary = parse_step_summary("/fixtures/assy.step", text).expect("parse");
+        let names: Vec<_> = summary.regions.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["Bracket_A", "NONE-2"]);
+        assert!(super::is_absent_step_name(""));
+        assert!(super::is_absent_step_name("None"));
+        assert!(!super::is_absent_step_name("NONE end"));
     }
 
     #[test]

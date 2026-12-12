@@ -25,12 +25,20 @@ fn pick_index_returns_region_for_triangle() {
         vec![0, 1, 2],
         material,
     )
-    .with_regions(vec![GeometrySceneRegion::new(
-        "face_a",
-        Some("Face A".to_string()),
-        Some("cad-face".to_string()),
-        vec![GeometrySceneTriangleRange::new(0, 1)],
-    )]);
+    .with_regions(vec![
+        GeometrySceneRegion::new(
+            "face_a",
+            Some("Face A".to_string()),
+            Some("cad-face".to_string()),
+            vec![GeometrySceneTriangleRange::new(0, 1)],
+        ),
+        GeometrySceneRegion::new(
+            "body_a",
+            Some("Screw (2)".to_string()),
+            Some(CAD_BODY_REGION_TAG.to_string()),
+            vec![GeometrySceneTriangleRange::new(0, 1)],
+        ),
+    ]);
     let scene = GeometryScene::new("scene", 1, vec![chunk]);
     let index = GeometryScenePickIndex::build(&scene);
     let mut camera = Camera::new();
@@ -53,6 +61,9 @@ fn pick_index_returns_region_for_triangle() {
     });
     let hit = hit.expect("center ray should hit the triangle");
     assert_eq!(hit.region_id, Some("face_a".to_string()));
+    // The body that holds the face comes with it, so a body selection takes that body whole.
+    assert_eq!(hit.body_region_id.as_deref(), Some("body_a"));
+    assert_eq!(hit.body_region_label.as_deref(), Some("Screw (2)"));
     assert_eq!(hit.vertex_indices, [0, 1, 2]);
     assert!((hit.barycentric_coordinates.iter().sum::<f32>() - 1.0).abs() < 1.0e-5);
     // The face's normal comes with the pick, so two face picks give the angle between them.

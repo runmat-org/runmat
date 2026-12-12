@@ -1005,6 +1005,7 @@ pub fn geometry_preview_scene(
 
     let triangles_per_chunk = options.triangles_per_chunk.max(1);
     let cad_presentation = options.presentation == GeometryPreviewPresentation::Cad;
+    let body_labels = cad_body_display_labels(asset);
     let mut chunks = Vec::new();
 
     for (mesh_index, surface_mesh) in asset.surface_meshes.iter().enumerate() {
@@ -1138,6 +1139,7 @@ pub fn geometry_preview_scene(
                 .collect::<Vec<_>>();
             let regions = geometry_scene_regions_for_surface_chunk(
                 asset,
+                &body_labels,
                 &surface_mesh.mesh_id,
                 chunk_start_triangle,
                 triangles.len(),
@@ -1676,9 +1678,40 @@ fn geometry_scene_id(asset: &GeometryAsset) -> String {
     )
 }
 
+/// The labels the viewer shows for CAD bodies that share a name: every occurrence of a repeated
+/// part (or every body of one product) reads its name and its place among them, "Screw (2)", so
+/// each one can be told apart. Region names stay as authored, so `select name` still matches
+/// them all; a body with a unique name has no entry and reads its name.
+#[cfg(feature = "plot-core")]
+fn cad_body_display_labels(asset: &GeometryAsset) -> BTreeMap<&str, String> {
+    let bodies = || {
+        asset
+            .regions
+            .iter()
+            .filter(|region| region.tag.as_deref() == Some("cad_body"))
+    };
+    let mut counts = BTreeMap::<&str, usize>::new();
+    for body in bodies() {
+        *counts.entry(body.name.as_str()).or_default() += 1;
+    }
+    let mut seen = BTreeMap::<&str, usize>::new();
+    bodies()
+        .filter(|body| counts[body.name.as_str()] > 1)
+        .map(|body| {
+            let occurrence = seen.entry(body.name.as_str()).or_default();
+            *occurrence += 1;
+            (
+                body.region_id.as_str(),
+                format!("{} ({occurrence})", body.name),
+            )
+        })
+        .collect()
+}
+
 #[cfg(feature = "plot-core")]
 fn geometry_scene_regions_for_surface_chunk(
     asset: &GeometryAsset,
+    body_labels: &BTreeMap<&str, String>,
     mesh_id: &str,
     chunk_start_triangle: usize,
     chunk_triangle_count: usize,
@@ -1721,9 +1754,13 @@ fn geometry_scene_regions_for_surface_chunk(
                 .regions
                 .iter()
                 .find(|region| region.region_id == mapping.region_id);
+            let label = body_labels
+                .get(mapping.region_id.as_str())
+                .cloned()
+                .or_else(|| region.map(|region| region.name.clone()));
             Some(runmat_plot::GeometrySceneRegion::new(
                 mapping.region_id.clone(),
-                region.map(|region| region.name.clone()),
+                label,
                 region.and_then(|region| region.tag.clone()),
                 triangle_ranges,
             ))

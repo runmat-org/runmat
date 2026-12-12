@@ -201,7 +201,7 @@ impl ExactSelectionProjection {
                 mappings.push(projected);
             }
         }
-        for (entity, ordinals) in &self.solids {
+        for (solid_index, (entity, ordinals)) in self.solids.iter().enumerate() {
             let mut by_mesh: BTreeMap<String, Vec<EntityIdRange>> = BTreeMap::new();
             for ordinal in ordinals {
                 for mapping in source_ranges.get(ordinal).into_iter().flatten() {
@@ -233,7 +233,7 @@ impl ExactSelectionProjection {
                 .cloned();
             // A body takes its own authored name, else its product's, else its occurrence's when
             // the product is unnamed, as the exact import names solids (`select name` resolves
-            // the same either way).
+            // the same either way). An unnamed body reads "Body N", its place among the solids.
             let product = owner_path
                 .iter()
                 .find(|label| label.label_entry == key)
@@ -248,7 +248,7 @@ impl ExactSelectionProjection {
                 .or(label.as_ref())
                 .filter(|label| !label.name.is_empty())
                 .map(|label| label.name.clone())
-                .unwrap_or_else(|| "Solid".into());
+                .unwrap_or_else(|| format!("Body {}", solid_index + 1));
             let ownership = label.map(|label| runmat_geometry_core::CadRegionOwnership {
                 owner_path: vec![label.clone()],
                 label: Some(label),
@@ -456,7 +456,7 @@ mod tests {
         assert_eq!(ownership.face_id, Some(0));
         assert_eq!(ownership.label, None);
         assert!(ownership.owner_path.is_empty());
-        assert_eq!(asset.regions[1].name, "Solid");
+        assert_eq!(asset.regions[1].name, "Body 1");
         assert_eq!(asset.regions[1].cad_ownership, None);
     }
 }

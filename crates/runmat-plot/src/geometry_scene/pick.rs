@@ -52,6 +52,13 @@ pub struct GeometryScenePickResult {
     /// Empty for edge and point picks and for instanced placements.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub face_triangles: Vec<f32>,
+    /// The CAD body (solid or assembly occurrence) that holds the hit triangle: its region ID,
+    /// which a body selection highlights whole, and its label. Unset when the scene names no
+    /// bodies, and for instanced placements.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_region_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_region_label: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -95,6 +102,7 @@ impl GeometryScenePickIndex {
                 let c = Vec3::from_array(c.position);
                 let bounds = triangle_bounds(a, b, c);
                 let region = chunk.region_for_triangle(triangle_index as u32);
+                let body = chunk.body_region_for_triangle(triangle_index as u32);
                 triangles.push(IndexedTriangle {
                     a,
                     b,
@@ -109,6 +117,8 @@ impl GeometryScenePickIndex {
                     region_id: region.map(|item| item.region_id.clone()),
                     region_label: region.and_then(|item| item.label.clone()),
                     region_tag: region.and_then(|item| item.tag.clone()),
+                    body_region_id: body.map(|item| item.region_id.clone()),
+                    body_region_label: body.and_then(|item| item.label.clone()),
                     owner_node_ids: chunk.owner_node_ids.clone(),
                     pick_last: chunk.pick_last,
                 });
@@ -271,6 +281,8 @@ impl GeometryScenePickIndex {
                 .map(|n| n.to_array()),
             owner_node_ids: triangle.owner_node_ids.clone(),
             face_triangles: Vec::new(),
+            body_region_id: triangle.body_region_id.clone(),
+            body_region_label: triangle.body_region_label.clone(),
         })
     }
 
@@ -653,6 +665,8 @@ struct IndexedTriangle {
     region_id: Option<String>,
     region_label: Option<String>,
     region_tag: Option<String>,
+    body_region_id: Option<String>,
+    body_region_label: Option<String>,
     owner_node_ids: Vec<String>,
     pick_last: bool,
 }
