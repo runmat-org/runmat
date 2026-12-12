@@ -1,0 +1,42 @@
+{
+ "schema_version": 1,
+ "name": "conservation-778c8cc39d",
+ "source_revision": "778c8cc39d",
+ "previous_accepted_revision": "c38805f536",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/language/src/semantic/geometry/command.rs",
+  "crates/runmat-analysis/language/tests/geometry_features.rs",
+  "crates/runmat-cad/src/commands/fea.rs",
+  "crates/runmat-cad/src/commands/mod.rs",
+  "crates/runmat-cad/src/commands/view.rs",
+  "crates/runmat-design-commands/src/build.rs",
+  "crates/runmat-design-commands/src/lib.rs",
+  "crates/runmat-execution-runner-native/src/geometry_materialization/geometry_materialization_tests.rs",
+  "crates/runmat-geometry/core/src/model/authoring.rs",
+  "crates/runmat-geometry/io/tests/canonical_selection.rs",
+  "crates/runmat-geometry/ops/src/feature/provider.rs",
+  "crates/runmat-geometry/ops/src/feature/regions.rs",
+  "crates/runmat-geometry/ops/src/feature/tests.rs",
+  "crates/runmat-language/src/fea_edit/locate.rs",
+  "crates/runmat-language/src/fea_edit/mod.rs",
+  "crates/runmat-language/src/fea_edit/print.rs",
+  "crates/runmat-language/src/fea_edit/tests.rs",
+  "crates/runmat-language/src/fea_edit/values.rs",
+  "crates/runmat-language/src/lib.rs",
+  "crates/runmat-lsp/src/wasm/exports.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "778c8cc39d",
+   "host": "local (python, no build)",
+   "method": "git diff c38805f536 778c8cc39d over the policy input roots: 20 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-778c8cc39d",
+   "revision": "778c8cc39d",
+   "result": "c38805f536..778c8cc39d. Study-editor .fea edits plus a multi-id persistent-id region selector. No solver, mesher or compiler-lowering change. Region resolution of a one-id selector is unchanged; the selector is excluded from geometry digests and GeometryDefinitionRef, and no qualified cohort (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) selects by persistent id. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "c38805f536..778c8cc39d. Study-editor .fea edits plus a multi-id persistent-id region selector. No solver, mesher or compiler-lowering change. Region resolution of a one-id selector is unchanged; the selector is excluded from geometry digests and GeometryDefinitionRef, and no qualified cohort (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) selects by persistent id. The measurements on 1dd596831d stand."
+}
