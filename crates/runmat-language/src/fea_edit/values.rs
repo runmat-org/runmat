@@ -37,7 +37,9 @@ fn set_in(
         .map(|(_, entry)| entry);
     match (existing, value) {
         (Some(entry), _) if !rest.is_empty() => match value_node(&entry) {
-            Some(record) if record.kind() == NodeKind::Record => set_in(source, &record, rest, value),
+            Some(record) if record.kind() == NodeKind::Record => {
+                set_in(source, &record, rest, value)
+            }
             _ => fail(format!("`{key}` is not a group of settings")),
         },
         (Some(entry), Some(value)) => match value_node(&entry) {
@@ -52,7 +54,11 @@ fn set_in(
             for inner in rest.iter().rev() {
                 text = format!("{{ {inner} = {text} }}");
             }
-            Ok(vec![insert_entry(source, container, &format!("{key} = {text}"))])
+            Ok(vec![insert_entry(
+                source,
+                container,
+                &format!("{key} = {text}"),
+            )])
         }
     }
 }
@@ -62,7 +68,9 @@ fn entries(container: &SyntaxNode) -> Vec<(String, SyntaxNode)> {
     match container.kind() {
         NodeKind::Record => container
             .children_of(NodeKind::RecordEntry)
-            .filter_map(|entry| Some((entry.child(NodeKind::Name)?.text().trim().to_owned(), entry)))
+            .filter_map(|entry| {
+                Some((entry.child(NodeKind::Name)?.text().trim().to_owned(), entry))
+            })
             .collect(),
         _ => block_statements(container)
             .into_iter()
@@ -119,7 +127,8 @@ fn remove_entry(source: &str, container: &SyntaxNode, entry: &SyntaxNode) -> Tex
         SyntaxElement::Token(t) => !t.kind().is_trivia(),
         SyntaxElement::Node(_) => true,
     };
-    let is_comma = |e: &SyntaxElement| matches!(e, SyntaxElement::Token(t) if t.kind() == FeaTokenKind::Comma);
+    let is_comma =
+        |e: &SyntaxElement| matches!(e, SyntaxElement::Token(t) if t.kind() == FeaTokenKind::Comma);
     let span = entry.trimmed_span();
     if let Some(at) = at {
         let after = elements[at + 1..].iter().find(|e| significant(e));
@@ -128,7 +137,10 @@ fn remove_entry(source: &str, container: &SyntaxNode, entry: &SyntaxNode) -> Tex
             while source[end..].starts_with(' ') {
                 end += 1;
             }
-            return TextEdit::delete(Span { start: span.start, end });
+            return TextEdit::delete(Span {
+                start: span.start,
+                end,
+            });
         }
         let before = elements[..at].iter().rev().find(|e| significant(e));
         if let Some(comma) = before.filter(|e| is_comma(e)) {

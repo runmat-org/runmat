@@ -51,14 +51,18 @@ pub(super) fn item(dialect: Dialect, item: &FeaItem) -> Result<String, FeaEditEr
             let selector = match selector {
                 FeaRegionSelector::Name(value) => format!("name {}", string(value)?),
                 FeaRegionSelector::Tag(value) => format!("tag {}", string(value)?),
-                FeaRegionSelector::PersistentId(value) => format!("persistent_id {}", string(value)?),
+                FeaRegionSelector::PersistentId(value) => {
+                    format!("persistent_id {}", string(value)?)
+                }
             };
             let expect = match expect.as_deref() {
                 None => String::new(),
                 Some(word @ ("exactly_one" | "one_or_more")) => format!("; expect {word}"),
                 Some(other) => return fail(format!("`{other}` is not a region cardinality")),
             };
-            Ok(format!("region {name} : {role} {{ select {selector}{expect} }}"))
+            Ok(format!(
+                "region {name} : {role} {{ select {selector}{expect} }}"
+            ))
         }
         FeaItem::Definition {
             keyword,
@@ -106,7 +110,10 @@ fn member(dialect: Dialect, member: &FeaMember) -> Result<String, FeaEditError> 
             }
             // One setting reads on one line, as `structural.fixed { target = … }` is written.
             if settings.len() == 1 {
-                return Ok(format!("{head} {{ {} }}", self::setting(dialect, &settings[0])?));
+                return Ok(format!(
+                    "{head} {{ {} }}",
+                    self::setting(dialect, &settings[0])?
+                ));
             }
             let mut out = format!("{head} {{\n");
             for setting in settings {
@@ -133,7 +140,9 @@ fn setting(dialect: Dialect, setting: &FeaSetting) -> Result<String, FeaEditErro
 
 fn identifier(word: &str) -> Result<(), FeaEditError> {
     let mut chars = word.chars();
-    let first_ok = chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_');
+    let first_ok = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_');
     if first_ok && chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
         Ok(())
     } else {

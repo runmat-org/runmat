@@ -63,7 +63,10 @@ fn a_new_load_goes_after_the_last_statement_and_into_the_case() {
             },
         },
         FeaEdit::Ensure {
-            parent: vec![step("model", "loaded_bracket"), step("load_case", "service")],
+            parent: vec![
+                step("model", "loaded_bracket"),
+                step("load_case", "service"),
+            ],
             item: FeaItem::Member {
                 member: FeaMember::Include {
                     reference: "load.seat_pressure".into(),
@@ -72,8 +75,9 @@ fn a_new_load_goes_after_the_last_statement_and_into_the_case() {
         },
     ]);
     assert!(
-        out.contains("    load_case service { include load.hanging_load\n    include load.seat_pressure }")
-            || out.contains("include load.seat_pressure"),
+        out.contains(
+            "    load_case service { include load.hanging_load\n    include load.seat_pressure }"
+        ) || out.contains("include load.seat_pressure"),
         "{out}"
     );
     assert!(
@@ -108,7 +112,10 @@ fn a_load_of_the_same_name_is_replaced_in_place() {
 #[test]
 fn removing_a_load_removes_its_include() {
     let out = edit(&[FeaEdit::Remove {
-        path: vec![step("model", "loaded_bracket"), step("load", "hanging_load")],
+        path: vec![
+            step("model", "loaded_bracket"),
+            step("load", "hanging_load"),
+        ],
     }]);
     assert!(!out.contains("hanging_load"), "{out}");
     assert!(out.contains("load_case service {"), "{out}");
@@ -135,9 +142,18 @@ fn a_support_block_and_a_region_by_persistent_id() {
                 members: vec![FeaMember::Block {
                     head: "structural.prescribed".into(),
                     settings: vec![
-                        FeaSetting { key: "target".into(), value: "geometry.bracket.region.picked_face".into() },
-                        FeaSetting { key: "frame".into(), value: "global".into() },
-                        FeaSetting { key: "uy".into(), value: "0 mm".into() },
+                        FeaSetting {
+                            key: "target".into(),
+                            value: "geometry.bracket.region.picked_face".into(),
+                        },
+                        FeaSetting {
+                            key: "frame".into(),
+                            value: "global".into(),
+                        },
+                        FeaSetting {
+                            key: "uy".into(),
+                            value: "0 mm".into(),
+                        },
                     ],
                 }],
             },
@@ -162,7 +178,10 @@ fn assigning_a_region_again_replaces_its_material() {
             target: "geometry.bracket.region.body".into(),
         },
     }]);
-    assert!(out.contains("    assign material.alu to geometry.bracket.region.body\n"), "{out}");
+    assert!(
+        out.contains("    assign material.alu to geometry.bracket.region.body\n"),
+        "{out}"
+    );
     assert!(!out.contains("material.steel to"), "{out}");
 }
 
@@ -170,15 +189,31 @@ fn assigning_a_region_again_replaces_its_material() {
 fn mesh_settings_are_set_added_and_removed() {
     let mesh = vec![step("mesh", "bracket"), FeaStep::new("tetrahedra", None)];
     let out = edit(&[
-        FeaEdit::Set { path: mesh.clone(), key: vec!["target_size".into()], value: Some("4 mm".into()) },
-        FeaEdit::Set { path: mesh.clone(), key: vec!["order".into()], value: Some("quadratic".into()) },
-        FeaEdit::Set { path: mesh.clone(), key: vec!["maximum_deviation".into()], value: Some("0.05 mm".into()) },
+        FeaEdit::Set {
+            path: mesh.clone(),
+            key: vec!["target_size".into()],
+            value: Some("4 mm".into()),
+        },
+        FeaEdit::Set {
+            path: mesh.clone(),
+            key: vec!["order".into()],
+            value: Some("quadratic".into()),
+        },
+        FeaEdit::Set {
+            path: mesh.clone(),
+            key: vec!["maximum_deviation".into()],
+            value: Some("0.05 mm".into()),
+        },
     ]);
     assert!(out.contains("        order = quadratic\n        target_size = 4 mm\n        maximum_deviation = 0.05 mm\n    }"), "{out}");
     let removed = apply_fea_edits(
         "study.fea",
         &out,
-        &[FeaEdit::Set { path: mesh, key: vec!["maximum_deviation".into()], value: None }],
+        &[FeaEdit::Set {
+            path: mesh,
+            key: vec!["maximum_deviation".into()],
+            value: None,
+        }],
     )
     .unwrap();
     assert!(!removed.contains("maximum_deviation"), "{removed}");
@@ -193,8 +228,14 @@ fn a_local_size_goes_in_the_element_block() {
             keyword: "refine".into(),
             name: "seat".into(),
             members: vec![
-                FeaMember::Setting(FeaSetting { key: "on".into(), value: "geometry.bracket.region.hook_seat".into() }),
-                FeaMember::Setting(FeaSetting { key: "target_size".into(), value: "1 mm".into() }),
+                FeaMember::Setting(FeaSetting {
+                    key: "on".into(),
+                    value: "geometry.bracket.region.hook_seat".into(),
+                }),
+                FeaMember::Setting(FeaSetting {
+                    key: "target_size".into(),
+                    value: "1 mm".into(),
+                }),
             ],
         },
     }]);
@@ -207,7 +248,11 @@ fn a_local_size_goes_in_the_element_block() {
     let resized = apply_fea_edits(
         "study.fea",
         &out,
-        &[FeaEdit::Set { path: path.clone(), key: vec!["target_size".into()], value: Some("0.5 mm".into()) }],
+        &[FeaEdit::Set {
+            path: path.clone(),
+            key: vec!["target_size".into()],
+            value: Some("0.5 mm".into()),
+        }],
     )
     .unwrap();
     assert!(resized.contains("target_size = 0.5 mm"), "{resized}");
@@ -222,9 +267,21 @@ fn a_module_material_property_is_set_in_its_group() {
         "materials.module",
         MODULE,
         &[
-            FeaEdit::Set { path: path.clone(), key: vec!["elastic".into(), "youngs_modulus".into()], value: Some("190 GPa".into()) },
-            FeaEdit::Set { path: path.clone(), key: vec!["mass_density".into()], value: Some("7800 kg/m^3".into()) },
-            FeaEdit::Set { path: path.clone(), key: vec!["thermal".into(), "conductivity".into()], value: Some("50 W/m/K".into()) },
+            FeaEdit::Set {
+                path: path.clone(),
+                key: vec!["elastic".into(), "youngs_modulus".into()],
+                value: Some("190 GPa".into()),
+            },
+            FeaEdit::Set {
+                path: path.clone(),
+                key: vec!["mass_density".into()],
+                value: Some("7800 kg/m^3".into()),
+            },
+            FeaEdit::Set {
+                path: path.clone(),
+                key: vec!["thermal".into(), "conductivity".into()],
+                value: Some("50 W/m/K".into()),
+            },
         ],
     )
     .unwrap();
@@ -235,10 +292,17 @@ fn a_module_material_property_is_set_in_its_group() {
     let removed = apply_fea_edits(
         "materials.module",
         &out,
-        &[FeaEdit::Set { path, key: vec!["elastic".into(), "youngs_modulus".into()], value: None }],
+        &[FeaEdit::Set {
+            path,
+            key: vec!["elastic".into(), "youngs_modulus".into()],
+            value: None,
+        }],
     )
     .unwrap();
-    assert!(removed.contains("elastic = { poisson_ratio = 0.3 }"), "{removed}");
+    assert!(
+        removed.contains("elastic = { poisson_ratio = 0.3 }"),
+        "{removed}"
+    );
 }
 
 #[test]
@@ -283,7 +347,13 @@ fn values_and_names_that_would_break_the_file_are_refused() {
         }],
     );
     assert!(bad_name.is_err());
-    let missing = apply_fea_edits("study.fea", STUDY, &[FeaEdit::Remove { path: vec![step("model", "nope")] }]);
+    let missing = apply_fea_edits(
+        "study.fea",
+        STUDY,
+        &[FeaEdit::Remove {
+            path: vec![step("model", "nope")],
+        }],
+    );
     assert_eq!(missing.unwrap_err().0, "the file has no model nope");
 }
 

@@ -54,16 +54,34 @@ pub(super) fn fea_commands() -> Vec<CommandDescriptor> {
         ),
         cmd("fea.materials", "Material", "material", &[Fea])
             .desc("Edit a material's properties, in the study or the module that declares it.")
-            .kw(&["density", "modulus", "poisson", "conductivity", "properties"])
+            .kw(&[
+                "density",
+                "modulus",
+                "poisson",
+                "conductivity",
+                "properties",
+            ])
             .inputs(vec![
                 pick("material", "Material", &[K::Material])
                     .help("Select the material in the Outline"),
                 qty("mass_density", "Density", "density", None).optional(),
                 qty("youngs_modulus", "Young's modulus", "modulus", None).optional(),
                 qty("poisson_ratio", "Poisson's ratio", "ratio", None).optional(),
-                qty("conductivity", "Thermal conductivity", "thermal_conductivity", None).optional(),
+                qty(
+                    "conductivity",
+                    "Thermal conductivity",
+                    "thermal_conductivity",
+                    None,
+                )
+                .optional(),
                 qty("specific_heat", "Specific heat", "specific_heat", None).optional(),
-                qty("expansion_coefficient", "Thermal expansion", "expansion", None).optional(),
+                qty(
+                    "expansion_coefficient",
+                    "Thermal expansion",
+                    "expansion",
+                    None,
+                )
+                .optional(),
             ])
             .edit(edit(EditOp::Set, Section::Materials).item("properties")),
         cmd("fea.assign-material", "Assign material", "material", &[Fea])
@@ -86,7 +104,11 @@ pub(super) fn fea_commands() -> Vec<CommandDescriptor> {
             .desc("Set the mesh's element order, target size and deviation.")
             .kw(&["element", "size", "order", "refine"])
             .inputs(vec![
-                radio("order", "Order", &[("linear", "Linear"), ("quadratic", "Quadratic")]),
+                radio(
+                    "order",
+                    "Order",
+                    &[("linear", "Linear"), ("quadratic", "Quadratic")],
+                ),
                 qty("target_size", "Target size", "length", None).positive(),
                 qty("maximum_deviation", "Maximum deviation", "length", None)
                     .positive()
@@ -100,16 +122,22 @@ pub(super) fn fea_commands() -> Vec<CommandDescriptor> {
             .desc("Refine the mesh on picked faces, edges or regions.")
             .kw(&["refine", "sizing", "local", "mesh control"])
             .inputs(vec![
-                picks("faces", "Faces", &[K::Face, K::Edge, K::Region, K::Body]).help(
-                    "Pick faces in the view, or a region in the Outline",
-                ),
+                picks("faces", "Faces", &[K::Face, K::Edge, K::Region, K::Body])
+                    .help("Pick faces in the view, or a region in the Outline"),
                 qty("target_size", "Target size", "length", None).positive(),
                 item_name("refine_faces"),
             ])
             .edit(edit(EditOp::Add, Section::Mesh).item("refine")),
         cmd("fea.loads", "Load", "pull", &[Fea])
             .desc("Apply a force, pressure, traction, moment or body force to picked faces.")
-            .kw(&["force", "pressure", "moment", "traction", "body force", "load"])
+            .kw(&[
+                "force",
+                "pressure",
+                "moment",
+                "traction",
+                "body force",
+                "load",
+            ])
             .inputs(vec![
                 choice(
                     "type",
@@ -123,12 +151,10 @@ pub(super) fn fea_commands() -> Vec<CommandDescriptor> {
                     ],
                 ),
                 targets("Faces"),
-                qty("force", "Force", "force", Some(100.0))
-                    .shown("type", &["force"]),
+                qty("force", "Force", "force", Some(100.0)).shown("type", &["force"]),
                 qty("pressure", "Pressure", "pressure", Some(1.0))
                     .shown("type", &["pressure", "traction"]),
-                qty("moment", "Moment", "torque", Some(10.0))
-                    .shown("type", &["moment"]),
+                qty("moment", "Moment", "torque", Some(10.0)).shown("type", &["moment"]),
                 qty("body_force", "Body force", "force_density", Some(1.0))
                     .shown("type", &["body_force"]),
                 choice("direction", "Direction", DIRECTIONS)
@@ -138,7 +164,13 @@ pub(super) fn fea_commands() -> Vec<CommandDescriptor> {
             .edit(edit(EditOp::Add, Section::Loads).item("load")),
         cmd("fea.support", "Support", "fix", &[Fea])
             .desc("Hold picked faces: fixed, symmetry or prescribed displacement.")
-            .kw(&["fixed", "constraint", "symmetry", "displacement", "boundary"])
+            .kw(&[
+                "fixed",
+                "constraint",
+                "symmetry",
+                "displacement",
+                "boundary",
+            ])
             .inputs(vec![
                 choice(
                     "type",
@@ -179,14 +211,29 @@ pub(super) fn fea_commands() -> Vec<CommandDescriptor> {
                     ],
                 ),
                 targets("Faces"),
-                qty("temperature", "Temperature", "absolute_temperature", Some(293.15))
-                    .shown("type", &["temperature"]),
+                qty(
+                    "temperature",
+                    "Temperature",
+                    "absolute_temperature",
+                    Some(293.15),
+                )
+                .shown("type", &["temperature"]),
                 qty("heat_flux", "Heat flux", "heat_flux", Some(1000.0))
                     .shown("type", &["heat_flux"]),
-                qty("coefficient", "Film coefficient", "heat_transfer_coefficient", Some(25.0))
-                    .shown("type", &["convection"]),
-                qty("ambient_temperature", "Ambient temperature", "absolute_temperature", Some(293.15))
-                    .shown("type", &["convection"]),
+                qty(
+                    "coefficient",
+                    "Film coefficient",
+                    "heat_transfer_coefficient",
+                    Some(25.0),
+                )
+                .shown("type", &["convection"]),
+                qty(
+                    "ambient_temperature",
+                    "Ambient temperature",
+                    "absolute_temperature",
+                    Some(293.15),
+                )
+                .shown("type", &["convection"]),
                 item_name("thermal_1"),
             ])
             .edit(edit(EditOp::Add, Section::Loads).item("thermal")),
@@ -194,7 +241,9 @@ pub(super) fn fea_commands() -> Vec<CommandDescriptor> {
             .desc("Reopen the selected load, support, condition or local size in its form.")
             .edit(edit(EditOp::Edit, Section::Loads).item("item")),
         cmd("fea.delete", "Delete", "delete", &[Fea])
-            .desc("Remove the selected load, support, condition, local size or material assignment.")
+            .desc(
+                "Remove the selected load, support, condition, local size or material assignment.",
+            )
             .kw(&["remove"])
             .edit(edit(EditOp::Remove, Section::Loads).item("item")),
         show(

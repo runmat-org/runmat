@@ -145,7 +145,11 @@ pub(crate) fn fail<T>(message: impl Into<String>) -> Result<T, FeaEditError> {
 
 /// Applies `edits` in order to the file at `path` (its extension picks `.fea` or `.module`) and
 /// returns the new text. Each edit sees the text the previous one left.
-pub fn apply_fea_edits(path: &str, source: &str, edits: &[FeaEdit]) -> Result<String, FeaEditError> {
+pub fn apply_fea_edits(
+    path: &str,
+    source: &str,
+    edits: &[FeaEdit],
+) -> Result<String, FeaEditError> {
     let dialect = match Dialect::for_path(path) {
         Some(dialect @ (Dialect::Fea | Dialect::Module)) => dialect,
         _ => return fail(format!("{path} is not a .fea or .module file")),

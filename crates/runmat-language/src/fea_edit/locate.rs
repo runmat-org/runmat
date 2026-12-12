@@ -13,13 +13,17 @@ pub(super) fn head_of(node: &SyntaxNode) -> Option<(String, Option<String>)> {
     match node.kind() {
         NodeKind::Declaration => {
             let word = node.significant_tokens().next()?.text().to_owned();
-            let name = node.child(NodeKind::Name).map(|n| n.text().trim().to_owned());
+            let name = node
+                .child(NodeKind::Name)
+                .map(|n| n.text().trim().to_owned());
             Some((word, name))
         }
         NodeKind::ModelDefinition => {
             let header = node.child(NodeKind::Header)?;
             let word = header.significant_tokens().next()?.text().to_owned();
-            let name = header.child(NodeKind::Name).map(|n| n.text().trim().to_owned());
+            let name = header
+                .child(NodeKind::Name)
+                .map(|n| n.text().trim().to_owned());
             Some((word, name))
         }
         NodeKind::BlockStatement => {
@@ -46,7 +50,9 @@ pub(super) fn head_of(node: &SyntaxNode) -> Option<(String, Option<String>)> {
 
 /// A node's significant tokens with no spaces (`geometry.arm.region.pod`).
 pub(super) fn compact(node: &SyntaxNode) -> String {
-    node.significant_tokens().map(|t| t.text().to_owned()).collect()
+    node.significant_tokens()
+        .map(|t| t.text().to_owned())
+        .collect()
 }
 
 /// A header's words, a dotted path counting as one (`structural.fixed`, `refine holes`).
@@ -62,7 +68,10 @@ fn words(header: &SyntaxNode) -> Vec<String> {
             joining = true;
             continue;
         }
-        if matches!(token.kind(), FeaTokenKind::Identifier | FeaTokenKind::Keyword(_)) {
+        if matches!(
+            token.kind(),
+            FeaTokenKind::Identifier | FeaTokenKind::Keyword(_)
+        ) {
             match (joining, out.last_mut()) {
                 (true, Some(last)) => last.push_str(&text),
                 _ => out.push(text),
@@ -157,7 +166,9 @@ pub(super) fn includes_of(source: &str, removed: &SyntaxNode, path: &[FeaStep]) 
     let Some(name) = step.name.as_deref() else {
         return Vec::new();
     };
-    if removed.kind() != NodeKind::ModelDefinition || !matches!(step.word.as_str(), "load" | "excitation") {
+    if removed.kind() != NodeKind::ModelDefinition
+        || !matches!(step.word.as_str(), "load" | "excitation")
+    {
         return Vec::new();
     }
     let reference = format!("{}.{name}", step.word);
@@ -169,7 +180,9 @@ pub(super) fn includes_of(source: &str, removed: &SyntaxNode, path: &[FeaStep]) 
         if head_of(&case).is_some_and(|(word, _)| word == "load_case") {
             if let Some(block) = case.child(NodeKind::Block) {
                 for statement in block_statements(&block) {
-                    if head_of(&statement).is_some_and(|(word, name)| word == "include" && name.as_deref() == Some(reference.as_str())) {
+                    if head_of(&statement).is_some_and(|(word, name)| {
+                        word == "include" && name.as_deref() == Some(reference.as_str())
+                    }) {
                         out.push(remove_statement(source, &statement));
                     }
                 }
