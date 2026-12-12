@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "name": "conservation-82c3f79a2e",
+ "source_revision": "82c3f79a2e",
+ "previous_accepted_revision": "7b80176a6c",
+ "changed_scientific_inputs": [
+  "crates/runmat-filesystem/src/js/bindings.rs",
+  "crates/runmat-filesystem/src/workspace_access/transaction.rs",
+  "crates/runmat-filesystem/src/workspace_access/transaction/local.rs",
+  "crates/runmat-filesystem/tests/workspace_transaction.rs",
+  "crates/runmat-wasm/tests/fea_local_publication.rs",
+  "crates/runmat-wasm/tests/support/fea_beam_model.json"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "82c3f79a2e",
+   "host": "local (python, no build)",
+   "method": "git diff 7b80176a6c 82c3f79a2e over the policy input roots: 6 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-82c3f79a2e",
+   "revision": "82c3f79a2e",
+   "result": "7b80176a6c..82c3f79a2e. runmat-filesystem workspace transactions gain an async local route for browser providers; the cloud and native paths are unchanged and results are byte-for-byte what the solver produces. runmat-filesystem lib and integration tests pass (229 plus suites), clippy native clean; the wasm test compiles. No cohort runs in a browser workspace. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "7b80176a6c..82c3f79a2e. runmat-filesystem workspace transactions gain an async local route for browser providers; the cloud and native paths are unchanged and results are byte-for-byte what the solver produces. runmat-filesystem lib and integration tests pass (229 plus suites), clippy native clean; the wasm test compiles. No cohort runs in a browser workspace. The measurements on 1dd596831d stand."
+}
