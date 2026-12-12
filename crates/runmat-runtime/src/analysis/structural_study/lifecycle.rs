@@ -45,6 +45,7 @@ mod random_response_completion;
 mod response_spectrum_completion;
 mod statistical_persistence;
 mod thermal_completion;
+mod thermal_stress_completion;
 pub use errors::structural_study_execution_failure;
 use errors::{completion_error, intent_completion_error};
 

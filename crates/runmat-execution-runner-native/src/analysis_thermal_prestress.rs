@@ -24,6 +24,8 @@ use crate::{
 };
 
 mod dispatch;
+mod thermal_stress;
+pub use thermal_stress::CompletedStructuralThermalStressStudy;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -36,6 +38,8 @@ pub struct ThermalPrestressStudyPreparation {
 }
 
 pub enum ThermalPrestressStructuralCompletion {
+    /// Terminal preload: the thermal stress of the retained temperature, with no consumer.
+    ThermalStress(Box<CompletedStructuralThermalStressStudy>),
     Buckling(Box<CompletedStructuralBucklingSequenceStudy>),
     Modal(Box<CompletedStructuralPrestressedModalStudy>),
     Frequency(Box<CompletedStructuralPrestressedFrequencyStudy>),
@@ -123,6 +127,7 @@ pub(crate) async fn execute_with_pool(
         .map(|id| &workloads[id])
         .collect();
     let branch = match consumers.as_slice() {
+        [] => dispatch::Branch::ThermalStress,
         [StructuralStepWorkload::Buckling { .. }] => dispatch::Branch::Buckling,
         [StructuralStepWorkload::PrestressedModal { .. }] => dispatch::Branch::Modal,
         [StructuralStepWorkload::PrestressedFrequency { .. }] => dispatch::Branch::Frequency,

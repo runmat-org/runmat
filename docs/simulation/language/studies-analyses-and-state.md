@@ -70,6 +70,7 @@ Common step graphs:
 | Prestressed modes | `structural preload` → `structural prestressed_modal { prestress = … }` |
 | Linear buckling | `structural preload` → `structural buckling { prestress = …; modes = … }` |
 | Modal superposition | `structural modal` → `structural modal_harmonic`, `modal_transient`, `modal_response_spectrum` or `random_response` with `basis = …` |
+| Thermal stress | `thermal steady` → `thermomechanical preload { temperature = … }` |
 | Thermal prestress | `thermal steady` → `thermomechanical preload { temperature = … }` → `structural prestressed_modal` |
 | Induction heating | `electromagnetic harmonic` → `thermal steady { heat_source = … }` |
 | Preload, then nonlinear, then modes | `structural preload` → `structural nonlinear` → `structural prestressed_modal` [not yet in the current release](pending:structural.nonlinear.sequence) |

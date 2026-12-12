@@ -16,6 +16,20 @@ pub(super) struct Composition<'a> {
 pub(super) async fn execute(
     input: Composition<'_>,
 ) -> NativeExecutionResult<RemoteExactStructuralStudyComposition> {
+    // The exact root has no published closure for a terminal preload yet; refuse before any
+    // remote compute. Local placement runs and publishes thermal stress studies.
+    if input
+        .workloads
+        .prestress_prefix()
+        .map_err(protocol)?
+        .consumer_step_ids
+        .is_empty()
+    {
+        return Ok(sequence_error_composition(
+            &input.pool,
+            "remote execution does not yet publish a thermal stress study (thermal analysis feeding a terminal thermomechanical preload); run it locally".into(),
+        ));
+    }
     let mut compiled = input.decoded.compiled_study.clone().ok_or_else(|| {
         protocol("thermal prestress execution requires the original typed compilation product")
     })?;

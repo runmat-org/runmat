@@ -67,6 +67,11 @@ pub(crate) fn package_exact_structural_study_result(
         ExactStructuralAnalysisPublication::ThermalPrestress { completion, .. } => {
             use crate::ThermalPrestressStructuralCompletion;
             match &completion.structural {
+                ThermalPrestressStructuralCompletion::ThermalStress(_) => {
+                    return Err(protocol(
+                        "the exact structural study root has no closure for a thermal stress study",
+                    ))
+                }
                 ThermalPrestressStructuralCompletion::Buckling(value) => {
                     buckling_closure(value, &decoded.artifact_access)?
                 }

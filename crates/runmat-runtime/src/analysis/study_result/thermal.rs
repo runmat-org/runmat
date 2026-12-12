@@ -16,6 +16,11 @@ pub(in crate::analysis) fn structural_steps(
             consumers.push(result.frequency_step_id.clone());
             (result.preload_step_id.clone(), consumers)
         }
+        // Thermal stress: the terminal preload is the only structural step.
+        StructuralStudyNumericalResult::LinearSequence(result) => match result.steps.as_slice() {
+            [preload] => (preload.step_id.clone(), Vec::new()),
+            _ => return Err("thermal stress requires exactly one terminal preload step".into()),
+        },
         _ => return Err("thermal prestress requires one supported structural prestress child, without nested wrappers".into()),
     })
 }
@@ -39,18 +44,23 @@ pub(in crate::analysis) fn validate(
         .and_then(|id| entries.get(id));
     if !matches!(
         (terminal, structural),
-        (
-            Some(runmat_analysis_fea::execution::StructuralStepWorkload::Buckling { .. }),
-            StructuralStudyNumericalResult::StructuralBuckling(_)
-        ) | (
-            Some(runmat_analysis_fea::execution::StructuralStepWorkload::PrestressedModal { .. }),
-            StructuralStudyNumericalResult::StructuralPrestressedModal(_)
-        ) | (
-            Some(
-                runmat_analysis_fea::execution::StructuralStepWorkload::PrestressedFrequency { .. }
-            ),
-            StructuralStudyNumericalResult::StructuralPrestressedFrequency(_)
-        )
+        (None, StructuralStudyNumericalResult::LinearSequence(_))
+            | (
+                Some(runmat_analysis_fea::execution::StructuralStepWorkload::Buckling { .. }),
+                StructuralStudyNumericalResult::StructuralBuckling(_)
+            )
+            | (
+                Some(
+                    runmat_analysis_fea::execution::StructuralStepWorkload::PrestressedModal { .. }
+                ),
+                StructuralStudyNumericalResult::StructuralPrestressedModal(_)
+            )
+            | (
+                Some(
+                    runmat_analysis_fea::execution::StructuralStepWorkload::PrestressedFrequency { .. }
+                ),
+                StructuralStudyNumericalResult::StructuralPrestressedFrequency(_)
+            )
     ) {
         return Err("thermal structural result kind differs from authored consumer".into());
     }
@@ -109,6 +119,10 @@ pub(in crate::analysis) fn validate(
         StructuralStudyNumericalResult::StructuralPrestressedFrequency(result) => {
             (&result.preload_result, result.frozen_project_digest)
         }
+        StructuralStudyNumericalResult::LinearSequence(result) => match result.steps.as_slice() {
+            [step] => (&step.result, result.frozen_project_digest),
+            _ => return Err("thermal stress requires exactly one terminal preload step".into()),
+        },
         _ => return Err("unsupported thermal prestress child".into()),
     };
     if frozen_project_digest != thermal.frozen_project_digest {

@@ -108,9 +108,9 @@ study modes {
 "#;
 
 /// A thermal solve whose only temperature boundary holds 303.15 K, so the solved field is
-/// uniform, then a thermomechanical preload from that solved state. The preload contract
-/// requires a prestress consumer, so a one-mode prestressed modal step closes the chain. The prescribed-field
-/// variant below is the same structural problem with the temperature given directly.
+/// uniform, then a thermomechanical preload from that solved state with no consumer: a thermal
+/// stress study, the shape of the brake-disc example. The prescribed-field variant below is the
+/// same structural problem with the temperature given directly.
 const SOLVED_THERMAL_STRESS: &str = r#"
 model structure {
     thermal { reference_temperature = 293.15 K }
@@ -128,12 +128,6 @@ study solved_thermal_stress {
     analysis heat { thermal steady {} retain heated }
     analysis preload after analysis.heat {
         thermomechanical preload { temperature = analysis.heat.state.heated }
-    }
-    analysis modes after analysis.preload {
-        structural prestressed_modal {
-            prestress = analysis.preload.state.geometric_stiffness
-            modes = 1
-        }
     }
     output displacement = analysis.preload.field.node.displacement
     output stress = analysis.preload.field.element.von_mises_stress
@@ -539,13 +533,16 @@ fn acoustic_harmonic_snapshot_saves_render_tiles_and_verifies() {
     assert!(!report.is_null());
 }
 
-/// Thermal stress from a solved temperature field: the preload step publishes displacement and
-/// stress as outputs and snapshot views, and its displacement equals that of the same structure
-/// under the same temperature prescribed directly.
+/// Thermal stress from a solved temperature field: the terminal preload step publishes
+/// displacement and stress as outputs and snapshot views, and its displacement equals that of
+/// the same structure under the same temperature prescribed directly.
+///
+/// Regression (brake-disc, 0.7.5): a thermal analysis feeding a terminal preload used to fail
+/// after meshing with "thermal producer must feed the exact thermomechanical prestress preload".
 #[test]
 fn thermomechanical_preload_publishes_stress_from_the_solved_temperature() {
     let solved = project(SOLVED_THERMAL_STRESS);
-    let preload = snapshot(&solved, &["--step", "preload"]);
+    let preload = snapshot(&solved, &[]);
     assert_eq!(preload["step"], "preload");
     let stress = view(&preload, "stress");
     let displacement = view(&preload, "displacement");

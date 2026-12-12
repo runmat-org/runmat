@@ -2,10 +2,17 @@
 use super::*;
 use runmat_analysis_core::{StateKind, StateSource, StateUse};
 
+/// Accepts the authored structural procedures that follow an optional thermal producer.
+///
+/// A thermal producer may feed a terminal preload: `thermal steady` followed by
+/// `thermomechanical preload` with no consumer is a one-way thermal stress study. Without a
+/// thermal producer a lone static step is a linear sequence, which this inventory does not own.
 pub(super) fn validate_consumer_chain(
+    thermal_prefix: bool,
     mechanical: &[&StructuralStepWorkload],
 ) -> AnalysisExecutionResult<()> {
     let supported = match mechanical {
+        [StructuralStepWorkload::Linear { .. }] => thermal_prefix,
         [StructuralStepWorkload::ModalExtraction { .. }, StructuralStepWorkload::ModalTransient { .. }]
         | [StructuralStepWorkload::ModalExtraction { .. }, StructuralStepWorkload::ModalFrequency { .. }]
         | [StructuralStepWorkload::ModalExtraction { .. }, StructuralStepWorkload::ModalResponseSpectrum { .. }]
@@ -69,12 +76,14 @@ impl StructuralStudyWorkloads {
     }
 }
 
+/// Splits an ordered inventory into its validated thermal producer (if any) and the structural
+/// procedures that follow it. Returns whether a thermal producer was present.
 pub(super) fn mechanical_suffix<'a, 'b>(
     model: &AnalysisModel,
     ordered: &'a [&'b StructuralStepWorkload],
-) -> AnalysisExecutionResult<&'a [&'b StructuralStepWorkload]> {
+) -> AnalysisExecutionResult<(bool, &'a [&'b StructuralStepWorkload])> {
     match ordered {
-        [StructuralStepWorkload::Thermal { workload: thermal }, StructuralStepWorkload::Linear { workload: preload }, rest @ ..] =>
+        [StructuralStepWorkload::Thermal { workload: thermal }, StructuralStepWorkload::Linear { workload: preload }, ..] =>
         {
             let [input] = preload.procedure_step()?.state_inputs.as_slice() else {
                 return Err(invalid(
@@ -93,14 +102,13 @@ pub(super) fn mechanical_suffix<'a, 'b>(
                         && dependency.successor != preload.step_id
                 })
                 || !model.sequence.branches.is_empty()
-                || rest.is_empty()
             {
                 return Err(invalid(
                     "thermal producer must feed the exact thermomechanical prestress preload",
                 ));
             }
-            Ok(&ordered[1..])
+            Ok((true, &ordered[1..]))
         }
-        _ => Ok(ordered),
+        _ => Ok((false, ordered)),
     }
 }

@@ -15,6 +15,26 @@ pub(crate) fn setup(order: ElementOrder, buckling: bool) -> ThermalStudyPreparat
     fixture::setup(preparation(order, false), buckling)
 }
 
+/// The prestressed-modal fixture's thermal producer and preload with no consumer: a thermal
+/// stress study.
+pub(crate) fn thermal_stress_setup(order: ElementOrder) -> ThermalStudyPreparation {
+    let mut setup = setup(order, false);
+    let model = &mut setup.product.compiled.model;
+    let consumer = model.sequence.steps.pop().unwrap().step_id;
+    model
+        .sequence
+        .dependencies
+        .retain(|dependency| dependency.successor != consumer);
+    model
+        .sequence
+        .transitions
+        .retain(|transition| transition.consumer_step != consumer);
+    setup.product.compiled.properties = compile_property_map(model, Some(&setup.mesh)).unwrap();
+    setup.product.workload =
+        plan_thermal_step(&setup.product.compiled, "heat", planning_policy()).unwrap();
+    setup
+}
+
 pub(crate) mod fixture;
 
 fn solve_heat(

@@ -201,6 +201,16 @@ pub(super) fn complete(
                 preparation,
             )
         }
+        StructuralStudyNumericalResult::LinearSequence(result) if consumer_run_ids.is_empty() => {
+            super::thermal_stress_completion::complete_thermal_stress_study(
+                prepared,
+                mesh,
+                workloads,
+                result,
+                preload_run_id,
+                preparation,
+            )
+        }
         _ => Err(completion_error(
             &prepared,
             "RM.FEA.RUN_STUDY.RESULT_KIND_MISMATCH",

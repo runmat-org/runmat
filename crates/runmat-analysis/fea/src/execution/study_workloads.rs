@@ -445,8 +445,8 @@ fn validate_heterogeneous_sequence(
                 ))
         })
         .collect::<AnalysisExecutionResult<Vec<_>>>()?;
-    let mechanical = prestress_prefix::mechanical_suffix(model, &ordered)?;
-    prestress_prefix::validate_consumer_chain(mechanical)?;
+    let (thermal_prefix, mechanical) = prestress_prefix::mechanical_suffix(model, &ordered)?;
+    prestress_prefix::validate_consumer_chain(thermal_prefix, mechanical)?;
     Ok(model)
 }
 

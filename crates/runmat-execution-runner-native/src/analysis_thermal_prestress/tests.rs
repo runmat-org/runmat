@@ -16,7 +16,8 @@ pub(crate) fn preparation(branch: usize, order: ElementOrder) -> ThermalPrestres
         0 => prestress::setup(order, true),
         1 => prestress::setup(order, false),
         2 => prestress::frequency::frequency_setup(order),
-        _ => prestress::frequency::reduced::reduced_setup(order),
+        3 => prestress::frequency::reduced::reduced_setup(order),
+        _ => prestress::thermal_stress_setup(order),
     };
     let workloads = plan_structural_study(
         &heat.product.compiled,
@@ -41,6 +42,70 @@ pub(crate) fn preparation(branch: usize, order: ElementOrder) -> ThermalPrestres
             local_execution: LocalExecutionPlan::serial(),
         },
         compiled: heat.product.compiled,
+    }
+}
+
+/// Regression (brake-disc, 0.7.5): a thermal producer feeding a terminal preload solves the
+/// preload after the named thermal publication and publishes its geometric stiffness, with no
+/// consumer task.
+#[tokio::test]
+async fn same_pool_named_thermal_publication_precedes_a_terminal_thermal_stress_preload() {
+    for order in [ElementOrder::Tet4, ElementOrder::Tet10] {
+        let directory = tempfile::tempdir().unwrap();
+        let mut pool = pool::RecordingPool::new(directory.path());
+        let completion = execute_with_pool(
+            &mut pool,
+            preparation(4, order),
+            StructuralSequenceExecutionPolicy {
+                resources: ResourceRequest {
+                    cpu_millicores: 1000,
+                    memory_bytes: 64 * 1024 * 1024,
+                    scratch_bytes: 0,
+                    max_wall_millis: 60_000,
+                    max_artifact_bytes: 64 * 1024 * 1024,
+                    max_egress_bytes: 0,
+                    max_relay_bytes: 0,
+                    accelerators: Vec::new(),
+                    required_capabilities: Default::default(),
+                },
+                retry: RetryPolicy::IdempotentInfrastructure,
+                deadline_unix_millis: None,
+                priority: 0,
+            },
+        )
+        .await
+        .unwrap();
+        let ThermalPrestressStructuralCompletion::ThermalStress(stress) = &completion.structural
+        else {
+            panic!("a terminal preload completes as thermal stress");
+        };
+        // Five thermal tasks, the preload, then its geometric-stiffness publication.
+        assert_eq!(pool.tasks.len(), 7);
+        assert_eq!(
+            pool.tasks[5].dependencies,
+            [pool.tasks[3].request.id].into_iter().collect()
+        );
+        assert_eq!(
+            pool.tasks[6].dependencies,
+            [pool.tasks[5].request.id].into_iter().collect()
+        );
+        let source = stress
+            .preload
+            .result
+            .linearization
+            .as_ref()
+            .unwrap()
+            .thermal_source()
+            .unwrap();
+        assert_eq!(
+            source.transition().source_state,
+            completion.thermal.states[1].state.identity
+        );
+        assert_eq!(source.structural_result(), stress.preload.identity);
+        assert_eq!(
+            stress.prestress_state.state.source_result,
+            stress.preload.identity
+        );
     }
 }
 
@@ -94,6 +159,9 @@ async fn same_pool_named_thermal_publication_precedes_all_four_consumer_branches
             );
             assert_ne!(pool.tasks[4].request.id, selected_task);
             let preload = match &completion.structural {
+                ThermalPrestressStructuralCompletion::ThermalStress(_) => {
+                    panic!("consumer branches complete through their consumer")
+                }
                 ThermalPrestressStructuralCompletion::Buckling(value) => &value.preload,
                 ThermalPrestressStructuralCompletion::Modal(value) => &value.preload,
                 ThermalPrestressStructuralCompletion::Frequency(value) => &value.preload,

@@ -29,6 +29,26 @@ pub(super) async fn execute(
     let (thermal, thermal_source) = source::convert(completed.thermal, source.clone())
         .map_err(crate::analysis_task_pool::protocol)?;
     let structural = match completed.structural {
+        // A terminal preload is a one-step static sequence whose step consumed the temperature.
+        ThermalPrestressStructuralCompletion::ThermalStress(result) => {
+            if !consumers.is_empty() {
+                return Err(crate::analysis_task_pool::protocol(
+                    "thermal stress completion differs from its authored consumer inventory",
+                ));
+            }
+            StructuralStudyNumericalResult::LinearSequence(StructuralStudySequenceNumericalResult {
+                frozen_project_digest,
+                effective_memory_ceiling_bytes: None,
+                steps: vec![StructuralStudyStepNumericalResult {
+                    step_id: preload_step_id,
+                    solver_result_identity: result.preload.identity,
+                    result: result.preload.result,
+                    numerical_receipt: result.preload.numerical_receipt,
+                    static_solve_path: result.static_solve_path,
+                }],
+                states: vec![result.prestress_state.state],
+            })
+        }
         ThermalPrestressStructuralCompletion::Buckling(result) => {
             StructuralStudyNumericalResult::StructuralBuckling(Box::new(
                 StructuralStudyBucklingNumericalResult {

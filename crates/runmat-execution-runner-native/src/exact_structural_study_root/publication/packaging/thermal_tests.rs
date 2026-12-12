@@ -75,6 +75,9 @@ async fn all_four_thermal_prestress_closures_replay_cold_and_reject_foreign_heat
             let mut pool = RecordingPool::new(warm_dir.path());
             let completed = execute_with_pool(&mut pool, setup, policy()).await.unwrap();
             let analysis = match &completed.structural {
+                crate::ThermalPrestressStructuralCompletion::ThermalStress(_) => {
+                    panic!("prestress fixtures have a consumer")
+                }
                 crate::ThermalPrestressStructuralCompletion::Buckling(value) => {
                     buckling_closure(value, &expected.artifact_access)
                 }

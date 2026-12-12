@@ -162,8 +162,11 @@ fn thermal_prefixed_modal_frequency_keeps_both_prestress_and_basis_lineage() {
     assert_eq!(inventory.authored_model().unwrap(), &study.model);
 }
 
+/// Regression (brake-disc, 0.7.5): `thermal steady` feeding a terminal `thermomechanical
+/// preload` is a thermal stress study. Planning used to refuse it with "thermal producer must
+/// feed the exact thermomechanical prestress preload" although `runmat check` admitted it.
 #[test]
-fn thermal_only_and_thermal_static_without_prestress_consumer_are_not_promoted() {
+fn thermal_static_without_prestress_consumer_plans_a_terminal_thermal_stress_preload() {
     let mut study = thermal_chain(ProcedureStep::structural_buckling(
         "consumer",
         "preload",
@@ -172,8 +175,39 @@ fn thermal_only_and_thermal_static_without_prestress_consumer_are_not_promoted()
     study.model.sequence.steps.pop();
     study.model.sequence.dependencies.pop();
     study.model.sequence.transitions.pop();
-    assert!(plan_structural_study(&study, policy()).is_err());
-    study.model.sequence.steps.pop();
+    let inventory = plan_structural_study(&study, policy()).unwrap();
+    assert_eq!(inventory.authored_model().unwrap(), &study.model);
+    let prefix = inventory.prestress_prefix().unwrap();
+    assert_eq!(prefix.thermal.unwrap().step_id.0, "heat");
+    assert_eq!(prefix.preload.step_id.0, "preload");
+    assert!(prefix.preload.state_input.is_none());
+    assert!(prefix.consumer_step_ids.is_empty());
+    let restored =
+        StructuralStudyWorkloads::from_canonical_bytes(&inventory.canonical_bytes().unwrap())
+            .unwrap();
+    assert_eq!(inventory, restored);
+
+    // A lone static step is a linear sequence; this inventory still refuses it without its
+    // thermal producer.
+    let StructuralStudyWorkloads::HeterogeneousSequence { mut workloads } = inventory else {
+        panic!("heterogeneous chain")
+    };
+    workloads.remove(&ProcedureStepId("heat".into()));
+    assert!(
+        StructuralStudyWorkloads::HeterogeneousSequence { workloads }
+            .validate()
+            .is_err()
+    );
+}
+
+#[test]
+fn thermal_only_study_is_not_promoted_to_a_structural_inventory() {
+    let mut study = thermal_chain(ProcedureStep::structural_buckling(
+        "consumer",
+        "preload",
+        "geometric_stiffness",
+    ));
+    study.model.sequence.steps.truncate(1);
     study.model.sequence.dependencies.clear();
     study.model.sequence.transitions.clear();
     assert!(plan_structural_study(&study, policy()).is_err());

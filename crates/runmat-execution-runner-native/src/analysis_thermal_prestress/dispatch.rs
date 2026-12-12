@@ -1,9 +1,11 @@
 use super::*;
 use runmat_analysis_execution::{
     StructuralBucklingStudyPreparation, StructuralPrestressedModalStudyPreparation,
+    StructuralThermalStressStudyPreparation,
 };
 
 pub(super) enum Branch {
+    ThermalStress,
     Buckling,
     Modal,
     Frequency,
@@ -37,6 +39,15 @@ pub(super) async fn execute(
     source: BoundThermalExecution,
 ) -> NativeExecutionResult<ThermalPrestressStructuralCompletion> {
     Ok(match branch {
+        Branch::ThermalStress => ThermalPrestressStructuralCompletion::ThermalStress(Box::new(
+            Box::pin(super::thermal_stress::execute(
+                pool,
+                preparation!(StructuralThermalStressStudyPreparation, preparation),
+                policy,
+                source,
+            ))
+            .await?,
+        )),
         Branch::Buckling => ThermalPrestressStructuralCompletion::Buckling(Box::new(
             Box::pin(crate::analysis_buckling::execute_with_thermal_source(
                 pool,

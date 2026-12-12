@@ -7,8 +7,9 @@ a constitutive contribution; it does not convert temperature into an arbitrary e
 `runmat check` checks the steady, transient, and nonlinear thermomechanical procedure contracts of a `.fea` study.
 The numerical library admits prescribed-temperature structural realizations and a
 **retained thermal state to static solid solve** path. Neither is bidirectionally
-coupled. Compiled-study execution connects a thermal prefix to this same-mesh preload and a supported
-buckling, prestressed modal, direct harmonic or modal-reduced harmonic consumer. This narrow graph
+coupled. Compiled-study execution connects a thermal prefix to this same-mesh preload, either as the
+last step of a thermal stress study or followed by a supported buckling, prestressed modal, direct
+harmonic or modal-reduced harmonic consumer. This narrow graph
 has local/remote numerical execution and typed publication. Explicit authored model domains and
 `thermomechanical preload` preserve the thermal-to-prestress binding. The authored modal fixture
 passes actual-CAD execution after pre-execution driver/worker replacement and cold declared-object
@@ -112,8 +113,11 @@ analysis deformation after analysis.temperature {
 
 The typed state must retain mesh/topology, units, reference temperature, and producer identity.
 This is a one-way preload, not a bidirectional coupled solve or an interrupted-solve restart.
-The preload publishes structural-primary and geometric-stiffness states for a supported downstream
-consumer. The complete authored fixture, `docs/simulation/examples/thermal-prestress.fea`, includes
+The preload publishes structural-primary and geometric-stiffness states. As the last step of the
+study it is a thermal stress analysis: its displacement, stress and von Mises fields are the
+study's results, solved locally. Remote execution of a thermal stress study is not yet available.
+Followed by a supported downstream consumer, its geometric stiffness prestresses that step. The
+complete authored fixture, `docs/simulation/examples/thermal-prestress.fea`, includes
 geometry, materials, constraints and a prestressed-modal consumer. Its regression replaces the
 driver and worker before execution, then cold-imports only declared result objects and checks
 the exact retained thermal state. It does not resume an interrupted thermal phase. The isolated

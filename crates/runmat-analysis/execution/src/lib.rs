@@ -147,6 +147,10 @@ mod structural_modal_response_spectrum_study;
 mod structural_modal_transient_study;
 mod structural_prestress_producer;
 pub use structural_prestress_producer::ThermalPrestressSource;
+mod structural_thermal_stress_study;
+pub use structural_thermal_stress_study::{
+    StructuralThermalStressStudyCoordinator, StructuralThermalStressStudyPreparation,
+};
 mod acoustic_frequency_assembly;
 mod acoustic_harmonic_plan;
 pub use acoustic_frequency_assembly::{

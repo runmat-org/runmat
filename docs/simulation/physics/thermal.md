@@ -7,8 +7,8 @@ regions; temperatures and fluxes target compatible regions on the same admitted 
 
 The typed `.fea` contracts and tetrahedral thermal finite-element assembly are implemented.
 Compiled-study execution supports a thermal prefix feeding a same-mesh thermomechanical
-preload and supported buckling, prestressed modal, direct harmonic or modal-reduced harmonic
-consumer. This is not blanket admission of standalone thermal or arbitrary coupled graphs.
+preload, either as the last step (thermal stress) or followed by a supported buckling,
+prestressed modal, direct harmonic or modal-reduced harmonic consumer. This is not blanket admission of standalone thermal or arbitrary coupled graphs.
 Authored models now preserve explicit thermal reference temperatures, and
 `thermomechanical preload` binds a named retained thermal state to that compiled path.
 The authored thermal-to-modal fixture passes actual-CAD execution after pre-execution driver/worker

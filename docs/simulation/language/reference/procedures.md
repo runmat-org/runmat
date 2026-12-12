@@ -165,7 +165,7 @@ analysis response after analysis.modes {
 
 | Procedure block | Fields |
 | --- | --- |
-| `thermomechanical preload` | `temperature = analysis.<thermal-step>.state.<s>`; publishes `geometric_stiffness` for prestressed modal, buckling and harmonic steps |
+| `thermomechanical preload` | `temperature = analysis.<thermal-step>.state.<s>`; solves the thermal stress of that temperature as the last step, or publishes `geometric_stiffness` for prestressed modal, buckling and harmonic steps |
 | `thermomechanical steady` | none |
 | `thermomechanical nonlinear` | `start_load_factor`, `end_load_factor` |
 | `thermomechanical transient` [not yet in the current release](pending:thermomechanical.transient) | `start_time`, `end_time`, `time_step` |
