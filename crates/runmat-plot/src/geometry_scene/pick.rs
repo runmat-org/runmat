@@ -124,7 +124,11 @@ impl GeometryScenePickIndex {
                             .get(index as usize)
                             .map(|position| Vec3::from_array(*position))
                     };
-                    Some([corner(triangle[0])?, corner(triangle[1])?, corner(triangle[2])?])
+                    Some([
+                        corner(triangle[0])?,
+                        corner(triangle[1])?,
+                        corner(triangle[2])?,
+                    ])
                 });
                 triangles.push(IndexedTriangle {
                     a,

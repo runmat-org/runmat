@@ -51,7 +51,10 @@ fn a_field_scene_pick_returns_the_element_and_the_reference_point() {
     let reference = hit.reference_position.expect("reference point");
     let expected = [1.0 + hit.position[0] * 0.5, hit.position[1] * 0.5, 0.0];
     for axis in 0..3 {
-        assert!((reference[axis] - expected[axis]).abs() < 1.0e-5, "{reference:?} vs {expected:?}");
+        assert!(
+            (reference[axis] - expected[axis]).abs() < 1.0e-5,
+            "{reference:?} vs {expected:?}"
+        );
     }
     let json = serde_json::to_value(&hit).unwrap();
     assert_eq!(json["sourceElement"], 42);
