@@ -247,17 +247,17 @@ fn imported_brep_is_verified_against_source_and_topology_identity() {
         GeometryRegionDefinition {
             region_id: "body".into(),
             role: GeometryRegionRole::Solid,
-            selector: GeometryRegionSelector::PersistentId(
+            selector: GeometryRegionSelector::PersistentId(vec![
                 expected_solid.analysis_selection_id().unwrap(),
-            ),
+            ]),
             cardinality: GeometryRegionCardinality::ExactlyOne,
         },
         GeometryRegionDefinition {
             region_id: "support".into(),
             role: GeometryRegionRole::Face,
-            selector: GeometryRegionSelector::PersistentId(
+            selector: GeometryRegionSelector::PersistentId(vec![
                 expected_face.analysis_selection_id().unwrap(),
-            ),
+            ]),
             cardinality: GeometryRegionCardinality::ExactlyOne,
         },
     ];

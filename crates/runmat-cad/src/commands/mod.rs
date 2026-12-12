@@ -8,6 +8,7 @@
 mod assembly;
 mod context;
 mod drawing;
+mod fea;
 mod items;
 mod part;
 mod sketch;

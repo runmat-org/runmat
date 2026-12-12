@@ -102,8 +102,17 @@ fn resolve_geometry_regions_inner<E: GeometryRegionEvidence>(
             GeometryRegionSelector::Tag(tag) => evidence
                 .by_tag(region.role, tag)
                 .map_err(|error| evidence_error(&region.region_id, error))?,
-            GeometryRegionSelector::PersistentId(selection) => {
-                resolve_persistent_region_selection(topology, region.role, selection, revision_map)?
+            GeometryRegionSelector::PersistentId(selections) => {
+                let mut entities = Vec::new();
+                for selection in selections {
+                    entities.extend(resolve_persistent_region_selection(
+                        topology,
+                        region.role,
+                        selection,
+                        revision_map,
+                    )?);
+                }
+                entities
             }
             GeometryRegionSelector::Result => available,
             GeometryRegionSelector::FeatureResult(feature) => history_by_feature

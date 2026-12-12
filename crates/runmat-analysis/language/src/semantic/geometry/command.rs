@@ -30,6 +30,9 @@ pub fn region_selector(
     if commands.len() != 1 {
         return Err("region requires exactly one `select` command".to_string());
     }
+    if let Some(ids) = persistent_id_list(commands[0])? {
+        return Ok(GeometryRegionSelector::PersistentId(ids));
+    }
     let words = words(commands[0])?;
     if words
         .get(1)
@@ -49,13 +52,10 @@ pub fn region_selector(
         [select, kind, value] if select == "select" => match kind.as_str() {
             "name" => Ok(GeometryRegionSelector::Name(value.clone())),
             "tag" => Ok(GeometryRegionSelector::Tag(value.clone())),
-            // Ids are canonical `persistent-entity:sha256:` analysis selection ids only;
-            // source aliases are rejected by the validation below.
-            "id" | "persistent_id" => {
-                runmat_geometry_core::PersistentEntityId::validate_analysis_selection_id(value)
-                    .map_err(|error| error.to_string())?;
-                Ok(GeometryRegionSelector::PersistentId(value.clone()))
-            }
+            // One id is shorthand for a one-element list.
+            "id" | "persistent_id" => Ok(GeometryRegionSelector::PersistentId(persistent_ids(
+                std::slice::from_ref(value),
+            )?)),
             "boundary_introduced_by" => Ok(GeometryRegionSelector::BoundaryIntroducedBy(
                 feature_reference(value)?,
             )),
@@ -164,6 +164,61 @@ fn words(source: &str) -> Result<Vec<String>, String> {
         words.push(current);
     }
     Ok(words)
+}
+
+/// `select persistent_id ["…", "…"]`: the bracketed list form, or None for any other selector.
+fn persistent_id_list(command: &str) -> Result<Option<Vec<String>>, String> {
+    let mut rest = command.trim();
+    let Some(after) = rest.strip_prefix("select") else {
+        return Ok(None);
+    };
+    rest = after.trim_start();
+    let Some(after) = rest
+        .strip_prefix("persistent_id")
+        .or_else(|| rest.strip_prefix("id"))
+    else {
+        return Ok(None);
+    };
+    rest = after.trim();
+    let Some(inner) = rest.strip_prefix('[') else {
+        return Ok(None);
+    };
+    let inner = inner
+        .strip_suffix(']')
+        .ok_or_else(|| "persistent id list must end with `]`".to_string())?;
+    let mut ids = Vec::new();
+    for item in inner.split(',').filter(|_| !inner.trim().is_empty()) {
+        let item = item.trim();
+        let unquoted = item
+            .strip_prefix('"')
+            .and_then(|item| item.strip_suffix('"'))
+            .or_else(|| {
+                item.strip_prefix('\'')
+                    .and_then(|item| item.strip_suffix('\''))
+            })
+            .ok_or_else(|| {
+                format!("persistent id list entries must be quoted strings, found `{item}`")
+            })?;
+        ids.push(unquoted.to_string());
+    }
+    persistent_ids(&ids).map(Some)
+}
+
+/// Ids are canonical `persistent-entity:sha256:` analysis selection ids only (source aliases are
+/// rejected); a region names at least one, and each once.
+fn persistent_ids(ids: &[String]) -> Result<Vec<String>, String> {
+    if ids.is_empty() {
+        return Err("`select persistent_id` requires at least one id".to_string());
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for id in ids {
+        runmat_geometry_core::PersistentEntityId::validate_analysis_selection_id(id)
+            .map_err(|error| error.to_string())?;
+        if !seen.insert(id.as_str()) {
+            return Err(format!("region selects persistent id `{id}` twice"));
+        }
+    }
+    Ok(ids.to_vec())
 }
 
 fn feature_reference(value: &str) -> Result<GeometryFeatureRef, String> {

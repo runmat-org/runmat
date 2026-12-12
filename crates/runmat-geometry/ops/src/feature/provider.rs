@@ -198,9 +198,13 @@ pub(super) fn resolve_provider_selection<P: GeometryFeatureProvider>(
     let lineage = lineage_by_value.get(&target.0);
     let mut edges = match &selection.selector {
         runmat_geometry_core::GeometryRegionSelector::Result => available,
-        runmat_geometry_core::GeometryRegionSelector::PersistentId(value) => available
+        runmat_geometry_core::GeometryRegionSelector::PersistentId(values) => available
             .into_iter()
-            .filter(|entity| entity.matches_analysis_selection(value.as_str()))
+            .filter(|entity| {
+                values
+                    .iter()
+                    .any(|value| entity.matches_analysis_selection(value.as_str()))
+            })
             .collect(),
         runmat_geometry_core::GeometryRegionSelector::FeatureResult(origin) => lineage
             .and_then(|history| history.get(&origin.0))

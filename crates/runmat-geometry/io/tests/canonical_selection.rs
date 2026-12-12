@@ -76,9 +76,9 @@ fn full_and_progressive_cad_preview_publish_exact_occurrence_ids() {
                     } else {
                         runmat_geometry_core::GeometryRegionRole::Face
                     },
-                    selector: runmat_geometry_core::GeometryRegionSelector::PersistentId(
+                    selector: runmat_geometry_core::GeometryRegionSelector::PersistentId(vec![
                         region.region_id.clone(),
-                    ),
+                    ]),
                     cardinality: runmat_geometry_core::GeometryRegionCardinality::ExactlyOne,
                 },
             )

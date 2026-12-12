@@ -236,6 +236,16 @@ pub fn quantity_spec(name: &str) -> QuantitySpec {
         "resistance" => "ohm",
         "frequency" => "Hz",
         "temperature" => "degC",
+        // A study's loads, conditions and material properties, in the units engineers write them.
+        "pressure" => "MPa",
+        "modulus" => "GPa",
+        "force_density" => "kN/m^3",
+        "absolute_temperature" => "K",
+        "heat_flux" => "W/m^2",
+        "heat_transfer_coefficient" => "W/m^2/K",
+        "thermal_conductivity" => "W/m/K",
+        "specific_heat" => "J/kg/K",
+        "expansion" => "K^-1",
         other => panic!("no quantity named {other}"),
     };
     let dimension = if unit.is_empty() {

@@ -238,9 +238,9 @@ fn edge_treatments_resolve_exact_target_membership_and_cardinality() {
     let geometry = "stock".to_string();
     let selector = runmat_geometry_core::GeometryFeatureRegionSelection {
         role: GeometryRegionRole::Edge,
-        selector: runmat_geometry_core::GeometryRegionSelector::PersistentId(
-            first.analysis_selection_id().unwrap(),
-        ),
+        selector: runmat_geometry_core::GeometryRegionSelector::PersistentId(vec![first
+            .analysis_selection_id()
+            .unwrap()]),
         cardinality: runmat_geometry_core::GeometryRegionCardinality::ExactlyOne,
     };
     let operation = ResolvedGeometryFeatureOperation::Fillet {
@@ -279,6 +279,40 @@ fn edge_treatments_resolve_exact_target_membership_and_cardinality() {
         ),
         Err(GeometryFeatureError::InvalidPlan(_))
     ));
+}
+
+#[test]
+fn a_persistent_id_list_selects_the_union_of_its_edges() {
+    let (first, second, third) = (edge("edge-a"), edge("edge-b"), edge("edge-c"));
+    let provider = EdgeInventoryProvider {
+        edges: vec![first.clone(), second.clone(), third],
+    };
+    let geometry = "stock".to_string();
+    let operation = ResolvedGeometryFeatureOperation::Fillet {
+        target: GeometryFeatureRef("stock".into()),
+        edges: runmat_geometry_core::GeometryFeatureRegionSelection {
+            role: GeometryRegionRole::Edge,
+            selector: runmat_geometry_core::GeometryRegionSelector::PersistentId(vec![
+                second.analysis_selection_id().unwrap(),
+                first.analysis_selection_id().unwrap(),
+            ]),
+            cardinality: runmat_geometry_core::GeometryRegionCardinality::OneOrMore,
+        },
+        radius_m: runmat_types::physical::Length::new(0.1),
+    };
+    let mut expected = vec![first, second];
+    expected.sort();
+    assert_eq!(
+        resolve_provider_selection(
+            &provider,
+            "rounded",
+            &operation,
+            &[("stock", &geometry)],
+            &BTreeMap::new(),
+        )
+        .unwrap(),
+        GeometryFeatureProviderSelection::Edges(expected)
+    );
 }
 
 struct RecordingProvider;

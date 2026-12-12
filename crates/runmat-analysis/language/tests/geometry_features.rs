@@ -25,6 +25,82 @@ fn imported_source_aliases_are_rejected() {
     assert!(format!("{:?}", program.diagnostics).contains("canonical occurrence-qualified ID"));
 }
 
+fn face_selection_id(local: &str) -> String {
+    runmat_geometry_core::PersistentEntityId::new(
+        runmat_geometry_core::PersistentEntityKind::Face,
+        local.into(),
+        vec!["root".into()],
+    )
+    .analysis_selection_id()
+    .unwrap()
+}
+
+fn check_region(region: &str) -> CheckedFeaProgram {
+    let source =
+        format!("geometry part {{\n    file = \"./part.brep\"\n    units = m\n    {region}\n}}");
+    FeaCompiler::new(&TestHost::default().with_geometry("project/part.brep", 2)).check(
+        CheckRequest {
+            modules: ModuleGraphRequest {
+                source_root: LogicalSourcePath::new("project").unwrap(),
+                root: source_module("project/main.fea", &source, 1),
+            },
+        },
+    )
+}
+
+#[test]
+fn a_region_selects_several_persistent_ids_as_one_list() {
+    let (a, b) = (face_selection_id("face-a"), face_selection_id("face-b"));
+    let program = check_region(&format!(
+        "region picked : face {{ select persistent_id [\"{a}\", \"{b}\"]; expect one_or_more }}"
+    ));
+    assert!(program.is_valid(), "{:?}", program.diagnostics);
+    assert_eq!(
+        program.geometries.values().next().unwrap().regions[0].selector,
+        runmat_geometry_core::GeometryRegionSelector::PersistentId(vec![a.clone(), b])
+    );
+    // One string is shorthand for a one-element list.
+    let single = check_region(&format!(
+        "region picked : face {{ select persistent_id \"{a}\"; expect exactly_one }}"
+    ));
+    assert!(single.is_valid(), "{:?}", single.diagnostics);
+    assert_eq!(
+        single.geometries.values().next().unwrap().regions[0].selector,
+        runmat_geometry_core::GeometryRegionSelector::PersistentId(vec![a])
+    );
+}
+
+#[test]
+fn a_persistent_id_list_rejects_repeats_aliases_and_empty_lists() {
+    let a = face_selection_id("face-a");
+    for (region, expected) in [
+        (
+            format!("region r : face {{ select persistent_id [\"{a}\", \"{a}\"]; expect one_or_more }}"),
+            "twice",
+        ),
+        (
+            format!("region r : face {{ select persistent_id [\"{a}\", \"face_000001\"]; expect one_or_more }}"),
+            "canonical occurrence-qualified ID",
+        ),
+        (
+            "region r : face { select persistent_id []; expect one_or_more }".to_string(),
+            "at least one id",
+        ),
+        (
+            format!("region r : face {{ select persistent_id [{a}]; expect one_or_more }}"),
+            "quoted strings",
+        ),
+    ] {
+        let program = check_region(&region);
+        assert!(!program.is_valid(), "{region}");
+        assert!(
+            format!("{:?}", program.diagnostics).contains(expected),
+            "{region}: {:?}",
+            program.diagnostics
+        );
+    }
+}
+
 #[test]
 fn canonical_occurrence_selection_is_preserved_by_the_compiler() {
     let entity = runmat_geometry_core::PersistentEntityId::new(
@@ -49,7 +125,7 @@ fn canonical_occurrence_selection_is_preserved_by_the_compiler() {
     assert!(program.is_valid(), "{:?}", program.diagnostics);
     assert!(
         matches!(&program.geometries.values().next().unwrap().regions[0].selector,
-        runmat_geometry_core::GeometryRegionSelector::PersistentId(value) if value == &id)
+        runmat_geometry_core::GeometryRegionSelector::PersistentId(value) if value == std::slice::from_ref(&id))
     );
 }
 

@@ -224,6 +224,8 @@ pub enum SelectKind {
     /// A net's label: the name its sheet writes in the net's `connect` statements
     /// (`connect [net.FBK, R1."1"]`).
     NetLabel,
+    /// A material a study declares or imports (`material:<name>` in the study's Outline).
+    Material,
 }
 
 impl SelectKind {
@@ -295,6 +297,7 @@ impl SelectKind {
             Bus => "bus",
             Harness => "harness",
             NetLabel => "net label",
+            Material => "material",
         }
     }
 }
@@ -583,6 +586,10 @@ pub enum Section {
     Copper,
     Outline,
     Studies,
+    /// A study's loads, supports and other boundary conditions.
+    Loads,
+    /// A study's mesh declaration and its local sizing controls.
+    Mesh,
     /// No document change (analysis, display, checks, export).
     None,
 }
