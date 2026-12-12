@@ -767,7 +767,13 @@ pub(in crate::cdt) fn recover_temporary_delaunay_segment_in_place(
             identity_for_node: &mut interval_identity,
             work: &mut work,
         };
-        recover_interval(
+        // The same interval recovery on the canonical copy reports these two kinds when no
+        // admissible split exists (no representable off-centre point clears a witness, or the
+        // split topology is invalid), and its caller declines the support edge instead of ending
+        // recovery. The in-place trial must give the same answer: decline, roll the trial back,
+        // and let the caller run the complete repair. Budget, cancellation and option errors
+        // still end recovery.
+        match recover_interval(
             &mut observed,
             DyadicNode::endpoint(first.identity, false),
             DyadicNode::endpoint(last.identity, true),
@@ -775,7 +781,21 @@ pub(in crate::cdt) fn recover_temporary_delaunay_segment_in_place(
             0,
             &mut chain,
             &mut interval,
-        )?;
+        ) {
+            Ok(()) => {}
+            Err(failure)
+                if matches!(
+                    failure.kind,
+                    DelaunaySegmentRecoveryErrorKind::InvalidTopology
+                        | DelaunaySegmentRecoveryErrorKind::UnsatisfiableConstraint
+                ) =>
+            {
+                return Ok(InPlaceTemporarySegment::Declined(format!(
+                    "temporary chain has no admissible split: {failure}"
+                )));
+            }
+            Err(failure) => return Err(failure),
+        }
         let inserted = (original_node_count..observed.nodes.len())
             .map(|index| index as u32)
             .collect::<Vec<_>>();

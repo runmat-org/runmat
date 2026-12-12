@@ -18,6 +18,8 @@ mod local_flip;
 mod same_facet_multi_steiner;
 #[path = "tests/scalable_cavity.rs"]
 mod scalable_cavity;
+#[path = "tests/unrepresentable_split.rs"]
+mod unrepresentable_split;
 
 fn constraints(include_crossing_segment: bool) -> DelaunayConstraints {
     constraints_with_coordinates(
