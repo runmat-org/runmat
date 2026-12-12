@@ -1,0 +1,39 @@
+{
+ "schema_version": 1,
+ "name": "conservation-7357679937",
+ "source_revision": "7357679937",
+ "previous_accepted_revision": "56b9196ec4",
+ "changed_scientific_inputs": [
+  "crates/runmat-builtins/src/catalog/entries/fea/policy_types/choices/signals/shared.rs",
+  "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_domain/frequency.rs",
+  "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_domain/study_parameter.rs",
+  "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_domain/study_parameter_with_units.rs",
+  "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_domain/time.rs",
+  "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_sampling/adaptive.rs",
+  "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_sampling/canonical_points.rs",
+  "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_sampling/uniform.rs",
+  "crates/runmat-builtins/src/catalog/entries/geometry/construction/mod.rs",
+  "crates/runmat-builtins/src/fea_contract/doc_links.rs",
+  "crates/runmat-cad/wasm/src/edit/assembly/to_fea.rs",
+  "crates/runmat-cli/tests/eml_matlab_calls.rs",
+  "crates/runmat-cli/tests/rml_matlab_calls.rs",
+  "crates/runmat-language/tests/golden/fea-sources.json",
+  "crates/runmat-lsp/src/backend/fea.rs",
+  "scripts/fea/convert.mjs",
+  "scripts/fea/convert.test.mjs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "7357679937",
+   "host": "local (python, no build)",
+   "method": "git diff 56b9196ec4 7357679937 over the policy input roots: 17 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-7357679937",
+   "revision": "7357679937",
+   "result": "56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure."
+  }
+ ],
+ "review": "56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure."
+}

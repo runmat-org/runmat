@@ -6,7 +6,7 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "fa908cb587d233be74110d34ce994de6538ae1dab2ac88222557c4b089efc106",
+  "sha256": "5edd34dbf3c91dd1571ed4d18fed293c3815c6059db44c445de1a102cd6b6521",
   "files": 27862,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
@@ -252,6 +252,146 @@
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
   },
   {
+   "path": "crates/runmat-builtins/src/catalog/entries/fea/policy_types/choices/signals/shared.rs",
+   "before": [
+    "100644",
+    "blob",
+    "5fc9f326c7920a8c0eadc9a66b152c694a5e6035"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5a2e65e530d425e0f8d2aecc33f26625a585def2"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Doc links /docs/rml/... -> /docs/eml/...; no value, type or policy change."
+  },
+  {
+   "path": "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_domain/frequency.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a715d7dd4ec2e70bf08f9ec82b9cd61f526d57b2"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2fb76011d2b05b046b1640d5b59164202b118ed7"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Doc links /docs/rml/... -> /docs/eml/...; no value, type or policy change."
+  },
+  {
+   "path": "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_domain/study_parameter.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7be5cfbbf0d150041d6fb76e8eb9816efd5a0bde"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "52ba4386d834496337798473b8ec005298308cc2"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Doc links /docs/rml/... -> /docs/eml/...; no value, type or policy change."
+  },
+  {
+   "path": "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_domain/study_parameter_with_units.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2cd9b1d32cc6a46eb08ec80e7a0418160e1c0f39"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "c2dccc644f4269154d070f84eab0bd11d124498b"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Doc links /docs/rml/... -> /docs/eml/...; no value, type or policy change."
+  },
+  {
+   "path": "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_domain/time.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b18aff161fcd7713b887cc3a68de3f19da8664d4"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f5cd1c7a0c837b24703d7bc9232b5c792ac67896"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Doc links /docs/rml/... -> /docs/eml/...; no value, type or policy change."
+  },
+  {
+   "path": "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_sampling/adaptive.rs",
+   "before": [
+    "100644",
+    "blob",
+    "48918c0741d22d4c5d9db75028b37cb3796fdec4"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "43e2151aab20358d2a7fa8237cd167c5318fdb36"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Doc links /docs/rml/... -> /docs/eml/...; no value, type or policy change."
+  },
+  {
+   "path": "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_sampling/canonical_points.rs",
+   "before": [
+    "100644",
+    "blob",
+    "4e30caccbe3d41ff5597c72a9d43964fb47f6443"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5cfddceedf3156796045c7b4a546c633d1de4779"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Doc links /docs/rml/... -> /docs/eml/...; no value, type or policy change."
+  },
+  {
+   "path": "crates/runmat-builtins/src/catalog/entries/fea/policy_types/signal_sampling/uniform.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7acf69012902c667039c25709724760a641142af"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "218102c1c350531912749eec5f547b2a5e02aa53"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Doc links /docs/rml/... -> /docs/eml/...; no value, type or policy change."
+  },
+  {
+   "path": "crates/runmat-builtins/src/catalog/entries/geometry/construction/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "be379264bf8333737eba2ff6a52fbe60bc8f7d46"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "4f0b9b011ccf15162af50364df6742b0fc80fafc"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. One diagnostic message names the language; same arguments and condition."
+  },
+  {
+   "path": "crates/runmat-builtins/src/fea_contract/doc_links.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ec6787fa0743314639842e269137e2fa3c2a088c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "6341af0643df1bd25e6b7de8673a7b64a855f002"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Doc link paths only."
+  },
+  {
    "path": "crates/runmat-cad/Cargo.toml",
    "before": [
     "100644",
@@ -278,6 +418,20 @@
     "89213721eada1c5e5e10a34bf4773d163a02489f"
    ],
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
+  },
+  {
+   "path": "crates/runmat-cad/wasm/src/edit/assembly/to_fea.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ebca36211253b132018eb12e575ecc489388862f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a8c0c330f2eddb1c816c185a54968201189a6607"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Message prose only."
   },
   {
    "path": "crates/runmat-canonical-codec/Cargo.toml",
@@ -376,6 +530,26 @@
     "3e20d0cebeb5d7a52ad6f312d04a807b5b351317"
    ],
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
+  },
+  {
+   "path": "crates/runmat-cli/tests/eml_matlab_calls.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "19bb26dce447067211a205ca9f0cbb62ab58459c"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Test renamed from rml_matlab_calls.rs, with its doc comment and project name; test code only."
+  },
+  {
+   "path": "crates/runmat-cli/tests/rml_matlab_calls.rs",
+   "before": [
+    "100644",
+    "blob",
+    "d55c697bb9aa2c854d0bac5332683d060f7d1c8f"
+   ],
+   "after": null,
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Renamed to eml_matlab_calls.rs."
   },
   {
    "path": "crates/runmat-cli/tests/test_command.rs",
@@ -938,6 +1112,20 @@
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
   },
   {
+   "path": "crates/runmat-language/tests/golden/fea-sources.json",
+   "before": [
+    "100644",
+    "blob",
+    "e1171ba0605b7f1a954d0bd64e82838eafeb812e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "0775c2922c57b5fcf22bead8e79efedd8eeed43a"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Golden keys docs/design/rml/* -> docs/design/eml/*; every value unchanged."
+  },
+  {
    "path": "crates/runmat-lexer/Cargo.toml",
    "before": [
     "100644",
@@ -978,6 +1166,20 @@
     "d741a4adf33891dcca641fd17caa4b12272798f2"
    ],
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
+  },
+  {
+   "path": "crates/runmat-lsp/src/backend/fea.rs",
+   "before": [
+    "100644",
+    "blob",
+    "e93dc3e0972a50538b37d3cad2edaeac12e9762b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "d4aad1ca1ff7d907db7c22c196c6f97c465c4428"
+   ],
+   "reason": "7357679937: check_study pins the request's filesystem provider on its blocking thread, plus a test. Editor diagnostics only; the LSP is not on any solve or receipt path."
   },
   {
    "path": "crates/runmat-macros/Cargo.toml",
@@ -1734,6 +1936,34 @@
     "34d8ee1f0f771dffdf9e65212a5250dc7d16ea95"
    ],
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
+  },
+  {
+   "path": "scripts/fea/convert.mjs",
+   "before": [
+    "100644",
+    "blob",
+    "ffabe14b6e64ca319b82feddf2bb0dcc122d58b7"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "94d777c189001dc0ab793b2d24baa4a3a4a4e5c6"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Converter comments and temp-folder prefixes only."
+  },
+  {
+   "path": "scripts/fea/convert.test.mjs",
+   "before": [
+    "100644",
+    "blob",
+    "889269e44dd1cbf63f3a438fc72a97c91d61dba9"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "215a8e15235f8ebffc229d6d669dfe573e8530fb"
+   ],
+   "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Converter comments and temp-folder prefixes only."
   }
  ],
  "qualification_evidence": [
@@ -1764,7 +1994,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-203145a019.json",
    "sha256": "4129eedab0c5eb22659b8aa685e9a9802f656e57aa8fcde46fe8468c417084ed"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-7357679937.json",
+   "sha256": "6772f901d6c35ee056e608d31b077dfd7466fb1d2bff613a2f270cb95faf31bc"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand. Also conserved across 56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure."
 }
