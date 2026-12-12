@@ -67,6 +67,7 @@ pub(super) fn solve_structural_system_with_execution(
     plan: LocalExecutionPlan,
     admission: Option<&SolverAdmissionResourcePolicy>,
     preparation: Option<&mut crate::algebra::LinearPreparationReuse>,
+    multigrid: crate::solve::shared_sparse::MultigridLayout<'_>,
 ) -> Result<LinearSolveResult, ScopedSpmvError> {
     if crate::planning::resource::local_chunk_active() {
         return Err(ScopedSpmvError::Execution(
@@ -118,6 +119,7 @@ pub(super) fn solve_structural_system_with_execution(
     }
     let mut settings = ScopedLinearSolveSettings::with_default_tolerance(plan, admission);
     settings.preparation = preparation;
+    settings.multigrid = multigrid;
     solve_operator_system_scoped(
         summary.operator,
         preconditioner_kind,

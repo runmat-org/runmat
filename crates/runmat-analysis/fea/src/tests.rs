@@ -5224,6 +5224,7 @@ fn admitted_affine_and_multiplier_static_solves_match_closed_form() {
         Some(&admission),
         None,
         None,
+        crate::solve::shared_sparse::MultigridLayout::SCALAR,
     )
     .unwrap();
     assert_eq!(admitted, multiplier_serial);
@@ -5240,6 +5241,7 @@ fn admitted_affine_and_multiplier_static_solves_match_closed_form() {
         }),
         None,
         None,
+        crate::solve::shared_sparse::MultigridLayout::SCALAR,
     )
     .unwrap();
     assert!(!rejected.converged);

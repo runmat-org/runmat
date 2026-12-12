@@ -33,6 +33,10 @@ pub(super) fn solve_static_system(
     } else {
         options.preconditioner_kind
     };
+    let rigid_body_modes = elastic
+        .is_some()
+        .then(|| solid_rigid_body_modes(summary, options))
+        .flatten();
     let result = solve_linear_system_with_execution_admitted(
         summary,
         preconditioner,
@@ -43,6 +47,7 @@ pub(super) fn solve_static_system(
         admission,
         planned_reduced_support,
         elastic,
+        multigrid_layout(rigid_body_modes.as_ref()),
     )
     .map_err(|error| {
         if crate::is_fea_cancelled() {
@@ -135,9 +140,15 @@ where
         })?;
         return finish_static_solve(result).map_err(Into::into);
     }
+    // Only the elastic path solves with multigrid; it aggregates the solid's nodal blocks.
+    let rigid_body_modes = elastic
+        .is_some()
+        .then(|| solid_rigid_body_modes(summary, options))
+        .flatten();
     let mut settings =
         ScopedLinearSolveSettings::with_default_tolerance(options.local_execution, admission);
     settings.preparation = elastic;
+    settings.multigrid = multigrid_layout(rigid_body_modes.as_ref());
     let result = solve_operator_system_with_settings_owned(
         &summary.operator,
         preconditioner,
@@ -152,6 +163,51 @@ where
         NumericalCapacityError::Numerical(error) => error.into(),
     })?;
     finish_static_solve(result).map_err(Into::into)
+}
+
+/// The six rigid-body modes of a translational solid whose solver rows are node-major
+/// (`u_x, u_y, u_z` for each solver-mesh node), from the node positions. The elastic path's plan
+/// sizes its hierarchy for these nodal blocks (`estimate::amg_bytes(.., 3)`), as the modal LOBPCG
+/// hierarchy does. Aggregating each displacement component as its own scalar field cannot
+/// represent rotations, so conjugate gradients on bending-dominated solids (thin plates, slender
+/// beams) then needs thousands of iterations. `None` when the rows are not whole translational
+/// nodes or the solver mesh does not supply every node.
+fn solid_rigid_body_modes(
+    summary: &AssemblySummary,
+    options: &LinearStaticSolveOptions,
+) -> Option<runmat_sparse_solvers::precond::NearNullspace> {
+    let mesh = options.solver_mesh.as_ref()?;
+    let nodes = summary.structural_node_count;
+    // Rows are canonical (node, component) order, so three translational rows for every node and
+    // no other rows means row `3 n + c` is component `c` of node `n`.
+    let whole_translational_nodes = nodes > 0
+        && summary.structural_rotational_dof_count == 0
+        && summary.structural_translational_dof_count == summary.dof_count
+        && summary.dof_count == 3 * nodes
+        && summary.operator.dof_count() == summary.dof_count
+        && mesh.topology.nodes.len() == nodes;
+    if !whole_translational_nodes {
+        return None;
+    }
+    let coordinates = mesh
+        .topology
+        .nodes
+        .iter()
+        .flat_map(|node| node.coordinates_m.canonical_value())
+        .collect::<Vec<f64>>();
+    Some(runmat_sparse_solvers::precond::rigid_body_modes(
+        &coordinates,
+        3,
+    ))
+}
+
+fn multigrid_layout(
+    rigid_body_modes: Option<&runmat_sparse_solvers::precond::NearNullspace>,
+) -> crate::solve::shared_sparse::MultigridLayout<'_> {
+    rigid_body_modes.map_or(
+        crate::solve::shared_sparse::MultigridLayout::SCALAR,
+        crate::solve::shared_sparse::MultigridLayout::translational_solid,
+    )
 }
 
 fn finish_static_solve(result: LinearSolveResult) -> Result<LinearSolveResult, FeaRunError> {
