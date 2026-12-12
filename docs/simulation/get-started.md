@@ -74,7 +74,7 @@ regions = geometry.listRegions(part);
 mesh(part);
 ```
 
-A face the CAD file leaves unnamed can be named in the CAD tool and re-exported. See [geometry, models and assignments](./language/geometry-models-and-assignments.md#name-regions).
+To use a face the CAD file leaves unnamed, import the file into a RunMat part and name the face there with a `region`; the study then reads the part. See [Parts and assemblies](./geometry.md#parts-and-assemblies) and [Outputs, regions and published values](/docs/mcad/part/regions-and-publish).
 
 ## Read next
 

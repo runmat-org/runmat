@@ -10,8 +10,16 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
 
 * RunMat Model Language (RML) is now called Engineering Model Language (EML). The files, the syntax and the diagnostic codes are unchanged. `.m` files stay MATLAB syntax and are not EML files.
 
+### Simulation
+
+#### Added
+
+* The material library holds coolants: water, and ethylene glycol/water at 0 to 60 % by volume, with density, viscosity, thermal conductivity and specific heat tabulated against temperature from a cited manufacturer's guide. A lookup at an operating temperature gives each value with its source, and refuses temperatures where the mixture may freeze. See [Coolants](https://runmat.com/docs/simulation/materials#coolants).
+
 ### Documentation
 
+* A new guide, [Internal flow through a STEP assembly](https://runmat.com/docs/simulation/guides/internal-flow-from-step), sets up a steady coolant flow study from a STEP file: import, caps, the fluid volume, named ports and walls, and a coolant from the library. The fluid volume step is planned.
+* A face that a STEP file leaves unnamed is named in a RunMat part that imports the file; the geometry pages no longer send you to another CAD program to name it.
 * The language docs moved from `/docs/rml` to [`/docs/eml`](https://runmat.com/docs/eml), and "Using interop from RML" moved from `/docs/interop/from-rml` to `/docs/interop/from-eml`. The old addresses redirect to the new pages.
 
 ## v0.7.4 - December 2026

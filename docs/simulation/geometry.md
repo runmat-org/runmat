@@ -62,8 +62,10 @@ geometry bracket {
 `select name "load_face"` resolves only against names authored inside the CAD file:
 STEP/IGES product, label and face names carried through XCAF. A name the file does
 not carry is a check error that lists the names the file does carry. There is no
-side file of saved selections; to name a face, name it in the CAD tool (or with a
-STEP labeling step such as `geometry/name-step-faces.cc`) and re-export.
+side file of saved selections. To name a face the file leaves unnamed, import the file
+into a RunMat part, declare a face `region` there, and point the study at the part
+([Parts and assemblies](#parts-and-assemblies)). The part's region names are the names
+the study selects.
 
 Every name resolves once, when the study is checked and materialized, to the canonical
 `persistent-entity:sha256:` identity of the matching entity. The solver sees only those

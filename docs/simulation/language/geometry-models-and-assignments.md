@@ -66,7 +66,7 @@ A region names part of the geometry so the model can refer to it. Each region de
 | `select output.region.<r>` | a region returned by an `.m` geometry generator |
 | bounded geometric predicates, such as faces within a box [not yet in the current release](pending:geometry.select.predicate) | entities whose position or normal satisfies the predicate |
 
-Region names come only from the CAD file. To select a face the file leaves unnamed, name it in the CAD tool and re-export, or select it by its persistent id. Each name resolves once, at import, to canonical persistent ids; from then on the mesh, the solver and the results identify the region by those ids.
+Region names come only from the CAD file. To select a face the file leaves unnamed, import the file into a RunMat part and declare a face `region` there, then use the part as the study's geometry ([Parts and assemblies](../geometry.md#parts-and-assemblies)); or select the face by its persistent id. Each name resolves once, at import, to canonical persistent ids; from then on the mesh, the solver and the results identify the region by those ids.
 
 ```fea fragment
 geometry bracket {

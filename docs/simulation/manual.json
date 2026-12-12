@@ -203,6 +203,38 @@
         "example_mesh": "Quadratic tetrahedra"
       },
       "verification_labels": {}
+    },
+    {
+      "id": "internal-flow-from-step",
+      "route": "/docs/simulation/guides/internal-flow-from-step",
+      "title": "Internal flow through a STEP assembly",
+      "summary": "Set up a steady coolant flow study through the passages of a STEP assembly: caps over the openings, the fluid volume, named ports and walls, and a coolant from the material library.",
+      "keywords": [
+        "internal flow",
+        "coolant",
+        "pressure drop",
+        "fluid volume",
+        "STEP assembly"
+      ],
+      "group": "Guides",
+      "order": 6,
+      "narrative": "docs/simulation/guides/internal-flow-from-step.md",
+      "examples": [],
+      "related_topics": [
+        {
+          "title": "Incompressible fluid materials",
+          "href": "/docs/simulation/language/reference/fluid-materials"
+        },
+        {
+          "title": "Materials",
+          "href": "/docs/simulation/materials"
+        }
+      ],
+      "scope": {
+        "procedure": "Fluid steady",
+        "example_mesh": "Linear tetrahedra"
+      },
+      "verification_labels": {}
     }
   ]
 }

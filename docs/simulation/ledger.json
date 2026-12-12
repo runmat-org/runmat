@@ -2466,6 +2466,18 @@
       ]
     },
     {
+      "id": "geometry.fluid-volume",
+      "title": "Fluid volume extracted from a capped assembly",
+      "kind": "geometry",
+      "area": "geometry",
+      "status": "pending",
+      "acceptance": "A part feature takes the solids of an imported assembly and the caps over its openings, extracts the connected cavity they enclose as a solid body, and names its faces at each cap and its wetted walls; a steady flow study through that body checks and runs.",
+      "requirements": [],
+      "docs": [
+        "guides/internal-flow-from-step.md"
+      ]
+    },
+    {
       "id": "geometry.source.mcad",
       "title": "RunMat MCAD parts and assemblies as study geometry (`import { x } from \"./x.part\"` with `design = x`)",
       "kind": "geometry",

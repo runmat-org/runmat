@@ -125,7 +125,7 @@ Nothing is meshed or solved until the whole study checks clean. Every result is 
 | --- | --- |
 | Run a first study in Desktop, the CLI or `.m` | [Get started](./get-started.md) |
 | Learn what a finite-element result means | [What is finite element analysis?](./guides/what-is-finite-element-analysis.md) |
-| Work through an engineering task | [Linear static](./guides/linear-static.md), [steady heat transfer](./guides/steady-heat-transfer.md), [modal analysis](./guides/modal-analysis.md), [mesh refinement](./guides/mesh-refinement.md) |
+| Work through an engineering task | [Linear static](./guides/linear-static.md), [steady heat transfer](./guides/steady-heat-transfer.md), [modal analysis](./guides/modal-analysis.md), [mesh refinement](./guides/mesh-refinement.md), [internal flow through a STEP assembly](./guides/internal-flow-from-step.md) |
 | Write or edit a `.fea` file | [.fea files](./language/index.md) |
 | Set up geometry, meshes, materials, loads and supports | [Geometry](./geometry.md), [meshing](./meshing.md), [models](./models.md), [loads](./loads/index.md), [constraints](./constraints/index.md) |
 | See the equations each family solves | [Physics reference](./physics/index.md) |
