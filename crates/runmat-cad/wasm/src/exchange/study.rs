@@ -8,10 +8,13 @@
 //! study reads those names exactly as it reads the names of an imported STEP file, so the
 //! geometry and its regions come from the same evaluation and cannot disagree.
 //!
-//! The bytes are deterministic. The writer's timestamp is replaced by a fixed one, and the
+//! The bytes are deterministic. The writer's timestamp is replaced by a fixed one, the assembly
+//! occurrence ids (which the writer numbers from a process-wide counter, so a second write of the
+//! same assembly in one process would carry new ones) are renumbered in file order, and the
 //! header's description carries the SHA-256 of the design's source closure (the file and every
-//! part, sub-assembly and imported STEP file it reads), so the study's geometry identity changes
-//! when any of those sources changes and stays the same when none does.
+//! part, sub-assembly and imported STEP file it reads). The study's geometry identity therefore
+//! changes when any of those sources changes and stays the same when none does, however many
+//! times one process regenerates the design.
 
 use crate::runtime::{dependency_files, Files};
 use sha2::{Digest, Sha256};
@@ -47,7 +50,7 @@ pub fn study_geometry(
         }
     })?;
     let text = String::from_utf8(step).map_err(|_| "the kernel's STEP file is not text")?;
-    Ok(deterministic_header(&text, &source_closure_digest(path, files)).into_bytes())
+    Ok(deterministic_step(&text, &source_closure_digest(path, files)).into_bytes())
 }
 
 /// Every file `path` reads, transitively, that `files` holds, `path` first.
@@ -111,9 +114,10 @@ fn relative_to(base: &str, file: &str) -> String {
     out.join("/")
 }
 
-/// The STEP text with a fixed `FILE_NAME` timestamp and a `FILE_DESCRIPTION` naming the source
-/// closure's digest. The data section is untouched.
-fn deterministic_header(step: &str, closure: &str) -> String {
+/// The STEP text with a fixed `FILE_NAME` timestamp, a `FILE_DESCRIPTION` naming the source
+/// closure's digest and the assembly occurrence ids numbered in file order. The rest of the data
+/// section is untouched.
+fn deterministic_step(step: &str, closure: &str) -> String {
     let Some(end) = step.find("ENDSEC;") else {
         return step.to_owned();
     };
@@ -124,7 +128,37 @@ fn deterministic_header(step: &str, closure: &str) -> String {
     let header = replace_statement(&header, "FILE_NAME(", |statement| {
         replace_quoted(statement, 1, "1970-01-01T00:00:00")
     });
-    format!("{header}{data}")
+    format!("{header}{}", renumber_occurrences(data))
+}
+
+/// `data` with the id (first attribute) of each `NEXT_ASSEMBLY_USAGE_OCCURRENCE` set to 1, 2, …
+/// in file order. The writer numbers these ids from a counter that lives as long as the process,
+/// so the second write of an assembly would otherwise read `'3','4'` where the first read `'1','2'`.
+fn renumber_occurrences(data: &str) -> String {
+    const OCCURRENCE: &str = "NEXT_ASSEMBLY_USAGE_OCCURRENCE(";
+    let mut out = String::with_capacity(data.len());
+    let mut rest = data;
+    let mut next = 1usize;
+    // Statement by statement, so text inside a quoted string is never read as an entity.
+    while let Some(len) = statement_len(rest) {
+        let statement = &rest[..len];
+        let entity = statement
+            .split_once('=')
+            .map(|(_, entity)| entity.trim_start())
+            .filter(|entity| entity.starts_with(OCCURRENCE));
+        match entity {
+            Some(entity) if entity[OCCURRENCE.len()..].trim_start().starts_with('\'') => {
+                let head = statement.len() - entity.len() + OCCURRENCE.len();
+                out.push_str(&statement[..head]);
+                out.push_str(&replace_quoted(&statement[head..], 0, &next.to_string()));
+                next += 1;
+            }
+            _ => out.push_str(statement),
+        }
+        rest = &rest[len..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// `text` with the statement starting at `start` (through its `;`) replaced by `with(statement)`.
@@ -191,7 +225,7 @@ mod tests {
 
     #[test]
     fn header_timestamp_is_fixed_and_names_the_source_closure() {
-        let out = deterministic_header(HEADER, "abc");
+        let out = deterministic_step(HEADER, "abc");
         assert!(
             out.contains("FILE_DESCRIPTION(('RunMat study geometry','sources sha256:abc'),'2;1');")
         );
@@ -201,7 +235,36 @@ mod tests {
         // A later write (the header's timestamp comes first) gives the same bytes.
         let later = HEADER.replacen("2026-11-07T09:25:36", "2026-11-08T11:11:11", 1);
         assert_ne!(later, HEADER);
-        assert_eq!(deterministic_header(&later, "abc"), out);
+        assert_eq!(deterministic_step(&later, "abc"), out);
+    }
+
+    /// The camera drone's arm study regenerated twice in one browser geometry host wrote
+    /// `NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','arm',…)` and then `('3','arm',…)`: the check's digest
+    /// and the Model view's preview digest differed, and the preview said the geometry changed
+    /// after checking. Both writes give the same bytes.
+    #[test]
+    fn a_second_write_of_an_assembly_gives_the_same_bytes() {
+        let write = |first: usize| {
+            format!(
+                "ISO-10303-21;\nHEADER;\nFILE_NAME('m','2026-12-12T10:38:52',(''),(''),'','','');\nENDSEC;\nDATA;\n\
+#5 = PRODUCT_DEFINITION('design','',#6,#7);\n\
+#3214 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('{}','arm','',#5,#31,$);\n\
+#4604 = NEXT_ASSEMBLY_USAGE_OCCURRENCE(\n  '{}','motor_pod','',#5,#3218,$);\n\
+#4605 = NEXT_ASSEMBLY_USAGE_OCCURRENCE($,'unnamed','',#5,#3219,$);\n\
+#4606 = PRODUCT('x;y','NEXT_ASSEMBLY_USAGE_OCCURRENCE(','',(#2));\nENDSEC;\nEND-ISO-10303-21;\n",
+                first,
+                first + 1
+            )
+        };
+        let first = deterministic_step(&write(1), "abc");
+        assert_eq!(deterministic_step(&write(3), "abc"), first);
+        assert!(first.contains("#3214 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','arm','',#5,#31,$);"));
+        assert!(first.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE(\n  '2','motor_pod'"));
+        // An occurrence without an id keeps its attributes; other entities are untouched.
+        assert!(
+            first.contains("#4605 = NEXT_ASSEMBLY_USAGE_OCCURRENCE($,'unnamed','',#5,#3219,$);")
+        );
+        assert!(first.contains("#5 = PRODUCT_DEFINITION('design','',#6,#7);"));
     }
 
     #[test]
