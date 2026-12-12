@@ -26,6 +26,10 @@ base64 = "0.22"
 cxx = { version = "1", optional = true }
 tempfile = { version = "3.12", optional = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Imported files are read through the installed RunMat filesystem (local, cloud or memory).
+runmat-filesystem = { workspace = true }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = { version = "0.3", optional = true }
 wasm-bindgen = { version = "0.2", optional = true }

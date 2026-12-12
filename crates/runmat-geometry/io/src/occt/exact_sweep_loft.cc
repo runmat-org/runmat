@@ -60,6 +60,7 @@
 #include <cmath>
 #include <algorithm>
 #include <map>
+#include <sstream>
 
 namespace runmat_geometry_io {
 namespace occt_kernel {
@@ -645,7 +646,9 @@ Tracked build_planar_sheet(const Profile& p, std::uint32_t face_label) {
 // ------------------------------------------------------------------------- STEP import
 
 namespace {
-Handle(TDocStd_Document) read_step(const std::string& path) {
+// Reads a STEP file from its bytes (never from a path: the host reads the file through the
+// RunMat filesystem, so browser, cloud and in-memory projects import like local ones).
+Handle(TDocStd_Document) read_step(rust::Slice<const std::uint8_t> bytes) {
   Handle(XCAFApp_Application) app = XCAFApp_Application::GetApplication();
   Handle(TDocStd_Document) doc;
   app->NewDocument("MDTV-XCAF", doc);
@@ -658,8 +661,10 @@ Handle(TDocStd_Document) read_step(const std::string& path) {
   STEPCAFControl_Reader reader;
   reader.SetNameMode(Standard_True);
   reader.SetColorMode(Standard_True);
-  if (reader.ReadFile(path.c_str()) != IFSelect_RetDone) fail("the STEP file cannot be read: " + path);
-  if (!reader.Transfer(doc)) fail("the STEP file's shapes cannot be transferred: " + path);
+  std::istringstream stream(
+      std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+  if (reader.ReadStream("import.step", stream) != IFSelect_RetDone) fail("the STEP file cannot be read");
+  if (!reader.Transfer(doc)) fail("the STEP file's shapes cannot be transferred");
   // Placeholder names (NONE, blank) are absent: products and faces take their generated names.
   runmat_geometry_io::occt_backend::forget_absent_step_names(doc->Main());
   return doc;
@@ -672,12 +677,37 @@ std::string label_name(const TDF_Label& l) {
   }
   return std::string();
 }
+
+// STEP documents read by kernel_step_load, by content digest, most recent last. An import
+// lowers to one load and one instruction per product, run straight after, so a short list
+// serves every evaluation; callers hold kernel_lock().
+constexpr std::size_t kStepDocumentLimit = 2;
+std::vector<std::pair<std::string, Handle(TDocStd_Document)>>& step_documents() {
+  static std::vector<std::pair<std::string, Handle(TDocStd_Document)>> docs;
+  return docs;
+}
+Handle(TDocStd_Document) loaded_step(const std::string& key) {
+  for (const auto& d : step_documents())
+    if (d.first == key) return d.second;
+  fail("the imported STEP file was not loaded before its products were read");
+}
 }  // namespace
 
-rust::Vec<rust::String> kernel_step_products(rust::Str path) {
+rust::Vec<rust::String> kernel_step_load(rust::Str key, rust::Slice<const std::uint8_t> bytes) {
   const auto guard = kernel_lock();
   try {
-    Handle(TDocStd_Document) doc = read_step(std::string(path));
+    const std::string k(key);
+    auto& docs = step_documents();
+    Handle(TDocStd_Document) doc;
+    for (auto it = docs.begin(); it != docs.end(); ++it) {
+      if (it->first != k) continue;
+      doc = it->second;
+      docs.erase(it);
+      break;
+    }
+    if (doc.IsNull()) doc = read_step(bytes);
+    docs.emplace_back(k, doc);
+    if (docs.size() > kStepDocumentLimit) docs.erase(docs.begin());
     Handle(XCAFDoc_ShapeTool) st = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
     TDF_LabelSequence free;
     st->GetFreeShapes(free);
@@ -693,13 +723,13 @@ rust::Vec<rust::String> kernel_step_products(rust::Str path) {
   }
 }
 
-// op 18: strs [path], ints [product index]. Faces take the names the file gives them; a face
-// with no name of its own is named by its product and its order in it.
+// op 18: strs [content digest of a file kernel_step_load read], ints [product index]. Faces take
+// the names the file gives them; a face with no name of its own is named by its product and its
+// order in it.
 Tracked import_step(const KInstr& in, KResult& result) {
-  if (in.strs.empty() || in.ints.empty()) fail("an import needs a source path and product");
-  const std::string path(in.strs[0]);
+  if (in.strs.empty() || in.ints.empty()) fail("an import needs a source and product");
   const std::int64_t want = in.ints[0];
-  Handle(TDocStd_Document) doc = read_step(path);
+  Handle(TDocStd_Document) doc = loaded_step(std::string(in.strs[0]));
   Handle(XCAFDoc_ShapeTool) st = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
   TDF_LabelSequence free;
   st->GetFreeShapes(free);

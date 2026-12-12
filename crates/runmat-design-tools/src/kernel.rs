@@ -15,6 +15,21 @@ pub fn install() {
     }
 }
 
+/// Runs `f` with the STEP files among `files` as the kernel's imports, so a part's
+/// `import(source = …)` reads the file the host gathered (a browser, cloud or server project has
+/// no local copy). Without the `occt` feature it just runs `f`.
+pub fn with_imports<T>(files: &crate::Files, f: impl FnOnce() -> T) -> T {
+    #[cfg(feature = "occt")]
+    {
+        runmat_geometry_io::with_step_imports(runmat_geometry_io::step_imports(files), f)
+    }
+    #[cfg(not(feature = "occt"))]
+    {
+        let _ = files;
+        f()
+    }
+}
+
 /// The name of the kernel the tools regenerate on (`occt`, or `reference` for the test double).
 pub fn name() -> &'static str {
     install();

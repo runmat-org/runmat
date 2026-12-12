@@ -285,32 +285,25 @@ not installed a study-geometry provider. Open the study in RunMat Desktop or the
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
 mod kernel {
-    use std::collections::{BTreeMap, VecDeque};
-    use std::sync::{Arc, Mutex};
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
 
     use runmat_cad_wasm::exchange::study;
     use runmat_cad_wasm::mass::MassReport;
     use runmat_cad_wasm::runtime::Files;
-    use runmat_geometry_io::{ImportSource, OcctKernel};
+    use runmat_geometry_io::OcctKernel;
 
-    /// The STEP files the current evaluation's parts import, by path and by every path tail.
-    static IMPORTS: Mutex<BTreeMap<String, ImportSource>> = Mutex::new(BTreeMap::new());
-    /// One evaluation at a time: the imports above belong to it, and OCCT keeps bodies in one
-    /// process-wide store.
+    /// One evaluation at a time: OCCT keeps bodies in one process-wide store.
     static EVALUATION: Mutex<()> = Mutex::new(());
     /// Recent results by the design's source closure. Regeneration dominates a check, and a
     /// check, a snapshot and a run read the same design in turn.
     static RESULTS: Mutex<VecDeque<(String, Vec<u8>)>> = Mutex::new(VecDeque::new());
     const RESULT_CAPACITY: usize = 8;
 
-    /// Installs OCCT as the design kernel (once per process). Each kernel it makes reads
-    /// imported STEP files from the current evaluation's files.
+    /// Installs OCCT as the design kernel (once per process). The kernels it makes read
+    /// imported STEP files from the current evaluation's files ([`with_imports`]).
     fn install() {
-        runmat_cad_wasm::kernel::install("occt", || {
-            let mut kernel = OcctKernel::new();
-            kernel.imports = IMPORTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            Box::new(kernel)
-        });
+        runmat_cad_wasm::kernel::install("occt", || Box::new(OcctKernel::new()));
     }
 
     pub(super) fn evaluate(root: &str, files: &Files) -> Result<Vec<u8>, String> {
@@ -345,26 +338,10 @@ mod kernel {
         with_imports(files, || study::study_geometry(root, files, None))
     }
 
-    /// Runs `f` with the STEP files `files` holds as the kernel's imports; the caller holds
-    /// `EVALUATION`.
+    /// Runs `f` with the STEP files `files` holds (`.step` or `.stp` in any letter case) as the
+    /// kernel's imports; the caller holds `EVALUATION`.
     fn with_imports<T>(files: &Files, f: impl FnOnce() -> T) -> T {
-        let mut imports = BTreeMap::new();
-        for (path, text) in files {
-            if !(path.ends_with(".step") || path.ends_with(".stp")) {
-                continue;
-            }
-            let source = ImportSource::StepText(Arc::from(text.as_str()));
-            imports.insert(path.clone(), source.clone());
-            for (i, _) in path.match_indices('/') {
-                imports
-                    .entry(path[i + 1..].to_string())
-                    .or_insert_with(|| source.clone());
-            }
-        }
-        *IMPORTS.lock().unwrap_or_else(|e| e.into_inner()) = imports;
-        let out = f();
-        IMPORTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        out
+        runmat_geometry_io::with_step_imports(runmat_geometry_io::step_imports(files), f)
     }
 
     /// The mass properties of the part or assembly `root` (text `text`) in its default

@@ -124,6 +124,6 @@ pub(crate) mod bridge {
         fn kernel_proximity(a: u64, ta: &[f64], b: u64, tb: &[f64]) -> Result<Vec<f64>>;
         fn kernel_export_step(document: &[KInstr], bodies: &[u64]) -> Result<Vec<u8>>;
         fn kernel_occt_version() -> String;
-        fn kernel_step_products(path: &str) -> Result<Vec<String>>;
+        fn kernel_step_load(key: &str, bytes: &[u8]) -> Result<Vec<String>>;
     }
 }

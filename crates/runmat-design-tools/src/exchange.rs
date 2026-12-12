@@ -781,6 +781,8 @@ pub struct ImportFile {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImportInput {
     pub format: ImportFormat,
+    /// The files to import, with their contents (empty with `source`).
+    #[serde(default)]
     pub files: Vec<ImportFile>,
     /// KiCad, XML project, shape-string JSON and pipe-record: the target stem (`boards/io` writes `boards/io.circuit`, `.circuit.layout` and,
     /// from KiCad, `.circuit.lock`; the other formats' packages go in `boards/io-footprints/`). STEP: the `.part` to write (`parts/housing.part`); the STEP file goes
@@ -789,6 +791,11 @@ pub struct ImportInput {
     /// KiCad: the root schematic's file name (default: the schematic no other sheet names).
     #[serde(default)]
     pub root: Option<String>,
+    /// STEP: the project path of a STEP file already in the project, in place of `files`. The
+    /// tool reads it from the project, computes its digest and writes only the `.part`, which
+    /// imports the file where it is.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 fn decode_bytes(file: &ImportFile) -> Result<Vec<u8>, ToolError> {
@@ -853,6 +860,52 @@ pub struct ImportChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<serde_json::Value>")]
     pub report: Option<runmat_circuit::import::Report>,
+}
+
+/// The STEP file at project path `source` among `files` (which may hold it under a workspace
+/// prefix): its project path and its text.
+fn project_step(source: &str, files: &Files) -> Result<(String, String), ToolError> {
+    let lower = source.to_ascii_lowercase();
+    if !(lower.ends_with(".step") || lower.ends_with(".stp")) {
+        return Err(ToolError::invalid(format!(
+            "{source} isn't a STEP file (.step or .stp)"
+        )));
+    }
+    // The path as given, else the one file whose path ends with it (a project-relative path
+    // among workspace paths).
+    let tail = format!(
+        "/{}",
+        source.trim_start_matches("./").trim_start_matches('/')
+    );
+    let found = files.get_key_value(source).or_else(|| {
+        let mut matches = files.iter().filter(|(path, _)| path.ends_with(&tail));
+        match (matches.next(), matches.next()) {
+            (Some(only), None) => Some(only),
+            _ => None,
+        }
+    });
+    let Some((path, text)) = found else {
+        return Err(ToolError::new(
+            "file_not_found",
+            format!("{source} isn't in the project"),
+        ));
+    };
+    if !text.trim_start().starts_with("ISO-10303-21") {
+        return Err(ToolError::invalid(format!(
+            "{source} isn't a STEP file (ISO-10303-21)"
+        )));
+    }
+    Ok((path.clone(), text.clone()))
+}
+
+/// `path` (a project path) as seen from the project folder `folder` (`""` is the root).
+fn relative_to(folder: &str, path: &str) -> String {
+    let from: Vec<&str> = folder.split('/').filter(|p| !p.is_empty()).collect();
+    let to: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    let shared = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let mut parts: Vec<&str> = vec![".."; from.len() - shared];
+    parts.extend(&to[shared..]);
+    parts.join("/")
 }
 
 pub fn import(input: &ImportInput, files: &Files) -> Result<ImportChange, ToolError> {
@@ -941,14 +994,24 @@ pub fn import(input: &ImportInput, files: &Files) -> Result<ImportChange, ToolEr
             })
         }
         ImportFormat::Step => {
-            let Some(file) = input.files.first() else {
-                return Err(ToolError::invalid("give the STEP file in `files`"));
+            let in_project = match &input.source {
+                Some(source) => Some(project_step(source, files)?),
+                None => None,
             };
-            let content = decode(file)?;
+            let (file_name, content) = match &in_project {
+                Some((path, text)) => (path.clone(), text.clone()),
+                None => {
+                    let Some(file) = input.files.first() else {
+                        return Err(ToolError::invalid(
+                            "give the STEP file in `files`, or its project path in `source`",
+                        ));
+                    };
+                    (file.name.clone(), decode(file)?)
+                }
+            };
             if !content.trim_start().starts_with("ISO-10303-21") {
                 return Err(ToolError::invalid(format!(
-                    "{} isn't a STEP file (ISO-10303-21)",
-                    file.name
+                    "{file_name} isn't a STEP file (ISO-10303-21)"
                 )));
             }
             let part_path = if target.ends_with(".part") {
@@ -957,16 +1020,21 @@ pub fn import(input: &ImportInput, files: &Files) -> Result<ImportChange, ToolEr
                 format!("{target}.part")
             };
             let folder = part_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-            let step_name = file
-                .name
+            let step_name = file_name
                 .rsplit('/')
                 .next()
-                .unwrap_or(&file.name)
+                .unwrap_or(&file_name)
                 .to_owned();
             let step_path = if folder.is_empty() {
                 step_name.clone()
             } else {
                 format!("{folder}/{step_name}")
+            };
+            // A STEP file already in the project stays where it is; the part names it relative
+            // to its own folder.
+            let (step_name, step_path) = match &in_project {
+                Some((path, _)) => (relative_to(folder, path), None),
+                None => (step_name.clone(), Some(step_path)),
             };
             let digest = hex::encode(&Sha256::digest(content.as_bytes())[..8]);
             let part_name: String = stem(&part_path)
@@ -987,12 +1055,12 @@ pub fn import(input: &ImportInput, files: &Files) -> Result<ImportChange, ToolEr
                 "part {part_name} {{\n    feature step = import(source = \"{step_name}\", digest = sha256_{digest})\n{pmi}}}\n"
             );
             let summary = format!("Import {step_name} as {part_path}");
-            let mut change = stage(
-                summary,
-                vec![(step_path, content), (part_path.clone(), part)],
-                files,
-                &part_path,
-            );
+            let mut staged_files = Vec::new();
+            if let Some(step_path) = step_path {
+                staged_files.push((step_path, content));
+            }
+            staged_files.push((part_path.clone(), part));
+            let mut change = stage(summary, staged_files, files, &part_path);
             change.notes.push(
                 "the STEP file is the source of truth: its solid and face names become the part's (feature.step.face(\"<name>\"))"
                     .into(),

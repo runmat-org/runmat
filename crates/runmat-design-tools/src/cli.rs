@@ -254,8 +254,9 @@ pub fn check(args: &[String], io: &mut Io) -> ExitCode {
             .clone()
             .and_then(|r| std::fs::canonicalize(r).ok())
             .unwrap_or_else(|| crate::workspace::project_root(&file));
-        let files = crate::workspace::read_workspace(&base);
+        let mut files = crate::workspace::read_workspace(&base);
         let path = source_path(&file);
+        add_outside_dependencies(&path, &mut files);
         if matches!(crate::DesignKind::of(&path), Some(k) if !k.is_circuit()) {
             match crate::circuit_values::with_native_values(&files, || {
                 check_mechanical(io, &path, &files, interference, &base, json_out)
@@ -301,6 +302,22 @@ pub fn check(args: &[String], io: &mut Io) -> ExitCode {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+/// The files `path` reads directly that the workspace walk left out (a STEP file a part imports
+/// from outside its project folder), read from disk.
+fn add_outside_dependencies(path: &str, files: &mut crate::Files) {
+    let Some(text) = files.get(path).cloned() else {
+        return;
+    };
+    for dependency in crate::dependencies(path, &text) {
+        if dependency.ends_with('/') || files.contains_key(&dependency) {
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(&dependency) {
+            files.insert(dependency, text);
+        }
     }
 }
 
@@ -437,7 +454,9 @@ fn run(args: &[String], io: &mut Io) -> ExitCode {
         replace: None,
     };
     let answer = crate::circuit_values::with_native_values(&files, || {
-        crate::commands::run(&path, &text, &files, &request)
+        crate::kernel::with_imports(&files, || {
+            crate::commands::run(&path, &text, &files, &request)
+        })
     });
     if json_out {
         say!(

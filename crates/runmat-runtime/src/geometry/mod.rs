@@ -306,6 +306,7 @@ thread_local! {
         RefCell::new(None);
 }
 
+pub mod asset_cache;
 mod capture;
 mod design_load;
 pub mod design_source;
@@ -395,6 +396,23 @@ pub fn geometry_load_with_options_op(
     geometry_load_resolved_op(path, bytes, options, context)
 }
 
+/// [`geometry_load_with_options_op`] for a file that is not a part or an assembly, which also
+/// stops as soon as `stop` returns true: a caller's deadline reaches into the CAD import and
+/// tessellation, which otherwise run to the end before the caller looks at the clock.
+pub fn geometry_load_exchange_with_stop_op(
+    path: &str,
+    bytes: &[u8],
+    options: GeometryImportOptions,
+    context: OperationContext,
+    stop: impl Fn() -> bool + Send + Sync + 'static,
+) -> Result<OperationEnvelope<GeometryAsset>, OperationErrorEnvelope> {
+    let interrupt = crate::interrupt::current_interrupt();
+    let import_context = GeometryImportContext::with_cancellation_probe(move || {
+        stop() || interrupt.as_ref().is_some_and(|token| token.is_cancelled())
+    });
+    geometry_load_resolved_with_context_op(path, bytes, options, context, &import_context)
+}
+
 /// Loads geometry bytes that are already exchange geometry (a design's regenerated STEP).
 fn geometry_load_resolved_op(
     path: &str,
@@ -403,7 +421,17 @@ fn geometry_load_resolved_op(
     context: OperationContext,
 ) -> Result<OperationEnvelope<GeometryAsset>, OperationErrorEnvelope> {
     let import_context = current_geometry_import_context();
-    let mut imported = import_geometry_with_context(path, bytes, options, &import_context)
+    geometry_load_resolved_with_context_op(path, bytes, options, context, &import_context)
+}
+
+fn geometry_load_resolved_with_context_op(
+    path: &str,
+    bytes: &[u8],
+    options: GeometryImportOptions,
+    context: OperationContext,
+    import_context: &GeometryImportContext,
+) -> Result<OperationEnvelope<GeometryAsset>, OperationErrorEnvelope> {
+    let mut imported = import_geometry_with_context(path, bytes, options, import_context)
         .map_err(|error| map_geometry_load_error(path, error, &context))?;
     imported.asset.source.sha256 = sha256_hex(bytes);
     Ok(OperationEnvelope::new(

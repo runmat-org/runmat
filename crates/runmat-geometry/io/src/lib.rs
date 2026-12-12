@@ -42,7 +42,8 @@ pub use import::{
 pub use occt::evaluator::OcctExactEvaluator;
 /// K1: RunMat CAD's geometry engine on OCCT.
 pub use occt::kernel::{
-    occt_kernel_live_bodies, ImportSource, NamedBox, OcctBody, OcctKernel, SharedOcctKernel,
+    is_step_path, occt_kernel_live_bodies, step_imports, with_step_imports, ImportSource, NamedBox,
+    OcctBody, OcctKernel, SharedOcctKernel,
 };
 pub use preview::{
     close_cad_preview_session, read_cad_preview_session_chunk, start_cad_preview_session,

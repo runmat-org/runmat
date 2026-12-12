@@ -250,7 +250,7 @@ pub fn call(name: &str, input: Value, files: &Files) -> ToolResult {
         serde_json::to_value(v).map_err(|e| ToolError::new("internal", e.to_string()))
     }
     kernel::install();
-    match name {
+    kernel::with_imports(files, || match name {
         "design.check" => out(check::check(&parse(input)?, files)?),
         "design.inspect" => out(inspect::inspect(&parse(input)?, files)?),
         "design.drc" => out(rules::drc(&parse(input)?, files)?),
@@ -266,7 +266,7 @@ pub fn call(name: &str, input: Value, files: &Files) -> ToolResult {
             "unknown_tool",
             format!("{other} isn't a design tool"),
         )),
-    }
+    })
 }
 
 /// [`call`] with JSON text in and out, the shape every host entry answers (the server's
