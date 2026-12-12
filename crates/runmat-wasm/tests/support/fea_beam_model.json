@@ -1,0 +1,271 @@
+{
+  "model_id": "beam_model",
+  "geometry_id": "geo:beam",
+  "geometry_revision": 1,
+  "units": {
+    "dimension": {
+      "length": 1,
+      "mass": 0,
+      "time": 0,
+      "current": 0,
+      "temperature": 0,
+      "amount": 0,
+      "luminous_intensity": 0,
+      "information": 0
+    },
+    "scale": 1.0,
+    "offset": 0.0
+  },
+  "frame": "global",
+  "materials": [
+    {
+      "material_id": "mat_steel",
+      "name": "Steel",
+      "provenance": {
+        "kind": "authored"
+      },
+      "mass_density_kg_per_m3": 7850.0,
+      "elasticity": {
+        "kind": "isotropic_linear",
+        "properties": {
+          "youngs_modulus_pa": 200000000000.0,
+          "poisson_ratio": 0.3
+        }
+      },
+      "damping": null,
+      "thermal": {
+        "reference_temperature_k": 293.15,
+        "modulus_temp_coeff_per_k": -0.00025,
+        "conductivity_w_per_mk": 45.0,
+        "specific_heat_j_per_kgk": 500.0,
+        "expansion_coefficient_per_k": 0.000012
+      },
+      "acoustic": null,
+      "fluid": null,
+      "electrical": null,
+      "plastic": null
+    }
+  ],
+  "material_assignments": [
+    {
+      "target": {
+        "beam": {
+          "region": {
+            "region_id": "persistent-entity:sha256:cc5f3c1c48c562ec17064c2732b10171849f5a2bb2fe617554cf5596cd03c0da"
+          }
+        }
+      },
+      "expected_material_id": "mat_steel",
+      "assigned_material_id": "mat_steel",
+      "confidence": "verified"
+    }
+  ],
+  "structural": {
+    "nodes": [
+      {
+        "node_id": 1,
+        "coordinates_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "solid_attachment": null
+      },
+      {
+        "node_id": 2,
+        "coordinates_m": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "solid_attachment": null
+      }
+    ],
+    "elements": [
+      {
+        "element_id": "beam_1",
+        "region_id": "persistent-entity:sha256:cc5f3c1c48c562ec17064c2732b10171849f5a2bb2fe617554cf5596cd03c0da",
+        "kind": {
+          "beam": {
+            "node_ids": [
+              1,
+              2
+            ],
+            "section_id": "rect",
+            "reference_axis": [
+              0.0,
+              1.0,
+              0.0
+            ]
+          }
+        }
+      }
+    ],
+    "beam_sections": [
+      {
+        "section_id": "rect",
+        "area_m2": 0.0002,
+        "iy_m4": 1.6e-9,
+        "iz_m4": 6.4e-9,
+        "torsion_j_m4": 2.4e-9,
+        "outer_fiber_y_m": 0.01,
+        "outer_fiber_z_m": 0.005,
+        "torsion_outer_radius_m": 0.011180339887498949
+      }
+    ],
+    "shell_sections": []
+  },
+  "thermal": null,
+  "thermo_mechanical": null,
+  "electro_thermal": null,
+  "electromagnetic": null,
+  "cfd": null,
+  "interfaces": [],
+  "constraints": [
+    {
+      "structural": {
+        "constraint_id": "bc_root",
+        "frame": "global",
+        "kind": {
+          "fixed": {
+            "target": {
+              "region_id": "node:1",
+              "entity_dimension": "point",
+              "expected_topology": "mesh_node",
+              "cardinality": "one_or_more"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "boundaries": [],
+  "connectors": [],
+  "signals": [
+    {
+      "force": {
+        "signal_id": "load_tip.signal",
+        "shape": "vector3",
+        "frame": "global",
+        "representation": {
+          "constant": {
+            "vector3": [
+              {
+                "newtons": 0.0
+              },
+              {
+                "newtons": -1000.0
+              },
+              {
+                "newtons": 0.0
+              }
+            ]
+          }
+        },
+        "precision": "real64",
+        "evidence": {
+          "max_absolute_error": null,
+          "max_relative_error": null,
+          "derivative_max_absolute_error": null,
+          "sample_count": 1
+        },
+        "provenance": "authored"
+      }
+    }
+  ],
+  "excitations": [
+    {
+      "force": {
+        "excitation_id": "load_tip",
+        "target": {
+          "region": {
+            "region_id": "node:2",
+            "entity_dimension": "point",
+            "expected_topology": "mesh_node",
+            "cardinality": "one_or_more"
+          }
+        },
+        "frame": "global",
+        "direction": null,
+        "distribution": "preserve_resultant",
+        "kinematics": "fixed_frame",
+        "signal_id": "load_tip.signal",
+        "active_step_ids": [],
+        "combination_group": null,
+        "projection": {
+          "preserve_resultant": true,
+          "preserve_moment": false,
+          "relative_tolerance": 1e-10
+        }
+      }
+    }
+  ],
+  "excitation_cases": [
+    {
+      "case_id": "load_tip.case",
+      "action_ids": [
+        "load_tip"
+      ],
+      "activation": "always"
+    }
+  ],
+  "initial_conditions": [],
+  "response_spectra": [],
+  "random_excitations": [],
+  "sequence": {
+    "sequence_id": "sample_sequence",
+    "steps": [
+      {
+        "step_id": "step_static",
+        "family": "structural",
+        "procedure": "static",
+        "solution_space": "direct",
+        "independent_domain": "static",
+        "settings": "none",
+        "excitation_case_selection": "all",
+        "activations": [],
+        "state_inputs": [],
+        "state_outputs": [
+          {
+            "state_id": "structural_primary",
+            "kind": "structural_primary",
+            "completeness": "complete",
+            "persistence": "until_dependents_complete"
+          }
+        ],
+        "observations": [],
+        "accuracy": {
+          "accuracy_plan_id": "step_static.accuracy",
+          "criteria": [
+            {
+              "criterion_id": "algebraic_residual",
+              "target": "global_equilibrium",
+              "contribution": "algebraic",
+              "tolerance": {
+                "relative": 1e-8
+              },
+              "evidence": "residual_bound",
+              "mandatory": true
+            }
+          ],
+          "unavailable_evidence": "fail",
+          "exceeded_limit": "fail",
+          "equivalence": {
+            "relative_tolerance": 1e-10
+          },
+          "resources": {
+            "maximum_refinement_cycles": 0,
+            "maximum_solver_tightenings": 0,
+            "maximum_samples": 1000000,
+            "maximum_wall_time_milliseconds": 3600000,
+            "maximum_resident_bytes": null
+          }
+        },
+        "restart": "fresh"
+      }
+    ],
+    "dependencies": [],
+    "transitions": [],
+    "branches": []
+  }
+}

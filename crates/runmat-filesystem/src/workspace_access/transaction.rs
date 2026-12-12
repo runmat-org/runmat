@@ -154,11 +154,16 @@ impl WorkspaceTransaction {
             if require_seal {
                 return Err(missing_streaming());
             }
-            let authority = provider
-                .local_workspace_authority()
-                .ok_or_else(missing_streaming)?;
-            let (stage, revision) =
-                local::Stage::capture(authority, &root, maximum_resident_bytes, &mut check)?;
+            let authority =
+                local::LocalAuthority::select(provider.as_ref()).ok_or_else(missing_streaming)?;
+            let (stage, revision) = local::Stage::capture(
+                authority,
+                &root,
+                writable,
+                maximum_resident_bytes,
+                &mut check,
+            )
+            .await?;
             return Ok(Self {
                 provider,
                 resource,
@@ -436,17 +441,17 @@ impl WorkspaceTransaction {
         check()?;
         let (wire, stage) = match self.stage {
             TransactionStage::Local(stage) => {
-                let authority = self
-                    .provider
-                    .local_workspace_authority()
+                let authority = local::LocalAuthority::select(self.provider.as_ref())
                     .ok_or_else(missing_streaming)?;
-                return stage.commit(
-                    authority,
-                    self.root,
-                    self.revision,
-                    self.resource.as_ref(),
-                    &mut check,
-                );
+                return stage
+                    .commit(
+                        authority,
+                        self.root,
+                        self.revision,
+                        self.resource.as_ref(),
+                        &mut check,
+                    )
+                    .await;
             }
             TransactionStage::Streamed { wire, files } => (wire, files),
         };

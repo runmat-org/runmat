@@ -57,8 +57,11 @@ pub(super) struct JsFsFuncs {
 }
 
 impl JsFsFuncs {
+    /// A scoped transfer (the signed-in cloud bridge) or the in-process
+    /// journal of a local browser workspace (memory or IndexedDB) can each
+    /// capture and atomically publish a workspace transaction.
     pub(super) fn supports_workspace_transactions(&self) -> bool {
-        self.workspace_transfer.is_some()
+        self.workspace_transfer.is_some() || self.supports_local_async_workspace()
     }
     pub(super) fn supports_local_async_workspace(&self) -> bool {
         self.local_workspace_transactions

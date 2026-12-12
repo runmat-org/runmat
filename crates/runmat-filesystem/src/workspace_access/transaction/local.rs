@@ -5,6 +5,7 @@ use crate::{
         streaming::WorkspaceTransferCheckpoint, WorkspaceBudget, WorkspaceBudgetExceeded,
         WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId,
         WorkspacePublicationOutcome, WorkspacePublicationRequest, WorkspaceRevision,
+        WorkspaceSnapshot,
     },
     workspace_access::{LocalWorkspaceAuthority, WorkspaceResourceLimit},
     CapturedFsResourceLease, FsProvider, MemoryFsProvider,
@@ -17,6 +18,76 @@ use std::{
     sync::Arc,
 };
 
+/// The in-process journal that owns a local stage. A synchronous authority
+/// (the Rust memory provider) answers in place. An asynchronous one keeps its
+/// journal in the same process but answers through the provider's capture,
+/// publish and receipt-lookup callbacks; the browser's in-memory and IndexedDB
+/// workspaces declare this with `localWorkspaceTransactions`. Both commit one
+/// conditional publication against the captured revision, so a stage commits
+/// atomically or not at all on either route.
+#[derive(Clone, Copy)]
+pub(super) enum LocalAuthority<'a> {
+    Synchronous(&'a dyn LocalWorkspaceAuthority),
+    Asynchronous(&'a dyn FsProvider),
+}
+
+impl<'a> LocalAuthority<'a> {
+    /// The provider's in-process authority, if it has one. A provider that
+    /// offers both routes uses the synchronous one.
+    pub(super) fn select(provider: &'a dyn FsProvider) -> Option<Self> {
+        if let Some(authority) = provider.local_workspace_authority() {
+            return Some(Self::Synchronous(authority));
+        }
+        provider
+            .supports_local_async_workspace()
+            .then_some(Self::Asynchronous(provider))
+    }
+
+    /// The synchronous authority captures an absent root as an empty
+    /// workspace. The browser contract reports an absent root as not found, so
+    /// a writable capture first creates the empty root directory. That
+    /// directory holds no results; they appear only with the publication.
+    async fn capture(
+        self,
+        request: WorkspaceCaptureRequest,
+        writable: bool,
+    ) -> io::Result<WorkspaceSnapshot> {
+        match self {
+            Self::Synchronous(authority) => authority.capture_local(request),
+            Self::Asynchronous(provider) => {
+                match provider.capture_workspace(request.clone()).await {
+                    Err(error) if writable && error.kind() == ErrorKind::NotFound => {
+                        provider.create_dir_all(&request.root).await?;
+                        provider.capture_workspace(request).await
+                    }
+                    captured => captured,
+                }
+            }
+        }
+    }
+
+    async fn publish(
+        self,
+        request: WorkspacePublicationRequest,
+        budget: WorkspaceBudget,
+    ) -> io::Result<WorkspacePublicationOutcome> {
+        match self {
+            Self::Synchronous(authority) => authority.publish_local(request, budget),
+            Self::Asynchronous(provider) => provider.publish_workspace(request, budget).await,
+        }
+    }
+
+    async fn lookup(
+        self,
+        request: &WorkspacePublicationRequest,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+        match self {
+            Self::Synchronous(authority) => authority.lookup_local(request),
+            Self::Asynchronous(provider) => provider.lookup_workspace_publication(request).await,
+        }
+    }
+}
+
 pub(super) struct Stage {
     view: Arc<MemoryFsProvider>,
     before: BTreeMap<PathBuf, [u8; 32]>,
@@ -24,9 +95,10 @@ pub(super) struct Stage {
 }
 
 impl Stage {
-    pub(super) fn capture(
-        authority: &dyn LocalWorkspaceAuthority,
+    pub(super) async fn capture(
+        authority: LocalAuthority<'_>,
         root: &Path,
+        writable: bool,
         maximum: u64,
         check: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<(Self, WorkspaceRevision)> {
@@ -34,7 +106,7 @@ impl Stage {
         let budget = WorkspaceBudget::admitted(maximum, 0)?;
         let maximum = budget.max_bytes();
         check()?;
-        let snapshot = authority.capture_local(request(root, &budget))?;
+        let snapshot = authority.capture(request(root, &budget), writable).await?;
         check()?;
         if snapshot.root != root
             || !snapshot.excluded_subtrees.is_empty()
@@ -82,9 +154,9 @@ impl Stage {
         self.view.clone()
     }
 
-    pub(super) fn commit(
+    pub(super) async fn commit(
         self,
-        authority: &dyn LocalWorkspaceAuthority,
+        authority: LocalAuthority<'_>,
         root: PathBuf,
         revision: WorkspaceRevision,
         resource: Option<&CapturedFsResourceLease>,
@@ -125,13 +197,13 @@ impl Stage {
         };
         let pending = request.clone();
         check()?;
-        let outcome = match authority.publish_local(pending, self.budget) {
+        let outcome = match authority.publish(pending, self.budget).await {
             Ok(outcome) => outcome,
             Err(error) => {
                 // Cancellation cannot undo a completed publication. Recover
                 // only its exact receipt, while the original lease is valid.
                 check_resource(resource)?;
-                match authority.lookup_local(&request) {
+                match authority.lookup(&request).await {
                     Ok(Some(outcome)) => outcome,
                     _ => return Err(error),
                 }

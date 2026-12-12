@@ -185,6 +185,9 @@ fn dropping_an_operation_aborts_and_capture_is_bounded() {
 struct LostAcknowledgement {
     base: MemoryFsProvider,
     local: bool,
+    /// Declares an in-process journal reached through the asynchronous
+    /// capture, publish and lookup callbacks, as a browser workspace does.
+    local_async: bool,
     publications: AtomicUsize,
     lookups: AtomicUsize,
     legacy_captures: AtomicUsize,
@@ -195,6 +198,7 @@ impl LostAcknowledgement {
         Self {
             base: MemoryFsProvider::new(),
             local,
+            local_async: false,
             publications: AtomicUsize::new(0),
             lookups: AtomicUsize::new(0),
             legacy_captures: AtomicUsize::new(0),
@@ -246,6 +250,9 @@ impl FsProvider for LostAcknowledgement {
     fn supports_workspace_transactions(&self) -> bool {
         true
     }
+    fn supports_local_async_workspace(&self) -> bool {
+        self.local_async
+    }
     fn path_namespace(&self) -> runmat_filesystem::FsPathNamespace {
         runmat_filesystem::FsPathNamespace::VirtualRooted
     }
@@ -268,6 +275,7 @@ impl FsProvider for LostAcknowledgement {
         request: runmat_filesystem::workspace::WorkspacePublicationRequest,
         budget: runmat_filesystem::workspace::WorkspaceBudget,
     ) -> std::io::Result<WorkspacePublicationOutcome> {
+        self.publications.fetch_add(1, Ordering::SeqCst);
         self.base.publish_workspace(request, budget).await?;
         Err(std::io::Error::other("acknowledgement lost"))
     }
@@ -275,6 +283,7 @@ impl FsProvider for LostAcknowledgement {
         &self,
         request: &runmat_filesystem::workspace::WorkspacePublicationRequest,
     ) -> std::io::Result<Option<WorkspacePublicationOutcome>> {
+        self.lookups.fetch_add(1, Ordering::SeqCst);
         self.base.lookup_workspace_publication(request).await
     }
     async fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
@@ -373,5 +382,88 @@ fn legacy_transaction_methods_cannot_substitute_for_scoped_authority() {
         .expect("a provider needs an explicit local or mapped streaming authority");
         assert_eq!(error.kind(), io::ErrorKind::Unsupported);
         assert_eq!(provider.legacy_captures.load(Ordering::SeqCst), 0);
+    });
+}
+
+#[test]
+fn asynchronous_local_journal_publishes_atomically_and_recovers_a_lost_acknowledgement() {
+    futures::executor::block_on(async {
+        let provider = Arc::new(LostAcknowledgement {
+            local_async: true,
+            ..LostAcknowledgement::new(false)
+        });
+        // The result root does not exist yet; a writable capture creates it empty.
+        let transaction = WorkspaceTransaction::capture(
+            provider.clone(),
+            "/results".into(),
+            true,
+            4096,
+            &mut || Ok(()),
+        )
+        .await
+        .expect("a declared in-process journal captures through its callbacks");
+        assert!(provider.legacy_captures.load(Ordering::SeqCst) >= 1);
+        transaction
+            .view()
+            .workspace_access(Path::new("/results"), true, 4096)
+            .unwrap()
+            .atomic_create_new(Path::new("saved"), b"once", 4096)
+            .unwrap();
+        assert!(
+            provider.read(Path::new("/results/saved")).await.is_err(),
+            "staged results stay private until the commit"
+        );
+        assert!(matches!(
+            transaction.commit(&mut || Ok(())).await.unwrap(),
+            Some(WorkspacePublicationOutcome::Published { .. })
+        ));
+        assert_eq!(
+            provider.read(Path::new("/results/saved")).await.unwrap(),
+            b"once"
+        );
+        assert_eq!(provider.publications.load(Ordering::SeqCst), 1);
+        assert_eq!(provider.lookups.load(Ordering::SeqCst), 1);
+    });
+}
+
+#[test]
+fn asynchronous_local_journal_commits_nothing_after_a_concurrent_change() {
+    futures::executor::block_on(async {
+        let provider = Arc::new(LostAcknowledgement {
+            local_async: true,
+            ..LostAcknowledgement::new(false)
+        });
+        provider
+            .create_dir_all(Path::new("/results"))
+            .await
+            .unwrap();
+        let transaction = WorkspaceTransaction::capture(
+            provider.clone(),
+            "/results".into(),
+            true,
+            4096,
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap();
+        transaction
+            .view()
+            .workspace_access(Path::new("/results"), true, 4096)
+            .unwrap()
+            .atomic_create_new(Path::new("saved"), b"stale", 4096)
+            .unwrap();
+        provider
+            .write(Path::new("/results/other"), b"other writer")
+            .await
+            .unwrap();
+        let outcome = transaction.commit(&mut || Ok(())).await;
+        assert!(
+            matches!(
+                outcome,
+                Ok(Some(WorkspacePublicationOutcome::Conflict { .. })) | Err(_)
+            ),
+            "{outcome:?}"
+        );
+        assert!(provider.read(Path::new("/results/saved")).await.is_err());
     });
 }
