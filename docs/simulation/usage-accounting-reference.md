@@ -4,7 +4,7 @@ This reference gives the exact operation counts behind
 [simulation usage accounting](./usage-accounting.md), accounting version `rsua-1`:
 the primitive costs, the reference arithmetic for each solver and recovery kernel,
 and where each counted batch begins and ends. Auditors and anyone reproducing a
-usage receipt use these schedules; the user page covers what is charged and how.
+usage receipt use these schedules; the user page covers what is counted and how.
 
 Measurement uses defined algorithmic operation counts, not physical instruction
 counters or a conversion from elapsed time. Counters retain exact integer
@@ -12,7 +12,7 @@ operation totals; displayed decimal GFLOP are a presentation of those totals,
 not rounded values used to settle usage.
 
 OCCT CAD preparation and tessellation are excluded from `rsua-1`. They consume
-computing resources but do not consume the simulation allowance. Numerical
+computing resources but are not counted. Numerical
 meshing, assembly and solver work outside that OCCT boundary follows the
 counting rules below.
 
@@ -27,7 +27,7 @@ counting rules below.
 | Vector, SIMD or GPU arithmetic | The defined operations for each active numerical element |
 
 Single and double precision use the same convention. Parallel execution and
-instruction fusion do not add charges. Different algorithms or different numbers
+instruction fusion do not add to the count. Different algorithms or different numbers
 of iterations can perform different amounts of numerical work on the same model.
 
 The square-root and transcendental rule counts one evaluation in the reference
@@ -75,7 +75,7 @@ before each application. A refused reservation leaves the output unchanged.
 
 Integer arithmetic, comparisons, memory movement, communication and waiting are
 not floating-point operations and are unmetered. This deliberately leaves some
-meshing work uncharged; no arbitrary conversion weight is assigned to it.
+meshing work uncounted; no arbitrary conversion weight is assigned to it.
 
 ## Numerical-operation schedule
 
@@ -99,7 +99,7 @@ describe the measured batches and explicit exclusions in `rsua-1`.
 Before synchronous topology preparation, RunMat requests capacity from a checked
 upper bound derived from the mesh and the same reference schedule as the kernels.
 The kernels record the work they complete. Unused preparation capacity does not
-consume the simulation allowance.
+count as measured work.
 
 ### Sparse LLT and LDLT reference arithmetic
 
@@ -135,7 +135,7 @@ these two kernels by factor kind before admitting a numerical batch; an
 unsupported or future kind cannot silently become measured zero. Their
 solutions remain available in a measured FEA run. Residual construction, norms,
 correction updates, assembly and other independently measured work in the same
-run still consume allowance. The hand-written small dense LU kernel has its own
+run are still counted. The hand-written small dense LU kernel has its own
 reference batches and is not part of this sparse-library exclusion.
 
 Modal and buckling eigen kernels are also excluded from `rsua-1` in 0.7.0:
@@ -144,7 +144,7 @@ shift-selection, Ritz, inertia and eigenpair postprocessing algorithms do not
 have complete approved reference schedules. This exclusion applies to those
 eigen kernels, not to separately metered sparse matrix applications, vector
 operations, preconditioners or LLT/LDLT direct solves they invoke. The excluded
-kernels consume computing resources without consuming simulation allowance.
+kernels consume computing resources without adding to the measured count.
 
 An LLT or LDLT numeric factorization, refactorization or substitution is one reference
 batch. The solver reserves its count before numeric allocation or changes to
@@ -157,8 +157,8 @@ ordinary math execution without a simulation ledger needs no spending grant.
 
 ### Iterative solver reference arithmetic
 
-PCG, GMRES, MINRES and BiCGStab charge the batches they execute. An early
-convergence or rejected proposal does not charge later iterations. Matrix
+PCG, GMRES, MINRES and BiCGStab count the batches they execute. An early
+convergence or rejected proposal does not count later iterations. Matrix
 applications and preconditioner applications retain their own owners; the
 recurrence does not add their counts again.
 
@@ -184,9 +184,9 @@ reference totals are 5n − 2 before division, 5n − 1 after division, and 8n �
 when the image update completes.
 
 Preconditioner setup and application are separate work: reusing a Jacobi, ILU
-or AMG setup does not charge that setup again. A V-cycle counts the operations
+or AMG setup does not count that setup again. A V-cycle counts the operations
 in its retained hierarchy and selected sweeps; unused maximum iteration counts
-are neither reserved nor charged as completed work.
+are neither reserved nor counted as completed work.
 
 ### Structural result recovery
 
@@ -210,15 +210,15 @@ The reference recovery kernels use these schedules:
 | Comparing two recovered region tensors by von Mises stress | 34 per comparison |
 
 Geometry, material parameters and quadrature have their own primitive batches;
-the recovery schedules do not charge those primitives again. Curved Tet10
+the recovery schedules do not count those primitives again. Curved Tet10
 geometry uses its selected adaptive validation stages before the fixed recovery
 points. Thermal energy integration counts each selected quadrature rule, including
-additional rules used for convergence. It does not reserve or charge an unused
+additional rules used for convergence. It does not reserve or count an unused
 maximum-order rule.
 
 These are numerical-kernel schedules. Input and constitutive invariant checks,
 field-shape checks, attribution and diagnostic formatting are outside these
-reference batches. Their implementation details do not change the charge.
+reference batches. Their implementation details do not change the count.
 
 ### Structural transient integration
 
@@ -238,7 +238,7 @@ and correction when it executes. For n displacement degrees of freedom:
 Mass, damping and stiffness applications use the CSR row-dot schedule above.
 Effective-operator construction counts its executed coefficient scaling and
 accumulation. Linear factorization, substitutions and iterative corrections keep
-their solver counts; integration does not charge those operations again.
+their solver counts; integration does not count those operations again.
 
 Dynamic-balance histories count the matrix applications, dot products, norms,
 energy calculations and work increments needed to produce each snapshot. A
@@ -248,7 +248,7 @@ already computed snapshot consumes no additional operations.
 Constraint projection counts two real operations per retained recovery
 coefficient. Expansion counts the reference coefficient products and sums plus
 the affine offsets that it applies. Fixed-DOF selection and vector copies have
-no floating-point arithmetic charge. Input validation remains outside these
+no floating-point arithmetic count. Input validation remains outside these
 numerical batches.
 
 ## Read next

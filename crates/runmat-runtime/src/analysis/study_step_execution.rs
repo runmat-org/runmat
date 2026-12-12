@@ -110,7 +110,7 @@ pub async fn analysis_execute_study_step_with_capacity(
 ) -> Result<AnalysisStudyStepResult, OperationErrorEnvelope> {
     if fea_run_admission::FeaRunScope::current_allocation().is_none() {
         return Err(
-            fea_run_admission::FeaRunDenied::SignInRequired.into_operation_error(
+            fea_run_admission::FeaRunDenied::LicenseInvalid.into_operation_error(
                 ANALYSIS_RUN_STUDY_OPERATION,
                 ANALYSIS_RUN_STUDY_OP_VERSION,
                 &request.context,

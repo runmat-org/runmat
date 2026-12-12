@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createFeaRunAdmissionHook, feaRunAdmissionError, type FeaRunAdmission, type FeaRunRequest, type FeaRunLease } from "./fea-run-admission.js";
+import { createFeaRunAdmissionHook, createLocalFeaRunAdmission, feaRunAdmissionError, LOCAL_FEA_RUN_OPS, type FeaRunAdmission, type FeaRunRequest, type FeaRunLease } from "./fea-run-admission.js";
 
 import { emptySimulationUsage, parseCompletedSimulationUsage, simulationOperationCount as count } from "./simulation-usage.js";
 const measured = (solve = "0") => ({ completedOps: parseCompletedSimulationUsage({ ...emptySimulationUsage(), solve }) });
@@ -216,5 +216,26 @@ describe("page-owned FEA lease supervision", () => {
     await hook.settle(request, { outcome: "completed", usage: measured("42") });
     expect(host.settle).toHaveBeenCalledWith(lease.leaseId, "completed", measured("42"));
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("offline local FEA admission", () => {
+  it("admits, renews and settles a local run with no network request", async () => {
+    const fetchSpy = vi.fn(async () => { throw new TypeError("no network in this test"); });
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const stopOwnedWork = vi.fn(async (request: FeaRunRequest, _reason: unknown, id: string | null) => retirement(request, id));
+      const hook = createFeaRunAdmissionHook(createLocalFeaRunAdmission({ stopOwnedWork }), vi.fn(), vi.fn());
+      const state = await hook.start(request);
+      expect(state.lease.budgetOps).toBe(LOCAL_FEA_RUN_OPS);
+      expect(state.lease.grantedOps).toBe(LOCAL_FEA_RUN_OPS);
+      expect(Date.parse(state.lease.expiresAt)).toBeGreaterThan(Date.now());
+      const granted = await hook.grant(request, count("1000000000000"));
+      expect(granted.lease.grantedOps).toBe(LOCAL_FEA_RUN_OPS);
+      await hook.settle(request, { outcome: "completed", usage: measured("0") });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

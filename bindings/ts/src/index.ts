@@ -1507,7 +1507,7 @@ export interface GeometryPreviewResult extends GeometryInspectResult {
 
 export type { LocalFeaWorkerContext, FeaWorkerWorkClass } from "./fea-run-context.js";
 import type { LocalFeaWorkerContext } from "./fea-run-context.js";
-export { createFeaRunAdmissionHook, FeaRunAdmissionError, feaRunAdmissionError } from "./fea-run-admission.js";
+export { createFeaRunAdmissionHook, createLocalFeaRunAdmission, FeaRunAdmissionError, feaRunAdmissionError, LOCAL_FEA_RUN_EXPIRES_AT, LOCAL_FEA_RUN_OPS } from "./fea-run-admission.js";
 export type { FeaRunAdmission, FeaRunAdmissionHook, FeaRunWorkerAdmission, FeaRunWorkerOwner, FeaRunWorkerGrantRequest, FeaWorkerAssignment, FeaRunRetirementReceipt, FeaRunWorkerLeaseState, FeaRunRequest, FeaRunLease, FeaRunLeaseRenewal, FeaRunUsage, FeaRunOutcome, FeaRunDenied, FeaRunStopReason, FeaRunSettlement, FeaRunWorkerReport, CompletedSimulationUsage, SimulationOperationCount } from "./fea-run-admission.js";
 export { simulationOperationCount, emptySimulationUsage, parseCompletedSimulationUsage } from "./simulation-usage.js";
 export { createServerSecretHandler, serverSecretRefusal, type ServerSecretVaultOptions } from "./server-secret-vault.js";

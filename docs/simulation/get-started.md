@@ -15,11 +15,10 @@ Install RunMat ([command-line setup](/docs/runtime/getting-started/cli)), downlo
 ```sh
 runmat check cantilever-static.fea
 runmat plan cantilever-static.fea
-runmat login
 runmat run cantilever-static.fea
 ```
 
-Checking and planning don't mesh or solve, and need no account. Meshing and solving need sign-in and a connection to RunMat Server, and they consume the simulation allowance described on the [pricing page](https://runmat.com/pricing). [RunMat Simulation Usage Accounting](./usage-accounting) describes how usage is measured. Local `.m` scripts that don't start FEA need no account or connection.
+Checking, planning, meshing and solving on your computer run offline. They need no account, sign-in or connection to RunMat Server, and local simulation is unmetered. Only a cluster run, which spreads one study across several machines, connects to RunMat Server; sign in with `runmat login` before the first one. [Simulation usage accounting](./usage-accounting) describes the measured work each run reports.
 
 | Command | Does | Takes |
 | --- | --- | --- |

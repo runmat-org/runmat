@@ -1,22 +1,22 @@
 # Simulation usage accounting
 
-Simulation runs draw on a simulation allowance. RunMat measures that usage as the
-floating-point operations the run performs: meshing, assembly, solvers and result
-recovery. The same algorithm on the same model counts the same work however fast
-it runs, on however many cores or GPUs, so faster execution alone never changes
-the charge. Usage does not measure physical quantities, CAD dimensions, accuracy
-or elapsed time.
+Simulation is unmetered on every plan, and every license includes local
+simulation. Local runs mesh and solve offline, with no allowance, sign-in or
+connection to RunMat Server. RunMat still measures the work each run does and
+reports it, so you can compare runs and size larger jobs.
 
-The included allowances are intended for simple brackets and everyday objects
-under free use, and larger design-and-simulation workflows under Professional. Usage
-depends on the physics, mesh, load cases, iterations and numerical algorithms;
-geometry alone does not determine the amount of measured work.
+RunMat measures that work as the floating-point operations the run performs:
+meshing, assembly, solvers and result recovery. The same algorithm on the same
+model counts the same work however fast it runs, on however many cores or GPUs.
+The count does not measure physical quantities, CAD dimensions, accuracy or
+elapsed time. It depends on the physics, mesh, load cases, iterations and
+numerical algorithms; geometry alone does not determine it.
 
 ## The unit
 
 Usage is counted in GFLOP. One GFLOP is exactly 1,000,000,000 measured
 floating-point operations. GFLOP measures an amount of work; GFLOP/s measures
-speed and is not the unit of the allowance.
+speed and is not the unit of the count.
 
 Larger amounts display on decimal scales of the same count:
 
@@ -27,7 +27,7 @@ Larger amounts display on decimal scales of the same count:
 | PFLOP | 1,000,000,000,000,000 |
 
 2,500 GFLOP and 2.5 TFLOP describe the same work. RunMat stores the exact integer
-count; the decimal display does not round what is charged.
+count; the decimal display does not round it.
 
 ## What is counted
 
@@ -65,71 +65,49 @@ schedules are still being written before accounting version 1 is published.
   vector operations, preconditioners, LLT and LDLT solves and assembly around
   them are counted.
 - Integer arithmetic, comparisons, memory movement, communication and waiting. Some
-  meshing work is therefore uncharged; RunMat assigns it no conversion weight.
+  meshing work is therefore uncounted; RunMat assigns it no conversion weight.
 - Input validation, field-shape checks and diagnostic formatting.
 - Loading, viewing or copying a result that already exists.
 - Ordinary math execution outside a simulation run.
 
-Memory, CPU capacity and wall-time limits are separate from the usage meter.
-Cluster access and any cluster charges are separate entitlements.
+Memory, CPU capacity and wall-time limits come from the machine that runs the
+study and are separate from the operation count. The number of machines one
+cluster run can spread across is a plan entitlement, separate from this count.
 
 ## Reuse, cancellations and retries
 
-Reusing an existing output does not charge its construction again. New work that
+Reusing an existing output does not count its construction again. New work that
 uses it is counted. Solving a new load case on an existing mesh counts the new
 assembly and solve, not the mesh. Applying an existing factorization to another
 right-hand side counts the substitutions, not the factorization.
 
-Work is charged when a step completes:
+Work is counted when a step completes:
 
-- A step that is refused before it starts changes nothing and charges nothing.
-- A step that fails before it produces a result charges nothing for that step.
-  Steps completed earlier keep their charge.
-- Cancelling after a step completes does not erase that step's charge.
-- An iterative solve that converges early charges only the iterations it ran.
-  Unused maximum iteration counts are never charged.
-- An abandoned run expires 24 hours after its last usage report. It is charged
-  for the completed work last durably reported, and the rest of its reservation
-  returns to the allowance.
+- A step that is refused before it starts counts nothing.
+- A step that fails before it produces a result counts nothing for that step.
+  Steps completed earlier keep their count.
+- Cancelling after a step completes does not erase that step's count.
+- An iterative solve that converges early counts only the iterations it ran.
+  Unused maximum iteration counts are never counted.
 
-Reserved operations are not charged work. Recovery after an interruption must keep
-the identity of completed work so the same work is never charged twice; that
-mechanism remains a release requirement.
+## Estimates
 
-## Estimates and spending caps
-
-A pre-run estimate is not the charge. Adaptive meshing, nonlinear convergence and iterative solves can need more work
-than planned.
-
-Every run has a fixed spending cap. The default cap is the available allowance
-plus eligible packs at admission. You can set a lower cap. Additional work needs
-admission before it would exceed the cap, and a grant renewal during the run does
-not raise that run's cap.
+A pre-run estimate is not the measured count. Adaptive meshing, nonlinear
+convergence and iterative solves can need more work than planned. No estimate or
+count refuses a local run.
 
 ## Usage receipts
 
-Each run produces a usage receipt with:
+Each run can report a usage receipt with:
 
 - the accounting version;
-- the run and attempt identities;
+- the run identity;
 - completed work by category, such as meshing, assembly, factorization and
   solver iterations;
-- the exact total operations;
-- the settlement state.
+- the exact total operations.
 
 Accounting versions stay published so past receipts can be read under the rules
-they were charged with. Example totals on RunMat pages come from actual runs.
-
-## Allowances and representative projects
-
-The included simulation allowance and renewal period are published at
-https://runmat.com/pricing. The applicable Free Use grant or commercial agreement
-identifies which allowance applies. Eligibility verification for academic use is
-available at https://runmat.com/contact?type=academic.
-
-Representative projects include measured receipts and enough information to
-reproduce their workloads. A full-house design workflow is a calibration target,
-not a guarantee about every house model or a measured release claim.
+they were counted with. Example totals on RunMat pages come from actual runs.
 
 ## How each operation is counted
 

@@ -8671,7 +8671,6 @@ dependencies = [
  "runmat-execution",
  "runmat-execution-artifact",
  "runmat-execution-runner-native",
- "runmat-fea-admission-native",
  "runmat-filesystem",
  "runmat-gc",
  "runmat-geometry-core",
@@ -8935,7 +8934,6 @@ dependencies = [
  "runmat-core",
  "runmat-execution",
  "runmat-execution-artifact",
- "runmat-fea-admission-native",
  "runmat-gc",
  "runmat-java",
  "runmat-mex",
@@ -9422,9 +9420,7 @@ version = "0.7.4"
 name = "runmat-fea-admission-native"
 version = "0.7.4"
 dependencies = [
- "anyhow",
  "chrono",
- "reqwest 0.12.28",
  "runmat-execution",
  "runmat-runtime",
  "runmat-server-client",

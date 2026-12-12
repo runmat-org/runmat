@@ -138,6 +138,25 @@ interface ActiveLease extends FeaRunLeaseState {
   generation: number;
   worker?: { id: string; payload: string; phase: "delegating" | "available" | "running" | "finishing" | "retiring"; context: import("./fea-run-context.js").LocalFeaWorkerContext; lease: FeaRunLease; completed: CompletedSimulationUsage; retirement?: Promise<void> };
 }
+/** Every local lease grants the whole unsigned 64-bit operation range. */
+export const LOCAL_FEA_RUN_OPS = simulationOperationCount("18446744073709551615");
+/** 9999-12-31T23:59:59Z: beyond any run, and within the runtime's date bound. */
+export const LOCAL_FEA_RUN_EXPIRES_AT = "9999-12-31T23:59:59.000Z";
+/**
+ * The admission host for local browser runs. Local simulation is unmetered and runs offline: this
+ * host grants every run an unlimited lease without sign-in or a RunMat Server request. Pass it to
+ * `createFeaRunAdmissionHook`; `stopOwnedWork` still terminates the run's own workers.
+ */
+export function createLocalFeaRunAdmission(options: { stopOwnedWork: FeaRunAdmission["stopOwnedWork"] }): FeaRunAdmission {
+  const renewal = (): FeaRunLeaseRenewal => ({ state: "active", budgetOps: LOCAL_FEA_RUN_OPS, grantedOps: LOCAL_FEA_RUN_OPS, expiresAt: LOCAL_FEA_RUN_EXPIRES_AT });
+  return {
+    async start(request) { return { ...renewal(), leaseId: `local-${request.runId}`, heartbeatSeconds: 120 }; },
+    async heartbeat() { return renewal(); },
+    async requestGrant() { return renewal(); },
+    async settle() { /* Local runs report nowhere. */ },
+    stopOwnedWork: options.stopOwnedWork,
+  };
+}
 /** Create on the UI thread and proxy these methods to a runtime coordinator if
  * needed. This owner must outlive the root; numerical workers receive data only.
  */

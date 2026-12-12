@@ -1,8 +1,10 @@
-//! CLI organization selection; native lease transport has one shared owner.
-pub(super) use runmat_fea_admission_native::NativeFeaAdmission as CliFeaAdmission;
+//! Organization selection for FEA. Local runs are admitted offline by the runtime and need no
+//! organization; `--org` matters only where a command talks to RunMat Server.
+#[cfg(test)]
 use uuid::Uuid;
 
-pub(super) fn organization(cli: &crate::cli::Cli) -> Option<Uuid> {
+#[cfg(test)]
+fn organization(cli: &crate::cli::Cli) -> Option<Uuid> {
     use crate::cli::Commands;
     match &cli.command {
         Some(Commands::Run { execution, .. } | Commands::Mesh { execution, .. }) => execution.org,
@@ -10,11 +12,21 @@ pub(super) fn organization(cli: &crate::cli::Cli) -> Option<Uuid> {
     }
 }
 
+/// `--org` on a local run or mesh has no effect: local simulation needs no organization.
+pub(super) fn local_organization_ignored(cli: &crate::cli::Cli) -> bool {
+    use crate::cli::Commands;
+    let execution = match &cli.command {
+        Some(Commands::Run { execution, .. } | Commands::Mesh { execution, .. }) => execution,
+        _ => &cli.execution,
+    };
+    execution.org.is_some() && execution.cluster.is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn local_frontdoors_share_org_selection_without_changing_login_or_cluster_flags() {
+    fn local_frontdoors_accept_and_ignore_org_without_changing_login_or_cluster_flags() {
         use crate::cli::{Cli, ClusterCommand, Commands};
         use clap::Parser;
         let id = "org_00000000000000000000000000000001";
@@ -26,7 +38,10 @@ mod tests {
         ] {
             let cli = Cli::try_parse_from(args).unwrap();
             assert_eq!(organization(&cli), Some(Uuid::from_u128(1)));
+            assert!(local_organization_ignored(&cli));
         }
+        let plain = Cli::try_parse_from(["runmat", "run", "main.fea"]).unwrap();
+        assert!(!local_organization_ignored(&plain));
         let login = Cli::try_parse_from(["runmat", "login", "--org", id]).unwrap();
         assert!(
             matches!(login.command, Some(Commands::Login { org: Some(value), .. }) if value == Uuid::from_u128(1))

@@ -27,8 +27,9 @@ fn owned_step_keeps_original_backend_policy_and_options_and_requires_admitted_sc
     assert_eq!(roundtrip.execution, original.execution);
     assert_eq!(roundtrip.model, original.model);
     assert!(roundtrip.require_accelerator);
+    // An owned step runs only inside its parent's admitted scope; no sign-in is involved.
     let error = analysis_execute_study_step(roundtrip).unwrap_err();
-    assert_eq!(error.error_code, "RM.FEA.SignInRequired");
+    assert_eq!(error.error_code, "RM.FEA.LeaseInvalid");
 }
 
 #[test]

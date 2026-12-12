@@ -17,6 +17,15 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
 * A STEP file that stores `NONE` as a placeholder name no longer shows faces, edges or bodies called "NONE". They are treated as unnamed: bodies are listed as Body 1, Body 2 and so on, in place of "Solid".
 * Picking a body selects that one body, not every body in the file.
 
+### Simulation
+
+#### Changed
+
+* Local simulation runs offline. Meshing and solving on your computer, in the command line, Desktop, the browser and compiled programs, no longer ask RunMat Server for a lease, need no sign-in or organization, and are not metered. Only cluster runs, which spread one study across several machines, connect to RunMat Server.
+* `runmat run` and `runmat mesh` accept `--org` for local runs but ignore it with a warning; local simulation needs no organization.
+* `RM.FEA.SignInRequired`, `RM.FEA.AllowanceUsed`, `RM.FEA.LeaseInvalid`, `RM.FEA.OrganizationForbidden` and `RM.FEA.ServerUnreachable` now come only from cluster runs.
+* The browser SDK adds `createLocalFeaRunAdmission`, an admission host that grants local runs without a network request.
+
 ### Documentation
 
 * A new guide, [Internal flow through a STEP assembly](https://runmat.com/docs/simulation/guides/internal-flow-from-step), sets up a steady coolant flow study from a STEP file: import, caps, the fluid volume, named ports and walls, and the coolant's properties written into your own `.module` with their source cited. The fluid volume step and temperature-dependent property tables are planned.
@@ -1120,7 +1129,6 @@ Other:
 - Fix Z-axis label styling
 - Fix `plot` 3-argument overload
 - Fix stem shader offset when baseline is hidden
-
 
 ### Sandbox
 
