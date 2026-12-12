@@ -2055,6 +2055,13 @@ export interface GeometryScenePickResult {
    * between points on them. Absent for edge and point picks and instanced placements.
    */
   faceTriangles?: number[];
+  /**
+   * The CAD body (solid or assembly occurrence) that holds the hit triangle: its region ID,
+   * which a body selection highlights whole, and its label. Absent when the scene names no
+   * bodies, and for instanced placements.
+   */
+  bodyRegionId?: string;
+  bodyRegionLabel?: string;
 }
 
 

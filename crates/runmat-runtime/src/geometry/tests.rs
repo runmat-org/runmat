@@ -68,6 +68,98 @@ fn two_box_preview_picks_vertical_edge_near_top_corner() {
     }
 }
 
+// A STEP whose exporter wrote the placeholder name NONE everywhere: two unnamed cubes and a part
+// "Pin" placed twice. A body pick names the one solid or placement under the cursor, with its own
+// region ID and a label that tells the placements apart; no label reads NONE.
+#[cfg(feature = "occt-native")]
+#[test]
+fn placeholder_named_step_bodies_pick_one_at_a_time_with_generated_labels() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../runmat-geometry/io/tests/fixtures/placeholder_names_assembly.step"
+    );
+    let bytes = std::fs::read(path).unwrap();
+    let asset = geometry_load(path, &bytes).unwrap();
+    let scene = geometry_preview_scene(
+        &asset,
+        "placeholders",
+        GeometryPreviewSceneOptions::default(),
+    )
+    .unwrap();
+    let index = runmat_plot::GeometryScenePickIndex::build(&scene);
+    let mut body_labels = BTreeMap::new();
+    for chunk in &scene.chunks {
+        for region in &chunk.regions {
+            if let Some(label) = &region.label {
+                assert!(
+                    !label.trim().eq_ignore_ascii_case("NONE"),
+                    "label {label:?}"
+                );
+            }
+            if region.tag.as_deref() == Some(runmat_plot::CAD_BODY_REGION_TAG) {
+                body_labels.insert(region.region_id.clone(), region.label.clone().unwrap());
+            }
+        }
+    }
+    let mut labels: Vec<_> = body_labels.values().cloned().collect();
+    labels.sort();
+    assert_eq!(labels.len(), 4, "bodies: {labels:?}");
+    assert_eq!(labels[2..], ["Pin (1)", "Pin (2)"], "bodies: {labels:?}");
+    assert!(labels[..2].iter().all(|label| label.starts_with("Body ")));
+
+    // Look straight down on the top of each body: the pick names that body and only that body.
+    let mut picked = BTreeMap::new();
+    for (body_id, label) in &body_labels {
+        let top = scene
+            .chunks
+            .iter()
+            .flat_map(|chunk| {
+                let indices = chunk.indices.as_deref().unwrap_or_default();
+                chunk
+                    .regions
+                    .iter()
+                    .filter(move |region| &region.region_id == body_id)
+                    .flat_map(|region| region.triangle_ranges.iter())
+                    .flat_map(|range| range.start..range.start + range.count)
+                    .map(move |triangle| {
+                        let corner = |k: usize| {
+                            glam::Vec3::from_array(
+                                chunk.vertices[indices[triangle as usize * 3 + k] as usize]
+                                    .position,
+                            )
+                        };
+                        (corner(0) + corner(1) + corner(2)) / 3.0
+                    })
+            })
+            .max_by(|a, b| a.z.total_cmp(&b.z))
+            .expect("the body has triangles");
+        let mut camera = runmat_plot::core::Camera::new();
+        camera.position = top + glam::Vec3::Z * 50.0;
+        camera.target = top;
+        camera.up = glam::Vec3::Y;
+        camera.aspect_ratio = 1.0;
+        camera.projection = runmat_plot::core::ProjectionType::Perspective {
+            fov: 10.0_f32.to_radians(),
+            near: 0.01,
+            far: 1000.0,
+        };
+        camera.mark_dirty();
+        let pick = index
+            .pick(runmat_plot::GeometryScenePickRequest {
+                camera,
+                surface_size: [800.0, 800.0],
+                position: [400.0, 400.0],
+                mode: runmat_plot::GeometryScenePickMode::Face,
+            })
+            .expect("a ray straight down hits the body's top face");
+        assert_eq!(pick.body_region_id.as_ref(), Some(body_id), "{label}");
+        assert_eq!(pick.body_region_label.as_ref(), Some(label));
+        assert!(pick.region_label.as_deref().unwrap().starts_with("Face "));
+        picked.insert(pick.body_region_id.unwrap(), ());
+    }
+    assert_eq!(picked.len(), 4);
+}
+
 const TRIANGLE_STL: &str = "solid tri\n  facet normal 0 0 1\n    outer loop\n      vertex 0 0 0\n      vertex 1 0 0\n      vertex 0 1 0\n    endloop\n  endfacet\nendsolid tri\n";
 const SIMPLE_STEP: &str = "ISO-10303-21;\nHEADER;\nFILE_NAME('Assembly_A');\nENDSEC;\nDATA;\n#10=PRODUCT('Bracket_A','',(#1));\nENDSEC;\nEND-ISO-10303-21;\n";
 const SIMPLE_OBJ: &str = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n";

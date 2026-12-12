@@ -360,7 +360,8 @@ static void label_named_step_subshapes(const Handle(XSControl_WorkSession)& sess
   for (Standard_Integer index = 1; index <= model->NbEntities(); ++index) {
     const Handle(StepShape_TopologicalRepresentationItem) item =
         Handle(StepShape_TopologicalRepresentationItem)::DownCast(model->Value(index));
-    if (item.IsNull() || item->Name().IsNull() || item->Name()->Length() == 0) {
+    if (item.IsNull() || item->Name().IsNull() ||
+        is_absent_step_name(std::string(item->Name()->ToCString()))) {
       continue;
     }
     const TopAbs_ShapeEnum kind = named_step_subshape_kind(item);
@@ -502,6 +503,9 @@ CadDocument read_step_shape(const std::string& path,
   }
   check_cancelled(options);
   CadDocument finished = finish_xcaf_document(std::move(result));
+  // Placeholder names (NONE, blank) are absent names: drop them before the sub-shape pass, so a
+  // placeholder label never blocks a real name and unnamed geometry keeps its generated label.
+  forget_absent_step_names(finished.document->Main());
   label_named_step_subshapes(reader.Reader().WS(), finished);
   return finished;
 }

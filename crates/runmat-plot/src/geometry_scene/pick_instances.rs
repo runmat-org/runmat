@@ -161,6 +161,9 @@ pub(super) fn pick(
     result.region_id = Some(placement.region_id.clone());
     result.region_label = placement.label.clone();
     result.region_tag = placement.tag.clone();
+    // The prototype's body is shared by every placement, so it names none of them.
+    result.body_region_id = None;
+    result.body_region_label = None;
     Some(result)
 }
 

@@ -1311,11 +1311,17 @@ impl GeometrySceneChunk {
     }
 
     fn region_for_triangle(&self, triangle_index: u32) -> Option<&GeometrySceneRegion> {
+        self.regions
+            .iter()
+            .find(|region| region.contains_triangle(triangle_index))
+    }
+
+    /// The CAD body (a region tagged `cad_body`, one per solid and assembly occurrence) that
+    /// holds the triangle, when the chunk names its bodies.
+    fn body_region_for_triangle(&self, triangle_index: u32) -> Option<&GeometrySceneRegion> {
         self.regions.iter().find(|region| {
-            region.triangle_ranges.iter().any(|range| {
-                triangle_index >= range.start
-                    && triangle_index < range.start.saturating_add(range.count)
-            })
+            region.tag.as_deref() == Some(CAD_BODY_REGION_TAG)
+                && region.contains_triangle(triangle_index)
         })
     }
 }
@@ -1470,6 +1476,10 @@ fn interpolate_vertex(a: Vertex, b: Vertex, t: f32) -> Vertex {
     }
 }
 
+/// The region tag CAD imports give each body (solid or assembly occurrence); a body pick selects
+/// the whole region with this tag that holds the hit triangle.
+pub const CAD_BODY_REGION_TAG: &str = "cad_body";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GeometrySceneRegion {
     pub region_id: String,
@@ -1479,6 +1489,13 @@ pub struct GeometrySceneRegion {
 }
 
 impl GeometrySceneRegion {
+    fn contains_triangle(&self, triangle_index: u32) -> bool {
+        self.triangle_ranges.iter().any(|range| {
+            triangle_index >= range.start
+                && triangle_index < range.start.saturating_add(range.count)
+        })
+    }
+
     pub fn new(
         region_id: impl Into<String>,
         label: Option<String>,
