@@ -24,9 +24,6 @@ and strictly positive. The law, viscosity, and density are required; no acoustic
 property, imported metadata, default coefficient, or scalar inlet speed supplies
 missing fluid physics.
 
-For water and ethylene glycol/water coolants, the material library gives the density and viscosity
-at an operating temperature, with their source ([Coolants](../../materials.md#coolants)).
-
 Fluid material assignments use explicitly declared `cell` regions:
 
 ```fea fragment

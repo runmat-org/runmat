@@ -208,7 +208,7 @@
       "id": "internal-flow-from-step",
       "route": "/docs/simulation/guides/internal-flow-from-step",
       "title": "Internal flow through a STEP assembly",
-      "summary": "Set up a steady coolant flow study through the passages of a STEP assembly: caps over the openings, the fluid volume, named ports and walls, and a coolant from the material library.",
+      "summary": "Set up a steady coolant flow study through the passages of a STEP assembly: caps over the openings, the fluid volume, named ports and walls, and a cited coolant written into a module.",
       "keywords": [
         "internal flow",
         "coolant",

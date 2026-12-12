@@ -1,7 +1,5 @@
-//! The library's materials, one file per category, and its fluids. Polymers, composites,
-//! ceramics, electronics and construction materials are empty until the MCAD and ECAD material
-//! lists fold in. Fluids are tables against temperature ([`fluids`]), read through
-//! [`fluid_state`](super::fluid_state), not solid [`Material`] rows.
+//! The library's materials, one file per category. Polymers, composites, ceramics, electronics,
+//! construction materials and fluids are empty until the MCAD and ECAD material lists fold in.
 use super::{Material, MaterialCategory};
 
 pub mod ceramics;
@@ -20,4 +18,5 @@ pub const CATEGORIES: &[(MaterialCategory, &[Material])] = &[
     (MaterialCategory::Ceramic, ceramics::MATERIALS),
     (MaterialCategory::Electronic, electronics::MATERIALS),
     (MaterialCategory::Construction, construction::MATERIALS),
+    (MaterialCategory::Fluid, fluids::MATERIALS),
 ];

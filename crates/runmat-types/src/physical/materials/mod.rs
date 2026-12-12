@@ -6,26 +6,17 @@
 //! and units, so a study that picks a library material declares the numbers the library holds.
 //! A material the library doesn't hold is described by its properties, never by a name alone.
 //!
-//! Fluids are tabulated against temperature, so they have their own record and lookup
-//! ([`fluid`]): [`fluid_state`] returns a fluid's density, viscosity, conductivity and specific
-//! heat at one concentration and temperature, each with its source.
-//!
 //! Layout: this file holds the record and the lookup; [`catalog`] holds the materials by
-//! category and the fluids, [`fluid`] the fluid lookup, [`citations`] the sources, and
-//! `validate.rs` the checks every row passes.
+//! category, [`citations`] the sources, and `validate.rs` the checks every row passes.
 
 pub mod catalog;
 pub mod citations;
-pub mod fluid;
 pub mod properties;
 mod validate;
-#[cfg(test)]
-mod fluid_tests;
 #[cfg(test)]
 mod tests;
 
 pub use citations::Citation;
-pub use fluid::{fluid_named, fluid_state, fluids, Fluid, FluidLookupError, FluidState};
 pub use validate::{validate_material, MaterialDefect};
 
 use super::{kind, Quantity, QuantityMarker};
@@ -51,8 +42,7 @@ impl<K: QuantityMarker> Cited<K> {
     }
 }
 
-/// The library's solid material groups, one catalog file each. Fluids are listed separately
-/// ([`fluids`]).
+/// The library's material groups, one catalog file each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MaterialCategory {
     Metal,
@@ -61,6 +51,7 @@ pub enum MaterialCategory {
     Ceramic,
     Electronic,
     Construction,
+    Fluid,
 }
 
 /// One library material, one exact grade. Thermal properties are given at

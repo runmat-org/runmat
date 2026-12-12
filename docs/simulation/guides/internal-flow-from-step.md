@@ -1,5 +1,5 @@
 ---
-description: "Set up a steady coolant flow study through the passages of a STEP assembly: import it into a part, cap the openings, extract the fluid volume, name the ports and walls, and pick a cited coolant."
+description: "Set up a steady coolant flow study through the passages of a STEP assembly: import it into a part, cap the openings, extract the fluid volume, name the ports and walls, and write the coolant's properties from a cited source."
 keywords: [internal flow, coolant, pressure drop, STEP assembly, fluid volume, ethylene glycol, water, cooler, manifold, cold plate]
 doc_type: guide
 family: [fluid]
@@ -17,11 +17,12 @@ body for it. You build that body in a RunMat part, name its faces, and run the s
 2. Cap each opening of the passages.
 3. Extract the fluid volume that the solids and the caps enclose.
 4. Name the ports and the wetted walls.
-5. Look up the coolant's properties at its operating temperature.
+5. Write the coolant's properties at its operating temperature into a `.module`, with their source.
 6. Write the steady flow study.
 
 The agent follows the same steps. Ask it to "set up a coolant flow study through cooler.step" and it
-asks for the flow rate, the outlet pressure, the coolant and its temperature.
+asks for the flow rate, the outlet pressure, the coolant, its temperature and the source of the
+coolant's properties.
 
 ## Import the STEP file into a part
 
@@ -74,29 +75,51 @@ In the part editor, **Simulate › Region** writes a region line from faces you 
 imported body that no feature names is named the same way, by picking it
 ([Regions](/docs/eml/names-and-selectors#regions)).
 
-## Look up the coolant
+## Write the coolant into a module
 
-The material library holds water and ethylene glycol/water mixtures at 0, 10, 20, 30, 40, 50 and 60 %
-ethylene glycol by volume, with density, dynamic viscosity, thermal conductivity and specific heat
-tabulated against temperature ([Materials](../materials.md#coolants)). The agent's
-`material_lookup` tool returns the values at an operating temperature with the source of each, and
-writes them as a material declaration. For 50 % ethylene glycol at 80 °C:
+RunMat ships no material data. You write each material into a `.module` in your project, take its
+values from a source you trust, and state that source in a comment beside the values. The study
+imports the material like any other declaration.
+
+For a coolant, take the properties at the operating temperature from the supplier's datasheet or a
+handbook table. This example uses the SI tables of The Dow Chemical Company's *Engineering and
+Operating Guide for DOWTHERM SR-1 and DOWTHERM 4000 Inhibited Ethylene Glycol-based Heat Transfer
+Fluids*, Form No. 180-01190-0208 (February 2008). The tables give typical values for solutions of
+an inhibited ethylene glycol fluid by volume percent ethylene glycol. For 50 % ethylene glycol at
+80 °C, Table 11 gives the density and Table 15 the viscosity:
 
 ```module file=coolant.module
-// Ethylene glycol/water, 50 % by volume, at 80 C. Density: Table 11, viscosity: Table 15 of the
-// inhibited ethylene glycol engineering guide cited in Materials.
+// Ethylene glycol/water, 50 % ethylene glycol by volume, at 80 C.
+// Source: The Dow Chemical Company, Engineering and Operating Guide for DOWTHERM SR-1 and
+// DOWTHERM 4000 Inhibited Ethylene Glycol-based Heat Transfer Fluids, Form No. 180-01190-0208
+// (February 2008). Density: Table 11, 1039.6 kg/m3 at 80 C, 50 % column.
+// Viscosity: Table 15, 0.98 mPa s at 80 C, 50 % column.
 material ethylene_glycol_water_50pct_80c = {
     mass_density = 1039.6 kg/m^3
     fluid = {
         law = incompressible_newtonian
         dynamic_viscosity = 0.00098 Pa*s
     }
+    source = "Dow Form No. 180-01190-0208 (Feb 2008): Table 11 density, Table 15 viscosity; 50 % column, 80 C row"
 }
 ```
 
-The study holds the properties at one temperature. Use the coolant's mean temperature in the
-passages. The viscosity of a 50 % mixture is 2.26 mPa·s at 40 °C and 0.98 mPa·s at 80 °C, and in
-laminar passages the pressure drop is proportional to viscosity.
+The `source` field carries the citation with the material, and the comment above it gives the full
+reference. `runmat check` checks each property name against the language's property registry and
+each value's unit against the property's dimension. It cannot check the number against the source,
+so keep the citation exact enough for a reviewer to find the cell: the document, the table, the
+column and the row.
+
+The agent drafts the same module. It asks for your source, or finds one with its web research tools,
+writes the values with a comment that cites the document and table, and shows you the draft to keep
+or edit. It does not write material values without a source.
+
+The material holds constant properties at one temperature. Use the coolant's mean temperature in
+the passages. The viscosity of a 50 % mixture falls from 2.26 mPa·s at 40 °C to 0.98 mPa·s at 80 °C
+(Table 15), and in laminar passages the pressure drop is proportional to viscosity, so the choice of
+temperature changes the result by more than a factor of two over that range. A material record that
+holds a property as a table against temperature is
+[not yet in the current release](pending:material.temperature-tables).
 
 ## Write the study
 

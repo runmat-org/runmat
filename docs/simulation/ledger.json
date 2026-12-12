@@ -2478,6 +2478,18 @@
       ]
     },
     {
+      "id": "material.temperature-tables",
+      "title": "Material properties tabulated against temperature in a material record",
+      "kind": "material",
+      "area": "language",
+      "status": "pending",
+      "acceptance": "A material record in a `.module` holds a property as a table of values against temperature with a declared interpolation; `runmat check` checks each row's units, and a study evaluates the property at its temperature field or a declared operating temperature.",
+      "requirements": [],
+      "docs": [
+        "guides/internal-flow-from-step.md"
+      ]
+    },
+    {
       "id": "geometry.source.mcad",
       "title": "RunMat MCAD parts and assemblies as study geometry (`import { x } from \"./x.part\"` with `design = x`)",
       "kind": "geometry",

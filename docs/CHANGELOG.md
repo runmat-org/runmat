@@ -17,15 +17,9 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
 * A STEP file that stores `NONE` as a placeholder name no longer shows faces, edges or bodies called "NONE". They are treated as unnamed: bodies are listed as Body 1, Body 2 and so on, in place of "Solid".
 * Picking a body selects that one body, not every body in the file.
 
-### Simulation
-
-#### Added
-
-* The material library holds coolants: water, and ethylene glycol/water at 0 to 60 % by volume, with density, viscosity, thermal conductivity and specific heat tabulated against temperature from a cited manufacturer's guide. A lookup at an operating temperature gives each value with its source, and refuses temperatures where the mixture may freeze. See [Coolants](https://runmat.com/docs/simulation/materials#coolants).
-
 ### Documentation
 
-* A new guide, [Internal flow through a STEP assembly](https://runmat.com/docs/simulation/guides/internal-flow-from-step), sets up a steady coolant flow study from a STEP file: import, caps, the fluid volume, named ports and walls, and a coolant from the library. The fluid volume step is planned.
+* A new guide, [Internal flow through a STEP assembly](https://runmat.com/docs/simulation/guides/internal-flow-from-step), sets up a steady coolant flow study from a STEP file: import, caps, the fluid volume, named ports and walls, and the coolant's properties written into your own `.module` with their source cited. The fluid volume step and temperature-dependent property tables are planned.
 * A face that a STEP file leaves unnamed is named in a RunMat part that imports the file; the geometry pages no longer send you to another CAD program to name it.
 * The language docs moved from `/docs/rml` to [`/docs/eml`](https://runmat.com/docs/eml), and "Using interop from RML" moved from `/docs/interop/from-rml` to `/docs/interop/from-eml`. The old addresses redirect to the new pages.
 

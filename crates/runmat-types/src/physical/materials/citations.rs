@@ -55,24 +55,6 @@ pub const ATI_304_DATASHEET: Citation = cite("ati-304", "ATI 304 Austenitic Stai
 /// 2026-11-14 on NIST's site, nvlpubs.nist.gov/nistpubs/Legacy/circ/nbscircular31e4.pdf).
 pub const NBS_CIRCULAR_31_COPPER_DENSITY: Citation = cite("nbs-circ31-1.1", "NBS Circular 31, 4th ed. (1956), Copper Wire Tables, 1.1 Standard Values for Copper, pp. 2-3: the density of the International Annealed Copper Standard, 8.89 g/cm3 at 20 C (IEC)");
 
-// The ethylene glycol/water rows (and water, their 0 % column) copy the SI tables of one
-// manufacturer's engineering guide for an inhibited ethylene glycol heat transfer fluid (95.4 % by
-// weight ethylene glycol plus corrosion inhibitors): The Dow Chemical Company, "Engineering and
-// Operating Guide for DOWTHERM SR-1 and DOWTHERM 4000 Inhibited Ethylene Glycol-based Heat
-// Transfer Fluids", Form No. 180-01190-0208 AMS, published February 2008. The tables give typical
-// values by volume percent ethylene glycol from -35 C to 120 C in 5 C steps. Read 2026-12-11.
-
-/// Density of aqueous solutions of the inhibited ethylene glycol fluid, and of water.
-pub const DOW_SR1_TABLE_11_DENSITY: Citation = cite("dow-180-01190-table-11", "The Dow Chemical Company, Engineering and Operating Guide for DOWTHERM SR-1 and DOWTHERM 4000 Inhibited Ethylene Glycol-based Heat Transfer Fluids, Form No. 180-01190-0208 AMS (February 2008), Table 11: Densities (kg/m3) of Aqueous Solutions of DOWTHERM SR-1 Fluid, SI Units, by volume percent ethylene glycol");
-/// Dynamic viscosity of the same solutions.
-pub const DOW_SR1_TABLE_15_VISCOSITY: Citation = cite("dow-180-01190-table-15", "The Dow Chemical Company, Engineering and Operating Guide for DOWTHERM SR-1 and DOWTHERM 4000 Inhibited Ethylene Glycol-based Heat Transfer Fluids, Form No. 180-01190-0208 AMS (February 2008), Table 15: Viscosities (mPa sec) of Aqueous Solutions of DOWTHERM SR-1 Fluid, SI Units, by volume percent ethylene glycol");
-/// Thermal conductivity of the same solutions.
-pub const DOW_SR1_TABLE_19_CONDUCTIVITY: Citation = cite("dow-180-01190-table-19", "The Dow Chemical Company, Engineering and Operating Guide for DOWTHERM SR-1 and DOWTHERM 4000 Inhibited Ethylene Glycol-based Heat Transfer Fluids, Form No. 180-01190-0208 AMS (February 2008), Table 19: Thermal Conductivity (W/mK) of Aqueous Solutions of DOWTHERM SR-1, SI Units, by volume percent ethylene glycol");
-/// Specific heat of the same solutions.
-pub const DOW_SR1_TABLE_23_SPECIFIC_HEAT: Citation = cite("dow-180-01190-table-23", "The Dow Chemical Company, Engineering and Operating Guide for DOWTHERM SR-1 and DOWTHERM 4000 Inhibited Ethylene Glycol-based Heat Transfer Fluids, Form No. 180-01190-0208 AMS (February 2008), Table 23: Specific Heat (kJ/kg K) of Aqueous Solutions of DOWTHERM SR-1 Fluid, SI Units, by volume percent ethylene glycol");
-/// Freezing points of the same solutions, which set where the 40 % rows start.
-pub const DOW_SR1_TABLE_3_FREEZING: Citation = cite("dow-180-01190-table-3", "The Dow Chemical Company, Engineering and Operating Guide for DOWTHERM SR-1 and DOWTHERM 4000 Inhibited Ethylene Glycol-based Heat Transfer Fluids, Form No. 180-01190-0208 AMS (February 2008), Table 3: Typical Freezing and Boiling Points of Aqueous Solutions of DOWTHERM SR-1 and DOWTHERM 4000");
-
 /// Every citation the library uses, for the docs and the uniqueness check.
 pub const ALL: &[&Citation] = &[
     &EN_1993_1_1_3_2_6,
@@ -85,9 +67,4 @@ pub const ALL: &[&Citation] = &[
     &ASTM_A240,
     &ATI_304_DATASHEET,
     &NBS_CIRCULAR_31_COPPER_DENSITY,
-    &DOW_SR1_TABLE_11_DENSITY,
-    &DOW_SR1_TABLE_15_VISCOSITY,
-    &DOW_SR1_TABLE_19_CONDUCTIVITY,
-    &DOW_SR1_TABLE_23_SPECIFIC_HEAT,
-    &DOW_SR1_TABLE_3_FREEZING,
 ];
