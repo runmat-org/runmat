@@ -16,7 +16,7 @@
 // Complete snippets resolve relative file paths (CAD files, `.m` generators, imports) against a
 // private copy of docs/simulation/examples, the canonical example package.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,7 +52,12 @@ export function checkSnippets({ source, runmat, legacyFea = false, only }) {
     try {
         cpSync(join(root, "examples"), work, { recursive: true });
         for (const [index, snippet] of snippets.entries()) {
-            if (snippet.kind === "support") { writeFileSync(join(work, snippet.path), snippet.code); continue; }
+            if (snippet.kind === "support") {
+                const target = join(work, snippet.path);
+                mkdirSync(dirname(target), { recursive: true });
+                writeFileSync(target, snippet.code);
+                continue;
+            }
             if (snippet.kind === "fragment") { results.push({ ...snippet, verdict: "fragment" }); continue; }
             const path = snippet.source ? join(work, snippet.source) : join(work, `snippet-${index}.fea`);
             if (!snippet.source) writeFileSync(path, snippet.code);
