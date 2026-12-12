@@ -775,6 +775,9 @@ This file is generated from the command catalog.
 - `simulate.defeature`: Add a defeatured representation for meshing: small fillets, holes and chamfers removed. The design stays as it is.
   - Required: `name` (text); `max_fillet` (number in mm, default 2); `max_hole` (number in mm, default 3); `max_chamfer` (number in mm, default 1)
   - Optional: `keep_regions` (true or false, default true)
+- `simulate.fluid-volume`: Extract the cavity the solids enclose, closed by caps, as a fluid body with named ports and walls.
+  - Required: `name` (text); `bodies` (picks: body); `caps` (picks: body)
+  - Optional: `ports` (text); `seed` (text); `keep_bodies` (true or false, default true); `regions` (true or false, default true); `walls` (text) when `regions` is true
 - `simulate.monte-carlo`: Add a Monte Carlo over the section's tolerances that reruns another analysis of the section.
   - Required: `kind` (one of `monte_carlo`, default `monte_carlo`); `of` (text); `runs` (whole number, default 1000); `seed` (whole number, default 1)
   - Optional: `name` (text)

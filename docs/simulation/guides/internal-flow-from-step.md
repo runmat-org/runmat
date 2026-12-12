@@ -55,8 +55,8 @@ should include the pipe.
 
 ## Extract the fluid volume
 
-The `fluid_volume` feature takes the solids and the caps and extracts the cavity that they enclose
-as a solid body. RunMat splits the solids' faces and the caps into closed cells and keeps the cell
+The `fluid_volume` feature [not yet in the current release](pending:geometry.fluid-volume) takes
+the solids and the caps and extracts the cavity that they enclose as a solid body. RunMat splits the solids' faces and the caps into closed cells and keeps the cell
 that lies outside every solid and inside the caps. The solids stay as they are and the caps are used
 up. Each cap's face on the body is a port, named in cap order, and the body's other faces are its
 wetted walls:
