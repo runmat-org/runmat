@@ -507,6 +507,10 @@ mod tests {
         ]);
         let path = Path::new("/p/sim/stack.assembly");
         let bytes = design_geometry(path, None, &CapturedDesignFiles(&view)).unwrap();
+        // Another write in this process gives the same bytes: the writer's occurrence ids come
+        // from a process-wide counter, and a study's check and its preview each regenerate.
+        assert_eq!(super::kernel_free_bytes_for_test(path, &view), bytes);
+        assert_eq!(super::kernel_free_bytes_for_test(path, &view), bytes);
         // Both import routes qualify names: occurrence by occurrence, and joined into one shape
         // for `interfaces = shared`.
         for shared in [false, true] {
