@@ -528,6 +528,33 @@ fn step_files_import_as_a_part_that_names_them() {
 }
 
 #[test]
+fn a_step_file_in_the_project_imports_by_its_path_with_the_digest_computed() {
+    let step = "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n";
+    let mut files = Files::new();
+    files.insert("/p/geometry/Housing.STEP".into(), step.into());
+    let out = ok(
+        "design.import",
+        json!({ "format": "step", "target": "/p/parts/housing.part", "source": "geometry/Housing.STEP" }),
+        &files,
+    );
+    let written = out["files"].as_array().unwrap();
+    // Only the part is written; the STEP file stays where it is.
+    assert_eq!(written.len(), 1, "{written:?}");
+    let text = written[0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("import(source = \"../geometry/Housing.STEP\", digest = sha256_"),
+        "{text}"
+    );
+    let missing = call(
+        "design.import",
+        json!({ "format": "step", "target": "/p/parts/h.part", "source": "geometry/none.step" }),
+        &files,
+    )
+    .unwrap_err();
+    assert_eq!(missing.code, "file_not_found");
+}
+
+#[test]
 fn every_tool_name_runs() {
     // An empty input fails on its arguments, never as an unknown tool.
     for name in runmat_design_tools::TOOL_NAMES {

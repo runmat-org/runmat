@@ -258,7 +258,7 @@ rust::Vec<double> kernel_proximity(std::uint64_t a, rust::Slice<const double> ta
 rust::Vec<std::uint8_t> kernel_export_step(rust::Slice<const KInstr> document,
                                            rust::Slice<const std::uint64_t> bodies);
 rust::String kernel_occt_version();
-rust::Vec<rust::String> kernel_step_products(rust::Str path);
+rust::Vec<rust::String> kernel_step_load(rust::Str key, rust::Slice<const std::uint8_t> bytes);
 
 }  // namespace occt_kernel
 }  // namespace runmat_geometry_io

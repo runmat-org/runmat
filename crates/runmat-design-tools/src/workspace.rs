@@ -57,7 +57,9 @@ fn walk(dir: &Path, files: &mut Files, depth: usize) {
         }
         if p.is_dir() && depth < 12 {
             walk(&p, files, depth + 1);
-        } else if DESIGN_EXTENSIONS.iter().any(|x| name.ends_with(x))
+        } else if DESIGN_EXTENSIONS
+            .iter()
+            .any(|x| name.to_ascii_lowercase().ends_with(x))
             || name == runmat_language::semantic::workspace_path::PROJECT_MANIFEST
         {
             if let Ok(text) = std::fs::read_to_string(&p) {

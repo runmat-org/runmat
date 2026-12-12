@@ -9553,6 +9553,7 @@ dependencies = [
  "occt-sys",
  "runmat-build-identity",
  "runmat-cad",
+ "runmat-filesystem",
  "runmat-geometry-core",
  "runmat-geometry-kernel",
  "runmat-geometry-ops",

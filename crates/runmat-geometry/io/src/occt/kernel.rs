@@ -289,8 +289,8 @@ mod backend {
     pub fn export_step(doc: &[Instr], bodies: &[u64]) -> Result<Vec<u8>, KernelError> {
         b::kernel_export_step(&instrs(doc), bodies).map_err(err)
     }
-    pub fn step_products(path: &str) -> Result<Vec<String>, KernelError> {
-        b::kernel_step_products(path).map_err(err)
+    pub fn step_load(key: &str, bytes: &[u8]) -> Result<Vec<String>, KernelError> {
+        b::kernel_step_load(key, bytes).map_err(err)
     }
     pub fn version() -> String {
         b::kernel_occt_version()
@@ -346,7 +346,7 @@ mod backend {
     pub fn export_step(_: &[Instr], _: &[u64]) -> Result<Vec<u8>, KernelError> {
         Err(no())
     }
-    pub fn step_products(_: &str) -> Result<Vec<String>, KernelError> {
+    pub fn step_load(_: &str, _: &[u8]) -> Result<Vec<String>, KernelError> {
         Err(no())
     }
     pub fn version() -> String {
@@ -399,19 +399,87 @@ pub struct NamedBox {
 /// What an import source resolves to.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ImportSource {
-    /// A STEP file on disk.
+    /// A STEP file at this path, read through the RunMat filesystem.
     Step(PathBuf),
-    /// A STEP file's text, passed in (the browser host has no project folder): written to a
-    /// scratch file named by its digest and read from there.
+    /// A STEP file's text, passed in (the browser host has no project folder).
     StepText(std::sync::Arc<str>),
     /// Named boxes.
     Boxes(Vec<NamedBox>),
 }
 
+/// Whether `path` names a STEP file (`.step` or `.stp`, in any letter case).
+pub fn is_step_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".step") || lower.ends_with(".stp")
+}
+
+/// The STEP files among `files` (workspace path → text) as imports, by the whole path and by
+/// every tail of it (`housing.step`, `supplier/housing.step`, …), so an `import(source = …)`
+/// written relative to its part finds the file the host gathered for it.
+pub fn step_imports<'a>(
+    files: impl IntoIterator<Item = (&'a String, &'a String)>,
+) -> BTreeMap<String, ImportSource> {
+    let mut map = BTreeMap::new();
+    for (path, text) in files {
+        if !is_step_path(path) {
+            continue;
+        }
+        let source = ImportSource::StepText(Arc::from(text.as_str()));
+        map.insert(path.clone(), source.clone());
+        for (i, _) in path.match_indices('/') {
+            map.entry(path[i + 1..].to_string())
+                .or_insert_with(|| source.clone());
+        }
+    }
+    map
+}
+
+thread_local! {
+    /// The imports of the evaluation running on this thread ([`with_step_imports`]).
+    static SCOPED_IMPORTS: std::cell::RefCell<BTreeMap<String, ImportSource>> =
+        const { std::cell::RefCell::new(BTreeMap::new()) };
+}
+
+/// Runs `f` with `imports` visible to every [`OcctKernel`] used on this thread, whichever host
+/// made the kernel. A kernel's own [`OcctKernel::imports`] come first; a source in neither is
+/// read through the RunMat filesystem. The previous imports come back afterwards, also when `f`
+/// panics.
+pub fn with_step_imports<T>(imports: BTreeMap<String, ImportSource>, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<BTreeMap<String, ImportSource>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            if let Some(previous) = self.0.take() {
+                SCOPED_IMPORTS.with(|cell| *cell.borrow_mut() = previous);
+            }
+        }
+    }
+    let previous = SCOPED_IMPORTS.with(|cell| std::mem::replace(&mut *cell.borrow_mut(), imports));
+    let _restore = Restore(Some(previous));
+    f()
+}
+
+/// The import `imports` lists for `source`: by the path as written, else by its tail without
+/// leading `./` and `../` (the host lists every tail of the file it resolved for the part).
+fn listed_import(imports: &BTreeMap<String, ImportSource>, source: &str) -> Option<ImportSource> {
+    if let Some(found) = imports.get(source) {
+        return Some(found.clone());
+    }
+    let mut tail = source;
+    while let Some(rest) = tail.strip_prefix("./").or_else(|| tail.strip_prefix("../")) {
+        tail = rest;
+    }
+    imports.get(tail).cloned()
+}
+
+fn scoped_import(source: &str) -> Option<ImportSource> {
+    SCOPED_IMPORTS.with(|cell| listed_import(&cell.borrow(), source))
+}
+
 /// The OCCT kernel.
 #[derive(Clone, Debug, Default)]
 pub struct OcctKernel {
-    /// Imports by source path; a source not listed is read as a STEP file under `root`.
+    /// Imports by source path; a source not listed is read as a STEP file under `root`, through
+    /// the RunMat filesystem.
     pub imports: BTreeMap<String, ImportSource>,
     pub root: Option<PathBuf>,
 }
@@ -544,6 +612,61 @@ fn failed(message: impl Into<String>) -> KernelError {
     KernelError::Failed {
         message: message.into(),
     }
+}
+
+/// The bytes of the imported file at `path`, read through the RunMat filesystem, so a local,
+/// cloud, browser or in-memory project gives the same file the editor and the viewer read.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_import(source: &str, path: &std::path::Path) -> Result<Vec<u8>, KernelError> {
+    runmat_filesystem::read(path).map_err(|e| failed(format!("cannot read `{source}`: {e}")))
+}
+
+/// The browser host passes every imported file with its request (see [`ImportSource`]).
+#[cfg(target_arch = "wasm32")]
+fn read_import(source: &str, _: &std::path::Path) -> Result<Vec<u8>, KernelError> {
+    Err(failed(format!(
+        "cannot read `{source}`: the file was not passed with the request"
+    )))
+}
+
+/// Names the import a STEP reader failure belongs to.
+fn prefix_import_error(source: &str, e: KernelError) -> KernelError {
+    match e {
+        KernelError::Failed { message } => failed(format!("cannot import `{source}`: {message}")),
+        other => other,
+    }
+}
+
+/// Named boxes as bodies (op 17), one per box.
+fn lower_boxes(boxes: &[NamedBox], l: &mut Lower<'_>) -> Result<(), KernelError> {
+    for b in boxes {
+        let mut ints = Vec::new();
+        for name in &b.face_names {
+            ints.push(l.label(gen(
+                Role::Side,
+                KernelTag::CadName { name: name.clone() },
+                None,
+            )));
+        }
+        let mut reals = b.min.to_vec();
+        reals.extend_from_slice(&b.max);
+        let s = l.push(17, ints, reals);
+        l.output(
+            s,
+            false,
+            OutputSpec {
+                body: Some(gen(
+                    Role::Body,
+                    KernelTag::CadName {
+                        name: b.name.clone(),
+                    },
+                    None,
+                )),
+                ..Default::default()
+            },
+        );
+    }
+    Ok(())
 }
 
 fn frame_reals(f: &Frame) -> Vec<f64> {
@@ -781,6 +904,13 @@ impl<'a> Lower<'a> {
         let mut ints = vec![slot, merge_collinear as i64, sides.len() as i64];
         ints.extend(sides);
         self.push(22, ints, vec![]);
+        self.outputs.push(spec);
+    }
+
+    /// [`Self::output`] for imported geometry: the body keeps the faces its file gives it (no
+    /// same-domain merge).
+    fn output_as_read(&mut self, slot: i64, spec: OutputSpec) {
+        self.push(22, vec![slot, 0, 0, 1], vec![]);
         self.outputs.push(spec);
     }
 
@@ -3479,105 +3609,59 @@ impl OcctKernel {
         l: &mut Lower<'_>,
     ) -> Result<(), KernelError> {
         // `./geometry/x.step` names the same file as `geometry/x.step`.
-        let listed = self
-            .imports
-            .get(source)
-            .or_else(|| self.imports.get(source.trim_start_matches("./")));
-        let resolved = match listed {
-            Some(s) => s.clone(),
+        let listed = listed_import(&self.imports, source).or_else(|| scoped_import(source));
+        let read;
+        let bytes: &[u8] = match &listed {
+            Some(ImportSource::Boxes(boxes)) => return lower_boxes(boxes, l),
+            Some(ImportSource::StepText(text)) => text.as_bytes(),
+            Some(ImportSource::Step(path)) => {
+                read = read_import(source, path)?;
+                &read
+            }
             None => {
-                let p = match &self.root {
+                let path = match &self.root {
                     Some(r) => r.join(source),
                     None => PathBuf::from(source),
                 };
-                ImportSource::Step(p)
+                read = read_import(source, &path)?;
+                &read
             }
         };
-        let resolved = match resolved {
-            ImportSource::StepText(text) => {
-                use sha2::Digest as _;
-                let name = hex::encode(sha2::Sha256::digest(text.as_bytes()));
-                let path = std::env::temp_dir().join(format!("runmat-import-{name}.step"));
-                if !path.exists() {
-                    std::fs::write(&path, text.as_bytes())
-                        .map_err(|e| failed(format!("cannot stage `{source}`: {e}")))?;
-                }
-                ImportSource::Step(path)
-            }
-            other => other,
+        let key = {
+            use sha2::Digest as _;
+            hex::encode(sha2::Sha256::digest(bytes))
         };
-        match resolved {
-            ImportSource::StepText(_) => unreachable!("staged above"),
-            ImportSource::Boxes(boxes) => {
-                for b in &boxes {
-                    let mut ints = Vec::new();
-                    for i in 0..6 {
-                        ints.push(l.label(gen(
-                            Role::Side,
-                            KernelTag::CadName {
-                                name: b.face_names[i].clone(),
-                            },
-                            None,
-                        )));
-                    }
-                    let mut reals = b.min.to_vec();
-                    reals.extend_from_slice(&b.max);
-                    let s = l.push(17, ints, reals);
-                    l.output(
-                        s,
-                        false,
-                        OutputSpec {
-                            body: Some(gen(
-                                Role::Body,
-                                KernelTag::CadName {
-                                    name: b.name.clone(),
-                                },
-                                None,
-                            )),
-                            ..Default::default()
-                        },
-                    );
-                }
-                Ok(())
-            }
-            ImportSource::Step(path) => {
-                let bytes = std::fs::read(&path)
-                    .map_err(|e| failed(format!("cannot read `{source}`: {e}")))?;
-                if digest.len() == 64 && digest.bytes().all(|c| c.is_ascii_hexdigit()) {
-                    use sha2::Digest as _;
-                    let got = hex::encode(sha2::Sha256::digest(&bytes));
-                    if !got.eq_ignore_ascii_case(digest) {
-                        return Err(failed(format!(
-                            "`{source}` changed since its digest was recorded"
-                        )));
-                    }
-                }
-                let p = path.to_string_lossy().to_string();
-                let products = backend::step_products(&p)?;
-                for (i, name) in products.iter().enumerate() {
-                    l.instrs.push(Instr {
-                        op: 18,
-                        ints: vec![i as i64],
-                        reals: vec![],
-                        strs: vec![p.clone()],
-                    });
-                    let s = (l.instrs.len() - 1) as i64;
-                    l.output(
-                        s,
-                        false,
-                        OutputSpec {
-                            body: Some(gen(
-                                Role::Body,
-                                KernelTag::CadName { name: name.clone() },
-                                None,
-                            )),
-                            ..Default::default()
-                        },
-                    );
-                }
-                Ok(())
-            }
+        let recorded = digest.len() == 64 && digest.bytes().all(|c| c.is_ascii_hexdigit());
+        if recorded && !key.eq_ignore_ascii_case(digest) {
+            return Err(failed(format!(
+                "`{source}` changed since its digest was recorded"
+            )));
         }
+        // The file is read and transferred once; each product's instruction takes its shape
+        // from that document, named by the content digest (never a path).
+        let products =
+            backend::step_load(&key, bytes).map_err(|e| prefix_import_error(source, e))?;
+        for (i, name) in products.iter().enumerate() {
+            l.instrs.push(Instr {
+                op: 18,
+                ints: vec![i as i64],
+                reals: vec![],
+                strs: vec![key.clone()],
+            });
+            let s = (l.instrs.len() - 1) as i64;
+            l.output_as_read(
+                s,
+                OutputSpec {
+                    body: Some(gen(
+                        Role::Body,
+                        KernelTag::CadName { name: name.clone() },
+                        None,
+                    )),
+                    ..Default::default()
+                },
+            );
+        }
+        Ok(())
     }
 
     fn lower_surface(&self, s: &SurfaceOp, l: &mut Lower<'_>) -> Result<(), KernelError> {
@@ -4568,3 +4652,50 @@ impl ExactQueries for OcctKernel {
 
 /// A shared kernel handle, for callers that hold the kernel behind an `Arc`.
 pub type SharedOcctKernel = Arc<OcctKernel>;
+
+#[cfg(test)]
+mod import_lookup_tests {
+    use super::*;
+
+    fn files(paths: &[&str]) -> BTreeMap<String, String> {
+        paths
+            .iter()
+            .map(|p| (p.to_string(), "ISO-10303-21;".to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn step_files_are_listed_in_any_letter_case_by_every_tail() {
+        let imports = step_imports(&files(&[
+            "/p/geometry/Housing.STEP",
+            "/p/a.stp",
+            "/p/n.part",
+        ]));
+        for key in [
+            "/p/geometry/Housing.STEP",
+            "geometry/Housing.STEP",
+            "Housing.STEP",
+            "a.stp",
+        ] {
+            assert!(imports.contains_key(key), "{key}");
+        }
+        assert!(!imports.keys().any(|k| k.ends_with(".part")));
+    }
+
+    #[test]
+    fn a_source_relative_to_its_part_finds_the_gathered_file() {
+        let imports = step_imports(&files(&["/p/geometry/Housing.STEP"]));
+        for source in ["Housing.STEP", "./Housing.STEP", "../geometry/Housing.STEP"] {
+            assert!(listed_import(&imports, source).is_some(), "{source}");
+        }
+        assert!(listed_import(&imports, "housing.step").is_none());
+    }
+
+    #[test]
+    fn scoped_imports_last_only_while_their_scope_runs() {
+        let imports = step_imports(&files(&["/p/x.step"]));
+        let inside = with_step_imports(imports, || scoped_import("x.step").is_some());
+        assert!(inside);
+        assert!(scoped_import("x.step").is_none());
+    }
+}

@@ -26,7 +26,7 @@ use serde::Deserialize;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::{c_char, CStr, CString};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,20 +50,7 @@ thread_local! {
 static LAST_PROBE: Mutex<Option<runtime::part_cache::ProbeReport>> = Mutex::new(None);
 
 fn set_imports(files: &runtime::Files) {
-    let mut map = BTreeMap::new();
-    for (path, text) in files {
-        let lower = path.to_ascii_lowercase();
-        if !(lower.ends_with(".step") || lower.ends_with(".stp")) {
-            continue;
-        }
-        let source = ImportSource::StepText(Arc::from(text.as_str()));
-        // Every tail of the path: `housing.step`, `supplier/housing.step`, … and the whole.
-        map.insert(path.clone(), source.clone());
-        for (i, _) in path.match_indices('/') {
-            map.entry(path[i + 1..].to_string())
-                .or_insert_with(|| source.clone());
-        }
-    }
+    let map = runmat_geometry_io::step_imports(files);
     IMPORTS.with(|imports| *imports.borrow_mut() = map);
 }
 
