@@ -115,7 +115,7 @@ The typed state must retain mesh/topology, units, reference temperature, and pro
 This is a one-way preload, not a bidirectional coupled solve or an interrupted-solve restart.
 The preload publishes structural-primary and geometric-stiffness states. As the last step of the
 study it is a thermal stress analysis: its displacement, stress and von Mises fields are the
-study's results, solved locally. Remote execution of a thermal stress study is not yet available.
+study's results, on local and remote execution alike.
 Followed by a supported downstream consumer, its geometric stiffness prestresses that step. The
 complete authored fixture, `docs/simulation/examples/thermal-prestress.fea`, includes
 geometry, materials, constraints and a prestressed-modal consumer. Its regression replaces the

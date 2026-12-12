@@ -171,6 +171,9 @@ fn preload(
         ExactStructuralStudyAnalysisResult::StructuralPrestressedModalFrequency(value) => {
             (&value.preload_workload, &value.preload_result)
         }
+        ExactStructuralStudyAnalysisResult::StructuralThermalStress(value) => {
+            (&value.preload_workload, &value.preload_result)
+        }
         other => panic!("expected a thermal prestress consumer, got {other:?}"),
     }
 }
@@ -275,6 +278,20 @@ pub(in super::super) fn assert_branch(case: Case, analysis: &ExactStructuralStud
                 value.prestress_state.identity
             );
             assert_frequency(&value.frequency);
+        }
+        (
+            Branch::ThermalStress,
+            ExactStructuralStudyAnalysisResult::StructuralThermalStress(value),
+        ) => {
+            value
+                .preload_numerical_receipt
+                .validate_against(value.preload_result_identity, &value.preload_result)
+                .unwrap();
+            assert_eq!(
+                value.prestress_state.source_result,
+                value.preload_result_identity
+            );
+            // `assert_compression` checks the stress field of this terminal preload.
         }
         (expected, actual) => panic!("{case:?}: expected {expected:?}, got {actual:?}"),
     }

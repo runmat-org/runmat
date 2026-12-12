@@ -23,7 +23,7 @@ pub use publication::{
     ExactStructuralModalTransientAnalysisResult, ExactStructuralPrestressedFrequencyAnalysisResult,
     ExactStructuralPrestressedModalAnalysisResult, ExactStructuralRandomResponseAnalysisResult,
     ExactStructuralStudyAnalysisResult, ExactStructuralStudyResult,
-    ExactStructuralStudyResultExpectation,
+    ExactStructuralStudyResultExpectation, ExactStructuralThermalStressAnalysisResult,
 };
 pub(crate) use publication::{
     package_exact_structural_study_result, ExactStructuralAnalysisPublication,

@@ -581,6 +581,22 @@ fn structural_result(
                 },
             ))
         }
+        // A thermal stress study's terminal preload is a one-step static sequence whose step
+        // consumed the thermal prefix's temperature; `thermal::study_result` wraps the prefix.
+        runmat_execution_runner_native::ExactStructuralStudyAnalysisResult::StructuralThermalStress(
+            stress,
+        ) => StructuralStudyNumericalResult::LinearSequence(StructuralStudySequenceNumericalResult {
+            frozen_project_digest: result.frozen_project_digest,
+            effective_memory_ceiling_bytes: None,
+            steps: vec![StructuralStudyStepNumericalResult {
+                step_id: stress.preload_workload.step_id.clone(),
+                solver_result_identity: stress.preload_result_identity,
+                result: (*stress.preload_result).clone(),
+                numerical_receipt: stress.preload_numerical_receipt.clone(),
+                static_solve_path: stress.static_solve_path,
+            }],
+            states: vec![stress.prestress_state.clone()],
+        }),
         runmat_execution_runner_native::ExactStructuralStudyAnalysisResult::StructuralFrequency(
             frequency,
         ) => StructuralStudyNumericalResult::StructuralFrequency(Box::new(

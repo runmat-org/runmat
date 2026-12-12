@@ -193,8 +193,8 @@ pub use analysis_thermal::{
 };
 pub use analysis_thermal_prestress::{
     execute_thermal_prestress_study_locally_with_source, execute_thermal_prestress_study_remotely,
-    CompletedThermalPrestressStudy, ThermalPrestressStructuralCompletion,
-    ThermalPrestressStudyPreparation,
+    CompletedStructuralThermalStressStudy, CompletedThermalPrestressStudy,
+    ThermalPrestressStructuralCompletion, ThermalPrestressStudyPreparation,
 };
 pub use analysis_transient::{
     execute_structural_transient_locally, execute_structural_transient_remotely,
@@ -226,8 +226,9 @@ pub use exact_structural_study_root::{
     ExactStructuralPrestressedModalAnalysisResult, ExactStructuralRandomResponseAnalysisResult,
     ExactStructuralStudyAnalysisResult, ExactStructuralStudyResult,
     ExactStructuralStudyResultExpectation, ExactStructuralStudyRootPreparation,
-    PreparedExactStructuralStudyRoot, RequiredStudyProgram, TopologyRegionResolution,
-    EXACT_STRUCTURAL_STUDY_ROOT_EXECUTION_MODE, EXACT_STRUCTURAL_STUDY_ROOT_TARGET_PROFILE,
+    ExactStructuralThermalStressAnalysisResult, PreparedExactStructuralStudyRoot,
+    RequiredStudyProgram, TopologyRegionResolution, EXACT_STRUCTURAL_STUDY_ROOT_EXECUTION_MODE,
+    EXACT_STRUCTURAL_STUDY_ROOT_TARGET_PROFILE,
 };
 pub use exact_structural_sweep_root::{
     decode_exact_structural_sweep_root, import_exact_structural_sweep_result,

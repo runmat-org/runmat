@@ -27,6 +27,31 @@ pub(super) fn buckling_closure(
     })
 }
 
+/// The terminal preload of a thermal stress study and its declared geometric-stiffness state.
+pub(super) fn thermal_stress_closure(
+    completion: &crate::CompletedStructuralThermalStressStudy,
+    access: &ArtifactAccess,
+) -> NativeExecutionResult<ExactStructuralStudyAnalysisClosure> {
+    let (roots, objects) = numerical_closure_roots(
+        [
+            &completion.preload.objects,
+            &completion.preload.numerical_receipt_objects,
+            &completion.prestress_state.objects,
+        ],
+        access,
+    )?;
+    let [preload_result_root, preload_receipt_root, prestress_state_root] = roots;
+    Ok(
+        ExactStructuralStudyAnalysisClosure::StructuralThermalStress {
+            preload_result_root: Box::new(preload_result_root),
+            preload_receipt_root: Box::new(preload_receipt_root),
+            prestress_state_root: Box::new(prestress_state_root),
+            static_solve_path: completion.static_solve_path,
+            objects,
+        },
+    )
+}
+
 pub(super) fn prestressed_modal_closure(
     completion: &crate::CompletedStructuralPrestressedModalStudy,
     access: &ArtifactAccess,

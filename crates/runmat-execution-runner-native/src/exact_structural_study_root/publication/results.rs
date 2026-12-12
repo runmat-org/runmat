@@ -39,6 +39,20 @@ pub enum ExactStructuralStudyAnalysisResult {
         Box<ExactStructuralPrestressedModalFrequencyAnalysisResult>,
     ),
     StructuralFrequency(Box<ExactStructuralFrequencyAnalysisResult>),
+    StructuralThermalStress(Box<ExactStructuralThermalStressAnalysisResult>),
+}
+
+/// The terminal preload of a thermal stress study: its solved fields from the thermal prefix's
+/// temperature and the geometric-stiffness state it declares.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExactStructuralThermalStressAnalysisResult {
+    pub preload_workload: Box<StructuralLinearWorkload>,
+    pub preload_result: Box<runmat_analysis_fea::execution::StructuralLinearWorkloadResult>,
+    pub preload_result_identity: runmat_analysis_fea::execution::SolverResultIdentity,
+    pub preload_numerical_receipt:
+        runmat_analysis_fea::execution::StructuralLinearNumericalReceiptArtifact,
+    pub static_solve_path: Option<runmat_analysis_fea::planning::resource::StaticSolvePath>,
+    pub prestress_state: runmat_analysis_fea::execution::CanonicalSemanticState,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -51,10 +51,11 @@ fn copy_declared(
 }
 
 #[tokio::test]
-async fn all_four_thermal_prestress_closures_replay_cold_and_reject_foreign_heat() {
+async fn all_thermal_prestress_and_thermal_stress_closures_replay_cold_and_reject_foreign_heat() {
     let mut foreign: Option<(thermal_prefix::ThermalPrefixClosure, tempfile::TempDir)> = None;
     for order in [ElementOrder::Tet4, ElementOrder::Tet10] {
-        for branch in 0..4 {
+        // Branches 0-3 have a prestress consumer; branch 4 is a thermal stress study.
+        for branch in 0..5 {
             let setup = preparation(branch, order);
             let compiled = setup.compiled.clone();
             let mesh = setup.structural.mesh.clone();
@@ -75,8 +76,8 @@ async fn all_four_thermal_prestress_closures_replay_cold_and_reject_foreign_heat
             let mut pool = RecordingPool::new(warm_dir.path());
             let completed = execute_with_pool(&mut pool, setup, policy()).await.unwrap();
             let analysis = match &completed.structural {
-                crate::ThermalPrestressStructuralCompletion::ThermalStress(_) => {
-                    panic!("prestress fixtures have a consumer")
+                crate::ThermalPrestressStructuralCompletion::ThermalStress(value) => {
+                    thermal_stress_closure(value, &expected.artifact_access)
                 }
                 crate::ThermalPrestressStructuralCompletion::Buckling(value) => {
                     buckling_closure(value, &expected.artifact_access)
@@ -129,6 +130,11 @@ async fn all_four_thermal_prestress_closures_replay_cold_and_reject_foreign_heat
             };
             let recovered = replay(&cold, Some(&closure)).unwrap().unwrap();
             assert_eq!(*recovered, completed.thermal);
+            if let crate::ThermalPrestressStructuralCompletion::ThermalStress(stress) =
+                &completed.structural
+            {
+                assert_thermal_stress_replays_cold(&cold, &analysis, &expected, stress, limits);
+            }
             assert_eq!(recovered.states[1].state.state_id.0, "second-temperature");
             assert!(replay(&cold, None).is_err());
             // A complete, independently replayable thermal root from another actual study
@@ -152,4 +158,64 @@ async fn all_four_thermal_prestress_closures_replay_cold_and_reject_foreign_heat
             }
         }
     }
+}
+
+/// The cold thermal stress closure decodes to exactly the preload and state the pool completed.
+fn assert_thermal_stress_replays_cold(
+    cold: &FilesystemObjectStore,
+    analysis: &ExactStructuralStudyAnalysisClosure,
+    expected: &ExactStructuralStudyResultExpectation,
+    completed: &crate::CompletedStructuralThermalStressStudy,
+    limits: ObjectInventoryLimits,
+) {
+    let ExactStructuralStudyAnalysisClosure::StructuralThermalStress {
+        preload_result_root,
+        preload_receipt_root,
+        prestress_state_root,
+        static_solve_path,
+        objects,
+    } = analysis.clone()
+    else {
+        panic!("a thermal stress completion packages a thermal stress closure");
+    };
+    assert_eq!(static_solve_path, completed.static_solve_path);
+    let StructuralStudyWorkloads::HeterogeneousSequence { workloads } = expected.workloads.clone()
+    else {
+        panic!("thermal stress workloads are a heterogeneous sequence");
+    };
+    let import = |preload_receipt_root: ValueRef, prestress_state_root: ValueRef| {
+        thermal_stress_import::import_thermal_stress_result(
+            thermal_stress_import::ThermalStressResultImport {
+                source: cold,
+                workloads: workloads.clone(),
+                preload_result_root: (*preload_result_root).clone(),
+                preload_receipt_root,
+                prestress_state_root,
+                static_solve_path,
+                objects: objects.clone(),
+                access: &expected.artifact_access,
+                limits,
+            },
+        )
+    };
+    let ExactStructuralStudyAnalysisResult::StructuralThermalStress(result) = import(
+        (*preload_receipt_root).clone(),
+        (*prestress_state_root).clone(),
+    )
+    .unwrap() else {
+        panic!("a thermal stress closure imports as thermal stress");
+    };
+    assert_eq!(*result.preload_result, completed.preload.result);
+    assert_eq!(result.preload_result_identity, completed.preload.identity);
+    assert_eq!(
+        result.preload_numerical_receipt,
+        completed.preload.numerical_receipt
+    );
+    assert_eq!(result.prestress_state, completed.prestress_state.state);
+    // Swapped roots name objects of another kind and are refused.
+    assert!(import(
+        (*prestress_state_root).clone(),
+        (*preload_receipt_root).clone()
+    )
+    .is_err());
 }

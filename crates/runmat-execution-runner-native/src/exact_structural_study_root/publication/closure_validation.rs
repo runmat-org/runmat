@@ -14,7 +14,8 @@ impl ExactStructuralStudyAnalysisClosure {
             | Self::StructuralPrestressedModal { objects, .. }
             | Self::StructuralPrestressedFrequency { objects, .. }
             | Self::StructuralPrestressedModalFrequency { objects, .. }
-            | Self::StructuralFrequency { objects, .. } => objects,
+            | Self::StructuralFrequency { objects, .. }
+            | Self::StructuralThermalStress { objects, .. } => objects,
         }
     }
 
@@ -144,6 +145,20 @@ impl ExactStructuralStudyAnalysisClosure {
                     objects,
                 )?;
             }
+            Self::StructuralThermalStress {
+                preload_result_root,
+                preload_receipt_root,
+                prestress_state_root,
+                objects,
+                ..
+            } => validate_declared_roots(
+                &[
+                    preload_result_root,
+                    preload_receipt_root,
+                    prestress_state_root,
+                ],
+                objects,
+            )?,
             Self::StructuralBuckling {
                 preload_result_root,
                 preload_receipt_root,

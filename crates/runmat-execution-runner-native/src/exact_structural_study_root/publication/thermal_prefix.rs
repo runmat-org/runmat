@@ -184,6 +184,13 @@ pub(super) fn import<S: CacheImport>(
             prestress_state_root,
             objects,
             ..
+        }
+        | ExactStructuralStudyAnalysisClosure::StructuralThermalStress {
+            preload_result_root,
+            preload_receipt_root,
+            prestress_state_root,
+            objects,
+            ..
         } => (
             preload_result_root,
             preload_receipt_root,

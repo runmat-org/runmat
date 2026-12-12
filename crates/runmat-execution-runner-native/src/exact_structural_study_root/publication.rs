@@ -53,6 +53,7 @@ mod result_import;
 mod results;
 mod source_result_import;
 mod specialized_publication_import;
+mod thermal_stress_import;
 #[cfg(test)]
 mod tests;
 mod thermal_prefix;
@@ -178,6 +179,15 @@ enum ExactStructuralStudyAnalysisClosure {
         frequency: Box<ExactStructuralFrequencyClosure>,
         objects: Vec<ValueRef>,
     },
+    /// The terminal preload of a thermal stress study, which consumed the thermal prefix's
+    /// temperature, and the geometric-stiffness state it declares.
+    StructuralThermalStress {
+        preload_result_root: Box<ValueRef>,
+        preload_receipt_root: Box<ValueRef>,
+        prestress_state_root: Box<ValueRef>,
+        static_solve_path: Option<runmat_analysis_fea::planning::resource::StaticSolvePath>,
+        objects: Vec<ValueRef>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -233,16 +243,29 @@ impl ExactStructuralStudyPublication {
         if let Some(thermal) = &self.thermal {
             thermal.validate(access)?;
             if self.compiled_study.is_none()
-                || !matches!(self.analysis,
-                ExactStructuralStudyAnalysisClosure::StructuralBuckling { .. }
-                | ExactStructuralStudyAnalysisClosure::StructuralPrestressedModal { .. }
-                | ExactStructuralStudyAnalysisClosure::StructuralPrestressedFrequency { .. }
-                | ExactStructuralStudyAnalysisClosure::StructuralPrestressedModalFrequency { .. })
+                || !matches!(
+                    self.analysis,
+                    ExactStructuralStudyAnalysisClosure::StructuralBuckling { .. }
+                        | ExactStructuralStudyAnalysisClosure::StructuralPrestressedModal { .. }
+                        | ExactStructuralStudyAnalysisClosure::StructuralPrestressedFrequency { .. }
+                        | ExactStructuralStudyAnalysisClosure::StructuralPrestressedModalFrequency { .. }
+                        | ExactStructuralStudyAnalysisClosure::StructuralThermalStress { .. }
+                )
             {
                 return Err(protocol(
                     "thermal prefix requires a compiled prestress publication",
                 ));
             }
+        }
+        if self.thermal.is_none()
+            && matches!(
+                self.analysis,
+                ExactStructuralStudyAnalysisClosure::StructuralThermalStress { .. }
+            )
+        {
+            return Err(protocol(
+                "thermal stress publication requires its thermal prefix",
+            ));
         }
         if self.compiled_study.is_some() != self.compiled_geometry_output.is_some() {
             return Err(protocol(

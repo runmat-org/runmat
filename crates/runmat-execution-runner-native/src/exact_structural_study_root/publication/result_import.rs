@@ -655,6 +655,28 @@ pub fn import_exact_structural_study_result(
             },
         )?,
         (
+            StructuralStudyWorkloads::HeterogeneousSequence { workloads },
+            ExactStructuralStudyAnalysisClosure::StructuralThermalStress {
+                preload_result_root,
+                preload_receipt_root,
+                prestress_state_root,
+                static_solve_path,
+                objects,
+            },
+        ) => super::thermal_stress_import::import_thermal_stress_result(
+            super::thermal_stress_import::ThermalStressResultImport {
+                source,
+                workloads,
+                preload_result_root: *preload_result_root,
+                preload_receipt_root: *preload_receipt_root,
+                prestress_state_root: *prestress_state_root,
+                static_solve_path,
+                objects,
+                access: &expected.artifact_access,
+                limits,
+            },
+        )?,
+        (
             StructuralStudyWorkloads::StructuralFrequency { workload },
             ExactStructuralStudyAnalysisClosure::StructuralFrequency { frequency, objects },
         ) => ExactStructuralStudyAnalysisResult::StructuralFrequency(Box::new(

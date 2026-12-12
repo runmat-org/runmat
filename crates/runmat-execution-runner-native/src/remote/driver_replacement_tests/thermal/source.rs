@@ -6,6 +6,8 @@ pub(in super::super) enum Branch {
     Modal,
     DirectHarmonic,
     ModalReducedHarmonic,
+    /// No consumer: the preload is the last step of a thermal stress study.
+    ThermalStress,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,6 +26,7 @@ impl Case {
                     Branch::Modal,
                     Branch::DirectHarmonic,
                     Branch::ModalReducedHarmonic,
+                    Branch::ThermalStress,
                 ]
                 .into_iter()
                 .map(move |branch| Self { branch, order })
@@ -58,6 +61,7 @@ impl Case {
             Branch::Modal => MODAL,
             Branch::DirectHarmonic => DIRECT,
             Branch::ModalReducedHarmonic => REDUCED,
+            Branch::ThermalStress => "",
         };
         assert!(source.contains(ORIGINAL_CONSUMER));
         source = source.replace(ORIGINAL_CONSUMER, consumer);
