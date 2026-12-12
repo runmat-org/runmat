@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "name": "conservation-a893b6a1d8",
+ "source_revision": "a893b6a1d8",
+ "previous_accepted_revision": "1199fb1f18",
+ "changed_scientific_inputs": [
+  "crates/runmat-cad/wasm/src/exchange/study.rs",
+  "crates/runmat-runtime/src/geometry/design_source.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "a893b6a1d8",
+   "host": "local (python, no build)",
+   "method": "git diff 1199fb1f18 a893b6a1d8 over the policy input roots: 2 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-a893b6a1d8",
+   "revision": "a893b6a1d8",
+   "result": "1199fb1f18..a893b6a1d8. Study STEP bytes are made deterministic across repeated writes in one process by renumbering assembly occurrence ids in file order (the Model view refused 'geometry changed after checking' on a second write). Receipts record inputs and measured physics, not study STEP bytes; occurrence ids carry no geometry or naming, so the cohorts' geometry, meshes and solves are unchanged. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "1199fb1f18..a893b6a1d8. Study STEP bytes are made deterministic across repeated writes in one process by renumbering assembly occurrence ids in file order (the Model view refused 'geometry changed after checking' on a second write). Receipts record inputs and measured physics, not study STEP bytes; occurrence ids carry no geometry or naming, so the cohorts' geometry, meshes and solves are unchanged. The measurements on 1dd596831d stand."
+}
