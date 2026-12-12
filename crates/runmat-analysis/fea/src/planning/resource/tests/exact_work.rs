@@ -96,7 +96,10 @@ fn connected_tet4_and_tet10_exact_coercivity_proofs_fit_preassembly_envelopes() 
             ObservationLimits::default(),
         )
         .unwrap();
+        // The factor's coercivity proof is under test, so the request names the factorization;
+        // the automatic request plans the elastic rigidity path for this solid.
         let options = LinearStaticSolveOptions {
+            preconditioner_kind: crate::solve::preconditioner::SpdPreconditionerKind::Direct,
             solver_mesh: Some(mesh.clone()),
             ..LinearStaticSolveOptions::default()
         };

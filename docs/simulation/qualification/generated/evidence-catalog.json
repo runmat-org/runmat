@@ -10360,7 +10360,7 @@
                   "target": "Library"
                 },
                 {
-                  "boundary": "The planner selects the elastic rigidity path exactly when the effective ceiling, min(authored, machine), lies below the proving factorization's plan; recorded and direct requests keep their path.",
+                  "boundary": "For a model the elastic rigidity proof admits, the automatic request selects the elastic rigidity path whenever its plan fits the effective ceiling, min(authored, machine), even when the factorization fits; recorded, explicit direct and diagnostic forced requests keep their path.",
                   "line": 48,
                   "name": "adaptation::structural_recovery::qualification_tests::effective_ceiling_selects_the_static_solve_path",
                   "package": "runmat-analysis-fea",
@@ -10370,8 +10370,8 @@
                   "target": "Library"
                 },
                 {
-                  "boundary": "The elastic rigidity fallback is admitted only when its resident memory and scratch fit the effective ceiling; below both plans the planner fails with a resource error naming both paths' requirements and the ceiling.",
-                  "line": 54,
+                  "boundary": "The elastic rigidity path is admitted only when its resident memory and scratch fit the effective ceiling; below both plans the planner fails with a resource error naming both paths' requirements and the ceiling.",
+                  "line": 59,
                   "name": "adaptation::structural_recovery::qualification_tests::static_solve_fallback_is_admitted_against_the_effective_ceiling",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -10381,7 +10381,7 @@
                 },
                 {
                   "boundary": "The check-time count estimate reproduces the multigrid plan's node count, stiffness pattern and scratch exactly from Euler counts, and its memory within a tenth or the model's fixed reservations (8 MB).",
-                  "line": 60,
+                  "line": 65,
                   "name": "adaptation::structural_recovery::qualification_tests::counted_static_estimate_matches_the_mesh_based_multigrid_plan",
                   "package": "runmat-analysis-fea",
                   "result": "passed",

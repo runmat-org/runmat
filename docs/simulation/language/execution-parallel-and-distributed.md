@@ -63,12 +63,15 @@ terms precisely.
 `memory_per_worker <= 16 GiB` bounds the resident memory of each worker that runs the study.
 Planning works within the effective ceiling: the smallest of this bound, the step's own resident
 ceiling, and the memory the host admits. A linear static solid solve selects its path within that
-ceiling. When the sparse Cholesky factor fits, the factor proves coercivity and solves. When it
-doesn't fit, element rigidity proves the operator positive definite and AMG-preconditioned
-conjugate gradients solve it, accepted by the true residual. Each published run records the
-effective ceiling (`effective_memory_ceiling_bytes`) and the selected path (`static_solve_path`)
-in its provenance, and `runmat run --json` prints both. Neither value enters the
-study-definition identity.
+ceiling. For a tetrahedral solid whose supports fix whole displacement components, element
+rigidity proves the operator positive definite and conjugate gradients solve it, preconditioned
+by algebraic multigrid built on the solid's rigid-body modes and accepted by the true residual.
+This path is chosen whenever its plan fits the ceiling, because it needs less memory and time
+than the factor. When it doesn't fit, or the model has beams, shells, connectors, couplings,
+constraint equations or a thermal preload, the sparse Cholesky factor proves coercivity and
+solves. Each published run records the effective ceiling (`effective_memory_ceiling_bytes`) and
+the selected path (`static_solve_path`) in its provenance, and `runmat run --json` prints both.
+Neither value enters the study-definition identity.
 
 ## Fan-out policy
 

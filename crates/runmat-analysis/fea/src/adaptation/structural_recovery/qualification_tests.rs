@@ -43,13 +43,18 @@ fn elastic_rigidity_static_path_agrees_with_the_proving_factorization() {
     elastic_static_path::qualify();
 }
 
-// witness: FEA-SHARED-OPERATORS-001/compatible_solver_and_preconditioner_selection @ shared_infrastructure/canonical_mixed_topology/numerical_kernel; coverage: partial; boundary: The planner selects the elastic rigidity path exactly when the effective ceiling, min(authored, machine), lies below the proving factorization's plan; recorded and direct requests keep their path.
+// witness: FEA-SHARED-OPERATORS-001/compatible_solver_and_preconditioner_selection @ shared_infrastructure/canonical_mixed_topology/numerical_kernel; coverage: partial; boundary: For a model the elastic rigidity proof admits, the automatic request selects the elastic rigidity path whenever its plan fits the effective ceiling, min(authored, machine), even when the factorization fits; recorded, explicit direct and diagnostic forced requests keep their path.
 #[test]
 fn effective_ceiling_selects_the_static_solve_path() {
     elastic_static_path::ceiling_selects_the_static_path();
 }
 
-// witness: FEA-SHARED-OPERATORS-001/compatible_solver_and_preconditioner_selection @ shared_infrastructure/canonical_mixed_topology/numerical_kernel; coverage: partial; boundary: The elastic rigidity fallback is admitted only when its resident memory and scratch fit the effective ceiling; below both plans the planner fails with a resource error naming both paths' requirements and the ceiling.
+#[test]
+fn unadmitted_static_model_keeps_the_factorization() {
+    elastic_static_path::unadmitted_model_keeps_the_factorization();
+}
+
+// witness: FEA-SHARED-OPERATORS-001/compatible_solver_and_preconditioner_selection @ shared_infrastructure/canonical_mixed_topology/numerical_kernel; coverage: partial; boundary: The elastic rigidity path is admitted only when its resident memory and scratch fit the effective ceiling; below both plans the planner fails with a resource error naming both paths' requirements and the ceiling.
 #[test]
 fn static_solve_fallback_is_admitted_against_the_effective_ceiling() {
     elastic_static_path::fallback_is_admitted_against_the_ceiling();

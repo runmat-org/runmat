@@ -32,12 +32,68 @@ pub enum StaticSolvePath {
 /// Selects the static solve path while planning.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StaticSolveSelection {
-    /// Choose the factorization when its plan fits the effective memory ceiling,
-    /// min(authored ceiling, this machine's admitted memory when known), and otherwise the
-    /// elastic rigidity path when the model admits it.
+    /// Choose within the effective memory ceiling, min(authored ceiling, this machine's
+    /// admitted memory when known). For a model the elastic rigidity proof admits, the elastic
+    /// rigidity multigrid is chosen when its plan fits; otherwise the proving factorization
+    /// when its plan fits. A model the proof does not admit, and an explicit direct, Jacobi or
+    /// ILU request, plans the factorization.
     WithinCeiling { machine_memory_bytes: Option<u64> },
+    /// Plan this path alone, as the diagnostic `RUNMAT_FEA_STATIC_SOLVE_PATH` override asks.
+    /// It replaces the automatic choice only: an explicit preconditioner request keeps its own
+    /// path, and a model the elastic rigidity proof does not admit plans the factorization.
+    /// When the plan does not fit the effective ceiling, planning is refused with
+    /// `ResourcePlanningError::MemoryBudget`; no other path is tried.
+    Forced {
+        path: StaticSolvePath,
+        machine_memory_bytes: Option<u64>,
+    },
     /// Reproduce the path an admitted plan recorded.
     Recorded(StaticSolvePath),
+}
+
+/// The diagnostic environment variable that forces the automatic static solve path:
+/// `factorization` or `iterative`. It exists to compare the two paths on one model; studies
+/// and the Desktop never set it. Any other value is ignored with a warning.
+pub const STATIC_SOLVE_PATH_ENV: &str = "RUNMAT_FEA_STATIC_SOLVE_PATH";
+
+impl StaticSolveSelection {
+    /// The selection after the diagnostic [`STATIC_SOLVE_PATH_ENV`] override: a ceiling choice
+    /// becomes [`Self::Forced`] when the variable names a path. A recorded or already forced
+    /// selection is kept. This is the only place the variable is read.
+    pub fn with_diagnostic_override(self) -> Self {
+        let Ok(value) = std::env::var(STATIC_SOLVE_PATH_ENV) else {
+            return self;
+        };
+        let Some(path) = parse_static_solve_path_override(&value) else {
+            tracing::warn!(
+                "{STATIC_SOLVE_PATH_ENV}={value:?} is not `factorization` or `iterative`; the automatic static solve path is kept"
+            );
+            return self;
+        };
+        self.forced(path)
+    }
+
+    /// The selection that forces `path` in place of a ceiling choice.
+    pub fn forced(self, path: StaticSolvePath) -> Self {
+        match self {
+            Self::WithinCeiling {
+                machine_memory_bytes,
+            } => Self::Forced {
+                path,
+                machine_memory_bytes,
+            },
+            other => other,
+        }
+    }
+}
+
+/// Parses a [`STATIC_SOLVE_PATH_ENV`] value.
+pub fn parse_static_solve_path_override(value: &str) -> Option<StaticSolvePath> {
+    match value.trim() {
+        "factorization" => Some(StaticSolvePath::ProvingFactorization),
+        "iterative" => Some(StaticSolvePath::ElasticRigidityMultigrid),
+        _ => None,
+    }
 }
 
 /// How a symmetric eigen-search finds its modes and proves that no mode below the reported

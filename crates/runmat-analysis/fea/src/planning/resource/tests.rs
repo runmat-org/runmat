@@ -25,6 +25,7 @@ mod exact_work;
 mod excitation_integration;
 mod general;
 mod prepared_inputs;
+mod static_path_selection;
 mod thermal_state;
 
 #[test]

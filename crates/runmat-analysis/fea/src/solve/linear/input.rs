@@ -58,6 +58,22 @@ pub(crate) fn solve_structural_system(
     )
 }
 
+/// Refuses a structural solve started inside a scoped chunk, and reports a cancelled run as
+/// cancelled admitted work, not a numerical outcome.
+pub(super) fn refuse_nested_or_cancelled(plan: LocalExecutionPlan) -> Result<(), ScopedSpmvError> {
+    if crate::planning::resource::local_chunk_active() {
+        return Err(ScopedSpmvError::Execution(
+            crate::planning::resource::ScopedLocalExecutionError::NestedExecution,
+        ));
+    }
+    if crate::is_fea_cancelled() {
+        crate::planning::resource::execute_scoped_chunks(plan, 1, |_| {
+            Err::<(), _>(crate::algebra::SpmvWorkError::Cancelled)
+        })?;
+    }
+    Ok(())
+}
+
 pub(super) fn solve_structural_system_with_execution(
     summary: &StructuralLinearSystemView<'_>,
     preconditioner_kind: SpdPreconditionerKind,
@@ -67,19 +83,8 @@ pub(super) fn solve_structural_system_with_execution(
     plan: LocalExecutionPlan,
     admission: Option<&SolverAdmissionResourcePolicy>,
     preparation: Option<&mut crate::algebra::LinearPreparationReuse>,
-    multigrid: crate::solve::shared_sparse::MultigridLayout<'_>,
 ) -> Result<LinearSolveResult, ScopedSpmvError> {
-    if crate::planning::resource::local_chunk_active() {
-        return Err(ScopedSpmvError::Execution(
-            crate::planning::resource::ScopedLocalExecutionError::NestedExecution,
-        ));
-    }
-    if crate::is_fea_cancelled() {
-        // A cancelled solve reports the cancelled admitted work, not a numerical outcome.
-        crate::planning::resource::execute_scoped_chunks(plan, 1, |_| {
-            Err::<(), _>(crate::algebra::SpmvWorkError::Cancelled)
-        })?;
-    }
+    refuse_nested_or_cancelled(plan)?;
     if let Some(reduction) = summary.affine_constraint_reduction.as_ref() {
         return solve_affine_constraint_system_with_execution(
             summary,
@@ -119,7 +124,6 @@ pub(super) fn solve_structural_system_with_execution(
     }
     let mut settings = ScopedLinearSolveSettings::with_default_tolerance(plan, admission);
     settings.preparation = preparation;
-    settings.multigrid = multigrid;
     solve_operator_system_scoped(
         summary.operator,
         preconditioner_kind,

@@ -6,7 +6,9 @@ use crate::{
     progress::check_cancelled,
     solve::{
         backend::build_backend,
-        linear::{solve_linear_system_with_execution_admitted, LinearSolveResult},
+        linear::{
+            solve_structural_system_with_settings, LinearSolveResult, ScopedLinearSolveSettings,
+        },
         recover_structural_static_balance, StructuralStaticBalance,
     },
 };
@@ -33,21 +35,23 @@ pub(super) fn solve_static_system(
     } else {
         options.preconditioner_kind
     };
+    // Only the elastic path solves with multigrid; it aggregates the solid's nodal blocks.
     let rigid_body_modes = elastic
         .is_some()
         .then(|| solid_rigid_body_modes(summary, options))
         .flatten();
-    let result = solve_linear_system_with_execution_admitted(
+    let mut settings =
+        ScopedLinearSolveSettings::with_default_tolerance(options.local_execution, admission);
+    settings.preparation = elastic;
+    settings.multigrid = multigrid_layout(rigid_body_modes.as_ref());
+    let result = solve_structural_system_with_settings(
         summary,
         preconditioner,
         options.algebra_backend_kind,
         algebra_backend.as_ref(),
         options.initial_displacement.as_deref(),
-        options.local_execution,
-        admission,
         planned_reduced_support,
-        elastic,
-        multigrid_layout(rigid_body_modes.as_ref()),
+        settings,
     )
     .map_err(|error| {
         if crate::is_fea_cancelled() {

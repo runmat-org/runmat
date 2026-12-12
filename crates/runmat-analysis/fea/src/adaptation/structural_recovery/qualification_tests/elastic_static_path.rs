@@ -25,7 +25,7 @@ pub(super) fn qualify() {
     let model = fixture_model(FixtureId::CantileverLinearStatic);
     for order in [ElementOrder::Tet4, ElementOrder::Tet10] {
         let mesh = structured_cantilever(3, order);
-        let direct = solve(&model, &mesh, SpdPreconditionerKind::Auto);
+        let direct = solve(&model, &mesh, SpdPreconditionerKind::Direct);
         let elastic = solve(&model, &mesh, SpdPreconditionerKind::Amg);
         let direct_convergence = direct.structural_static_convergence.as_ref().unwrap();
         let elastic_convergence = elastic.structural_static_convergence.as_ref().unwrap();
@@ -77,9 +77,11 @@ pub(super) fn qualify() {
     }
 }
 
-/// The planner keeps the proving factorization while its plan fits the effective ceiling,
-/// min(authored ceiling, machine memory), and selects the elastic rigidity path once the
-/// ceiling falls between the two plans' memory; an admitted path is reproduced as recorded.
+/// For a model the elastic rigidity proof admits, the automatic request plans the elastic
+/// rigidity multigrid whenever its plan fits the effective ceiling, min(authored ceiling,
+/// machine memory), even when the factorization would fit too. Explicit direct requests keep
+/// the factorization, an admitted path is reproduced as recorded, and the diagnostic override
+/// forces one path.
 pub(super) fn ceiling_selects_the_static_path() {
     use crate::planning::resource::{
         build_static_resource_plan_selecting, recorded_static_solve_path, FeaResourcePlan,
@@ -104,8 +106,9 @@ pub(super) fn ceiling_selects_the_static_path() {
         crate::results::observation::ObservationLimits::default(),
     )
     .unwrap();
-    let plan = |model: &runmat_analysis_core::AnalysisModel,
-                selection: StaticSolveSelection|
+    let plan_requesting = |model: &runmat_analysis_core::AnalysisModel,
+                           preconditioner: SpdPreconditionerKind,
+                           selection: StaticSolveSelection|
      -> Result<FeaResourcePlan, ResourcePlanningError> {
         build_static_resource_plan_selecting(
             StaticResourcePreflight {
@@ -114,7 +117,7 @@ pub(super) fn ceiling_selects_the_static_path() {
                 model,
                 step: &model.sequence.steps[0],
                 backend: ComputeBackend::Cpu,
-                preconditioner: SpdPreconditionerKind::Auto,
+                preconditioner,
                 observation_execution:
                     crate::results::observation::ObservationExecutionPolicy::serial(),
                 mesh: Some(&mesh),
@@ -126,6 +129,9 @@ pub(super) fn ceiling_selects_the_static_path() {
             selection,
         )
     };
+    let plan = |model: &runmat_analysis_core::AnalysisModel, selection: StaticSolveSelection| {
+        plan_requesting(model, SpdPreconditionerKind::Auto, selection)
+    };
     let path = |plan: Result<FeaResourcePlan, ResourcePlanningError>| {
         recorded_static_solve_path(&plan.expect("the plan must be admitted"))
     };
@@ -134,46 +140,42 @@ pub(super) fn ceiling_selects_the_static_path() {
         StaticSolveSelection::Recorded(StaticSolvePath::ProvingFactorization),
     )
     .unwrap()
-    .request
-    .memory_bytes;
+    .request;
     let elastic = plan(
         &model,
         StaticSolveSelection::Recorded(StaticSolvePath::ElasticRigidityMultigrid),
     )
     .unwrap()
-    .request
-    .memory_bytes;
-    eprintln!("ceiling selection: direct plan {direct} B, elastic plan {elastic} B");
-    assert!(
-        elastic < direct,
-        "elastic {elastic} B must plan below direct {direct} B"
+    .request;
+    eprintln!(
+        "ceiling selection: direct plan {} B, elastic plan {} B (scratch {} B)",
+        direct.memory_bytes, elastic.memory_bytes, elastic.scratch_bytes
     );
-    let between = elastic + (direct - elastic) / 2;
+    let elastic_need = elastic.memory_bytes.max(elastic.scratch_bytes);
+    assert!(
+        elastic_need < direct.memory_bytes,
+        "elastic {elastic_need} B must plan below direct {} B",
+        direct.memory_bytes
+    );
+    let between = elastic_need + (direct.memory_bytes - elastic_need) / 2;
     let unbounded = StaticSolveSelection::WithinCeiling {
         machine_memory_bytes: None,
     };
+    let within = |machine: u64| StaticSolveSelection::WithinCeiling {
+        machine_memory_bytes: Some(machine),
+    };
+    // Admitted and fits: the elastic path, whether or not the factor would also fit.
     assert_eq!(
         path(plan(&model, unbounded)),
-        Some(StaticSolvePath::ProvingFactorization)
-    );
-    assert_eq!(
-        path(plan(
-            &model,
-            StaticSolveSelection::WithinCeiling {
-                machine_memory_bytes: Some(direct),
-            }
-        )),
-        Some(StaticSolvePath::ProvingFactorization)
-    );
-    assert_eq!(
-        path(plan(
-            &model,
-            StaticSolveSelection::WithinCeiling {
-                machine_memory_bytes: Some(between),
-            }
-        )),
         Some(StaticSolvePath::ElasticRigidityMultigrid)
     );
+    for machine in [direct.memory_bytes, between, elastic_need] {
+        assert_eq!(
+            path(plan(&model, within(machine))),
+            Some(StaticSolvePath::ElasticRigidityMultigrid),
+            "machine ceiling {machine} B"
+        );
+    }
     let mut authored = model.clone();
     authored.sequence.steps[0]
         .accuracy
@@ -183,48 +185,148 @@ pub(super) fn ceiling_selects_the_static_path() {
         path(plan(&authored, unbounded)),
         Some(StaticSolvePath::ElasticRigidityMultigrid)
     );
-    // A recorded elastic path is reproduced on a machine that could have factored.
+    // A recorded path is reproduced either way.
+    for recorded in [
+        StaticSolvePath::ProvingFactorization,
+        StaticSolvePath::ElasticRigidityMultigrid,
+    ] {
+        assert_eq!(
+            path(plan(&model, StaticSolveSelection::Recorded(recorded))),
+            Some(recorded)
+        );
+    }
+    // Explicit direct, Jacobi and ILU requests keep the factorization, whatever the ceiling;
+    // an explicit AMG request takes the elastic path.
+    for preconditioner in [
+        SpdPreconditionerKind::Direct,
+        SpdPreconditionerKind::Jacobi,
+        SpdPreconditionerKind::Ilu0,
+    ] {
+        assert_eq!(
+            path(plan_requesting(&model, preconditioner, unbounded)),
+            Some(StaticSolvePath::ProvingFactorization),
+            "{preconditioner:?}"
+        );
+    }
     assert_eq!(
-        path(plan(
+        path(plan_requesting(
             &model,
-            StaticSolveSelection::Recorded(StaticSolvePath::ElasticRigidityMultigrid)
+            SpdPreconditionerKind::Amg,
+            unbounded
         )),
         Some(StaticSolvePath::ElasticRigidityMultigrid)
     );
-    // An explicit direct request never takes the elastic path, whatever the ceiling.
-    let mut direct_request = authored.clone();
-    direct_request.sequence.steps[0]
-        .accuracy
-        .resources
-        .maximum_resident_bytes = Some(1 << 40);
+    // The diagnostic override forces one path in place of the automatic choice.
     assert_eq!(
-        path(build_static_resource_plan_selecting(
+        path(plan(
+            &model,
+            unbounded.forced(StaticSolvePath::ProvingFactorization)
+        )),
+        Some(StaticSolvePath::ProvingFactorization)
+    );
+    assert_eq!(
+        path(plan(
+            &model,
+            within(between).forced(StaticSolvePath::ElasticRigidityMultigrid)
+        )),
+        Some(StaticSolvePath::ElasticRigidityMultigrid)
+    );
+    // A forced path that does not fit is refused; the other path is not tried.
+    assert!(matches!(
+        plan(
+            &model,
+            within(between).forced(StaticSolvePath::ProvingFactorization)
+        ),
+        Err(ResourcePlanningError::MemoryBudget {
+            available_memory_bytes,
+            ..
+        }) if available_memory_bytes == between
+    ));
+    // The override never changes an explicit request or a recorded path.
+    assert_eq!(
+        path(plan_requesting(
+            &model,
+            SpdPreconditionerKind::Direct,
+            unbounded.forced(StaticSolvePath::ElasticRigidityMultigrid)
+        )),
+        Some(StaticSolvePath::ProvingFactorization)
+    );
+    assert_eq!(
+        StaticSolveSelection::Recorded(StaticSolvePath::ProvingFactorization)
+            .forced(StaticSolvePath::ElasticRigidityMultigrid),
+        StaticSolveSelection::Recorded(StaticSolvePath::ProvingFactorization)
+    );
+    use crate::planning::resource::parse_static_solve_path_override as parse;
+    assert_eq!(
+        parse("factorization"),
+        Some(StaticSolvePath::ProvingFactorization)
+    );
+    assert_eq!(
+        parse(" iterative\n"),
+        Some(StaticSolvePath::ElasticRigidityMultigrid)
+    );
+    assert_eq!(parse("direct"), None);
+    assert_eq!(parse(""), None);
+}
+
+/// A model the elastic rigidity proof does not admit (here a beam frame with no solid mesh)
+/// plans the proving factorization under the automatic request, and the diagnostic override
+/// to the iterative path does not change that.
+pub(super) fn unadmitted_model_keeps_the_factorization() {
+    use crate::planning::resource::{
+        build_static_resource_plan_selecting, recorded_static_solve_path, LocalExecutionPlan,
+        StaticResourcePreflight, StaticSolvePath, StaticSolveSelection,
+    };
+    let model = fixture_model(FixtureId::StructuralBeamCantileverEndMomentReference);
+    let constraints =
+        crate::constraints::CanonicalStructuralConstraintPlan::compile_for_model(&model, None)
+            .unwrap();
+    let observations = crate::results::observation::resolve_structural_observation_plan(
+        &model.sequence.steps[0],
+        &model,
+        None,
+        &constraints,
+        &[],
+        crate::results::observation::ObservationLimits::default(),
+    )
+    .unwrap();
+    let unbounded = StaticSolveSelection::WithinCeiling {
+        machine_memory_bytes: None,
+    };
+    for selection in [
+        unbounded,
+        unbounded.forced(StaticSolvePath::ElasticRigidityMultigrid),
+    ] {
+        let plan = build_static_resource_plan_selecting(
             StaticResourcePreflight {
                 compilation: None,
                 prepared_inputs: None,
-                model: &direct_request,
-                step: &direct_request.sequence.steps[0],
+                model: &model,
+                step: &model.sequence.steps[0],
                 backend: ComputeBackend::Cpu,
-                preconditioner: SpdPreconditionerKind::Direct,
+                preconditioner: SpdPreconditionerKind::Auto,
                 observation_execution:
                     crate::results::observation::ObservationExecutionPolicy::serial(),
-                mesh: Some(&mesh),
+                mesh: None,
                 constraints: &constraints,
                 observations: &observations,
                 accelerator_requests: &[],
                 local_execution: LocalExecutionPlan::serial(),
             },
-            StaticSolveSelection::WithinCeiling {
-                machine_memory_bytes: Some(between),
-            },
-        )),
-        Some(StaticSolvePath::ProvingFactorization)
-    );
+            selection,
+        )
+        .expect("the beam frame must plan");
+        assert_eq!(
+            recorded_static_solve_path(&plan),
+            Some(StaticSolvePath::ProvingFactorization),
+            "{selection:?}"
+        );
+    }
 }
 
-/// The elastic rigidity fallback answers to the same effective ceiling as the factorization:
-/// below both plans the planner refuses with a resource error naming both requirements and the
-/// ceiling, instead of returning a plan the worker pool cannot admit.
+/// Both static paths answer to the same effective ceiling: below both plans the planner
+/// refuses with a resource error naming both requirements and the ceiling, instead of
+/// returning a plan the worker pool cannot admit.
 pub(super) fn fallback_is_admitted_against_the_ceiling() {
     use crate::planning::resource::{
         build_static_resource_plan_selecting, FeaResourcePlan, LocalExecutionPlan,
@@ -538,7 +640,7 @@ pub(super) fn factor_plan_covers_the_measured_solve() {
             StaticSolveSelection::Recorded(StaticSolvePath::ProvingFactorization),
         )
         .unwrap();
-        let (run, _, peak) = measured(|| solve(&model, &mesh, SpdPreconditionerKind::Auto));
+        let (run, _, peak) = measured(|| solve(&model, &mesh, SpdPreconditionerKind::Direct));
         assert_eq!(
             run.structural_static_convergence
                 .as_ref()

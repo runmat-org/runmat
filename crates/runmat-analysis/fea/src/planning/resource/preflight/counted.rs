@@ -1,14 +1,15 @@
 //! The static solid plan's memory from mesh counts alone, for a check-time estimate before any
 //! mesh exists.
 //!
-//! The terms are the elastic rigidity multigrid plan's (the path a constrained budget selects):
+//! The terms are the elastic rigidity multigrid plan's (the path the planner prefers for a
+//! model the elastic rigidity proof admits):
 //! the topology, the stiffness, mass and damping patterns, the assembly contributions, the
 //! multigrid hierarchy, the solve vectors, the solver's identity-constrained copy of the
 //! stiffness, the rigidity proof inventory and the recovered fields, each by the formula the
 //! mesh-based planner uses. Only the sparse pattern comes from counts: the node adjacency of a
 //! conforming tetrahedral mesh follows from its vertices, tetrahedra and boundary facets
-//! (Euler's relation). The factorization's fill is not
-//! estimated here; whether the proving factorization fits stays an execution-time decision.
+//! (Euler's relation). The factorization's fill is not estimated here; whether a run falls back
+//! to the proving factorization stays an execution-time decision.
 use runmat_meshing_core::SolidMeshCounts;
 
 use super::{

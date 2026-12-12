@@ -117,7 +117,7 @@ $$
 \mathbf K_{ff}\,\mathbf u_f = \mathbf f_f, \qquad \mathbf r_c = \mathbf K_{cf}\,\mathbf u_f - \mathbf f_c ,
 $$
 
-where $\mathbf r_c$ are the support reactions. Once the part is supported, $\mathbf K_{ff}$ is symmetric positive definite, and RunMat solves it with a sparse Cholesky factorization.
+where $\mathbf r_c$ are the support reactions. Once the part is supported, $\mathbf K_{ff}$ is symmetric positive definite. RunMat solves it with conjugate gradients, preconditioned by algebraic multigrid built on the part's six rigid-body modes, and accepts the solution when the true residual meets the solve tolerance. When that plan does not fit the run's memory ceiling, RunMat solves with a sparse Cholesky factorization instead.
 
 **Stress recovery.** Stress follows from the solved displacements, $\boldsymbol\sigma = \mathbf D\,\mathbf B_e\,\mathbf u_e$, at the four Gauss points of each element. The element stress is their volume-weighted average; the nodal stress extrapolates the Gauss-point values to the nodes and averages them between neighboring elements of the same material. The von Mises stress combines the components into one scalar, $\sigma_{vm} = \sqrt{\tfrac32\,\mathbf s : \mathbf s}$, where $\mathbf s$ is the deviatoric stress. The [structural physics reference](../physics/structural.md) covers the other structural procedures.
 

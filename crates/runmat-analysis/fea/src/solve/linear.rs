@@ -137,7 +137,6 @@ pub fn solve_linear_system_with_execution(
         None,
         None,
         None,
-        shared_sparse::MultigridLayout::SCALAR,
     )
 }
 
@@ -151,7 +150,6 @@ pub(crate) fn solve_linear_system_with_execution_admitted(
     admission: Option<&SolverAdmissionResourcePolicy>,
     planned_reduced_support: Option<&crate::algebra::SparsePattern>,
     preparation: Option<&mut crate::algebra::LinearPreparationReuse>,
-    multigrid: shared_sparse::MultigridLayout<'_>,
 ) -> Result<LinearSolveResult, ScopedSpmvError> {
     input::solve_structural_system_with_execution(
         &input::StructuralLinearSystemView {
@@ -165,7 +163,50 @@ pub(crate) fn solve_linear_system_with_execution_admitted(
         plan,
         admission,
         preparation,
-        multigrid,
+    )
+}
+
+/// The admitted structural solve with explicit scoped settings: execution plan, admission,
+/// preparation reuse and multigrid layout. An unconstrained operator solves with the settings'
+/// multigrid layout, as the owner path does. A constrained system solves through its affine
+/// reduction with the default tolerance and the scalar layout, as
+/// [`solve_linear_system_with_execution_admitted`] does.
+pub(crate) fn solve_structural_system_with_settings(
+    summary: &AssemblySummary,
+    preconditioner_kind: SpdPreconditionerKind,
+    backend_kind: LinearAlgebraBackendKind,
+    algebra_backend: &dyn LinearAlgebraBackend,
+    initial_guess: Option<&[f64]>,
+    planned_reduced_support: Option<&crate::algebra::SparsePattern>,
+    settings: ScopedLinearSolveSettings<'_>,
+) -> Result<LinearSolveResult, ScopedSpmvError> {
+    if summary.affine_constraint_reduction.is_some() || summary.constraint_matrix.is_some() {
+        let ScopedLinearSolveSettings {
+            plan,
+            admission,
+            preparation,
+            ..
+        } = settings;
+        return solve_linear_system_with_execution_admitted(
+            summary,
+            preconditioner_kind,
+            backend_kind,
+            algebra_backend,
+            initial_guess,
+            plan,
+            admission,
+            planned_reduced_support,
+            preparation,
+        );
+    }
+    input::refuse_nested_or_cancelled(settings.plan)?;
+    solve_operator_system_scoped(
+        &summary.operator,
+        preconditioner_kind,
+        backend_kind,
+        algebra_backend,
+        initial_guess,
+        settings,
     )
 }
 

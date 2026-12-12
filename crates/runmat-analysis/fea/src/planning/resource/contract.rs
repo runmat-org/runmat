@@ -92,8 +92,9 @@ pub use transient_recovery_demand::StructuralTransientFieldRecoveryResourceDeman
 pub use transient_scope_demand::StructuralTransientScopeResourceDemand;
 
 pub use super::solve_policy::{
-    ModalSolveSelection, NumericalScalar, PreconditionerStorage, SolveResourcePolicy,
-    SolverAdmissionResourcePolicy, StaticSolvePath, StaticSolveSelection, SubspaceSolvePath,
+    parse_static_solve_path_override, ModalSolveSelection, NumericalScalar, PreconditionerStorage,
+    SolveResourcePolicy, SolverAdmissionResourcePolicy, StaticSolvePath, StaticSolveSelection,
+    SubspaceSolvePath, STATIC_SOLVE_PATH_ENV,
 };
 
 const RESOURCE_PREFIX: &[u8] = b"runmat-fea-resource-plan/v1\0";
