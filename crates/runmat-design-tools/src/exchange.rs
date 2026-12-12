@@ -781,6 +781,8 @@ pub struct ImportFile {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImportInput {
     pub format: ImportFormat,
+    /// The files to import, with their contents (empty with `source`).
+    #[serde(default)]
     pub files: Vec<ImportFile>,
     /// KiCad, XML project, shape-string JSON and pipe-record: the target stem (`boards/io` writes `boards/io.circuit`, `.circuit.layout` and,
     /// from KiCad, `.circuit.lock`; the other formats' packages go in `boards/io-footprints/`). STEP: the `.part` to write (`parts/housing.part`); the STEP file goes
