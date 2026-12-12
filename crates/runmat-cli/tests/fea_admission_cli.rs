@@ -56,38 +56,24 @@ fn signed_out_local_fea_runs_offline_with_no_server_reachable() {
         format!(r#"{{"credential_store":"file","server_url":"{server}"}}"#),
     )
     .unwrap();
+    // A box fixed on its faces with a steel body: the smallest study that meshes and solves.
     fs::write(
         project.path().join("study.fea"),
-        r#"
-geometry part {
-    construct {
-        feature body = box(width = 1 m, depth = 0.5 m, height = 0.25 m)
-        result = feature.body
-    }
-}
-mesh volume on geometry.part {
-    tetrahedra {
-        order = linear
-        target_size = 0.1 m
-        maximum_deviation = 0.01 m
-    }
-}
-model structure {}
-study static {
-    geometry = geometry.part
-    mesh = mesh.volume
-    model = model.structure
-    analysis solve {
-        structural static {}
-    }
-    output displacement = analysis.solve.field.node.displacement
-}
-"#,
+        include_str!("fixtures/typed_box_static.fea"),
+    )
+    .unwrap();
+    fs::write(
+        project.path().join("materials.module"),
+        include_str!("fixtures/materials.module"),
     )
     .unwrap();
     for (label, org_env, org_arg) in [
         ("signed out", None, None),
-        ("invalid RUNMAT_ORG_ID", Some("invalid-local-test-selector"), None),
+        (
+            "invalid RUNMAT_ORG_ID",
+            Some("invalid-local-test-selector"),
+            None,
+        ),
         ("--org", None, Some("org_00000000000000000000000000000001")),
     ] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_runmat"));
@@ -107,7 +93,10 @@ study static {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{label}: {stderr}");
         assert!(!stderr.contains("RM.FEA."), "{label}: {stderr}");
-        assert!(stdout.contains("displacement"), "{label}: {stdout}");
+        assert!(
+            stdout.contains(r#""run_status": "completed""#),
+            "{label}: {stdout}"
+        );
         if org_arg.is_some() {
             assert!(
                 stderr.contains("--org is not needed for local runs"),
