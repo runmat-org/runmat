@@ -45,6 +45,9 @@ export function buildSourceDocs({ source, output, builtinDescriptorsPath, builti
         writeFileSync(join(staging, "builtins/descriptors.json"), JSON.stringify(descriptors, null, 2) + "\n");
         for (const name of readdirSync(join(source, "docs/schema")))
             copyInput(source, staging, "docs/schema/" + name, "schema/" + name);
+        // The license texts sit at the export root so the website's license page follows the pinned docs revision.
+        for (const name of ["LICENSE.md", "FREE-USE.md"])
+            copyInput(source, staging, name, name);
         let revision = "unknown", dirty = true;
         try {
             revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: source, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();

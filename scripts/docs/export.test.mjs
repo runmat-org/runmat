@@ -8,7 +8,7 @@ import { hash, verifyArtifact, inventory, writeManifest } from "./manifest.mjs";
 function fixture() {
     const root = mkdtempSync(join(tmpdir(), "runmat-docs-export-test-"));
     const source = resolve(import.meta.dirname, "../..");
-    for (const file of ["docs/catalog.json", "docs/simulation/manual.json", "docs/simulation/ledger.json", "docs/simulation/examples/catalog.json", "docs/simulation/guides/linear-static.md", "docs/simulation/validation/methodology.md", "docs/simulation/validation/structural.md", "docs/simulation/examples/structural-static.fea", "docs/simulation/examples/structural-static.materials.module", "docs/simulation/examples/geometry/two-box-assembly.step"]) {
+    for (const file of ["LICENSE.md", "FREE-USE.md", "docs/catalog.json", "docs/simulation/manual.json", "docs/simulation/ledger.json", "docs/simulation/examples/catalog.json", "docs/simulation/guides/linear-static.md", "docs/simulation/validation/methodology.md", "docs/simulation/validation/structural.md", "docs/simulation/examples/structural-static.fea", "docs/simulation/examples/structural-static.materials.module", "docs/simulation/examples/geometry/two-box-assembly.step"]) {
         mkdirSync(join(root, file, ".."), { recursive: true });
         cpSync(join(source, file), join(root, file));
     }
@@ -234,4 +234,13 @@ test("every committed grammar ships with an extension index the site selects by"
     finally {
         rmSync(root, { recursive: true, force: true });
     }
+});
+test("the license texts ship at the export root", () => {
+    const { root, options } = fixture();
+    try {
+        buildSourceDocs(options);
+        for (const name of ["LICENSE.md", "FREE-USE.md"])
+            assert.equal(readFileSync(join(options.output, name), "utf8"), readFileSync(join(root, name), "utf8"));
+    }
+    finally { rmSync(root, { recursive: true, force: true }); }
 });
