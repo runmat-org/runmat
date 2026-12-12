@@ -2808,7 +2808,12 @@ KResult kernel_execute(rust::Slice<const KInstr> program,
           for (std::int64_t k = 0; k < I[2]; ++k) policy.side_labels.push_back(static_cast<std::uint32_t>(I[3 + k]));
           std::sort(policy.side_labels.begin(), policy.side_labels.end());
           const Tracked& src = x.slot(I[0]);
-          Tracked merged = merge_same_domain(src, policy);
+          // [.., keep faces]: an imported body keeps the faces its file gives it. Same-domain
+          // unification would change the file's topology, and on some multi-body assemblies
+          // OCCT 7.8's UnifySameDomain dereferences an empty sequence (a process crash).
+          const std::size_t keep_at = static_cast<std::size_t>(3 + I[2]);
+          const bool keep_faces = I.size() > keep_at && I[keep_at] != 0;
+          Tracked merged = keep_faces ? src : merge_same_domain(src, policy);
           check_valid(merged.shape, "the operation");
           for (const auto& piece : pieces_of(merged.shape)) {
             KBody body = body_payload(merged, piece.first, piece.second || merged.sheet);
