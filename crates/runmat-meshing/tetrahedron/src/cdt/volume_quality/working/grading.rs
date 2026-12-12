@@ -209,9 +209,19 @@ impl PreparedLocalQuality<'_> {
         // Its surrounding journal supplies atomic nested rollback with topology.
         for (position, (slot, cap)) in update.caps.into_iter().enumerate() {
             checkpoint(position as u64, self.options(), cancellation)?;
-            let mut entry = entries
-                .remove(&slot)
-                .unwrap_or_else(|| owner.cells[&topology.cell_key(slot)].clone());
+            let mut entry = match entries.remove(&slot) {
+                Some(entry) => entry,
+                None => {
+                    let retained = &owner.cells[&topology.cell_key(slot)];
+                    // A retained cell whose cap is unchanged keeps its quality: its stored
+                    // quality is the evaluation of the same raw metric under the same cap. Only
+                    // its adjacency may change, which the loop over `changed` below records.
+                    if retained.grading.as_ref().unwrap().cap.to_bits() == cap.to_bits() {
+                        continue;
+                    }
+                    retained.clone()
+                }
+            };
             let mut raw = self.resolve_raw(&entry.quality.incident_metric_entity_ids)?;
             let dependency = entry.grading.as_mut().unwrap();
             if cap < dependency.raw_length {
@@ -239,9 +249,22 @@ impl PreparedLocalQuality<'_> {
             let Some(entry) = owner.cells.get(&key) else {
                 continue;
             };
+            let neighbors = topology.cell(slot).neighbors;
+            if entry.grading.as_ref().unwrap().neighbors == neighbors {
+                continue;
+            }
             let mut entry = entry.clone();
-            entry.grading.as_mut().unwrap().neighbors = topology.cell(slot).neighbors;
+            entry.grading.as_mut().unwrap().neighbors = neighbors;
             entries.insert(slot, entry);
+        }
+        #[cfg(test)]
+        {
+            owner.last_scoped_identical_writes = entries
+                .values()
+                .filter(|entry| {
+                    owner.cells.get(&cell_key(entry.quality.node_identities)) == Some(*entry)
+                })
+                .count();
         }
         for key in removed {
             owner.replace(*key, None);

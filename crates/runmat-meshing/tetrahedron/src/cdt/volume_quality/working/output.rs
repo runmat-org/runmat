@@ -31,6 +31,8 @@ impl WorkingVolumeQuality {
             comparison_ready: _,
             repair_floor: _,
             last_scoped_update: _,
+            #[cfg(test)]
+                last_scoped_identical_writes: _,
         } = self;
         // Rankings, rollback originals and entry geometry cannot participate in
         // the next phase. Release them before topology and output validation.

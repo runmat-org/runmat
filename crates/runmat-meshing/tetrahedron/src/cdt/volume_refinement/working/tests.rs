@@ -56,6 +56,11 @@ fn production_local_refinement_work_is_independent_of_unrelated_mesh_inventory()
                     "unexpected grading support: {invalidated} cells, {reads} edge reads"
                 );
             }
+            // The grading closure is conservative: a retained cell whose cap and adjacency
+            // are unchanged keeps its record and is not rewritten.
+            if scoped {
+                assert_eq!(state.quality().last_scoped_identical_writes(), 0);
+            }
             // Grading reads edges in multiple propagation phases. Compare its
             // actual counts across inventory sizes rather than treating an edge
             // visit as a distinct invalidated cell.

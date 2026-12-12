@@ -36,6 +36,9 @@ pub(in crate::cdt) struct WorkingVolumeQuality {
     comparison_ready: bool,
     repair_floor: Option<u64>,
     last_scoped_update: Option<(usize, usize)>,
+    /// Cells the last scoped update rewrote with an unchanged record (tests only).
+    #[cfg(test)]
+    last_scoped_identical_writes: usize,
 }
 
 impl WorkingVolumeQuality {
@@ -64,6 +67,8 @@ impl WorkingVolumeQuality {
             comparison_ready: false,
             repair_floor: None,
             last_scoped_update: None,
+            #[cfg(test)]
+            last_scoped_identical_writes: 0,
         };
         for (index, quality) in quality.tetrahedra.into_iter().enumerate() {
             checkpoint(index as u64, options, cancellation)?;
@@ -165,6 +170,10 @@ impl WorkingVolumeQuality {
     #[cfg(test)]
     pub(in crate::cdt) fn last_scoped_update_work(&self) -> Option<(usize, usize)> {
         self.last_scoped_update
+    }
+    #[cfg(test)]
+    pub(in crate::cdt) fn last_scoped_identical_writes(&self) -> usize {
+        self.last_scoped_identical_writes
     }
 
     /// Bounded output for a terminal diagnostic. Search ranking uses maintained
