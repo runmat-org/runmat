@@ -1,0 +1,54 @@
+{
+ "schema_version": 1,
+ "name": "conservation-ad3b25e8c0",
+ "source_revision": "ad3b25e8c0",
+ "previous_accepted_revision": "aaa76b9cbf",
+ "changed_scientific_inputs": [
+  "crates/runmat-cad/src/commands/part/analysis.rs",
+  "crates/runmat-cad/src/commands/part/rows.rs",
+  "crates/runmat-cad/src/model/feature.rs",
+  "crates/runmat-cad/src/model/fluid.rs",
+  "crates/runmat-cad/src/model/mod.rs",
+  "crates/runmat-cad/src/refs/label.rs",
+  "crates/runmat-cad/src/regen/engine/compile.rs",
+  "crates/runmat-cad/src/regen/engine/families/fluid.rs",
+  "crates/runmat-cad/src/regen/engine/families/mod.rs",
+  "crates/runmat-cad/src/regen/fake/extra/mod.rs",
+  "crates/runmat-cad/src/regen/fake/ops.rs",
+  "crates/runmat-cad/src/syntax/arguments/features.rs",
+  "crates/runmat-cad/src/syntax/refs.rs",
+  "crates/runmat-cad/tests/fluid_volume.rs",
+  "crates/runmat-cad/tests/syntax_forms.rs",
+  "crates/runmat-cad/wasm/src/edit.rs",
+  "crates/runmat-cad/wasm/src/edit/fluid.rs",
+  "crates/runmat-cad/wasm/src/exchange.rs",
+  "crates/runmat-geometry/io/build.rs",
+  "crates/runmat-geometry/io/src/occt/exact_fluid_volume.cc",
+  "crates/runmat-geometry/io/src/occt/exact_kernel.cc",
+  "crates/runmat-geometry/io/src/occt/kernel.rs",
+  "crates/runmat-geometry/io/src/occt/kernel/fluid.rs",
+  "crates/runmat-geometry/io/tests/cad_corpus/k1_fluid_volume.rs",
+  "crates/runmat-geometry/io/tests/cad_kernel_corpus.rs",
+  "crates/runmat-geometry/kernel/src/names.rs",
+  "crates/runmat-geometry/kernel/src/op.rs",
+  "crates/runmat-runtime/src/geometry/design_source.rs",
+  "crates/runmat-runtime/src/geometry/design_source/fluid_volume_tests.rs",
+  "crates/runmat-runtime/tests/fixtures/fluid_manifold/fluids.module",
+  "crates/runmat-runtime/tests/fixtures/fluid_manifold/manifold.part",
+  "crates/runmat-runtime/tests/fixtures/fluid_manifold/steady_flow.fea"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "ad3b25e8c0",
+   "host": "local (python, no build)",
+   "method": "git diff aaa76b9cbf ad3b25e8c0 over the policy input roots: 32 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-ad3b25e8c0",
+   "revision": "ad3b25e8c0",
+   "result": "aaa76b9cbf..ad3b25e8c0. Adds the fluid_volume part feature: the cavity enclosed by solids and caps as a body with named ports and wetted walls (OCCT op 49). No qualified cohort declares fluid_volume. The only change to existing behaviour is the export name of a part with exactly one output and no label (now the output's name, as documented); no cohort selects a body by such a name, and geometry, meshes and solver inputs are unchanged. Checks: runtime smoke, cad-wasm, design-tools, clippy, FEA lint debt conserved, architecture check, runmat check of the fixture 0 errors. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "aaa76b9cbf..ad3b25e8c0. Adds the fluid_volume part feature: the cavity enclosed by solids and caps as a body with named ports and wetted walls (OCCT op 49). No qualified cohort declares fluid_volume. The only change to existing behaviour is the export name of a part with exactly one output and no label (now the output's name, as documented); no cohort selects a body by such a name, and geometry, meshes and solver inputs are unchanged. Checks: runtime smoke, cad-wasm, design-tools, clippy, FEA lint debt conserved, architecture check, runmat check of the fixture 0 errors. The measurements on 1dd596831d stand."
+}
