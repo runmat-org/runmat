@@ -132,6 +132,14 @@ package R0402 = {
 | `fiducial`, `text`, `graphic`, `dimension` | fiducials, silkscreen and fabrication-layer text, lines and dimensions |
 | `sync { … }` | the link from footprints to schematic components and the schematic changes the board has taken |
 
+In the Desktop, Route joins the pads you click with a track of the width and layer you give, and Via places a via where you click, on the net of the copper under it. Here a capacitor's two pads are routed to its neighbor's, and a stitching via joins the new ground track to the In1.Cu ground plane:
+
+<!-- design:clip:ecad/route -->
+
+Draw pour takes a net, the corners of its outline and a layer, and fills that layer with the net, clear of every other net's copper. Here GND fills the bottom layer:
+
+<!-- design:clip:ecad/pour -->
+
 ## Board-house capability sets
 
 `limits = { capability = <set> }` loads a named set of fabricator minimums. A value written beside `capability` overrides the set's value for that key, and every other key takes the set's value:
@@ -151,6 +159,10 @@ Compare the set with your fabricator's published capabilities before you order, 
 ## Sync with the schematic
 
 The `sync` section links each footprint to its component and records the schematic version the board last took. When the circuit changes (a component added, a net renamed, a part swapped), the check lists the changes the board has not taken, and taking them updates footprints and nets in one edit. `renamed_from` in the circuit keeps a renamed component's placement.
+
+In the Desktop, Update board (ECO) lists each change the board hasn't taken, with its footprint and the sheet it comes from. Apply puts a new component beside the board with its airwires:
+
+<!-- design:clip:ecad/update-board -->
 
 ## Design rules
 
@@ -196,6 +208,10 @@ DRC runs incrementally as the board is edited, and in full in a check:
 | `return-path` | a controlled track crossing a split in its reference plane, or running over a gap in it |
 | `via-stub` | a via whose stub past its net's connected layers is longer than `stub_max`, after any back-drill |
 | `min-spokes` | a thermal relief with too few spokes |
+
+In the Desktop, DRC on the Board tab runs the full check and lists each finding under the board. Here DRC finds a net in two pieces, Route joins the two pads, and the next run ends clean:
+
+<!-- design:clip:ecad/drc -->
 
 ## High-speed design
 
@@ -255,6 +271,10 @@ The outline's **Length groups** folder lists each member's length or delay again
 | Sawtooth | triangular teeth to one side, for a run with little room beside it |
 
 **Tune group** tunes every short member of a group to the group's target with the chosen pattern, and reports any member it could not bring in. Two short members that form a declared pair are tuned together: one meander follows the centreline of the pair's longest coupled run, and each net follows it at half the pair's pitch, so the pair keeps its gap and coupling through the meander. A rectangular bump adds the same length to both nets, so the pair's skew stays as it was; tune that separately with Tune length on the shorter net.
+
+Here a byte lane's eight data lines are all short of their 250 ps target. Tune group adds trombone meanders until every line reads 250.00 ps and the group is matched, including the delay through each line's series resistor:
+
+<!-- design:clip:ecad/high-speed -->
 
 ### Lengths through series parts
 

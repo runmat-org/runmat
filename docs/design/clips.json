@@ -22,7 +22,8 @@
       "width": 1664,
       "height": 1180,
       "seconds": 8.2,
-      "base": "/design-assets/flow-clips/mcad/revolve/revolve"
+      "base": "/design-assets/flow-clips/mcad/revolve/revolve",
+      "approved": true
     },
     {
       "id": "mcad/fillet",
@@ -30,7 +31,8 @@
       "width": 1664,
       "height": 1180,
       "seconds": 9.1,
-      "base": "/design-assets/flow-clips/mcad/fillet/fillet"
+      "base": "/design-assets/flow-clips/mcad/fillet/fillet",
+      "approved": true
     },
     {
       "id": "mcad/chamfer",
@@ -62,7 +64,8 @@
       "width": 1344,
       "height": 800,
       "seconds": 10.8,
-      "base": "/design-assets/flow-clips/mcad/drawing/drawing"
+      "base": "/design-assets/flow-clips/mcad/drawing/drawing",
+      "approved": true
     },
     {
       "id": "ecad/place",
@@ -110,7 +113,8 @@
       "width": 1664,
       "height": 1180,
       "seconds": 14.4,
-      "base": "/design-assets/flow-clips/ecad/route/route"
+      "base": "/design-assets/flow-clips/ecad/route/route",
+      "approved": true
     },
     {
       "id": "ecad/pour",
@@ -175,6 +179,87 @@
       "height": 1180,
       "seconds": 10.5,
       "base": "/design-assets/flow-clips/mcad/mold/mold"
+    },
+    {
+      "id": "ecad/parts",
+      "alt": "On the flight controller's pwr sheet with part vendors searched, \"buck 36 V\" lists three regulators with stock, price at 1k and lifecycle; the 3 A QFN buck's detail shows its symbol, footprint and 3D body, and Place puts it on the sheet as U6.",
+      "width": 1664,
+      "height": 1180,
+      "seconds": 11.5,
+      "base": "/design-assets/flow-clips/ecad/parts/parts",
+      "approved": true
+    },
+    {
+      "id": "ecad/ac",
+      "alt": "On the ESC's ch[0] channel, Run simulation runs the current_sense section: the AC response plots the shunt amplifier's filtered output, V(ISENSE), rolling off with its 15.92 kHz -3 dB point marked, and the measurements table shows f3db at 15.92 kHz against its 14 to 18 kHz spec with a pass badge.",
+      "width": 1664,
+      "height": 1180,
+      "seconds": 8.4,
+      "base": "/design-assets/flow-clips/ecad/ac/ac",
+      "approved": true
+    },
+    {
+      "id": "ecad/monte-carlo",
+      "alt": "On the ESC's ch[0] channel, Run simulation runs the current_sense section's 1,000-run Monte Carlo over the parts' tolerances: 20 of the runs' AC responses fan around the nominal V(ISENSE) between the 14 and 18 kHz spec lines, then a click on the f3db_spread row opens the bandwidth histogram: all 1,000 runs in spec around a 15.94 kHz mean, with the measurements table's yield 100.0 % badge.",
+      "width": 1664,
+      "height": 1180,
+      "seconds": 11.9,
+      "base": "/design-assets/flow-clips/ecad/monte-carlo/monte-carlo",
+      "approved": true
+    },
+    {
+      "id": "ecad/transient",
+      "alt": "On the ESC's ch[0] channel, Run simulation runs the current_sense section, and a click on the rise row in the measurements table brings forward the Transient step figure: V(ISENSE) follows a step in the phase current, with its 21.97 µs rise marked, and the row shows rise at 21.97 µs against its 30 µs limit with a pass badge.",
+      "width": 1664,
+      "height": 1180,
+      "seconds": 9.6,
+      "base": "/design-assets/flow-clips/ecad/transient/transient",
+      "approved": true
+    },
+    {
+      "id": "ecad/high-speed",
+      "alt": "On a memory byte lane board (an MCU driving DQ0 to DQ7 through 10 Ω series resistors to a header), the Outline lists the byte0 length group with all eight lines short of its 250 ps ±2 ps target (157.60 to 239.82 ps). Tune group adds trombone meanders to the lines, every line reads 250.00 ps and the group 8/8 matched; selecting DQ3 shows its Properties: delay 250.00 ps through R4.",
+      "width": 1664,
+      "height": 1180,
+      "seconds": 14.8,
+      "base": "/design-assets/flow-clips/ecad/high-speed/high-speed",
+      "approved": true
+    },
+    {
+      "id": "ecad/3d",
+      "alt": "On the camera drone's flight controller, the 3D tab shows the assembled board: the FR-4 substrate edge, green solder mask, gold (ENIG) pads and plated mounting holes, and the component bodies with their silkscreen designators. A slow drag orbits the board a quarter turn and closes in on the microcontroller, then Export STEP writes the board as a STEP AP242 file with 54 named solids.",
+      "width": 1664,
+      "height": 1180,
+      "seconds": 22.6,
+      "base": "/design-assets/flow-clips/ecad/3d/3d",
+      "approved": true
+    },
+    {
+      "id": "mcad/step-exchange",
+      "alt": "NIST's CTC-03 test part, received as an AP242 STEP file, opens in RunMat; Offset face raises its top face 2 mm and the part rebuilds, then Export writes it back out as STEP AP242 with PMI, 99 named faces.",
+      "width": 1920,
+      "height": 1200,
+      "seconds": 20.1,
+      "base": "/design-assets/flow-clips/mcad/step-exchange/step-exchange",
+      "approved": true
+    },
+    {
+      "id": "mcad/source-units",
+      "alt": "In hinge_mount.part's Source view, the upper lug's depth is retyped from 3.4 mm to 0.25 in and the Model view shows the thicker lug; the depth is then set to 8 in the lug's Properties, and Source shows the line rewritten as 8 mm.",
+      "width": 1920,
+      "height": 1200,
+      "seconds": 14.8,
+      "base": "/design-assets/flow-clips/mcad/source-units/source-units",
+      "approved": true
+    },
+    {
+      "id": "mcad/house",
+      "alt": "A two-story house turns on the canvas, then its layers come apart: the wall, floor and roof framing, the ducts, pipes and wiring over the slab, and the ground floor's rooms. A section cut at window height looks down on the plan and closes in on a stud of the south wall, where the solved temperature through the wall runs from 21 °C in the room to -10 °C outside, 8.8 W/m² and U = 0.28 W/m²K; the elevations sheet and the wall section A-A drawing follow.",
+      "width": 1920,
+      "height": 1200,
+      "seconds": 25.1,
+      "base": "/design-assets/flow-clips/mcad/house/house",
+      "approved": true
     }
   ]
 }

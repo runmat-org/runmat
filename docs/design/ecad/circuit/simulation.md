@@ -53,6 +53,14 @@ Each analysis is written `analysis <name> : <kind> = { <parameters> }`, such as 
 | `temperature` | `values` | another analysis repeated over temperatures |
 | `monte_carlo` | `of`, `runs`, `seed` | another analysis repeated with values drawn from the tolerances; a fixed `seed` makes the runs repeat exactly |
 
+In the Desktop, Run simulation runs a section and plots each analysis. Here an `ac` analysis plots a current-sense amplifier's filtered output rolling off at its 15.92 kHz corner, inside its 14 to 18 kHz spec:
+
+<!-- design:clip:ecad/ac -->
+
+A `monte_carlo` analysis of the same section repeats it 1,000 times with values drawn from the parts' tolerances. The responses fan around the nominal one, and the bandwidth histogram shows every run inside the spec:
+
+<!-- design:clip:ecad/monte-carlo -->
+
 ## Measures
 
 | Kind | Reads |
@@ -69,6 +77,10 @@ sensor.circuit: measure filter.corner = 159.147414 Hz (pass)
 sensor.circuit: measure filter.rise = 0.002196 s (pass)
 sensor.circuit: measure filter.settled = 0.999877 V (pass)
 ```
+
+In the Desktop, the measurements table lists each measure with its value and verdict, and selecting a row brings forward its figure. Here the `rise` row shows the step response with its 21.97 µs rise marked, under its 30 µs limit:
+
+<!-- design:clip:ecad/transient -->
 
 ## Running
 

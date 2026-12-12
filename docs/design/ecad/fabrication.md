@@ -63,6 +63,10 @@ fabrication = { preset = custom, outputs = [gerber, drill, drill_map, drawing, i
 
 Before it writes, an export can run the pre-flight: the counts of DRC findings, ERC findings, unrouted connections and schematic changes the board hasn't taken, from the same checks as `runmat check` without the simulations. The Desktop runs it on Generate and asks before exporting a board with issues.
 
+Here the pre-flight is clean, so Generate writes the fab-house package straight away and lists its files under the board:
+
+<!-- design:clip:ecad/outputs -->
+
 ## The command line
 
 ```sh

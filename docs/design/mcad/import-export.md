@@ -15,6 +15,10 @@ RunMat reads STEP into a part and writes every common mechanical exchange format
 
 Direct edits (`direct.move_faces`, `direct.replace_faces`, `direct.delete_faces`) change an imported body as features in the history, so the supplier's file stays untouched; see [Features](/docs/mcad/part/features#direct-edits).
 
+Here NIST's CTC-03 test part, received as an AP242 STEP file with PMI, takes a 2 mm Offset face on its top face, and Export writes it back out as STEP AP242 with its PMI and 99 named faces:
+
+<!-- design:clip:mcad/step-exchange -->
+
 ### Recognize features
 
 **Recognize features** on the Manage tab turns an imported body into features you can edit: a sketch and an extrude, cuts, holes, rounds and chamfers. Pick the body, and set the match tolerance (0.01 mm by default). The command recognizes, in this order:

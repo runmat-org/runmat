@@ -20,6 +20,10 @@ keywords: [nets, connect, net class, power flag, global net, bus, harness, inter
 
 Every endpoint is a reference. A segment that is not an identifier, such as a pin number or a name with characters outside letters, digits and `_`, is quoted on its own: `C1."1"`, `net."+3V3"`, `U1."A.IN+"`.
 
+In the Desktop, Wire runs from the pin you click to the next pin you click and joins both to one net. Here a status LED's resistor is wired to the LED's anode, and both unconnected-pin markers clear:
+
+<!-- design:clip:ecad/wire -->
+
 ## Net settings
 
 A net joins pins. `global = true` joins nets of the same name across every sheet, as power rails and ground do; `power_flag = true` marks a net as driven by a source outside the schematic, such as a connector. A net class carries the rules its nets share:

@@ -149,6 +149,10 @@ sheet s1 {
 }
 ```
 
+In the Desktop, Projected view takes a view picked on the sheet and places the new view where you click, aligned with its parent. Here a side view joins the hinge mount's front view, and Smart dimension then dimensions the clevis height:
+
+<!-- design:clip:mcad/drawing -->
+
 ### Edit a view
 
 Edit view (`drawing.edit-view`, on a view's right-click menu) opens the selected view's properties in one panel and writes them into its `view` line:

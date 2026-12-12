@@ -180,6 +180,10 @@ A list of quantities takes a unit on each element (`[0 mm, 5 mm]`) or one traili
 
 A value keeps the unit it was written in. Hover, Properties and the Outline show `0.25 in` for a value written `0.25 in`; the compiler converts to SI only to check and compute. A computed value, such as `input.width / 2`, shows in its kind's display unit: millimeters for a length, degrees for an angle.
 
+In the Desktop, the hinge mount's upper lug depth retyped as `0.25 in` in Source reads 0.25 in in the Outline. A bare `8` typed in the lug's Properties takes the display unit, and Source shows the line rewritten as `8 mm`:
+
+<!-- design:clip:mcad/source-units -->
+
 ### .fea files
 
 A quantity is a number followed by a unit: `8 mm`, `1.5 kN`, `2700 kg/m^3`. A `.fea` file accepts these unit symbols, and combines them into unit expressions with `*`, `/`, integer powers `^` and parentheses (`W/(m*K)` is the same unit as `W/m/K`):

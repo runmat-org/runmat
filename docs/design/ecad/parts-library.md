@@ -27,6 +27,10 @@ Select a part in Search and choose **Place** to put it on the open circuit's sho
 
 A vendor part with no pinout has no symbol yet, so Place stays off for it. Open a KiCad library that holds its symbol and place it from the Library group.
 
+Here a search for `buck 36 V` with part vendors on lists three regulators with stock, price and lifecycle. The chosen part's detail shows its symbol, footprint and 3D body, and Place puts it on the sheet as U6:
+
+<!-- design:clip:ecad/parts -->
+
 ## Part declarations
 
 ```circuit fragment

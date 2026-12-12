@@ -43,6 +43,10 @@ part pocket_plate {
 }
 ```
 
+In the Desktop, Extrude takes a sketch as its profile and previews the solid. Type the depth in the box on the model or in the form, then confirm. Here a boss joins the hinge mount's lug:
+
+<!-- design:clip:mcad/extrude -->
+
 A sweep with `guides = [sketch.<name>, …]` grows or shrinks the profile about the path so its size follows each guide's distance from the path, measured at the same fraction of each curve's length (the mean ratio for several guides). Each guide is a sketch's open chain, like the path, and starts away from the path.
 
 The revolved forms:
@@ -352,6 +356,8 @@ The build fails, with the reason, when:
 | Molds | `mold.shrink`, `parting_line`, `shut_off`, `parting_surface`, `core_cavity`, `undercuts` |
 
 A sheet-metal part carries its rules (thickness, bend radius, K-factor) on its base flange, and `flat_pattern` unfolds it from a fixed face. A weldment's structural members follow the segments of a layout sketch with a profile and a material, and its cut list is a drawing table.
+
+<!-- design:clip:mcad/sheet-metal -->
 
 <!-- design:clip:mcad/weldment -->
 

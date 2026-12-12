@@ -225,6 +225,10 @@ part "RCPT-20A-TR" = {
 
 A footprint's `body` gives its 3D body. A part can give its own with `body = "<file>"`, a STEP file or an MCAD `.part`, which replaces the footprint's model for that part only.
 
+The board's 3D tab shows the assembled board: the substrate edge, solder mask, pads and plated holes, and each component's body with its silkscreen designator. Export STEP on the 3D tab writes the board as a STEP AP242 file:
+
+<!-- design:clip:ecad/3d -->
+
 ## Foreign footprint files
 
 A part's `package` can also name a `.kicad_mod` file, which is read in place. Use this for a one-off file you received; for a footprint the project keeps, convert it to a `footprint` declaration. See [Import](/docs/ecad/import).

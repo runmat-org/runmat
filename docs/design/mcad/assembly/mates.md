@@ -222,6 +222,10 @@ After the change, check interference only for the new and moved occurrences with
 | `hinge` | rotation about Z: the Z axes coincide (concentric) and `b`'s origin lies on `a`'s XY plane (coincident) | `angle` |
 | `universal_joint` | `b`'s shaft (its Z) follows `a`'s turn through a cross whose arms run along each connector's X; with `joint_point = true` the two origins also meet at the joint's centre | `joint_point` |
 
+In the Desktop, Mate takes two faces picked on the model and a mate type. The preview shows where the floating occurrence goes, and confirming moves it there. Here a concentric mate puts a hinge pin in its bore:
+
+<!-- design:clip:mcad/mate -->
+
 Gear, rack-and-pinion and linear coupler mates couple motion measured from the pose where the solve starts, so the authored placements set the phase.
 
 Width's connectors come in pairs, each pair on one component. A pair's mid-plane sits half way between its two connector origins, square to the first connector's Z. Symmetric's plane may be on a third component, and its two mirrored connectors may share one.

@@ -17,6 +17,10 @@ keywords: [schematic components, library parts, MPN, component value, tolerance,
 
 A designator ending in `?` (`R?`) is numbered automatically.
 
+In the Desktop, Part places a component where you click on the sheet, and Power port puts a supply or ground symbol on a pin. Here a 100 nF decoupling capacitor joins the row under the microcontroller and takes +3V3 and GND:
+
+<!-- design:clip:ecad/place -->
+
 ## Values
 
 A value carries its unit and, optionally, its tolerance: `value = 10 kohm ± 1 %`, `value = 100 nF ± 10 %`. A value can also come from a `.m` function in the circuit's folder, written as a call with named arguments and the unit the result is read in:

@@ -35,6 +35,10 @@ A board check adds DRC (see [Board layout](/docs/ecad/layout#design-rules)), unr
 
 The schematic draws a no-connect cross only on a pin the design marks: a pin in `no_erc`, or a pin whose type is not-connected. Any other pin on no net is drawn open, and the check warns about it, for example `passive pin J1.5 is unconnected; mark it no-connect if intended`. To accept an open pin, add it to `no_erc` (the No-ERC tool on the canvas writes the same statement). The cross then appears and the warning goes away.
 
+In the Desktop, ERC on the Schematic tab lists each finding under the sheet. Here ERC finds the microcontroller's spare PB15 pin unconnected, No-ERC marks it as meant to be open, and the next run ends clean:
+
+<!-- design:clip:ecad/erc -->
+
 ## Running the checks
 
 ```sh

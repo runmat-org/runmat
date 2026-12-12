@@ -137,6 +137,10 @@ The text's anchor is the point `t1.at`, so constraints place it like any other p
 
 `id = <name>` names a constraint (`constrain length(l1, id = span) = 80 mm`), so a configuration or the editor can address it.
 
+In the Desktop, Rectangle draws a profile that already carries its horizontal and vertical relations, Smart dimension sets each side, and Fix holds a corner in place. The status line under the view counts the free directions left, down to 0 when the sketch is fully defined:
+
+<!-- design:clip:mcad/sketch -->
+
 ## Solving
 
 The check reports a sketch that is over-constrained (with the conflicting constraints), under-constrained (with the free directions), or has redundant constraints, a profile that does not close (`cad.sketch.open_profile`), and a profile whose sides cross (`cad.sketch.self_intersecting`). The crossing message names each pair of crossing lines and the point where they cross, in millimeters, for example `` `a` crosses `d` at (-12, 0) mm ``. The editor writes the solver's last result in a `solved { … }` block inside the sketch, in SI units, so a file reopens without re-solving. An ellipse's entries are `e1.major`, `e1.minor` and `e1.angle` (radians):
