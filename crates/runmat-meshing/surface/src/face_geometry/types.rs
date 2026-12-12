@@ -8,6 +8,7 @@ use crate::{ExactFaceDelaunayTriangle, ExactFaceMetricErrorKind, ExactFaceMetric
 #[derive(Clone, Copy)]
 pub struct ExactFaceGeometryContext<'a> {
     pub(crate) metric_field: Option<&'a crate::ResolvedFaceMetricField>,
+    pub(crate) metric_memo: Option<&'a crate::exact_metric::LocalMetricMemo<'a>>,
     pub topology: &'a ExactBRepTopology,
     pub metric_request: &'a MetricFieldRequest,
     pub evaluator: &'a dyn ExactSurfaceEvaluator,
@@ -24,6 +25,7 @@ impl<'a> ExactFaceGeometryContext<'a> {
     ) -> Self {
         Self {
             metric_field: None,
+            metric_memo: None,
             topology,
             metric_request,
             evaluator,
@@ -38,19 +40,19 @@ impl<'a> ExactFaceGeometryContext<'a> {
         self.boundary_coordinates = Some(coordinates);
         self
     }
-    pub(crate) fn resolve_metric(
-        &self,
-    ) -> Result<std::borrow::Cow<'a, crate::ResolvedFaceMetricField>, crate::ExactFaceMetricError>
-    {
-        match self.metric_field {
-            Some(field) => Ok(std::borrow::Cow::Borrowed(field)),
-            None => crate::ResolvedFaceMetricField::new_with_control(
+    pub(crate) fn resolve_metric(&self) -> Result<ContextMetric<'a>, crate::ExactFaceMetricError> {
+        let field = match self.metric_field {
+            Some(field) => std::borrow::Cow::Borrowed(field),
+            None => std::borrow::Cow::Owned(crate::ResolvedFaceMetricField::new_with_control(
                 self.topology,
                 self.metric_request,
                 self.control,
-            )
-            .map(std::borrow::Cow::Owned),
-        }
+            )?),
+        };
+        Ok(ContextMetric {
+            field,
+            memo: self.metric_memo,
+        })
     }
     pub(crate) fn realize(
         &self,
@@ -73,6 +75,42 @@ impl<'a> ExactFaceGeometryContext<'a> {
                     )
                 }),
         }
+    }
+}
+
+/// A context's resolved metric field together with the context's memo of entity-local sizing
+/// evaluations. Its `evaluate_parameterized` reuses memoized values; everything else reads the
+/// field.
+pub(crate) struct ContextMetric<'a> {
+    field: std::borrow::Cow<'a, crate::ResolvedFaceMetricField>,
+    memo: Option<&'a crate::exact_metric::LocalMetricMemo<'a>>,
+}
+
+impl std::ops::Deref for ContextMetric<'_> {
+    type Target = crate::ResolvedFaceMetricField;
+
+    fn deref(&self) -> &Self::Target {
+        &self.field
+    }
+}
+
+impl ContextMetric<'_> {
+    pub(crate) fn evaluate_parameterized(
+        &self,
+        source_face_id: &PersistentEntityId,
+        uv: [f64; 2],
+        parameterization: &crate::ExactFaceChartParameterization,
+        evaluator: &(impl ExactSurfaceEvaluator + ?Sized),
+        control: &dyn GeometryEvaluationControl,
+    ) -> Result<ExactFaceMetricEvaluation, crate::ExactFaceMetricError> {
+        self.field.evaluate_parameterized_with_memo(
+            source_face_id,
+            uv,
+            parameterization,
+            evaluator,
+            control,
+            self.memo,
+        )
     }
 }
 

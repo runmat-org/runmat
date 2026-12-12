@@ -76,6 +76,27 @@ impl ResolvedFaceMetricField {
         evaluator: &(impl ExactSurfaceEvaluator + ?Sized),
         control: &dyn GeometryEvaluationControl,
     ) -> Result<ExactFaceMetricEvaluation, ExactFaceMetricError> {
+        self.evaluate_parameterized_with_memo(
+            source_face_id,
+            uv,
+            parameterization,
+            evaluator,
+            control,
+            None,
+        )
+    }
+
+    /// [`Self::evaluate_parameterized`], reusing the entity-local sizing metric at a point the
+    /// face evaluated before when `memo` holds it.
+    pub(crate) fn evaluate_parameterized_with_memo(
+        &self,
+        source_face_id: &PersistentEntityId,
+        uv: [f64; 2],
+        parameterization: &ExactFaceChartParameterization,
+        evaluator: &(impl ExactSurfaceEvaluator + ?Sized),
+        control: &dyn GeometryEvaluationControl,
+        memo: Option<&super::LocalMetricMemo<'_>>,
+    ) -> Result<ExactFaceMetricEvaluation, ExactFaceMetricError> {
         if uv.iter().any(|value| !value.is_finite()) {
             return Err(ExactFaceMetricError::new(
                 ExactFaceMetricErrorKind::InvalidEvaluation,
@@ -126,10 +147,15 @@ impl ResolvedFaceMetricField {
             ));
         }
         let physical_metric = pullback_identity(derivative_u_m, derivative_v_m);
-        let local_metric = self
-            .resolver
-            .evaluate_at(record.resolved.metric, &record.local, point_m)
-            .map_err(|error| invalid_evaluation(source_face_id, error.to_string()))?;
+        let evaluate_local = || {
+            self.resolver
+                .evaluate_at(record.resolved.metric, &record.local, point_m)
+                .map_err(|error| invalid_evaluation(source_face_id, error.to_string()))
+        };
+        let local_metric = match memo {
+            Some(memo) => memo.local_metric(source_face_id, point_m, evaluate_local)?,
+            None => evaluate_local()?,
+        };
         let sizing_metric = pullback_metric(local_metric, derivative_u_m, derivative_v_m);
         physical_metric.validate().map_err(|reason| {
             ExactFaceMetricError::new(

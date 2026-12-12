@@ -103,6 +103,7 @@ pub struct ExactFaceRefinementPolicy {
 #[derive(Clone, Copy)]
 pub struct ExactFaceRefinementContext<'a> {
     pub(crate) metric_field: Option<&'a crate::ResolvedFaceMetricField>,
+    pub(crate) metric_memo: Option<&'a crate::exact_metric::LocalMetricMemo<'a>>,
     pub topology: &'a ExactBRepTopology,
     pub metric_request: &'a MetricFieldRequest,
     pub evaluator: &'a dyn ExactSurfaceEvaluator,
@@ -121,6 +122,7 @@ impl<'a> ExactFaceRefinementContext<'a> {
     ) -> Self {
         Self {
             metric_field: None,
+            metric_memo: None,
             topology,
             metric_request,
             evaluator,
@@ -139,6 +141,7 @@ impl<'a> ExactFaceRefinementContext<'a> {
     pub(crate) fn geometry_context(self) -> crate::ExactFaceGeometryContext<'a> {
         crate::ExactFaceGeometryContext {
             metric_field: self.metric_field,
+            metric_memo: self.metric_memo,
             topology: self.topology,
             metric_request: self.metric_request,
             evaluator: self.evaluator,

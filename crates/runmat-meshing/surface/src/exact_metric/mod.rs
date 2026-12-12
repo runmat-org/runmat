@@ -1,8 +1,10 @@
+mod memo;
 pub(crate) mod prepared_validation;
 mod resolved;
 mod types;
 mod validate;
 
+pub(crate) use memo::LocalMetricMemo;
 pub use resolved::ResolvedFaceMetricField;
 pub use types::{
     ExactFaceMetricError, ExactFaceMetricErrorKind, ExactFaceMetricEvaluation,

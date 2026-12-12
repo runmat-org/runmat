@@ -231,6 +231,9 @@ fn process_partition(
 
             let face_storage =
                 runmat_geometry_core::GeometryAllocationScope::new(context.geometry_control);
+            // Refinement iterations and acceptance evaluate the same points of this face again;
+            // their entity-local sizing is evaluated once.
+            let face_metric_memo = crate::exact_metric::LocalMetricMemo::new(&face_storage);
             let context = ExactFacePartitionContext {
                 geometry_control: &face_storage,
                 ..context
@@ -241,11 +244,17 @@ fn process_partition(
             };
             let refinement_context = ExactFaceRefinementContext {
                 metric_field: metric_field.as_ref(),
+                metric_memo: Some(&face_metric_memo),
                 geometry_control: &face_storage,
                 ..refinement_context
             };
+            // The join resamples the finished face as an independent check, so every sizing
+            // value it reads is evaluated afresh.
             let join_context = ExactFaceJoinContext {
-                refinement: refinement_context,
+                refinement: ExactFaceRefinementContext {
+                    metric_memo: None,
+                    ..refinement_context
+                },
                 ..join_context
             };
             let charts = build_exact_face_charts(

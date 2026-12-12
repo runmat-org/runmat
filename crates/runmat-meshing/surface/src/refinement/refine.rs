@@ -76,6 +76,20 @@ pub(crate) fn refine_exact_face_domain_until_blocked(
             "chart-cut split hard limit must be nonzero",
         ));
     }
+    // Iterations re-evaluate the points outside each insertion cavity; a caller without a memo
+    // for this face gets one for the duration of this refinement.
+    let own_memo;
+    let metric_memo = match context.metric_memo {
+        Some(memo) => memo,
+        None => {
+            own_memo = crate::exact_metric::LocalMetricMemo::new(context.geometry_control);
+            &own_memo
+        }
+    };
+    let context = ExactFaceRefinementContext {
+        metric_memo: Some(metric_memo),
+        ..context
+    };
     let field = context
         .geometry_context()
         .resolve_metric()
@@ -87,7 +101,7 @@ pub(crate) fn refine_exact_face_domain_until_blocked(
             )
         })?;
     let context = ExactFaceRefinementContext {
-        metric_field: Some(&field),
+        metric_field: Some(&*field),
         ..context
     };
     let mut current = initial.clone();
