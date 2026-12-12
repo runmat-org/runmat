@@ -60,6 +60,8 @@ enum SupportNodeInsertionState {
 pub(super) struct SupportRefinementContext<'a> {
     pub(super) protected_triangles: &'a [DelaunayRecoveredFacetTriangle],
     pub(super) protected_faces: &'a [[StableDigest; 3]],
+    /// The same faces as `protected_faces`, as the maintained set the in-place steps borrow.
+    pub(super) protected_face_set: &'a std::collections::BTreeSet<[StableDigest; 3]>,
     pub(super) protected_edges: &'a [[StableDigest; 2]],
     pub(super) constraint_index: u32,
     pub(super) refinement_rank: u64,
@@ -82,6 +84,7 @@ pub(super) fn ensure_support_triangle_edges_in_place(
         protected_edges,
         constraint_index,
         refinement_rank,
+        ..
     } = context;
     let triangle = pending.triangle.node_identities;
     let missing_edges = triangle_edges(triangle)
@@ -396,6 +399,7 @@ pub(super) fn ensure_support_triangle_edges(
         protected_edges,
         constraint_index,
         refinement_rank,
+        ..
     } = context;
     let triangle = pending.triangle.node_identities;
     let missing_edges = triangle_edges(triangle)
@@ -664,10 +668,11 @@ pub(super) fn refine_support_triangle_interior_in_place(
 ) -> Result<Option<SupportTriangleEdgeState>, DelaunayFacetRecoveryError> {
     let SupportRefinementContext {
         protected_triangles,
-        protected_faces,
+        protected_face_set,
         protected_edges,
         constraint_index,
         refinement_rank,
+        ..
     } = context;
     let triangle = pending.triangle.node_identities;
     let Some((node, insertion_round, candidate_rank)) = interior_support_node(
@@ -688,7 +693,7 @@ pub(super) fn refine_support_triangle_interior_in_place(
             required_facet_edges: None,
             near: triangle[0],
         },
-        protected_faces,
+        protected_face_set,
         protected_edges,
         constraint_index,
         work,
@@ -901,6 +906,7 @@ pub(super) fn refine_support_triangle_interior(
         protected_edges,
         constraint_index,
         refinement_rank,
+        ..
     } = context;
     let Some((node, insertion_round, candidate_rank)) = interior_support_node(
         &recovery.topology,

@@ -42,15 +42,23 @@ pub(in crate::cdt) fn construct_delaunay_facet_recovery(
             let footprint = constraints.facets[constraint_index]
                 .vertex_indices
                 .map(|index| constraints.nodes[index as usize].identity);
-            if try_recover_facet_patch_in_place(
+            let mut capped = CappedFaces::new(
+                &mut protection.faces,
+                initial_support
+                    .iter()
+                    .map(|triangle| triangle.node_identities),
+            );
+            let recovered = try_recover_facet_patch_in_place(
                 &mut working,
                 footprint,
                 &initial_support,
-                &protection.triangles,
+                capped.with_cap(),
                 &protected_edges,
                 constraint_index as u32,
                 &mut work,
-            )? {
+            )?;
+            drop(capped);
+            if recovered == PatchAdmission::Recovered {
                 for triangle in &initial_support {
                     protection.insert(*triangle);
                 }
@@ -105,6 +113,7 @@ pub(in crate::cdt) fn construct_delaunay_facet_recovery(
                     let context = || SupportRefinementContext {
                         protected_triangles: &protection.triangles,
                         protected_faces: &protected_faces,
+                        protected_face_set: &protection.faces,
                         protected_edges: &protected_edges,
                         constraint_index: constraint_index as u32,
                         refinement_rank,
@@ -265,22 +274,35 @@ pub(in crate::cdt) fn construct_delaunay_facet_recovery(
                 .map(|recovered| (recovered, recovered))
             })? {
                 // The facet cavity runs on the working topology first; the canonical provider
-                // decides only when the in-place path declines, and its topology then becomes
-                // the working topology inside canonical_call.
+                // decides only when the in-place path declines and cannot show that the
+                // provider declines too. The provider's topology then becomes the working
+                // topology inside canonical_call.
                 let cavity_insertions = match working.atomic(|working| {
                     let recovered = try_recover_facet_with_cavity_in_place(
                         working,
                         triangle.node_identities,
-                        &protection.triangles,
+                        &mut protection.faces,
                         &protected_edges,
                         constraint_index as u32,
                         &mut work,
                     )?;
-                    let changed = recovered.is_some();
+                    let changed = matches!(recovered, InPlaceCavity::Recovered(_));
                     Ok((recovered, changed))
                 })? {
-                    Some(insertions) => Some(insertions),
-                    None => {
+                    InPlaceCavity::Recovered(insertions) => Some(insertions),
+                    // Rebuilding the whole complex for the canonical provider here would cost
+                    // O(mesh) per declined facet and end in the same decline.
+                    InPlaceCavity::CanonicalDeclines => {
+                        let reason = work
+                            .last_rejection()
+                            .unwrap_or("no reason recorded")
+                            .to_owned();
+                        work.reject(format!(
+                            "{reason}; the canonical cavity provider declines the same plan"
+                        ));
+                        None
+                    }
+                    InPlaceCavity::Declined => {
                         let in_place = work.last_rejection().map(str::to_owned);
                         let canonical = working.canonical_call(
                             constraint_index as u32,
@@ -359,6 +381,7 @@ pub(in crate::cdt) fn construct_delaunay_facet_recovery(
                     let interior_context = || SupportRefinementContext {
                         protected_triangles: &protection.triangles,
                         protected_faces: &protected_faces,
+                        protected_face_set: &protection.faces,
                         protected_edges: &protected_edges,
                         constraint_index: constraint_index as u32,
                         refinement_rank,

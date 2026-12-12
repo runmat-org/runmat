@@ -23,9 +23,9 @@ use crate::{
         ConstrainedCavityRefillOptions, ConstrainedCavityValidationError,
     },
     cdt::{
-        insertion::validate_constrained_delaunay_volume_topology,
-        topology::build_delaunay_volume_topology_with_regions, DelaunayInsertionErrorKind,
-        DelaunayTopologyErrorKind,
+        insertion::{validate_constrained_delaunay_volume_topology, ObservedViolationKind},
+        topology::build_delaunay_volume_topology_with_regions,
+        DelaunayInsertionErrorKind, DelaunayTopologyErrorKind,
     },
 };
 
@@ -40,7 +40,7 @@ use footprint::facet_footprint_crosses_face;
 pub(super) use footprint::segment_hits_triangle_interior;
 pub(super) use in_place::{
     insert_candidate_in_place, try_recover_facet_with_cavity_in_place, InPlaceCandidate,
-    InPlaceCandidateRequest,
+    InPlaceCandidateRequest, InPlaceCavity,
 };
 use sides::{side_cavities, SideCavityConstruction};
 use simultaneous::{refill_cavity_sides, CavityRefillRequest};
@@ -84,42 +84,40 @@ pub(super) fn try_recover_facet_cavity_once(
 /// only when the exact local admission holds: every face of every created cell is constrained
 /// Delaunay, every protected face and cap triangle exists and every recovered segment edge
 /// survives. These are the conditions the canonical provider checks on the whole complex, so a
-/// declined patch is declined there too. Returns whether the patch was recovered.
+/// declined patch is declined there too. `protected` holds the protected faces and the cap's
+/// faces (see [`super::CappedFaces`]).
 pub(super) fn try_recover_facet_patch_in_place(
     working: &mut super::working::FacetRecoveryWorking,
     footprint: [StableDigest; 3],
     cap: &[DelaunayRecoveredFacetTriangle],
-    protected_facets: &[DelaunayRecoveredFacetTriangle],
+    protected: &BTreeSet<[StableDigest; 3]>,
     protected_edges: &[[StableDigest; 2]],
     constraint_index: u32,
     work: &mut FacetRecoveryWork<'_>,
-) -> Result<bool, DelaunayFacetRecoveryError> {
+) -> Result<PatchAdmission, DelaunayFacetRecoveryError> {
     let cap = cap
         .iter()
         .map(|triangle| triangle.node_identities)
         .collect::<Vec<_>>();
     if cap.is_empty() {
         work.reject("atomic facet-patch cavity received an empty cap");
-        return Ok(false);
+        return Ok(PatchAdmission::Declined);
     }
     let (removed, refills) =
         match plan_facet_cavity(working.topology(), footprint, &cap, constraint_index, work)? {
             CavityPlan::Refill { removed, refills } => (removed, refills),
             CavityPlan::NeedsSteiner(_) => {
                 work.reject("atomic facet-patch cavity requires Steiner nodes");
-                return Ok(false);
+                return Ok(PatchAdmission::Declined);
             }
-            CavityPlan::Unavailable => return Ok(false),
+            CavityPlan::Unavailable => return Ok(PatchAdmission::CanonicalDeclines),
         };
-    let protected = protected_facets
-        .iter()
-        .map(|triangle| canonical_face(triangle.node_identities))
-        .chain(cap.iter().copied().map(canonical_face))
-        .collect::<BTreeSet<_>>();
     let insertion = work.options.segment_recovery.insertion;
     let cancellation = work.cancellation;
     working.edit(|topology| {
         let mut trial = topology.cavity_trial();
+        // Each rejection records whether the canonical provider, which validates the same
+        // refill on the whole complex under the same protected faces, declines it too.
         let rejection = {
             let mut observed = trial.observe_edge_changes();
             let created = refills
@@ -127,7 +125,10 @@ pub(super) fn try_recover_facet_patch_in_place(
                 .map(|tetrahedron| (*tetrahedron, None))
                 .collect::<Vec<_>>();
             if let Err(failure) = observed.replace_cavity(&removed, created) {
-                Some(format!("candidate cavity topology was invalid: {failure}"))
+                Some((
+                    PatchAdmission::Declined,
+                    format!("candidate cavity topology was invalid: {failure}"),
+                ))
             } else if let Some(missing) = cap.iter().find(|triangle| {
                 let [Some(a), Some(b), Some(c)] =
                     triangle.map(|identity| observed.node_index(identity))
@@ -136,14 +137,21 @@ pub(super) fn try_recover_facet_patch_in_place(
                 };
                 observed.face_incidence([a, b, c]).is_empty()
             }) {
-                Some(format!("candidate cavity omitted cap triangle {missing:?}"))
+                // The validator requires every protected face, and the cap is protected.
+                Some((
+                    PatchAdmission::CanonicalDeclines,
+                    format!("candidate cavity omitted cap triangle {missing:?}"),
+                ))
             } else if segment_edge_removed(&observed, protected_edges)? {
-                Some("candidate cavity removed a previously recovered segment".to_owned())
+                Some((
+                    PatchAdmission::Declined,
+                    "candidate cavity removed a previously recovered segment".to_owned(),
+                ))
             } else {
-                crate::cdt::insertion::observed_change_violation(
+                crate::cdt::insertion::observed_change_violation_kind(
                     &observed,
                     &observed.changed_cells(),
-                    &protected,
+                    protected,
                     insertion,
                     cancellation,
                 )
@@ -159,19 +167,46 @@ pub(super) fn try_recover_facet_patch_in_place(
                         failure.to_string(),
                     ),
                 })?
-                .map(|violation| {
-                    format!("candidate cavity was not constrained-Delaunay: {violation}")
+                .map(|(kind, violation)| {
+                    (
+                        match kind {
+                            ObservedViolationKind::RemovedProtectedFace
+                            | ObservedViolationKind::Circumsphere => {
+                                PatchAdmission::CanonicalDeclines
+                            }
+                            ObservedViolationKind::RegionProvenance
+                            | ObservedViolationKind::NeighborFace => PatchAdmission::Declined,
+                        },
+                        format!("candidate cavity was not constrained-Delaunay: {violation}"),
+                    )
                 })
             }
         };
-        let recovered = rejection.is_none();
-        if let Some(rejection) = rejection {
-            work.reject(rejection);
-        } else {
-            trial.commit();
-        }
-        Ok((recovered, recovered))
+        let admission = match rejection {
+            Some((admission, rejection)) => {
+                work.reject(rejection);
+                admission
+            }
+            None => {
+                trial.commit();
+                PatchAdmission::Recovered
+            }
+        };
+        let recovered = admission == PatchAdmission::Recovered;
+        Ok((admission, recovered))
     })
+}
+
+/// The outcome of [`try_recover_facet_patch_in_place`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PatchAdmission {
+    Recovered,
+    /// The canonical provider may still recover the patch.
+    Declined,
+    /// The canonical provider computes the same cavity plan on the same complex and declines
+    /// it: the plan is unavailable, or its refill fails the complete constrained-Delaunay
+    /// validation that the local admission's violation implies.
+    CanonicalDeclines,
 }
 
 fn segment_edge_removed(

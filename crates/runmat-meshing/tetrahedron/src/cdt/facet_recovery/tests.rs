@@ -12,6 +12,8 @@ use crate::cdt::{
 #[path = "tests/cancellation.rs"]
 pub(super) mod cancellation;
 
+#[path = "tests/canonical_decline.rs"]
+mod canonical_decline;
 #[path = "tests/local_flip.rs"]
 mod local_flip;
 #[path = "tests/same_facet_multi_steiner.rs"]

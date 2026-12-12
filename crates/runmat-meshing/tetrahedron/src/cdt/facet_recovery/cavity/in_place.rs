@@ -13,16 +13,16 @@ use super::steiner::{
     steiner_lineage, CandidateInsertion, SteinerCandidateGroup,
 };
 use super::{
-    canonical_face, facet_recovery_refill_options, plan_facet_cavity,
-    progressive_facet_recovery_refill_options, refill_side_exact_with_options,
-    resource_or_cancelled, segment_edge_removed, try_recover_facet_patch_in_place, CavityPlan,
+    facet_recovery_refill_options, plan_facet_cavity, progressive_facet_recovery_refill_options,
+    refill_side_exact_with_options, resource_or_cancelled, segment_edge_removed,
+    try_recover_facet_patch_in_place, CavityPlan, PatchAdmission,
 };
 use crate::cavity::constrained::{
     ConstrainedCavity, ConstrainedCavityNode, ConstrainedCavityRefillOptions,
 };
 use crate::cdt::facet_recovery::{
-    working::FacetRecoveryWorking, DelaunayFacetRecoveryError, DelaunayFacetRecoveryErrorKind,
-    DelaunayRecoveredFacetTriangle, FacetRecoveryWork,
+    protection::CappedFaces, working::FacetRecoveryWorking, DelaunayFacetRecoveryError,
+    DelaunayFacetRecoveryErrorKind, DelaunayRecoveredFacetTriangle, FacetRecoveryWork,
 };
 use crate::cdt::{
     insertion::topology_access::TetrahedralTopology, mutation::EdgeChangeObserver,
@@ -42,26 +42,20 @@ pub(in crate::cdt::facet_recovery) enum InPlaceCandidate {
 /// identities and lineage are those of [`super::try_recover_facet_with_cavity`]. Returns the
 /// Steiner lineage on success; `None` leaves the topology as it was before the last declined step
 /// (earlier progressive insertions stay, as the canonical provider's do not) and records why.
+/// `protected_faces` is the maintained protected-face set; the facet is added to it while a
+/// refill is admitted and removed again before this returns.
 pub(in crate::cdt::facet_recovery) fn try_recover_facet_with_cavity_in_place(
     working: &mut FacetRecoveryWorking,
     facet: [StableDigest; 3],
-    protected_facets: &[DelaunayRecoveredFacetTriangle],
+    protected_faces: &mut BTreeSet<[StableDigest; 3]>,
     protected_edges: &[[StableDigest; 2]],
     constraint_index: u32,
     work: &mut FacetRecoveryWork<'_>,
-) -> Result<Option<Vec<DelaunayFacetSteinerInsertion>>, DelaunayFacetRecoveryError> {
+) -> Result<InPlaceCavity, DelaunayFacetRecoveryError> {
     let cap = [DelaunayRecoveredFacetTriangle {
         node_identities: facet,
     }];
-    let protected_faces = protected_facets
-        .iter()
-        .map(|triangle| canonical_face(triangle.node_identities))
-        .chain([canonical_face(facet)])
-        .collect::<BTreeSet<_>>();
-    let barrier_faces = protected_facets
-        .iter()
-        .map(|triangle| canonical_face(triangle.node_identities))
-        .collect::<Vec<_>>();
+    let mut faces = CappedFaces::new(protected_faces, [facet]);
     let mut insertion_round = 0_u64;
     let mut steiner_insertions = Vec::new();
     loop {
@@ -69,18 +63,34 @@ pub(in crate::cdt::facet_recovery) fn try_recover_facet_with_cavity_in_place(
             match plan_facet_cavity(working.topology(), facet, &[facet], constraint_index, work)? {
                 CavityPlan::Refill { .. } => {
                     // The patch path recomputes the same plan and admits it locally.
-                    return Ok(try_recover_facet_patch_in_place(
-                        working,
-                        facet,
-                        &cap,
-                        protected_facets,
-                        protected_edges,
-                        constraint_index,
-                        work,
-                    )?
-                    .then_some(steiner_insertions));
+                    return Ok(
+                        match try_recover_facet_patch_in_place(
+                            working,
+                            facet,
+                            &cap,
+                            faces.with_cap(),
+                            protected_edges,
+                            constraint_index,
+                            work,
+                        )? {
+                            PatchAdmission::Recovered => {
+                                InPlaceCavity::Recovered(steiner_insertions)
+                            }
+                            PatchAdmission::CanonicalDeclines if insertion_round == 0 => {
+                                InPlaceCavity::CanonicalDeclines
+                            }
+                            PatchAdmission::CanonicalDeclines | PatchAdmission::Declined => {
+                                InPlaceCavity::Declined
+                            }
+                        },
+                    );
                 }
-                CavityPlan::Unavailable => return Ok(None),
+                // Before any progressive insertion the canonical provider plans on the same
+                // complex and finds the plan unavailable too.
+                CavityPlan::Unavailable if insertion_round == 0 => {
+                    return Ok(InPlaceCavity::CanonicalDeclines)
+                }
+                CavityPlan::Unavailable => return Ok(InPlaceCavity::Declined),
                 CavityPlan::NeedsSteiner(cavities) => cavities,
             };
         let groups =
@@ -88,7 +98,6 @@ pub(in crate::cdt::facet_recovery) fn try_recover_facet_with_cavity_in_place(
         let request = |inserted: Vec<DelaunayVolumeNode>, refill_options| SideRefill {
             inserted,
             facet,
-            protected_faces: &protected_faces,
             protected_edges,
             cavities: &cavities,
             refill_options,
@@ -153,6 +162,7 @@ pub(in crate::cdt::facet_recovery) fn try_recover_facet_with_cavity_in_place(
                     };
                     let Some(retained) = refill_sides_in_place(
                         working,
+                        faces.with_cap(),
                         request(
                             vec![first_node, second_node],
                             progressive_facet_recovery_refill_options(),
@@ -177,11 +187,11 @@ pub(in crate::cdt::facet_recovery) fn try_recover_facet_with_cavity_in_place(
                             ));
                         }
                     }
-                    return Ok(Some(steiner_insertions));
+                    return Ok(InPlaceCavity::Recovered(steiner_insertions));
                 }
             }
             work.reject("no jointly valid Steiner pair refilled both cavity halves");
-            return Ok(None);
+            return Ok(InPlaceCavity::Declined);
         }
         let SteinerCandidateGroup { progressive, exact } =
             groups.into_iter().next().unwrap_or_default();
@@ -199,6 +209,7 @@ pub(in crate::cdt::facet_recovery) fn try_recover_facet_with_cavity_in_place(
             };
             if refill_sides_in_place(
                 working,
+                faces.with_cap(),
                 request(vec![node], facet_recovery_refill_options()),
                 work,
             )?
@@ -212,7 +223,7 @@ pub(in crate::cdt::facet_recovery) fn try_recover_facet_with_cavity_in_place(
                     candidate_rank as u64,
                     node.identity,
                 ));
-                return Ok(Some(steiner_insertions));
+                return Ok(InPlaceCavity::Recovered(steiner_insertions));
             }
             // Progressive insertion: keep the node only when the facet's three edges then exist,
             // and recover the facet again around it.
@@ -223,7 +234,7 @@ pub(in crate::cdt::facet_recovery) fn try_recover_facet_with_cavity_in_place(
                     required_facet_edges: Some(facet),
                     near: facet[0],
                 },
-                &barrier_faces,
+                faces.without_cap(),
                 protected_edges,
                 constraint_index,
                 work,
@@ -270,6 +281,7 @@ pub(in crate::cdt::facet_recovery) fn try_recover_facet_with_cavity_in_place(
             };
             if refill_sides_in_place(
                 working,
+                faces.with_cap(),
                 request(vec![node], facet_recovery_refill_options()),
                 work,
             )?
@@ -283,7 +295,7 @@ pub(in crate::cdt::facet_recovery) fn try_recover_facet_with_cavity_in_place(
                     candidate_rank,
                     node.identity,
                 ));
-                return Ok(Some(steiner_insertions));
+                return Ok(InPlaceCavity::Recovered(steiner_insertions));
             }
             admitted.push((node, candidate_rank));
         }
@@ -291,6 +303,7 @@ pub(in crate::cdt::facet_recovery) fn try_recover_facet_with_cavity_in_place(
             let nodes = admitted.iter().map(|(node, _)| *node).collect::<Vec<_>>();
             if let Some(retained) = refill_sides_in_place(
                 working,
+                faces.with_cap(),
                 request(nodes, facet_recovery_refill_options()),
                 work,
             )? {
@@ -308,7 +321,7 @@ pub(in crate::cdt::facet_recovery) fn try_recover_facet_with_cavity_in_place(
                         node.identity,
                     ));
                 }
-                return Ok(Some(steiner_insertions));
+                return Ok(InPlaceCavity::Recovered(steiner_insertions));
             }
         }
         let batch_rejection = work
@@ -321,8 +334,20 @@ pub(in crate::cdt::facet_recovery) fn try_recover_facet_with_cavity_in_place(
              {progressive_rejection}",
             admitted.len(),
         ));
-        return Ok(None);
+        return Ok(InPlaceCavity::Declined);
     }
+}
+
+/// The outcome of [`try_recover_facet_with_cavity_in_place`].
+pub(in crate::cdt::facet_recovery) enum InPlaceCavity {
+    /// The facet exists, with this Steiner lineage.
+    Recovered(Vec<DelaunayFacetSteinerInsertion>),
+    /// The canonical provider [`super::try_recover_facet_with_cavity`] may still recover it.
+    Declined,
+    /// The canonical provider declines the facet too: its first step plans the same cavity on
+    /// the same complex, and the plan is unavailable or its refill fails the complete
+    /// validation (see [`PatchAdmission::CanonicalDeclines`]).
+    CanonicalDeclines,
 }
 
 fn explicit_candidate(
@@ -346,8 +371,6 @@ fn explicit_candidate(
 struct SideRefill<'a> {
     inserted: Vec<DelaunayVolumeNode>,
     facet: [StableDigest; 3],
-    /// Protected faces including the facet.
-    protected_faces: &'a BTreeSet<[StableDigest; 3]>,
     protected_edges: &'a [[StableDigest; 2]],
     cavities: &'a [ConstrainedCavity],
     refill_options: ConstrainedCavityRefillOptions,
@@ -356,16 +379,17 @@ struct SideRefill<'a> {
 
 /// Refills one or both cavity sides with their own nodes and `inserted`, as one cavity
 /// replacement on the working topology. Inserted nodes that no refill cell uses are not added.
-/// Returns the identities of the inserted nodes kept, or `None` after recording why.
+/// `protected_faces` includes the facet. Returns the identities of the inserted nodes kept, or
+/// `None` after recording why.
 fn refill_sides_in_place(
     working: &mut FacetRecoveryWorking,
+    protected_faces: &BTreeSet<[StableDigest; 3]>,
     request: SideRefill<'_>,
     work: &mut FacetRecoveryWork<'_>,
 ) -> Result<Option<Vec<StableDigest>>, DelaunayFacetRecoveryError> {
     let SideRefill {
         inserted,
         facet,
-        protected_faces,
         protected_edges,
         cavities,
         refill_options,
@@ -539,10 +563,11 @@ pub(in crate::cdt::facet_recovery) struct InPlaceCandidateRequest {
 /// interfaces are barriers), then link flips keep every recovered segment edge. With
 /// `required_facet_edges`, the insertion is kept only when that facet's three edges exist after
 /// it. Point location starts from a cell of `near`'s star (a node close to the candidate).
+/// `protected_set` holds the canonical (sorted) protected faces.
 pub(in crate::cdt::facet_recovery) fn insert_candidate_in_place(
     working: &mut FacetRecoveryWorking,
     candidate: InPlaceCandidateRequest,
-    protected_faces: &[[StableDigest; 3]],
+    protected_set: &BTreeSet<[StableDigest; 3]>,
     protected_edges: &[[StableDigest; 2]],
     constraint_index: u32,
     work: &mut FacetRecoveryWork<'_>,
@@ -554,11 +579,6 @@ pub(in crate::cdt::facet_recovery) fn insert_candidate_in_place(
     } = candidate;
     let insertion = work.options.segment_recovery.insertion;
     let cancellation = work.cancellation;
-    let protected_set = protected_faces
-        .iter()
-        .copied()
-        .map(canonical_face)
-        .collect::<BTreeSet<_>>();
     let kept_edges =
         crate::cdt::segment_recovery::sorted_edge_keys(protected_edges.iter().copied());
     let hint = working
@@ -586,7 +606,7 @@ pub(in crate::cdt::facet_recovery) fn insert_candidate_in_place(
                 crate::cdt::insertion::insert_delaunay_volume_node_into_mutation_with_prepared_barriers_from_hint(
                     &mut observed,
                     node,
-                    &protected_set,
+                    protected_set,
                     true,
                     hint,
                     insertion,
@@ -608,7 +628,7 @@ pub(in crate::cdt::facet_recovery) fn insert_candidate_in_place(
             if let Err(failure) = crate::cdt::insertion::legalize_inserted_nodes(
                 &mut observed,
                 &[inserted],
-                &protected_set,
+                protected_set,
                 &kept_edges,
                 insertion,
                 cancellation,
@@ -635,7 +655,7 @@ pub(in crate::cdt::facet_recovery) fn insert_candidate_in_place(
                 match admission(
                     &observed,
                     &[],
-                    &protected_set,
+                    protected_set,
                     protected_edges,
                     insertion,
                     cancellation,

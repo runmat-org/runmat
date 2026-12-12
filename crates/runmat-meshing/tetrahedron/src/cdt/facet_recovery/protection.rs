@@ -99,5 +99,61 @@ impl FacetProtection {
     }
 }
 
+/// The protected faces of a [`FacetProtection`] with the faces of a cap (the facet triangles
+/// one recovery step must create) added while the step runs. In-place steps borrow and update
+/// the maintained set instead of copying every protected face per call. Cap faces that were not
+/// protected before are removed again by [`Self::without_cap`] and on drop.
+pub(super) struct CappedFaces<'a> {
+    faces: &'a mut BTreeSet<[StableDigest; 3]>,
+    added: Vec<[StableDigest; 3]>,
+    capped: bool,
+}
+
+impl<'a> CappedFaces<'a> {
+    pub(super) fn new(
+        faces: &'a mut BTreeSet<[StableDigest; 3]>,
+        cap: impl IntoIterator<Item = [StableDigest; 3]>,
+    ) -> Self {
+        let mut added = Vec::new();
+        for mut face in cap {
+            face.sort_unstable();
+            if !faces.contains(&face) && !added.contains(&face) {
+                added.push(face);
+            }
+        }
+        Self {
+            faces,
+            added,
+            capped: false,
+        }
+    }
+
+    /// The protected faces and the cap faces.
+    pub(super) fn with_cap(&mut self) -> &BTreeSet<[StableDigest; 3]> {
+        if !self.capped {
+            self.faces.extend(self.added.iter().copied());
+            self.capped = true;
+        }
+        self.faces
+    }
+
+    /// The protected faces alone, as the maintained set holds them.
+    pub(super) fn without_cap(&mut self) -> &BTreeSet<[StableDigest; 3]> {
+        if self.capped {
+            for face in &self.added {
+                self.faces.remove(face);
+            }
+            self.capped = false;
+        }
+        self.faces
+    }
+}
+
+impl Drop for CappedFaces<'_> {
+    fn drop(&mut self) {
+        self.without_cap();
+    }
+}
+
 #[cfg(test)]
 mod tests;

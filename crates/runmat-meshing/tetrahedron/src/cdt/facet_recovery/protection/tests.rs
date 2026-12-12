@@ -59,3 +59,36 @@ fn oriented_lineage_and_duplicate_split_children_keep_exact_protection() {
     protection.insert(first);
     check(&protection, &[final_child, second, first]);
 }
+
+#[test]
+fn capped_faces_borrow_the_maintained_set_and_restore_it() {
+    let [kept, facet, also_kept] = [[1, 2, 3], [4, 6, 5], [3, 2, 1]].map(triangle);
+    let mut protection = FacetProtection::default();
+    protection.insert(kept);
+    let before = protection.faces.clone();
+    let sorted = |triangle: DelaunayRecoveredFacetTriangle| {
+        let mut face = triangle.node_identities;
+        face.sort_unstable();
+        face
+    };
+    {
+        // A cap face already protected (in another orientation) stays protected after the step.
+        let mut capped = CappedFaces::new(
+            &mut protection.faces,
+            [facet.node_identities, also_kept.node_identities],
+        );
+        let with_cap = capped.with_cap().clone();
+        assert_eq!(
+            with_cap,
+            before
+                .iter()
+                .copied()
+                .chain([sorted(facet)])
+                .collect::<BTreeSet<_>>()
+        );
+        assert_eq!(*capped.without_cap(), before);
+        assert_eq!(*capped.with_cap(), with_cap);
+    }
+    assert_eq!(protection.faces, before);
+    check(&protection, &[kept]);
+}

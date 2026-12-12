@@ -121,12 +121,21 @@ fn an_unrepresentable_temporary_support_split_declines_to_the_complete_repair() 
         lineage_support: triangle,
     };
     let protected_faces = [protected_face];
+    let protected_face_set = protected_faces
+        .iter()
+        .map(|face| {
+            let mut face = *face;
+            face.sort_unstable();
+            face
+        })
+        .collect::<std::collections::BTreeSet<_>>();
     let state = ensure_support_triangle_edges_in_place(
         &mut working,
         &pending,
         SupportRefinementContext {
             protected_triangles: &[],
             protected_faces: &protected_faces,
+            protected_face_set: &protected_face_set,
             protected_edges: &[],
             constraint_index: 0,
             refinement_rank: 0,

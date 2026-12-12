@@ -448,6 +448,35 @@ pub(in crate::cdt) fn observed_change_violation(
     options: DelaunayInsertionOptions,
     cancellation: &dyn MeshingCancellationSignal,
 ) -> Result<Option<String>, DelaunayInsertionError> {
+    observed_change_violation_kind(topology, changes, protected_faces, options, cancellation)
+        .map(|violation| violation.map(|(_, reason)| reason))
+}
+
+/// The kind of local admission violation [`observed_change_violation_kind`] finds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::cdt) enum ObservedViolationKind {
+    /// A protected face of a removed cell no longer exists.
+    RemovedProtectedFace,
+    /// An unprotected face separates two regions.
+    RegionProvenance,
+    /// Two neighbors do not share exactly one face.
+    NeighborFace,
+    /// The apex of a neighbor across an unprotected face of a created cell lies strictly inside
+    /// that cell's circumsphere.
+    Circumsphere,
+}
+
+/// [`observed_change_violation`] with the kind of the violation. A `RemovedProtectedFace` or
+/// `Circumsphere` violation also fails the complete constrained-Delaunay validation of the
+/// edited complex under the same protected faces: the validator requires every protected face
+/// and checks the same face with the same exact predicate.
+pub(in crate::cdt) fn observed_change_violation_kind(
+    topology: &TopologyMutation,
+    changes: &crate::cdt::mutation::ObservedCellChanges,
+    protected_faces: &BTreeSet<[StableDigest; 3]>,
+    options: DelaunayInsertionOptions,
+    cancellation: &dyn MeshingCancellationSignal,
+) -> Result<Option<(ObservedViolationKind, String)>, DelaunayInsertionError> {
     use super::topology_access::TetrahedralTopology;
     validate_options(options)?;
     let mut work = InsertionWork::new(options, cancellation);
@@ -462,11 +491,14 @@ pub(in crate::cdt) fn observed_change_violation(
                 face[cursor] = corners[slot];
             }
             if topology.face_incidence(face).is_empty() {
-                return Ok(Some(format!(
-                    "the edit removed protected face {:?}",
-                    face.map(|node| topology.nodes[node as usize]
-                        .coordinates_m
-                        .canonical_value())
+                return Ok(Some((
+                    ObservedViolationKind::RemovedProtectedFace,
+                    format!(
+                        "the edit removed protected face {:?}",
+                        face.map(|node| topology.nodes[node as usize]
+                            .coordinates_m
+                            .canonical_value())
+                    ),
                 )));
             }
         }
@@ -491,9 +523,10 @@ pub(in crate::cdt) fn observed_change_violation(
                 continue;
             }
             if left.region_id != right.region_id {
-                return Ok(Some(
+                return Ok(Some((
+                    ObservedViolationKind::RegionProvenance,
                     "assigned region boundary is missing protected facet provenance".to_owned(),
-                ));
+                )));
             }
             let Some(apex) = right
                 .vertex_indices
@@ -501,9 +534,10 @@ pub(in crate::cdt) fn observed_change_violation(
                 .copied()
                 .find(|vertex| !left.vertex_indices.contains(vertex))
             else {
-                return Ok(Some(
+                return Ok(Some((
+                    ObservedViolationKind::NeighborFace,
                     "neighbors do not share exactly one triangular face".to_owned(),
-                ));
+                )));
             };
             work.predicate()?;
             let points = left
@@ -520,12 +554,15 @@ pub(in crate::cdt) fn observed_change_violation(
                 .map_err(super::predicate_error)?
                 == PredicateSign::Positive
             {
-                return Ok(Some(format!(
-                    "tetrahedron {:?} has neighbor apex {:?} strictly inside its circumsphere",
-                    points.map(|node| node.coordinates_m.canonical_value()),
-                    topology.nodes[apex as usize]
-                        .coordinates_m
-                        .canonical_value(),
+                return Ok(Some((
+                    ObservedViolationKind::Circumsphere,
+                    format!(
+                        "tetrahedron {:?} has neighbor apex {:?} strictly inside its circumsphere",
+                        points.map(|node| node.coordinates_m.canonical_value()),
+                        topology.nodes[apex as usize]
+                            .coordinates_m
+                            .canonical_value(),
+                    ),
                 )));
             }
         }

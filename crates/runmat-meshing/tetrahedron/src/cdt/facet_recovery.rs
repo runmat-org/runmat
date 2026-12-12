@@ -22,12 +22,12 @@ mod working;
 use crate::cdt::insertion::topology_access::TetrahedralTopology;
 pub(super) use execution::construct_delaunay_facet_recovery;
 use execution::support_edge_exists;
-use protection::FacetProtection;
+use protection::{CappedFaces, FacetProtection};
 use working::FacetRecoveryWorking;
 
 use cavity::{
     try_recover_facet_patch_in_place, try_recover_facet_with_cavity,
-    try_recover_facet_with_cavity_in_place,
+    try_recover_facet_with_cavity_in_place, InPlaceCavity, PatchAdmission,
 };
 use flip::try_recover_facet_with_local_edge_flip;
 use support::facet_support_on;
