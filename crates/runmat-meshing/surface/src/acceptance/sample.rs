@@ -66,8 +66,9 @@ pub(crate) fn sample_exact_face_mesh_in_parameterization(
     quality: SurfaceQualityTargets,
     options: ExactFaceAcceptanceOptions,
     parameterization: &ExactFaceChartParameterization,
+    reuse: Option<&super::TriangleAcceptanceMemo<'_>>,
 ) -> Result<ExactFaceAcceptanceReport, ExactFaceAcceptanceError> {
-    sample(mesh, context, quality, options, parameterization)
+    sample_reusing(mesh, context, quality, options, parameterization, reuse)
 }
 
 pub(crate) fn validate_exact_face_acceptance_in_parameterization(
@@ -96,6 +97,21 @@ fn sample(
     quality: SurfaceQualityTargets,
     options: ExactFaceAcceptanceOptions,
     parameterization: &ExactFaceChartParameterization,
+) -> Result<ExactFaceAcceptanceReport, ExactFaceAcceptanceError> {
+    sample_reusing(mesh, context, quality, options, parameterization, None)
+}
+
+/// [`sample`], replaying the stored result of each triangle `reuse` already sampled. A replay
+/// consumes the triangle's sample count and observes its maxima at the face level; because
+/// [`SampleMaximum`] keeps the first strictly greater value, that matches observing each of
+/// the triangle's samples in turn, and the report equals a fresh sampling.
+fn sample_reusing(
+    mesh: ExactFaceRefinedMeshView<'_>,
+    context: ExactFaceRefinementContext<'_>,
+    quality: SurfaceQualityTargets,
+    options: ExactFaceAcceptanceOptions,
+    parameterization: &ExactFaceChartParameterization,
+    reuse: Option<&super::TriangleAcceptanceMemo<'_>>,
 ) -> Result<ExactFaceAcceptanceReport, ExactFaceAcceptanceError> {
     validate_inputs(mesh, quality, options)?;
     // Reject an impossible work envelope before independent geometry evaluation
@@ -137,6 +153,24 @@ fn sample(
             .triangle
             .vertex_indices
             .map(|index| &mesh.geometry.vertices[index as usize]);
+        let key = reuse.map(|_| super::reuse::TriangleKey::new(evidence, corners));
+        if let Some(stored) = reuse
+            .zip(key.as_ref())
+            .and_then(|(memo, key)| memo.get(key))
+        {
+            budget.consume_many(stored.sample_count)?;
+            face_chordal.observe(stored.chordal_m, stored.chordal_uv);
+            face_normal.observe(stored.normal_rad, stored.normal_uv);
+            triangle_reports.push(ExactFaceTriangleAcceptance {
+                triangle: evidence.triangle,
+                sample_count: stored.sample_count,
+                maximum_chordal_deviation_m: runmat_types::physical::Length::new(stored.chordal_m),
+                maximum_chordal_deviation_uv: stored.chordal_uv,
+                maximum_normal_deviation_rad: stored.normal_rad,
+                maximum_normal_deviation_uv: stored.normal_uv,
+            });
+            continue;
+        }
         let original_uv = corners.map(|corner| corner.evaluation.uv);
         let original_points = corners.map(|corner| corner.point_m);
         let before = budget.consumed;
@@ -224,6 +258,18 @@ fn sample(
                     cells.push((child, depth + 1));
                 }
             }
+        }
+        if let Some((memo, key)) = reuse.zip(key) {
+            memo.insert(
+                key,
+                super::reuse::TriangleSamples {
+                    sample_count: budget.consumed - before,
+                    chordal_m: triangle_chordal.value,
+                    chordal_uv: triangle_chordal.uv,
+                    normal_rad: triangle_normal.value,
+                    normal_uv: triangle_normal.uv,
+                },
+            );
         }
         triangle_reports.push(ExactFaceTriangleAcceptance {
             triangle: evidence.triangle,
@@ -456,7 +502,11 @@ impl<'a> SampleBudget<'a> {
     }
 
     fn consume(&mut self) -> Result<(), ExactFaceAcceptanceError> {
-        self.consumed = self.consumed.checked_add(1).ok_or_else(|| {
+        self.consume_many(1)
+    }
+
+    fn consume_many(&mut self, count: u64) -> Result<(), ExactFaceAcceptanceError> {
+        self.consumed = self.consumed.checked_add(count).ok_or_else(|| {
             error(
                 self.mesh,
                 ExactFaceAcceptanceErrorKind::ResourceLimit,

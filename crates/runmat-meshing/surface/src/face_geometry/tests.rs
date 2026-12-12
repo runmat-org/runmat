@@ -1,3 +1,4 @@
+mod acceptance_reuse;
 mod acceptance_work;
 mod realization;
 mod storage;

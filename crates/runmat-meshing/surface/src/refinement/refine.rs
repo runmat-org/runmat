@@ -104,6 +104,11 @@ pub(crate) fn refine_exact_face_domain_until_blocked(
         metric_field: Some(&*field),
         ..context
     };
+    // Each time refinement runs out of other candidates it samples the whole face, but only the
+    // triangles around its insertions changed; the others replay their earlier samples. Only
+    // this loop reads the memo: published acceptance and the join resample afresh.
+    let triangle_acceptance =
+        crate::acceptance::TriangleAcceptanceMemo::new(context.geometry_control);
     let mut current = initial.clone();
     let mut insertion_count = 0u32;
     let mut chart_cut_split_count = 0u32;
@@ -220,6 +225,7 @@ pub(crate) fn refine_exact_face_domain_until_blocked(
                 policy.quality,
                 policy.acceptance,
                 domain.parameterization(),
+                Some(&triangle_acceptance),
             )
             .map_err(map_acceptance)?;
             for (triangle_index, triangle) in report.triangles.iter().enumerate() {
