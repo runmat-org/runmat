@@ -127,6 +127,7 @@ pub(crate) async fn execute_local_study_geometry(
         .worker_scratch_bytes
         .max(meshing_ceilings.maximum_scratch_bytes);
     let meshing_cpu_millicores = config.worker_cpu_millicores;
+    meshing_session_capacity(&mut config, crate::machine_capacity::fea_cpu_millicores());
     config.enable_exact_meshing(
         &output.document,
         &meshing_request,
@@ -214,6 +215,24 @@ pub(crate) async fn execute_local_study_geometry(
     })
 }
 
+/// Sizes the meshing session's pool to the run's admitted CPU: curve and surface partitions are
+/// single-core tasks, so the session runs one per admitted core. The study's own worker count
+/// still bounds the analysis session (`analysis_config`), and each partition's memory share comes
+/// from the meshing DAG.
+fn meshing_session_capacity(
+    config: &mut crate::NativeExecutionConfig,
+    admitted_cpu_millicores: u32,
+) {
+    let admitted = config
+        .local_cpu_capacity_millicores
+        .map_or(admitted_cpu_millicores, |capacity| {
+            capacity.min(admitted_cpu_millicores)
+        })
+        .max(config.worker_cpu_millicores);
+    config.local_cpu_capacity_millicores = Some(admitted);
+    config.max_workers = config.max_workers.max(admitted / 1000).max(1);
+}
+
 fn materialization_output_root(
     response: ProgramExecutionResponse,
 ) -> NativeExecutionResult<runmat_execution::value::ValueRef> {
@@ -238,4 +257,35 @@ fn materialization_output_root(
 
 fn protocol(error: impl std::fmt::Display) -> NativeExecutionError {
     NativeExecutionError::Protocol(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::meshing_session_capacity;
+
+    #[test]
+    fn the_meshing_session_runs_one_partition_per_admitted_core() {
+        let mut config = crate::NativeExecutionConfig::for_current_executable().unwrap();
+        // A study with one four-thread worker, admitted sixteen cores on a 32-core host.
+        config.max_workers = 1;
+        config.worker_cpu_millicores = 4_000;
+        config.local_cpu_capacity_millicores = Some(32_000);
+        meshing_session_capacity(&mut config, 16_000);
+        assert_eq!(config.max_workers, 16);
+        assert_eq!(config.local_cpu_capacity_millicores, Some(16_000));
+
+        // The host bounds an admission larger than itself.
+        config.max_workers = 1;
+        config.local_cpu_capacity_millicores = Some(8_000);
+        meshing_session_capacity(&mut config, 16_000);
+        assert_eq!(config.max_workers, 8);
+        assert_eq!(config.local_cpu_capacity_millicores, Some(8_000));
+
+        // The study's own worker still fits: its tetrahedralization reserves the worker's CPU.
+        config.max_workers = 1;
+        config.local_cpu_capacity_millicores = Some(32_000);
+        meshing_session_capacity(&mut config, 2_000);
+        assert_eq!(config.local_cpu_capacity_millicores, Some(4_000));
+        assert_eq!(config.max_workers, 4);
+    }
 }

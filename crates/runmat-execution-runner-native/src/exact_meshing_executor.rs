@@ -277,6 +277,12 @@ impl CacheExport for NativeExactMeshingExecutor<'_> {
 }
 
 impl ExactMeshingDagExecutor for NativeExactMeshingExecutor<'_> {
+    /// Curve and surface partitions reserve one core each (`stage_cpu_millicores`), so the
+    /// session's pool runs one per single-core slot.
+    fn concurrent_partitions(&self) -> u32 {
+        self.session.concurrent_single_core_tasks()
+    }
+
     async fn execute_stage<'a>(
         &'a mut self,
         stage: &'a PlannedMeshingStage,

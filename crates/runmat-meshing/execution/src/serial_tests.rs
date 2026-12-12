@@ -41,6 +41,7 @@ use super::{
 };
 
 mod chunk_admission;
+mod partition_share;
 mod reuse;
 mod surface_restart;
 mod volume;

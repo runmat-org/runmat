@@ -125,6 +125,11 @@ impl NativeProgramSession {
         })
     }
 
+    /// Single-core tasks this session's pool runs at the same time.
+    pub(crate) fn concurrent_single_core_tasks(&self) -> u32 {
+        self.driver.concurrent_single_core_tasks()
+    }
+
     /// The host's live progress observer for FEA work in this session.
     pub(crate) fn progress_observer(&self) -> &crate::local_progress::ProgressObserverSlot {
         &self.progress_observer

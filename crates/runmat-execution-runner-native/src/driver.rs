@@ -255,6 +255,21 @@ impl LocalDriver {
         self.config.max_workers
     }
 
+    /// Single-core tasks this driver's pool runs at the same time: one per worker slot, bounded
+    /// by the pool's CPU inventory (`native_pool::register_with_inventory`).
+    pub(crate) fn concurrent_single_core_tasks(&self) -> u32 {
+        let slot_cpu = u64::from(self.config.max_workers)
+            .saturating_mul(u64::from(self.config.worker_cpu_millicores));
+        let pool_cpu = self
+            .config
+            .local_cpu_capacity_millicores
+            .map_or(slot_cpu, |capacity| slot_cpu.min(u64::from(capacity)));
+        u32::try_from(pool_cpu / 1000)
+            .unwrap_or(u32::MAX)
+            .min(self.config.max_workers)
+            .max(1)
+    }
+
     pub(crate) fn active_workers(&self) -> NativeExecutionResult<u32> {
         let driver = self.driver.lock().expect("local driver poisoned");
         let pool = driver
@@ -1616,6 +1631,8 @@ mod task_completion_tests {
         )
         .unwrap();
         assert_eq!(driver.active_workers().unwrap(), 3);
+        // Three one-core slots run three single-core meshing partitions at once.
+        assert_eq!(driver.concurrent_single_core_tasks(), 3);
         driver.fail_next_checkpoint_for_test();
         assert!(driver.resize_pool(Some(1)).is_err());
         assert_eq!(driver.active_workers().unwrap(), 3);

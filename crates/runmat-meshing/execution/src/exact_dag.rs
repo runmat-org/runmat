@@ -56,6 +56,16 @@ impl PlannedMeshingStage {
         &self.input_roots
     }
 
+    /// The same stage under other execution ceilings. Ceilings are outside the stage's
+    /// identity: they decide whether the stage completes, never what it produces.
+    pub fn with_ceilings(
+        mut self,
+        ceilings: runmat_meshing_core::MeshingExecutionCeilings,
+    ) -> Self {
+        self.host.ceilings = ceilings;
+        self
+    }
+
     pub fn prepare_invocation(
         &self,
         revision: ProgramRevision,
@@ -94,6 +104,10 @@ pub struct ExactMeshingDagPlanner {
     seed: MeshingHostWorkload,
     geometry_root: ValueRef,
     context: ExactDagContext,
+    /// Partition tasks of one pass the executor runs at the same time. Each partition of a pass
+    /// is planned with an equal share of the run's memory ceiling across that many tasks, so
+    /// concurrent partitions together hold no more than the run's budget.
+    concurrent_partitions: u32,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -239,7 +253,27 @@ impl ExactMeshingDagPlanner {
             seed: seed.clone(),
             geometry_root,
             context,
+            concurrent_partitions: 1,
         })
+    }
+
+    /// Plans every later pass for an executor that runs `concurrent_partitions` partition tasks
+    /// at the same time (at least one). The plan's stages, inputs and results are unchanged; only
+    /// each partition's share of the run's memory ceiling depends on it.
+    pub fn with_concurrent_partitions(mut self, concurrent_partitions: u32) -> Self {
+        self.concurrent_partitions = concurrent_partitions.max(1);
+        self
+    }
+
+    /// The memory ceilings of one partition of a pass with `partitions` partitions.
+    fn partition_ceilings(
+        &self,
+        partitions: usize,
+    ) -> runmat_meshing_core::MeshingExecutionCeilings {
+        let concurrent = u32::try_from(partitions)
+            .unwrap_or(u32::MAX)
+            .min(self.concurrent_partitions);
+        self.seed.ceilings.memory_share(concurrent)
     }
 
     pub fn begin_surface_pass(
@@ -259,6 +293,7 @@ impl ExactMeshingDagPlanner {
     ) -> MeshingExecutionResult<ExactCurvePassPlan> {
         let descriptors = curve_partition_descriptors(topology, preferred_edges_per_partition)
             .map_err(|error| invalid(error.to_string()))?;
+        let ceilings = self.partition_ceilings(descriptors.len());
         let partitions = descriptors
             .into_iter()
             .map(|partition| {
@@ -267,6 +302,7 @@ impl ExactMeshingDagPlanner {
                     partition,
                     vec![self.geometry_root.clone()],
                 )
+                .map(|stage| stage.with_ceilings(ceilings))
             })
             .collect::<MeshingExecutionResult<Vec<_>>>()?;
         Ok(ExactCurvePassPlan {
@@ -394,6 +430,7 @@ impl ExactMeshingDagPlanner {
     ) -> MeshingExecutionResult<ExactSurfacePassPlan> {
         let descriptors = face_partition_descriptors(topology, preferred_faces_per_partition)
             .map_err(|error| invalid(error.to_string()))?;
+        let ceilings = self.partition_ceilings(descriptors.len());
         let partitions = descriptors
             .into_iter()
             .map(|partition| {
@@ -402,6 +439,7 @@ impl ExactMeshingDagPlanner {
                     partition,
                     vec![self.geometry_root.clone(), curve_root.clone()],
                 )
+                .map(|stage| stage.with_ceilings(ceilings))
             })
             .collect::<MeshingExecutionResult<Vec<_>>>()?;
         Ok(ExactSurfacePassPlan {

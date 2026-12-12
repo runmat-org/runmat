@@ -25,6 +25,7 @@ pub(super) async fn execute_surface_dag<E: ExactMeshingDagExecutor>(
         let partition_roots = execute_partitions(
             executor,
             pass.partitions(),
+            run.ceilings,
             run.program_revision.clone(),
             run.inventory_limits,
             observations,

@@ -310,6 +310,19 @@ impl MeshingExecutionCeilings {
         }
     }
 
+    /// Ceilings for one of `concurrent_tasks` tasks that run at the same time under these
+    /// ceilings: each task gets an equal share of the resident memory, so together they hold no
+    /// more than the run was admitted. Scratch, artifact, wall-time, search-work and iteration
+    /// ceilings bound each task separately and stay unchanged. Zero or one task keeps the whole
+    /// budget.
+    pub fn memory_share(self, concurrent_tasks: u32) -> Self {
+        let tasks = u64::from(concurrent_tasks.max(1));
+        Self {
+            maximum_memory_bytes: (self.maximum_memory_bytes / tasks).max(1),
+            ..self
+        }
+    }
+
     pub fn validate(&self) -> Result<(), MeshingContractError> {
         if [
             self.maximum_memory_bytes,

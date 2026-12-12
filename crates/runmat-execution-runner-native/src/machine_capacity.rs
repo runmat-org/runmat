@@ -132,7 +132,7 @@ pub(super) fn study_allocation(workers: u32, explicit_threads: Option<u32>) -> R
 
 /// Numerical defaults fit both this machine and the original admitted FEA root.
 /// This is a planning ceiling, not a mutation of an authored CPU/thread request.
-fn fea_cpu_millicores() -> u32 {
+pub(crate) fn fea_cpu_millicores() -> u32 {
     admitted_capacity(
         cpu_millicores(),
         runmat_runtime::analysis::fea_run_admission::current_fea_cpu_capacity_millicores(),

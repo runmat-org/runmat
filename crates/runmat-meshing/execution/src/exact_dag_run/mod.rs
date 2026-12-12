@@ -194,13 +194,15 @@ pub async fn execute_exact_meshing_dag_async<E: ExactMeshingDagExecutor>(
         run.ceilings,
         run.artifact_access.clone(),
         run.capability_cohort.clone(),
-    )?;
+    )?
+    .with_concurrent_partitions(executor.concurrent_partitions());
     let topology = &run.geometry.geometry_objects().topology;
     let curve_pass = planner.initial_curve_pass(topology, run.preferred_edges_per_partition)?;
     let mut observations = Vec::new();
     let curve_partitions = execute_partitions(
         executor,
         curve_pass.partitions(),
+        run.ceilings,
         run.program_revision.clone(),
         run.inventory_limits,
         &mut observations,
@@ -228,14 +230,33 @@ pub async fn execute_exact_meshing_dag_async<E: ExactMeshingDagExecutor>(
     terminal::execute_terminal_dag(executor, &planner, &run, surface, observations, started).await
 }
 
+/// Runs one partition batch and admits its results in partition order.
+///
+/// Partitions planned with a share of the run's memory ceiling run concurrently. When one of
+/// them exceeds its share, the whole batch runs again with the run's full ceiling; the executor's
+/// pool then admits those tasks one at a time. Ceilings never change what a stage produces, so
+/// both paths publish the same results.
 async fn execute_partitions<E: ExactMeshingDagExecutor>(
     executor: &mut E,
     stages: &[crate::PlannedMeshingStage],
+    run_ceilings: runmat_meshing_core::MeshingExecutionCeilings,
     revision: ProgramRevision,
     limits: ObjectInventoryLimits,
     observations: &mut Vec<runmat_meshing_core::MeshingStageEvidence>,
 ) -> Result<Vec<runmat_execution::value::ValueRef>, ExactMeshingDagRunError> {
-    let successes = executor.execute_stages(stages, revision).await?;
+    let whole_budget;
+    let (stages, successes) = match executor.execute_stages(stages, revision.clone()).await {
+        Ok(successes) => (stages, successes),
+        Err(error) if exceeded_memory_share(&error, stages, run_ceilings) => {
+            whole_budget = stages
+                .iter()
+                .map(|stage| stage.clone().with_ceilings(run_ceilings))
+                .collect::<Vec<_>>();
+            let successes = executor.execute_stages(&whole_budget, revision).await?;
+            (whole_budget.as_slice(), successes)
+        }
+        Err(error) => return Err(error.into()),
+    };
     if successes.len() != stages.len() {
         return Err(crate::MeshingExecutionError::Invalid(
             "meshing executor returned the wrong partition result count".into(),
@@ -251,6 +272,20 @@ async fn execute_partitions<E: ExactMeshingDagExecutor>(
             Ok(completed.root)
         })
         .collect()
+}
+
+/// Whether `error` is a partition exceeding the memory share it was planned with, below the
+/// run's whole memory ceiling.
+fn exceeded_memory_share(
+    error: &MeshingStageExecutionError,
+    stages: &[crate::PlannedMeshingStage],
+    run_ceilings: runmat_meshing_core::MeshingExecutionCeilings,
+) -> bool {
+    error.failure().is_some_and(|failure| {
+        failure.category == runmat_meshing_core::MeshingFailureCategory::MemoryBudgetExceeded
+    }) && stages
+        .iter()
+        .any(|stage| stage.host().ceilings.maximum_memory_bytes < run_ceilings.maximum_memory_bytes)
 }
 
 fn validate_run(run: &ExactMeshingDagRun<'_>) -> Result<(), ExactMeshingDagRunError> {

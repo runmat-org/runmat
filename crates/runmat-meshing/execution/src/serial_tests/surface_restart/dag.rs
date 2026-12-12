@@ -74,6 +74,74 @@ fn exact_meshing_dag_plans_initial_curve_batches_and_an_order_independent_join()
 }
 
 #[test]
+fn concurrent_partitions_share_the_run_memory_ceiling() {
+    let fixture = Fixture::with_exact_tetrahedron_curve_partition();
+    let exact_root = root(&fixture.program.arguments[1]);
+    let exact = import_exact_geometry_input(
+        &fixture.store,
+        fixture.host.geometry_document.clone().unwrap(),
+        &exact_root,
+        fixture.host.artifact_access.clone(),
+        ObjectInventoryLimits::default(),
+    )
+    .unwrap();
+    let topology = &exact.geometry_objects().topology;
+    let serial =
+        crate::ExactMeshingDagPlanner::from_exact_host(&fixture.host, exact_root.clone()).unwrap();
+    let concurrent = serial.clone().with_concurrent_partitions(8);
+    let run_memory = fixture.host.ceilings.maximum_memory_bytes;
+    let serial_pass = serial.initial_curve_pass(topology, 3).unwrap();
+    let pass = concurrent.initial_curve_pass(topology, 3).unwrap();
+    // Two partitions run at once, so each holds half the run's memory; nothing else changes.
+    assert_eq!(pass.partitions().len(), 2);
+    for (stage, serial_stage) in pass.partitions().iter().zip(serial_pass.partitions()) {
+        assert_eq!(serial_stage.host().ceilings, fixture.host.ceilings);
+        assert_eq!(stage.host().ceilings.maximum_memory_bytes, run_memory / 2);
+        assert_eq!(
+            stage.host().ceilings,
+            fixture.host.ceilings.memory_share(2),
+            "only the memory ceiling is shared"
+        );
+        assert_eq!(stage.host().workload, serial_stage.host().workload);
+        assert_eq!(
+            stage.host().stage_identity,
+            serial_stage.host().stage_identity
+        );
+        assert_eq!(stage.input_roots(), serial_stage.input_roots());
+    }
+
+    // A surface pass over the published curve root shares the memory the same way.
+    let (fixture, curve_host, exact_root, initial_curve) =
+        execute_curve_pipeline_from(Fixture::with_exact_tetrahedron_curve_partition());
+    let exact = import_exact_geometry_input(
+        &fixture.store,
+        curve_host.geometry_document.clone().unwrap(),
+        &exact_root,
+        curve_host.artifact_access.clone(),
+        ObjectInventoryLimits::default(),
+    )
+    .unwrap();
+    let run_memory = curve_host.ceilings.maximum_memory_bytes;
+    let surface = crate::ExactMeshingDagPlanner::from_exact_host(&curve_host, exact_root)
+        .unwrap()
+        .with_concurrent_partitions(8)
+        .begin_surface_pass(
+            &exact.geometry_objects().topology,
+            root(initial_curve.publication().root_output()),
+            1,
+        )
+        .unwrap();
+    let faces = surface.partitions().len() as u64;
+    assert!(faces > 1);
+    for stage in surface.partitions() {
+        assert_eq!(
+            stage.host().ceilings.maximum_memory_bytes,
+            run_memory / faces.min(8)
+        );
+    }
+}
+
+#[test]
 fn exact_meshing_dag_product_boundary_rejects_mismatched_authority_and_tolerance() {
     let fixture = Fixture::with_exact_tetrahedron_curve_partition();
     let exact_root = root(&fixture.program.arguments[1]);

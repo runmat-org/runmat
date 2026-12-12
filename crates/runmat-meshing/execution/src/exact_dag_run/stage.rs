@@ -34,6 +34,13 @@ impl MeshingStageExecutionError {
 }
 
 pub trait ExactMeshingDagExecutor: CacheImport + CacheExport {
+    /// Partition tasks of one batch this executor runs at the same time. The DAG plans each
+    /// partition with an equal share of the run's memory ceiling across that many tasks. The
+    /// default suits executors that run a batch one stage at a time.
+    fn concurrent_partitions(&self) -> u32 {
+        1
+    }
+
     fn execute_stage<'a>(
         &'a mut self,
         stage: &'a PlannedMeshingStage,
