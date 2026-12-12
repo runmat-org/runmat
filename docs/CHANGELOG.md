@@ -12,31 +12,31 @@ RunMat 0.7.4 fixes problems found in 0.7.3: quadratic meshes that failed after a
 
 #### Fixed
 
-* Fixed quadratic (`order = quadratic`) volume meshes failing with `QualityTargetUnreachable` and a shape target of `0.9999999999999998`. Once one study in a session hit its simulation allowance at the wrong moment, every later quadratic mesh in that session failed, including the tuning-fork example. The mesher's element-shape floor is now derived independently of any run's allowance.
-* A quadratic mesh that runs out of simulation allowance while it curves its elements now reports the allowance, in place of thousands of invalid elements.
-* Fixed a study run with a relative path from outside a project (`runmat run simulation/arm_landing.fea`) placing no parts when its assembly imports parts from a sibling folder (`../parts/arm.part`). Relative study paths now resolve against the current folder.
-* Fixed Desktop refusing a study in a project subfolder that imports from the project root (`../materials.module`) with "source path escapes the declared source root". A study with no resolved project is now read from the folder that holds the nearest `runmat.toml`, as the editor and the command line read it. An import that climbs above the project folder is still refused.
-* Fixed linear buckling studies spending most of their run checking stiffness-matrix symmetry. The column-buckling example now finishes in under two minutes; in 0.7.3 it ran for more than 30 minutes. The load factor is unchanged.
+* Quadratic meshes work again. In 0.7.3, once one study in a session ran short of its simulation allowance, every later study in that session using quadratic elements (`order = quadratic`) failed to mesh with `QualityTargetUnreachable`. Meshing no longer depends on the allowance.
+* When a quadratic mesh runs out of simulation allowance part-way, the run now says the allowance ran out, instead of reporting thousands of invalid elements.
+* Studies run from outside their project find their imported parts again. `runmat run simulation/arm_landing.fea` placed no parts when the assembly imported them from a sibling folder (`../parts/arm.part`).
+* Desktop runs studies in a project subfolder that import from the project root (`../materials.module`). 0.7.3 refused them with "source path escapes the declared source root". Imports that reach outside the project folder are still refused.
+* Linear buckling studies are much faster. The column-buckling example finishes in under two minutes, down from more than 30 in 0.7.3, with the same result.
 
 ### Command Line
 
 #### Fixed
 
-* `runmat login` without `--org` now clears a saved organization that the new sign-in doesn't belong to, and says so. Use `runmat org list` to see your organizations and `runmat login --org <id>` to choose one.
-* A simulation run refused because you aren't a member of the selected organization now reports `RM.FEA.OrganizationForbidden` with how to choose another organization, in place of `RM.FEA.LeaseInvalid` ("authorization needs refreshing").
-* The Windows command line now ships OpenCASCADE 7.8.1, the version the macOS and Linux builds ship and the simulation qualification ran on.
+* `runmat login` without `--org` now drops a saved organization you no longer belong to, and tells you. `runmat org list` shows your organizations, and `runmat login --org <id>` picks one.
+* When a simulation run is refused because you aren't a member of the selected organization, the error now says so (`RM.FEA.OrganizationForbidden`) and how to pick another organization, instead of "authorization needs refreshing".
+* The Windows command line now uses OpenCASCADE 7.8.1, the same version as macOS and Linux and the one simulation results are validated on.
 
 ### Desktop
 
 #### Fixed
 
-* A study whose source check fails now shows the check's first error in the run panel, in place of "no runnable roots".
-* When the agent writes a materials module and then the part that uses it, the editor ends on the part.
-* Desktop builds now bundle OpenCASCADE 7.8.1, the version the command line ships and the simulation qualification ran on. Desktop 0.7.3 bundled a newer OpenCASCADE.
+* When a study's check fails, the run panel shows the first error instead of "no runnable roots".
+* When the agent writes a materials module and then the part that uses it, the editor now opens the part.
+* Desktop now uses OpenCASCADE 7.8.1, the same version as the command line. 0.7.3 used a newer version that simulation hadn't been validated on.
 
 ### Documentation
 
-* Five design-language examples in the MCAD and RML docs that did not parse on their own now do.
+* Five examples in the Mechanical CAD and model-language docs that didn't parse when copied on their own now do.
 
 ## v0.7.3 - December 2026
 
