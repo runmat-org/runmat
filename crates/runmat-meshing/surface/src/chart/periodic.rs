@@ -112,6 +112,17 @@ fn build_without_validation(
     }
     let chart_id = chart_id(&source.source_face_id, 0);
     let zero_winding = windings.iter().all(|winding| *winding == [0, 0]);
+    if zero_winding {
+        for (wire, axis, shift) in align_inner_loops_with_outer_loop(&mut boundary, periodicity) {
+            tracing::debug!(
+                face = ?source.source_face_id,
+                wire = ?wire,
+                axis,
+                periods = shift,
+                "face chart moved an inner loop into the outer loop's parameter copy"
+            );
+        }
+    }
     let (mut parameterization, mut pslg) = if face.has_singularity && zero_winding {
         let parameterization = build_singular_parameterization(
             &mut boundary,
@@ -274,6 +285,60 @@ fn canonicalize_coordinate(coordinate: f64, quantum: f64) -> f64 {
     } else {
         canonical
     }
+}
+
+/// Moves each inner loop by whole periods so it lies in the same parameter copy as the outer
+/// loop.
+///
+/// Every loop is lifted from its own first node, so a hole whose pcurves OCCT reports in a
+/// different period copy than the outer wire (for example a hole at u = 0.3 on a cylinder whose
+/// outer wire starts on the u = 2 pi seam image) lands one period away from the outer loop in
+/// the chart. Its segments then sit on the triangulation's convex hull and carving reports that
+/// the hole boundary does not separate two components. With zero winding the outer loop spans at
+/// most one period on each periodic axis, so the copy of a hole nearest the outer loop's center
+/// is the only one inside it. Loops already in the outer loop's copy are left untouched.
+fn align_inner_loops_with_outer_loop(
+    boundary: &mut ExactFaceBoundary,
+    periodicity: [Option<f64>; 2],
+) -> Vec<(runmat_geometry_core::PersistentEntityId, usize, f64)> {
+    let mut moved = Vec::new();
+    for (axis, period) in periodicity.into_iter().enumerate() {
+        let Some(period) = period else {
+            continue;
+        };
+        let Some(outer_center) = loop_center(&boundary.outer_loop, axis) else {
+            continue;
+        };
+        for inner in &mut boundary.inner_loops {
+            let Some(inner_center) = loop_center(inner, axis) else {
+                continue;
+            };
+            let shift = ((outer_center - inner_center) / period).round();
+            if shift == 0.0 || !shift.is_finite() {
+                continue;
+            }
+            for segment in &mut inner.segments {
+                for uv in &mut segment.node_uv {
+                    uv[axis] += shift * period;
+                }
+            }
+            moved.push((inner.source_wire_id.clone(), axis, shift));
+        }
+    }
+    moved
+}
+
+/// Midpoint of a loop's node coordinates on one parameter axis.
+fn loop_center(loop_boundary: &ExactFaceBoundaryLoop, axis: usize) -> Option<f64> {
+    let (minimum, maximum) = loop_boundary
+        .segments
+        .iter()
+        .flat_map(|segment| segment.node_uv)
+        .map(|uv| uv[axis])
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
+            (low.min(value), high.max(value))
+        });
+    (minimum.is_finite() && maximum.is_finite()).then_some(0.5 * (minimum + maximum))
 }
 
 struct LoopLiftContext<'a, Evaluator: ?Sized> {

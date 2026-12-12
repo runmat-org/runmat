@@ -835,6 +835,117 @@ fn periodic_seam_images_lift_into_one_canonical_chart() {
     );
 }
 
+/// A hole whose pcurves OCCT reports one period away from the outer wire (here at u near
+/// 2 pi on a cylinder whose outer wire spans u in [-1.2, 1.2]) must be carved as a hole. Before
+/// the chart moved inner loops into the outer loop's parameter copy, the hole's segments lay on
+/// the convex hull and carving failed with "hole boundary segment does not separate two
+/// constrained components" (paddle-flow-switch).
+#[test]
+fn periodic_hole_in_another_parameter_copy_is_carved_inside_the_outer_loop() {
+    let (document, mut topology, mut registry) = runmat_geometry_fixtures::exact_circle();
+    topology.faces[0].periodic_u = true;
+    registry.surfaces[0].implementation = ExactSurfaceImplementation::Portable {
+        definition: ExactSurfaceDefinition::Cylinder {
+            origin_m:
+                runmat_types::physical::Quantity::<runmat_types::physical::kind::Position, _>::new(
+                    [0.0; 3],
+                ),
+            x_axis: [1.0, 0.0, 0.0],
+            y_axis: [0.0, 1.0, 0.0],
+            axis_m_per_v: [0.0, 0.0, 1.0],
+            radius_m: runmat_types::physical::Length::new(1.0),
+            domains: [
+                range(-std::f64::consts::PI, std::f64::consts::PI),
+                range(-2.0, 2.0),
+            ],
+        },
+    };
+    let GeometryModel::ExactBRep { model } = &document.model else {
+        panic!("fixture must be exact")
+    };
+    let evaluator = PortableExactEvaluator::new(&registry, &topology, model).unwrap();
+    let face_with_hole_at = |hole_u: f64| {
+        let mut face = boundary(
+            &topology,
+            [[-1.2, 0.0], [1.2, 0.0], [1.2, 1.0], [-1.2, 1.0]],
+        );
+        let mut inner = boundary(
+            &topology,
+            [
+                [hole_u - 0.3, 0.3],
+                [hole_u - 0.3, 0.7],
+                [hole_u + 0.3, 0.7],
+                [hole_u + 0.3, 0.3],
+            ],
+        )
+        .outer_loop;
+        inner.source_wire_id = entity(PersistentEntityKind::Wire, "inner-wire");
+        inner.orientation = TopologicalOrientation::Reversed;
+        for (index, segment) in inner.segments.iter_mut().enumerate() {
+            segment.node_ids = [node(index as u8 + 5), node((index as u8 + 1) % 4 + 5)];
+        }
+        face.inner_loops.push(inner);
+        face
+    };
+    let context = ExactFaceChartDelaunayContext {
+        topology: &topology,
+        evaluator: &evaluator,
+        geometry_control: &Control,
+        cancellation: &NeverCancelled,
+    };
+    let carve = |face: &ExactFaceBoundary| {
+        let charts = build_exact_face_charts(
+            face,
+            &topology,
+            &evaluator,
+            &Control,
+            ExactFaceChartOptions::default(),
+        )
+        .unwrap();
+        let triangulations = triangulate_exact_face_charts(
+            &charts,
+            face,
+            context,
+            ExactFaceChartOptions::default(),
+            crate::ExactFaceDelaunayOptions::default(),
+        )
+        .unwrap();
+        let domains = recover_exact_face_chart_domains(
+            &triangulations,
+            &charts,
+            face,
+            context,
+            ExactFaceChartOptions::default(),
+            crate::ExactFaceDelaunayOptions::default(),
+        )
+        .unwrap();
+        (charts, domains)
+    };
+
+    let (reference_charts, reference_domains) = carve(&face_with_hole_at(0.0));
+    for period_copy in [-1.0, 1.0, 2.0] {
+        let face = face_with_hole_at(period_copy * std::f64::consts::TAU);
+        let (charts, domains) = carve(&face);
+        assert!(domains[0].trimmed.removed_hole_triangle_count > 0);
+        assert_eq!(
+            domains[0].trimmed.removed_hole_triangle_count,
+            reference_domains[0].trimmed.removed_hole_triangle_count
+        );
+        assert_eq!(
+            domains[0].trimmed.triangles.len(),
+            reference_domains[0].trimmed.triangles.len()
+        );
+        let vertices = &charts.charts[0].pslg.vertices;
+        let reference = &reference_charts.charts[0].pslg.vertices;
+        assert_eq!(vertices.len(), reference.len());
+        for (vertex, expected) in vertices.iter().zip(reference) {
+            for axis in 0..2 {
+                assert!((vertex.uv[axis] - expected.uv[axis]).abs() < 1.0e-9);
+            }
+        }
+    }
+}
+
 #[test]
 fn nonperiodic_chart_is_identity_and_tamper_evident() {
     let (document, topology, registry) = runmat_geometry_fixtures::exact_circle();
