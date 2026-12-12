@@ -32,6 +32,7 @@ struct PreparedSolveSettings<'a> {
     plan: LocalExecutionPlan,
     admission: Option<&'a SolverAdmissionResourcePolicy>,
     relative_tolerance: f64,
+    multigrid: shared_sparse::MultigridLayout<'a>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -136,6 +137,7 @@ pub fn solve_linear_system_with_execution(
         None,
         None,
         None,
+        shared_sparse::MultigridLayout::SCALAR,
     )
 }
 
@@ -149,6 +151,7 @@ pub(crate) fn solve_linear_system_with_execution_admitted(
     admission: Option<&SolverAdmissionResourcePolicy>,
     planned_reduced_support: Option<&crate::algebra::SparsePattern>,
     preparation: Option<&mut crate::algebra::LinearPreparationReuse>,
+    multigrid: shared_sparse::MultigridLayout<'_>,
 ) -> Result<LinearSolveResult, ScopedSpmvError> {
     input::solve_structural_system_with_execution(
         &input::StructuralLinearSystemView {
@@ -162,6 +165,7 @@ pub(crate) fn solve_linear_system_with_execution_admitted(
         plan,
         admission,
         preparation,
+        multigrid,
     )
 }
 
@@ -266,6 +270,7 @@ fn solve_operator_system_with_settings(
             plan,
             admission: settings.admission,
             relative_tolerance: tol,
+            multigrid: settings.multigrid,
         },
         prepared,
     )
@@ -302,6 +307,7 @@ where
     }
     let plan = settings.plan;
     let admission = settings.admission;
+    let multigrid = settings.multigrid;
     let prepared = match operator
         .prepare_linear_with_reuse_owned(settings.preparation, admission, &mut before_factor)
         .await
@@ -328,6 +334,7 @@ where
             plan,
             admission,
             relative_tolerance: tol,
+            multigrid,
         },
         prepared,
         before_factor,
@@ -359,6 +366,7 @@ where
     let PreparedSolveSettings {
         admission,
         relative_tolerance: tol,
+        multigrid,
         ..
     } = settings;
     if let Some(admission) = admission {
@@ -399,7 +407,7 @@ where
         preconditioner_kind,
         prepared.dof_count(),
         prepared.matrix().values().len(),
-        1,
+        multigrid.block_size.max(1),
         factor.is_some(),
     );
     if backend_kind != LinearAlgebraBackendKind::CpuReference {
@@ -460,6 +468,7 @@ where
             Some(&x),
             tol,
             choice,
+            multigrid,
             before_capacity,
         )
         .await
@@ -530,6 +539,7 @@ fn solve_prepared_operator_system(
         plan,
         admission,
         relative_tolerance: tol,
+        multigrid,
     } = settings;
     let mut effective_backend_kind = backend_kind;
     let mut accelerator_fallback = false;
@@ -578,7 +588,7 @@ fn solve_prepared_operator_system(
         preconditioner_kind,
         prepared.dof_count(),
         prepared.matrix().values().len(),
-        1,
+        multigrid.block_size.max(1),
         factor.is_some(),
     );
     // A multigrid strategy on an accelerator runs mixed precision: host hierarchy, device inner
@@ -648,7 +658,7 @@ fn solve_prepared_operator_system(
         relative_tolerance: tol,
         plan,
         strategy,
-        block_size: 1,
+        multigrid,
         factor: super::CholeskyFactor::of(factor.as_deref(), admission),
         device,
     })

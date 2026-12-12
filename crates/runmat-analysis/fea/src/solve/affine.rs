@@ -431,7 +431,7 @@ where
             relative_tolerance: tolerance,
             plan,
             strategy,
-            block_size,
+            multigrid: shared_sparse::MultigridLayout::blocks(block_size),
             factor: super::CholeskyFactor::of(factor.as_deref(), admission),
             device,
         })

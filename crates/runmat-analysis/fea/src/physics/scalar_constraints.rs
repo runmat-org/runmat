@@ -352,7 +352,7 @@ pub(crate) fn solve(
         relative_tolerance,
         plan: shared_sparse::ambient_plan(),
         strategy,
-        block_size: 1,
+        multigrid: shared_sparse::MultigridLayout::SCALAR,
         factor: crate::solve::CholeskyFactor::UNADMITTED,
         device: None,
     })?;

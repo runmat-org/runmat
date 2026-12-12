@@ -73,6 +73,7 @@ fn scoped_authored_tolerance_refines_a_warm_start_accepted_by_default() {
                     admission: None,
                     relative_tolerance,
                     preparation: None,
+                    multigrid: crate::solve::shared_sparse::MultigridLayout::SCALAR,
                 },
             )
             .unwrap()
@@ -106,6 +107,7 @@ fn invalid_scoped_tolerances_reject_before_cpu_or_provider_work() {
                     admission: None,
                     relative_tolerance,
                     preparation: None,
+                    multigrid: crate::solve::shared_sparse::MultigridLayout::SCALAR,
                 },
             )
             .unwrap();
@@ -467,6 +469,7 @@ fn warmed_preparation_keeps_exact_work_admission_and_original_pcg_result() {
             admission: Some(&policy),
             relative_tolerance: 1e-8,
             preparation: Some(&mut reuse),
+            multigrid: crate::solve::shared_sparse::MultigridLayout::SCALAR,
         },
     )
     .unwrap();

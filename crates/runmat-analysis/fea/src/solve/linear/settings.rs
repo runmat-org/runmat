@@ -25,6 +25,8 @@ pub(crate) struct ScopedLinearSolveSettings<'a> {
     pub admission: Option<&'a SolverAdmissionResourcePolicy>,
     pub relative_tolerance: f64,
     pub preparation: Option<&'a mut crate::algebra::LinearPreparationReuse>,
+    /// How a multigrid preconditioner groups the unknowns.
+    pub multigrid: crate::solve::shared_sparse::MultigridLayout<'a>,
 }
 
 impl<'a> ScopedLinearSolveSettings<'a> {
@@ -37,6 +39,7 @@ impl<'a> ScopedLinearSolveSettings<'a> {
             admission,
             relative_tolerance: DEFAULT_RELATIVE_TOLERANCE,
             preparation: None,
+            multigrid: crate::solve::shared_sparse::MultigridLayout::SCALAR,
         }
     }
 }

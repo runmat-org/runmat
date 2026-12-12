@@ -127,6 +127,54 @@ pub(crate) type SolverDevice<'a> = std::marker::PhantomData<&'a ()>;
 /// Device inner-CG steps per outer application (variable preconditioner; outer flexible CG).
 pub(crate) const DEVICE_INNER_CG_STEPS: u32 = 10;
 
+/// How smoothed-aggregation multigrid groups the unknowns: the degrees of freedom per node and
+/// the near-nullspace its tentative prolongators reproduce exactly.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MultigridLayout<'a> {
+    /// Degrees of freedom per node: 1 for a scalar field, 3 for a translational solid.
+    pub block_size: usize,
+    /// Near-nullspace vectors, such as a solid's six rigid-body modes. `None` keeps one constant
+    /// per component.
+    pub near_nullspace: Option<&'a runmat_sparse_solvers::precond::NearNullspace>,
+}
+
+impl<'a> MultigridLayout<'a> {
+    /// One unknown per node with the constant near-nullspace.
+    pub(crate) const SCALAR: Self = Self {
+        block_size: 1,
+        near_nullspace: None,
+    };
+
+    /// Nodal blocks without a near-nullspace beyond the per-component constants.
+    pub(crate) const fn blocks(block_size: usize) -> Self {
+        Self {
+            block_size,
+            near_nullspace: None,
+        }
+    }
+
+    /// A translational solid with node-major rows (`u_x, u_y, u_z` per node) and its rigid-body
+    /// modes: the layout the elastic plan sizes its hierarchy for (`estimate::amg_bytes(.., 3)`).
+    pub(crate) const fn translational_solid(
+        rigid_body_modes: &'a runmat_sparse_solvers::precond::NearNullspace,
+    ) -> Self {
+        Self {
+            block_size: 3,
+            near_nullspace: Some(rigid_body_modes),
+        }
+    }
+
+    pub(crate) fn amg_options(&self) -> runmat_sparse_solvers::precond::AmgOptions {
+        let block_size = self.block_size.max(1);
+        runmat_sparse_solvers::precond::AmgOptions {
+            block_size,
+            near_nullspace: self.near_nullspace.cloned(),
+            strength_threshold: if block_size > 1 { 0.02 } else { 0.0 },
+            ..Default::default()
+        }
+    }
+}
+
 /// Inputs of a shared SPD solve.
 pub(crate) struct SpdSolveRequest<'a> {
     pub matrix: &'a RealSparseMatrix,
@@ -135,8 +183,8 @@ pub(crate) struct SpdSolveRequest<'a> {
     pub relative_tolerance: f64,
     pub plan: LocalExecutionPlan,
     pub strategy: SpdStrategy,
-    /// Degrees of freedom per node for block smoothing in multigrid (1 when unknown).
-    pub block_size: usize,
+    /// How multigrid groups the unknowns (scalar when the nodal layout is unknown).
+    pub multigrid: MultigridLayout<'a>,
     /// The proof's factorization of exactly `matrix`, or how a Cholesky strategy makes one.
     pub factor: super::CholeskyFactor<'a>,
     /// Accelerator for a multigrid strategy: the hierarchy is built on the host and applied on
@@ -309,6 +357,7 @@ pub(crate) async fn solve_pcg_with_owner<O, F, A>(
     initial_guess: Option<&[f64]>,
     relative_tolerance: f64,
     choice: runmat_sparse_solvers::policy::PreconditionerChoice,
+    multigrid: MultigridLayout<'_>,
     mut before_capacity: O,
 ) -> Result<
     SpdSolveOutcome,
@@ -323,7 +372,7 @@ where
         krylov::{pcg_solve_with_capacity, KrylovOptions, PcgCapacityError},
         operator::MeteredCsrOperator,
         policy::PreconditionerChoice,
-        precond::{Amg, AmgOptions, Ilu0, Jacobi},
+        precond::{Amg, Ilu0, Jacobi},
         Preconditioner,
     };
     let n = a.nrows();
@@ -360,7 +409,7 @@ where
                 &mut before_capacity,
                 NumericalCapacityPhase::PcgPreconditionerSetup,
             );
-            let amg = Amg::new_with_capacity(a, AmgOptions::default(), control(), &owner)
+            let amg = Amg::new_with_capacity(a, multigrid.amg_options(), control(), &owner)
                 .await
                 .map_err(|error| match error {
                     runmat_sparse_solvers::precond::AmgCapacityError::Numerical(error) => {
@@ -470,7 +519,7 @@ pub(crate) fn solve_spd(
     use runmat_sparse_solvers::{
         krylov::{pcg, KrylovOptions},
         policy::PreconditionerChoice,
-        precond::{Amg, AmgOptions, BlockJacobi, Ilu0, Jacobi},
+        precond::{Amg, BlockJacobi, Ilu0, Jacobi},
         Preconditioner,
     };
     let SpdSolveRequest {
@@ -480,10 +529,11 @@ pub(crate) fn solve_spd(
         relative_tolerance,
         plan,
         strategy,
-        block_size,
+        multigrid,
         factor,
         device,
     } = request;
+    let block_size = multigrid.block_size.max(1);
     let mut device_preconditioner = false;
     let n = matrix.rows();
     let arrays = CsrArrays::of(matrix);
@@ -538,24 +588,18 @@ pub(crate) fn solve_spd(
             }
             SpdStrategy::Pcg(choice) => {
                 let preconditioner: Box<dyn Preconditioner<f64>> = match choice {
-                    PreconditionerChoice::Amg => match Amg::new(
-                        a,
-                        AmgOptions {
-                            block_size: block_size.max(1),
-                            strength_threshold: if block_size > 1 { 0.02 } else { 0.0 },
-                            ..Default::default()
-                        },
-                        control(),
-                    ) {
-                        Ok(amg) => match device_multigrid(device, &amg) {
-                            Some(on_device) => {
-                                device_preconditioner = true;
-                                on_device
-                            }
-                            None => Box::new(amg),
-                        },
-                        Err(error) => return solver_failure(error, "multigrid setup failed"),
-                    },
+                    PreconditionerChoice::Amg => {
+                        match Amg::new(a, multigrid.amg_options(), control()) {
+                            Ok(amg) => match device_multigrid(device, &amg) {
+                                Some(on_device) => {
+                                    device_preconditioner = true;
+                                    on_device
+                                }
+                                None => Box::new(amg),
+                            },
+                            Err(error) => return solver_failure(error, "multigrid setup failed"),
+                        }
+                    }
                     PreconditionerChoice::Ilu0 => match Ilu0::new(a, true) {
                         Ok(ilu) => Box::new(ilu),
                         Err(error) => return solver_failure(error, "ILU(0) setup failed"),

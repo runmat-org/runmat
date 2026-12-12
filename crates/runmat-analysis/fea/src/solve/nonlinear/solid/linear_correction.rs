@@ -110,6 +110,7 @@ impl SolidNewtonProblem<'_> {
                 admission: self.solver_admission,
                 relative_tolerance: self.policy.linear_relative_tolerance,
                 preparation: None,
+                multigrid: crate::solve::shared_sparse::MultigridLayout::SCALAR,
             },
         )
         .map_err(|e| SolidNewtonError::Evaluation(e.to_string()))?;

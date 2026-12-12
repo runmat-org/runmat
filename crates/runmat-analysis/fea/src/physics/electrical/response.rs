@@ -312,6 +312,7 @@ pub(super) fn solve(
                                 admission: planned.map(|planned| planned.admission),
                                 relative_tolerance: tolerance,
                                 preparation: Some(&mut preparation),
+                                multigrid: crate::solve::shared_sparse::MultigridLayout::SCALAR,
                             },
                         )
                     })
