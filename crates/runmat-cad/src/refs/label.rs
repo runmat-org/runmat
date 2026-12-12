@@ -80,6 +80,8 @@ fn role_words(role: Role) -> &'static str {
         Role::ThreadFace => "thread",
         Role::EmbossTop => "emboss top",
         Role::Rib => "rib face",
+        Role::FluidPort => "port",
+        Role::FluidWall => "wetted wall",
     }
 }
 

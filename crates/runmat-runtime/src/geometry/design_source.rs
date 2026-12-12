@@ -28,6 +28,8 @@ use runmat_cad_wasm::exchange::study;
 use runmat_cad_wasm::runtime::Files;
 
 mod closure;
+#[cfg(all(test, not(target_arch = "wasm32"), feature = "occt-native"))]
+mod fluid_volume_tests;
 mod study_host;
 
 #[cfg(target_arch = "wasm32")]

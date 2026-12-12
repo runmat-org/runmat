@@ -360,6 +360,7 @@ pub fn occt_kernel_live_bodies() -> u64 {
 }
 
 mod display;
+mod fluid;
 
 // ------------------------------------------------------------------------- bodies
 
@@ -3051,6 +3052,12 @@ impl OcctKernel {
                 );
                 l.keep_operands(1..n)
             }
+            KernelOp::FluidVolume {
+                caps,
+                ports,
+                seed,
+                keep_solids,
+            } => self.lower_fluid_volume(*caps, ports, *seed, *keep_solids, l),
             KernelOp::Indent { clearance } => {
                 if n < 2 {
                     return Err(failed("an indent needs a target body and a tool body"));

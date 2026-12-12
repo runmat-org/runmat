@@ -1144,6 +1144,26 @@ pub enum KernelOp {
     },
     /// Surface bodies (open sheets) from canonical patches.
     Surface(SurfaceOp),
+    /// The cavity the solid operands enclose, closed by cap sheets: a new solid body (a fluid
+    /// domain). Operands: the solids first, then the last `caps` operands, the cap sheets in
+    /// port order. The cavity is the cell of the solids' and caps' faces that lies outside
+    /// every solid and does not reach a box around the model; with `seed`, the cell holding
+    /// that point. Its faces from cap `k` are [`Role::FluidPort`](crate::names::Role::FluidPort)
+    /// tagged [`KernelTag::Key`](crate::history::KernelTag::Key) `ports[k]`; its faces from the
+    /// solids are [`Role::FluidWall`](crate::names::Role::FluidWall). The caps are consumed;
+    /// the solids are kept when `keep_solids`.
+    FluidVolume {
+        caps: u32,
+        ports: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seed: Option<[f64; 3]>,
+        #[serde(default = "keep_solids_default")]
+        keep_solids: bool,
+    },
+}
+
+fn keep_solids_default() -> bool {
+    true
 }
 
 /// Surface-body operations. Faces of surface bodies follow the same history contract;
@@ -1245,6 +1265,7 @@ impl KernelOp {
             KernelOp::ReplaceFaces { .. } => "replace_faces",
             KernelOp::Scale { .. } => "scale",
             KernelOp::Surface(_) => "surface",
+            KernelOp::FluidVolume { .. } => "fluid_volume",
         }
     }
 }

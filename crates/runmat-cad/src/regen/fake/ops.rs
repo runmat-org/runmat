@@ -685,6 +685,7 @@ impl CadKernel for FakeKernel {
             | KernelOp::Indent { .. }
             | KernelOp::SplitWith { .. }
             | KernelOp::PatternFaces { .. }
+            | KernelOp::FluidVolume { .. }
             | KernelOp::Surface(_) => unreachable!("dispatched first"),
         }
     }

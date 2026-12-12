@@ -28,9 +28,15 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
 * `RM.FEA.SignInRequired`, `RM.FEA.AllowanceUsed`, `RM.FEA.LeaseInvalid`, `RM.FEA.OrganizationForbidden` and `RM.FEA.ServerUnreachable` now come only from cluster runs.
 * The browser SDK adds `createLocalFeaRunAdmission`, an admission host that grants local runs without a network request.
 
+### MCAD
+
+#### Added
+
+* `fluid_volume` turns the cavity that solids enclose into a solid body for a flow study. Cap each opening with a `surface.planar` or `surface.fill` body; the feature keeps the space inside the caps and outside the solids, names each cap's face as a port (`port_A`, `port_B`, …) and the rest as the wetted walls. A leak names the uncapped opening, several cavities ask for a seed point, and a cap that misses its opening or cuts through a solid says where. **Simulate › Fluid volume** writes the feature, an output for the fluid body and the port and wall regions, and reports the volume. See [Fluid volumes](https://runmat.com/docs/mcad/part/features#fluid-volumes).
+
 ### Documentation
 
-* A new guide, [Internal flow through a STEP assembly](https://runmat.com/docs/simulation/guides/internal-flow-from-step), sets up a steady coolant flow study from a STEP file: import, caps, the fluid volume, named ports and walls, and the coolant's properties written into your own `.module` with their source cited. The fluid volume step and temperature-dependent property tables are planned.
+* A new guide, [Internal flow through a STEP assembly](https://runmat.com/docs/simulation/guides/internal-flow-from-step), sets up a steady coolant flow study from a STEP file: import, caps, the fluid volume, named ports and walls, and the coolant's properties written into your own `.module` with their source cited. Temperature-dependent property tables are planned.
 * A face that a STEP file leaves unnamed is named in a RunMat part that imports the file; the geometry pages no longer send you to another CAD program to name it.
 * The language docs moved from `/docs/rml` to [`/docs/eml`](https://runmat.com/docs/eml), and "Using interop from RML" moved from `/docs/interop/from-rml` to `/docs/interop/from-eml`. The old addresses redirect to the new pages.
 

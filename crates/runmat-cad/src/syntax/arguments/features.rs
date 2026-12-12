@@ -594,6 +594,17 @@ pub(super) const OPERATIONS: &[Operation] = &[
         ],
     ),
     feature(
+        "fluid_volume",
+        "The cavity the solids enclose once caps close its openings, as a new body (a fluid domain).",
+        &[
+            req("bodies", References, "The solids around the cavity."),
+            req("caps", References, "The surfaces that close the openings (`surface.planar` or `surface.fill` bodies), in port order."),
+            opt("ports", Record, "Each cap's port name, in cap order: `[inlet, outlet]` (default: `port_A`, `port_B`, …)."),
+            opt("seed", Point, "A point inside the cavity to keep, when the bodies enclose several."),
+            opt("keep_bodies", Flag, "Keep the solids as bodies of the part; off, only the fluid volume remains.").default("true"),
+        ],
+    ),
+    feature(
         "emboss",
         "Raised or recessed text or shapes on a face.",
         &[

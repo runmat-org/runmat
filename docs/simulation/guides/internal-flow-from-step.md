@@ -55,24 +55,41 @@ should include the pipe.
 
 ## Extract the fluid volume
 
-The `fluid_volume` feature [not yet in the current release](pending:geometry.fluid-volume) takes the
-solids and the caps and extracts the connected cavity that they enclose as a solid body. It names
-the body's faces at each cap as ports and the remaining faces as the wetted walls. Declare the body
-as an output of the part, such as `output coolant = { body = feature.coolant.body }`, so a study can
-select it as a cell region named `coolant`. The [Features](/docs/mcad/part/features) reference gives
-the feature's arguments once it is released.
+The `fluid_volume` feature takes the solids and the caps and extracts the cavity that they enclose
+as a solid body. RunMat splits the solids' faces and the caps into closed cells and keeps the cell
+that lies outside every solid and inside the caps. The solids stay as they are and the caps are used
+up. Each cap's face on the body is a port, named in cap order, and the body's other faces are its
+wetted walls:
+
+```part fragment
+feature coolant = fluid_volume(bodies = [feature.cooler.body], caps = [feature.cap_a.body, feature.cap_b.body], ports = [port_A, port_B])
+output coolant = { body = feature.coolant.body }
+```
+
+Without `ports`, the ports are `port_A`, `port_B` and so on in cap order. When the solids enclose
+more than one cavity, add `seed = point(x, y, z)`, a point inside the one to keep. The output makes
+the body a cell region a study selects by the name `coolant`. When the part has no other output, it
+exports only the fluid body. The [Features](/docs/mcad/part/features#fluid-volumes) reference lists
+the arguments.
+
+When the extraction fails, the message names the cause. `fluid volume leaks` gives the center and
+width of each opening that no cap closes. A cap whose edge lies off the walls, or that passes through
+a solid, is named with the place where it misses.
 
 ## Name the ports and the wetted walls
 
 A study selects faces only by the names the geometry carries. Declare three face regions in the part,
-each limited to the fluid body with `body = feature.coolant.body`:
+each limited to the fluid body:
 
-- `port_A`, the fluid volume's face at the inlet cap, `expect = exactly_one`;
-- `port_B`, its face at the outlet cap, `expect = exactly_one`;
-- `wetted_walls`, its remaining faces, `expect = one_or_more`.
+```part fragment
+region port_A : face = { select = [feature.coolant.face.port(port_A)], expect = exactly_one, body = feature.coolant.body }
+region port_B : face = { select = [feature.coolant.face.port(port_B)], expect = exactly_one, body = feature.coolant.body }
+region wetted_walls : face = { select = [feature.coolant.face.wetted], expect = one_or_more, body = feature.coolant.body }
+```
 
-In the part editor, **Simulate › Region** writes a region line from faces you pick. A face of the
-imported body that no feature names is named the same way, by picking it
+In the part editor, **Simulate › Fluid volume** writes the feature, the output and these three
+regions together, and reports the volume. **Simulate › Region** writes a region line from faces you
+pick. A face of the imported body that no feature names is named the same way, by picking it
 ([Regions](/docs/eml/names-and-selectors#regions)).
 
 ## Write the coolant into a module

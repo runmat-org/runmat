@@ -1,6 +1,6 @@
 ---
-description: Reference for every feature a RunMat part can hold, with its parameters and examples. Extrude, revolve, sweep, loft, holes and threads, fillets and chamfers, shell, draft, patterns, mirrors, booleans, surfaces, sheet metal, weldments, mold tools, direct edits, imports and datums.
-keywords: [CAD features, extrude, revolve, sweep, loft, hole, thread, fillet, chamfer, shell, draft, pattern, mirror, boolean, surface modeling, sheet metal, weldment, mold design, direct editing, datum planes]
+description: Reference for every feature a RunMat part can hold, with its parameters and examples. Extrude, revolve, sweep, loft, holes and threads, fillets and chamfers, shell, draft, patterns, mirrors, booleans, surfaces, sheet metal, weldments, mold tools, direct edits, imports, fluid volumes and datums.
+keywords: [CAD features, fluid volume, cavity extraction, internal flow, extrude, revolve, sweep, loft, hole, thread, fillet, chamfer, shell, draft, pattern, mirror, boolean, surface modeling, sheet metal, weldment, mold design, direct editing, datum planes]
 ---
 # Features
 
@@ -300,6 +300,48 @@ feature grow = surface.extend(edges = [feature.patch.edge.boundary(s.b)], distan
 feature solid = surface.thicken(bodies = [feature.patch.body], thickness = 3 mm)
 feature trim = surface.cut_with_surface(body = feature.body.body, surface = feature.sheet.body, keep = negative)
 ```
+
+## Fluid volumes
+
+`fluid_volume` makes the space that solids enclose into a solid body, for an internal-flow or conjugate heat transfer study. Close each opening of the passage with a cap, a `surface.planar` or `surface.fill` body whose boundary lies on the walls around the opening. RunMat splits the solids' faces and the caps into closed cells and keeps the cell that lies outside every solid and inside the caps. The solids stay as they are and the caps are used up.
+
+<!-- arguments:table fluid_volume -->
+| Argument | Kind | Default | Meaning |
+|---|---|---|---|
+| `bodies` | references | required | The solids around the cavity. |
+| `caps` | references | required | The surfaces that close the openings (`surface.planar` or `surface.fill` bodies), in port order. |
+| `ports` | record |  | Each cap's port name, in cap order: `[inlet, outlet]` (default: `port_A`, `port_B`, …). |
+| `seed` | point |  | A point inside the cavity to keep, when the bodies enclose several. |
+| `keep_bodies` | flag | `true` | Keep the solids as bodies of the part; off, only the fluid volume remains. |
+<!-- /arguments -->
+
+The fluid body's faces carry names a region selects. Each cap's face is `feature.<name>.face.port(<port>)`, and every face on the solids is one of `feature.<name>.face.wetted`. This manifold block, its two fittings and the caps on the fittings' ends give a coolant body with its two ports and its wetted walls:
+
+```part fragment
+feature cap_a = surface.planar(profile = sketch.s_a)
+feature cap_b = surface.planar(profile = sketch.s_b)
+feature coolant = fluid_volume(bodies = [feature.block.body, feature.fitting_a.body, feature.fitting_b.body], caps = [feature.cap_a.body, feature.cap_b.body], ports = [port_A, port_B])
+output coolant = { body = feature.coolant.body }
+region port_A : face = { select = [feature.coolant.face.port(port_A)], expect = exactly_one, body = feature.coolant.body }
+region port_B : face = { select = [feature.coolant.face.port(port_B)], expect = exactly_one, body = feature.coolant.body }
+region wetted_walls : face = { select = [feature.coolant.face.wetted], expect = one_or_more, body = feature.coolant.body }
+```
+
+A study then reads the fluid by its output's name and the faces by the regions' names: `select name "coolant"`, `select name "port_A"`. When the part has no other output, it exports only the fluid body. Add an output for the solids to export them as well, for a conjugate heat transfer study.
+
+In the editor, **Simulate › Fluid volume** writes the feature, the output and a region for each port and for the wetted walls. It builds the fluid volume first: when the build fails, the command shows the reason and writes nothing; when it succeeds, the command reports the volume.
+
+The build fails, with the reason, when:
+
+| Case | The message says | What to do |
+|---|---|---|
+| The space behind the caps reaches outside the model | `fluid volume leaks` | Cap the opening the message names: its center and width, found on the bodies' flat faces. When it finds none, look for a gap between bodies or an opening on a curved face. |
+| The solids enclose no space and no caps are given | `fluid volume finds no cavity` | List the caps that close the openings. |
+| The solids and caps enclose several separate spaces | `fluid volume finds 2 separate cavities` | Give `seed`, a point inside the one to keep. The message gives each cavity's center. |
+| A cap's edge lies off the walls | `` cap `port_B` does not close an opening `` | Make the cap's boundary the opening's rim. The message gives the gap and where it is. |
+| A cap passes through a solid | `` cap `port_B` passes through a solid's material `` | Trim the cap to the opening it closes. |
+| A cap closes a different space from the one kept | `` cap `port_B` does not bound the cavity `` | Remove the cap, or give `seed` in the space it closes. |
+| The seed lies in material or outside the model | `the seed point … lies inside a solid's material` | Move the seed into the cavity. |
 
 ## Sheet metal, weldments and molds
 

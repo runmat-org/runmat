@@ -12,7 +12,7 @@
 //! `part.delete`, `part.suppress`, `part.unsuppress` (in the active configuration when
 //! `values.configuration` names one), `part.move-up` and `part.move-down`; Properties and
 //! configuration commands ([`configuration`]); `simulate.publish` ([`publish`]); `simulate.region`
-//! ([`simulate`]); Rename and the
+//! ([`simulate`]); `simulate.fluid-volume` ([`fluid`]); Rename and the
 //! rollback bar ([`history`]). While the model is rolled back, an added feature goes in at the
 //! bar.
 //! Sketches: `part.sketch` and the sketch tools ([`sketch`]).
@@ -22,6 +22,7 @@
 
 pub(crate) mod assembly;
 mod configuration;
+mod fluid;
 mod history;
 pub(crate) mod item_swap;
 pub(crate) mod part_items;
@@ -359,6 +360,19 @@ fn part_edit(
                 text,
                 &request.values,
                 &request.selection,
+                &crate::picks::Picks::new(&document, path, text),
+            )
+        }
+        "simulate.fluid-volume" => {
+            let parsed = parse_part(path, text);
+            let document = parsed
+                .document
+                .ok_or(EditFailure::Invalid(parsed.diagnostics))?;
+            fluid::fluid_volume(
+                path,
+                text,
+                files,
+                &request.values,
                 &crate::picks::Picks::new(&document, path, text),
             )
         }

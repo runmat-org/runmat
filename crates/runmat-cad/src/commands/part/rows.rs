@@ -536,7 +536,11 @@ pub(super) fn rows(catalog: &Catalog) -> EditorRows {
                     group(
                         "regions",
                         "Regions",
-                        vec![c("simulate.region"), c("simulate.publish")],
+                        vec![
+                            c("simulate.region"),
+                            c("simulate.fluid-volume"),
+                            c("simulate.publish"),
+                        ],
                     ),
                     group(
                         "representation",

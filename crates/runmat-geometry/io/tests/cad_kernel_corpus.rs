@@ -14,6 +14,9 @@ mod kernel_under_test;
 #[path = "cad_corpus/k1_ops.rs"]
 mod k1_ops;
 
+#[path = "cad_corpus/k1_fluid_volume.rs"]
+mod k1_fluid_volume;
+
 #[path = "cad_corpus/k1_sheet.rs"]
 mod k1_sheet;
 

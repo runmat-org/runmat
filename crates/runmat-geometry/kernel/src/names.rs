@@ -104,6 +104,11 @@ pub enum Role {
     EmbossTop,
     /// A rib's face, tagged by profile curve.
     Rib,
+    // ------------------------------------------------------------------ simulation
+    /// A fluid volume's face on a cap: a port, tagged by the port's name.
+    FluidPort,
+    /// A fluid volume's face on the walls of the solids around it (the wetted walls).
+    FluidWall,
 }
 
 impl Role {
@@ -149,6 +154,8 @@ impl Role {
             Role::ThreadFace => "thread",
             Role::EmbossTop => "emboss_top",
             Role::Rib => "rib",
+            Role::FluidPort => "port",
+            Role::FluidWall => "wetted",
         }
     }
 }

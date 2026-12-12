@@ -85,6 +85,8 @@ geometry bracket {
 }
 ```
 
+A [fluid volume](/docs/mcad/part/features#fluid-volumes) names its own faces: `feature.<name>.face.port(<port>)` for each cap and `feature.<name>.face.wetted` for the walls. Regions over those names give an internal-flow study its inlet, outlet and walls. **Simulate › Fluid volume** writes them with the feature.
+
 A study reads a body by its output's name (`select name "bracket"`). Edge and vertex regions name items for drawings and assemblies; a study does not read them yet.
 
 ## Analysis representations

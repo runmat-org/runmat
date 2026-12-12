@@ -108,6 +108,26 @@ fn corpus_features() -> Vec<Feature> {
             reverse: false,
         }),
     ));
+    features.push(Feature::new(
+        "coolant",
+        FeatureKind::FluidVolume(runmat_cad::model::fluid::FluidVolume {
+            bodies: vec![
+                runmat_cad::refs::Reference::feature_body("body"),
+                runmat_cad::refs::Reference::feature_body("tab"),
+            ],
+            caps: vec![
+                runmat_cad::refs::Reference::feature_body("cap_a"),
+                runmat_cad::refs::Reference::feature_body("cap_b"),
+            ],
+            ports: vec!["inlet".into(), "outlet".into()],
+            seed: Some(PointRef::Coords {
+                x: mm(10.0),
+                y: mm(5.0),
+                z: mm(2.0),
+            }),
+            keep_bodies: false,
+        }),
+    ));
     features
 }
 
@@ -168,7 +188,7 @@ fn every_feature_kind_round_trips_in_its_call_form() {
             "the corpus has no `{kind}`: {kinds:?}"
         );
     }
-    assert!(kinds.len() >= 33, "{kinds:?}");
+    assert!(kinds.len() >= 34, "{kinds:?}");
     // All features in one part, as a design would hold them.
     let mut document = PartDocument::new("kinds.part");
     document.features = features;

@@ -2714,6 +2714,11 @@ Tracked import_step(const KInstr& in, KResult& result);
 Tracked pattern_faces(const Tracked& src, const std::vector<TopoDS_Face>& faces,
                       const std::vector<std::pair<gp_Trsf, std::int64_t>>& instances);
 Tracked indent_cut(const Tracked& target, const Tracked& tool, double clearance);
+// Implemented in exact_fluid_volume.cc.
+Tracked fluid_volume(const std::vector<TopoDS_Shape>& solids, const std::vector<TopoDS_Shape>& caps,
+                     const std::vector<std::string>& ports, std::uint32_t wall_label,
+                     const std::vector<std::uint32_t>& port_labels, bool has_seed,
+                     const gp_Pnt& seed);
 // Moves a tracked body for one pattern instance; exact_pattern_faces.cc calls it.
 Tracked transform_instance(const Tracked& src, const gp_Trsf& t, std::int64_t instance) {
   return do_transform(src, t, instance);
@@ -2881,6 +2886,23 @@ KResult kernel_execute(rust::Slice<const KInstr> program,
           break;
         }
         case 47: t = indent_cut(x.slot(I[0]), x.slot(I[1]), R[0]); break;
+        case 49: {
+          // ints [n solids, solid slots, n caps, cap slots, wall label, port labels (n caps)];
+          // reals [has seed, x, y, z]; strs: port names.
+          std::vector<TopoDS_Shape> solids, caps;
+          std::vector<std::uint32_t> port_labels;
+          std::vector<std::string> ports;
+          std::size_t k = 0;
+          const std::int64_t ns = I[k++];
+          for (std::int64_t i = 0; i < ns; ++i) solids.push_back(x.slot(I[k++]).shape);
+          const std::int64_t nc = I[k++];
+          for (std::int64_t i = 0; i < nc; ++i) caps.push_back(x.slot(I[k++]).shape);
+          const std::uint32_t wall = lab(I[k++]);
+          for (std::int64_t i = 0; i < nc; ++i) port_labels.push_back(lab(I[k++]));
+          for (const auto& s : in.strs) ports.emplace_back(std::string(s));
+          t = fluid_volume(solids, caps, ports, wall, port_labels, R[0] != 0.0, gp_Pnt(R[1], R[2], R[3]));
+          break;
+        }
         default: unsupported("unknown kernel instruction");
       }
       x.slots.push_back(std::move(t));

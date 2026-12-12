@@ -483,6 +483,28 @@ pub(super) fn simulate() -> Vec<CommandDescriptor> {
             ])
             .when(bodies_exist())
             .edit(edit(EditOp::Add, Section::Regions).item("region")),
+        cmd("simulate.fluid-volume", "Fluid volume", "fluid-volume", P)
+            .desc("Extract the cavity the solids enclose, closed by caps, as a fluid body with named ports and walls.")
+            .kw(&["cavity", "coolant", "flow volume", "internal flow", "fluid domain", "extract volume"])
+            .inputs(vec![
+                text("name", "Name", Some("coolant")),
+                picks("bodies", "Solids", &[K::Body])
+                    .help("The solids around the cavity: the block, fittings and other parts the fluid touches."),
+                picks("caps", "Caps", &[K::Body])
+                    .help("Surfaces that close the openings, made with Surface › Planar or Fill, in port order."),
+                text("ports", "Port names", Some("port_A, port_B"))
+                    .optional()
+                    .help("One name per cap, separated by commas. Empty: port_A, port_B and so on."),
+                text("seed", "Seed point", Some("x, y, z in mm"))
+                    .optional()
+                    .help("A point inside the cavity to keep, needed only when the solids enclose several."),
+                flag("keep_bodies", "Keep the solids", true),
+                flag("regions", "Name ports and walls", true)
+                    .help("Write a face region per port and one for the wetted walls, so a study selects them by name."),
+                text("walls", "Wall region", Some("wetted_walls")).optional().if_checked("regions"),
+            ])
+            .when(bodies_exist())
+            .edit(add_feature("fluid_volume")),
         cmd("simulate.publish", "Publish", "publish", P)
             .desc("Publish a region, frame, value or path for assemblies and studies to use.")
             .kw(&["interface", "export name", "cam profile", "path"])

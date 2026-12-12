@@ -1,0 +1,42 @@
+// Steady laminar water flow through the manifold's coolant volume: in at port_A, out at port_B,
+// no slip on the wetted walls. The volume, the ports and the walls come from the part's
+// `fluid_volume` feature and its regions.
+
+import { manifold } from "./manifold.part"
+import { water } from "./fluids.module"
+
+geometry coolant {
+    design = manifold
+    region coolant : cell { select name "coolant"; expect exactly_one }
+    region port_A : face { select name "port_A"; expect exactly_one }
+    region port_B : face { select name "port_B"; expect exactly_one }
+    region wetted_walls : face { select name "wetted_walls"; expect one_or_more }
+}
+
+mesh coolant on geometry.coolant {
+    tetrahedra {
+        order = linear
+        target_size = 1.5 mm
+    }
+}
+
+model manifold_flow {
+    assign material.water to geometry.coolant.region.coolant
+    constraint inlet {
+        fluid.velocity { target = geometry.coolant.region.port_A; value = [0.05 m/s, 0 m/s, 0 m/s] }
+    }
+    constraint walls { fluid.no_slip_wall { target = geometry.coolant.region.wetted_walls } }
+    load outlet {
+        fluid.outlet_pressure { target = geometry.coolant.region.port_B; value = 0 Pa }
+    }
+}
+
+study manifold_flow {
+    geometry = geometry.coolant
+    mesh = mesh.coolant
+    model = model.manifold_flow
+    analysis flow { fluid steady {} }
+    output velocity = analysis.flow.field.cell.fluid_velocity
+    output pressure = analysis.flow.field.cell.fluid_pressure
+    output pressure_drop = pressure_drop(analysis.flow, from = geometry.coolant.region.port_A, to = geometry.coolant.region.port_B)
+}

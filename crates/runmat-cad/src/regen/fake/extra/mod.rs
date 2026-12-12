@@ -87,6 +87,10 @@ impl FakeKernel {
             KernelOp::PatternFaces { .. } => Err(KernelError::NotSupported {
                 what: "fake kernel: patterning faces".into(),
             }),
+            KernelOp::FluidVolume { .. } => Err(KernelError::NotSupported {
+                what: "fake kernel: a fluid volume (cavity extraction needs the exact kernel)"
+                    .into(),
+            }),
             _ => return None,
         })
     }

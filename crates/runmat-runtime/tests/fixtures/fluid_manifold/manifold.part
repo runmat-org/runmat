@@ -1,0 +1,64 @@
+// A synthetic cooling manifold: a 60 x 30 x 20 mm block with a drilled channel (radius 4 mm) and
+// two bores (radius 3 mm) up through its top, an elbow fitting on each bore and a quick-connect
+// stub (bore radius 4 mm) on each elbow. A planar cap closes each stub's end. The coolant is the
+// cavity they enclose, with its inlet, outlet and wetted walls named for a study.
+part manifold {
+    sketch s_block on origin.xy {
+        l1 = line(start = [0 mm, 0 mm], end = [60 mm, 0 mm])
+        l2 = line(start = [60 mm, 0 mm], end = [60 mm, 30 mm])
+        l3 = line(start = [60 mm, 30 mm], end = [0 mm, 30 mm])
+        l4 = line(start = [0 mm, 30 mm], end = [0 mm, 0 mm])
+    }
+    feature block = extrude(profile = sketch.s_block, distance = 20 mm)
+    feature p_chan = plane.offset(base = origin.yz, distance = 6 mm)
+    sketch s_chan on plane.p_chan {
+        c = circle(center = [15 mm, 8 mm], radius = 4 mm)
+    }
+    feature channel = extrude(profile = sketch.s_chan, distance = 48 mm, mode = cut)
+    feature p_axis = plane.offset(base = origin.xy, distance = 8 mm)
+    sketch s_bores on plane.p_axis {
+        a = circle(center = [10 mm, 15 mm], radius = 3 mm)
+        b = circle(center = [50 mm, 15 mm], radius = 3 mm)
+    }
+    feature bores = extrude(profile = sketch.s_bores, distance = 12 mm, mode = cut)
+    feature p_top = plane.offset(base = origin.xy, distance = 20 mm)
+    sketch s_fa on plane.p_top {
+        o = circle(center = [10 mm, 15 mm], radius = 5 mm)
+        i = circle(center = [10 mm, 15 mm], radius = 3 mm)
+    }
+    sketch s_fb on plane.p_top {
+        o = circle(center = [50 mm, 15 mm], radius = 5 mm)
+        i = circle(center = [50 mm, 15 mm], radius = 3 mm)
+    }
+    feature ax_a = axis.through(a = point(0 mm, 30 mm, 20 mm), b = point(0 mm, 0 mm, 20 mm))
+    feature ax_b = axis.through(a = point(60 mm, 0 mm, 20 mm), b = point(60 mm, 30 mm, 20 mm))
+    feature elbow_a = revolve(profile = sketch.s_fa, axis = axis.ax_a, angle = 90 deg)
+    feature elbow_b = revolve(profile = sketch.s_fb, axis = axis.ax_b, angle = 90 deg)
+    feature p_sa = plane.offset(base = origin.yz, distance = -8 mm)
+    sketch s_sa on plane.p_sa {
+        o = circle(center = [15 mm, 30 mm], radius = 5 mm)
+        i = circle(center = [15 mm, 30 mm], radius = 4 mm)
+    }
+    feature stub_a = extrude(profile = sketch.s_sa, distance = 8 mm)
+    feature p_sb = plane.offset(base = origin.yz, distance = 60 mm)
+    sketch s_sb on plane.p_sb {
+        o = circle(center = [15 mm, 30 mm], radius = 5 mm)
+        i = circle(center = [15 mm, 30 mm], radius = 4 mm)
+    }
+    feature stub_b = extrude(profile = sketch.s_sb, distance = 8 mm)
+    feature p_cap_a = plane.offset(base = origin.yz, distance = -8 mm)
+    sketch s_cap_a on plane.p_cap_a {
+        c = circle(center = [15 mm, 30 mm], radius = 4 mm)
+    }
+    feature cap_a = surface.planar(profile = sketch.s_cap_a)
+    feature p_cap_b = plane.offset(base = origin.yz, distance = 68 mm)
+    sketch s_cap_b on plane.p_cap_b {
+        c = circle(center = [15 mm, 30 mm], radius = 4 mm)
+    }
+    feature cap_b = surface.planar(profile = sketch.s_cap_b)
+    feature coolant = fluid_volume(bodies = [feature.block.body, feature.elbow_a.body, feature.elbow_b.body, feature.stub_a.body, feature.stub_b.body], caps = [feature.cap_a.body, feature.cap_b.body], ports = [port_A, port_B])
+    output coolant = { body = feature.coolant.body }
+    region port_A : face = { select = [feature.coolant.face.port(port_A)], expect = exactly_one, body = feature.coolant.body }
+    region port_B : face = { select = [feature.coolant.face.port(port_B)], expect = exactly_one, body = feature.coolant.body }
+    region wetted_walls : face = { select = [feature.coolant.face.wetted], expect = one_or_more, body = feature.coolant.body }
+}

@@ -97,6 +97,8 @@ pub const ROLES: &[Role] = &[
     Role::ThreadFace,
     Role::EmbossTop,
     Role::Rib,
+    Role::FluidPort,
+    Role::FluidWall,
 ];
 
 #[allow(dead_code)]
@@ -141,7 +143,9 @@ fn every_role_is_listed(role: Role) {
         | Role::PartingFace
         | Role::ThreadFace
         | Role::EmbossTop
-        | Role::Rib => {}
+        | Role::Rib
+        | Role::FluidPort
+        | Role::FluidWall => {}
     }
 }
 
@@ -188,6 +192,10 @@ pub fn role_summary(role: Role) -> &'static str {
         Role::ThreadFace => "A modelled thread's face.",
         Role::EmbossTop => "An emboss's top face.",
         Role::Rib => "A rib's face.",
+        Role::FluidPort => {
+            "A fluid volume's port: the face on a cap, by port name: `face.port(port_A)`."
+        }
+        Role::FluidWall => "A fluid volume's wetted walls: every face on the solids around it.",
     }
 }
 

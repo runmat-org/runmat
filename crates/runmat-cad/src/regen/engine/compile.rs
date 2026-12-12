@@ -546,6 +546,7 @@ impl<'a, 'b> Run<'a, 'b> {
             | FeatureKind::Thread(_)
             | FeatureKind::Emboss(_)
             | FeatureKind::Rib(_)
+            | FeatureKind::FluidVolume(_)
             | FeatureKind::Library(_)
             | FeatureKind::Curve(_)
             | FeatureKind::MateConnector(_) => unreachable!("handled by compile_family"),

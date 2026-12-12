@@ -18,6 +18,7 @@ mod bend_chain;
 mod weldment;
 mod mold;
 mod details;
+mod fluid;
 mod tools;
 pub(super) use tools::*;
 
@@ -123,6 +124,7 @@ impl<'a, 'b> Run<'a, 'b> {
             FeatureKind::Thread(t) => self.thread(i, id, t)?,
             FeatureKind::Emboss(e) => self.emboss(i, id, e)?,
             FeatureKind::Rib(r) => self.rib(i, id, r)?,
+            FeatureKind::FluidVolume(f) => self.fluid_volume(i, id, f)?,
             FeatureKind::Library(_) => {
                 return Err(self.error(
                     id,
