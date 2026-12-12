@@ -171,12 +171,20 @@ where
 /// hierarchy does. Aggregating each displacement component as its own scalar field cannot
 /// represent rotations, so conjugate gradients on bending-dominated solids (thin plates, slender
 /// beams) then needs thousands of iterations. `None` when the rows are not whole translational
-/// nodes or the solver mesh does not supply every node.
+/// nodes, the solver mesh does not supply every node, or the assembled solid's nodes do not follow
+/// the solver-mesh node order.
 fn solid_rigid_body_modes(
     summary: &AssemblySummary,
     options: &LinearStaticSolveOptions,
 ) -> Option<runmat_sparse_solvers::precond::NearNullspace> {
     let mesh = options.solver_mesh.as_ref()?;
+    rigid_body_modes_in_mesh_order(summary, mesh)
+}
+
+fn rigid_body_modes_in_mesh_order(
+    summary: &AssemblySummary,
+    mesh: &runmat_meshing_core::SolverMeshArtifact,
+) -> Option<runmat_sparse_solvers::precond::NearNullspace> {
     let nodes = summary.structural_node_count;
     // Rows are canonical (node, component) order, so three translational rows for every node and
     // no other rows means row `3 n + c` is component `c` of node `n`.
@@ -195,10 +203,56 @@ fn solid_rigid_body_modes(
         .iter()
         .flat_map(|node| node.coordinates_m.canonical_value())
         .collect::<Vec<f64>>();
+    // Row `3 n + c` belongs to structural node `n`, and the modes take node `n`'s position from
+    // solver-mesh node `n`. A different numbering would still converge, but with a preconditioner
+    // that no longer reproduces rotations, so slow convergence would return without an error.
+    let order_holds = solid_nodes_follow_mesh_order(summary, &coordinates);
+    debug_assert!(
+        order_holds,
+        "assembled solid nodes must follow the solver-mesh node order"
+    );
+    if !order_holds {
+        tracing::warn!(
+            target: "fea.linear_static",
+            nodes,
+            "assembled solid nodes do not follow the solver-mesh node order; the elastic \
+             multigrid falls back to the scalar layout without rigid-body modes"
+        );
+        return None;
+    }
     Some(runmat_sparse_solvers::precond::rigid_body_modes(
         &coordinates,
         3,
     ))
+}
+
+/// Whether every assembled solid element node `n` sits at solver-mesh node `n`'s position
+/// (`coordinates` is node-major `x, y, z`). One pass over the element connectivity with no
+/// allocation; positions are copied from the same mesh values, so they compare exactly. A solid
+/// without element geometry cannot show its order and does not pass.
+fn solid_nodes_follow_mesh_order(summary: &AssemblySummary, coordinates: &[f64]) -> bool {
+    use crate::assembly::SolidRecoveryGeometry;
+    let mesh_node = |index: usize| coordinates.get(3 * index..3 * index + 3);
+    let element_nodes_match = |indices: &[usize], positions: &[[f64; 3]]| {
+        indices
+            .iter()
+            .zip(positions)
+            .all(|(&index, position)| mesh_node(index) == Some(position.as_slice()))
+    };
+    !summary.structural_solid_recovery.is_empty()
+        && summary
+            .structural_solid_recovery
+            .iter()
+            .all(|element| match &element.geometry {
+                SolidRecoveryGeometry::Tetrahedron4 {
+                    node_indices,
+                    coordinates_m,
+                } => element_nodes_match(node_indices, coordinates_m.canonical_values()),
+                SolidRecoveryGeometry::Tetrahedron10 {
+                    node_indices,
+                    coordinates_m,
+                } => element_nodes_match(node_indices, coordinates_m.canonical_values()),
+            })
 }
 
 fn multigrid_layout(
@@ -324,5 +378,72 @@ mod tests {
         assert!(
             matches!(error, FeaRunError::Solve(message) if message.contains("FEA_INVALID_REAL_SYSTEM"))
         );
+    }
+
+    /// Release builds fall back to the scalar layout; debug builds stop at the assertion.
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        should_panic(expected = "assembled solid nodes must follow the solver-mesh node order")
+    )]
+    fn rigid_body_modes_need_the_solver_mesh_node_order() {
+        let model = fixture_model(FixtureId::CantileverLinearStatic);
+        let mesh = crate::tests::single_tetrahedron_solver_mesh_for_model(&model);
+        let excitations = realize_step_excitations(
+            &model,
+            &model.sequence.steps[0],
+            ExcitationSamplePoint::Static,
+        )
+        .unwrap();
+        let summary = assemble_structural_system(
+            &model,
+            &excitations,
+            Some(mesh.clone()),
+            StructuralFormulationRequirement::PhysicalDiscretization,
+        )
+        .expect("the Tet4 solid should assemble");
+        let mut options = LinearStaticSolveOptions {
+            solver_mesh: Some(mesh),
+            ..LinearStaticSolveOptions::default()
+        };
+        let mesh_coordinates = |options: &LinearStaticSolveOptions| {
+            options
+                .solver_mesh
+                .as_ref()
+                .unwrap()
+                .topology
+                .nodes
+                .iter()
+                .flat_map(|node| node.coordinates_m.canonical_value())
+                .collect::<Vec<f64>>()
+        };
+
+        assert!(solid_nodes_follow_mesh_order(
+            &summary,
+            &mesh_coordinates(&options)
+        ));
+        let modes = solid_rigid_body_modes(&summary, &options)
+            .expect("a translational Tet4 solid in mesh order gets rigid-body modes");
+        let layout = multigrid_layout(Some(&modes));
+        assert_eq!(layout.block_size, 3);
+        assert!(layout.near_nullspace.is_some());
+
+        // Renumber the solver mesh so structural node `n` is no longer mesh node `n`.
+        options
+            .solver_mesh
+            .as_mut()
+            .unwrap()
+            .topology
+            .nodes
+            .swap(0, 1);
+        assert!(!solid_nodes_follow_mesh_order(
+            &summary,
+            &mesh_coordinates(&options)
+        ));
+        let permuted = solid_rigid_body_modes(&summary, &options);
+        assert!(permuted.is_none());
+        let layout = multigrid_layout(permuted.as_ref());
+        assert_eq!(layout.block_size, 1);
+        assert!(layout.near_nullspace.is_none());
     }
 }
