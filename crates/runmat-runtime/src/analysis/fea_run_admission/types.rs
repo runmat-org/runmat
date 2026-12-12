@@ -103,6 +103,8 @@ impl FeaRunRequest {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+/// Denials come from an installed cluster host. The offline local admission
+/// grants every valid local root, so local runs never see these.
 pub enum FeaRunDenied {
     SignInRequired,
     AllowanceUsed {
@@ -185,28 +187,31 @@ impl FeaRunDenied {
 impl std::fmt::Display for FeaRunDenied {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::SignInRequired => f.write_str("Sign in with `runmat login` to mesh or solve."),
+            Self::SignInRequired => f.write_str(
+                "Cluster runs need you signed in. Run `runmat login`, then try again. \
+                 Local meshing and solving need no sign-in.",
+            ),
             Self::AllowanceUsed {
                 refills_at_unix_seconds,
             } => {
                 let date =
                     refills_at_unix_seconds.and_then(|v| chrono::DateTime::from_timestamp(v, 0));
-                f.write_str("You've used your simulation allowance. ")?;
+                f.write_str("This cluster run has used its allowance. ")?;
                 if let Some(date) = date {
                     write!(f, "It refills on {}. ", date.format("%Y-%m-%d %H:%M UTC"))?;
                 }
                 f.write_str("See your simulation allowance and plans at https://runmat.com/pricing")
             }
             Self::LeaseExpired | Self::LicenseInvalid => f.write_str(
-                "Your FEA authorization needs refreshing. Run `runmat login`, then try again.",
+                "This cluster run's authorization is no longer valid. Run `runmat login`, then try again.",
             ),
             Self::OrganizationForbidden => f.write_str(
-                "You are not a member of the organization selected for this run. \
-                 `runmat org list` shows yours; choose one with --org, RUNMAT_ORG_ID, \
+                "You are not a member of the organization selected for this cluster run. \
+                 `runmat org list` shows yours; choose one with RUNMAT_ORG_ID \
                  or `runmat login --org <id>`.",
             ),
             Self::ServerUnreachable => {
-                f.write_str("Meshing and solving need a connection to RunMat.")
+                f.write_str("Cluster runs need a connection to RunMat. Local meshing and solving run offline.")
             }
             Self::Accounting(cause) => std::fmt::Display::fmt(cause, f),
             Self::AllowanceUnpublished => {

@@ -24,6 +24,23 @@ fn ordinary_runtime(mode: LanguageCompatibilityMode) -> runmat_runtime::context:
 }
 
 #[test]
+fn standalone_local_fea_runs_offline_without_a_host() {
+    use runmat_runtime::analysis::fea_run_admission::*;
+    // A compiled program with no embedding host admits local roots offline.
+    let runtime = ordinary_runtime(LanguageCompatibilityMode::RunMat);
+    let _runtime = runtime.enter();
+    let request = FeaRunRequest::local(
+        FeaRunKind::Solve,
+        1000,
+        Digest::sha256(b"compiled-offline-root"),
+    )
+    .unwrap();
+    let scope = FeaRunScope::admit(request).unwrap();
+    assert_eq!(scope.run_checked_sync(|| 7).unwrap(), 7);
+    scope.settle(FeaRunOutcome::Completed).unwrap();
+}
+
+#[test]
 fn standalone_fea_admission_is_lazy_and_keeps_each_originating_host() {
     use runmat_runtime::analysis::fea_run_admission::*;
     use std::sync::{

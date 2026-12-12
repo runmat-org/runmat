@@ -241,15 +241,25 @@ fn invalid_transport_request_is_rejected_before_host_admission() {
 }
 
 #[test]
-fn local_roots_need_an_installed_provider_and_plain_work_never_admits() {
+fn local_roots_run_offline_without_a_provider_and_plain_work_never_admits() {
     let _host_state = crate::analysis::tests::analysis_test_guard();
     let _none = super::super::replace_fea_run_admission(None).unwrap();
     let mut local = request();
     local.site = FeaRunSite::Local;
+    // Local simulation needs no sign-in or server: with no installed host the
+    // runtime's own local admission grants the root an unlimited budget.
+    let offline = FeaRunScope::admit(local.clone()).unwrap();
+    assert_eq!(
+        offline.state.lease.lock().unwrap().authority.budget(),
+        super::super::local_fea_run_budget()
+    );
+    offline.settle(FeaRunOutcome::Completed).unwrap();
+    // A dispatched root still needs the cluster's leased host.
     assert!(matches!(
-        FeaRunScope::admit(local.clone()),
-        Err(FeaRunDenied::SignInRequired)
+        FeaRunScope::admit(request()),
+        Err(FeaRunDenied::LicenseInvalid)
     ));
+    // An installed host (a cluster driver, a test) still takes precedence.
     let events = Arc::new(Mutex::new(Events::default()));
     let context = super::super::FeaRunAdmissionContext::new(Arc::new(Host(Arc::clone(&events))));
     assert_eq!(context.run_sync(|| 2 + 3), 5);

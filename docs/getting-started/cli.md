@@ -77,6 +77,8 @@ runmat run --json studies/bracket_static.fea
 
 The default `.fea` output is a concise run summary with the `run_id`, quality status, evidence path, and a `fea.results("<run_id>")` post-processing hint. Use `--json` when automation needs structured output.
 
+Local `.fea` runs mesh and solve offline. They need no sign-in, organization or connection to RunMat Server. Only cluster runs (`--cluster`) connect to the server.
+
 RunMat also resolves configured project entrypoints. If a project has `runmat.toml` with an entrypoint named `main`, this works:
 
 ```toml

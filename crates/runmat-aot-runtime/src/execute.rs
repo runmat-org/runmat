@@ -699,24 +699,13 @@ fn standalone_runtime(
     use runmat_runtime::context::{RuntimeContext, RuntimeLanguageMode};
 
     let execution = Rc::new(runmat_runtime::execution::RuntimeExecutionService::new());
-    // Prefer the current embedding/host authority. Otherwise install only a
-    // lazy native adapter: plain programs (including untaken FEA branches)
-    // never read credentials or contact Server. Each invocation gets fresh
-    // selector capture rather than pinning a previous invocation's account.
-    let fea_admission =
-        match runmat_runtime::analysis::fea_run_admission::capture_fea_run_admission() {
-            Ok(originating) => originating,
-            Err(runmat_runtime::analysis::fea_run_admission::FeaRunDenied::SignInRequired) => {
-                std::sync::Arc::new(runmat_fea_admission_native::NativeFeaAdmission::compiled(
-                    None,
-                ))
-            }
-            Err(_) => std::sync::Arc::new(
-                runmat_fea_admission_native::NativeFeaAdmission::from_selection(
-                    runmat_runtime::analysis::fea_run_admission::FeaLocalOrganization::Invalid,
-                ),
-            ),
-        };
+    // Prefer the current embedding/host authority (a cluster host, an embedding
+    // test). Otherwise the runtime's offline local admission: compiled programs
+    // mesh and solve locally with no sign-in or RunMat Server request.
+    let fea_admission = runmat_runtime::analysis::fea_run_admission::capture_fea_run_admission()
+        .unwrap_or_else(|_| {
+            std::sync::Arc::new(runmat_runtime::analysis::fea_run_admission::LocalFeaRunAdmission)
+        });
     let runtime = if let Some(binding) = selected {
         let environment_read_selected = binding.services.iter().any(|service| {
             service.kind

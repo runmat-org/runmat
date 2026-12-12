@@ -1,51 +1,51 @@
 # Browser FEA admission
 
-FEA meshing and solving require sign-in, a Server connection and an available
-core-hour allowance. This applies to local browser execution as well as cluster
-execution. Ordinary local scripts, source checks and planning make no FEA lease
-request.
+Local FEA meshing and solving in the browser run offline. They need no sign-in,
+no RunMat Server connection and no allowance. Ordinary local scripts, source
+checks and planning make no admission request at all.
 
 Deploy the SDK, core WASM and OCCT sidecar from the same package. Install the
-admission hook before running FEA. The page owns Server authentication; tokens
-stay out of numerical-worker payloads.
+admission hook before running FEA. The hook supervises the run's owned
+numerical and OCCT workers on the page/UI thread.
 
-## Install the host adapter
+## Install the hook
 
-The host implements `FeaRunAdmission` with four methods:
-
-| Method | Responsibility |
-| --- | --- |
-| `start(request)` | Acquire the original run's lease before any meshing or solving. |
-| `heartbeat(leaseId, usage)` | Report cumulative CPU core-milliseconds and wall milliseconds; return the renewed hold and expiry. |
-| `settle(leaseId, outcome, usage)` | Settle the original lease after owned work has retired. |
-| `stopOwnedWork(request, reason)` | Await termination or normal retirement of this request's numerical workers. |
-
-Create the supervisor on the page/UI thread so that its timers remain runnable
-while numerical workers are busy:
+Create the hook on the page/UI thread with the local admission host, so that
+its timers remain runnable while numerical workers are busy:
 
 ```ts
 const hook = createFeaRunAdmissionHook(
-  admission,
+  createLocalFeaRunAdmission({ stopOwnedWork }),
   () => session.cancelExecution(),
   (runId, lease) => session.renewFeaRunLease(runId, lease),
 );
 session.setFeaRunAdmission(hook);
 ```
 
+`createLocalFeaRunAdmission` grants every run an unlimited local lease and
+makes no network request. Its `stopOwnedWork(request, reason, delegationId)`
+callback must await termination or normal retirement of the request's
+numerical workers and return their retirement receipt.
+
+A custom host implements `FeaRunAdmission`:
+
+| Method | Responsibility |
+| --- | --- |
+| `start(request)` | Return the run's lease before any meshing or solving. |
+| `heartbeat(leaseId, usage)` | Receive cumulative measured operations; return the renewed lease. |
+| `requestGrant(leaseId, requiredOps, usage)` | Return a lease whose grant covers `requiredOps`. |
+| `settle(leaseId, outcome, usage)` | Close the lease after owned work has retired. |
+| `stopOwnedWork(request, reason, delegationId)` | Await termination or normal retirement of this request's numerical workers. |
+
 If the runtime session lives in a coordinator worker, proxy these calls through
 the application's existing RPC. Keep the hook and its lease cache on the UI
-thread. A raw `session.setFeaRunAdmission(admission)` wires the supervisor for
-a session on the UI thread. Passing `null` denies new FEA roots.
+thread. Passing `null` to `setFeaRunAdmission` denies new FEA roots.
 
-The Server start body contains `runId`, `kind`, `allocatedCpuMillicores`,
-`studyIdentity` and `client: "browser"`. Map those fields explicitly from the
-runtime request; `site` and `estimatedWallSeconds` are runtime-only fields.
-The Server lease contract is in `server/docs/FEA_CORE_HOURS.md` in the private
-repository.
-
-The supervisor enforces the current hold and expiry independently of heartbeat
-completion. A partial hold permits only the usage it covers. Usage counts
-allocated CPU cores multiplied by elapsed wall time; GPU time is excluded.
+The supervisor enforces the current lease's grant and expiry independently of
+heartbeat completion. The local lease never expires during a run and its grant
+covers the whole operation range, so the supervisor never stops a local run for
+want of a grant. The measured operation counts stay available to the page, for
+example to show the work a run did.
 
 ## Owned numerical workers
 
@@ -71,8 +71,8 @@ delegations and concurrent claims are rejected.
 The parent retains the serial allocation until the worker has returned its
 bytes and physically retired. For normal completion,
 `stopOwnedWork(request, { reason: "completed" })` preserves the returned payload
-and successful root. Cancellation, exhausted allowance, expiry or failed
-renewal stops owned work before settlement. The parent checks its current
+and successful root. Cancellation, expiry or failed renewal stops owned
+work before settlement. The parent checks its current
 admission again before publishing results.
 
 Use the same supervised boundary for the OCCT worker. Geometry profile queries

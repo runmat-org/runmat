@@ -58,7 +58,7 @@ The installer retains the current pack and at most one previous pack. The operat
 
 Plain compiled programs run offline without sign-in, including programs whose FEA branch is not taken.
 
-Object-based FEA meshing and solving require sign-in, a connection and an available simulation allowance on the execution host. They use the same local Server lease adapter as the CLI. Configure the account with `runmat login`, or use the supported API-key and organization configuration. Credentials are resolved when FEA executes and are never embedded by compilation. The runtime archive must provide the numerical and geometry capabilities used by the program.
+Object-based FEA meshing and solving also run offline on the execution host, with no sign-in, organization or connection to RunMat Server. Compilation embeds no credentials. The runtime archive must provide the numerical and geometry capabilities used by the program.
 
 Standalone images have no document study runner, so `fea.run("study.fea")` is unsupported there. Use the supported object-based `.m` APIs to build the study.
 

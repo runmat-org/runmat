@@ -10,6 +10,15 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
 
 * RunMat Model Language (RML) is now called Engineering Model Language (EML). The files, the syntax and the diagnostic codes are unchanged. `.m` files stay MATLAB syntax and are not EML files.
 
+### Simulation
+
+#### Changed
+
+* Local simulation runs offline. Meshing and solving on your computer, in the command line, Desktop, the browser and compiled programs, no longer ask RunMat Server for a lease, need no sign-in or organization, and are not metered. Only cluster runs, which spread one study across several machines, connect to RunMat Server.
+* `runmat run` and `runmat mesh` accept `--org` for local runs but ignore it with a warning; local simulation needs no organization.
+* `RM.FEA.SignInRequired`, `RM.FEA.AllowanceUsed`, `RM.FEA.LeaseInvalid`, `RM.FEA.OrganizationForbidden` and `RM.FEA.ServerUnreachable` now come only from cluster runs.
+* The browser SDK adds `createLocalFeaRunAdmission`, an admission host that grants local runs without a network request.
+
 ### Documentation
 
 * The language docs moved from `/docs/rml` to [`/docs/eml`](https://runmat.com/docs/eml), and "Using interop from RML" moved from `/docs/interop/from-rml` to `/docs/interop/from-eml`. The old addresses redirect to the new pages.

@@ -157,7 +157,7 @@ RunMat checks every file the way a compiler checks code, with errors on wrong un
 
 ## Where your code runs
 
-Your code, models and simulations run on your own computer, or on machines you add to a cluster. RunMat Server is needed only for optional multiplayer features such as shared cloud projects, for coordinating parallel and cluster runs (end-to-end encrypted), for checking your simulation allowance when you mesh and solve, and, in the browser, for signing requests to your cloud storage so the page never holds the key. Ordinary `.m` code runs offline with no account.
+Your code, models and simulations run on your own computer, or on machines you add to a cluster. RunMat Server is needed only for optional multiplayer features such as shared cloud projects, for coordinating parallel and cluster runs (end-to-end encrypted), and, in the browser, for signing requests to your cloud storage so the page never holds the key. Ordinary `.m` code and local meshing and solving run offline with no account.
 
 ## Embed the runtime
 

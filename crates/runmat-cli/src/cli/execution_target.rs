@@ -5,8 +5,8 @@ use uuid::Uuid;
 
 #[derive(Args, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ExecutionTargetArgs {
-    /// Organization for local FEA core-hours; defaults to the signed-in organization
-    #[arg(long, value_parser = runmat_server_client::auth::parse_org_id_input)]
+    /// Not needed: local runs need no organization, and cluster runs use the project's organization
+    #[arg(long, hide = true, value_parser = runmat_server_client::auth::parse_org_id_input)]
     pub org: Option<Uuid>,
     /// Run on this remote cluster instead of the local machine
     #[arg(long)]
@@ -63,7 +63,7 @@ impl ExecutionTargetArgs {
             return Ok(ExecutionTarget::Local);
         };
         if self.org.is_some() {
-            bail!("--org selects local FEA core-hours; remote execution uses the selected project's organization");
+            bail!("--org does not apply to cluster runs; a cluster run uses the selected project's organization");
         }
         let cluster = bounded_required(cluster, "cluster")?;
         // Read remote defaults only after selecting a remote route. A trust

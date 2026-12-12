@@ -38,21 +38,24 @@ pub(super) fn current() -> Result<Arc<dyn FeaRunAdmission>, FeaRunDenied> {
     {
         return Ok(admission);
     }
-    slot()
+    // With no installed host, local roots run offline under the runtime's own
+    // unmetered admission. Cluster hosts install their leased provider.
+    Ok(slot()
         .read()
         .map_err(|_| FeaRunDenied::LicenseInvalid)?
         .clone()
-        .ok_or(FeaRunDenied::SignInRequired)
+        .unwrap_or_else(|| Arc::new(super::LocalFeaRunAdmission)))
 }
 
 /// Trusted owned-dispatch boundary: retain the originating host adapter, not
 /// credentials or a newly granted lease. Plain dispatch performs no admission.
+/// Without an installed host this is the offline [`super::LocalFeaRunAdmission`].
 pub fn capture_fea_run_admission() -> Result<Arc<dyn FeaRunAdmission>, FeaRunDenied> {
     current()
 }
 
-/// Capture the local lease selector without loading credentials or contacting Server.
-/// A dispatched/cluster host cannot request a second local lease through this hint.
+/// Capture the host's organization selector without loading credentials or contacting Server.
+/// Local admission needs no organization, so it reports the default selector.
 pub fn current_local_fea_organization_hint() -> super::FeaLocalOrganization {
     if super::FeaRunScope::current_site().is_some_and(|site| site != super::FeaRunSite::Local) {
         return super::FeaLocalOrganization::Default;
