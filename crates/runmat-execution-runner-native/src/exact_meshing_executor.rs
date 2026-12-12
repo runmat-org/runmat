@@ -2,6 +2,7 @@
 
 mod cache;
 mod completion;
+mod console;
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -51,6 +52,7 @@ pub struct NativeExactMeshingExecutor<'a> {
     progress: Vec<ProgramProgress>,
     cache: Option<cache::NativeMeshingStageCache>,
     tracker: crate::local_progress::MeshingProgressTracker,
+    console: console::MeshingConsole,
 }
 
 impl<'a> NativeExactMeshingExecutor<'a> {
@@ -63,6 +65,7 @@ impl<'a> NativeExactMeshingExecutor<'a> {
             session,
             policy,
             progress: Vec::new(),
+            console: console::MeshingConsole::default(),
             tracker: crate::local_progress::MeshingProgressTracker::new(
                 session.progress_observer().clone(),
             ),
@@ -159,13 +162,16 @@ impl NativeExactMeshingExecutor<'_> {
             "meshing stage started"
         );
         let partition = crate::local_progress::partition_faces(stage.host());
+        let waiting_since = std::time::Instant::now();
+        self.console.stage_waiting();
         loop {
-            self.record_progress(task.drain_progress(), workload.stage, partition);
+            self.record_progress(task.drain_progress(), stage, partition, waiting_since);
             if let Some(completion) = task.try_completion() {
                 let result = completion.into_delivery_result();
-                self.record_progress(task.drain_progress(), workload.stage, partition);
+                self.record_progress(task.drain_progress(), stage, partition, waiting_since);
                 return match result {
                     Ok(success) => {
+                        self.console.stage_finished(stage, waiting_since.elapsed());
                         tracing::info!(
                             event_code = "meshing.stage.completed",
                             outcome = "success",
@@ -207,12 +213,15 @@ impl NativeExactMeshingExecutor<'_> {
     fn record_progress(
         &mut self,
         records: Vec<ProgramProgress>,
-        stage: runmat_meshing_core::MeshingStageKind,
+        planned: &PlannedMeshingStage,
         partition: runmat_analysis_fea::progress::meshing::MeshingPartitionFaces,
+        waiting_since: std::time::Instant,
     ) {
+        let stage = planned.host().workload.stage;
         self.tracker.record(stage, partition, &records);
         for record in &records {
             if let Ok(progress) = MeshingProgress::canonical_decode(&record.payload) {
+                self.console.progress(planned, &progress, waiting_since);
                 let checkpoint = tracing::info_span!(
                     "meshing.progress",
                     stage = ?progress.stage,
@@ -283,6 +292,7 @@ impl ExactMeshingDagExecutor for NativeExactMeshingExecutor<'_> {
                 self.policy.deadline_unix_millis,
                 started,
             )? {
+                console::MeshingConsole::stage_reused(stage);
                 self.stage_completed(stage);
                 return Ok(success);
             }
@@ -324,6 +334,7 @@ impl ExactMeshingDagExecutor for NativeExactMeshingExecutor<'_> {
                 None => None,
             };
             if hit.is_some() {
+                console::MeshingConsole::stage_reused(stage);
                 self.stage_completed(stage);
             }
             results.push(hit);

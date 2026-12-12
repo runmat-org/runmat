@@ -67,6 +67,7 @@ thiserror = { workspace = true }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
 uuid = { workspace = true, features = ["serde"] }
 tempfile = "3.20"
+log = { workspace = true }
 tracing = "0.1"
 rusqlite = { version = "0.32", features = ["bundled", "blob"] }
 runmat-gc = { workspace = true }

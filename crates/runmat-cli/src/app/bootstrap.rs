@@ -101,10 +101,15 @@ async fn run_cli_inner(
         }
     };
 
-    let terminal_logger = env_logger::Builder::from_env(Env::default().default_filter_or("info"))
-        .filter_level(log_level)
-        .format(format_log_record)
-        .build();
+    // An explicit `RUST_LOG` selects what the terminal shows (for example `RUST_LOG=info` for
+    // per-stage meshing progress); otherwise the configured level applies. `--debug` and a
+    // configured debug flag still raise everything to debug.
+    let mut terminal_builder =
+        env_logger::Builder::from_env(Env::default().default_filter_or("info"));
+    if std::env::var_os("RUST_LOG").is_none() || config.logging.debug || cli.debug {
+        terminal_builder.filter_level(log_level);
+    }
+    let terminal_logger = terminal_builder.format(format_log_record).build();
     let logging = crate::observability::init_with_terminal(&config.logging, terminal_logger)
         .map_err(|error| anyhow::anyhow!("failed to initialize CLI logging: {error}"))?;
 

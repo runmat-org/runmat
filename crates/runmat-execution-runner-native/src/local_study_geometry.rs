@@ -151,6 +151,14 @@ pub(crate) async fn execute_local_study_geometry(
         },
     )
     .map_err(protocol)?;
+    let topology = &geometry.geometry_objects().topology;
+    log::info!(
+        target: "runmat::meshing",
+        "meshing: generating the analysis mesh ({} faces, {} edges)",
+        topology.faces.len(),
+        topology.edges.len(),
+    );
+    let meshing_started = std::time::Instant::now();
     let meshing = execute_exact_meshing_dag_async(
         ExactMeshingDagRun {
             geometry: &geometry,
@@ -175,6 +183,13 @@ pub(crate) async fn execute_local_study_geometry(
     )
     .await
     .map_err(protocol)?;
+    log::info!(
+        target: "runmat::meshing",
+        "meshing: analysis mesh ready in {:.1} s: {} nodes, {} elements",
+        meshing_started.elapsed().as_secs_f64(),
+        meshing.artifact.topology.nodes.len(),
+        meshing.artifact.topology.volume_elements.len(),
+    );
     if let Some(observer) = observers.mesh.as_ref() {
         observer(&meshing.artifact);
     }
