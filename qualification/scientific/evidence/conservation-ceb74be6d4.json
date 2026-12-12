@@ -1,0 +1,43 @@
+{
+ "schema_version": 1,
+ "name": "conservation-ceb74be6d4",
+ "source_revision": "ceb74be6d4",
+ "previous_accepted_revision": "f2ff47e61f",
+ "changed_scientific_inputs": [
+  "Cargo.lock",
+  "crates/runmat-aot-runtime/Cargo.toml",
+  "crates/runmat-aot-runtime/src/execute.rs",
+  "crates/runmat-aot-runtime/src/execute/tests.rs",
+  "crates/runmat-cli/Cargo.toml",
+  "crates/runmat-cli/src/app/bootstrap.rs",
+  "crates/runmat-cli/src/app/fea_admission.rs",
+  "crates/runmat-cli/src/cli/execution_target.rs",
+  "crates/runmat-cli/src/main.rs",
+  "crates/runmat-cli/tests/fea_admission_cli.rs",
+  "crates/runmat-fea-admission-native/Cargo.toml",
+  "crates/runmat-fea-admission-native/src/client_session_tests.rs",
+  "crates/runmat-fea-admission-native/src/lib.rs",
+  "crates/runmat-fea-admission-native/src/outage_tests.rs",
+  "crates/runmat-runtime/src/analysis/fea_run_admission/local.rs",
+  "crates/runmat-runtime/src/analysis/fea_run_admission/mod.rs",
+  "crates/runmat-runtime/src/analysis/fea_run_admission/provider.rs",
+  "crates/runmat-runtime/src/analysis/fea_run_admission/tests.rs",
+  "crates/runmat-runtime/src/analysis/fea_run_admission/types.rs",
+  "crates/runmat-runtime/src/analysis/study_step_execution.rs",
+  "crates/runmat-runtime/src/analysis/tests/study_step_execution.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "ceb74be6d4",
+   "host": "local (python, no build)",
+   "method": "git diff f2ff47e61f ceb74be6d4 over the policy input roots: 21 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-ceb74be6d4",
+   "revision": "ceb74be6d4",
+   "result": "f2ff47e61f..ceb74be6d4. Local FEA runs no longer take a server lease: with no installed host the runtime grants an unlimited local budget (LocalFeaRunAdmission). Touched code is fea_run_admission, runmat-fea-admission-native, the AOT runtime's admission choice and the CLI. Budget and granted ops are read only by admission and the fea_delegation/fea_proxy ledgers; runmat-analysis meshing, resource planning and solvers do not read them, and allocated CPU is None as before. The cohorts (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) produce the same physics inputs; only admission errors and messages differ. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "f2ff47e61f..ceb74be6d4. Local FEA runs no longer take a server lease: with no installed host the runtime grants an unlimited local budget (LocalFeaRunAdmission). Touched code is fea_run_admission, runmat-fea-admission-native, the AOT runtime's admission choice and the CLI. Budget and granted ops are read only by admission and the fea_delegation/fea_proxy ledgers; runmat-analysis meshing, resource planning and solvers do not read them, and allocated CPU is None as before. The cohorts (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) produce the same physics inputs; only admission errors and messages differ. The measurements on 1dd596831d stand."
+}

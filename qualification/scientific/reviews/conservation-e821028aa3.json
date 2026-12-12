@@ -6,7 +6,7 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "a2c01c38916ae8310fbe3ae5c4c55e2551af162c9af31884af189d234b8a8578",
+  "sha256": "53e07973608ac1680c22868398e3c061a9ced63648e9fbf730fee3c0a60f9dd8",
   "files": 27867,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
@@ -27,9 +27,9 @@
    "after": [
     "100644",
     "blob",
-    "0b34da1155032bd70509e4abe36cc5e7375de10e"
+    "03285c4f6a1dfa21c3b7f9087348583c0711ac6f"
    ],
-   "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change. Then: a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Dependency wiring for the import path; no solver crate changes."
+   "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change. Then: a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Dependency wiring for the import path; no solver crate changes. Then: ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Dependency wiring: drops the native lease client from the CLI and AOT runtime; no solver crate changes."
   },
   {
    "path": "Cargo.toml",
@@ -191,9 +191,37 @@
    "after": [
     "100644",
     "blob",
-    "23d8b2e3d28f2e37bd40264396750edae17ef49a"
+    "829673639e4f846a738a25312a62edae1b8bdf59"
    ],
-   "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
+   "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change. Then: ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Dependency wiring: drops the native lease client from the CLI and AOT runtime; no solver crate changes."
+  },
+  {
+   "path": "crates/runmat-aot-runtime/src/execute.rs",
+   "before": [
+    "100644",
+    "blob",
+    "1c647ef664e0e7ba9616fd11728dba98ce839c54"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "78f8c42f46e0f27455814208fb33bfea6c93a90f"
+   ],
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Admission and CLI only. The run budget is read only by admission and the delegation ledger; no meshing, planning or solver code reads it, and allocated CPU stays None as before."
+  },
+  {
+   "path": "crates/runmat-aot-runtime/src/execute/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "887ad5ea89311636bca595339a445cc5fd029bec"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "70dac2ccfc548aeaffa3cf3ddb0f368949da24b8"
+   ],
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Test code only."
   },
   {
    "path": "crates/runmat-aot/Cargo.toml",
@@ -527,9 +555,65 @@
    "after": [
     "100644",
     "blob",
-    "3e20d0cebeb5d7a52ad6f312d04a807b5b351317"
+    "28077b7a88cc078d57ff86bac4dc731397d8898c"
    ],
-   "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
+   "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change. Then: ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Dependency wiring: drops the native lease client from the CLI and AOT runtime; no solver crate changes."
+  },
+  {
+   "path": "crates/runmat-cli/src/app/bootstrap.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c02f31816e64daf9372f4cf532fe90db8297111c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "94a989cfc90746c9f9a075270c87343f6dfca6ff"
+   ],
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Admission and CLI only. The run budget is read only by admission and the delegation ledger; no meshing, planning or solver code reads it, and allocated CPU stays None as before."
+  },
+  {
+   "path": "crates/runmat-cli/src/app/fea_admission.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c045464906ca9eab4e8087115121d00c9efb482c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5bace702b2030b02175339b9379ed5d8527b536b"
+   ],
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Admission and CLI only. The run budget is read only by admission and the delegation ledger; no meshing, planning or solver code reads it, and allocated CPU stays None as before."
+  },
+  {
+   "path": "crates/runmat-cli/src/cli/execution_target.rs",
+   "before": [
+    "100644",
+    "blob",
+    "0b797b536d8a7b93b9ecf49a82754b5f05de8b07"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2f195cc265387ac72ace71b0ea45f56047354748"
+   ],
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Admission and CLI only. The run budget is read only by admission and the delegation ledger; no meshing, planning or solver code reads it, and allocated CPU stays None as before."
+  },
+  {
+   "path": "crates/runmat-cli/src/main.rs",
+   "before": [
+    "100644",
+    "blob",
+    "d7818e2c90f99244a093e35aef2376079098dc42"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "80ae412ef26c00515d4608b35b7551a4c6f514f4"
+   ],
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Admission and CLI only. The run budget is read only by admission and the delegation ledger; no meshing, planning or solver code reads it, and allocated CPU stays None as before."
   },
   {
    "path": "crates/runmat-cli/tests/eml_matlab_calls.rs",
@@ -540,6 +624,20 @@
     "19bb26dce447067211a205ca9f0cbb62ab58459c"
    ],
    "reason": "2e54b9a0bd + eb3894b65c: RunMat Model Language (RML) -> Engineering Model Language (EML) rename; prose and doc links only. Test renamed from rml_matlab_calls.rs, with its doc comment and project name; test code only."
+  },
+  {
+   "path": "crates/runmat-cli/tests/fea_admission_cli.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2d32e9affcbe6ddf0f734bcf9fb34ebef6f11e38"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "91a37f2034d61d6555156ef0d5f53ad7fad33363"
+   ],
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Test code only."
   },
   {
    "path": "crates/runmat-cli/tests/rml_matlab_calls.rs",
@@ -897,9 +995,19 @@
    "after": [
     "100644",
     "blob",
-    "14530e51b3a0cc39bf2c96dad79165146a3f819f"
+    "74016c02014dd783def0f9305ff37b58f7747cb8"
    ],
-   "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
+   "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change. Then: ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Dependency wiring: drops the native lease client from the CLI and AOT runtime; no solver crate changes."
+  },
+  {
+   "path": "crates/runmat-fea-admission-native/src/client_session_tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "371ffb3acd9a8be36d8ecab05611454c0607692f"
+   ],
+   "after": null,
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Test code only."
   },
   {
    "path": "crates/runmat-fea-admission-native/src/lib.rs",
@@ -911,9 +1019,9 @@
    "after": [
     "100644",
     "blob",
-    "4224d5d36c23d6a77af234afde3e02c5ba9cbe7b"
+    "3f994860f6b1d37055ab3ba9475c8660c982a2f5"
    ],
-   "reason": "cb7cfc500c: a Forbidden lease rejection maps to OrganizationForbidden; admitted leases are unchanged."
+   "reason": "cb7cfc500c: a Forbidden lease rejection maps to OrganizationForbidden; admitted leases are unchanged. Then: ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Admission and CLI only. The run budget is read only by admission and the delegation ledger; no meshing, planning or solver code reads it, and allocated CPU stays None as before."
   },
   {
    "path": "crates/runmat-fea-admission-native/src/outage_tests.rs",
@@ -925,9 +1033,9 @@
    "after": [
     "100644",
     "blob",
-    "b2f92338359ff3e80d811b0471a1c31607485fb3"
+    "0301b6b7a74a2ca4a777b339e68fbcd2cd0f9f03"
    ],
-   "reason": "64e711c6a6: test expects OrganizationForbidden; test code only."
+   "reason": "64e711c6a6: test expects OrganizationForbidden; test code only. Then: ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Test code only."
   },
   {
    "path": "crates/runmat-fea-source/Cargo.toml",
@@ -1936,6 +2044,58 @@
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
   },
   {
+   "path": "crates/runmat-runtime/src/analysis/fea_run_admission/local.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "e2188ae2ed561fa9c94a2575edc35b84a0a4de60"
+   ],
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Admission and CLI only. The run budget is read only by admission and the delegation ledger; no meshing, planning or solver code reads it, and allocated CPU stays None as before."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/fea_run_admission/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ed08e6a9fd7b25ceb3a61c1d864b02b80ab7ff27"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "3e6e667f33af11e3065a18ec5b974718a7b50ded"
+   ],
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Admission and CLI only. The run budget is read only by admission and the delegation ledger; no meshing, planning or solver code reads it, and allocated CPU stays None as before."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/fea_run_admission/provider.rs",
+   "before": [
+    "100644",
+    "blob",
+    "66c3b598a448b81a1e2da55dbb129bb128d7fbf8"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "cfbc7cce061b6698300eaa1f560c17843be2810c"
+   ],
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Admission and CLI only. The run budget is read only by admission and the delegation ledger; no meshing, planning or solver code reads it, and allocated CPU stays None as before."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/fea_run_admission/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ea1afe54a3fb3df176836b727fb38199ab3066d8"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "469842d73b7eb5f90c1777bad95e3b7e366326ad"
+   ],
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Test code only."
+  },
+  {
    "path": "crates/runmat-runtime/src/analysis/fea_run_admission/types.rs",
    "before": [
     "100644",
@@ -1945,9 +2105,9 @@
    "after": [
     "100644",
     "blob",
-    "21f164fffb2bf8382da3f72ba26a70786d788703"
+    "2a3cee38f6e6b376b20e870d5f5a8ba56338af47"
    ],
-   "reason": "cb7cfc500c: new FeaRunDenied::OrganizationForbidden variant, code and message; only a refused lease produces it, and every cohort run is admitted."
+   "reason": "cb7cfc500c: new FeaRunDenied::OrganizationForbidden variant, code and message; only a refused lease produces it, and every cohort run is admitted. Then: ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Admission and CLI only. The run budget is read only by admission and the delegation ledger; no meshing, planning or solver code reads it, and allocated CPU stays None as before."
   },
   {
    "path": "crates/runmat-runtime/src/analysis/mod.rs",
@@ -1990,6 +2150,34 @@
     "ad82408cb2f86f6d052a5e7ecc9312ea079898ae"
    ],
    "reason": "64e711c6a6: re-exports lexically_normalized; no behavior change."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/study_step_execution.rs",
+   "before": [
+    "100644",
+    "blob",
+    "88dd902815baad2a165fe53c16c473d9c623b3bc"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "c0d64be463b8baa2e6d1f265f60a98dfcdf12dd9"
+   ],
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Admission and CLI only. The run budget is read only by admission and the delegation ledger; no meshing, planning or solver code reads it, and allocated CPU stays None as before."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/tests/study_step_execution.rs",
+   "before": [
+    "100644",
+    "blob",
+    "124cff35f6ae66457ce2def12f17574744e5ed5e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "634a555db22eb9dfdff6b6905556f8647b1f53f8"
+   ],
+   "reason": "ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Test code only."
   },
   {
    "path": "crates/runmat-runtime/src/context/matlab_project.rs",
@@ -2510,7 +2698,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-a6da48467a.json",
    "sha256": "6f69cc36e96e0a0b3f3c0f4d323b6c99e74f8487db65f47d0a488ab037763f28"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-ceb74be6d4.json",
+   "sha256": "a9f75090e4f7311022e56e7a25de67585a9163a21e393d37e050f3ec336f05bf"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand. Also conserved across 56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 3ee2866be9..a6da48467a. Part import of STEP files now reads bytes through the RunMat filesystem (any letter case), keyed by content digest, and an imported body keeps exactly the faces its file gives it: op 22 skips same-domain unification for imports. That changes topology (more faces, different indices) for .part STEP imports whose same-surface faces used to merge. There's also a geometry asset cache and an import deadline. None of the qualified cohorts imports a STEP file. typed_fea_geometry_cli, the driver_replacement_tests and runtime_scale have no STEP input. cad_airliner_drawing compiles the text-defined airliner parts (aircraft_text::files()) with no .step/.stp, so the wasm host's step_imports map is empty as before. The topology change does affect runmat-examples studies whose .part imports STEP; the final 0.7.5 fresh re-measure and example checks cover those. The measurements on 1dd596831d stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand. Also conserved across 56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 3ee2866be9..a6da48467a. Part import of STEP files now reads bytes through the RunMat filesystem (any letter case), keyed by content digest, and an imported body keeps exactly the faces its file gives it: op 22 skips same-domain unification for imports. That changes topology (more faces, different indices) for .part STEP imports whose same-surface faces used to merge. There's also a geometry asset cache and an import deadline. None of the qualified cohorts imports a STEP file. typed_fea_geometry_cli, the driver_replacement_tests and runtime_scale have no STEP input. cad_airliner_drawing compiles the text-defined airliner parts (aircraft_text::files()) with no .step/.stp, so the wasm host's step_imports map is empty as before. The topology change does affect runmat-examples studies whose .part imports STEP; the final 0.7.5 fresh re-measure and example checks cover those. The measurements on 1dd596831d stand. Also conserved across f2ff47e61f..ceb74be6d4. Local FEA runs no longer take a server lease: with no installed host the runtime grants an unlimited local budget (LocalFeaRunAdmission). Touched code is fea_run_admission, runmat-fea-admission-native, the AOT runtime's admission choice and the CLI. Budget and granted ops are read only by admission and the fea_delegation/fea_proxy ledgers; runmat-analysis meshing, resource planning and solvers do not read them, and allocated CPU is None as before. The cohorts (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) produce the same physics inputs; only admission errors and messages differ. The measurements on 1dd596831d stand."
 }
