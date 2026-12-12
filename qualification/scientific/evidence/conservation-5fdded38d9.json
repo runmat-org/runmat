@@ -1,0 +1,37 @@
+{
+ "schema_version": 1,
+ "name": "conservation-5fdded38d9",
+ "source_revision": "5fdded38d9",
+ "previous_accepted_revision": "581667057f",
+ "changed_scientific_inputs": [
+  "Cargo.lock",
+  "crates/runmat-cli/src/app/bootstrap.rs",
+  "crates/runmat-execution-runner-native/Cargo.toml",
+  "crates/runmat-execution-runner-native/src/exact_meshing_executor.rs",
+  "crates/runmat-execution-runner-native/src/exact_meshing_executor/console.rs",
+  "crates/runmat-execution-runner-native/src/local_study_geometry.rs",
+  "crates/runmat-geometry/io/src/occt/evaluator.rs",
+  "crates/runmat-geometry/io/src/occt/evaluator_surface.rs",
+  "crates/runmat-meshing/size/src/metric.rs",
+  "crates/runmat-meshing/size/src/metric/local.rs",
+  "crates/runmat-meshing/size/src/metric/located.rs",
+  "crates/runmat-meshing/size/src/metric/source_tree.rs",
+  "crates/runmat-meshing/size/src/metric/tests.rs",
+  "crates/runmat-meshing/surface/src/chart/periodic.rs",
+  "crates/runmat-meshing/surface/src/chart/tests.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "5fdded38d9",
+   "host": "local (python, no build)",
+   "method": "git diff 581667057f 5fdded38d9 over the policy input roots: 15 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-5fdded38d9",
+   "revision": "5fdded38d9",
+   "result": "581667057f..5fdded38d9. Mesher fixes for the landing heroes. Hole alignment acts only on periodic faces whose inner loops were lifted into another period copy (which failed before); the sizing index, segment chunks and UV-bounds cache return bit-identical values to the code they replace; the rest is logging. runmat mesh solver-mesh cbor sha256 is byte-identical base vs tip for tuning-fork tet10 (6723/11038), pin-fin tet4 (10392/2176) and manifold-oil tet4 (158692/29148). Algorithm-conformance set 1185 passed; fmt, clippy --no-deps -D warnings, geometry-io, native and CLI tests pass; FEA clippy debt conserved (179 sites). The cohorts' meshes are unchanged, so the measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "581667057f..5fdded38d9. Mesher fixes for the landing heroes. Hole alignment acts only on periodic faces whose inner loops were lifted into another period copy (which failed before); the sizing index, segment chunks and UV-bounds cache return bit-identical values to the code they replace; the rest is logging. runmat mesh solver-mesh cbor sha256 is byte-identical base vs tip for tuning-fork tet10 (6723/11038), pin-fin tet4 (10392/2176) and manifold-oil tet4 (158692/29148). Algorithm-conformance set 1185 passed; fmt, clippy --no-deps -D warnings, geometry-io, native and CLI tests pass; FEA clippy debt conserved (179 sites). The cohorts' meshes are unchanged, so the measurements on 1dd596831d stand."
+}
