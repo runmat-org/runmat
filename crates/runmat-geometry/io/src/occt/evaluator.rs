@@ -18,6 +18,11 @@ mod session;
 pub struct OcctExactEvaluator {
     pub(super) session_id: u64,
     pub(super) bindings: EvaluatorBindings,
+    /// Parameter bounds and periodicity per surface key. They are fixed for the session, and
+    /// computing them walks every pcurve of the face (`BRepTools::UVBounds`); the face metric
+    /// asks for them at every sample.
+    pub(super) surface_properties:
+        std::sync::Mutex<std::collections::HashMap<u64, ffi::bridge::OcctSurfacePropertiesPayload>>,
 }
 
 impl OcctExactEvaluator {
@@ -114,6 +119,7 @@ impl OcctExactEvaluator {
         let evaluator = Self {
             session_id,
             bindings,
+            surface_properties: Default::default(),
         };
         // Own the session before the final checkpoint so cancellation releases it.
         control.checkpoint()?;
@@ -135,6 +141,7 @@ impl OcctExactEvaluator {
         Ok(Self {
             session_id,
             bindings,
+            surface_properties: Default::default(),
         })
     }
 

@@ -129,8 +129,21 @@ impl OcctExactEvaluator {
         &self,
         id: &SurfaceEvaluatorId,
     ) -> Result<ffi::bridge::OcctSurfacePropertiesPayload, GeometryEvaluationError> {
-        ffi::bridge::exact_surface_properties(self.session_id, self.surface_key(id)?)
-            .map_err(query_error)
+        let key = self.surface_key(id)?;
+        let cached = self
+            .surface_properties
+            .lock()
+            .ok()
+            .and_then(|cache| cache.get(&key).copied());
+        if let Some(value) = cached {
+            return Ok(value);
+        }
+        let value =
+            ffi::bridge::exact_surface_properties(self.session_id, key).map_err(query_error)?;
+        if let Ok(mut cache) = self.surface_properties.lock() {
+            cache.insert(key, value);
+        }
+        Ok(value)
     }
 
     fn surface_derivatives(
