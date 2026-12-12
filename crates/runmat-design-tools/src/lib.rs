@@ -243,13 +243,18 @@ pub const TOOL_NAMES: [&str; 11] = [
 
 /// Runs the tool `name` with `input` over `files` (which holds `input.path` and what it needs).
 pub fn call(name: &str, input: Value, files: &Files) -> ToolResult {
+    kernel::install();
+    // A part's imports come only from `files` (the kernel reads nothing from disk).
+    kernel::with_imports(files, || call_scoped(name, input, files))
+}
+
+fn call_scoped(name: &str, input: Value, files: &Files) -> ToolResult {
     fn parse<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, ToolError> {
         serde_json::from_value(v).map_err(|e| ToolError::invalid(e.to_string()))
     }
     fn out<T: Serialize>(v: T) -> ToolResult {
         serde_json::to_value(v).map_err(|e| ToolError::new("internal", e.to_string()))
     }
-    kernel::install();
     match name {
         "design.check" => out(check::check(&parse(input)?, files)?),
         "design.inspect" => out(inspect::inspect(&parse(input)?, files)?),

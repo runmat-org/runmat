@@ -131,6 +131,8 @@ fn compile_part(
     let Some(document) = parsed.document else {
         return (problems, None);
     };
+    // The editor runs on its user's own files: imports outside the gathered files read from disk.
+    runmat_design_tools::kernel::install_local();
     let kernel = runmat_design_tools::kernel::make();
     // Without OCCT (the browser server has no geometry host of its own) the part regenerates on
     // the grid test kernel. That kernel's verdicts on an operation are not the product's, so

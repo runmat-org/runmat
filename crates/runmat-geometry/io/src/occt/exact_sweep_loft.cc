@@ -38,6 +38,7 @@
 #include <Interface_Static.hxx>
 #include <STEPCAFControl_Controller.hxx>
 #include <STEPCAFControl_Reader.hxx>
+#include <STEPConstruct_ExternRefs.hxx>
 #include <Standard_Failure.hxx>
 #include <TCollection_AsciiString.hxx>
 #include <TColgp_HArray1OfPnt.hxx>
@@ -658,6 +659,13 @@ Handle(TDocStd_Document) read_step(const std::string& path) {
   reader.SetNameMode(Standard_True);
   reader.SetColorMode(Standard_True);
   if (reader.ReadFile(path.c_str()) != IFSelect_RetDone) fail("the STEP file cannot be read: " + path);
+  // A STEP file can name other files (external references), which OCCT's transfer opens from
+  // disk by that name. An import reads only the file its host passed, so such a file is refused
+  // before transfer.
+  STEPConstruct_ExternRefs extern_refs(reader.ChangeReader().WS());
+  extern_refs.LoadExternRefs();
+  if (extern_refs.NbExternRefs() > 0)
+    fail("the STEP file references other files (external references); import a STEP file that holds its own shapes");
   if (!reader.Transfer(doc)) fail("the STEP file's shapes cannot be transferred: " + path);
   return doc;
 }

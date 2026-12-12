@@ -223,7 +223,7 @@ pub fn fmt(args: &[String], io: &mut Io) -> ExitCode {
 
 /// `runmat check` on design files: `args` are the files and the flags.
 pub fn check(args: &[String], io: &mut Io) -> ExitCode {
-    crate::kernel::install();
+    crate::kernel::install_local();
     let (mut json_out, mut simulate, mut root, mut paths) = (false, true, None, Vec::new());
     let mut interference = false;
     let mut it = args.iter();
@@ -429,7 +429,7 @@ fn run(args: &[String], io: &mut Io) -> ExitCode {
         tell!(io, "{path}: can't read it");
         return ExitCode::FAILURE;
     };
-    crate::kernel::install();
+    crate::kernel::install_local();
     let request = crate::commands::RunRequest {
         command: command.clone(),
         values: values.as_object().cloned().unwrap_or_default(),
@@ -568,7 +568,7 @@ fn run(args: &[String], io: &mut Io) -> ExitCode {
 pub fn design(args: &[String], io: &mut Io) -> ExitCode {
     // Every command regenerates on the Desktop's kernel (OCCT, with the `occt` feature), including
     // the parts an assembly check or export regenerates through the runtime.
-    crate::kernel::install();
+    crate::kernel::install_local();
     match args.first().map(String::as_str) {
         Some("run") => run(&args[1..], io),
         Some("export") if args.len() >= 2 => export(&args[1..], io),

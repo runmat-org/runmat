@@ -408,12 +408,134 @@ pub enum ImportSource {
     Boxes(Vec<NamedBox>),
 }
 
+/// Whether `path` names a STEP file (`.step` or `.stp`, in any letter case).
+pub fn is_step_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".step") || lower.ends_with(".stp")
+}
+
+/// The STEP files among `files` (workspace path → text) as imports, by the whole path and by
+/// every tail of it (`housing.step`, `supplier/housing.step`, …), so an `import(source = …)`
+/// written relative to its part finds the file the host gathered for it.
+pub fn step_imports<'a>(
+    files: impl IntoIterator<Item = (&'a String, &'a String)>,
+) -> BTreeMap<String, ImportSource> {
+    let mut map = BTreeMap::new();
+    for (path, text) in files {
+        if !is_step_path(path) {
+            continue;
+        }
+        let source = ImportSource::StepText(Arc::from(text.as_str()));
+        map.insert(path.clone(), source.clone());
+        for (i, _) in path.match_indices('/') {
+            map.entry(path[i + 1..].to_string())
+                .or_insert_with(|| source.clone());
+        }
+    }
+    map
+}
+
+thread_local! {
+    /// The imports the host passed for the evaluation running on this thread
+    /// ([`with_step_imports`]); `None` when no host passed any.
+    static SCOPED_IMPORTS: std::cell::RefCell<Option<BTreeMap<String, ImportSource>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with `imports` as the only files a part's `import(source = …)` can read, for every
+/// [`OcctKernel::imports_only`] kernel used on this thread, whichever host made the kernel. A
+/// kernel's own [`OcctKernel::imports`] come first; a source in neither fails with an error that
+/// names it and nothing is read from disk, so a server running someone's design reads only the
+/// files it gathered for the call (an absolute path or a `../` path that leaves the project
+/// fails the same way). Other kernels ignore the table. The previous imports come back
+/// afterwards, also when `f` panics.
+pub fn with_step_imports<T>(imports: BTreeMap<String, ImportSource>, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Option<BTreeMap<String, ImportSource>>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            if let Some(previous) = self.0.take() {
+                SCOPED_IMPORTS.with(|cell| *cell.borrow_mut() = previous);
+            }
+        }
+    }
+    let previous =
+        SCOPED_IMPORTS.with(|cell| std::mem::replace(&mut *cell.borrow_mut(), Some(imports)));
+    let _restore = Restore(Some(previous));
+    f()
+}
+
+/// The import `imports` lists for `source`: by the path as written, else by its tail without
+/// leading `./` and `../` (the host lists every tail of the file it resolved for the part).
+fn listed_import(imports: &BTreeMap<String, ImportSource>, source: &str) -> Option<ImportSource> {
+    if let Some(found) = imports.get(source) {
+        return Some(found.clone());
+    }
+    let mut tail = source;
+    while let Some(rest) = tail.strip_prefix("./").or_else(|| tail.strip_prefix("../")) {
+        tail = rest;
+    }
+    imports.get(tail).cloned()
+}
+
+/// The import the host's table ([`with_step_imports`]) lists for `source`: `None` when no host
+/// passed a table, `Some(None)` when the table doesn't list it.
+fn scoped_import(source: &str) -> Option<Option<ImportSource>> {
+    SCOPED_IMPORTS.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map(|imports| listed_import(imports, source))
+    })
+}
+
+/// The error for an import the host didn't pass: nothing is read from disk for it.
+fn import_not_passed(source: &str) -> KernelError {
+    failed(format!(
+        "cannot read `{source}`: it isn't among the files passed with this request"
+    ))
+}
+
+/// The largest STEP file an import reads from disk.
+const MAX_IMPORT_FILE_BYTES: u64 = 2 << 30;
+
+/// The bytes of the STEP file at `path`: a regular file of at most [`MAX_IMPORT_FILE_BYTES`].
+/// A device or other special file (`/dev/zero`, a FIFO) is refused before it is read.
+fn read_import_file(source: &str, path: &std::path::Path) -> Result<Vec<u8>, KernelError> {
+    use std::io::Read as _;
+    let cannot = |why: String| failed(format!("cannot read `{source}`: {why}"));
+    let meta = std::fs::metadata(path).map_err(|e| cannot(e.to_string()))?;
+    if !meta.is_file() {
+        return Err(cannot("it isn't a regular file".into()));
+    }
+    if meta.len() > MAX_IMPORT_FILE_BYTES {
+        return Err(cannot(format!(
+            "it is larger than an import reads ({MAX_IMPORT_FILE_BYTES} bytes)"
+        )));
+    }
+    let file = std::fs::File::open(path).map_err(|e| cannot(e.to_string()))?;
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(MAX_IMPORT_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| cannot(e.to_string()))?;
+    if bytes.len() as u64 > MAX_IMPORT_FILE_BYTES {
+        return Err(cannot(format!(
+            "it is larger than an import reads ({MAX_IMPORT_FILE_BYTES} bytes)"
+        )));
+    }
+    Ok(bytes)
+}
+
 /// The OCCT kernel.
 #[derive(Clone, Debug, Default)]
 pub struct OcctKernel {
-    /// Imports by source path; a source not listed is read as a STEP file under `root`.
+    /// Imports by source path; a source not listed (here or in the host's
+    /// [`with_step_imports`] table) is read as a STEP file under `root`, unless
+    /// [`OcctKernel::imports_only`] is set.
     pub imports: BTreeMap<String, ImportSource>,
     pub root: Option<PathBuf>,
+    /// Imports come only from [`OcctKernel::imports`] and the host's [`with_step_imports`]
+    /// table: a source in neither fails and nothing is read from disk for it. Hosts that run
+    /// other people's designs (the servers' design tools) make their kernels this way.
+    pub imports_only: bool,
 }
 
 fn gen(role: Role, tag: KernelTag, ordinal: Option<u32>) -> HistorySource {
@@ -2560,6 +2682,14 @@ impl OcctKernel {
         Self::default()
     }
 
+    /// A kernel whose imports come only from what the host passes ([`OcctKernel::imports_only`]).
+    pub fn imports_only() -> Self {
+        Self {
+            imports_only: true,
+            ..Self::default()
+        }
+    }
+
     /// The OCCT version this backend was built against.
     pub fn occt_version() -> String {
         backend::version()
@@ -3482,9 +3612,21 @@ impl OcctKernel {
         let listed = self
             .imports
             .get(source)
-            .or_else(|| self.imports.get(source.trim_start_matches("./")));
+            .or_else(|| self.imports.get(source.trim_start_matches("./")))
+            .cloned();
+        let listed = match listed {
+            Some(own) => Some(own),
+            // An `imports_only` kernel reads only what the host passed ([`with_step_imports`]).
+            None if self.imports_only => match scoped_import(source) {
+                Some(Some(passed)) => Some(passed),
+                Some(None) | None => return Err(import_not_passed(source)),
+            },
+            None => None,
+        };
         let resolved = match listed {
-            Some(s) => s.clone(),
+            Some(s) => s,
+            // A local host's kernel (Desktop, the CLI, the editor) reads the file from its own
+            // disk, as before.
             None => {
                 let p = match &self.root {
                     Some(r) => r.join(source),
@@ -3541,8 +3683,7 @@ impl OcctKernel {
                 Ok(())
             }
             ImportSource::Step(path) => {
-                let bytes = std::fs::read(&path)
-                    .map_err(|e| failed(format!("cannot read `{source}`: {e}")))?;
+                let bytes = read_import_file(source, &path)?;
                 if digest.len() == 64 && digest.bytes().all(|c| c.is_ascii_hexdigit()) {
                     use sha2::Digest as _;
                     let got = hex::encode(sha2::Sha256::digest(&bytes));

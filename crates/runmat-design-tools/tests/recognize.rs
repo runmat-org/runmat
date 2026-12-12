@@ -39,8 +39,9 @@ fn with_top_round() -> String {
     )
 }
 
-/// The part exported as STEP, written beside a part that imports it.
-fn imported(source: &str, name: &str) -> (String, String) {
+/// The part exported as STEP, passed beside a part that imports it (the design kernel reads
+/// imports only from the files it is passed).
+fn imported(source: &str, name: &str) -> (String, String, Files) {
     runmat_design_tools::kernel::install();
     let mut files = Files::new();
     files.insert("/p/plate.part".into(), source.into());
@@ -51,37 +52,34 @@ fn imported(source: &str, name: &str) -> (String, String) {
     )
     .expect("exports");
     let step = out["files"][0]["content"].as_str().expect("STEP text");
-    let dir = std::env::temp_dir().join(format!("runmat-recognize-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join(format!("{name}.step"));
-    std::fs::write(&file, step).unwrap();
     let path = format!("/p/{name}.part");
     let text = format!(
-        "part {name} {{\n    feature step = import(source = \"{}\", digest = sha256_test)\n}}\n",
-        // A Windows temp path has backslashes, which a source string must escape.
-        file.display().to_string().replace('\\', "\\\\")
+        "part {name} {{\n    feature step = import(source = \"./{name}.step\", digest = sha256_test)\n}}\n"
     );
-    (path, text)
+    let imports: Files = [(format!("/p/{name}.step"), step.to_owned())].into();
+    (path, text, imports)
 }
 
-fn recognize(path: &str, text: &str) -> Value {
+fn recognize(path: &str, text: &str, imports: &Files) -> Value {
     let request = json!({
         "command": "manage.recognize-features",
         "values": { "body": "feature:step", "tolerance": 0.01 }
     });
-    serde_json::from_str(&runmat_cad_wasm::edit::edit_json(
-        path,
-        text,
-        &Files::new(),
-        &request.to_string(),
-    ))
-    .unwrap()
+    runmat_design_tools::kernel::with_imports(imports, || {
+        serde_json::from_str(&runmat_cad_wasm::edit::edit_json(
+            path,
+            text,
+            &Files::new(),
+            &request.to_string(),
+        ))
+        .unwrap()
+    })
 }
 
 #[test]
 fn an_imported_plate_becomes_an_extrude_holes_a_pocket_rounds_and_a_chamfer() {
-    let (path, text) = imported(PLATE, "plate_import");
-    let out = recognize(&path, &text);
+    let (path, text, imports) = imported(PLATE, "plate_import");
+    let out = recognize(&path, &text, &imports);
     assert_eq!(out["ok"], true, "{out}");
     let new = out["files"][0]["text"].as_str().unwrap();
     let summary = out["summary"].as_str().unwrap();
@@ -126,8 +124,8 @@ fn an_imported_plate_becomes_an_extrude_holes_a_pocket_rounds_and_a_chamfer() {
 
 #[test]
 fn a_round_along_a_cap_edge_leaves_the_body_imported_and_says_why() {
-    let (path, text) = imported(&with_top_round(), "rounded_import");
-    let out = recognize(&path, &text);
+    let (path, text, imports) = imported(&with_top_round(), "rounded_import");
+    let out = recognize(&path, &text, &imports);
     assert_eq!(out["ok"], false, "{out}");
     let message = out["message"].as_str().unwrap();
     assert!(message.contains("stays imported"), "{message}");
