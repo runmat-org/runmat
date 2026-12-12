@@ -68,7 +68,8 @@ pub use event::{
 pub use geometry_scene::{
     cad_default_material, vertex as geometry_scene_vertex, GeometryScene,
     GeometrySceneAnnotationKind, GeometrySceneAssemblyNode, GeometrySceneCacheKey,
-    GeometrySceneChunk, GeometrySceneCompleteness, GeometrySceneDisplayMode, GeometrySceneOverlay,
+    GeometrySceneChunk, GeometrySceneCompleteness, GeometrySceneDisplayMode, GeometrySceneFieldSource,
+    GeometrySceneOverlay,
     GeometryScenePickIndex, GeometryScenePickMode, GeometryScenePickRequest,
     GeometryScenePickResult, GeometryScenePresentation, GeometrySceneProjection,
     GeometrySceneRegion, GeometrySceneRegionAnnotation, GeometrySceneRegionColor,

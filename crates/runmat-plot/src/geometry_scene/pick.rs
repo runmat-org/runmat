@@ -59,6 +59,16 @@ pub struct GeometryScenePickResult {
     pub body_region_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_region_label: Option<String>,
+    /// A field scene pick's solver volume element: the zero-based index into the run's stored
+    /// solver mesh volume elements that the hit surface triangle belongs to. Unset for other
+    /// scenes and for triangles that name no element.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_element: Option<u32>,
+    /// A field scene pick's hit point on the undeformed solver mesh, in metres, in the solver
+    /// mesh's frame: the hit's barycentric coordinates applied to the triangle's reference
+    /// corners. Equals `position` on an undeformed scene. Unset for other scenes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_position: Option<[f32; 3]>,
 }
 
 #[derive(Debug, Clone)]
@@ -103,6 +113,19 @@ impl GeometryScenePickIndex {
                 let bounds = triangle_bounds(a, b, c);
                 let region = chunk.region_for_triangle(triangle_index as u32);
                 let body = chunk.body_region_for_triangle(triangle_index as u32);
+                let source = chunk.field_source.as_deref();
+                let source_element = source
+                    .and_then(|source| source.triangle_elements.get(triangle_index).copied())
+                    .flatten();
+                let reference = source.and_then(|source| {
+                    let corner = |index: u32| {
+                        source
+                            .reference_positions
+                            .get(index as usize)
+                            .map(|position| Vec3::from_array(*position))
+                    };
+                    Some([corner(triangle[0])?, corner(triangle[1])?, corner(triangle[2])?])
+                });
                 triangles.push(IndexedTriangle {
                     a,
                     b,
@@ -121,6 +144,8 @@ impl GeometryScenePickIndex {
                     body_region_label: body.and_then(|item| item.label.clone()),
                     owner_node_ids: chunk.owner_node_ids.clone(),
                     pick_last: chunk.pick_last,
+                    source_element,
+                    reference,
                 });
             }
         }
@@ -261,6 +286,11 @@ impl GeometryScenePickIndex {
         topology_selection: Option<GeometrySceneTopologySelection>,
     ) -> Option<GeometryScenePickResult> {
         let triangle = self.triangles.get(triangle_index)?;
+        let barycentric =
+            triangle_barycentric_coordinates(position, triangle.a, triangle.b, triangle.c);
+        let reference_position = triangle.reference.map(|[a, b, c]| {
+            (a * barycentric[0] + b * barycentric[1] + c * barycentric[2]).to_array()
+        });
         Some(GeometryScenePickResult {
             mesh_id: triangle.mesh_id.clone(),
             chunk_id: triangle.chunk_id.clone(),
@@ -271,9 +301,7 @@ impl GeometryScenePickIndex {
             distance,
             position: position.to_array(),
             vertex_indices: triangle.vertex_indices,
-            barycentric_coordinates: triangle_barycentric_coordinates(
-                position, triangle.a, triangle.b, triangle.c,
-            ),
+            barycentric_coordinates: barycentric,
             topology_selection,
             normal: (triangle.b - triangle.a)
                 .cross(triangle.c - triangle.a)
@@ -283,6 +311,8 @@ impl GeometryScenePickIndex {
             face_triangles: Vec::new(),
             body_region_id: triangle.body_region_id.clone(),
             body_region_label: triangle.body_region_label.clone(),
+            source_element: triangle.source_element,
+            reference_position,
         })
     }
 
@@ -669,6 +699,9 @@ struct IndexedTriangle {
     body_region_label: Option<String>,
     owner_node_ids: Vec<String>,
     pick_last: bool,
+    /// The field scene's solver volume element and undeformed corners for this triangle.
+    source_element: Option<u32>,
+    reference: Option<[Vec3; 3]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

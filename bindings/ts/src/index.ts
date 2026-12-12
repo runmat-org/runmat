@@ -2062,6 +2062,16 @@ export interface GeometryScenePickResult {
    */
   bodyRegionId?: string;
   bodyRegionLabel?: string;
+  /**
+   * A field scene pick's solver volume element: the zero-based index into the run's stored solver
+   * mesh volume elements that the hit surface triangle belongs to. Absent for other scenes.
+   */
+  sourceElement?: number;
+  /**
+   * A field scene pick's hit point on the undeformed solver mesh, in metres, in the solver mesh's
+   * frame. Equals `position` on an undeformed scene. Absent for other scenes.
+   */
+  referencePosition?: [number, number, number];
 }
 
 
