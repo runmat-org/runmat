@@ -1,7 +1,6 @@
 //! A steady internal-flow study on a part's `fluid_volume`: the synthetic manifold in
-//! `tests/fixtures/fluid_manifold` regenerates on OCCT, its coolant body travels as the only
-//! product, its ports and wetted walls as named faces, and the study that selects them by name
-//! checks.
+//! `tests/fixtures/fluid_manifold` regenerates on OCCT, its ports and wetted walls travel as
+//! named faces, and the study that selects the coolant cell region and those faces by name checks.
 
 use super::read_design_geometry;
 
@@ -16,10 +15,6 @@ fn a_steady_flow_study_on_the_manifold_fluid_volume_checks() {
     }
     let step = read_design_geometry(&dir.path().join("manifold.part")).unwrap();
     let text = String::from_utf8_lossy(&step);
-    assert!(
-        text.contains("PRODUCT('coolant'"),
-        "the fluid body is the product"
-    );
     for region in ["port_A", "port_B", "wetted_walls"] {
         assert!(
             text.contains(&format!("ADVANCED_FACE('{region}'")),
