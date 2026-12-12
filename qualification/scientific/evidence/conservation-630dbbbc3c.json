@@ -1,0 +1,39 @@
+{
+ "schema_version": 1,
+ "name": "conservation-630dbbbc3c",
+ "source_revision": "630dbbbc3c",
+ "previous_accepted_revision": "e000de0cb4",
+ "changed_scientific_inputs": [
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/cavity.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/cavity/in_place.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/execution.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/protection.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/protection/tests.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/support_refinement.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/tests.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/tests/canonical_decline.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/tests/unrepresentable_split.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/insertion.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/insertion/mutable.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/segment_recovery.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/working.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/working/grading.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/working/output.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_refinement/working/tests.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "630dbbbc3c",
+   "host": "local (python, no build)",
+   "method": "git diff e000de0cb4 630dbbbc3c over the policy input roots: 17 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-630dbbbc3c",
+   "revision": "630dbbbc3c",
+   "result": "e000de0cb4..630dbbbc3c. Tetrahedralization only (runmat-meshing-tetrahedron): an unrepresentable in-place temporary-segment split declines instead of failing; facet recovery skips a canonical rebuild that must decline; exact grading-rewrite skips. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Six-crate meshing conformance set 1194 passed; full tetrahedron lib tests 627 passed; fmt and clippy --no-deps -D warnings clean. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "e000de0cb4..630dbbbc3c. Tetrahedralization only (runmat-meshing-tetrahedron): an unrepresentable in-place temporary-segment split declines instead of failing; facet recovery skips a canonical rebuild that must decline; exact grading-rewrite skips. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Six-crate meshing conformance set 1194 passed; full tetrahedron lib tests 627 passed; fmt and clippy --no-deps -D warnings clean. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand."
+}
