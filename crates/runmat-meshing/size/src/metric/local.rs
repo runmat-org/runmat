@@ -77,15 +77,15 @@ pub(super) fn validate_supports(
 /// One entity-local tensor applicable to a constant query scope, with its support bounds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LocalMetricSource {
-    support: SourceSupport,
+    pub(super) support: SourceSupport,
     metric: MetricTensor3,
-    characteristic_length_m: f64,
-    bounds: ([f64; 3], [f64; 3]),
+    pub(super) characteristic_length_m: f64,
+    pub(super) bounds: ([f64; 3], [f64; 3]),
 }
 
 /// Where a local source's support lives in the request.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum SourceSupport {
+pub(super) enum SourceSupport {
     /// An entity support: the tensor holds at full strength along the whole entity.
     Entity(usize),
     /// A located source, with the largest size scale along its support.
@@ -226,11 +226,36 @@ impl ResolvedMetricField {
         scope_sources: &[LocalMetricSource],
         point_m: [f64; 3],
     ) -> Result<MetricTensor3, MetricContractError> {
-        self.graded(
-            constant,
-            self.entity_local.iter().chain(scope_sources),
-            point_m,
-        )
+        let Some(tree) = &self.entity_local_tree else {
+            return self.graded(
+                constant,
+                self.entity_local.iter().chain(scope_sources),
+                point_m,
+            );
+        };
+        // Same result as `graded` over the chained sources: the tree only skips request-wide
+        // sources that the dominance test below would drop, and the candidates keep their
+        // canonical order ahead of the scope's own sources before the stable distance sort.
+        if point_m.iter().any(|value| !value.is_finite()) {
+            return Err(MetricContractError::invalid(
+                "graded metric query",
+                "point must be finite",
+            ));
+        }
+        let slope = self.request.maximum_grading_ratio - 1.0;
+        let reach_length = coarsest_length_bound(constant)?;
+        let candidates = tree.candidates(point_m, reach_length);
+        let order = candidates
+            .into_iter()
+            .map(|index| &self.entity_local[index])
+            .chain(scope_sources)
+            .filter_map(|source| {
+                let lower_bound = bounds_distance(source.bounds, point_m);
+                (lower_size(source, slope, lower_bound) <= reach_length)
+                    .then_some((lower_bound, source))
+            })
+            .collect::<Vec<_>>();
+        self.graded_in_order(constant, reach_length, order, point_m)
     }
 
     /// Evaluate `constant` intersected with every local source graded to `point_m`.
@@ -273,30 +298,30 @@ impl ResolvedMetricField {
         // metric's coarsest direction, so it is dominated and skipped. Sources already beyond
         // that distance under `constant` alone are dropped before the sort. Every consumer,
         // including the independent validator, evaluates through this function.
-        let mut metric = constant;
-        let mut reach_length = coarsest_length_bound(metric)?;
-        // A lower bound on a source's graded size from the distance to its support's bounds.
-        let lower_size = |source: &LocalMetricSource, distance: f64| match source.support {
-            SourceSupport::Entity(_) => {
-                source.characteristic_length_m
-                    + slope * (distance - source.characteristic_length_m).max(0.0)
-            }
-            SourceSupport::Located { maximum_scale, .. } => located::located_size_lower_bound(
-                source.characteristic_length_m,
-                source.characteristic_length_m * maximum_scale,
-                slope,
-                distance,
-            ),
-        };
-        let mut order = sources
+        let reach_length = coarsest_length_bound(constant)?;
+        let order = sources
             .filter_map(|source| {
                 let lower_bound = bounds_distance(source.bounds, point_m);
-                (lower_size(source, lower_bound) <= reach_length).then_some((lower_bound, source))
+                (lower_size(source, slope, lower_bound) <= reach_length)
+                    .then_some((lower_bound, source))
             })
             .collect::<Vec<_>>();
+        self.graded_in_order(constant, reach_length, order, point_m)
+    }
+
+    /// Intersects `constant` with the admitted sources in `order`, nearest bounds first.
+    fn graded_in_order(
+        &self,
+        constant: MetricTensor3,
+        mut reach_length: f64,
+        mut order: Vec<(f64, &LocalMetricSource)>,
+        point_m: [f64; 3],
+    ) -> Result<MetricTensor3, MetricContractError> {
+        let slope = self.request.maximum_grading_ratio - 1.0;
+        let mut metric = constant;
         order.sort_by(|left, right| left.0.total_cmp(&right.0));
         for (lower_bound, source) in order {
-            if lower_size(source, lower_bound) > reach_length {
+            if lower_size(source, slope, lower_bound) > reach_length {
                 continue;
             }
             // Full strength across the element layer touching the support: the volume applies
@@ -309,11 +334,13 @@ impl ResolvedMetricField {
                     source.characteristic_length_m
                         + slope * (distance - source.characteristic_length_m).max(0.0)
                 }
-                SourceSupport::Located { index, .. } => located::located_size(
+                SourceSupport::Located { index, .. } => located::located_size_within(
                     &self.request.located_sources[index].samples,
+                    &self.located_chunks[index],
                     source.characteristic_length_m,
                     slope,
                     point_m,
+                    reach_length,
                 ),
             };
             if size > reach_length {
@@ -328,6 +355,22 @@ impl ResolvedMetricField {
         }
         metric.validate()?;
         Ok(metric)
+    }
+}
+
+/// A lower bound on a source's graded size from the distance to its support's bounds.
+fn lower_size(source: &LocalMetricSource, slope: f64, distance: f64) -> f64 {
+    match source.support {
+        SourceSupport::Entity(_) => {
+            source.characteristic_length_m
+                + slope * (distance - source.characteristic_length_m).max(0.0)
+        }
+        SourceSupport::Located { maximum_scale, .. } => located::located_size_lower_bound(
+            source.characteristic_length_m,
+            source.characteristic_length_m * maximum_scale,
+            slope,
+            distance,
+        ),
     }
 }
 

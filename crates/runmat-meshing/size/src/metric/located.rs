@@ -153,6 +153,99 @@ pub(super) fn located_size(
     best
 }
 
+/// Segments per chunk of a long located support.
+const CHUNK_SEGMENTS: usize = 16;
+
+/// Relative slack on a chunk's lower bound, far above the rounding of `segment_size`.
+const CHUNK_SLACK: f64 = 1.0e-9;
+
+/// A run of consecutive support segments: their bounds and the range of their size scales.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct LocatedChunk {
+    /// First sample of the run; the run ends at sample `first + CHUNK_SEGMENTS` or the last one.
+    first: usize,
+    bounds: ([f64; 3], [f64; 3]),
+    minimum_scale: f64,
+    maximum_scale: f64,
+}
+
+/// Chunks of a support with more than one chunk of segments; empty for short supports, which
+/// [`located_size_within`] scans directly.
+pub(super) fn chunks(samples: &[LocatedMetricSample]) -> Vec<LocatedChunk> {
+    if samples.len() <= 2 * CHUNK_SEGMENTS + 1 {
+        return Vec::new();
+    }
+    (0..samples.len() - 1)
+        .step_by(CHUNK_SEGMENTS)
+        .map(|first| {
+            let last = (first + CHUNK_SEGMENTS).min(samples.len() - 1);
+            let mut minimum = [f64::INFINITY; 3];
+            let mut maximum = [f64::NEG_INFINITY; 3];
+            let mut minimum_scale = f64::INFINITY;
+            let mut maximum_scale = f64::NEG_INFINITY;
+            for sample in &samples[first..=last] {
+                minimum_scale = minimum_scale.min(sample.size_scale);
+                maximum_scale = maximum_scale.max(sample.size_scale);
+                for axis in 0..3 {
+                    minimum[axis] = minimum[axis].min(sample.point_m[axis]);
+                    maximum[axis] = maximum[axis].max(sample.point_m[axis]);
+                }
+            }
+            LocatedChunk {
+                first,
+                bounds: (minimum, maximum),
+                minimum_scale,
+                maximum_scale,
+            }
+        })
+        .collect()
+}
+
+/// [`located_size`] when it is at most `cutoff`; otherwise some value above `cutoff`.
+///
+/// Chunks are visited nearest lower bound first, and a chunk is skipped when even its lower
+/// bound exceeds the best size found so far or the cutoff. The graded size of every point of a
+/// chunk is at least that bound (see [`located_size_lower_bound`]), and the minimum of the
+/// visited segments does not depend on their order, so a returned size at most `cutoff` is
+/// exactly [`located_size`].
+pub(super) fn located_size_within(
+    samples: &[LocatedMetricSample],
+    chunks: &[LocatedChunk],
+    size_m: f64,
+    slope: f64,
+    point: [f64; 3],
+    cutoff: f64,
+) -> f64 {
+    if chunks.is_empty() {
+        return located_size(samples, size_m, slope, point);
+    }
+    let mut order = chunks
+        .iter()
+        .map(|chunk| {
+            let bound = located_size_lower_bound(
+                size_m * chunk.minimum_scale,
+                size_m * chunk.maximum_scale,
+                slope,
+                super::local::bounds_distance(chunk.bounds, point),
+            );
+            (bound * (1.0 - CHUNK_SLACK), chunk.first)
+        })
+        .collect::<Vec<_>>();
+    order.sort_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
+    let mut best = f64::INFINITY;
+    for (bound, first) in order {
+        if bound > best || bound > cutoff {
+            // Every remaining chunk has a larger bound.
+            return best.min(bound);
+        }
+        let last = (first + CHUNK_SEGMENTS).min(samples.len() - 1);
+        for pair in samples[first..=last].windows(2) {
+            best = best.min(segment_size(pair[0], pair[1], size_m, slope, point));
+        }
+    }
+    best
+}
+
 /// Lower bound on [`located_size`] at a point whose distance to the support's bounds is at
 /// least `distance_m`.
 pub(super) fn located_size_lower_bound(

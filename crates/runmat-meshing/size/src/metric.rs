@@ -15,6 +15,7 @@ mod uniform;
 mod local;
 mod located;
 mod point_field;
+mod source_tree;
 pub use local::{LocalMetricSource, MetricEntitySupport};
 pub use located::{
     canonicalize_located, compare_located, LocatedMetricSample, LocatedMetricSource,
@@ -365,6 +366,10 @@ pub struct ResolvedMetricField {
     /// Every entity-local source of the request, in canonical entity order. They grade the field
     /// by distance at every point, whichever stage evaluates it (see [`Self::evaluate_at`]).
     entity_local: Vec<LocalMetricSource>,
+    /// Spatial index over `entity_local` for [`Self::evaluate_at`]; `None` without grading.
+    entity_local_tree: Option<source_tree::SourceTree>,
+    /// Per located source, bounded runs of its support segments (see `located`).
+    located_chunks: Vec<Vec<located::LocatedChunk>>,
 }
 
 impl ResolvedMetricField {
@@ -374,6 +379,12 @@ impl ResolvedMetricField {
             request: request.clone(),
             index: index::ContributionIndex::new(request),
             entity_local: Vec::new(),
+            entity_local_tree: None,
+            located_chunks: request
+                .located_sources
+                .iter()
+                .map(|source| located::chunks(&source.samples))
+                .collect(),
         };
         let entities = request
             .entity_supports
@@ -385,6 +396,8 @@ impl ResolvedMetricField {
             let source = field.located_source(index)?;
             field.entity_local.push(source);
         }
+        field.entity_local_tree =
+            source_tree::SourceTree::new(&field.entity_local, request.maximum_grading_ratio - 1.0);
         Ok(field)
     }
 

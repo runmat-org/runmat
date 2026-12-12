@@ -492,3 +492,214 @@ fn every_scope_receives_entity_local_sizing_graded_by_distance() {
             .unwrap()
     );
 }
+
+/// Deterministic pseudo-random values in [0, 1).
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn point(&mut self, span: f64) -> [f64; 3] {
+        [self.next() * span, self.next() * span, self.next() * span]
+    }
+}
+
+/// A request with `edges` short supported edges and `located` gap sources (every fourth one
+/// with a long sampled support) scattered through a cube of side `span` metres.
+fn scattered_request(edges: usize, located: usize, ratio: f64, span: f64) -> MetricFieldRequest {
+    let mut random = Lcg(7);
+    let mut contributions = Vec::new();
+    let mut entity_supports = Vec::new();
+    for index in 0..edges {
+        let entity_id = id(PersistentEntityKind::Edge, &format!("edge-{index:06}"));
+        let start = random.point(span);
+        let end = [
+            start[0] + 0.02 * span * random.next(),
+            start[1] + 0.02 * span * random.next(),
+            start[2],
+        ];
+        contributions.push(MetricContribution {
+            source: MetricSourceKind::Curve,
+            scope: MetricContributionScope::Entity {
+                entity_id: entity_id.clone(),
+            },
+            metric: MetricTensor3::isotropic_length_m(span * (0.001 + 0.01 * random.next()))
+                .unwrap(),
+        });
+        entity_supports.push(MetricEntitySupport {
+            entity_id,
+            points_m: vec![start, end],
+        });
+    }
+    let mut located_sources = (0..located)
+        .map(|index| {
+            let start = random.point(span);
+            let count = if index % 4 == 0 { 300 } else { 3 };
+            let step = 0.3 * span / count as f64;
+            LocatedMetricSource {
+                source: MetricSourceKind::Proximity,
+                entity_id: id(PersistentEntityKind::Edge, &format!("gap-{index:06}")),
+                metric: MetricTensor3::isotropic_length_m(span * (0.0005 + 0.002 * random.next()))
+                    .unwrap(),
+                samples: (0..count)
+                    .map(|sample| LocatedMetricSample {
+                        point_m: [
+                            start[0] + step * sample as f64,
+                            start[1] + 0.1 * span * (sample as f64 * 0.05).sin(),
+                            start[2],
+                        ],
+                        size_scale: 1.0 + 20.0 * random.next(),
+                    })
+                    .collect(),
+            }
+        })
+        .collect::<Vec<_>>();
+    canonicalize_located(&mut located_sources);
+    contributions.sort_by(compare_contributions);
+    MetricFieldRequest {
+        combination: MetricCombinationRule::MostRestrictiveIntersection,
+        global_metric: MetricTensor3::isotropic_length_m(0.05 * span).unwrap(),
+        maximum_grading_ratio: ratio,
+        contributions,
+        entity_supports,
+        located_sources,
+        cells_across_gap: None,
+    }
+}
+
+// The spatial index over request-wide sources and the chunked located-support search are
+// accelerations only: `evaluate_at` must return bit-for-bit the tensor of the plain scan
+// (`evaluate_graded` over every source, which visits each chunk), or meshes would change.
+#[test]
+fn indexed_evaluation_matches_the_full_scan_bit_for_bit() {
+    for ratio in [1.3, 2.5] {
+        let request = scattered_request(600, 120, ratio, 1.0);
+        let resolver = ResolvedMetricField::new(&request).unwrap();
+        assert!(resolver.entity_local_tree.is_some());
+        let all = resolver.all_local_sources().unwrap();
+        let scope = BTreeSet::from([
+            id(PersistentEntityKind::Edge, "edge-000003"),
+            id(PersistentEntityKind::Edge, "edge-000077"),
+        ]);
+        let scope_sources = resolver.local_sources(&scope).unwrap();
+        let with_scope = all
+            .iter()
+            .chain(&scope_sources)
+            .cloned()
+            .collect::<Vec<_>>();
+        let constants = [
+            request.global_metric,
+            MetricTensor3::isotropic_length_m(0.004).unwrap(),
+            resolver.resolve_constant(&scope).unwrap().metric,
+        ];
+        let mut random = Lcg(11);
+        let mut tightened = 0;
+        for _ in 0..1500 {
+            let point = random.point(1.2);
+            for constant in constants {
+                let indexed = resolver.evaluate_at(constant, &[], point).unwrap();
+                assert_eq!(
+                    indexed,
+                    resolver.evaluate_graded(constant, &all, point).unwrap()
+                );
+                tightened += usize::from(indexed != constant);
+                assert_eq!(
+                    resolver
+                        .evaluate_at(constant, &scope_sources, point)
+                        .unwrap(),
+                    resolver
+                        .evaluate_graded(constant, &with_scope, point)
+                        .unwrap()
+                );
+            }
+        }
+        assert!(tightened > 100, "the fixture must exercise local sizing");
+    }
+}
+
+#[test]
+fn chunked_located_size_equals_the_segment_scan() {
+    let request = scattered_request(0, 40, 1.3, 1.0);
+    let mut random = Lcg(3);
+    let mut checked = 0;
+    for (source, chunks) in request.located_sources.iter().map(|source| {
+        let chunks = located::chunks(&source.samples);
+        (source, chunks)
+    }) {
+        if chunks.is_empty() {
+            continue;
+        }
+        let size = source.metric.conservative_minimum_length_m().unwrap();
+        for slope in [0.3, 1.5] {
+            for _ in 0..200 {
+                let point = random.point(1.0);
+                let exact = located::located_size(&source.samples, size, slope, point);
+                let unbounded = located::located_size_within(
+                    &source.samples,
+                    &chunks,
+                    size,
+                    slope,
+                    point,
+                    f64::INFINITY,
+                );
+                assert_eq!(unbounded, exact);
+                let cutoff = exact * (0.5 + random.next());
+                let bounded = located::located_size_within(
+                    &source.samples,
+                    &chunks,
+                    size,
+                    slope,
+                    point,
+                    cutoff,
+                );
+                if exact <= cutoff {
+                    assert_eq!(bounded, exact);
+                } else {
+                    assert!(bounded > cutoff);
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 1000);
+}
+
+// Complexity guard on a scaled case: 40,000 request-wide edge sources and 20,000 queries, with
+// the grading of a 2.5 ratio. The full scan tests every source at every query (8e8 tests); the
+// index returns only the sources near each query.
+#[test]
+fn evaluation_cost_does_not_grow_with_far_away_sources() {
+    let request = scattered_request(40_000, 0, 2.5, 1.0);
+    let resolver = ResolvedMetricField::new(&request).unwrap();
+    let tree = resolver.entity_local_tree.as_ref().unwrap();
+    let reach = coarsest_length_bound_for_test(request.global_metric);
+    let mut random = Lcg(5);
+    let mut visited = 0usize;
+    let started = std::time::Instant::now();
+    for _ in 0..20_000 {
+        let point = random.point(1.0);
+        visited += tree.candidates(point, reach).len();
+        resolver
+            .evaluate_at(request.global_metric, &[], point)
+            .unwrap();
+    }
+    let elapsed = started.elapsed();
+    assert!(
+        visited < 20_000 * 400,
+        "the index returned {visited} candidates for 20000 queries over 40000 sources"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_secs(10),
+        "20000 indexed evaluations took {elapsed:?}"
+    );
+}
+
+fn coarsest_length_bound_for_test(metric: MetricTensor3) -> f64 {
+    local::coarsest_length_bound(metric).unwrap()
+}
