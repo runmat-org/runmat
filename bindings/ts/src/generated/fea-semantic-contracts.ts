@@ -2148,7 +2148,7 @@ export type GeometryRegionRole = "vertex"
 
 export type GeometryRegionSelector = { kind: "name"; value: string }
   | { kind: "tag"; value: string }
-  | { kind: "persistent_id"; value: string }
+  | { kind: "persistent_id"; value: string[] }
   | { kind: "result" }
   | { kind: "feature_result"; value: GeometryFeatureRef }
   | { kind: "boundary_introduced_by"; value: GeometryFeatureRef }
@@ -2746,6 +2746,7 @@ export type ObservationQuantity = "displacement"
   | "modal_participation"
   | "eigenvalue"
   | "residual"
+  | "backward_error"
   | "balance"
   | "constraint_violation"
   | "contact_gap"
