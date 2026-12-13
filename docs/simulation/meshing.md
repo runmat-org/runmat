@@ -140,13 +140,13 @@ no element block meshes the solid with linear tetrahedra at those defaults:
 | `maximum_deviation` | 1/20 of the target size in use |
 | `maximum_grading_ratio` | 1.3 |
 | `deterministic_seed` | 0 |
-| `cells_across_gap` | 2 element layers |
+| `cells_across_gap` | 2 elements across edge gaps, 1 across face gaps, in meshed material only |
 
 The size defaults follow the part. `runmat check` measures the bounding box of the imported or
 design geometry and resolves the omitted sizes from it, so a part ten times larger gets ten times
 the default `target_size` and `maximum_deviation`. The diagonal gives about 20 elements along
-the part's longest dimension; proximity sizing adds element layers across thin walls and narrow
-gaps, so slender and thin parts need no separate correction. For example:
+the part's longest dimension; proximity sizing adds element layers across thin walls and thin
+layers of material, so slender and thin parts need no separate correction. For example:
 
 | Geometry | Bounding box | Default `target_size` | Default `maximum_deviation` |
 |---|---|---|---|
@@ -201,20 +201,24 @@ and requests a local target edge length on it:
 Away from a refined region, the size grows back to the global `target_size` no faster than
 `maximum_grading_ratio` per element layer, so `maximum_grading_ratio` is the mesh's growth rate.
 
-`cells_across_gap = N` asks for N elements through every thin gap and thin wall narrower than N
-times the global `target_size`. Proximity sizing measures two kinds of gap:
+Proximity sizing adds element layers across thin gaps of meshed material: a thin wall or plate,
+a thin layer of a bonded region, a tube wall. A gap counts only when the straight segment between
+the two boundaries passes through material of the solid being meshed. Void slots, unmeshed
+cavities and the space outside the part are never measured, so a 1.5 mm slot cut into a solid, or
+the 2 mm space between two separate bodies, adds no refinement on either side.
+
+`cells_across_gap = N` sets how many elements go across each material gap narrower than N times
+the global `target_size`. Without it, edge gaps get two elements and face gaps get one. Proximity
+sizing measures two kinds of material gap:
 
 - between two boundary edges that share no vertex, where the size across the gap is the gap
   divided by N, along the gap direction;
 - between two faces that share no vertex and face each other across the gap: the two sides of a
-  thin wall or plate, the inner and outer surfaces of a tube, or the two walls of a slot. Both faces
-  get an isotropic size of the gap divided by N, so their triangles and every cell touching them
+  thin wall or plate, or the inner and outer surfaces of a tube. Both faces get an isotropic
+  size that fits N elements across the gap, so their triangles and every cell touching them
   resolve the gap with N elements, and the volume grades from there. The gap is measured between
   the faces' boundary samples whose separation lies within about 25 degrees of both surface
   normals, so faces that meet through a blend or a chamfer are not a gap.
-
-Without `cells_across_gap`, edge proximity resolves two layers and faces are not measured, so a
-mesh's identity and output stay the same as before the setting existed.
 
 **Precedence.** Where controls meet, the smallest requested size wins. A face and the edges that
 bound it, a solid and its faces, and the global size all constrain the shared mesh entities, and

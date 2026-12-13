@@ -104,7 +104,7 @@ A mesh without an element block requests linear tetrahedra with the defaults bel
 | `maximum_deviation` | length | all | 0.1 mm | Largest allowed distance between the mesh and the CAD surface. |
 | `maximum_grading_ratio` | number > 1 | all | 1.3 | Largest size ratio between neighboring element layers. |
 | `deterministic_seed` | integer | all | 0 | Seed for the mesher's deterministic choices; the same seed gives the same mesh. |
-| `cells_across_gap` | integer 1–64 | `tetrahedra` | none | Elements through gaps and walls thinner than this count times `target_size`. |
+| `cells_across_gap` | integer 1–64 | `tetrahedra` | 2 across edge gaps, 1 across face gaps | Elements across each gap of meshed material (a thin wall or layer) thinner than this count times `target_size`. Void slots, cavities and the outside are not measured. |
 | `refine <name> { on = <region>; target_size = <length> }` | block, any number | `tetrahedra` | none | A smaller local size on a `solid`, `face` or `edge` region of the meshed geometry. |
 
 Where sizes overlap, the smallest wins, in any order. Away from a refined region the size grows back at `maximum_grading_ratio` per layer. See [meshing](../../meshing.md#local-sizing-controls).
