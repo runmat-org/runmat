@@ -220,18 +220,15 @@ fn feet_reaching_below_the_bars_carry_it_and_the_bars_stand_clear() {
         );
     let s = stance(&files);
     assert!(near(&s["ground_mm"], 25.0), "{s:#}");
-    let warning = s["findings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|f| f["severity"] == "warning")
-        .unwrap_or_else(|| panic!("{s:#}"));
+    // Which of the contact set reaches lowest is the designer's call: a fact, not a finding.
     assert!(
-        warning["message"]
-            .as_str()
-            .unwrap()
-            .starts_with("skid_left (5 mm up), skid_right (5 mm up) stand clear of the ground"),
-        "{warning:#}"
+        s["findings"].as_array().unwrap().iter().all(|f| !f["message"].as_str().unwrap_or("").contains("stand clear")),
+        "{s:#}"
+    );
+    assert_eq!(
+        s["stand_clear"],
+        json!([{ "component": "skid_left", "up_mm": 5.0 }, { "component": "skid_right", "up_mm": 5.0 }]),
+        "{s:#}"
     );
     assert!(
         s["summary"]

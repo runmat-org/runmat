@@ -14,9 +14,10 @@
 //!
 //! `ok` is true when no component reaches the ground before the contact set, the centre of mass
 //! lies inside the support, and the tip-over angle is at least [`MIN_TIP_DEG`] on every edge.
-//! Each failure is an error finding; a clearance under [`MIN_CLEARANCE_MM`] is a warning, and so
-//! is a contact component that stands clear of the ground (the summary names those and the ones
-//! that touch). When `ok` is false, `fix` and the summary give the moves that make it stand: how
+//! Each failure is an error finding; a clearance under [`MIN_CLEARANCE_MM`] is a warning. A
+//! contact component that stands clear of the ground (a clamp above the tube it holds) is a fact,
+//! not a finding: which of the set should reach lowest is the designer's call, so the summary and
+//! `stand_clear` name those and the ones that touch. When `ok` is false, `fix` and the summary give the moves that make it stand: how
 //! far to lower the contact set, and how far to move or extend the support toward the edge the
 //! centre of mass is short of.
 //!
@@ -564,12 +565,6 @@ pub(crate) fn stance(
             }
         }
     }
-    if !floating.is_empty() {
-        findings.push(json!({ "severity": "warning", "message": format!(
-            "{} stand clear of the ground, so the support is only where the rest of the contact set touches it",
-            floating.iter().map(|(n, up)| format!("{n} ({} mm up)", mm(*up))).collect::<Vec<_>>().join(", ")
-        ) }));
-    }
     let ok = findings.iter().all(|f| f["severity"] != "error");
 
     // The moves that make it stand: lower the contact set under a component that reaches the
@@ -706,6 +701,12 @@ pub(crate) fn stance(
             "ratio": { a.clone(): ratio(support_size[0], overall[0]), b.clone(): ratio(support_size[1], overall[1]) },
         },
     });
+    if !floating.is_empty() {
+        value["stand_clear"] = json!(floating
+            .iter()
+            .map(|(n, up)| json!({ "component": n, "up_mm": mm(*up) }))
+            .collect::<Vec<_>>());
+    }
     if !fixes.is_empty() {
         value["fix"] = json!(fixes);
     }
