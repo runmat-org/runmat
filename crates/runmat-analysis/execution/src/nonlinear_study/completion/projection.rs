@@ -1,4 +1,4 @@
-//! Consume validated cold completion buffers before original block projection.
+//! Original block projection from the block-phase inputs of a validated cold root import.
 //! Immutable root authentication remains upstream; prefix import uses the same coordinator.
 use super::*;
 use runmat_canonical_codec::{profile_serialized, CanonicalLimits};
@@ -42,42 +42,60 @@ fn limits(maximum: u64) -> AnalysisBridgeResult<CanonicalLimits> {
     ))
 }
 
-impl CompletedNonlinearSolidStudy {
-    /// Move only original inputs into prefix replay. Unneeded decoded terminal
-    /// buffers release after complete root validation, before a second replay begins.
-    pub fn into_original_block_projection(
+/// Original inputs of every block phase, kept from one complete root import. Projecting a
+/// block replays only its block prefix from these inputs, so a later projection needs no
+/// second import of the whole root.
+#[derive(Clone)]
+pub struct OriginalNonlinearSolidPrefix {
+    replay: crate::nonlinear_study::root::ReplayContext,
+    compiled: runmat_analysis_fea::study::CompiledAnalysisStudy,
+    workload: runmat_analysis_fea::execution::NonlinearSolidWorkload,
+    /// Exact original scheduler responses of the block phases, in order.
+    closures: Vec<NonlinearSolidStudyResultClosure>,
+    /// Terminal observations; only the terminal block projection carries them.
+    observations: Option<ImportedObservations>,
+    terminal_ordinal: u64,
+}
+
+impl OriginalNonlinearSolidPrefix {
+    /// Storage this retained value holds while it waits for projections.
+    pub fn retained_storage_bytes(&self, maximum: u64) -> AnalysisBridgeResult<u64> {
+        let profile = profile_serialized(
+            &(
+                &self.compiled,
+                &self.workload,
+                &self.replay.mesh,
+                &self.closures,
+                self.observations.as_ref().map(|o| (&o.manifest, &o.output)),
+            ),
+            limits(maximum)?,
+        )?
+        .materialization_resident_bytes_estimate;
+        let observations = self
+            .observations
+            .as_ref()
+            .map_or(Ok(0), |o| o.catalog_objects.retained_storage_bytes())?;
+        profile
+            .checked_add(observations)
+            .and_then(|n| n.checked_add(std::mem::size_of::<Self>() as u64))
+            .ok_or_else(|| limit("original prefix retained storage overflow"))
+    }
+
+    /// Replay the original block prefix through `ordinal` and project that block.
+    pub fn into_block_projection(
         self,
         source: &impl CacheImport,
         ordinal: u64,
         additional_retained_bytes: u64,
     ) -> AnalysisBridgeResult<OriginalNonlinearSolidBlockProjection> {
-        workspace::validate(&self.closures)?;
-        let terminal_ordinal = self.terminal_block.block.request().block_ordinal;
         let Self {
             replay,
             compiled,
             workload,
-            terminal_block,
-            accuracy,
-            fields,
-            mut observations,
-            observation_catalog,
-            states,
-            baseline_usage,
-            terminal_usage,
-            publication,
             mut closures,
+            mut observations,
+            terminal_ordinal,
         } = self;
-        drop((
-            terminal_block,
-            accuracy,
-            fields,
-            observation_catalog,
-            states,
-            baseline_usage,
-            terminal_usage,
-            publication,
-        ));
         if ordinal != terminal_ordinal {
             observations = None;
         }
@@ -125,6 +143,26 @@ impl CompletedNonlinearSolidStudy {
             mesh: study.preparation.mesh,
             block,
             observations,
+        })
+    }
+}
+
+impl CompletedNonlinearSolidStudy {
+    /// Copy the original block-phase inputs out of a complete, validated root import.
+    pub fn original_prefix(&self) -> AnalysisBridgeResult<OriginalNonlinearSolidPrefix> {
+        workspace::validate(&self.closures)?;
+        Ok(OriginalNonlinearSolidPrefix {
+            replay: self.replay.clone(),
+            compiled: self.compiled.clone(),
+            workload: self.workload.clone(),
+            closures: self
+                .closures
+                .iter()
+                .filter(|c| matches!(c.phase, NonlinearSolidStudyResultPhase::Block { .. }))
+                .cloned()
+                .collect(),
+            observations: self.observations.clone(),
+            terminal_ordinal: self.terminal_block.block.request().block_ordinal,
         })
     }
 }

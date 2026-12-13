@@ -470,3 +470,140 @@ fn retained_block_profile_is_derived_once_and_never_undercharges() {
             >= combined.materialization_resident_bytes_estimate
     );
 }
+
+#[test]
+fn replay_scope_decodes_each_block_and_state_once_and_still_refuses_changed_bytes() {
+    use crate::execution::decode_reuse::{decodes, DecodeReuse};
+    use crate::execution::{nonlinear_solid_state_publication_requests, CanonicalSemanticState};
+    use runmat_analysis_core::{
+        StateCompleteness, StateId, StateKind, StateOutput, StatePersistence,
+    };
+    use std::sync::Arc;
+    const BLOCKS: u64 = 3;
+    let (mut model, mesh, _) = fixture::prepare(1, false);
+    model.sequence.steps[0].state_outputs = vec![StateOutput {
+        state_id: StateId("j2-history".into()),
+        kind: StateKind::MaterialHistory,
+        completeness: StateCompleteness::Complete,
+        persistence: StatePersistence::Canonical,
+    }];
+    let workload = NonlinearSolidWorkload {
+        model,
+        controls: NonlinearSolveOptions {
+            increment_count: BLOCKS as usize,
+            max_accepted_increments: 8,
+            max_newton_iters: 32,
+            tolerance: 1e-9,
+            linear_tolerance: 1e-12,
+            max_line_search_backtracks: 16,
+            ..NonlinearSolveOptions::default()
+        },
+    };
+    let mut request = NonlinearSolidBlockRequest {
+        workload: workload.identity().unwrap(),
+        topology: Digest::from_bytes(*mesh.canonical_digest.bytes()),
+        block_ordinal: 0,
+        first_output_ordinal: 1,
+        accepted_block_limit: 1,
+        predecessor: None,
+    };
+    let mut stored = Vec::new();
+    let mut previous: Option<NonlinearSolidBlockArtifact> = None;
+    for ordinal in 0..BLOCKS {
+        if ordinal + 1 == BLOCKS {
+            request.accepted_block_limit = 8;
+        }
+        let block = workload
+            .execute_block(mesh.clone(), &request, previous.as_ref())
+            .unwrap();
+        stored.push((block.canonical_bytes().unwrap(), block.identity()));
+        request = NonlinearSolidBlockRequest {
+            block_ordinal: ordinal + 1,
+            first_output_ordinal: request.first_output_ordinal + 1,
+            predecessor: Some(NonlinearSolidBlockReference {
+                artifact_digest: block.identity(),
+                controller_digest: block.checkpoint().content_digest(),
+            }),
+            ..request.clone()
+        };
+        previous = Some(block);
+    }
+    let terminal = previous.unwrap();
+    assert!(terminal.complete());
+    let requests = nonlinear_solid_state_publication_requests(&workload, &terminal).unwrap();
+    let state = CanonicalSemanticState::from_nonlinear_solid_publication(
+        &requests[0],
+        &workload,
+        &terminal,
+    )
+    .unwrap();
+    let state_bytes = state.canonical_bytes().unwrap();
+    let decode = |ordinal: u64| {
+        let (bytes, identity) = &stored[ordinal as usize];
+        NonlinearSolidBlockArtifact::from_canonical_bytes(bytes, *identity)
+    };
+    // One publication: the root import reads each block as an output and again as the next
+    // block's predecessor, then the state; each later projection replays its block prefix.
+    let replay = || {
+        for ordinal in 0..BLOCKS {
+            decode(ordinal).unwrap();
+            if ordinal > 0 {
+                decode(ordinal - 1).unwrap();
+            }
+        }
+        CanonicalSemanticState::from_canonical_bytes(&state_bytes).unwrap();
+        for projected in 0..BLOCKS {
+            for ordinal in 0..=projected {
+                decode(ordinal).unwrap();
+            }
+        }
+    };
+    let before = decodes();
+    replay();
+    let cold = decodes() - before;
+    assert_eq!(cold, 2 * BLOCKS + 1 + BLOCKS * (BLOCKS + 1) / 2);
+
+    let reuse = Arc::new(DecodeReuse::default());
+    let before = decodes();
+    reuse.scope(|| {
+        replay();
+        replay();
+    });
+    // Each distinct block and state is decoded and validated once: linear in the block count.
+    assert_eq!(decodes() - before, BLOCKS + 1);
+    let reused = reuse.scope(|| decode(BLOCKS - 1).unwrap());
+    assert_eq!(reused, terminal);
+    assert_eq!(reused.identity(), terminal.identity());
+    let reused_state = reuse
+        .scope(|| CanonicalSemanticState::from_canonical_bytes(&state_bytes))
+        .unwrap();
+    assert_eq!(reused_state, state);
+
+    reuse.scope(|| {
+        // Changed bytes miss the reuse, are decoded afresh and refused.
+        for (ordinal, (bytes, identity)) in stored.iter().enumerate() {
+            let mut changed = bytes.clone();
+            let middle = changed.len() / 2;
+            changed[middle] ^= 1;
+            assert!(
+                NonlinearSolidBlockArtifact::from_canonical_bytes(&changed, *identity).is_err(),
+                "changed block {ordinal} accepted"
+            );
+        }
+        let mut changed = state_bytes.clone();
+        let middle = changed.len() / 2;
+        changed[middle] ^= 1;
+        assert!(CanonicalSemanticState::from_canonical_bytes(&changed).is_err());
+        // A reused block is never accepted under an identity it was not checked against.
+        let (bytes, _) = &stored[0];
+        assert!(NonlinearSolidBlockArtifact::from_canonical_bytes(bytes, stored[1].1).is_err());
+    });
+    // Leaving the scope restores plain decoding; clearing releases every held value.
+    let before = decodes();
+    decode(0).unwrap();
+    assert_eq!(decodes() - before, 1);
+    reuse.clear();
+    let before = decodes();
+    reuse.scope(|| decode(0).unwrap());
+    assert_eq!(decodes() - before, 1);
+}

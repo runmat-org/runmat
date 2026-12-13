@@ -53,8 +53,8 @@ pub use nonlinear_study::{
     prepare_nonlinear_solid_study_root, CompletedNonlinearSolidStudy,
     NonlinearSolidStudyCoordinator, NonlinearSolidStudyPhase, NonlinearSolidStudyPreparation,
     NonlinearSolidStudyResultClosure, NonlinearSolidStudyResultPhase,
-    OriginalNonlinearSolidBlockProjection, PreparedNonlinearSolidStudyRoot,
-    DEFAULT_NONLINEAR_SOLID_ACCEPTED_BLOCK_LIMIT,
+    OriginalNonlinearSolidBlockProjection, OriginalNonlinearSolidPrefix,
+    PreparedNonlinearSolidStudyRoot, DEFAULT_NONLINEAR_SOLID_ACCEPTED_BLOCK_LIMIT,
 };
 mod frequency_field_recovery;
 mod frequency_object_access;

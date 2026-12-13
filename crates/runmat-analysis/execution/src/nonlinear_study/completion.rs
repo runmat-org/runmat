@@ -2,7 +2,7 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 mod projection;
-pub use projection::OriginalNonlinearSolidBlockProjection;
+pub use projection::{OriginalNonlinearSolidBlockProjection, OriginalNonlinearSolidPrefix};
 mod retained;
 mod workspace;
 

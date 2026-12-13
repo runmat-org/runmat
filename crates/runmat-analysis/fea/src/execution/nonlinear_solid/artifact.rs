@@ -242,13 +242,16 @@ impl NonlinearSolidBlockArtifact {
         bytes: &[u8],
         expected_identity: Digest,
     ) -> AnalysisExecutionResult<Self> {
-        let value: Self = decode_contract(PREFIX, "nonlinear-solid-block-artifact", bytes, LIMITS)?;
-        value.validate()?;
-        if value.identity != expected_identity {
-            return Err(invalid(
-                "nonlinear block differs from authenticated identity",
-            ));
-        }
-        Ok(value)
+        crate::execution::decode_reuse::block(bytes, expected_identity, || {
+            let value: Self =
+                decode_contract(PREFIX, "nonlinear-solid-block-artifact", bytes, LIMITS)?;
+            value.validate()?;
+            if value.identity != expected_identity {
+                return Err(invalid(
+                    "nonlinear block differs from authenticated identity",
+                ));
+            }
+            Ok(value)
+        })
     }
 }

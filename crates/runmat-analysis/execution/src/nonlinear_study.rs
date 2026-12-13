@@ -20,6 +20,7 @@ mod terminal;
 pub use completion::{
     import_nonlinear_solid_study_completion, NonlinearSolidStudyResultClosure,
     NonlinearSolidStudyResultPhase, OriginalNonlinearSolidBlockProjection,
+    OriginalNonlinearSolidPrefix,
 };
 pub use root::{
     import_nonlinear_solid_study_root, prepare_nonlinear_solid_study_root,

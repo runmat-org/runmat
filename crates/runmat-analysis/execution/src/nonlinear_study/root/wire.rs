@@ -1,5 +1,6 @@
 //! Original authored replay inputs; decoding does not certify physics.
 use super::*;
+#[derive(Clone)]
 pub(in crate::nonlinear_study) struct ReplayContext {
     pub local_execution: runmat_analysis_fea::planning::resource::LocalExecutionPlan,
     pub mesh: SolverMeshArtifact,

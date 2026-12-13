@@ -1,10 +1,18 @@
-//! Cold-root authentication at the runtime boundary; no retained decoded prefix inventory.
+//! Cold-root authentication at the runtime boundary.
+//!
+//! The source imports its immutable root once. That import authenticates the completion it
+//! returns, and the source keeps the SHA-256 of that completion's canonical encoding. A later
+//! `authenticate` accepts a candidate whose encoding has the same digest; any other candidate
+//! is compared with a fresh cold import. Block projections replay only the original block
+//! prefix, from the block-phase inputs kept after the root import. Every replay of this source
+//! decodes and validates each stored block and state once (`DecodeReuse`).
 use crate::analysis_placement::source_failure as failure;
 use failure::{bridge, fea, limit};
 use runmat_analysis_execution::{
     import_nonlinear_solid_study_root, prepare_nonlinear_solid_study_root,
-    CompletedNonlinearSolidStudy,
+    CompletedNonlinearSolidStudy, OriginalNonlinearSolidPrefix,
 };
+use runmat_analysis_fea::execution::decode_reuse::DecodeReuse;
 use runmat_execution::{
     value::{PublishedObjectSource, ValueRef, ValueRefKind},
     Digest,
@@ -16,6 +24,7 @@ use runmat_runtime::analysis::storage::AnalysisPublicationError;
 use runmat_runtime::analysis::{
     NonlinearSolidStudyCompletion, NonlinearSolidStudyObjectSource, NonlinearSolidStudySource,
 };
+use std::sync::{Arc, OnceLock};
 
 struct OriginalSource<S> {
     root: ValueRef,
@@ -24,6 +33,12 @@ struct OriginalSource<S> {
     limits: ObjectInventoryLimits,
     maximum_resident_bytes: u64,
     store: S,
+    /// Block-phase inputs of the authenticated root import.
+    prefix: OriginalNonlinearSolidPrefix,
+    prefix_retained_bytes: u64,
+    /// Canonical digest of the completion the cold root import produced.
+    authenticated: OnceLock<Digest>,
+    reuse: Arc<DecodeReuse>,
 }
 impl<S: CacheImport> CacheImport for OriginalSource<S> {
     fn read_verified_bounded_with_admission(
@@ -139,6 +154,7 @@ impl<S: CacheImport> OriginalSource<S> {
         let retained = candidate
             .retained_storage_bytes(ceiling)?
             .checked_add(profile.materialization_resident_bytes_estimate)
+            .and_then(|n| n.checked_add(self.prefix_retained_bytes))
             .ok_or_else(|| limit("nonlinear source handoff storage overflow"))?;
         ceiling
             .checked_sub(retained)
@@ -152,14 +168,20 @@ impl<S: CacheImport + Send + Sync> NonlinearSolidStudySource for OriginalSource<
         candidate: &NonlinearSolidStudyCompletion,
         maximum_workspace_bytes: u64,
     ) -> Result<(), AnalysisPublicationError> {
+        let budget = self.candidate_budget(candidate, maximum_workspace_bytes)?;
+        let fingerprint = completion_fingerprint(candidate)?;
+        if self.authenticated.get() == Some(&fingerprint) {
+            return Ok(());
+        }
         let expected = completion(
-            self.import(self.candidate_budget(candidate, maximum_workspace_bytes)?)?,
+            self.reuse.scope(|| self.import(budget))?,
             self.root.clone(),
             self.catalog.clone(),
         )?;
         if &expected != candidate {
             return Err("nonlinear runtime handoff differs from original cold root".into());
         }
+        let _ = self.authenticated.set(fingerprint);
         Ok(())
     }
     fn materialize_block(
@@ -178,10 +200,18 @@ impl<S: CacheImport + Send + Sync> NonlinearSolidStudySource for OriginalSource<
         self.authenticate(candidate, available)?;
         let remaining = self.candidate_budget(candidate, available)?;
         let held = self.maximum_resident_bytes - remaining;
-        let cold = self.import(remaining)?;
-        let projection = cold
-            .into_original_block_projection(self, ordinal, held)
+        let projection = self
+            .reuse
+            .scope(|| {
+                self.prefix
+                    .clone()
+                    .into_block_projection(self, ordinal, held)
+            })
             .map_err(bridge)?;
+        if ordinal + 1 == candidate.block_count {
+            // The terminal projection is the last replay publication asks for.
+            self.reuse.clear();
+        }
         let recovery_retained = held
             .checked_add(
                 projection
@@ -297,21 +327,29 @@ pub fn nonlinear_solid_study_completion_from_source(
     ),
     String,
 > {
-    let completed = import_nonlinear_solid_study_root(
-        &store,
-        &root,
-        expected_root,
-        &access,
-        limits,
-        maximum_resident_bytes,
-    )
-    .map_err(string)?;
+    let reuse = Arc::new(DecodeReuse::default());
+    let completed = reuse
+        .scope(|| {
+            import_nonlinear_solid_study_root(
+                &store,
+                &root,
+                expected_root,
+                &access,
+                limits,
+                maximum_resident_bytes,
+            )
+        })
+        .map_err(string)?;
     let expected = prepare_nonlinear_solid_study_root(&completed).map_err(string)?;
     if expected.root != root {
         return Err("nonlinear imported root is noncanonical".into());
     }
     let catalog = expected.catalog;
     drop(expected.objects);
+    let prefix = completed.original_prefix().map_err(string)?;
+    let prefix_retained_bytes = prefix
+        .retained_storage_bytes(maximum_resident_bytes)
+        .map_err(string)?;
     let source = OriginalSource {
         root: root.clone(),
         catalog: catalog.clone(),
@@ -319,12 +357,33 @@ pub fn nonlinear_solid_study_completion_from_source(
         limits,
         maximum_resident_bytes,
         store,
+        prefix,
+        prefix_retained_bytes,
+        authenticated: OnceLock::new(),
+        reuse,
     };
+    // This completion is the cold import of the root: it is the authenticated value.
     let dto = completion(completed, root, catalog)?;
     source
-        .authenticate(&dto, maximum_resident_bytes)
+        .candidate_budget(&dto, maximum_resident_bytes)
         .map_err(string)?;
+    let _ = source
+        .authenticated
+        .set(completion_fingerprint(&dto).map_err(string)?);
     Ok((dto, NonlinearSolidStudyObjectSource::new(source)))
+}
+/// SHA-256 of the completion's canonical encoding, streamed and never stored. Equal digests
+/// mean equal encodings, and the encoding covers every compared field.
+fn completion_fingerprint(
+    completion: &NonlinearSolidStudyCompletion,
+) -> Result<Digest, AnalysisPublicationError> {
+    runmat_analysis_fea::contracts::canonical_digest::canonical_contract_digest(
+        b"runmat-nonlinear-solid-study-handoff-fingerprint\0",
+        "nonlinear-solid-study-handoff",
+        completion,
+        runmat_canonical_codec::CanonicalLimits::content_bounded(usize::MAX, 65_536, 64),
+    )
+    .map_err(AnalysisPublicationError::from)
 }
 fn string(error: impl std::fmt::Display) -> String {
     error.to_string()

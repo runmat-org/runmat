@@ -348,6 +348,7 @@ pub use transient_workload::{StructuralTransientSolverPlan, StructuralTransientW
 #[cfg(test)]
 mod tests;
 
+pub mod decode_reuse;
 mod nonlinear_solid;
 pub use nonlinear_solid::{
     nonlinear_native_field_definitions, NonlinearSolidBlockArtifact, NonlinearSolidBlockReference,

@@ -361,9 +361,11 @@ impl CanonicalSemanticState {
     }
 
     pub fn from_canonical_bytes(bytes: &[u8]) -> AnalysisExecutionResult<Self> {
-        let state: Self = decode_contract(STATE_PREFIX, "semantic-state", bytes, STATE_LIMITS)?;
-        state.validate()?;
-        Ok(state)
+        super::decode_reuse::state(bytes, || {
+            let state: Self = decode_contract(STATE_PREFIX, "semantic-state", bytes, STATE_LIMITS)?;
+            state.validate()?;
+            Ok(state)
+        })
     }
 
     /// The content digest, derived once while kind, topology and shared payload stay the same.
