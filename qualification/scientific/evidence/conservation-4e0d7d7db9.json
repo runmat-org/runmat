@@ -1,0 +1,23 @@
+{
+ "schema_version": 1,
+ "name": "conservation-4e0d7d7db9",
+ "source_revision": "4e0d7d7db9",
+ "previous_accepted_revision": "4d198d2214",
+ "changed_scientific_inputs": [
+  "crates/runmat-execution-runner-native/src/geometry_materialization/geometry_materialization_tests.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "4e0d7d7db9",
+   "host": "local (python, no build)",
+   "method": "git diff 4d198d2214 4e0d7d7db9 over the policy input roots: 1 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-4e0d7d7db9",
+   "revision": "4e0d7d7db9",
+   "result": "4d198d2214..4e0d7d7db9. rustfmt of one test file; no code change."
+  }
+ ],
+ "review": "4d198d2214..4e0d7d7db9. rustfmt of one test file; no code change."
+}
