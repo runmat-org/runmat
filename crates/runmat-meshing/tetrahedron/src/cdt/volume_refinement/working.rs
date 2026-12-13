@@ -372,7 +372,6 @@ pub(in crate::cdt) mod planned_decisions {
             counts.planning_mutations += u64::from(mutated);
         });
     }
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn check_rejection(
         batch: &mut WorkingTrial<'_, '_>,
         insertion: crate::cdt::insertion::PreparedInsertion,
