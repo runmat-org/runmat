@@ -28,6 +28,16 @@ pub(super) struct StaticPreassembly {
     pub solve_path: Option<StaticSolvePath>,
 }
 
+/// How the static preassembly selects its solve path.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum StaticPathSource {
+    /// The admitted plan's recorded path, or the automatic choice within the ceiling.
+    Planned,
+    /// The automatic path's fallback after the elastic rigidity proof refused element blocks:
+    /// the proving factorization alone, planned within the same effective ceiling.
+    RigidityFallback,
+}
+
 /// Direct and prepared CPU physical solves derive observations and recovery demand before
 /// assembly. Prepared execution retains its worker-verified constraint identity and independently
 /// derives the same numerical solver envelope. The caller admits accelerator placement first
@@ -39,6 +49,7 @@ pub(super) fn prepare_static_preassembly(
     options: &LinearStaticSolveOptions,
     prepared_constraints: Option<&CanonicalStructuralConstraintPlan>,
     admitted: Option<StaticResourceAdmission<'_>>,
+    source: StaticPathSource,
 ) -> Result<StaticPreassembly, FeaRunError> {
     debug_assert_eq!(
         backend,
@@ -111,8 +122,13 @@ pub(super) fn prepare_static_preassembly(
         other => FeaRunError::Assembly(other.to_string()),
     })?;
     // An admitted plan fixes the path; a direct run selects it within the authored ceiling and
-    // the memory a single solve may use on this host.
+    // the memory a single solve may use on this host. The rigidity fallback plans the
+    // factorization within that same ceiling, whichever path was admitted.
     let selection = match admitted.as_ref() {
+        _ if source == StaticPathSource::RigidityFallback => StaticSolveSelection::Forced {
+            path: StaticSolvePath::ProvingFactorization,
+            machine_memory_bytes: crate::solve::shared_sparse::default_memory_budget(),
+        },
         Some(admission) => {
             match crate::planning::resource::recorded_static_solve_path(admission.plan) {
                 Some(path) => StaticSolveSelection::Recorded(path),
@@ -149,7 +165,9 @@ pub(super) fn prepare_static_preassembly(
         },
         selection,
     )?;
-    if admitted.is_some_and(|admission| admission.plan != &resource_plan) {
+    if source == StaticPathSource::Planned
+        && admitted.is_some_and(|admission| admission.plan != &resource_plan)
+    {
         return Err(ResourcePlanningError::Invalid(
             "numerical static preassembly differs from the admitted resource plan".into(),
         )
@@ -307,6 +325,7 @@ mod tests {
             &options,
             None,
             None,
+            StaticPathSource::Planned,
         )
         .expect("mechanical solid is valid before assembly");
 
@@ -319,6 +338,7 @@ mod tests {
             &options,
             None,
             None,
+            StaticPathSource::Planned,
         )
         .err()
         .expect("thermal-only solid must fail before assembly");
@@ -339,6 +359,7 @@ mod tests {
             &options,
             None,
             None,
+            StaticPathSource::Planned,
         )
         .err()
         .expect("massless solid must fail before assembly");
@@ -374,6 +395,7 @@ mod tests {
             &options,
             None,
             None,
+            StaticPathSource::Planned,
         )
         .expect("capable coupled solid passes preassembly");
         model.materials[0].thermal = None;
@@ -384,6 +406,7 @@ mod tests {
             &options,
             None,
             None,
+            StaticPathSource::Planned,
         )
         .err()
         .expect("missing thermal capability must fail before planning");
@@ -447,6 +470,7 @@ mod tests {
             &options,
             Some(&constraints),
             Some(admitted),
+            StaticPathSource::Planned,
         )
         .expect("exact worker plan must converge at numerical preassembly");
 
@@ -466,6 +490,7 @@ mod tests {
                         prepared_inputs,
                         ..admitted
                     }),
+                    StaticPathSource::Planned,
                 ),
                 Err(FeaRunError::Resource(ResourcePlanningError::Invalid(_)))
             ));
@@ -487,6 +512,7 @@ mod tests {
                 plan: &substituted,
                 observation_execution: ObservationExecutionPolicy::serial(),
             }),
+            StaticPathSource::Planned,
         )
         .err()
         .expect("substituted worker plan must fail before assembly");
@@ -503,9 +529,16 @@ mod tests {
         let options = LinearStaticSolveOptions::default();
         let constraints = CanonicalStructuralConstraintPlan::compile_for_model(&model, None)
             .expect("physical beam constraint plan");
-        let direct =
-            prepare_static_preassembly(&model, step, ComputeBackend::Cpu, &options, None, None)
-                .expect("direct resource admission");
+        let direct = prepare_static_preassembly(
+            &model,
+            step,
+            ComputeBackend::Cpu,
+            &options,
+            None,
+            None,
+            StaticPathSource::Planned,
+        )
+        .expect("direct resource admission");
         let prepared = prepare_static_preassembly(
             &model,
             step,
@@ -513,6 +546,7 @@ mod tests {
             &options,
             Some(&constraints),
             None,
+            StaticPathSource::Planned,
         )
         .expect("prepared resource admission");
         assert_eq!(direct.constraints.as_ref(), Some(&constraints));
@@ -536,6 +570,7 @@ mod tests {
             &LinearStaticSolveOptions::default(),
             None,
             None,
+            StaticPathSource::Planned,
         )
         .err()
         .expect("direct preparation must reject before duplicate-source lowering");
@@ -565,6 +600,7 @@ mod tests {
             &LinearStaticSolveOptions::default(),
             Some(&constraints),
             None,
+            StaticPathSource::Planned,
         )
         .err()
         .expect("prepared physical solve must admit its resources before assembly");

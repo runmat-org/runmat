@@ -78,6 +78,10 @@ Each family's [physics reference](../../physics/index.md) states its weak form, 
 | `structural random_response` | `basis`, `excitation = model.random_excitation.<name>`, `modal_damping_ratio` (number), `minimum_cumulative_mass_ratio` (number) | `primary` |
 | `structural nonlinear` | `start_load_factor`, `end_load_factor`; optional `kinematics = small_strain` (default) or `large_deformation` | `primary` |
 
+### Static solver
+
+A `structural static` step on a tetrahedral solid solves with conjugate gradients and an algebraic multigrid preconditioner when that plan fits the memory the run is admitted to use, and otherwise with a sparse Cholesky factorization. Multigrid needs every element's stiffness block to pass a rigidity margin, which RunMat checks during assembly. When elements fall below it, the automatic solver solves with the factorization within the same memory ceiling and reports the `FEA_ELASTIC_RIGIDITY_FALLBACK_DIRECT` warning, which names the number of refused elements and the first few element ids with their energy ratios and the margin. When the factorization does not fit either, the run is refused with an error that names both reasons. A run that explicitly requests the multigrid preconditioner is refused with `FEA_ELASTIC_RIGIDITY_REFUSED` instead.
+
 ### Modal eigensolver
 
 `solver` chooses how a modal extraction computes its modes:

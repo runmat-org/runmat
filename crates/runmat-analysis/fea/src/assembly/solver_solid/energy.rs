@@ -12,6 +12,21 @@ pub(crate) struct SolidEnergyPreparation {
     elastic: Option<ElasticCapture>,
 }
 
+/// Why the elastic rigidity proof refused an assembled operator.
+#[derive(Debug)]
+pub struct ElasticRigidityRefusal {
+    /// The first refusal, in canonical element order.
+    pub error: crate::algebra::ElasticRigidityError,
+    /// Every refused element block, when the refusal is element-level.
+    pub elements: Option<crate::algebra::ElementRigidityRefusals>,
+}
+
+impl std::fmt::Display for ElasticRigidityRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
 enum ElasticCapture {
     Requested,
     Capturing(crate::algebra::elastic_rigidity::ElasticRigidityCapture),
@@ -180,18 +195,25 @@ impl SolidEnergyPreparation {
         Ok(())
     }
 
-    /// The completed elastic proof, or the typed reason the operator was refused.
-    pub fn into_elastic_reuse(
-        self,
-    ) -> Result<LinearPreparationReuse, crate::algebra::ElasticRigidityError> {
+    /// The completed elastic proof, or the typed reason the operator was refused together with
+    /// every element block the rigidity test refused.
+    pub fn into_elastic_reuse(self) -> Result<LinearPreparationReuse, ElasticRigidityRefusal> {
         match self.elastic {
-            Some(ElasticCapture::Capturing(capture)) => capture
-                .finish()
-                .map(LinearPreparationReuse::with_elastic_rigidity),
-            Some(ElasticCapture::Refused(error)) => Err(error),
-            Some(ElasticCapture::Requested) | None => {
-                Err(crate::algebra::ElasticRigidityError::Shape)
+            Some(ElasticCapture::Capturing(capture)) => {
+                let elements = capture.element_refusals().cloned();
+                capture
+                    .finish()
+                    .map(LinearPreparationReuse::with_elastic_rigidity)
+                    .map_err(|error| ElasticRigidityRefusal { error, elements })
             }
+            Some(ElasticCapture::Refused(error)) => Err(ElasticRigidityRefusal {
+                error,
+                elements: None,
+            }),
+            Some(ElasticCapture::Requested) | None => Err(ElasticRigidityRefusal {
+                error: crate::algebra::ElasticRigidityError::Shape,
+                elements: None,
+            }),
         }
     }
 

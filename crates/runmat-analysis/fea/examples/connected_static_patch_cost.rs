@@ -217,8 +217,8 @@ fn solve_patch(
     local_execution: LocalExecutionPlan,
 ) -> Result<FeaRunResult, FeaRunError> {
     // The proving factorization, as the cost plan assumes. Repeated centroid refinement makes
-    // slivers whose Tet10 blocks fall below the elastic rigidity margin, so the automatic
-    // multigrid path refuses the refined Tet10 patch.
+    // slivers whose Tet10 blocks fall below the elastic rigidity margin, so the automatic path
+    // would plan multigrid and then fall back to this factorization for the refined Tet10 patch.
     run_linear_static_with_options(
         model,
         ComputeBackend::Cpu,

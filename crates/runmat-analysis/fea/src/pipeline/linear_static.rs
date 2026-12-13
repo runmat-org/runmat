@@ -291,6 +291,7 @@ where
         &options,
         constraint_plan,
         admitted,
+        preflight::StaticPathSource::Planned,
     )?;
     let assembly_constraint_plan = constraint_plan.or(preassembly.constraints.as_ref());
     // Align the immutable source only after numerical resource admission has succeeded.
@@ -477,18 +478,53 @@ where
     );
     drop(phase_clock);
     let phase_clock = crate::progress::phase_timer("structural_static.solve");
-    let mut elastic_reuse = elastic_capture
-        .map(|capture| {
-            capture.into_elastic_reuse().map_err(|error| {
-                FeaRunError::Solve(format!("FEA_ELASTIC_RIGIDITY_REFUSED: {error}"))
-            })
-        })
-        .transpose()?;
+    // On the automatic path, element blocks the elastic rigidity proof refuses send the solve
+    // to the proving factorization, planned within the same ceiling. An explicit iterative
+    // request, and any refusal that is not element-level, still refuse.
+    let mut solver_admission = preassembly.solver_admission.clone();
+    let mut rigidity_fallback = None;
+    let mut elastic_reuse = match elastic_capture.map(|capture| capture.into_elastic_reuse()) {
+        None => None,
+        Some(Ok(reuse)) => Some(reuse),
+        Some(Err(refusal)) => match refusal.elements {
+            Some(elements)
+                if options.preconditioner_kind
+                    == crate::solve::preconditioner::SpdPreconditionerKind::Auto =>
+            {
+                let fallback = preflight::prepare_static_preassembly(
+                    model,
+                    execution_step,
+                    admission.effective,
+                    &options,
+                    assembly_constraint_plan,
+                    admitted,
+                    preflight::StaticPathSource::RigidityFallback,
+                )
+                .map_err(|error| match error {
+                    FeaRunError::Cancelled | FeaRunError::Usage(_) => error,
+                    other => FeaRunError::Solve(format!(
+                        "FEA_ELASTIC_RIGIDITY_REFUSED: {}; the direct factorization fallback was refused: {other}",
+                        refusal.error
+                    )),
+                })?;
+                solver_admission = fallback.solver_admission;
+                rigidity_fallback = Some(static_diagnostics::rigidity_fallback_direct(&elements));
+                None
+            }
+            _ => {
+                return Err(FeaRunError::Solve(format!(
+                    "FEA_ELASTIC_RIGIDITY_REFUSED: {}",
+                    refusal.error
+                ))
+                .into())
+            }
+        },
+    };
     let solve_result = if awaited_solid {
         solve::solve_static_system_with_owner(
             &summary,
             &options,
-            preassembly.solver_admission.as_ref(),
+            solver_admission.as_ref(),
             planned_reduced_support.as_ref(),
             elastic_reuse.as_mut(),
             &mut before_block,
@@ -498,7 +534,7 @@ where
         solve::solve_static_system(
             &summary,
             &options,
-            preassembly.solver_admission.as_ref(),
+            solver_admission.as_ref(),
             planned_reduced_support.as_ref(),
             elastic_reuse.as_mut(),
         )?
@@ -705,6 +741,7 @@ where
             message: format!("solver_mesh_artifact_path={path}{mesh_summary}"),
         });
     }
+    diagnostics.extend(rigidity_fallback);
     if let Some(diagnostic) = static_diagnostics::solid_assembly(&summary) {
         diagnostics.push(diagnostic);
     }

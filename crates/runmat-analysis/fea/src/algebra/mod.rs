@@ -5,7 +5,7 @@ pub(crate) mod anchored_energy;
 pub use anchored_energy::EnergyError;
 pub(crate) mod coercivity;
 pub(crate) mod elastic_rigidity;
-pub use elastic_rigidity::ElasticRigidityError;
+pub use elastic_rigidity::{ElasticRigidityError, ElementRigidityRefusals, ELEMENT_REFUSAL_SAMPLE};
 pub mod element_assembly;
 mod compatibility;
 mod matrix;

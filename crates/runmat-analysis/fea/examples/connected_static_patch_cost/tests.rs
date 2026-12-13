@@ -303,3 +303,143 @@ fn assert_affine_element_fields(
     assert_eq!(total.len(), 1);
     assert!((total[0] - 12.8 / 6.0).abs() <= stress_tolerance);
 }
+
+fn solve_patch_requesting(
+    model: &runmat_analysis_core::AnalysisModel,
+    mesh: &SolverMeshArtifact,
+    preconditioner_kind: SpdPreconditionerKind,
+) -> Result<FeaRunResult, FeaRunError> {
+    run_linear_static_with_options(
+        model,
+        ComputeBackend::Cpu,
+        LinearStaticSolveOptions {
+            preconditioner_kind,
+            solver_mesh: Some(mesh.clone()),
+            solver_mesh_artifact_path: Some("connected-static-patch-cost.rmmesh".into()),
+            local_execution: LocalExecutionPlan::serial(),
+            ..LinearStaticSolveOptions::default()
+        },
+    )
+}
+
+fn plan_patch_requesting(
+    model: &runmat_analysis_core::AnalysisModel,
+    mesh: &SolverMeshArtifact,
+    preconditioner: SpdPreconditionerKind,
+) -> runmat_analysis_fea::planning::resource::FeaResourcePlan {
+    let constraints =
+        CanonicalStructuralConstraintPlan::compile_for_model(model, Some(mesh)).unwrap();
+    let fields = structural_static_observable_field_definitions().unwrap();
+    let observations = resolve_structural_observation_plan(
+        &model.sequence.steps[0],
+        model,
+        Some(mesh),
+        &constraints,
+        &fields,
+        ObservationLimits::default(),
+    )
+    .unwrap();
+    let workload = StructuralLinearWorkload {
+        schema_version: 2,
+        step_id: model.sequence.steps[0].step_id.clone(),
+        model: model.clone(),
+        backend: ComputeBackend::Cpu,
+        preconditioner,
+        algebra_backend: LinearAlgebraBackendKind::CpuReference,
+        observation_execution: ObservationExecutionPolicy::serial(),
+        require_solver_mesh_for_solid: true,
+        state_input: None,
+    };
+    build_structural_resource_plan(
+        Some(mesh),
+        &constraints,
+        &observations,
+        &workload,
+        &[],
+        LocalExecutionPlan::serial(),
+        None,
+    )
+    .unwrap()
+}
+
+fn refined_tet10_patch() -> (runmat_analysis_core::AnalysisModel, SolverMeshArtifact) {
+    let mesh =
+        elevate_connected_tet4_fixture(refine(connected_tetrahedron_solver_mesh(), 4).unwrap());
+    mesh.validate_canonical().unwrap();
+    (patch_model(&mesh), mesh)
+}
+
+#[test]
+fn automatic_solver_falls_back_to_direct_when_rigidity_refuses_slivers() {
+    let (model, mesh) = refined_tet10_patch();
+    // The automatic plan picks the elastic rigidity multigrid for this admitted solid.
+    let planned = plan_patch_requesting(&model, &mesh, SpdPreconditionerKind::Auto);
+    assert_eq!(
+        runmat_analysis_fea::planning::resource::recorded_static_solve_path(&planned),
+        Some(runmat_analysis_fea::planning::resource::StaticSolvePath::ElasticRigidityMultigrid)
+    );
+    let result = solve_patch_requesting(&model, &mesh, SpdPreconditionerKind::Auto).unwrap();
+    let convergence = result.structural_static_convergence.as_ref().unwrap();
+    assert!(convergence.converged);
+    assert_eq!(
+        convergence.operator_proof,
+        runmat_analysis_fea::contracts::StaticOperatorProof::SparseCholesky,
+        "the fallback solves and proves with the direct factorization"
+    );
+    let fallback = result
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code == "FEA_ELASTIC_RIGIDITY_FALLBACK_DIRECT")
+        .expect("the fallback is reported");
+    assert!(
+        fallback.message.contains("first refused: element ")
+            && fallback.message.contains("smallest_energy_ratio=")
+            && fallback.message.contains("margin_ratio="),
+        "{}",
+        fallback.message
+    );
+    // The fallback reaches the affine patch solution, as the explicit direct request does.
+    assert_affine_displacement(&result, &mesh, 1.0e-6);
+    assert_affine_element_fields(&result, &mesh, 1.0e-5, 1.0e-3);
+}
+
+#[test]
+fn explicit_iterative_request_still_refuses_rigidity_slivers() {
+    let (model, mesh) = refined_tet10_patch();
+    let error = solve_patch_requesting(&model, &mesh, SpdPreconditionerKind::Amg)
+        .err()
+        .expect("an explicit multigrid request does not fall back");
+    let message = error.to_string();
+    assert!(
+        message.contains("FEA_ELASTIC_RIGIDITY_REFUSED") && !message.contains("fallback"),
+        "{message}"
+    );
+}
+
+#[test]
+fn automatic_fallback_that_does_not_fit_names_both_reasons() {
+    let (mut model, mesh) = refined_tet10_patch();
+    // A ceiling between the multigrid and factorization plans: multigrid is admitted, the
+    // factorization fallback is not.
+    let bytes = |kind| {
+        plan_patch_requesting(&model, &mesh, kind)
+            .request
+            .memory_bytes
+    };
+    let multigrid = bytes(SpdPreconditionerKind::Amg);
+    let factorization = bytes(SpdPreconditionerKind::Direct);
+    assert!(multigrid < factorization, "{multigrid} < {factorization}");
+    model.sequence.steps[0]
+        .accuracy
+        .resources
+        .maximum_resident_bytes = Some(multigrid.max(factorization - 1));
+    let message = solve_patch_requesting(&model, &mesh, SpdPreconditionerKind::Auto)
+        .err()
+        .expect("the fallback must not exceed the ceiling")
+        .to_string();
+    assert!(
+        message.contains("FEA_ELASTIC_RIGIDITY_REFUSED")
+            && message.contains("direct factorization fallback was refused"),
+        "{message}"
+    );
+}

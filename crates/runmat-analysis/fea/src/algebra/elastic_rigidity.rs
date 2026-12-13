@@ -69,6 +69,31 @@ pub enum ElasticRigidityError {
     Cancelled,
 }
 
+impl ElasticRigidityError {
+    /// True for a refusal of one element block (shape too flat or stiffness below the margin);
+    /// the operator may still be proved by a factorization. Mesh-, gluing- and anchor-level
+    /// refusals return false.
+    pub fn is_element_refusal(&self) -> bool {
+        matches!(
+            self,
+            Self::DegenerateElementGeometry { .. }
+                | Self::RigidMotionEnergy { .. }
+                | Self::ElementEnergyMargin { .. }
+        )
+    }
+}
+
+/// How many element blocks the capture keeps in [`ElementRigidityRefusals::first`].
+pub const ELEMENT_REFUSAL_SAMPLE: usize = 5;
+
+/// Every element block the rigidity test refused: the total count and the first
+/// [`ELEMENT_REFUSAL_SAMPLE`] refusals in canonical element order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ElementRigidityRefusals {
+    pub count: u64,
+    pub first: Vec<ElasticRigidityError>,
+}
+
 /// Completed proof facts. Built only by [`ElasticRigidityCapture::finish`] in this process.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ElasticRigidityProof {
@@ -109,6 +134,7 @@ pub(crate) struct ElasticRigidityCapture {
     captured: usize,
     operations: u64,
     failure: Option<ElasticRigidityError>,
+    refusals: ElementRigidityRefusals,
 }
 
 impl ElasticRigidityCapture {
@@ -161,6 +187,10 @@ impl ElasticRigidityCapture {
             captured: 0,
             operations: 0,
             failure: None,
+            refusals: ElementRigidityRefusals {
+                count: 0,
+                first: Vec::new(),
+            },
         })
     }
 
@@ -173,7 +203,13 @@ impl ElasticRigidityCapture {
     pub fn capture(&mut self, dofs: &[u32], stiffness: &[f64]) -> Result<(), ElasticRigidityError> {
         let element = self.captured;
         self.captured += 1;
-        if self.failure.is_some() {
+        // After an element refusal every later block is still tested, so the refusal names
+        // all refused elements; any other failure stops the checks.
+        if self
+            .failure
+            .as_ref()
+            .is_some_and(|failure| !failure.is_element_refusal())
+        {
             return Ok(());
         }
         if element >= self.element_ids.len() {
@@ -197,9 +233,18 @@ impl ElasticRigidityCapture {
         let d = dofs.len();
         self.operations = self.operations.saturating_add((d * d * 40) as u64);
         if let Err(failure) = check_element(id, &points, stiffness) {
-            self.failure = Some(failure);
+            self.refusals.count += 1;
+            if self.refusals.first.len() < ELEMENT_REFUSAL_SAMPLE {
+                self.refusals.first.push(failure.clone());
+            }
+            self.failure.get_or_insert(failure);
         }
         Ok(())
+    }
+
+    /// The element blocks refused so far, or `None` when every captured block passed.
+    pub fn element_refusals(&self) -> Option<&ElementRigidityRefusals> {
+        (self.refusals.count > 0).then_some(&self.refusals)
     }
 
     pub fn finish(self) -> Result<ElasticRigidityProof, ElasticRigidityError> {
