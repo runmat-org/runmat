@@ -368,6 +368,13 @@ impl CanonicalSemanticState {
         })
     }
 
+    /// Digest of kind, topology and payload derived from this value's current content. It is
+    /// derived once while kind, topology and the shared payload stay the same, and derived
+    /// again after any of them changes, so it never describes stale content.
+    pub fn derived_content_digest(&self) -> AnalysisExecutionResult<Digest> {
+        self.content_digest_once()
+    }
+
     /// The content digest, derived once while kind, topology and shared payload stay the same.
     fn content_digest_once(&self) -> AnalysisExecutionResult<Digest> {
         self.content_memo

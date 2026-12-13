@@ -372,15 +372,90 @@ pub fn nonlinear_solid_study_completion_from_source(
         .set(completion_fingerprint(&dto).map_err(string)?);
     Ok((dto, NonlinearSolidStudyObjectSource::new(source)))
 }
-/// SHA-256 of the completion's canonical encoding, streamed and never stored. Equal digests
-/// mean equal encodings, and the encoding covers every compared field.
+/// SHA-256 over every field of the completion, streamed and never stored. Equal digests mean
+/// equal completions:
+///
+/// - Small fields enter by their canonical encoding.
+/// - The terminal block enters by its stored identity and its content digest. The block's
+///   fields are private and immutable, so that digest is derived once per value.
+/// - Each state enters by its header fields and the digest derived from its current kind,
+///   topology and payload. The state's memo re-derives that digest whenever any of them changed.
+///
+/// Publication authenticates the same candidate before every block it materializes, so this
+/// avoids re-encoding the accepted point history of the terminal block and of every state on
+/// each call.
 fn completion_fingerprint(
     completion: &NonlinearSolidStudyCompletion,
 ) -> Result<Digest, AnalysisPublicationError> {
+    let NonlinearSolidStudyCompletion {
+        compiled,
+        workload,
+        terminal_block,
+        numerical_receipt,
+        host_workload_digest,
+        block_count,
+        observation_catalog,
+        accuracy,
+        states,
+        baseline_usage,
+        terminal_usage,
+        publication,
+        frozen_project_digest,
+        root,
+        catalog,
+    } = completion;
+    let block = (
+        terminal_block.identity(),
+        terminal_block.content_digest().map_err(string)?,
+    );
+    let states = states
+        .iter()
+        .map(|state| {
+            Ok((
+                (
+                    state.schema_version,
+                    &state.identity,
+                    state.content_digest,
+                    &state.producer,
+                    &state.state_id,
+                    &state.kind,
+                ),
+                (
+                    &state.completeness,
+                    &state.persistence,
+                    state.topology_digest,
+                    &state.source_result,
+                    state.derived_content_digest().map_err(string)?,
+                ),
+            ))
+        })
+        .collect::<Result<Vec<_>, AnalysisPublicationError>>()?;
     runmat_analysis_fea::contracts::canonical_digest::canonical_contract_digest(
-        b"runmat-nonlinear-solid-study-handoff-fingerprint\0",
+        b"runmat-nonlinear-solid-study-handoff-fingerprint/v2\0",
         "nonlinear-solid-study-handoff",
-        completion,
+        &(
+            (
+                compiled,
+                workload,
+                block,
+                numerical_receipt,
+                host_workload_digest,
+            ),
+            (
+                block_count,
+                observation_catalog,
+                accuracy,
+                states,
+                baseline_usage,
+            ),
+            (
+                terminal_usage,
+                publication,
+                frozen_project_digest,
+                root,
+                catalog,
+            ),
+        ),
         runmat_canonical_codec::CanonicalLimits::content_bounded(usize::MAX, 65_536, 64),
     )
     .map_err(AnalysisPublicationError::from)

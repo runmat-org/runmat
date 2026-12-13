@@ -607,3 +607,53 @@ fn replay_scope_decodes_each_block_and_state_once_and_still_refuses_changed_byte
     reuse.scope(|| decode(0).unwrap());
     assert_eq!(decodes() - before, 1);
 }
+
+#[test]
+fn block_content_digest_is_derived_once_per_value_and_follows_decoded_content() {
+    use crate::contracts::digest_memo::derivations;
+    let (model, mesh, _) = fixture::prepare(1, false);
+    let workload = NonlinearSolidWorkload {
+        model,
+        controls: NonlinearSolveOptions {
+            increment_count: 1,
+            max_accepted_increments: 8,
+            tolerance: 1e-9,
+            linear_tolerance: 1e-12,
+            ..NonlinearSolveOptions::default()
+        },
+    };
+    let request = NonlinearSolidBlockRequest::initial(
+        &workload,
+        Digest::from_bytes(*mesh.canonical_digest.bytes()),
+        8,
+    )
+    .unwrap();
+    let block = workload.execute_block(mesh, &request, None).unwrap();
+
+    // A publication fingerprints its handoff before every block it materializes. The terminal
+    // block's content digest is derived once per value, however many fingerprints follow.
+    let before = derivations();
+    let digest = block.content_digest().unwrap();
+    for _ in 0..64 {
+        assert_eq!(block.content_digest().unwrap(), digest);
+    }
+    assert_eq!(block.clone().content_digest().unwrap(), digest);
+    assert_eq!(derivations(), before);
+    assert_eq!(digest, block.identity());
+
+    // A decoded value derives from its own content, once.
+    let decoded = NonlinearSolidBlockArtifact::from_canonical_bytes(
+        &block.canonical_bytes().unwrap(),
+        block.identity(),
+    )
+    .unwrap();
+    let before = derivations();
+    for _ in 0..8 {
+        assert_eq!(decoded.content_digest().unwrap(), digest);
+    }
+    assert_eq!(derivations(), before);
+
+    // Changed content derives a different digest.
+    let changed = block.decoded_with_changed_result(|result| result.load_factors[0] *= 0.5);
+    assert_ne!(changed.content_digest().unwrap(), digest);
+}

@@ -101,4 +101,22 @@ pub(super) fn verify(
         Err(AnalysisPublicationError::Rejected { .. })
     ));
     assert_eq!(original.block_count, 2);
+    // The fingerprint covers state headers and payloads through their derived digests.
+    assert!(original.states.len() >= 2);
+    let mut substituted = original.clone();
+    substituted.states[0].schema_version += 1;
+    assert!(matches!(
+        source.authenticate(&substituted, original_ceiling),
+        Err(AnalysisPublicationError::Rejected { .. })
+    ));
+    let mut substituted = original.clone();
+    substituted.states[0].payload = original.states[1].payload.clone();
+    assert_ne!(substituted, original);
+    assert!(matches!(
+        source.authenticate(&substituted, original_ceiling),
+        Err(AnalysisPublicationError::Rejected { .. })
+    ));
+    source
+        .authenticate(&original.clone(), original_ceiling)
+        .unwrap();
 }

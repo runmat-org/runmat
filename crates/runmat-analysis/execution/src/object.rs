@@ -17,6 +17,7 @@ use runmat_execution_artifact::{ArtifactAccess, LogicalObject, ObjectDescriptor,
 use crate::{AnalysisBridgeError, AnalysisBridgeResult};
 
 mod import;
+mod resident_estimate;
 pub use import::{import_analysis_objects, import_analysis_partition};
 pub(crate) use import::{import_analysis_objects_admitted, AnalysisObjectImport};
 mod admission;
@@ -234,10 +235,12 @@ pub fn prepared_input_resource_facts_from_refs<'a>(
                 .try_fold(total, |partition_total, partition| {
                     let chunks = input.partition_chunks(partition.logical_identity)?;
                     // Inputs decode directly into typed values; no value tree is built.
-                    let estimate = runmat_canonical_codec::canonical_chunked_payload_typed_resident_bytes_estimate(
-                        chunks.iter().map(|object| object.bytes.as_slice()), &ResourceProfileControl,
-                    )
-                    .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?;
+                    let chunks = chunks
+                        .iter()
+                        .map(|object| object.bytes.as_slice())
+                        .collect::<Vec<_>>();
+                    let estimate = resident_estimate::estimate(&chunks, &ResourceProfileControl)
+                        .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?;
                     partition_total.checked_add(estimate).ok_or_else(|| {
                         AnalysisBridgeError::Invalid("decoded input residency overflows".into())
                     })

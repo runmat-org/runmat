@@ -94,6 +94,13 @@ impl NonlinearSolidBlockArtifact {
             runmat_canonical_codec::profile_serialized(self, limits)
         })
     }
+    /// Digest of request, result, checkpoint and completion, derived from this value's content
+    /// once and reused afterward. Fields are private and immutable, so the digest always
+    /// describes the content beside it. A handoff fingerprint uses it in place of re-encoding
+    /// the accepted point history.
+    pub fn content_digest(&self) -> AnalysisExecutionResult<Digest> {
+        self.content_identity()
+    }
     /// Digest of request, result, checkpoint and completion, derived once per value.
     fn content_identity(&self) -> AnalysisExecutionResult<Digest> {
         self.identity_memo.get_or_derive(|| self.derive_identity())
