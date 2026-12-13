@@ -24,7 +24,12 @@ const BUCKLING_RESULT_LIMITS: CanonicalLimits =
 #[serde(deny_unknown_fields)]
 pub struct StructuralBucklingMode {
     pub load_factor: f64,
+    /// Relative load-factor error bound of the mode.
     pub residual_norm: f64,
+    /// Normwise backward error of the mode.
+    pub backward_error: f64,
+    /// Rounding bound of the evaluated residual in the backward-error measure.
+    pub rounding_bound: f64,
     pub dof_shape: Vec<f64>,
 }
 
@@ -103,7 +108,7 @@ impl StructuralBucklingSolverResult {
         input: StructuralBucklingSolverResultInput,
     ) -> AnalysisExecutionResult<Self> {
         let result = Self {
-            schema_version: 1,
+            schema_version: 2,
             workload: workload.identity(),
             topology_digest: input.topology_digest,
             source_state: input.source_state,
@@ -155,7 +160,7 @@ impl StructuralBucklingSolverResult {
     }
 
     pub fn validate(&self) -> AnalysisExecutionResult<()> {
-        if self.schema_version != 1
+        if self.schema_version != 2
             || self.run.family() != PhysicsFamily::Structural
             || self.run.procedure() != AnalysisProcedure::EigenvalueBuckling
             || self.run.solution_space() != SolutionSpace::Direct
@@ -168,6 +173,11 @@ impl StructuralBucklingSolverResult {
                     || mode.load_factor <= 0.0
                     || !mode.residual_norm.is_finite()
                     || mode.residual_norm < 0.0
+                    || !mode.backward_error.is_finite()
+                    || mode.backward_error < 0.0
+                    || !mode.rounding_bound.is_finite()
+                    || mode.rounding_bound <= 0.0
+                    || mode.rounding_bound >= 1.0
                     || mode.dof_shape.is_empty()
                     || mode.dof_shape.iter().any(|value| !value.is_finite())
             })
@@ -204,10 +214,14 @@ impl StructuralBucklingSolverResult {
             || self.topology_digest != workload.prestress_transition().target_topology_digest
             || self.requested_backend != workload.backend()
             || self.modes.len() != workload.solver().requested_mode_count()
-            || self
-                .modes
-                .iter()
-                .any(|mode| mode.residual_norm > workload.solver().relative_tolerance())
+            || self.modes.iter().any(|mode| {
+                !crate::solve::buckling::buckling_mode_accepted(
+                    mode.residual_norm,
+                    mode.backward_error,
+                    mode.rounding_bound,
+                    workload.solver().relative_tolerance(),
+                )
+            })
         {
             return Err(AnalysisExecutionError::Identity(
                 "structural buckling result differs from its workload or preload state",

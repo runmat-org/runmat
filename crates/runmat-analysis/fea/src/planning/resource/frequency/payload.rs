@@ -6,10 +6,9 @@ use crate::{
 };
 
 use super::{add, count, multiply, ResourcePlanningError};
+use crate::planning::resource::CANONICAL_F64_BYTES_UPPER_BOUND;
 
 const ARTIFACT_OVERHEAD_BYTES: u64 = 64 * 1024;
-// Canonical CBOR writes every finite f64 as one type byte followed by its eight-byte payload.
-const CANONICAL_F64_BYTES_UPPER_BOUND: u64 = 9;
 // Displacement, reaction, applied, inertia, damping, elastic, and equilibrium residual.
 const FREQUENCY_ENTRY_COMPLEX_VECTOR_COUNT: u64 = 7;
 

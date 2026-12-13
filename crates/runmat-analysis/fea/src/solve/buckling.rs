@@ -21,7 +21,40 @@ pub struct BucklingMode {
     pub load_factor: f64,
     /// Relative load-factor error bound `‖K φ + λ K_G φ‖_{K⁻¹} / ‖φ‖_K`.
     pub residual_norm: f64,
+    /// Normwise backward error `‖K φ + λ K_G φ‖_∞ / ((‖K‖_∞ + |λ| ‖K_G‖_∞) ‖φ‖_∞)`.
+    pub backward_error: f64,
+    /// Rounding bound of the evaluated residual in the same normwise measure,
+    /// [`buckling_rounding_bound`] of the reduced pencil.
+    pub rounding_bound: f64,
     pub dof_shape: Vec<f64>,
+}
+
+/// Rounding bound `γ_m = m u / (1 − m u)` of one evaluated residual component
+/// `(K φ + λ K_G φ)_i`, with `m` one more than the longest row of `K` or `K_G` and `u` the unit
+/// roundoff. A computed residual whose normwise backward error is at most this bound cannot be
+/// told apart from the rounding error of evaluating it (Higham, *Accuracy and Stability of
+/// Numerical Algorithms*, 2nd ed., §3.1 and §3.5).
+pub(crate) fn buckling_rounding_bound(longest_row: usize) -> f64 {
+    let unit_roundoff = 0.5 * f64::EPSILON;
+    let m = (longest_row + 1) as f64;
+    m * unit_roundoff / (1.0 - m * unit_roundoff)
+}
+
+/// A buckling mode is accepted when its relative load-factor error bound meets the tolerance,
+/// or when its residual is at the rounding level of its own evaluation. On an ill-conditioned
+/// pencil (a long slender member on a fine mesh) the error bound of a backward-stable pair
+/// levels off near `u κ(K)`, which can exceed a tight tolerance; that pair is an exact
+/// eigenpair of a pencil perturbed by roundoff, and no double-precision solve improves it.
+/// The reported `residual_norm` stays the achieved bound in both cases.
+pub fn buckling_mode_accepted(
+    residual_norm: f64,
+    backward_error: f64,
+    rounding_bound: f64,
+    relative_tolerance: f64,
+) -> bool {
+    residual_norm.is_finite()
+        && backward_error.is_finite()
+        && (residual_norm <= relative_tolerance || backward_error <= rounding_bound)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -134,6 +167,19 @@ pub fn solve_eigenvalue_buckling(
     let stiffness_arrays =
         crate::solve::shared_sparse::CsrArrays::of(system.operators().stiffness());
     let geometric_arrays = crate::solve::shared_sparse::CsrArrays::of(&geometric);
+    let longest_row = (0..dimension)
+        .map(|row| {
+            system
+                .operators()
+                .stiffness()
+                .pattern()
+                .row_range(row)
+                .len()
+                .max(geometric.pattern().row_range(row).len())
+        })
+        .max()
+        .unwrap_or(0);
+    let rounding_bound = buckling_rounding_bound(longest_row);
     let options = runmat_sparse_solvers::eigen::EigenOptions {
         count: requested_mode_count.min(dimension),
         tolerance: (0.1 * relative_tolerance).min(1.0e-10),
@@ -165,8 +211,12 @@ pub fn solve_eigenvalue_buckling(
     // Load factors and their relative error bounds come from the shared eigensolver: one
     // definition of the residual for the Lanczos stopping test and for this acceptance test.
     let mut modes = Vec::with_capacity(result.values.len());
-    for (index, (&load_factor, &residual_norm)) in
-        result.values.iter().zip(&result.residuals).enumerate()
+    for (index, ((&load_factor, &residual_norm), &backward_error)) in result
+        .values
+        .iter()
+        .zip(&result.residuals)
+        .zip(&result.backward_errors)
+        .enumerate()
     {
         if !load_factor.is_finite() || 1.0 / load_factor <= POSITIVE_MULTIPLIER_TOLERANCE {
             continue;
@@ -176,6 +226,8 @@ pub fn solve_eigenvalue_buckling(
         modes.push(BucklingMode {
             load_factor,
             residual_norm,
+            backward_error,
+            rounding_bound,
             dof_shape: reduction
                 .expand_linear(&vector)
                 .map_err(|error| BucklingSolveError::ConstraintReduction(error.to_string()))?,
@@ -185,9 +237,14 @@ pub fn solve_eigenvalue_buckling(
     modes.truncate(requested_mode_count);
     let converged = result.converged
         && modes.len() == requested_mode_count
-        && modes
-            .iter()
-            .all(|mode| mode.residual_norm <= relative_tolerance);
+        && modes.iter().all(|mode| {
+            buckling_mode_accepted(
+                mode.residual_norm,
+                mode.backward_error,
+                mode.rounding_bound,
+                relative_tolerance,
+            )
+        });
     Ok(BucklingSolveResult {
         converged,
         iteration_count: result.restarts.max(1),
@@ -206,5 +263,32 @@ fn canonicalize_sign(vector: &mut [f64]) {
         for value in vector {
             *value = -*value;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{buckling_mode_accepted, buckling_rounding_bound};
+
+    #[test]
+    fn rounding_bound_is_the_dot_product_bound_of_the_longest_row() {
+        let u = 0.5 * f64::EPSILON;
+        let bound = buckling_rounding_bound(242);
+        assert!((bound - 243.0 * u / (1.0 - 243.0 * u)).abs() <= 1e-30);
+        assert!(buckling_rounding_bound(30) < bound);
+    }
+
+    /// The rail-thermal-buckling example (2000 × 20 × 10 mm rail, 106,310 Tet10, 508k DOF) gave
+    /// a relative load-factor error bound of 1.35e-8 against the 1e-8 step tolerance, with a
+    /// normwise backward error of 2.3e-15. The pair is backward stable: its error bound sits at
+    /// the `u κ(K)` floor of that pencil, and the mode is accepted with its achieved bound.
+    #[test]
+    fn backward_stable_mode_at_the_conditioning_floor_is_accepted() {
+        let bound = buckling_rounding_bound(242);
+        assert!(buckling_mode_accepted(1.349e-8, 2.34e-15, bound, 1.0e-8));
+        assert!(buckling_mode_accepted(1.0e-9, 1.0e-6, bound, 1.0e-8));
+        assert!(!buckling_mode_accepted(1.349e-8, 1.0e-12, bound, 1.0e-8));
+        assert!(!buckling_mode_accepted(f64::NAN, 0.0, bound, 1.0e-8));
+        assert!(!buckling_mode_accepted(0.0, f64::INFINITY, bound, 1.0e-8));
     }
 }

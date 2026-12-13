@@ -19,7 +19,10 @@ use crate::{
     },
     pipeline::structural_nodal::{nodal_vector_shape, project_structural_nodal_snapshots},
     post::fields::recover_deformation_result_fields,
-    solve::{backend::kind::LinearAlgebraBackendKind, buckling::solve_eigenvalue_buckling},
+    solve::{
+        backend::kind::LinearAlgebraBackendKind,
+        buckling::{buckling_mode_accepted, solve_eigenvalue_buckling},
+    },
 };
 
 /// Executes a path-free eigenvalue-buckling workload from one immutable preload state.
@@ -88,23 +91,29 @@ pub fn execute_structural_buckling_workload(
     .map_err(|error| FeaRunError::Solve(error.to_string()))?;
     if !solved.converged
         || solved.modes.len() != workload.solver().requested_mode_count()
-        || solved
-            .modes
-            .iter()
-            .any(|mode| mode.residual_norm > workload.solver().relative_tolerance())
+        || solved.modes.iter().any(|mode| {
+            !buckling_mode_accepted(
+                mode.residual_norm,
+                mode.backward_error,
+                mode.rounding_bound,
+                workload.solver().relative_tolerance(),
+            )
+        })
     {
-        let maximum_residual = solved
-            .modes
-            .iter()
-            .map(|mode| mode.residual_norm)
-            .fold(0.0_f64, f64::max);
+        let maximum = |value: fn(&crate::solve::buckling::BucklingMode) -> f64| {
+            solved.modes.iter().map(value).fold(0.0_f64, f64::max)
+        };
+        let maximum_residual = maximum(|mode| mode.residual_norm);
+        let maximum_backward_error = maximum(|mode| mode.backward_error);
         return Err(FeaRunError::Solve(
             format!(
-                "buckling eigensolver retained {}/{} positive modes after {} iterations (converged={}, maximum_residual={maximum_residual})",
+                "buckling eigensolver retained {}/{} positive modes after {} iterations (converged={}, maximum_residual={maximum_residual}, tolerance={}, maximum_backward_error={maximum_backward_error}, rounding_bound={})",
                 solved.modes.len(),
                 workload.solver().requested_mode_count(),
                 solved.iteration_count,
                 solved.converged,
+                workload.solver().relative_tolerance(),
+                solved.modes.first().map_or(0.0, |mode| mode.rounding_bound),
             ),
         ));
     }
@@ -125,6 +134,8 @@ pub fn execute_structural_buckling_workload(
                 .map(|mode| StructuralBucklingMode {
                     load_factor: mode.load_factor,
                     residual_norm: mode.residual_norm,
+                    backward_error: mode.backward_error,
+                    rounding_bound: mode.rounding_bound,
                     dof_shape: mode.dof_shape,
                 })
                 .collect(),

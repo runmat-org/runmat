@@ -2307,10 +2307,21 @@ fn portable_buckling_pipeline_consumes_the_exact_published_preload_state() {
     assert_eq!(result.modes().len(), 1);
     assert!(result.modes()[0].load_factor > 0.0);
     assert!(result.modes()[0].residual_norm <= 1.0e-12);
-    let decoded = crate::execution::StructuralBucklingSolverResult::from_canonical_bytes(
-        &result.canonical_bytes().unwrap(),
-    )
-    .unwrap();
+    let bytes = result.canonical_bytes().unwrap();
+    // Canonical CBOR spends nine bytes on each shape value. The admitted payload bound must
+    // count them that way, or a large mesh (the 508k-DOF rail example) overruns it.
+    let shape_values = result.modes()[0].dof_shape.len();
+    assert!(bytes.len() >= 9 * shape_values);
+    assert!(
+        bytes.len() as u64
+            <= crate::planning::resource::structural_buckling_result_payload_bytes_upper_bound(
+                shape_values,
+                1
+            )
+            .unwrap()
+    );
+    let decoded =
+        crate::execution::StructuralBucklingSolverResult::from_canonical_bytes(&bytes).unwrap();
     decoded.validate_for(&workload).unwrap();
 
     let mut substituted = state.clone();

@@ -338,7 +338,11 @@ pub fn structural_buckling_result_payload_bytes_upper_bound(
         count(requested_mode_count, "buckling result modes")?,
     )?;
     checked_add(
-        checked_mul(values, 8, "buckling result values")?,
+        checked_mul(
+            values,
+            super::CANONICAL_F64_BYTES_UPPER_BOUND,
+            "buckling result values",
+        )?,
         RESULT_FIXED_BYTES,
         "buckling result payload",
     )
@@ -354,8 +358,9 @@ fn structural_buckling_output_value_count(
 ) -> Result<u64, ResourcePlanningError> {
     checked_mul(
         requested_mode_count,
+        // Shape values plus the load factor, error bound, backward error and rounding bound.
         full_dimension
-            .checked_add(2)
+            .checked_add(4)
             .ok_or(ResourcePlanningError::Overflow("buckling output width"))?,
         "buckling output values",
     )

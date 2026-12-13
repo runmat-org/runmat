@@ -107,6 +107,8 @@ pub use static_profiles::{
     structural_state_profiles_output_resource_facts,
 };
 mod admission;
+/// Canonical CBOR writes every finite f64 as one type byte followed by its eight-byte payload.
+pub(crate) const CANONICAL_F64_BYTES_UPPER_BOUND: u64 = 9;
 pub use accuracy::fluid_accuracy_source_workspace;
 pub use accuracy::{
     build_accuracy_resource_plan, build_accuracy_resource_plan_with_source_workspace,
