@@ -168,13 +168,27 @@ fn provider_installed_again_over_the_same_workspace_keeps_the_checked_study() {
     });
 }
 
+const MANIFEST: &str =
+    "[package]\nname = \"preview-scope\"\nversion = \"1.0.0\"\n\n[sources]\nroots = [\"src\"]\n";
+
+/// A check inside a project captures the project's manifest with the sources.
+fn check_in_project(session: &mut RunMatSession) -> SourceDigest {
+    let mut request = check_request();
+    request.snapshot.files.push(FeaWorkspaceFile {
+        path: path("runmat.toml"),
+        version: "working:1".into(),
+        bytes: MANIFEST.as_bytes().to_vec(),
+    });
+    futures::executor::block_on(session.check_fea_workspace(request))
+        .unwrap()
+        .roots
+        .remove(0)
+        .revision
+}
+
 fn frozen_project(root: &Path, functions: &[&str]) -> runmat_package::FrozenProjectHandoff {
     std::fs::create_dir_all(root.join("src")).unwrap();
-    std::fs::write(
-        root.join("runmat.toml"),
-        "[package]\nname = \"preview-scope\"\nversion = \"1.0.0\"\n\n[sources]\nroots = [\"src\"]\n",
-    )
-    .unwrap();
+    std::fs::write(root.join("runmat.toml"), MANIFEST).unwrap();
     for name in functions {
         std::fs::write(
             root.join("src").join(format!("{name}.m")),
@@ -210,7 +224,8 @@ fn project_resolved_again_keeps_the_checked_study_and_other_revisions_report_sta
     runtime
         .block_on(session.install_project_handoff(project.clone()))
         .unwrap();
-    let revision = runmat_filesystem::with_provider_override(view(), || check(&mut session));
+    let revision =
+        runmat_filesystem::with_provider_override(view(), || check_in_project(&mut session));
 
     // The browser resolves the project again before planning a run: it clears
     // the project, installs a new provider object and installs the same revision.
