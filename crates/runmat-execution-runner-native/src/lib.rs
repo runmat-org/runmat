@@ -69,6 +69,14 @@ mod exact_geometry_admission;
 mod exact_meshing_executor;
 mod exact_meshing_job;
 mod exact_meshing_root;
+
+/// String bound of a canonical root that carries program descriptors or worker program
+/// requests. The canonical codec is human-readable, so their executable and retained units
+/// travel as canonical base64 text; the bound is that text's length for the largest admitted
+/// executable unit. An identifier-sized bound refused roots whose generator programs (such as
+/// a MATLAB signal function) compile to more than 48 KiB.
+pub(crate) const PROGRAM_ROOT_STRING_BYTES: usize =
+    runmat_execution::EXECUTABLE_UNIT_ENVELOPE_MAX_WIRE_TEXT_BYTES;
 mod exact_structural_study_root;
 mod exact_structural_sweep_root;
 mod geometry_materialization;

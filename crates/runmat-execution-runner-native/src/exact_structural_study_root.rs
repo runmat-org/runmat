@@ -54,6 +54,9 @@ const PUBLICATION_VALUE_SCHEMA: &str = "runmat.analysis.exact-structural-study-p
 const REGION_RESOLUTION_PREFIX: &[u8] = b"runmat-topology-region-resolution/v1\0";
 const REGION_RESOLUTION_DOMAIN: &str = "topology-region-resolution";
 const CONTRACT_LIMITS: CanonicalLimits = CanonicalLimits::platform_content(65_536, 64);
+/// The root carries program descriptors; see [`crate::PROGRAM_ROOT_STRING_BYTES`].
+const ROOT_LIMITS: CanonicalLimits =
+    CanonicalLimits::platform_content(crate::PROGRAM_ROOT_STRING_BYTES, 64);
 
 fn read(source: &impl CacheImport, reference: &ValueRef) -> NativeExecutionResult<Vec<u8>> {
     let bytes = source

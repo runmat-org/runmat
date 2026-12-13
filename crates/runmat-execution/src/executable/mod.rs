@@ -17,6 +17,7 @@ pub use dependencies::{
 };
 pub use envelope::{
     ExecutableUnitAdmission, ExecutableUnitEnvelope, EXECUTABLE_UNIT_ENVELOPE_MAX_BYTES,
+    EXECUTABLE_UNIT_ENVELOPE_MAX_WIRE_TEXT_BYTES,
 };
 pub use identity::{ExecutableEntrypointKind, ExecutableIdentity, ValidatedExecutableEntrypoint};
 pub use linked_native_import::{

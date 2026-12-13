@@ -36,6 +36,9 @@ const SOURCE_DOMAIN: &str = "source-cad-manifest";
 const ADMISSION_PREFIX: &[u8] = b"runmat-exact-geometry-admission/v1\0";
 const ADMISSION_DOMAIN: &str = "exact-geometry-admission";
 const CONTRACT_LIMITS: CanonicalLimits = CanonicalLimits::platform_content(65_536, 64);
+/// The root carries program descriptors; see [`crate::PROGRAM_ROOT_STRING_BYTES`].
+const ROOT_LIMITS: CanonicalLimits =
+    CanonicalLimits::platform_content(crate::PROGRAM_ROOT_STRING_BYTES, 64);
 const ROOT_MEDIA_TYPE: &str = "application/vnd.runmat.exact-meshing-root+cbor";
 const ROOT_VALUE_SCHEMA: &str = "runmat.meshing.exact-root";
 const SOURCE_MANIFEST_MEDIA_TYPE: &str = "application/vnd.runmat.source-cad-manifest+cbor";
@@ -103,12 +106,12 @@ impl ExactMeshingRootRequest {
 
     fn canonical_bytes(&self) -> NativeExecutionResult<Vec<u8>> {
         self.validate()?;
-        encode_contract(ROOT_PREFIX, ROOT_DOMAIN, self, CONTRACT_LIMITS).map_err(protocol)
+        encode_contract(ROOT_PREFIX, ROOT_DOMAIN, self, ROOT_LIMITS).map_err(protocol)
     }
 
     fn decode(bytes: &[u8]) -> NativeExecutionResult<Self> {
         let request =
-            decode_contract(ROOT_PREFIX, ROOT_DOMAIN, bytes, CONTRACT_LIMITS).map_err(protocol)?;
+            decode_contract(ROOT_PREFIX, ROOT_DOMAIN, bytes, ROOT_LIMITS).map_err(protocol)?;
         Self::validate(&request)?;
         Ok(request)
     }

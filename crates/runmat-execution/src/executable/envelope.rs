@@ -4,6 +4,11 @@ use super::{ExecutableComponentKind, ExecutableComponentPayload, ExecutableUnitM
 use crate::{ContractError, Digest};
 
 pub const EXECUTABLE_UNIT_ENVELOPE_MAX_BYTES: usize = 256 * 1024 * 1024;
+/// Longest text one admitted executable unit occupies in a human-readable contract: its
+/// canonical base64 spelling (see [`crate::wire_bytes`]). Contracts that carry program artifacts
+/// or retained units bound their decoded strings by this, not by an identifier-sized limit.
+pub const EXECUTABLE_UNIT_ENVELOPE_MAX_WIRE_TEXT_BYTES: usize =
+    crate::wire_bytes::text_len(EXECUTABLE_UNIT_ENVELOPE_MAX_BYTES);
 
 /// Revision fields admitted before any executable component is decoded.
 #[derive(Clone, Debug, Eq, PartialEq)]

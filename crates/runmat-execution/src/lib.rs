@@ -42,7 +42,8 @@ pub use executable::{
     ExecutableSectionSupport, ExecutableSourceMapV2, ExecutableSourceRecordV2,
     ExecutableUnitAdmission, ExecutableUnitEnvelope, ExecutableUnitManifest, SectionRequirement,
     ValidatedExecutableEntrypoint, EXECUTABLE_DEPENDENCY_MAX_PRODUCTS,
-    EXECUTABLE_UNIT_ENVELOPE_MAX_BYTES, EXECUTABLE_UNIT_SCHEMA_VERSION,
+    EXECUTABLE_UNIT_ENVELOPE_MAX_BYTES, EXECUTABLE_UNIT_ENVELOPE_MAX_WIRE_TEXT_BYTES,
+    EXECUTABLE_UNIT_SCHEMA_VERSION,
 };
 pub use gang::{GangHandle, GangRequest, GangSnapshot, SpmdOutputValue, SpmdTaskContext};
 pub use handle::{

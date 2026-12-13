@@ -14,9 +14,9 @@ use runmat_execution_artifact::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    protocol, CONTRACT_LIMITS, EXACT_STRUCTURAL_SWEEP_ROOT_EXECUTION_MODE,
-    EXACT_STRUCTURAL_SWEEP_ROOT_TARGET_PROFILE, ROOT_DOMAIN, ROOT_MEDIA_TYPE, ROOT_PREFIX,
-    ROOT_PROGRAM_BYTES, ROOT_VALUE_SCHEMA,
+    protocol, EXACT_STRUCTURAL_SWEEP_ROOT_EXECUTION_MODE,
+    EXACT_STRUCTURAL_SWEEP_ROOT_TARGET_PROFILE, ROOT_DOMAIN, ROOT_LIMITS, ROOT_MEDIA_TYPE,
+    ROOT_PREFIX, ROOT_PROGRAM_BYTES, ROOT_VALUE_SCHEMA,
 };
 use crate::{
     ExactStructuralStudyResultExpectation, NativeExecutionResult, PreparedExactStructuralStudyRoot,
@@ -73,12 +73,12 @@ impl ExactStructuralSweepRootRequest {
 
     fn canonical_bytes(&self) -> NativeExecutionResult<Vec<u8>> {
         self.validate()?;
-        encode_contract(ROOT_PREFIX, ROOT_DOMAIN, self, CONTRACT_LIMITS).map_err(protocol)
+        encode_contract(ROOT_PREFIX, ROOT_DOMAIN, self, ROOT_LIMITS).map_err(protocol)
     }
 
     fn decode(bytes: &[u8]) -> NativeExecutionResult<Self> {
         let request =
-            decode_contract(ROOT_PREFIX, ROOT_DOMAIN, bytes, CONTRACT_LIMITS).map_err(protocol)?;
+            decode_contract(ROOT_PREFIX, ROOT_DOMAIN, bytes, ROOT_LIMITS).map_err(protocol)?;
         Self::validate(&request)?;
         Ok(request)
     }

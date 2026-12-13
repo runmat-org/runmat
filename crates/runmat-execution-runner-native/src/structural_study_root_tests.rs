@@ -13,6 +13,30 @@ use super::*;
 pub(super) mod initial_fields;
 
 #[test]
+fn study_root_decodes_program_units_larger_than_an_identifier_bound() {
+    // Executable units travel as canonical base64 text in the root. A MATLAB signal generator
+    // compiled past 48 KiB (the cantilever impact example) exceeded the former 65,536-byte
+    // string bound and failed with "string exceeds the contract limit".
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    struct Unit {
+        #[serde(with = "runmat_execution::wire_bytes")]
+        executable_bytes: Vec<u8>,
+    }
+    let unit = Unit {
+        executable_bytes: vec![0x5a; 1 << 20],
+    };
+    let bytes = encode_contract(ROOT_PREFIX, ROOT_DOMAIN, &unit, CONTRACT_LIMITS).unwrap();
+    let decoded: Unit = decode_contract(ROOT_PREFIX, ROOT_DOMAIN, &bytes, CONTRACT_LIMITS).unwrap();
+    assert_eq!(decoded, unit);
+    assert!(
+        CONTRACT_LIMITS.maximum_string_bytes
+            >= runmat_execution::wire_bytes::text_len(
+                runmat_execution::EXECUTABLE_UNIT_ENVELOPE_MAX_BYTES
+            )
+    );
+}
+
+#[test]
 fn typed_study_root_binds_bounded_accelerators_to_the_planned_backend() {
     let request = runmat_execution::resource::AcceleratorRequest {
         class: runmat_execution::resource::AcceleratorClass::new("gpu.test").unwrap(),

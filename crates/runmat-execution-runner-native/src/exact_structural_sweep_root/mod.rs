@@ -35,6 +35,9 @@ const PUBLICATION_MEDIA_TYPE: &str =
     "application/vnd.runmat.exact-structural-sweep-publication+cbor";
 const PUBLICATION_VALUE_SCHEMA: &str = "runmat.analysis.exact-structural-sweep-publication";
 const CONTRACT_LIMITS: CanonicalLimits = CanonicalLimits::platform_content(131_072, 64);
+/// The root carries program descriptors; see [`crate::PROGRAM_ROOT_STRING_BYTES`].
+const ROOT_LIMITS: CanonicalLimits =
+    CanonicalLimits::platform_content(crate::PROGRAM_ROOT_STRING_BYTES, 64);
 
 fn protocol(error: impl std::fmt::Display) -> crate::NativeExecutionError {
     crate::NativeExecutionError::Protocol(error.to_string())

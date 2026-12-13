@@ -11,6 +11,13 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::de::{Error as _, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serializer};
 
+/// Length of the canonical base64 text (with padding) that carries `bytes` payload bytes in a
+/// human-readable format. The canonical contract codec is human-readable, so a payload of
+/// `bytes` bytes occupies one text string of this length there.
+pub const fn text_len(bytes: usize) -> usize {
+    bytes.div_ceil(3).saturating_mul(4)
+}
+
 /// Serialize one byte payload.
 pub fn serialize<S: Serializer>(value: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
     if serializer.is_human_readable() {
@@ -162,5 +169,22 @@ mod tests {
             "{\"unit\":[1,2],\"retained\":[],\"archives\":[]}"
         )
         .is_err());
+    }
+}
+
+#[cfg(test)]
+mod text_len_tests {
+    #[test]
+    fn text_len_is_the_canonical_base64_length() {
+        use base64::Engine as _;
+        for bytes in [0, 1, 2, 3, 4, 47, 48, 49, 65_536, 1 << 20] {
+            let payload = vec![0xa5_u8; bytes];
+            assert_eq!(
+                super::text_len(bytes),
+                base64::engine::general_purpose::STANDARD
+                    .encode(&payload)
+                    .len()
+            );
+        }
     }
 }
