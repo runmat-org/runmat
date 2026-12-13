@@ -1,0 +1,250 @@
+{
+ "schema_version": 1,
+ "measured_inputs": {
+  "sha256": "0145529d8e40db32284c33ed31d442064301a9cd448fb0e0ffea25c38a5a84fc",
+  "files": 27917,
+  "encoding": "git-mode-type-blob-path-tuples-v1"
+ },
+ "accepted_inputs": {
+  "sha256": "52015c706dec652c41fd3f1730fd89357b4b07333d2cc7e99e9b2f311bd16f44",
+  "files": 27917,
+  "encoding": "git-mode-type-blob-path-tuples-v1"
+ },
+ "cohorts": [
+  "authored-cli-physics",
+  "driver-recovery-physics"
+ ],
+ "changed_inputs": [
+  {
+   "path": "crates/runmat-analysis/language/src/semantic/mesh.rs",
+   "before": [
+    "100644",
+    "blob",
+    "d760b2b56b99867690994c4954b2ef47612bddff"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "ec1233ef7eb0e7b6847055a1e939793a1873d13b"
+   ],
+   "reason": "513ac8e102: omitted mesh target_size / maximum_deviation resolve from the geometry's bounding-box diagonal (target = diagonal/20, deviation = target/20) in one resolver read by check, preflight and the mesher. Every cohort mesh block (typed_box_*.fea fixtures and docs/simulation/examples/thermal-prestress.fea) sets both explicitly, so no cohort mesh changes."
+  },
+  {
+   "path": "crates/runmat-analysis/language/src/source.rs",
+   "before": [
+    "100644",
+    "blob",
+    "dcd4a2403220d97f0e0b1251deb1882f4af7425f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1dfbfe0c159e576e404a01f9d8fde5ffc752ec2d"
+   ],
+   "reason": "513ac8e102: omitted mesh target_size / maximum_deviation resolve from the geometry's bounding-box diagonal (target = diagonal/20, deviation = target/20) in one resolver read by check, preflight and the mesher. Every cohort mesh block (typed_box_*.fea fixtures and docs/simulation/examples/thermal-prestress.fea) sets both explicitly, so no cohort mesh changes."
+  },
+  {
+   "path": "crates/runmat-analysis/language/tests/programs.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f4fea0514cb208efe275ff963525eaaf400d8dc7"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a381a70f5d22486dd2c48d34122325aee8e743ed"
+   ],
+   "reason": "513ac8e102: test code only."
+  },
+  {
+   "path": "crates/runmat-analysis/language/tests/support/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "12a2b03eb3dff30601c37dcc9f9fd1e9f8980303"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "fd952cfdb12d479001828201d0c1b61f627cf762"
+   ],
+   "reason": "513ac8e102: test code only."
+  },
+  {
+   "path": "crates/runmat-cad/src/assembly/resolve/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "d5dea1f8363776bad593c02d0ece53e41355d827"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f2b55aaf6b562915e72689b258700e8b00c38cf9"
+   ],
+   "reason": "fd9e1a4d3c (Design): design-tool diagnostics only - assembly lock notes only against a supplied lock, no duplicate check diagnostics, optional file on DesignDiagnostic, StagedChange/inspect drop info notes about untouched files. No geometry, mesh or solver change."
+  },
+  {
+   "path": "crates/runmat-cad/tests/assembly.rs",
+   "before": [
+    "100644",
+    "blob",
+    "495dadf8b668e308ae51fb15ea1fa99109a09398"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "bd4705040ded680e2989af0b475169b943c7c270"
+   ],
+   "reason": "fd9e1a4d3c (Design): design-tool diagnostics only - assembly lock notes only against a supplied lock, no duplicate check diagnostics, optional file on DesignDiagnostic, StagedChange/inspect drop info notes about untouched files. No geometry, mesh or solver change."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/check.rs",
+   "before": [
+    "100644",
+    "blob",
+    "e881c846c56679fb9fdae39b930bd4b9087e376b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "9e8d8f1db0944dd8f096bd282d44bd470f6654d5"
+   ],
+   "reason": "fd9e1a4d3c (Design): design-tool diagnostics only - assembly lock notes only against a supplied lock, no duplicate check diagnostics, optional file on DesignDiagnostic, StagedChange/inspect drop info notes about untouched files. No geometry, mesh or solver change."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/edit.rs",
+   "before": [
+    "100644",
+    "blob",
+    "e8779ca23526d8f6af66a722ab92918c0045e872"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f545f636533d3c689e3b5dd44cc32107f17fe39e"
+   ],
+   "reason": "fd9e1a4d3c (Design): design-tool diagnostics only - assembly lock notes only against a supplied lock, no duplicate check diagnostics, optional file on DesignDiagnostic, StagedChange/inspect drop info notes about untouched files. No geometry, mesh or solver change."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/inspect.rs",
+   "before": [
+    "100644",
+    "blob",
+    "60e54bda0a5090824d914e4dcbc573f46277c478"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "857df2f7d8592fa1bfdcaf3418d60792538c0951"
+   ],
+   "reason": "fd9e1a4d3c (Design): design-tool diagnostics only - assembly lock notes only against a supplied lock, no duplicate check diagnostics, optional file on DesignDiagnostic, StagedChange/inspect drop info notes about untouched files. No geometry, mesh or solver change."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/rules.rs",
+   "before": [
+    "100644",
+    "blob",
+    "322a651bd7990050eec01b8ee1499894879060bb"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8f72f4c2cb06f372251110c64e67af46f8290e9c"
+   ],
+   "reason": "fd9e1a4d3c (Design): design-tool diagnostics only - assembly lock notes only against a supplied lock, no duplicate check diagnostics, optional file on DesignDiagnostic, StagedChange/inspect drop info notes about untouched files. No geometry, mesh or solver change."
+  },
+  {
+   "path": "crates/runmat-geometry/core/src/model/authoring.rs",
+   "before": [
+    "100644",
+    "blob",
+    "db3a85c5c24704b3c1eeae04e0376fca931b3a08"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "3c93434d73943571cb64f1bdaa5d4076b468a3c8"
+   ],
+   "reason": "513ac8e102: omitted mesh target_size / maximum_deviation resolve from the geometry's bounding-box diagonal (target = diagonal/20, deviation = target/20) in one resolver read by check, preflight and the mesher. Every cohort mesh block (typed_box_*.fea fixtures and docs/simulation/examples/thermal-prestress.fea) sets both explicitly, so no cohort mesh changes."
+  },
+  {
+   "path": "crates/runmat-meshing/core/src/contracts/canonical/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "01448542082a66bb48030fc6d33c70497068cc24"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "3e81aec5daa1598466de3c83d4c975323cd0f553"
+   ],
+   "reason": "513ac8e102: omitted mesh target_size / maximum_deviation resolve from the geometry's bounding-box diagonal (target = diagonal/20, deviation = target/20) in one resolver read by check, preflight and the mesher. Every cohort mesh block (typed_box_*.fea fixtures and docs/simulation/examples/thermal-prestress.fea) sets both explicitly, so no cohort mesh changes."
+  },
+  {
+   "path": "crates/runmat-meshing/core/src/contracts/canonical/settings.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c7a5b633ffa6c04adf5127c8b3ed898cc63a44e9"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a028ce1eefeae29fc47eb80b60dd3eeeaac01296"
+   ],
+   "reason": "513ac8e102: omitted mesh target_size / maximum_deviation resolve from the geometry's bounding-box diagonal (target = diagonal/20, deviation = target/20) in one resolver read by check, preflight and the mesher. Every cohort mesh block (typed_box_*.fea fixtures and docs/simulation/examples/thermal-prestress.fea) sets both explicitly, so no cohort mesh changes."
+  },
+  {
+   "path": "crates/runmat-meshing/core/src/lib.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7c085a633d367eda09b92e5d7a6b5500a18b4bd3"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "59a089fc7fb9468357fd142a5acab0aee23b83dc"
+   ],
+   "reason": "513ac8e102: omitted mesh target_size / maximum_deviation resolve from the geometry's bounding-box diagonal (target = diagonal/20, deviation = target/20) in one resolver read by check, preflight and the mesher. Every cohort mesh block (typed_box_*.fea fixtures and docs/simulation/examples/thermal-prestress.fea) sets both explicitly, so no cohort mesh changes."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/source/geometry_resolver.rs",
+   "before": [
+    "100644",
+    "blob",
+    "22fc25eaa6a740ee54495c0036327bdfca9892dc"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "c7c01545a88294efd67b9c4a2ac7b13f5ded91fc"
+   ],
+   "reason": "513ac8e102: omitted mesh target_size / maximum_deviation resolve from the geometry's bounding-box diagonal (target = diagonal/20, deviation = target/20) in one resolver read by check, preflight and the mesher. Every cohort mesh block (typed_box_*.fea fixtures and docs/simulation/examples/thermal-prestress.fea) sets both explicitly, so no cohort mesh changes."
+  },
+  {
+   "path": "crates/runmat-runtime/tests/fixtures/fluid_manifold/manifold.part",
+   "before": [
+    "100644",
+    "blob",
+    "e7ef8b20061f521d3afe9213d8b0611b24ebbf21"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "009a40fbdf56cf228b4aea9bc65ee80f2b84fe1e"
+   ],
+   "reason": "e5425240c9: runmat fmt of a runtime test fixture (line wrapping only); no cohort reads it."
+  }
+ ],
+ "qualification_evidence": [
+  {
+   "path": "qualification/scientific/evidence/conservation-eefd70ddd2-fresh.json",
+   "sha256": "f082c6042aeddfbb3bb424686c50cf9fc60ffbb5cab976fb47f3c7707ef2f40a"
+  }
+ ],
+ "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand."
+}

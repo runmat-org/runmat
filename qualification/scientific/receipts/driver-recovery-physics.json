@@ -94,5 +94,22 @@
       ]
     }
   },
-  "scope": "Fresh 0.7.5 qualification run on the frozen candidate 4051f3aa43 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-numerics)). 0.7.5 build-2 tip: tet pre-apply rejection, interior seeding and the elastic rigidity multigrid static default."
+  "scope": "Fresh 0.7.5 qualification run on the frozen candidate 4051f3aa43 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-numerics)). 0.7.5 build-2 tip: tet pre-apply rejection, interior seeding and the elastic rigidity multigrid static default.",
+  "conservation": {
+    "measured_inputs": {
+      "sha256": "0145529d8e40db32284c33ed31d442064301a9cd448fb0e0ffea25c38a5a84fc",
+      "files": 27917,
+      "encoding": "git-mode-type-blob-path-tuples-v1"
+    },
+    "accepted_inputs": {
+      "sha256": "52015c706dec652c41fd3f1730fd89357b4b07333d2cc7e99e9b2f311bd16f44",
+      "files": 27917,
+      "encoding": "git-mode-type-blob-path-tuples-v1"
+    },
+    "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand.",
+    "review": {
+      "path": "qualification/scientific/reviews/conservation-eefd70ddd2-fresh.json",
+      "sha256": "4926923ab50593212d41267fc3a73c215ca5445b98973ddc722d1268e9678143"
+    }
+  }
 }

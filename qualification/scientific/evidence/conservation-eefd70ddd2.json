@@ -1,0 +1,38 @@
+{
+ "schema_version": 1,
+ "name": "conservation-eefd70ddd2",
+ "source_revision": "eefd70ddd2",
+ "previous_accepted_revision": "3acf5fb9eb",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/language/src/semantic/mesh.rs",
+  "crates/runmat-analysis/language/src/source.rs",
+  "crates/runmat-analysis/language/tests/programs.rs",
+  "crates/runmat-analysis/language/tests/support/mod.rs",
+  "crates/runmat-cad/src/assembly/resolve/mod.rs",
+  "crates/runmat-cad/tests/assembly.rs",
+  "crates/runmat-design-tools/src/check.rs",
+  "crates/runmat-design-tools/src/edit.rs",
+  "crates/runmat-design-tools/src/inspect.rs",
+  "crates/runmat-design-tools/src/rules.rs",
+  "crates/runmat-geometry/core/src/model/authoring.rs",
+  "crates/runmat-meshing/core/src/contracts/canonical/mod.rs",
+  "crates/runmat-meshing/core/src/contracts/canonical/settings.rs",
+  "crates/runmat-meshing/core/src/lib.rs",
+  "crates/runmat-runtime/src/analysis/source/geometry_resolver.rs",
+  "crates/runmat-runtime/tests/fixtures/fluid_manifold/manifold.part"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "eefd70ddd2",
+   "host": "local (python, no build)",
+   "method": "git diff 3acf5fb9eb eefd70ddd2 over the policy input roots: 16 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-eefd70ddd2",
+   "revision": "eefd70ddd2",
+   "result": "3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand."
+  }
+ ],
+ "review": "3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand."
+}
