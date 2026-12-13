@@ -185,6 +185,38 @@ impl WorkingRefinement {
                     // The nested transaction includes complete grading support
                     // and legalization edits, and rolls both owners back on reject.
                     let parent = batch.quality().capture_spectrum();
+                    // Decide a rejection from the planned cavity and quality records before
+                    // changing either owner. The plan is exact or absent; an accepted or
+                    // unplanned candidate is applied below and decided as before.
+                    #[cfg(test)]
+                    let footprint = planned_decisions::footprint(&batch);
+                    let planned = batch
+                        .plan_prepared(&insertion, options, cancellation)
+                        .map(|progress| self.progress_policy.rejection(&progress, &parent));
+                    #[cfg(test)]
+                    let planned = planned.filter(|_| planned_decisions::enabled());
+                    #[cfg(test)]
+                    planned_decisions::record(
+                        planned,
+                        footprint != planned_decisions::footprint(&batch),
+                    );
+                    if let Some(Some(reason)) = planned {
+                        #[cfg(test)]
+                        planned_decisions::check_rejection(
+                            &mut batch,
+                            insertion,
+                            options,
+                            self.progress_policy,
+                            &parent,
+                            reason,
+                            cancellation,
+                        );
+                        excluded.insert(candidate.node.identity);
+                        rejected += 1;
+                        *rejection_reasons.entry(reason).or_default() += 1;
+                        report_rejection(attempts, rejected, "quality_spectrum", reason, &source);
+                        continue;
+                    }
                     let mut trial = batch.trial();
                     if let Err(failure) = trial.insert_prepared(insertion, options, cancellation) {
                         if matches!(
@@ -201,7 +233,12 @@ impl WorkingRefinement {
                         }
                         return Err(failure.into());
                     }
-                    if let Some(reason) = self.progress_policy.rejection(trial.quality(), &parent) {
+                    let applied = self.progress_policy.rejection(trial.quality(), &parent);
+                    #[cfg(test)]
+                    if let Some(planned) = planned {
+                        assert_eq!(planned, applied, "planned and applied decisions differ");
+                    }
+                    if let Some(reason) = applied {
                         excluded.insert(candidate.node.identity);
                         rejected += 1;
                         *rejection_reasons.entry(reason).or_default() += 1;
@@ -272,6 +309,91 @@ fn report_rejection(
             metric_edge = source.maximum_metric_edge_length,
             radius_edge = source.metric_radius_edge_ratio,
             "local refinement search progress");
+    }
+}
+
+/// Test-build record of planned decisions. Every planned rejection is also applied and decided
+/// the old way, and every planned acceptance is compared with the applied decision, so each
+/// candidate in every test checks that the planned decision equals apply-then-rollback.
+#[cfg(test)]
+pub(in crate::cdt) mod planned_decisions {
+    use super::*;
+    use crate::cdt::volume_quality::working::SpectrumDelta;
+    use crate::cdt::volume_state::WorkingTrial;
+    use std::cell::Cell;
+
+    #[derive(Clone, Copy, Default, Debug, PartialEq)]
+    pub(in crate::cdt) struct Counts {
+        pub unplanned: u64,
+        pub planned_accepted: u64,
+        pub planned_rejected: u64,
+        /// Planned rejections whose apply-then-rollback decision was checked equal.
+        pub rejections_checked: u64,
+        /// Plans that left the edit trace, node, cell or quality-record inventory changed.
+        pub planning_mutations: u64,
+    }
+    thread_local! {
+        static COUNTS: Cell<Counts> = Cell::new(Counts::default());
+        static DISABLED: Cell<bool> = const { Cell::new(false) };
+    }
+    /// Turns planned decisions off on this thread (every candidate is applied, as before).
+    pub(in crate::cdt) fn set_enabled(enabled: bool) {
+        DISABLED.with(|disabled| disabled.set(!enabled));
+    }
+    pub(super) fn enabled() -> bool {
+        !DISABLED.with(Cell::get)
+    }
+    pub(in crate::cdt) fn take() -> Counts {
+        COUNTS.with(|counts| counts.replace(Counts::default()))
+    }
+    fn update(change: impl FnOnce(&mut Counts)) {
+        COUNTS.with(|counts| {
+            let mut value = counts.get();
+            change(&mut value);
+            counts.set(value);
+        });
+    }
+    pub(super) fn footprint(batch: &WorkingTrial<'_, '_>) -> [usize; 5] {
+        [
+            batch.topology().active_edits().len(),
+            batch.topology().nodes.len(),
+            batch.topology().active_tetrahedron_count(),
+            batch.quality().cell_count(),
+            batch.quality().retained_trial_entry_count(),
+        ]
+    }
+    pub(super) fn record(planned: Option<Option<&'static str>>, mutated: bool) {
+        update(|counts| {
+            match planned {
+                None => counts.unplanned += 1,
+                Some(None) => counts.planned_accepted += 1,
+                Some(Some(_)) => counts.planned_rejected += 1,
+            }
+            counts.planning_mutations += u64::from(mutated);
+        });
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn check_rejection(
+        batch: &mut WorkingTrial<'_, '_>,
+        insertion: crate::cdt::insertion::PreparedInsertion,
+        options: DelaunayVolumeRefinementStepOptions,
+        policy: super::super::admission::RefinementProgressPolicy,
+        parent: &SpectrumDelta,
+        reason: &'static str,
+        cancellation: &dyn MeshingCancellationSignal,
+    ) {
+        let mut trial = batch.trial();
+        trial
+            .insert_prepared(insertion, options, cancellation)
+            .expect("a planned rejection applies");
+        let applied = policy.rejection(trial.quality(), parent);
+        drop(trial);
+        assert_eq!(
+            applied,
+            Some(reason),
+            "planned and applied rejections differ"
+        );
+        update(|counts| counts.rejections_checked += 1);
     }
 }
 

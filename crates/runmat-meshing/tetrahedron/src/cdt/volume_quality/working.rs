@@ -27,6 +27,55 @@ struct Entry {
     grading: Option<grading::Dependency>,
 }
 
+/// Every record one quality replacement writes, in write order: removals first, then the new or
+/// rewritten records.
+pub(in crate::cdt) struct QualityPlan {
+    removed: Vec<CellKey>,
+    entries: Vec<(CellKey, Entry)>,
+    scoped_update: Option<ScopedUpdate>,
+}
+struct ScopedUpdate {
+    work: (usize, usize),
+    #[cfg(test)]
+    identical_writes: usize,
+}
+
+/// The progress facts of a planned change, read as if it were applied to the owner.
+pub(in crate::cdt) struct PlannedProgress {
+    after: SpectrumDelta,
+    creates_all_boundary_refinement_violation: bool,
+}
+
+/// The facts a refinement progress policy reads after a change: the owner after an applied
+/// change, or a [`PlannedProgress`] for one that was only planned.
+pub(in crate::cdt) trait ProgressView {
+    fn compare_target(&self, target: &SpectrumDelta, objective: QualityObjective) -> Ordering;
+    fn compare_joint_target(&self, target: &SpectrumDelta) -> Ordering;
+    fn creates_all_boundary_refinement_violation(&self) -> bool;
+}
+impl ProgressView for WorkingVolumeQuality {
+    fn compare_target(&self, target: &SpectrumDelta, objective: QualityObjective) -> Ordering {
+        WorkingVolumeQuality::compare_target(self, target, objective)
+    }
+    fn compare_joint_target(&self, target: &SpectrumDelta) -> Ordering {
+        WorkingVolumeQuality::compare_joint_target(self, target)
+    }
+    fn creates_all_boundary_refinement_violation(&self) -> bool {
+        WorkingVolumeQuality::creates_all_boundary_refinement_violation(self)
+    }
+}
+impl ProgressView for PlannedProgress {
+    fn compare_target(&self, target: &SpectrumDelta, objective: QualityObjective) -> Ordering {
+        self.after.compare(target, objective)
+    }
+    fn compare_joint_target(&self, target: &SpectrumDelta) -> Ordering {
+        self.after.compare_joint(target)
+    }
+    fn creates_all_boundary_refinement_violation(&self) -> bool {
+        self.creates_all_boundary_refinement_violation
+    }
+}
+
 pub(in crate::cdt) struct WorkingVolumeQuality {
     cells: BTreeMap<CellKey, Entry>,
     shape: Ranking,
@@ -223,6 +272,87 @@ impl WorkingVolumeQuality {
     ) -> Result<DelaunayVolumeQuality, DelaunayVolumeQualityError> {
         self.into_cells(options, cancellation)?
             .summarize(topology, options, cancellation)
+    }
+
+    fn apply_plan(&mut self, plan: QualityPlan) {
+        if let Some(update) = plan.scoped_update {
+            self.last_scoped_update = Some(update.work);
+            #[cfg(test)]
+            {
+                self.last_scoped_identical_writes = update.identical_writes;
+            }
+        }
+        for key in plan.removed {
+            self.replace(key, None);
+        }
+        for (key, entry) in plan.entries {
+            self.replace(key, Some(entry));
+        }
+    }
+
+    /// The comparison deltas and the all-boundary check as [`Self::apply_plan`] would leave them,
+    /// read without applying the plan. `None` while no comparison target is set (the owner then
+    /// tracks no delta).
+    pub(in crate::cdt) fn planned_progress(&self, plan: &QualityPlan) -> Option<PlannedProgress> {
+        if !self.comparison_ready {
+            return None;
+        }
+        // Net record change per key: `apply_plan` removes, then writes; a key in both keeps
+        // the written record.
+        let mut after = BTreeMap::<CellKey, Option<&Entry>>::new();
+        for key in &plan.removed {
+            after.insert(*key, None);
+        }
+        for (key, entry) in &plan.entries {
+            after.insert(*key, Some(entry));
+        }
+        let mut delta = self.capture_spectrum();
+        let mut creates = false;
+        for (key, new) in &after {
+            let old = self.cells.get(key);
+            for (ranking, objective) in [
+                (&mut delta.shape, QualityObjective::Shape),
+                (&mut delta.refinement, QualityObjective::Refinement),
+            ] {
+                for (entry, step) in [(old, -1_i64), (*new, 1)] {
+                    let Some(entry) = entry else { continue };
+                    let ratio = match objective {
+                        QualityObjective::Shape => entry.quality.optimization_violation_ratio,
+                        QualityObjective::Refinement => entry.quality.refinement_violation_ratio,
+                    };
+                    if violates_quality_bound(ratio) {
+                        let bin = violation_priority_key(ratio);
+                        let count = ranking.entry(bin).or_default();
+                        *count += step;
+                        if *count == 0 {
+                            ranking.remove(&bin);
+                        }
+                    }
+                }
+            }
+            // A record is new since the comparison target when the target lacked its key.
+            let new_since_target = self
+                .baseline_originals
+                .get(key)
+                .map_or(old.is_none(), Option::is_none);
+            creates |= new_since_target
+                && new.is_some_and(|entry| {
+                    entry.quality.boundary_node_count == 4 && entry.quality.requires_refinement()
+                });
+        }
+        creates = creates
+            || self.baseline_originals.iter().any(|(key, original)| {
+                original.is_none()
+                    && !after.contains_key(key)
+                    && self.cells.get(key).is_some_and(|entry| {
+                        entry.quality.boundary_node_count == 4
+                            && entry.quality.requires_refinement()
+                    })
+            });
+        Some(PlannedProgress {
+            after: delta,
+            creates_all_boundary_refinement_violation: creates,
+        })
     }
 
     fn ranking(&self, objective: QualityObjective) -> &Ranking {

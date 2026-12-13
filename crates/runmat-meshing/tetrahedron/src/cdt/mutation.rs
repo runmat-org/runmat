@@ -12,6 +12,8 @@ pub(in crate::cdt) use edge_changes::{EdgeChangeObserver, ObservedCellChanges};
 mod freeze;
 mod interface;
 mod physical_adjacencies;
+mod planned;
+pub(in crate::cdt) use planned::{PlannedCavity, PlannedTopology};
 mod point_update;
 mod relocation;
 pub(in crate::cdt) use relocation::CavityRelocation;

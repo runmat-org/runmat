@@ -241,6 +241,21 @@ impl<'a> PreparedLocalQuality<'a> {
         topology: &(impl VolumeTopologyRead + ?Sized),
         cancellation: &dyn MeshingCancellationSignal,
     ) -> Result<(), DelaunayVolumeQualityError> {
+        let plan = self.plan_quality(owner, removed, created, topology, cancellation)?;
+        owner.apply_plan(plan);
+        Ok(())
+    }
+
+    /// Every record [`Self::replace_quality`] would write for the same arguments, built without
+    /// changing the owner. `topology` is the topology after the change.
+    pub(in crate::cdt) fn plan_quality(
+        &self,
+        owner: &WorkingVolumeQuality,
+        removed: &[CellKey],
+        created: &[u32],
+        topology: &(impl VolumeTopologyRead + ?Sized),
+        cancellation: &dyn MeshingCancellationSignal,
+    ) -> Result<super::QualityPlan, DelaunayVolumeQualityError> {
         checkpoint(0, self.options, cancellation)?;
         let final_count = owner
             .cells
@@ -267,7 +282,7 @@ impl<'a> PreparedLocalQuality<'a> {
             ));
         }
         if self.metric.is_none() {
-            return self.replace_scoped(owner, removed, created, topology, cancellation);
+            return self.plan_scoped(owner, removed, created, topology, cancellation);
         }
         let mut entries = BTreeMap::new();
         for (position, index) in created.iter().copied().enumerate() {
@@ -284,13 +299,11 @@ impl<'a> PreparedLocalQuality<'a> {
                 ));
             }
         }
-        for key in removed {
-            owner.replace(*key, None);
-        }
-        for (key, entry) in entries {
-            owner.replace(key, Some(entry));
-        }
-        Ok(())
+        Ok(super::QualityPlan {
+            removed: removed.to_vec(),
+            entries: entries.into_iter().collect(),
+            scoped_update: None,
+        })
     }
 }
 

@@ -3,7 +3,7 @@
 use super::{DelaunayVolumeRefinementStepError, DelaunayVolumeRefinementStepErrorKind};
 use crate::cdt::volume_quality::{
     violation_priority_key,
-    working::{SpectrumDelta, WorkingVolumeQuality},
+    working::{ProgressView, SpectrumDelta},
     QualityObjective,
 };
 use crate::cdt::DelaunayVolumeQuality;
@@ -19,10 +19,11 @@ pub(super) enum RefinementProgressPolicy {
     Coupled,
 }
 impl RefinementProgressPolicy {
-    /// The first progress clause a rejected trial fails, for rejection diagnostics.
+    /// The first progress clause a rejected trial fails, for rejection diagnostics. `quality` is
+    /// the working quality after an applied trial, or the planned progress of an unapplied one.
     pub(super) fn rejection(
         self,
-        quality: &WorkingVolumeQuality,
+        quality: &impl ProgressView,
         parent: &SpectrumDelta,
     ) -> Option<&'static str> {
         if quality.compare_target(parent, QualityObjective::Refinement) != Ordering::Less {

@@ -198,6 +198,117 @@ pub(super) fn apply_prepared_delaunay_volume_node_insertion_with_work(
     Ok(())
 }
 
+/// [`apply_prepared_delaunay_volume_node_insertion`]'s checks before it appends the node, in the
+/// same order.
+pub(in crate::cdt) fn check_prepared_delaunay_volume_node_insertion(
+    topology: &TopologyMutation,
+    prepared: &PreparedInsertion,
+    protected_faces: &BTreeSet<[StableDigest; 3]>,
+    options: DelaunayInsertionOptions,
+) -> Result<(), DelaunayInsertionError> {
+    validate_options(options)?;
+    validate_new_node(topology, prepared.node)?;
+    if protected_faces.len() as u64 > options.maximum_protected_faces {
+        return Err(super::resource("protected-face inventory limit exceeded"));
+    }
+    require_mutation_capacity(
+        topology,
+        prepared.removed.len(),
+        prepared.boundary.len(),
+        options,
+    )
+}
+
+/// The cavity replacement that [`apply_prepared_delaunay_volume_node_insertion`] commits for
+/// `prepared`, planned on `topology` after the caller appended the node as `inserted` (and before
+/// any cell changed). Returns `None` when the application would do more than that replacement:
+/// a link face of the new star is unprotected, inside one region and has its outer apex strictly
+/// inside the created cell's circumsphere (a 2-3 flip may follow), or the admitted-repair step
+/// runs (no protected faces). Otherwise the legalization after the replacement finds no illegal
+/// face and the application commits exactly the planned cells. The scan makes the same work
+/// checkpoints and predicate calls as that legalization pass.
+pub(in crate::cdt) fn plan_prepared_delaunay_volume_node_insertion(
+    topology: &TopologyMutation,
+    prepared: &PreparedInsertion,
+    inserted: u32,
+    protected_faces: &BTreeSet<[StableDigest; 3]>,
+    protect_region_boundaries: bool,
+    options: DelaunayInsertionOptions,
+    cancellation: &dyn MeshingCancellationSignal,
+) -> Result<Option<crate::cdt::mutation::PlannedCavity>, DelaunayInsertionError> {
+    use super::topology_access::TetrahedralTopology;
+    if protected_faces.is_empty() {
+        return Ok(None);
+    }
+    let created = prepared
+        .boundary
+        .iter()
+        .map(|face| {
+            (
+                [face[0], face[1], face[2], inserted],
+                prepared.region_id.clone(),
+            )
+        })
+        .collect();
+    let planned = topology
+        .plan_cavity_replacement(&prepared.removed, created)
+        .map_err(mutation_topology_error)?;
+    let view = crate::cdt::mutation::PlannedTopology::new(topology, &planned);
+    let mut work = InsertionWork::new(options, cancellation);
+    // The inserted node's star after the replacement is exactly the created cells, which the
+    // legalization reads in slot order.
+    let mut star = planned.created().to_vec();
+    star.sort_unstable();
+    for left_index in star {
+        let left = view
+            .tetrahedron(left_index)
+            .expect("planned star cell is active");
+        let opposite = left
+            .vertex_indices
+            .iter()
+            .position(|vertex| *vertex == inserted)
+            .expect("planned star cell contains the inserted node");
+        let Some(right_index) = left.neighbors[opposite] else {
+            continue;
+        };
+        work.checkpoint()?;
+        let right = view.tetrahedron(right_index).ok_or_else(|| {
+            error(
+                DelaunayInsertionErrorKind::InvalidTopology,
+                "planned legalization neighbor is inactive",
+            )
+        })?;
+        let stable = stable_face(&view, left.vertex_indices, opposite);
+        if protected_faces.contains(&stable)
+            || protect_region_boundaries && left.region_id != right.region_id
+        {
+            continue;
+        }
+        let right_apex = right
+            .vertex_indices
+            .iter()
+            .copied()
+            .find(|vertex| !left.vertex_indices.contains(vertex))
+            .ok_or_else(|| {
+                error(
+                    DelaunayInsertionErrorKind::InvalidTopology,
+                    "planned legalization neighbors do not share one face",
+                )
+            })?;
+        if circumsphere_relation(
+            &view,
+            left.vertex_indices,
+            topology.nodes[right_apex as usize],
+            &mut work,
+        )? == PredicateSign::Positive
+        {
+            return Ok(None);
+        }
+    }
+    drop(view);
+    Ok(Some(planned))
+}
+
 pub(super) fn require_mutation_capacity(
     topology: &TopologyMutation,
     removed: usize,

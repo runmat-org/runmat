@@ -8,11 +8,11 @@ type ExternalBoundary = BTreeMap<[u32; 3], Option<(u32, usize)>>;
 type ReplacementNeighbors = (Vec<[Option<u32>; 4]>, Vec<(u32, usize, u32)>);
 
 pub(super) struct ReplacementPlan {
-    removed: BTreeSet<u32>,
+    pub(super) removed: BTreeSet<u32>,
     pub(super) created: Vec<u32>,
     pub(super) tetrahedra: Vec<(u32, MutableTetrahedron)>,
-    external_neighbors: Vec<(u32, usize, u32)>,
-    final_len: usize,
+    pub(super) external_neighbors: Vec<(u32, usize, u32)>,
+    pub(super) final_len: usize,
 }
 
 impl TopologyMutation {

@@ -117,6 +117,89 @@ fn compliant_surface_with_long_interior_edge_and_thin_collars_converges() {
     }
 }
 
+/// Refinement decides rejections from the planned cavity and quality records. For every
+/// candidate in the coupled collar fixture the planned decision equals the apply-then-rollback
+/// decision (the refinement step asserts it in test builds), planning changes no cell, node,
+/// edit-trace entry or quality record, and the converged mesh and quality are identical with and
+/// without planned decisions.
+#[test]
+fn planned_refinement_decisions_equal_applied_decisions_and_keep_the_mesh() {
+    use crate::cdt::volume_refinement::working::planned_decisions;
+    let mut totals = planned_decisions::Counts::default();
+    // Uniform (unscoped) and graded (scoped) quality updates; the unpermuted uniform case adds
+    // only more of the same rejections.
+    for (permuted, scoped) in [(true, false), (false, true), (true, true)] {
+        {
+            let run = |planned: bool| {
+                let (topology, provenance) = fixture(permuted, 0);
+                // A target size well below the collar's edges makes refinement construct
+                // hundreds of candidates, many of which fail the progress test.
+                let mut request = metric(&provenance, scoped);
+                request.global_metric =
+                    runmat_meshing_size::metric::MetricTensor3::isotropic_length_m(0.3).unwrap();
+                if let Some(contribution) = request.contributions.first_mut() {
+                    contribution.metric =
+                        runmat_meshing_size::metric::MetricTensor3::isotropic_length_m(0.2)
+                            .unwrap();
+                }
+                let mut options = DelaunayVolumeMeshOptions::default();
+                options.refinement.maximum_insertions = 4096;
+                options.sliver.maximum_passes = 256;
+                let original = evaluate_delaunay_volume_quality(
+                    &topology,
+                    &request,
+                    &provenance,
+                    options.quality,
+                    &NeverCancelled,
+                )
+                .unwrap();
+                planned_decisions::set_enabled(planned);
+                planned_decisions::take();
+                let result = converge_volume_quality(
+                    topology,
+                    original,
+                    &request,
+                    provenance,
+                    &[],
+                    options,
+                    crate::cdt::volume_mesh::quality_convergence::QualityExecution::without_observer(
+                        &NeverCancelled,
+                    ),
+                );
+                planned_decisions::set_enabled(true);
+                let counts = planned_decisions::take();
+                (
+                    format!(
+                        "{:?}",
+                        result.map(|result| (result.topology, result.quality))
+                    ),
+                    counts,
+                )
+            };
+            let (applied_mesh, applied_counts) = run(false);
+            let (planned_mesh, counts) = run(true);
+            assert_eq!(applied_counts.planned_rejected, 0);
+            assert!(
+                planned_mesh == applied_mesh,
+                "planned decisions changed the mesh"
+            );
+            assert_eq!(counts.rejections_checked, counts.planned_rejected);
+            assert_eq!(
+                counts.planning_mutations, 0,
+                "planning changed an owner: {counts:?}"
+            );
+            eprintln!("planned decisions: permuted={permuted}, scoped={scoped}, {counts:?}");
+            totals.planned_rejected += counts.planned_rejected;
+            totals.planned_accepted += counts.planned_accepted;
+            totals.unplanned += counts.unplanned;
+        }
+    }
+    assert!(
+        totals.planned_rejected > 0 && totals.planned_accepted > 0,
+        "the fixture exercises no planned decision: {totals:?}"
+    );
+}
+
 // witness: FEA-SHARED-RESOURCES-001/bounded_local_search @
 //   shared_infrastructure/canonical_mixed_topology/numerical_kernel;
 //   boundary: The coupled protected-collar fixture rejects pre-cancelled execution and an

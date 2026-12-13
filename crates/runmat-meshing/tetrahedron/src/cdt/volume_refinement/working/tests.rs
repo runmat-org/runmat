@@ -32,6 +32,7 @@ fn production_local_refinement_work_is_independent_of_unrelated_mesh_inventory()
                 WorkingState::new(topology, quality, options, &prepared, &[], &NeverCancelled)
                     .unwrap();
             let before = prepared.cell_evaluations();
+            super::planned_decisions::take();
             let progress = WorkingRefinement::default()
                 .step(
                     &mut state,
@@ -45,6 +46,11 @@ fn production_local_refinement_work_is_independent_of_unrelated_mesh_inventory()
             };
             assert!(!inserted.is_empty());
             let evaluations = prepared.cell_evaluations() - before;
+            // Each candidate is planned before it is applied; the plan reads only its cavity
+            // and grading closure, and changes no owner.
+            let planned = super::planned_decisions::take();
+            assert!(planned.planned_accepted + planned.planned_rejected > 0);
+            assert_eq!(planned.planning_mutations, 0);
             assert!(
                 evaluations > 0 && evaluations < 128,
                 "evaluated {evaluations} cells with {background} unrelated cells"
@@ -69,6 +75,11 @@ fn production_local_refinement_work_is_independent_of_unrelated_mesh_inventory()
             );
             let observed = (
                 evaluations,
+                (
+                    planned.planned_accepted,
+                    planned.planned_rejected,
+                    planned.unplanned,
+                ),
                 scoped_work,
                 inserted
                     .iter()

@@ -138,14 +138,14 @@ impl PreparedLocalQuality<'_> {
         Ok(())
     }
 
-    pub(super) fn replace_scoped(
+    pub(super) fn plan_scoped(
         &self,
-        owner: &mut WorkingVolumeQuality,
+        owner: &WorkingVolumeQuality,
         removed: &[CellKey],
         created: &[u32],
         topology: &(impl VolumeTopologyRead + ?Sized),
         cancellation: &dyn MeshingCancellationSignal,
-    ) -> Result<(), DelaunayVolumeQualityError> {
+    ) -> Result<super::QualityPlan, DelaunayVolumeQualityError> {
         let removed_slots = removed
             .iter()
             .map(|key| {
@@ -198,7 +198,7 @@ impl PreparedLocalQuality<'_> {
             || cancellation.is_cancelled(),
         )
         .map_err(update_error)?;
-        owner.last_scoped_update = Some((update.invalidated_vertices, update.neighbor_reads));
+        let scoped_update = (update.invalidated_vertices, update.neighbor_reads);
         tracing::debug!(
             invalidated_vertices = update.invalidated_vertices,
             neighbor_reads = update.neighbor_reads,
@@ -258,21 +258,24 @@ impl PreparedLocalQuality<'_> {
             entries.insert(slot, entry);
         }
         #[cfg(test)]
-        {
-            owner.last_scoped_identical_writes = entries
-                .values()
-                .filter(|entry| {
-                    owner.cells.get(&cell_key(entry.quality.node_identities)) == Some(*entry)
-                })
-                .count();
-        }
-        for key in removed {
-            owner.replace(*key, None);
-        }
-        for entry in entries.into_values() {
-            owner.replace(cell_key(entry.quality.node_identities), Some(entry));
-        }
-        Ok(())
+        let identical_writes = entries
+            .values()
+            .filter(|entry| {
+                owner.cells.get(&cell_key(entry.quality.node_identities)) == Some(*entry)
+            })
+            .count();
+        Ok(super::QualityPlan {
+            removed: removed.to_vec(),
+            entries: entries
+                .into_values()
+                .map(|entry| (cell_key(entry.quality.node_identities), entry))
+                .collect(),
+            scoped_update: Some(super::ScopedUpdate {
+                work: scoped_update,
+                #[cfg(test)]
+                identical_writes,
+            }),
+        })
     }
 }
 fn metric_identity(

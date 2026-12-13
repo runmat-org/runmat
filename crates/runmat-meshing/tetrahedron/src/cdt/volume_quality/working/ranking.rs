@@ -13,8 +13,8 @@ pub(super) struct Ranking {
 
 #[derive(Clone)]
 pub(in crate::cdt) struct SpectrumDelta {
-    shape: BTreeMap<u64, i64>,
-    refinement: BTreeMap<u64, i64>,
+    pub(super) shape: BTreeMap<u64, i64>,
+    pub(super) refinement: BTreeMap<u64, i64>,
 }
 
 impl SpectrumDelta {

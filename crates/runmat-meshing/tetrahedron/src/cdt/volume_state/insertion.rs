@@ -38,6 +38,63 @@ impl WorkingTrial<'_, '_> {
         self.update_insertion_quality(trace_start, cancellation)
     }
 
+    /// The progress facts [`Self::insert_prepared`] would leave for `insertion`, computed from the
+    /// planned cavity replacement and the planned quality records without changing a cell or a
+    /// quality record. `None` when the plan is not exact (a legalization flip may follow, the
+    /// admitted-repair step would run, or the application or quality update would fail or has
+    /// no comparison target); the caller then applies the trial. The node is appended inside a
+    /// nested trial for the planned topology to read, and removed again.
+    pub(in crate::cdt) fn plan_prepared(
+        &mut self,
+        insertion: &crate::cdt::insertion::PreparedInsertion,
+        options: impl Into<VolumeStateOptions>,
+        cancellation: &dyn MeshingCancellationSignal,
+    ) -> Option<crate::cdt::volume_quality::working::PlannedProgress> {
+        let options = options.into();
+        let protected = self.prepared.protected_facets();
+        crate::cdt::insertion::check_prepared_delaunay_volume_node_insertion(
+            &self.topology,
+            insertion,
+            protected,
+            options.insertion,
+        )
+        .ok()?;
+        let mut probe = self.topology.cavity_trial();
+        let inserted = probe.append_node(insertion.node).ok()?;
+        let planned = crate::cdt::insertion::plan_prepared_delaunay_volume_node_insertion(
+            &probe,
+            insertion,
+            inserted,
+            protected,
+            true,
+            options.insertion,
+            cancellation,
+        )
+        .ok()??;
+        let view = crate::cdt::mutation::PlannedTopology::new(&probe, &planned);
+        // The keys and slot order `update_insertion_quality` reads from the edit trace of the
+        // same single cavity replacement: sorted removed keys, created slots by sorted key.
+        let removed = planned
+            .removed()
+            .iter()
+            .map(|slot| probe.cell_key(*slot))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        let created = planned
+            .created()
+            .iter()
+            .map(|slot| (view.cell_key(*slot), *slot))
+            .collect::<std::collections::BTreeMap<_, _>>()
+            .into_values()
+            .collect::<Vec<_>>();
+        let plan = self
+            .prepared
+            .plan_quality(&self.quality, &removed, &created, &view, cancellation)
+            .ok()?;
+        self.quality.planned_progress(&plan)
+    }
+
     fn update_insertion_quality(
         &mut self,
         trace_start: usize,
