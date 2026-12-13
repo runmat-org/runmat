@@ -13,17 +13,17 @@ use crate::analysis::storage::record_format::shape::{
 
 /// (ARTIFACT_SCHEMA_VERSION, shape digest of the stored run record).
 const PINNED_RUN_RECORD: (&str, &str) = (
-    "analysis_run_artifact/2026-12-001",
-    "sha256:e24ddda7d18b41e70b1eb3ba1f11d950281b08d68f3119ad1f57e62f00a0c5be",
+    "analysis_run_artifact/2026-12-002",
+    "sha256:fe82484c089ceaaed55b1d993ae58b07a40c35bd7716c36c299edb83cfd4ebfe",
 );
 
 /// (frequency record versions, shape digest of the study step record they embed).
 const PINNED_STEP_RECORD: ([&str; 2], &str) = (
     [
-        "analysis_structural_frequency_artifact/2026-11-001",
-        "analysis_acoustic_frequency_artifact/2026-11-001",
+        "analysis_structural_frequency_artifact/2026-12-001",
+        "analysis_acoustic_frequency_artifact/2026-12-001",
     ],
-    "sha256:d75e9c564aff1353cceced6613678d479dfde2eb78f2efb182fcf0463cdda50e",
+    "sha256:20bb886477d0854d45972fb046f0da94833ed9aa4dba8a89ace63eb3ab669af6",
 );
 
 fn shape_failure(record: &str, constants: &str, pinned: &str, shape: &RecordShape) -> String {

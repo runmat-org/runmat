@@ -16,7 +16,7 @@ use crate::analysis::{
 use super::{validate_run_id_token, AnalysisFieldPageLookup};
 
 pub(super) const ACOUSTIC_FREQUENCY_ARTIFACT_SCHEMA_VERSION: &str =
-    "analysis_acoustic_frequency_artifact/2026-11-001";
+    "analysis_acoustic_frequency_artifact/2026-12-001";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
