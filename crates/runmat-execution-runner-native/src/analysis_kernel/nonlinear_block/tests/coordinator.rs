@@ -140,7 +140,12 @@ fn verify_lifecycle(quadratic: bool, final_fields: bool) {
             assert!(tensor[1..].iter().all(|v| v.abs() < 2e-9));
         }
     }
-    let original = completed.terminal_block.block.result().accepted_state.clone();
+    let original = completed
+        .terminal_block
+        .block
+        .result()
+        .accepted_state
+        .clone();
     let closures = completed.closures;
     let mut reordered = closures.clone();
     reordered.swap(0, 1);

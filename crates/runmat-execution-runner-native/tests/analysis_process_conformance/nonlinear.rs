@@ -101,7 +101,12 @@ pub(super) async fn run() {
                 )
                 .unwrap();
         }
-        let expected = completed.terminal_block.block.result().accepted_state.clone();
+        let expected = completed
+            .terminal_block
+            .block
+            .result()
+            .accepted_state
+            .clone();
         drop(completed);
         drop(source);
         let (dto, objects) =
