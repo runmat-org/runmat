@@ -458,8 +458,7 @@ pub fn with_step_imports<T>(imports: BTreeMap<String, ImportSource>, f: impl FnO
             }
         }
     }
-    let previous =
-        SCOPED_IMPORTS.with(|cell| std::mem::replace(&mut *cell.borrow_mut(), Some(imports)));
+    let previous = SCOPED_IMPORTS.with(|cell| cell.borrow_mut().replace(imports));
     let _restore = Restore(Some(previous));
     f()
 }
