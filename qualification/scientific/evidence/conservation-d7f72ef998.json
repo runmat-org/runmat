@@ -1,0 +1,33 @@
+{
+ "schema_version": 1,
+ "name": "conservation-d7f72ef998",
+ "source_revision": "d7f72ef998",
+ "previous_accepted_revision": "6ec3f293dd",
+ "changed_scientific_inputs": [
+  "crates/runmat-design-tools/src/check.rs",
+  "crates/runmat-design-tools/src/cli.rs",
+  "crates/runmat-design-tools/src/kernel.rs",
+  "crates/runmat-design-tools/src/overview.rs",
+  "crates/runmat-design-tools/tests/import_sandbox.rs",
+  "crates/runmat-design-tools/tests/recognize.rs",
+  "crates/runmat-geometry/io/src/occt/exact_sweep_loft.cc",
+  "crates/runmat-geometry/io/src/occt/kernel.rs",
+  "crates/runmat-geometry/io/tests/step_import_kernel.rs",
+  "crates/runmat-lsp/src/core/design.rs",
+  "crates/runmat-lsp/src/core/design/compile.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "d7f72ef998",
+   "host": "local (python, no build)",
+   "method": "git diff 6ec3f293dd d7f72ef998 over the policy input roots: 11 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-d7f72ef998",
+   "revision": "d7f72ef998",
+   "result": "6ec3f293dd..d7f72ef998. Security hardening of design imports (closed import set, no filesystem fallback inside a host scope, STEP external references refused). Geometry from passed imports is unchanged and no qualified cohort imports STEP through a part, so the cohorts' inputs to meshing and solving are unchanged. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "6ec3f293dd..d7f72ef998. Security hardening of design imports (closed import set, no filesystem fallback inside a host scope, STEP external references refused). Geometry from passed imports is unchanged and no qualified cohort imports STEP through a part, so the cohorts' inputs to meshing and solving are unchanged. The measurements on 1dd596831d stand."
+}
