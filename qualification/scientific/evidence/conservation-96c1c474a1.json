@@ -1,0 +1,31 @@
+{
+ "schema_version": 1,
+ "name": "conservation-96c1c474a1",
+ "source_revision": "96c1c474a1",
+ "previous_accepted_revision": "6214b24e26",
+ "changed_scientific_inputs": [
+  "crates/runmat-core/src/session/fea_queries.rs",
+  "crates/runmat-core/src/session/project.rs",
+  "crates/runmat-core/tests/fea_preview_scope.rs",
+  "crates/runmat-filesystem/src/js/bindings.rs",
+  "crates/runmat-filesystem/src/js/mod.rs",
+  "crates/runmat-filesystem/src/js/provider.rs",
+  "crates/runmat-filesystem/src/js/workspace_token.rs",
+  "crates/runmat-filesystem/src/lib.rs",
+  "crates/runmat-filesystem/src/workspace_identity.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "96c1c474a1",
+   "host": "local (python, no build)",
+   "method": "git diff 6214b24e26 96c1c474a1 over the policy input roots: 9 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-96c1c474a1",
+   "revision": "96c1c474a1",
+   "result": "6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand."
+  }
+ ],
+ "review": "6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand."
+}

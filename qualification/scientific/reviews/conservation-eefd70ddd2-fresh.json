@@ -6,8 +6,8 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "75da53a567f44fccf2ecb705feca764e9dedeae6a217db8573f64c29db61a7b5",
-  "files": 27917,
+  "sha256": "6dd04866ee9ca9992630e968934772d8d4dbc136d59ac7900330501d3434310e",
+  "files": 27920,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "cohorts": [
@@ -128,6 +128,44 @@
    "reason": "fd9e1a4d3c (Design): design-tool diagnostics only - assembly lock notes only against a supplied lock, no duplicate check diagnostics, optional file on DesignDiagnostic, StagedChange/inspect drop info notes about untouched files. No geometry, mesh or solver change."
   },
   {
+   "path": "crates/runmat-core/src/session/fea_queries.rs",
+   "before": [
+    "100644",
+    "blob",
+    "111a8c585404c679a8c06cac132731b17a781c16"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "592cc126ebb5cad77223f192954855868219f6b3"
+   ],
+   "reason": "050afda8ff: CheckedSourceCache keyed by CheckedSourceScope (workspace identity, project revision) instead of Arc::ptr_eq. Session/filesystem identity only: which checked study a preview may reuse. No assembly, meshing, solver numerics or output change; every cohort runs natively through the CLI, which never uses this cache."
+  },
+  {
+   "path": "crates/runmat-core/src/session/project.rs",
+   "before": [
+    "100644",
+    "blob",
+    "d93e227afaa609be42c5ef8d47742620eba3ffa9"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "3a34324bb5e777e7c274d7c8a3af5f0b4196e860"
+   ],
+   "reason": "050afda8ff: installing or clearing a project no longer empties the checked-study cache; products stay keyed by revision. Session/filesystem identity only: which checked study a preview may reuse. No assembly, meshing, solver numerics or output change; every cohort runs natively through the CLI, which never uses this cache."
+  },
+  {
+   "path": "crates/runmat-core/tests/fea_preview_scope.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "1920afde00e260b31de69cc720089fc0c399a1f9"
+   ],
+   "reason": "050afda8ff, 96c1c474a1: test code only."
+  },
+  {
    "path": "crates/runmat-design-tools/src/check.rs",
    "before": [
     "100644",
@@ -182,6 +220,82 @@
     "8f72f4c2cb06f372251110c64e67af46f8290e9c"
    ],
    "reason": "fd9e1a4d3c (Design): design-tool diagnostics only - assembly lock notes only against a supplied lock, no duplicate check diagnostics, optional file on DesignDiagnostic, StagedChange/inspect drop info notes about untouched files. No geometry, mesh or solver change."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/js/bindings.rs",
+   "before": [
+    "100644",
+    "blob",
+    "bd7e42372c622665a59809139d600a160d14d5cd"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "951f2ae425bb77e20d8ad91a6df976c18213a571"
+   ],
+   "reason": "050afda8ff: JS bindings read an optional workspaceIdentity into a workspace token. Session/filesystem identity only: which checked study a preview may reuse. No assembly, meshing, solver numerics or output change; every cohort runs natively through the CLI, which never uses this cache."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/js/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a6a08cddcbf3657bfa791e67967a85afeab7c9a2"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "6fe0e3763eef9ab8d0e4f345272325285a7056a2"
+   ],
+   "reason": "050afda8ff: module declaration. Session/filesystem identity only: which checked study a preview may reuse. No assembly, meshing, solver numerics or output change; every cohort runs natively through the CLI, which never uses this cache."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/js/provider.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a698284ea7eba685cd79e9623bcb1b6341bc3267"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "971040772e8554126f55d923bde1e16503eacd87"
+   ],
+   "reason": "050afda8ff: JsFsProvider reports its workspace token. Session/filesystem identity only: which checked study a preview may reuse. No assembly, meshing, solver numerics or output change; every cohort runs natively through the CLI, which never uses this cache."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/js/workspace_token.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "08671695ea83e25c1d8b3ad5c56bacfcfcdbb4b7"
+   ],
+   "reason": "050afda8ff: new wasm-only WeakMap from a JS identity object to a token. Session/filesystem identity only: which checked study a preview may reuse. No assembly, meshing, solver numerics or output change; every cohort runs natively through the CLI, which never uses this cache."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/lib.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f3a3bb1a98023f5609ac516d21b4242d4e9ece6f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7174e1b6b688dc00ccaa7ba20a1b800166f0b1e6"
+   ],
+   "reason": "050afda8ff: FsProvider::workspace_token() hook, default None. Session/filesystem identity only: which checked study a preview may reuse. No assembly, meshing, solver numerics or output change; every cohort runs natively through the CLI, which never uses this cache."
+  },
+  {
+   "path": "crates/runmat-filesystem/src/workspace_identity.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "5d2ac733a4a458991b942af8a0eb92cdc2b63dd0"
+   ],
+   "reason": "050afda8ff: new WorkspaceIdentity/WorkspaceToken types and their unit tests. Session/filesystem identity only: which checked study a preview may reuse. No assembly, meshing, solver numerics or output change; every cohort runs natively through the CLI, which never uses this cache."
   },
   {
    "path": "crates/runmat-geometry/core/src/model/authoring.rs",
@@ -360,7 +474,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-19af5319a5.json",
    "sha256": "5351d3932ebdbe09d8a1db26911bd94c58f1db4724a41c7224d2a479f7067037"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-96c1c474a1.json",
+   "sha256": "48d4896e709af65c2974f43f49309289ffc097c572a5b1e3a57aee4dde73f0ae"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand."
 }
