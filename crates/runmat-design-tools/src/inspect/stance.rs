@@ -14,7 +14,11 @@
 //!
 //! `ok` is true when no component reaches the ground before the contact set, the centre of mass
 //! lies inside the support, and the tip-over angle is at least [`MIN_TIP_DEG`] on every edge.
-//! Each failure is an error finding; a clearance under [`MIN_CLEARANCE_MM`] is a warning.
+//! Each failure is an error finding; a clearance under [`MIN_CLEARANCE_MM`] is a warning, and so
+//! is a contact component that stands clear of the ground (the summary names those and the ones
+//! that touch). When `ok` is false, `fix` and the summary give the moves that make it stand: how
+//! far to lower the contact set, and how far to move or extend the support toward the edge the
+//! centre of mass is short of.
 //!
 //! The lowest points are exact on the tessellated bodies: each component's box (the one the
 //! interference check keeps, else its display's) screens it, and the lowest few are measured on
@@ -570,23 +574,28 @@ pub(crate) fn stance(
 
     // The moves that make it stand: lower the contact set under a component that reaches the
     // ground, and move or extend the support where the centre of mass is short of its edge.
-    let mut fixes = Vec::new();
-    if !floating.is_empty() {
+    // Which of the contact set carries it, when not all of it touches: a fact for the summary,
+    // since only the designer knows which part should reach lowest.
+    let floating_text = if floating.is_empty() {
+        String::new()
+    } else {
         let names: Vec<&str> = floating.iter().map(|(n, _)| n.as_str()).collect();
-        let up = floating.iter().map(|(_, u)| *u).fold(0.0, f64::max);
         let carrying: Vec<&str> = contact
             .iter()
             .map(String::as_str)
             .filter(|c| !names.contains(c))
             .collect();
-        fixes.push(format!(
-            "only {} touch the ground: lower {} {} mm, or shorten {} by that much, so they stand on it",
+        format!(
+            " Only {} touch the ground; {} stand clear of it.",
             carrying.join(", "),
-            names.join(", "),
-            up_mm(up),
-            carrying.join(", ")
-        ));
-    }
+            floating
+                .iter()
+                .map(|(n, up)| format!("{n} {} mm", mm(*up)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let mut fixes = Vec::new();
     if let Some((clear, name)) = &lowest {
         if *clear * 1000.0 < MIN_CLEARANCE_MM {
             fixes.push(format!(
@@ -638,13 +647,17 @@ pub(crate) fn stance(
         ),
         Some(sp) => format!("centre of mass {} mm outside the support", mm(-sp.margin)),
     };
+    // The moves are for a stance that fails; a warning alone keeps the stance ok.
+    if ok {
+        fixes.clear();
+    }
     let fix_text = if fixes.is_empty() {
         String::new()
     } else {
         format!(" To stand: {}.", fixes.join("; "))
     };
     let summary = format!(
-        "Standing on {}: {clearance_text}; {support_text}; stance {} × {} mm ({a} × {b}) against {} × {} mm overall.{fix_text}",
+        "Standing on {}: {clearance_text}; {support_text}; stance {} × {} mm ({a} × {b}) against {} × {} mm overall.{floating_text}{fix_text}",
         contact.join(", "),
         mm(support_size[0]),
         mm(support_size[1]),

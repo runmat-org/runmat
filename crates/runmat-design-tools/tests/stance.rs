@@ -204,7 +204,7 @@ fn bars_moved_aft_leave_the_centre_of_mass_outside() {
 #[test]
 fn feet_reaching_below_the_bars_carry_it_and_the_bars_stand_clear() {
     // Two 10 mm feet under the body reach 5 mm below the bars: with feet and bars as the contact
-    // set, only the feet touch the ground, and the stance says to lower the bars 6 mm.
+    // set, only the feet touch the ground, and the stance says which stand clear and by how much.
     let mut files = rig(30.0, 0.0);
     files.insert("/p/foot.part".to_owned(), block("foot", 10, 10, 10));
     let assembly = files.get_mut("/p/craft.assembly").unwrap();
@@ -233,9 +233,11 @@ fn feet_reaching_below_the_bars_carry_it_and_the_bars_stand_clear() {
             .starts_with("skid_left (5 mm up), skid_right (5 mm up) stand clear of the ground"),
         "{warning:#}"
     );
-    assert_eq!(
-        s["fix"][0],
-        "only skid_foot_a, skid_foot_b touch the ground: lower skid_left, skid_right 6 mm, or shorten skid_foot_a, skid_foot_b by that much, so they stand on it",
+    assert!(
+        s["summary"]
+            .as_str()
+            .unwrap()
+            .contains(" Only skid_foot_a, skid_foot_b touch the ground; skid_left 5 mm, skid_right 5 mm stand clear of it."),
         "{s:#}"
     );
 }
