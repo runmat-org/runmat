@@ -257,6 +257,16 @@ pub fn recover_completed_structural_buckling_run(
         .iter()
         .map(|mode| mode.residual_norm)
         .collect::<Vec<_>>();
+    let backward_errors = result
+        .modes()
+        .iter()
+        .map(|mode| mode.backward_error)
+        .collect::<Vec<_>>();
+    let rounding_bounds = result
+        .modes()
+        .iter()
+        .map(|mode| mode.rounding_bound)
+        .collect::<Vec<_>>();
     let fields = vec![
         AnalysisField::host_f64(
             FEA_FIELD_BUCKLING_LOAD_FACTOR,
@@ -306,6 +316,8 @@ pub fn recover_completed_structural_buckling_run(
         run,
         load_factors,
         residual_norms,
+        backward_errors,
+        rounding_bounds,
         mode_shapes,
         rotation_mode_shapes,
         recovered_modes,

@@ -292,7 +292,13 @@ pub struct FeaModalRunResult {
 pub struct FeaBucklingRunResult {
     pub run: FeaRunResult,
     pub load_factors: Vec<f64>,
+    /// Relative load-factor error bound of each mode.
     pub residual_norms: Vec<f64>,
+    /// Normwise backward error of each mode.
+    pub backward_errors: Vec<f64>,
+    /// Rounding bound of each mode's evaluated residual, in the backward-error measure.
+    /// A mode is accepted by `solve::buckling::buckling_mode_accepted` on these three values.
+    pub rounding_bounds: Vec<f64>,
     pub mode_shapes: Vec<AnalysisField>,
     pub rotation_mode_shapes: Vec<AnalysisField>,
     pub recovered_modes: Vec<ModalRecoveredMode>,

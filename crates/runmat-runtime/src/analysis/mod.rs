@@ -1945,16 +1945,35 @@ fn analysis_admit_buckling_run_with_id(
         run,
         load_factors,
         residual_norms,
+        backward_errors,
+        rounding_bounds,
         mode_shapes,
         rotation_mode_shapes,
         ..
     } = buckling;
     let maximum_residual = residual_norms.iter().copied().fold(0.0_f64, f64::max);
+    // The solver's own acceptance rule: error bound within tolerance, or residual at the
+    // rounding level of its evaluation.
+    let modes_accepted = residual_norms.len() == load_factors.len()
+        && backward_errors.len() == load_factors.len()
+        && rounding_bounds.len() == load_factors.len()
+        && residual_norms
+            .iter()
+            .zip(&backward_errors)
+            .zip(&rounding_bounds)
+            .all(|((residual, backward), bound)| {
+                runmat_analysis_fea::solve::buckling::buckling_mode_accepted(
+                    *residual,
+                    *backward,
+                    *bound,
+                    options.solver.relative_tolerance(),
+                )
+            });
     let result_quality = if load_factors.is_empty()
         || load_factors
             .iter()
             .any(|factor| !factor.is_finite() || *factor <= 0.0)
-        || maximum_residual > options.solver.relative_tolerance()
+        || !modes_accepted
     {
         QualityGate::Fail
     } else {
@@ -1966,7 +1985,7 @@ fn analysis_admit_buckling_run_with_id(
         quality_reasons.push(QualityReason {
             code: QualityReasonCode::SolverNotConverged,
             detail: format!(
-                "buckling residual {} exceeds threshold {} or no positive mode was retained",
+                "buckling error bound {} exceeds threshold {} with backward error above the rounding bound, or no positive mode was retained",
                 maximum_residual,
                 options.solver.relative_tolerance()
             ),
