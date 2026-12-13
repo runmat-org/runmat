@@ -14,6 +14,8 @@ use runmat_meshing_core::{
     MeshingRequestSettings,
 };
 use std::collections::{BTreeMap, BTreeSet};
+mod coded_diagnostic;
+use coded_diagnostic::coded;
 
 pub fn lower_mesh_definitions(
     bound: &BoundFeaProgram,
@@ -833,24 +835,6 @@ fn invalid(
         format!("mesh setting `{name}` requires a {expected}"),
         diagnostics,
     );
-}
-
-fn coded(
-    declaration: &CheckedFeaDeclaration,
-    span: runmat_types::Span,
-    code: &'static str,
-    message: impl Into<String>,
-    diagnostics: &mut Vec<FeaDiagnostic>,
-) {
-    diagnostics.push(FeaDiagnostic::error(
-        code,
-        message,
-        FeaDiagnosticPhase::Lowering,
-        Some(FeaDiagnosticLocation {
-            path: declaration.module.clone(),
-            span,
-        }),
-    ));
 }
 
 fn diagnostic(
