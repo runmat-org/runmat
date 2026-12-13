@@ -78,7 +78,7 @@ fn report_measured_curved_operations() {
             })
             .count();
         for (name, preconditioner) in [
-            ("factor", SpdPreconditionerKind::Auto),
+            ("factor", SpdPreconditionerKind::Direct),
             ("multigrid", SpdPreconditionerKind::Amg),
         ] {
             let (usage, iterations) = measured_static(&mesh, preconditioner);
@@ -104,7 +104,7 @@ fn report_measured_static_operations() {
         for divisions in divisions {
             let mesh = structured_cantilever(divisions, order);
             for (name, preconditioner) in [
-                ("factor", SpdPreconditionerKind::Auto),
+                ("factor", SpdPreconditionerKind::Direct),
                 ("multigrid", SpdPreconditionerKind::Amg),
             ] {
                 if name == "factor" && order == ElementOrder::Tet4 && divisions >= 8 {
@@ -157,7 +157,7 @@ fn static_plan(
             step: &model.sequence.steps[0],
             backend: ComputeBackend::Cpu,
             preconditioner: match path {
-                StaticSolvePath::ProvingFactorization => SpdPreconditionerKind::Auto,
+                StaticSolvePath::ProvingFactorization => SpdPreconditionerKind::Direct,
                 StaticSolvePath::ElasticRigidityMultigrid => SpdPreconditionerKind::Amg,
             },
             observation_execution: crate::results::observation::ObservationExecutionPolicy::serial(
@@ -216,7 +216,7 @@ fn calibrate(label: &str, mesh: &SolverMeshArtifact, factor: bool) {
     let paths = [
         (
             StaticSolvePath::ProvingFactorization,
-            SpdPreconditionerKind::Auto,
+            SpdPreconditionerKind::Direct,
         ),
         (
             StaticSolvePath::ElasticRigidityMultigrid,
