@@ -197,6 +197,19 @@ pub struct ContactReport {
 pub struct OverlapRow {
     pub with: String,
     pub volume_mm3: f64,
+    /// The least move along each free assembly axis that clears this overlap, shortest first:
+    /// the axes square to a flat contact's normal, along an axis contact, or all three without
+    /// a contact. Measured on the two parts' tessellations and rounded up to whole mm with
+    /// 0.5 mm to spare.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clears: Vec<ClearMove>,
+}
+
+/// A move that clears an overlap: `mm` toward `toward` (`+x`, `-y`, …, assembly axes).
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct ClearMove {
+    pub toward: String,
+    pub mm: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]

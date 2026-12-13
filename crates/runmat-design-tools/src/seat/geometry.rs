@@ -568,9 +568,78 @@ pub fn travel(moving: &Mesh, fixed: &Mesh, a: V3) -> Option<f64> {
     best
 }
 
+/// How far `moving` must move along unit `a` to clear `fixed` (m). The move starts from past
+/// the far side of `fixed` along `a` and travels back until the two touch; the clearing move is
+/// what is left. The two boxes' separation along `a` caps it, and stands in for it when the
+/// tessellations never meet.
+pub fn clear_along(moving: &Mesh, fixed: &Mesh, a: V3) -> f64 {
+    let span = |m: &Mesh| {
+        m.points
+            .iter()
+            .map(|p| dot(*p, a))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                (lo.min(v), hi.max(v))
+            })
+    };
+    let (moving_lo, _) = span(moving);
+    let (_, fixed_hi) = span(fixed);
+    let by_box = (fixed_hi - moving_lo).max(0.0);
+    if !by_box.is_finite() || by_box == 0.0 {
+        return 0.0;
+    }
+    let reach = by_box + 1e-3;
+    let out = scale(a, reach);
+    let pulled = Mesh {
+        points: moving.points.iter().map(|p| add(*p, out)).collect(),
+        triangles: moving
+            .triangles
+            .iter()
+            .map(|t| t.map(|p| add(p, out)))
+            .collect(),
+    };
+    match travel(&pulled, fixed, scale(a, -1.0)) {
+        Some(t) => (reach - t).clamp(0.0, by_box),
+        None => by_box,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_square_inside_another_clears_it_by_the_shorter_way_out() {
+        // A 2 mm cube centred 1 mm off the middle of a 10 mm cube: out 5 + 1 - 1 = 5 mm toward
+        // +x past the big cube's face, 5 + 1 + 1 = 7 toward -x; and fully clear already needs 0.
+        let cube = |c: V3, h: f64| {
+            let p: Vec<V3> = (0..8)
+                .map(|k| {
+                    [
+                        c[0] + if k & 1 == 0 { -h } else { h },
+                        c[1] + if k & 2 == 0 { -h } else { h },
+                        c[2] + if k & 4 == 0 { -h } else { h },
+                    ]
+                })
+                .collect();
+            let q = |i: [usize; 4]| [[p[i[0]], p[i[1]], p[i[2]]], [p[i[0]], p[i[2]], p[i[3]]]];
+            let triangles = [
+                q([0, 1, 3, 2]),
+                q([4, 5, 7, 6]),
+                q([0, 1, 5, 4]),
+                q([2, 3, 7, 6]),
+                q([0, 2, 6, 4]),
+                q([1, 3, 7, 5]),
+            ]
+            .concat();
+            Mesh { points: p, triangles }
+        };
+        let big = cube([0.0; 3], 5.0);
+        let small = cube([1.0, 0.0, 0.0], 1.0);
+        assert!((clear_along(&small, &big, [1.0, 0.0, 0.0]) - 5.0).abs() < 1e-9);
+        assert!((clear_along(&small, &big, [-1.0, 0.0, 0.0]) - 7.0).abs() < 1e-9);
+        let beside = cube([7.0, 0.0, 0.0], 1.0);
+        assert_eq!(clear_along(&beside, &big, [1.0, 0.0, 0.0]), 0.0);
+    }
 
     #[test]
     fn a_frame_turns_onto_another_and_back_to_its_axis_and_angle() {

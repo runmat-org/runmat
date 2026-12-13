@@ -290,6 +290,9 @@ pub fn seat(input: &SeatInput, files: &Files) -> Result<SeatOutput, ToolError> {
         .filter(|c| !c.is_empty());
     let mut notes = Vec::new();
     let mut through_rows = Vec::new();
+    // Whether the contact is an axis (the component slides along it) rather than a plane (it
+    // slides square to its normal).
+    let mut on_axis = false;
     let (target_line, own_line, seated, contact) = if let Some(holes) = &holes {
         if kind == "planar" {
             return Err(ToolError::invalid(
@@ -300,6 +303,7 @@ pub fn seat(input: &SeatInput, files: &Files) -> Result<SeatOutput, ToolError> {
             &set, &moving, name, holes, &own, flip, turn_by, along, offset, &mut notes,
         )?;
         through_rows = t.rows;
+        on_axis = true;
         let contact = ContactReport {
             point_mm: mm3(t.center),
             normal: t.axis.map(|v| round(v, 4)),
@@ -396,6 +400,7 @@ pub fn seat(input: &SeatInput, files: &Files) -> Result<SeatOutput, ToolError> {
             ("cylindrical", false) => return Err(ToolError::invalid(format!("mate concentric joins axes; pick cylindrical faces for target.face on `{target_name}` and own.face on `{name}`"))),
             _ => {}
         }
+        on_axis = is_axis;
         let contact = ContactReport {
             point_mm: mm3(seated.apply(own_frame.at)),
             normal: target
@@ -528,14 +533,25 @@ pub fn seat(input: &SeatInput, files: &Files) -> Result<SeatOutput, ToolError> {
             a.to_owned()
         }
     };
-    let interference: Vec<OverlapRow> = found
+    let mut interference: Vec<OverlapRow> = found
         .overlaps
         .iter()
         .map(|o| OverlapRow {
             with: other(&o.a, &o.b),
             volume_mm3: round(o.volume * 1e9, 1),
+            clears: Vec::new(),
         })
         .collect();
+    if let Some(n) = node {
+        let free = free_axes(contact.as_ref().map(|c| c.normal), on_axis);
+        clearing_moves(
+            &mut interference,
+            target_name,
+            &free,
+            &mesh(&moving.display, |p| n.world.apply(p)),
+            |names| runmat_cad_wasm::probe::placed_parts(path, &after, &after_files, names),
+        );
+    }
     let mut near: Vec<GapRow> = found
         .near
         .iter()
@@ -622,7 +638,7 @@ pub fn seat(input: &SeatInput, files: &Files) -> Result<SeatOutput, ToolError> {
         (false, _) => {
             let overlaps = interference
                 .iter()
-                .map(|o| format!("{} by {} mm³", o.with, o.volume_mm3))
+                .map(|o| format!("{} by {} mm³{}", o.with, o.volume_mm3, clears_text(o)))
                 .collect::<Vec<_>>()
                 .join(", ");
             if unmeasured.is_empty() {
@@ -708,6 +724,106 @@ pub fn seat(input: &SeatInput, files: &Files) -> Result<SeatOutput, ToolError> {
             notes,
         },
     })
+}
+
+/// The overlaps whose clearing moves are measured, besides the target's.
+const CLEARED_ROWS: usize = 3;
+
+/// The assembly axes a seated component moves along to clear an overlap: square to a flat
+/// contact's normal, along an axis contact, and all three without a contact.
+fn free_axes(normal: Option<V3>, on_axis: bool) -> Vec<usize> {
+    let e = |k: usize| {
+        let mut v = [0.0; 3];
+        v[k] = 1.0;
+        v
+    };
+    (0..3)
+        .filter(|&k| match normal {
+            None => true,
+            Some(n) if on_axis => dot(e(k), n).abs() > 0.5,
+            Some(n) => dot(e(k), n).abs() < 0.5,
+        })
+        .collect()
+}
+
+/// Fills each overlap's `clears` (the target's aside: the seat itself sets that contact): the
+/// shorter way out along each free axis, from the component's tessellation where the solve put
+/// it to the other part's, rounded up to whole mm with 0.5 mm to spare.
+fn clearing_moves(
+    rows: &mut [OverlapRow],
+    target: &str,
+    free: &[usize],
+    moving: &Mesh,
+    placed: impl FnOnce(&[String]) -> Result<Vec<runmat_cad_wasm::probe::PlacedPart>, String>,
+) {
+    let names: Vec<String> = rows
+        .iter()
+        .filter(|r| r.with != target)
+        .take(CLEARED_ROWS)
+        .map(|r| r.with.clone())
+        .collect();
+    if names.is_empty() || free.is_empty() || moving.points.is_empty() {
+        return;
+    }
+    let Ok(parts) = placed(&names) else {
+        return;
+    };
+    for row in rows.iter_mut().filter(|r| names.contains(&r.with)) {
+        let mut fixed = Mesh {
+            points: Vec::new(),
+            triangles: Vec::new(),
+        };
+        for p in parts
+            .iter()
+            .filter(|p| p.occurrence == row.with || p.occurrence.starts_with(&format!("{}/", row.with)))
+        {
+            let m = mesh(&p.display, |q| p.world.apply(q));
+            fixed.points.extend(m.points);
+            fixed.triangles.extend(m.triangles);
+        }
+        if !fixed.points.is_empty() {
+            row.clears = clear_moves(moving, &fixed, free);
+        }
+    }
+}
+
+/// The shorter way out of `fixed` along each of the `free` axes, shortest first (whole mm,
+/// rounded up with 0.5 mm to spare; meshes in m).
+fn clear_moves(moving: &Mesh, fixed: &Mesh, free: &[usize]) -> Vec<ClearMove> {
+    let mut moves: Vec<ClearMove> = free
+        .iter()
+        .filter_map(|&k| {
+            let (sign, d) = [1.0, -1.0]
+                .map(|s| {
+                    let mut a = [0.0; 3];
+                    a[k] = s;
+                    (s, clear_along(moving, fixed, a))
+                })
+                .into_iter()
+                .min_by(|a, b| a.1.total_cmp(&b.1))?;
+            (d > 0.0).then(|| ClearMove {
+                toward: format!("{}{}", if sign > 0.0 { "+" } else { "-" }, ["x", "y", "z"][k]),
+                mm: (d * 1000.0 + 0.5).ceil(),
+            })
+        })
+        .collect();
+    moves.sort_by(|a, b| a.mm.total_cmp(&b.mm));
+    moves
+}
+
+/// `: it clears esc_heatsink 12 mm further toward -x or 9 mm toward +y`, or nothing.
+fn clears_text(row: &OverlapRow) -> String {
+    let moves: Vec<String> = row
+        .clears
+        .iter()
+        .enumerate()
+        .map(|(i, c)| format!("{} mm {}toward {}", c.mm, if i == 0 { "further " } else { "" }, c.toward))
+        .collect();
+    if moves.is_empty() {
+        String::new()
+    } else {
+        format!(" (it clears {} {})", row.with, moves.join(" or "))
+    }
 }
 
 /// The target's contact in assembly coordinates (a named face's plane or axis, or where the ray
@@ -962,5 +1078,77 @@ fn frame_text(frame: &Frame) -> text::FrameText {
         at_mm: mm3(frame.at),
         z: frame.z.map(|v| round(v, 6)),
         x: frame.x.map(|v| round(v, 6)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An axis-aligned box from `lo` to `hi` (m) as a closed mesh.
+    fn cuboid(lo: V3, hi: V3) -> Mesh {
+        let p: Vec<V3> = (0..8)
+            .map(|k| {
+                [
+                    if k & 1 == 0 { lo[0] } else { hi[0] },
+                    if k & 2 == 0 { lo[1] } else { hi[1] },
+                    if k & 4 == 0 { lo[2] } else { hi[2] },
+                ]
+            })
+            .collect();
+        let q = |i: [usize; 4]| [[p[i[0]], p[i[1]], p[i[2]]], [p[i[0]], p[i[2]], p[i[3]]]];
+        let triangles = [
+            q([0, 1, 3, 2]),
+            q([4, 5, 7, 6]),
+            q([0, 1, 5, 4]),
+            q([2, 3, 7, 6]),
+            q([0, 2, 6, 4]),
+            q([1, 3, 7, 5]),
+        ]
+        .concat();
+        Mesh {
+            points: p,
+            triangles,
+        }
+    }
+
+    #[test]
+    fn a_flat_contact_slides_square_to_its_normal_and_an_axis_contact_along_it() {
+        assert_eq!(free_axes(Some([0.0, 0.0, -1.0]), false), vec![0, 1]);
+        assert_eq!(free_axes(Some([1.0, 0.0, 0.0]), true), vec![0]);
+        assert_eq!(free_axes(None, false), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn an_overlap_names_the_shorter_way_out_along_each_free_axis() {
+        // A clamp pad 20 × 10 mm (x 0..20, y 0..10) into a heatsink at x 8..30, y 4..40: its +x
+        // side passes the heatsink's -x face 12 mm toward -x (13 with the spare 0.5 mm), its +y
+        // side the -y face 6 mm toward -y (7); the other ways are longer (30 mm toward +x, 40
+        // toward +y).
+        let mm = |v: V3| v.map(|c| c / 1000.0);
+        let clamp = cuboid(mm([0.0, 0.0, 0.0]), mm([20.0, 10.0, 5.0]));
+        let heatsink = cuboid(mm([8.0, 4.0, 2.0]), mm([30.0, 40.0, 12.0]));
+        let moves = clear_moves(&clamp, &heatsink, &free_axes(Some([0.0, 0.0, -1.0]), false));
+        assert_eq!(
+            moves,
+            vec![
+                ClearMove { toward: "-y".into(), mm: 7.0 },
+                ClearMove { toward: "-x".into(), mm: 13.0 },
+            ]
+        );
+        let row = OverlapRow {
+            with: "esc_heatsink".into(),
+            volume_mm3: 180.0,
+            clears: moves,
+        };
+        assert_eq!(
+            clears_text(&row),
+            " (it clears esc_heatsink 7 mm further toward -y or 13 mm toward -x)"
+        );
+        let none = OverlapRow {
+            clears: Vec::new(),
+            ..row
+        };
+        assert_eq!(clears_text(&none), "");
     }
 }
