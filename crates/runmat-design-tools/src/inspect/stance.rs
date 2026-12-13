@@ -407,6 +407,15 @@ pub(crate) fn stance(
     notes.extend(mass.problems.iter().map(|p| format!("mass: {p}")));
     let com = mass.total.as_ref().map(|t| t.center);
 
+    // Contact components that stand clear of the ground: something else in the set reaches
+    // lower, so they carry nothing (a clamp's foot below the tube it holds).
+    let floating: Vec<(String, f64)> = all
+        .iter()
+        .filter(|o| contact.contains(&o.path) && o.points.is_some())
+        .map(|o| (o.path.clone(), o.low(&g) - ground))
+        .filter(|(_, up)| *up * 1000.0 > TOUCH_MM)
+        .collect();
+
     // The support: the contact points on the ground, as a convex outline.
     let touching: Vec<[f64; 2]> = contact_points
         .iter()
@@ -551,11 +560,33 @@ pub(crate) fn stance(
             }
         }
     }
+    if !floating.is_empty() {
+        findings.push(json!({ "severity": "warning", "message": format!(
+            "{} stand clear of the ground, so the support is only where the rest of the contact set touches it",
+            floating.iter().map(|(n, up)| format!("{n} ({} mm up)", mm(*up))).collect::<Vec<_>>().join(", ")
+        ) }));
+    }
     let ok = findings.iter().all(|f| f["severity"] != "error");
 
     // The moves that make it stand: lower the contact set under a component that reaches the
     // ground, and move or extend the support where the centre of mass is short of its edge.
     let mut fixes = Vec::new();
+    if !floating.is_empty() {
+        let names: Vec<&str> = floating.iter().map(|(n, _)| n.as_str()).collect();
+        let up = floating.iter().map(|(_, u)| *u).fold(0.0, f64::max);
+        let carrying: Vec<&str> = contact
+            .iter()
+            .map(String::as_str)
+            .filter(|c| !names.contains(c))
+            .collect();
+        fixes.push(format!(
+            "only {} touch the ground: lower {} {} mm, or shorten {} by that much, so they stand on it",
+            carrying.join(", "),
+            names.join(", "),
+            up_mm(up),
+            carrying.join(", ")
+        ));
+    }
     if let Some((clear, name)) = &lowest {
         if *clear * 1000.0 < MIN_CLEARANCE_MM {
             fixes.push(format!(

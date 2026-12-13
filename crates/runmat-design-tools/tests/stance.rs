@@ -202,6 +202,45 @@ fn bars_moved_aft_leave_the_centre_of_mass_outside() {
 }
 
 #[test]
+fn feet_reaching_below_the_bars_carry_it_and_the_bars_stand_clear() {
+    // Two 10 mm feet under the body reach 5 mm below the bars: with feet and bars as the contact
+    // set, only the feet touch the ground, and the stance says to lower the bars 6 mm.
+    let mut files = rig(30.0, 0.0);
+    files.insert("/p/foot.part".to_owned(), block("foot", 10, 10, 10));
+    let assembly = files.get_mut("/p/craft.assembly").unwrap();
+    *assembly = assembly
+        .replace("import { bar }", "import { foot } from \"./foot.part\"\nimport { bar }")
+        .replace(
+            "assembly craft {\n",
+            &format!(
+                "assembly craft {{\n{}{}",
+                placed("foot", "skid_foot_a", [-5.0, 20.0, 25.0]),
+                placed("foot", "skid_foot_b", [-5.0, -30.0, 25.0])
+            ),
+        );
+    let s = stance(&files);
+    assert!(near(&s["ground_mm"], 25.0), "{s:#}");
+    let warning = s["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["severity"] == "warning")
+        .unwrap_or_else(|| panic!("{s:#}"));
+    assert!(
+        warning["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("skid_left (5 mm up), skid_right (5 mm up) stand clear of the ground"),
+        "{warning:#}"
+    );
+    assert_eq!(
+        s["fix"][0],
+        "only skid_foot_a, skid_foot_b touch the ground: lower skid_left, skid_right 6 mm, or shorten skid_foot_a, skid_foot_b by that much, so they stand on it",
+        "{s:#}"
+    );
+}
+
+#[test]
 fn the_stance_needs_its_contact_set() {
     let files = rig(30.0, 0.0);
     let e = call(
