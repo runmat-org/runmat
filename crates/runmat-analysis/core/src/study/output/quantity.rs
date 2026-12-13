@@ -483,8 +483,9 @@ impl ObservationQuantity {
 }
 
 #[cfg(test)]
-mod magnetic_native_quantity_tests {
+mod electromagnetic_native_quantity_tests {
     use super::*;
+
     #[test]
     fn electric_circulation_is_scalar_voltage_not_magnetic_flux_or_potential_field() {
         let quantity = ObservationQuantity::from_source_name("electric_edge_circulation").unwrap();
@@ -528,11 +529,6 @@ mod magnetic_native_quantity_tests {
             ObservationQuantity::MagneticVectorPotential.physical_dimension()
         );
     }
-}
-
-#[cfg(test)]
-mod electrical_native_quantity_tests {
-    use super::*;
 
     #[test]
     fn native_electrical_volume_means_have_honest_closed_quantity_semantics() {
