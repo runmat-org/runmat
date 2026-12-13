@@ -1,0 +1,43 @@
+{
+ "schema_version": 1,
+ "name": "conservation-7e76b5dbcc",
+ "source_revision": "7e76b5dbcc",
+ "previous_accepted_revision": "58380e571c",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/fea/src/results/observation/distributed_numeric.rs",
+  "crates/runmat-analysis/fea/src/results/observation/mod.rs",
+  "crates/runmat-execution-runner-native/tests/analysis_process_conformance/result_transaction.rs",
+  "crates/runmat-plot/src/geometry_scene.rs",
+  "crates/runmat-plot/src/geometry_scene/pick.rs",
+  "crates/runmat-plot/src/geometry_scene/pick_field_source_tests.rs",
+  "crates/runmat-plot/src/lib.rs",
+  "crates/runmat-runtime/src/analysis/contracts.rs",
+  "crates/runmat-runtime/src/analysis/contracts/results_probe.rs",
+  "crates/runmat-runtime/src/analysis/field_scene/geometry.rs",
+  "crates/runmat-runtime/src/analysis/field_scene/tests.rs",
+  "crates/runmat-runtime/src/analysis/mod.rs",
+  "crates/runmat-runtime/src/analysis/operations/extrema.rs",
+  "crates/runmat-runtime/src/analysis/operations/extrema/tests.rs",
+  "crates/runmat-runtime/src/analysis/operations/mod.rs",
+  "crates/runmat-runtime/src/analysis/operations/point_field.rs",
+  "crates/runmat-runtime/src/analysis/operations/point_test_support.rs",
+  "crates/runmat-runtime/src/analysis/operations/probe.rs",
+  "crates/runmat-runtime/src/analysis/operations/probe/tests.rs",
+  "crates/runmat-runtime/src/analysis/solver_mesh_artifact.rs",
+  "crates/runmat-wasm/src/api/session.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "7e76b5dbcc",
+   "host": "local (python, no build)",
+   "method": "git diff 58380e571c 7e76b5dbcc over the policy input roots: 21 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-7e76b5dbcc",
+   "revision": "7e76b5dbcc",
+   "result": "58380e571c..7e76b5dbcc. Results probe and extrema (read-only queries over stored runs), the result-store mesh loader, and field-scene pick metadata. No solver, mesher or stored-result change; von Mises reduction is shared, not altered. Checks: runtime analysis::operations probe/extrema tests, occt-native end-to-end result-transaction test (local and transaction providers), clippy --no-deps -D warnings on runtime and runner-native, TS generator check and tsc. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "58380e571c..7e76b5dbcc. Results probe and extrema (read-only queries over stored runs), the result-store mesh loader, and field-scene pick metadata. No solver, mesher or stored-result change; von Mises reduction is shared, not altered. Checks: runtime analysis::operations probe/extrema tests, occt-native end-to-end result-transaction test (local and transaction providers), clippy --no-deps -D warnings on runtime and runner-native, TS generator check and tsc. The measurements on 1dd596831d stand."
+}

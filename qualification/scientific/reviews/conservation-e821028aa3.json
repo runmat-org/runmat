@@ -6,8 +6,8 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "3ed75acb1264d1cbce74042ac1a416971f4aa894ddd141d4947fe0d73b163127",
-  "files": 27902,
+  "sha256": "3450336bfedd352dc045f7d1c6b8de026ee891f873cc91e66614fb15aa8e65ab",
+  "files": 27910,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "cohorts": [
@@ -316,6 +316,34 @@
     "f8d64b81c5cf2ff491ae41817f9787aca7895079"
    ],
    "reason": "3c4e26c0c7: symmetry_residual sweeps stored entries instead of every upper-triangle pair; the residual is bit-identical (strictly increasing columns per row, a symmetric pair term, an order-independent max from 0), so the published evidence and its validation are unchanged; adds a unit test outside every cohort's binary."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/results/observation/distributed_numeric.rs",
+   "before": [
+    "100644",
+    "blob",
+    "022e76ff6679423b013159a2afcaf6f6d66105c6"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5a4c241ecd9013b28fd6b20b72f64228b099f2fd"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. symmetric_tensor_scalar is shared by the existing von Mises code and the probe; the von Mises arithmetic is unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/results/observation/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ccb0730f661aa54b9c4b76fb46e6c72b4b25556b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "9cce1c28380cc0cfbf97856183ab65efaf830e9e"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. symmetric_tensor_scalar is shared by the existing von Mises code and the probe; the von Mises arithmetic is unchanged."
   },
   {
    "path": "crates/runmat-analysis/fea/src/results/observation/resolve.rs",
@@ -1980,6 +2008,20 @@
     "d001602f22501820a600d2c99889a3526942ea55"
    ],
    "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. driver-recovery-physics cohort test: the thermal driver-replacement matrix gains a ThermalStress branch (Tet4 and Tet10). The existing Modal, DirectHarmonic and ModalReducedHarmonic cases, their sources and their assertions are unchanged; the new branch passed in authored_thermal_outer_root_matrix_replays_after_preexecution_driver_replacement (10 cases) on 1199fb1f18 plus this change. The fresh 0.7.5 measurement on the final hash measures the new branch."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/tests/analysis_process_conformance/result_transaction.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7c1703d3287b15707f054d222f1f960839806494"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "26db0b0cfc7f40fa94b388b2aa84dc41f274664d"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. Test code only."
   },
   {
    "path": "crates/runmat-execution-runner/Cargo.toml",
@@ -3971,9 +4013,9 @@
    "after": [
     "100644",
     "blob",
-    "b86ff0eb29adf761daad1b5679f905ca27f1051a"
+    "99c80fcf90e098cb752c69042c30ce10b8d939cf"
    ],
-   "reason": "d5ea7fca23: viewer display labels for repeated body names and body picking by the cad_body tag; display only."
+   "reason": "d5ea7fca23: viewer display labels for repeated body names and body picking by the cad_body tag; display only. Then: 7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. Field-scene chunk metadata (triangle source elements and undeformed positions) and pick results; scene geometry and rendering values are unchanged."
   },
   {
    "path": "crates/runmat-plot/src/geometry_scene/pick.rs",
@@ -3985,9 +4027,19 @@
    "after": [
     "100644",
     "blob",
-    "97d72f210c49120a690e2a870251d09f9a6445d1"
+    "49380b97d76b350e55e8697cd6fe99b4f4e4311d"
    ],
-   "reason": "d5ea7fca23: viewer display labels for repeated body names and body picking by the cad_body tag; display only."
+   "reason": "d5ea7fca23: viewer display labels for repeated body names and body picking by the cad_body tag; display only. Then: 7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. Field-scene chunk metadata (triangle source elements and undeformed positions) and pick results; scene geometry and rendering values are unchanged."
+  },
+  {
+   "path": "crates/runmat-plot/src/geometry_scene/pick_field_source_tests.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "67ea02bac3ebba5520206112bbaf53cb39abbc09"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. Test code only."
   },
   {
    "path": "crates/runmat-plot/src/geometry_scene/pick_instances.rs",
@@ -4027,9 +4079,9 @@
    "after": [
     "100644",
     "blob",
-    "cf529c7944d734f296147b3eff3215f0fe8e1a8e"
+    "9344ceb9b1c013cd72f92cacca52a746fc3a028f"
    ],
-   "reason": "d5ea7fca23: viewer display labels for repeated body names and body picking by the cad_body tag; display only."
+   "reason": "d5ea7fca23: viewer display labels for repeated body names and body picking by the cad_body tag; display only. Then: 7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. Field-scene chunk metadata (triangle source elements and undeformed positions) and pick results; scene geometry and rendering values are unchanged."
   },
   {
    "path": "crates/runmat-process-host/Cargo.toml",
@@ -4116,6 +4168,30 @@
    "reason": "e20114c2c5 (fea/075-mode-outputs): mode-located study outputs check, run and can be assessed per mode; snapshots and run --json carry per-mode frequencies. Language and core admission of mode-located outputs on modal steps (structural only), the per-mode assessment rule, metadata reads that return per-mode fields, and the backward_error quantity; no solver, mesher or numerical path changes."
   },
   {
+   "path": "crates/runmat-runtime/src/analysis/contracts.rs",
+   "before": [
+    "100644",
+    "blob",
+    "10e570bb116477b0c6688da54d17485fc4621ffe"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "16a918bdb7ae99f94ae87e492fcfd31244835b82"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. New read-only result queries over stored fields and meshes, their contracts and the wasm host methods, plus a mesh loader that reads through the result store; no solve, mesh or stored-result change."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/contracts/results_probe.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "1c59494ccbc8ff8f05485bfb3f04a0853b642ba8"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. New read-only result queries over stored fields and meshes, their contracts and the wasm host methods, plus a mesh loader that reads through the result store; no solve, mesh or stored-result change."
+  },
+  {
    "path": "crates/runmat-runtime/src/analysis/fea_run_admission/local.rs",
    "before": null,
    "after": [
@@ -4182,6 +4258,34 @@
    "reason": "cb7cfc500c: new FeaRunDenied::OrganizationForbidden variant, code and message; only a refused lease produces it, and every cohort run is admitted. Then: ceb74be6d4 (design/075-offline-land): local simulation runs are admitted offline by the runtime's LocalFeaRunAdmission (no lease, sign-in or organization); only cluster runs install a leased host. Admission and CLI only. The run budget is read only by admission and the delegation ledger; no meshing, planning or solver code reads it, and allocated CPU stays None as before."
   },
   {
+   "path": "crates/runmat-runtime/src/analysis/field_scene/geometry.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6e16237a9ca4b8d53859502ef4941c7a50fee390"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "494bc6dbf3f13ee40ee49c323ab88faa85a57497"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. Field-scene chunk metadata (triangle source elements and undeformed positions) and pick results; scene geometry and rendering values are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/field_scene/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6d3622dc439ebf4a74744898086e1eb3cb7d3436"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5ad889c008882d85c99797b3bf8e58e53c216a78"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. Test code only."
+  },
+  {
    "path": "crates/runmat-runtime/src/analysis/mod.rs",
    "before": [
     "100644",
@@ -4191,9 +4295,83 @@
    "after": [
     "100644",
     "blob",
-    "868cc9e8d9d56f2495ce067098d13935943bf6d5"
+    "54c67f2830f5c6791a4aeafe085f74290d534ff6"
    ],
-   "reason": "64e711c6a6: re-exports lexically_normalized; no behavior change."
+   "reason": "64e711c6a6: re-exports lexically_normalized; no behavior change. Then: 7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. New read-only result queries over stored fields and meshes, their contracts and the wasm host methods, plus a mesh loader that reads through the result store; no solve, mesh or stored-result change."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/extrema.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "7eac9f2ecc92dec85f69059c7538f2d5e4b91e0d"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. New read-only result queries over stored fields and meshes, their contracts and the wasm host methods, plus a mesh loader that reads through the result store; no solve, mesh or stored-result change."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/extrema/tests.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "53b8336be33437ee5376c69f984c9e19d939e827"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. Test code only."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2f7722b27d253aad3ad8d74545112ad269dbb329"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "3f3e86be9a6174ad81d4f44f79d74000fa0c46e1"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. New read-only result queries over stored fields and meshes, their contracts and the wasm host methods, plus a mesh loader that reads through the result store; no solve, mesh or stored-result change."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/point_field.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "f22077e821ade166d99c8d548f9ec216ecf57540"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. New read-only result queries over stored fields and meshes, their contracts and the wasm host methods, plus a mesh loader that reads through the result store; no solve, mesh or stored-result change."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/point_test_support.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "09d0315abde03f59f4a11697e4ba6ff807be5a0b"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. New read-only result queries over stored fields and meshes, their contracts and the wasm host methods, plus a mesh loader that reads through the result store; no solve, mesh or stored-result change."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/probe.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "fa8f517cce6ff37aa57cbb87f670e56cde398f9b"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. New read-only result queries over stored fields and meshes, their contracts and the wasm host methods, plus a mesh loader that reads through the result store; no solve, mesh or stored-result change."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/probe/tests.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "464d5eef26294f3ba668bf4685c9bb1b3d8003b3"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. Test code only."
   },
   {
    "path": "crates/runmat-runtime/src/analysis/operations/query.rs",
@@ -4208,6 +4386,20 @@
     "9a2b219f92e8014978e6b4734a1dbb0ddb9b96a3"
    ],
    "reason": "e20114c2c5 (fea/075-mode-outputs): mode-located study outputs check, run and can be assessed per mode; snapshots and run --json carry per-mode frequencies. Language and core admission of mode-located outputs on modal steps (structural only), the per-mode assessment rule, metadata reads that return per-mode fields, and the backward_error quantity; no solver, mesher or numerical path changes."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/solver_mesh_artifact.rs",
+   "before": [
+    "100644",
+    "blob",
+    "26cd819b7f075e5a39bb3ca404ea94a3160d7f8a"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2295e7574920662591e4c35df4311ba1e2004705"
+   ],
+   "reason": "7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. New read-only result queries over stored fields and meshes, their contracts and the wasm host methods, plus a mesh loader that reads through the result store; no solve, mesh or stored-result change."
   },
   {
    "path": "crates/runmat-runtime/src/analysis/source/host.rs",
@@ -4865,9 +5057,9 @@
    "after": [
     "100644",
     "blob",
-    "86df87bc4c50def4a9fc7721cea607eb78aed76f"
+    "f6303865b93a7d119732a9f4711248913243ab78"
    ],
-   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file."
+   "reason": "a6da48467a (design/075-cad-import): STEP imports read from bytes through runmat_filesystem by content digest; imported bodies keep their file's faces (op 22 keep-faces flag); geometry asset cache and import deadline. Only STEP import, preview caching and import deadlines are affected; no qualified cohort imports a STEP file. Then: 7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. New read-only result queries over stored fields and meshes, their contracts and the wasm host methods, plus a mesh loader that reads through the result store; no solve, mesh or stored-result change."
   },
   {
    "path": "crates/runmat-wasm/tests/fea_local_publication.rs",
@@ -5032,7 +5224,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-747923eb10.json",
    "sha256": "aaf9e9052bf5a1c3259f627638a76e8146a259a753601cff1c6582083b5e3299"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-7e76b5dbcc.json",
+   "sha256": "38bfe204f994b8dd13017cc4e032043b541b6a51c3369380edeb0dde82b5b20e"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand. Also conserved across 56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 3ee2866be9..a6da48467a. Part import of STEP files now reads bytes through the RunMat filesystem (any letter case), keyed by content digest, and an imported body keeps exactly the faces its file gives it: op 22 skips same-domain unification for imports. That changes topology (more faces, different indices) for .part STEP imports whose same-surface faces used to merge. There's also a geometry asset cache and an import deadline. None of the qualified cohorts imports a STEP file. typed_fea_geometry_cli, the driver_replacement_tests and runtime_scale have no STEP input. cad_airliner_drawing compiles the text-defined airliner parts (aircraft_text::files()) with no .step/.stp, so the wasm host's step_imports map is empty as before. The topology change does affect runmat-examples studies whose .part imports STEP; the final 0.7.5 fresh re-measure and example checks cover those. The measurements on 1dd596831d stand. Also conserved across f2ff47e61f..ceb74be6d4. Local FEA runs no longer take a server lease: with no installed host the runtime grants an unlimited local budget (LocalFeaRunAdmission). Touched code is fea_run_admission, runmat-fea-admission-native, the AOT runtime's admission choice and the CLI. Budget and granted ops are read only by admission and the fea_delegation/fea_proxy ledgers; runmat-analysis meshing, resource planning and solvers do not read them, and allocated CPU is None as before. The cohorts (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) produce the same physics inputs; only admission errors and messages differ. The measurements on 1dd596831d stand. Also conserved across 581667057f..5fdded38d9. Mesher fixes for the landing heroes. Hole alignment acts only on periodic faces whose inner loops were lifted into another period copy (which failed before); the sizing index, segment chunks and UV-bounds cache return bit-identical values to the code they replace; the rest is logging. runmat mesh solver-mesh cbor sha256 is byte-identical base vs tip for tuning-fork tet10 (6723/11038), pin-fin tet4 (10392/2176) and manifold-oil tet4 (158692/29148). Algorithm-conformance set 1185 passed; fmt, clippy --no-deps -D warnings, geometry-io, native and CLI tests pass; FEA clippy debt conserved (179 sites). The cohorts' meshes are unchanged, so the measurements on 1dd596831d stand. Also conserved across aaa76b9cbf..ad3b25e8c0. Adds the fluid_volume part feature: the cavity enclosed by solids and caps as a body with named ports and wetted walls (OCCT op 49). No qualified cohort declares fluid_volume. The only change to existing behaviour is the export name of a part with exactly one output and no label (now the output's name, as documented); no cohort selects a body by such a name, and geometry, meshes and solver inputs are unchanged. Checks: runtime smoke, cad-wasm, design-tools, clippy, FEA lint debt conserved, architecture check, runmat check of the fixture 0 errors. The measurements on 1dd596831d stand. Also conserved across 1199fb1f18..a893b6a1d8. Study STEP bytes are made deterministic across repeated writes in one process by renumbering assembly occurrence ids in file order (the Model view refused 'geometry changed after checking' on a second write). Receipts record inputs and measured physics, not study STEP bytes; occurrence ids carry no geometry or naming, so the cohorts' geometry, meshes and solves are unchanged. The measurements on 1dd596831d stand. Also conserved across 75d5475924..418145bec9. Adds the thermal stress study (thermal steady then a terminal thermomechanical preload) in planning, execution, the native runner, the runtime and the remote exact-study root. No solver kernel or numerical path changes; existing thermal-prestress consumer chains are unchanged. The driver-recovery-physics thermal matrix gains a ThermalStress branch alongside its unchanged cases; it passed (10 cases) on 1199fb1f18 plus this change, and the final fresh 0.7.5 measurement covers it. Checks: native thermal lib tests 29 passed; fea_snapshot_cli thermomechanical_preload and check_cli thermal_prestress (release) pass; clippy --no-deps -D warnings and fmt clean; FEA lint debt conserved. The measurements on 1dd596831d stand for every measured case. Also conserved across e0829cc4fc..b5750c09bd. Meshing speed only: concurrent partitions under memory shares, merged in fixed order, plus exact memoization and replay inside surface refinement. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Solver allocation is unchanged. Checks: fmt, clippy --no-deps -D warnings on the meshing crates and runner-native, meshing lib tests, runner-native lib (469 passed), algorithm-conformance set. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand. Also conserved across e000de0cb4..630dbbbc3c. Tetrahedralization only (runmat-meshing-tetrahedron): an unrepresentable in-place temporary-segment split declines instead of failing; facet recovery skips a canonical rebuild that must decline; exact grading-rewrite skips. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Six-crate meshing conformance set 1194 passed; full tetrahedron lib tests 627 passed; fmt and clippy --no-deps -D warnings clean. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand. Also conserved across c38805f536..778c8cc39d. Study-editor .fea edits plus a multi-id persistent-id region selector. No solver, mesher or compiler-lowering change. Region resolution of a one-id selector is unchanged; the selector is excluded from geometry digests and GeometryDefinitionRef, and no qualified cohort (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) selects by persistent id. The measurements on 1dd596831d stand. Also conserved across 7b80176a6c..82c3f79a2e. runmat-filesystem workspace transactions gain an async local route for browser providers; the cloud and native paths are unchanged and results are byte-for-byte what the solver produces. runmat-filesystem lib and integration tests pass (229 plus suites), clippy native clean; the wasm test compiles. No cohort runs in a browser workspace. The measurements on 1dd596831d stand. Also conserved across 32fb6d71d7..e20114c2c5. Mode-located outputs and per-mode assessments. No solver arithmetic, mesher or numerical path changes; the arm study's first mode is unchanged at 533.05 Hz, fork and prestress run as before. The stored run record format version moves because modal.backward_error's quantity label changed (identical values); no cohort test pins that label or format. Checks: runtime analysis lib 489 passed; check_run_parity, check_cli, fea_snapshot_cli mode tests pass; clippy --no-deps -D warnings clean on core, language, runtime, runmat; FEA lint debt conserved; docs-lint 0 errors. The measurements on 1dd596831d stand. Also conserved across 6ec3f293dd..d7f72ef998. Security hardening of design imports (closed import set, no filesystem fallback inside a host scope, STEP external references refused). Geometry from passed imports is unchanged and no qualified cohort imports STEP through a part, so the cohorts' inputs to meshing and solving are unchanged. The measurements on 1dd596831d stand. Also conserved across 4af5224588..6c9f565d0f. runmat-meshing-tetrahedron facet recovery speedups that return identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026). Six-crate meshing conformance 1196 passed; fmt and clippy clean. The measurements on 1dd596831d stand. Also conserved across fcc9dea2c8..747923eb10. Security: STEP external references refused in the runtime import as in the design kernel. All 65 tracked STEP files import with identical fingerprints before and after; geometry-io lib 131, runtime geometry 123 and analysis::source 28 tests pass; fmt and clippy clean. The cohorts' geometry is unchanged, so the measurements on 1dd596831d stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand. Also conserved across 56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 3ee2866be9..a6da48467a. Part import of STEP files now reads bytes through the RunMat filesystem (any letter case), keyed by content digest, and an imported body keeps exactly the faces its file gives it: op 22 skips same-domain unification for imports. That changes topology (more faces, different indices) for .part STEP imports whose same-surface faces used to merge. There's also a geometry asset cache and an import deadline. None of the qualified cohorts imports a STEP file. typed_fea_geometry_cli, the driver_replacement_tests and runtime_scale have no STEP input. cad_airliner_drawing compiles the text-defined airliner parts (aircraft_text::files()) with no .step/.stp, so the wasm host's step_imports map is empty as before. The topology change does affect runmat-examples studies whose .part imports STEP; the final 0.7.5 fresh re-measure and example checks cover those. The measurements on 1dd596831d stand. Also conserved across f2ff47e61f..ceb74be6d4. Local FEA runs no longer take a server lease: with no installed host the runtime grants an unlimited local budget (LocalFeaRunAdmission). Touched code is fea_run_admission, runmat-fea-admission-native, the AOT runtime's admission choice and the CLI. Budget and granted ops are read only by admission and the fea_delegation/fea_proxy ledgers; runmat-analysis meshing, resource planning and solvers do not read them, and allocated CPU is None as before. The cohorts (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) produce the same physics inputs; only admission errors and messages differ. The measurements on 1dd596831d stand. Also conserved across 581667057f..5fdded38d9. Mesher fixes for the landing heroes. Hole alignment acts only on periodic faces whose inner loops were lifted into another period copy (which failed before); the sizing index, segment chunks and UV-bounds cache return bit-identical values to the code they replace; the rest is logging. runmat mesh solver-mesh cbor sha256 is byte-identical base vs tip for tuning-fork tet10 (6723/11038), pin-fin tet4 (10392/2176) and manifold-oil tet4 (158692/29148). Algorithm-conformance set 1185 passed; fmt, clippy --no-deps -D warnings, geometry-io, native and CLI tests pass; FEA clippy debt conserved (179 sites). The cohorts' meshes are unchanged, so the measurements on 1dd596831d stand. Also conserved across aaa76b9cbf..ad3b25e8c0. Adds the fluid_volume part feature: the cavity enclosed by solids and caps as a body with named ports and wetted walls (OCCT op 49). No qualified cohort declares fluid_volume. The only change to existing behaviour is the export name of a part with exactly one output and no label (now the output's name, as documented); no cohort selects a body by such a name, and geometry, meshes and solver inputs are unchanged. Checks: runtime smoke, cad-wasm, design-tools, clippy, FEA lint debt conserved, architecture check, runmat check of the fixture 0 errors. The measurements on 1dd596831d stand. Also conserved across 1199fb1f18..a893b6a1d8. Study STEP bytes are made deterministic across repeated writes in one process by renumbering assembly occurrence ids in file order (the Model view refused 'geometry changed after checking' on a second write). Receipts record inputs and measured physics, not study STEP bytes; occurrence ids carry no geometry or naming, so the cohorts' geometry, meshes and solves are unchanged. The measurements on 1dd596831d stand. Also conserved across 75d5475924..418145bec9. Adds the thermal stress study (thermal steady then a terminal thermomechanical preload) in planning, execution, the native runner, the runtime and the remote exact-study root. No solver kernel or numerical path changes; existing thermal-prestress consumer chains are unchanged. The driver-recovery-physics thermal matrix gains a ThermalStress branch alongside its unchanged cases; it passed (10 cases) on 1199fb1f18 plus this change, and the final fresh 0.7.5 measurement covers it. Checks: native thermal lib tests 29 passed; fea_snapshot_cli thermomechanical_preload and check_cli thermal_prestress (release) pass; clippy --no-deps -D warnings and fmt clean; FEA lint debt conserved. The measurements on 1dd596831d stand for every measured case. Also conserved across e0829cc4fc..b5750c09bd. Meshing speed only: concurrent partitions under memory shares, merged in fixed order, plus exact memoization and replay inside surface refinement. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Solver allocation is unchanged. Checks: fmt, clippy --no-deps -D warnings on the meshing crates and runner-native, meshing lib tests, runner-native lib (469 passed), algorithm-conformance set. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand. Also conserved across e000de0cb4..630dbbbc3c. Tetrahedralization only (runmat-meshing-tetrahedron): an unrepresentable in-place temporary-segment split declines instead of failing; facet recovery skips a canonical rebuild that must decline; exact grading-rewrite skips. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Six-crate meshing conformance set 1194 passed; full tetrahedron lib tests 627 passed; fmt and clippy --no-deps -D warnings clean. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand. Also conserved across c38805f536..778c8cc39d. Study-editor .fea edits plus a multi-id persistent-id region selector. No solver, mesher or compiler-lowering change. Region resolution of a one-id selector is unchanged; the selector is excluded from geometry digests and GeometryDefinitionRef, and no qualified cohort (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) selects by persistent id. The measurements on 1dd596831d stand. Also conserved across 7b80176a6c..82c3f79a2e. runmat-filesystem workspace transactions gain an async local route for browser providers; the cloud and native paths are unchanged and results are byte-for-byte what the solver produces. runmat-filesystem lib and integration tests pass (229 plus suites), clippy native clean; the wasm test compiles. No cohort runs in a browser workspace. The measurements on 1dd596831d stand. Also conserved across 32fb6d71d7..e20114c2c5. Mode-located outputs and per-mode assessments. No solver arithmetic, mesher or numerical path changes; the arm study's first mode is unchanged at 533.05 Hz, fork and prestress run as before. The stored run record format version moves because modal.backward_error's quantity label changed (identical values); no cohort test pins that label or format. Checks: runtime analysis lib 489 passed; check_run_parity, check_cli, fea_snapshot_cli mode tests pass; clippy --no-deps -D warnings clean on core, language, runtime, runmat; FEA lint debt conserved; docs-lint 0 errors. The measurements on 1dd596831d stand. Also conserved across 6ec3f293dd..d7f72ef998. Security hardening of design imports (closed import set, no filesystem fallback inside a host scope, STEP external references refused). Geometry from passed imports is unchanged and no qualified cohort imports STEP through a part, so the cohorts' inputs to meshing and solving are unchanged. The measurements on 1dd596831d stand. Also conserved across 4af5224588..6c9f565d0f. runmat-meshing-tetrahedron facet recovery speedups that return identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026). Six-crate meshing conformance 1196 passed; fmt and clippy clean. The measurements on 1dd596831d stand. Also conserved across fcc9dea2c8..747923eb10. Security: STEP external references refused in the runtime import as in the design kernel. All 65 tracked STEP files import with identical fingerprints before and after; geometry-io lib 131, runtime geometry 123 and analysis::source 28 tests pass; fmt and clippy clean. The cohorts' geometry is unchanged, so the measurements on 1dd596831d stand. Also conserved across 58380e571c..7e76b5dbcc. Results probe and extrema (read-only queries over stored runs), the result-store mesh loader, and field-scene pick metadata. No solver, mesher or stored-result change; von Mises reduction is shared, not altered. Checks: runtime analysis::operations probe/extrema tests, occt-native end-to-end result-transaction test (local and transaction providers), clippy --no-deps -D warnings on runtime and runner-native, TS generator check and tsc. The measurements on 1dd596831d stand."
 }
