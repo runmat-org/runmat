@@ -449,13 +449,14 @@ impl CadParameterDefinition {
 
 impl ImportedGeometryDefinition {
     fn validate(&self) -> Result<(), GeometryContractError> {
-        if self
-            .preview_extent_m
-            .is_some_and(|extent| extent.iter().any(|x| !x.is_finite() || *x <= 0.0))
-        {
+        // A flat sheet has one zero extent; every extent is finite and non-negative and at
+        // least one is positive.
+        if self.preview_extent_m.is_some_and(|extent| {
+            extent.iter().any(|x| !x.is_finite() || *x < 0.0) || extent.iter().all(|x| *x == 0.0)
+        }) {
             return Err(GeometryContractError::invalid(
                 "geometry preview extent",
-                "expected finite positive metres",
+                "expected finite non-negative metres with at least one positive extent",
             ));
         }
         token("geometry import path", &self.logical_path)?;
