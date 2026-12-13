@@ -1,0 +1,34 @@
+{
+ "schema_version": 1,
+ "name": "conservation-35ce0c16c5",
+ "source_revision": "35ce0c16c5",
+ "previous_accepted_revision": "a85e072ccc",
+ "changed_scientific_inputs": [
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/conforming_split.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/conforming_split/cascade.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/conforming_split/local.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/conforming_split/pair.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/execution.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/facet_delaunay.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/protection.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/protection/edge_index.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/protection/tests.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/support_refinement.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/tests/unrepresentable_split.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "35ce0c16c5",
+   "host": "local (python, no build)",
+   "method": "git diff a85e072ccc 35ce0c16c5 over the policy input roots: 12 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-35ce0c16c5",
+   "revision": "35ce0c16c5",
+   "result": "a85e072ccc..35ce0c16c5. runmat-meshing-tetrahedron facet-recovery speedup with identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026); meshing conformance 1198 passed; fmt and clippy clean. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "a85e072ccc..35ce0c16c5. runmat-meshing-tetrahedron facet-recovery speedup with identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026); meshing conformance 1198 passed; fmt and clippy clean. The measurements on 1dd596831d stand."
+}
