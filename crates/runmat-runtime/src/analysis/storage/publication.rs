@@ -20,7 +20,11 @@ mod typed_preparation;
 pub(in crate::analysis) use preparation::PreparationReservation;
 pub(in crate::analysis) use typed_preparation::retained_mesh_storage;
 pub(in crate::analysis::storage) mod resources;
+pub(in crate::analysis) use resources::resident;
 pub(in crate::analysis::storage) mod retention;
+pub(in crate::analysis::storage) mod reclamation;
+mod outcome;
+pub use outcome::AnalysisPublicationError;
 #[cfg(test)]
 mod tests;
 
@@ -656,14 +660,6 @@ pub(in crate::analysis) fn typed_resident(
     )
     .map_err(Into::into)
 }
-/// Resident bytes of owned typed publication inputs and their clones. The direct codec builds
-/// no value tree, so these owners are priced as typed storage, not as a materialized tree.
-pub(in crate::analysis) fn resident(
-    value: &impl Serialize,
-    maximum: u64,
-) -> Result<u64, AnalysisPublicationError> {
-    typed_resident(value, maximum)
-}
 fn frequency_bytes(
     step: &AnalysisStudyStepRunData,
     catalog: &runmat_execution::value::PublishedObjectCatalog,
@@ -724,11 +720,6 @@ fn validate_manifest(
     }
     Ok(())
 }
-
-pub(in crate::analysis::storage) mod reclamation;
-
-mod outcome;
-pub use outcome::AnalysisPublicationError;
 
 /// Stages `run` in a fresh publication and reads it back through the staged-record reader,
 /// returning the readback and how many chunks staging streamed to the spill area.

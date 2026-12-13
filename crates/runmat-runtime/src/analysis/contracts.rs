@@ -41,9 +41,8 @@ pub use authoring_catalog::{
     analysis_procedure_ids,
 };
 mod field_units;
-mod results_probe;
+pub(super) mod results_probe;
 use field_units::infer_field_unit;
-pub use results_probe::*;
 mod study_step_run;
 pub use study_step_run::{AnalysisStudyStepRunData, RenderTopologyPresence};
 
@@ -1497,7 +1496,6 @@ pub enum AnalysisSolverOptions {
     LineParameters(AnalysisLineParametersRunOptions),
 }
 
-#[path = "contracts/solver_options.rs"]
 mod solver_options;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

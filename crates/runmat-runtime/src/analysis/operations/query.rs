@@ -6,6 +6,7 @@ pub(crate) use field_inventory::{
     analysis_run_field_ids, collect_analysis_result_fields, visit_analysis_result_fields,
     visit_analysis_result_fields_mut,
 };
+use field_inventory::{filter_analysis_fields_by_indices, is_per_mode_list, per_mode_fields};
 mod field_order;
 pub(crate) use field_order::{
     assessed_source_field_ids, move_fields_first, result_field_inventory,
@@ -15,19 +16,6 @@ mod inline_budget;
 pub use inline_budget::{bounded_default_results_query, RESULTS_INLINE_FIELD_BYTES};
 mod result_snapshot;
 pub use result_snapshot::{analysis_field_page_by_run_id_op, analysis_results_by_run_id_op};
-
-fn filter_analysis_fields_by_indices(
-    fields: &[AnalysisField],
-    indices: &[usize],
-) -> Vec<AnalysisField> {
-    if fields.is_empty() {
-        return Vec::new();
-    }
-    indices
-        .iter()
-        .filter_map(|index| fields.get(*index).cloned())
-        .collect()
-}
 
 pub fn analysis_results_op(
     run_result: &AnalysisRunResult,
@@ -1208,85 +1196,6 @@ fn results_by_run_id(
         envelope.data.fields = per_mode_fields(run_id, &envelope.data.field_descriptors, &context)?;
     }
     Ok(envelope)
-}
-
-/// Whether a field of `layout` is a per-mode list: a scalar or vector at the `mode` location, so
-/// its size is the mode count, independent of the mesh.
-fn is_per_mode_list(layout: &runmat_analysis_core::AnalysisFieldLayout) -> bool {
-    layout.location == runmat_analysis_core::FieldLocation::Mode
-        && matches!(
-            layout.value_shape,
-            runmat_analysis_core::ObservationValueShape::Scalar
-                | runmat_analysis_core::ObservationValueShape::Vector3
-        )
-}
-
-/// The values of a stored run's per-mode lists (natural frequencies, eigenvalues, participation
-/// factors, effective masses), read from their pages: the stored metadata holds field shells
-/// only. A metadata read returns them with the descriptors, while mesh-sized fields stay in
-/// their pages.
-fn per_mode_fields(
-    run_id: &str,
-    descriptors: &[AnalysisFieldDescriptor],
-    context: &OperationContext,
-) -> Result<Vec<AnalysisField>, OperationErrorEnvelope> {
-    let failure = |field_id: &str, message: String| {
-        operation_error(
-            ANALYSIS_RESULTS_OPERATION,
-            ANALYSIS_RESULTS_OP_VERSION,
-            context,
-            OperationErrorSpec {
-                error_code: "RM.FEA.RESULTS.FIELD_ARTIFACT_FAILED",
-                error_type: OperationErrorType::Internal,
-                retryable: true,
-                severity: OperationErrorSeverity::Error,
-            },
-            message,
-            BTreeMap::from([
-                ("run_id".to_string(), run_id.to_string()),
-                ("field_id".to_string(), field_id.to_string()),
-            ]),
-        )
-    };
-    descriptors
-        .iter()
-        .filter(|descriptor| is_per_mode_list(&descriptor.layout))
-        .map(|descriptor| {
-            let page = storage::load_field_page(
-                run_id,
-                &AnalysisFieldSelection::new(&descriptor.field_id, descriptor.sample),
-                AnalysisFieldRequestOptions {
-                    offset: Some(0),
-                    limit: Some(descriptor.value_count),
-                },
-            )
-            .map_err(|error| {
-                failure(
-                    &descriptor.field_id,
-                    format!("failed to load per-mode field: {error}"),
-                )
-            })?;
-            let storage::AnalysisFieldPageLookup::Page(page) = page else {
-                return Err(failure(
-                    &descriptor.field_id,
-                    "per-mode field named by the run inventory is not readable".into(),
-                ));
-            };
-            let (AnalysisFieldPageValues::Real(values), false) = (page.values, page.truncated)
-            else {
-                return Err(failure(
-                    &descriptor.field_id,
-                    "per-mode field is not one complete real page".into(),
-                ));
-            };
-            Ok(AnalysisField::host_f64(
-                descriptor.field_id.clone(),
-                descriptor.layout.clone(),
-                descriptor.shape.clone(),
-                values,
-            ))
-        })
-        .collect()
 }
 
 fn frequency_field_descriptor(

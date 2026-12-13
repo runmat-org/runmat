@@ -551,3 +551,12 @@ mod erased_json {
         }
     }
 }
+
+/// Resident bytes of owned typed publication inputs and their clones. The direct codec builds
+/// no value tree, so these owners are priced as typed storage, not as a materialized tree.
+pub(in crate::analysis) fn resident(
+    value: &impl Serialize,
+    maximum: u64,
+) -> Result<u64, AnalysisPublicationError> {
+    super::typed_resident(value, maximum)
+}

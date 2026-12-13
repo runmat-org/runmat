@@ -4,7 +4,10 @@
 //! the element's geometric map: exactly for straight-sided elements and by Newton iteration for
 //! curved quadratic ones. An element or integration-point field returns the element's value.
 use super::super::*;
-use super::point_field::{reduction, PointError, PointMesh, Reduction, SelectedField, PROBE};
+use super::point_field::{
+    reduction, PointError, PointMesh, Reduction, SelectedField, ANALYSIS_RESULTS_PROBE_OPERATION,
+    ANALYSIS_RESULTS_PROBE_OP_VERSION, PROBE,
+};
 
 #[cfg(test)]
 #[path = "probe/tests.rs"]

@@ -846,7 +846,6 @@ pub fn list_run_metadata() -> Result<Vec<AnalysisRunResult>, String> {
 }
 
 #[cfg(test)]
-#[path = "storage/tests.rs"]
 mod tests;
 
 #[cfg(test)]

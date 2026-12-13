@@ -133,8 +133,7 @@ use structural_study::{
 };
 #[cfg(test)]
 use structural_study::{persist_immutable_study_evidence, run_evidence_stage};
-pub use study_completion_identity::split_attempt_run_id;
-pub use study_completion_identity::AnalysisStudyCompletionIdentity;
+pub use study_completion_identity::{split_attempt_run_id, AnalysisStudyCompletionIdentity};
 pub use study_contract::analysis_study_content_digest;
 use study_contract::{
     sanitize_study_sweep_id, study_fingerprint, study_fingerprint_from_digest, study_issue_message,
@@ -346,6 +345,7 @@ fn install_fea_solver_context() -> runmat_analysis_fea::FeaProgressContextGuard 
     })
 }
 
+pub use contracts::results_probe::*;
 pub use contracts::{
     analysis_authoring_workflow, analysis_language_reference_paths, analysis_output_operation_ids,
     analysis_procedure_ids, AcousticFrequencyEntryEvidence, AcousticFrequencyResultsData,
@@ -363,16 +363,10 @@ pub use contracts::{
     AnalysisObjectArtifactMetadata, AnalysisOperationEstimate, AnalysisRandomResponseRunOptions,
     AnalysisRenderMesh, AnalysisRenderRegion, AnalysisRenderTopology, AnalysisRenderTopologySource,
     AnalysisRenderTriangleRange, AnalysisResourceLimit, AnalysisResponseSpectrumRunOptions,
-    AnalysisResultsCompareData, AnalysisResultsCompareQuery, AnalysisResultsComponent,
-    AnalysisResultsData, AnalysisResultsExtremaData, AnalysisResultsExtremaRequest,
-    AnalysisResultsExtremum, AnalysisResultsProbeBatch, AnalysisResultsProbeData,
-    AnalysisResultsProbeElementPoint, AnalysisResultsProbeInterpolation,
-    AnalysisResultsProbeLocation, AnalysisResultsProbeNode, AnalysisResultsProbeQuantity,
-    AnalysisResultsProbeRequest, AnalysisResultsProbeSlot, AnalysisResultsProbeSlotError,
-    AnalysisResultsProbeTarget, AnalysisResultsProbeValue, AnalysisResultsQuery,
-    AnalysisResultsSummary, AnalysisRunDatasetFieldPagingPolicy, AnalysisRunDatasetPayload,
-    AnalysisRunDatasetStudyRef, AnalysisRunOptions, AnalysisRunResult, AnalysisRuntimeCapabilities,
-    AnalysisSolverOptions, AnalysisStructuralFrequencyRunOptions,
+    AnalysisResultsCompareData, AnalysisResultsCompareQuery, AnalysisResultsData,
+    AnalysisResultsQuery, AnalysisResultsSummary, AnalysisRunDatasetFieldPagingPolicy,
+    AnalysisRunDatasetPayload, AnalysisRunDatasetStudyRef, AnalysisRunOptions, AnalysisRunResult,
+    AnalysisRuntimeCapabilities, AnalysisSolverOptions, AnalysisStructuralFrequencyRunOptions,
     AnalysisStructuralFrequencySolver, AnalysisStructuralTimeStepPolicy, AnalysisStudyIssue,
     AnalysisStudyPlanData, AnalysisStudyPlanStepData, AnalysisStudyRunData, AnalysisStudySpec,
     AnalysisStudyStatePublicationData, AnalysisStudyStepNumericalResultData,
@@ -454,12 +448,6 @@ const ANALYSIS_RESULTS_OPERATION: &str = "fea.results";
 const ANALYSIS_RESULTS_OP_VERSION: &str = "fea.results/v1";
 const ANALYSIS_RESULTS_COMPARE_OPERATION: &str = "fea.results_compare";
 const ANALYSIS_RESULTS_COMPARE_OP_VERSION: &str = "fea.results_compare/v1";
-const ANALYSIS_TRENDS_OPERATION: &str = "fea.trends";
-const ANALYSIS_TRENDS_OP_VERSION: &str = "fea.trends/v1";
-const ANALYSIS_RESULTS_PROBE_OPERATION: &str = "fea.results_probe";
-const ANALYSIS_RESULTS_PROBE_OP_VERSION: &str = "fea.results_probe/v1";
-const ANALYSIS_RESULTS_EXTREMA_OPERATION: &str = "fea.results_extrema";
-const ANALYSIS_RESULTS_EXTREMA_OP_VERSION: &str = "fea.results_extrema/v1";
 const TRANSIENT_RESIDUAL_WARN_THRESHOLD: f64 = 1.0e-4;
 
 fn reject_moment_loads_for_run_family(

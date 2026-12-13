@@ -2,7 +2,10 @@
 //! every node, element or integration-point value set, optionally restricted to one named
 //! region of the run's solver mesh.
 use super::super::*;
-use super::point_field::{reduction, PointError, PointMesh, SelectedField, EXTREMA};
+use super::point_field::{
+    reduction, PointError, PointMesh, SelectedField, ANALYSIS_RESULTS_EXTREMA_OPERATION,
+    ANALYSIS_RESULTS_EXTREMA_OP_VERSION, EXTREMA,
+};
 
 #[cfg(test)]
 #[path = "extrema/tests.rs"]

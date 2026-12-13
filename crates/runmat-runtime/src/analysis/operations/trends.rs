@@ -4,6 +4,9 @@ use statistics::{diagnostic_warning_rate, mean, percentile};
 
 mod statistics;
 
+const ANALYSIS_TRENDS_OPERATION: &str = "fea.trends";
+const ANALYSIS_TRENDS_OP_VERSION: &str = "fea.trends/v1";
+
 pub fn analysis_trends_op(
     query: AnalysisTrendsQuery,
     context: OperationContext,
