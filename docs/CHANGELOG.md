@@ -1,6 +1,6 @@
-# RunMat Changelog
+# Changelog
 
-_What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtime release binaries._
+_What's new in CompileCAD, RunMat and RunPhysics. See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtime release binaries._
 
 ## v0.7.5 - Unreleased
 
