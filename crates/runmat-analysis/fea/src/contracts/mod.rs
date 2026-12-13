@@ -305,6 +305,32 @@ pub struct FeaBucklingRunResult {
     pub recovered_modes: Vec<ModalRecoveredMode>,
 }
 
+impl FeaBucklingRunResult {
+    /// Whether every retained mode passes the solver's own acceptance rule
+    /// (`solve::buckling::buckling_mode_accepted`): its error bound is within
+    /// `relative_tolerance`, or its residual is at the rounding level of its evaluation.
+    /// A result whose per-mode vectors differ in length is not accepted.
+    pub fn modes_accepted(&self, relative_tolerance: f64) -> bool {
+        let count = self.load_factors.len();
+        self.residual_norms.len() == count
+            && self.backward_errors.len() == count
+            && self.rounding_bounds.len() == count
+            && self
+                .residual_norms
+                .iter()
+                .zip(&self.backward_errors)
+                .zip(&self.rounding_bounds)
+                .all(|((residual, backward), bound)| {
+                    crate::solve::buckling::buckling_mode_accepted(
+                        *residual,
+                        *backward,
+                        *bound,
+                        relative_tolerance,
+                    )
+                })
+    }
+}
+
 impl FeaModalRunResult {
     pub fn frequencies_hz(&self) -> Vec<f64> {
         self.basis
