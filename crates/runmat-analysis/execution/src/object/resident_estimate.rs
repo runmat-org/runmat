@@ -22,8 +22,8 @@ fn memo() -> &'static Mutex<HashMap<Digest, u64>> {
 }
 
 /// The estimate for these exact chunks, profiled only on the first request for their content.
-pub(super) fn estimate<'a>(
-    chunks: &[&'a [u8]],
+pub(super) fn estimate(
+    chunks: &[&[u8]],
     control: &dyn CanonicalCodecControl,
 ) -> Result<u64, CanonicalCodecError> {
     let mut key = DigestStream::new();

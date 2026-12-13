@@ -109,8 +109,15 @@ pub(super) fn verify(
         source.authenticate(&substituted, original_ceiling),
         Err(AnalysisPublicationError::Rejected { .. })
     ));
+    // Every nonlinear state carries the same workload and terminal block, so another state's
+    // payload is equal content. The substitute carries changed content in a new allocation.
     let mut substituted = original.clone();
-    substituted.states[0].payload = original.states[1].payload.clone();
+    let runmat_analysis_fea::execution::CanonicalSemanticStatePayload::NonlinearSolid { state } =
+        &mut substituted.states[0].payload
+    else {
+        panic!("nonlinear study state carries a nonlinear-solid payload");
+    };
+    Arc::make_mut(state).workload.controls.tolerance *= 0.5;
     assert_ne!(substituted, original);
     assert!(matches!(
         source.authenticate(&substituted, original_ceiling),
