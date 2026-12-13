@@ -129,6 +129,7 @@ fn run(input: &RulesInput, files: &Files, check: &str) -> Result<RulesOutput, To
                 failed_features: Vec::new(),
                 range: Some(Locator::new(t).range_utf16(&d.path, d.start, d.end)),
                 repairs: Vec::new(),
+                file: None,
             }
         })
         .collect();
