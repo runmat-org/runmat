@@ -543,7 +543,18 @@ pub fn seat(input: &SeatInput, files: &Files) -> Result<SeatOutput, ToolError> {
         })
         .collect();
     if let Some(n) = node {
-        let free = free_axes(contact.as_ref().map(|c| c.normal), on_axis);
+        let mut free = free_axes(contact.as_ref().map(|c| c.normal), on_axis);
+        // A holder levelled with another holds the same member on its axis: only a move along
+        // the member keeps it there (levelWith refuses one across), so only those are offered.
+        if let (Some(l), Some(c), false) = (level_with, contact.as_ref(), on_axis) {
+            if let Some((_, v)) = set
+                .get(l, "levelWith component")
+                .ok()
+                .and_then(|p| world_round_axis(&p, c.normal))
+            {
+                free = along_member(&free, v);
+            }
+        }
         clearing_moves(
             &mut interference,
             target_name,
@@ -753,6 +764,11 @@ fn free_axes(normal: Option<V3>, on_axis: bool) -> Vec<usize> {
             Some(n) => dot(e(k), n).abs() < 0.5,
         })
         .collect()
+}
+
+/// Of the free axes, those along a member's axis `v`: a holder levelled on that axis keeps to it.
+fn along_member(free: &[usize], v: V3) -> Vec<usize> {
+    free.iter().copied().filter(|&k| v[k].abs() > 0.5).collect()
 }
 
 /// Fills each overlap's `clears` (the target's aside: the seat itself sets that contact): the
@@ -1147,6 +1163,13 @@ mod tests {
         assert_eq!(free_axes(Some([0.0, 0.0, -1.0]), false), vec![0, 1]);
         assert_eq!(free_axes(Some([1.0, 0.0, 0.0]), true), vec![0]);
         assert_eq!(free_axes(None, false), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn a_levelled_holder_clears_only_along_its_member() {
+        let free = free_axes(Some([0.0, 0.0, -1.0]), false);
+        assert_eq!(along_member(&free, [1.0, 0.0, 0.0]), vec![0]);
+        assert_eq!(along_member(&free, [0.0, -1.0, 0.0]), vec![1]);
     }
 
     #[test]
