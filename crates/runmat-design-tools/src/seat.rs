@@ -63,6 +63,11 @@ pub use types::*;
 /// Neighbours within this distance are measured (m).
 const MEASURED: f64 = 0.025;
 
+/// The farthest levelWith moves a holder across its approach (m): beyond it the holder leaves
+/// the station target.from picked, and the seat is refused with the target.from that keeps it
+/// there.
+const LEVEL_ACROSS_MAX_M: f64 = 0.010;
+
 fn round(v: f64, places: i32) -> f64 {
     let k = 10f64.powi(places);
     let r = (v * k).round() / k;
@@ -890,6 +895,21 @@ fn seat_frames(
                 let p = add(geometry::apply(&rotation, bore_at), translation);
                 let gap = sub(at, p);
                 let shift = sub(gap, scale(v, dot(gap, v)));
+                // levelWith closes the height difference between holders of one member at the
+                // stations target.from picks. A move across the approach takes the holder off its
+                // station: onto the first holder (the other side's holder of a mirrored member)
+                // or clear of the target. Refuse it with the target.from that lands it on the axis.
+                let across = sub(shift, scale(a, dot(shift, a)));
+                if norm(across) > LEVEL_ACROSS_MAX_M {
+                    let from = t.from.as_deref().filter(|f| f.len() == 3).map(|f| {
+                        [0, 1, 2].map(|i| round(f[i] + across[i] * 1000.0, 2))
+                    });
+                    let refit = from.map_or_else(String::new, |f| format!("seat it with target.from {f:?} to hold `{lname}`'s member there, or "));
+                    return Err(ToolError::invalid(format!(
+                        "levelWith `{lname}` would move `{name}` {:.1} mm across its approach, off the station target.from picks, onto `{lname}`'s bore axis; levelWith lines up holders of one member: {refit}give it mirror instead when it holds the other side's member",
+                        norm(across) * 1000.0
+                    )));
+                }
                 // How far the shift moves it on toward the target past first contact.
                 let press = dot(shift, a) - offset;
                 if press > 1e-6 {

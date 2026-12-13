@@ -382,6 +382,14 @@ fn a_later_clamp_levels_with_the_first_on_one_bore_axis() {
             .starts_with("on `rear`'s axis `front` would press 3.50 mm into `low`")),
         "{s:#}"
     );
+    // levelWith never moves a holder off its station: a clamp picked 20 mm across from the
+    // front clamp's axis (another member's holder) is refused with the target.from that would
+    // put it on that axis.
+    let across = |x: f64| json!({ "component": if x > 90.0 { "low" } else { "high" }, "from": [x, 45.0, 0.0], "direction": [0.0, 0.0, 1.0] });
+    let m = call("design.seat_part", json!({ "path": "/p/rig.assembly", "component": "front", "target": across(140.0), "own": { "side": "+z" }, "offset": 0.5, "levelWith": "rear" }), &files).unwrap_err().message;
+    assert!(m.contains("would move `front` 20.0 mm across its approach"), "{m}");
+    assert!(m.contains("target.from [140.0, 25.0, 0.0]"), "{m}");
+    assert!(m.contains("give it mirror instead"), "{m}");
     // A component with no round face can't be levelled, and nothing levels with itself.
     let m = call("design.seat_part", json!({ "path": "/p/rig.assembly", "component": "foot", "part": "/p/mech/block.part", "target": ray(40.0), "levelWith": "front" }), &files).unwrap_err().message;
     assert!(m.contains("component `foot` has no round face"), "{m}");
