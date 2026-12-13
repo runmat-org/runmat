@@ -1,10 +1,10 @@
 //! Immutable numerical output. Integrity validation does not certify equilibrium.
 use super::*;
+use crate::contracts::{digest_memo::DigestMemo, profile_memo::ProfileMemo};
 use crate::{
     pipeline::nonlinear::NonlinearBlockOutput,
     solve::nonlinear::{NonlinearLoadContinuation, NonlinearSolveResult},
 };
-use crate::contracts::digest_memo::DigestMemo;
 use runmat_canonical_codec::decode_contract;
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +23,8 @@ pub struct NonlinearSolidBlockArtifact {
     complete: bool,
     #[serde(skip)]
     identity_memo: DigestMemo,
+    #[serde(skip)]
+    profile_memo: ProfileMemo,
 }
 
 impl NonlinearSolidBlockArtifact {
@@ -58,6 +60,7 @@ impl NonlinearSolidBlockArtifact {
             checkpoint: block.checkpoint,
             complete: block.complete,
             identity_memo: DigestMemo::default(),
+            profile_memo: ProfileMemo::default(),
         };
         value.identity = value.content_identity()?;
         value.validate()?;
@@ -72,10 +75,24 @@ impl NonlinearSolidBlockArtifact {
     ) -> Self {
         let mut value = Self {
             identity_memo: DigestMemo::default(),
+            profile_memo: ProfileMemo::default(),
             ..self.clone()
         };
         change(&mut value.result);
         value
+    }
+    /// Canonical serialization profile of this whole artifact, derived once per value and
+    /// limits. Coordinators charge it as a separate contract on every retention admission.
+    pub fn serialized_profile(
+        &self,
+        limits: runmat_canonical_codec::CanonicalLimits,
+    ) -> Result<
+        runmat_canonical_codec::SerializedCanonicalProfile,
+        runmat_canonical_codec::CanonicalCodecError,
+    > {
+        self.profile_memo.get_or_derive(limits, || {
+            runmat_canonical_codec::profile_serialized(self, limits)
+        })
     }
     /// Digest of request, result, checkpoint and completion, derived once per value.
     fn content_identity(&self) -> AnalysisExecutionResult<Digest> {

@@ -41,7 +41,24 @@ impl NonlinearSolidStudyCoordinator {
             .accuracy
             .resources
             .resident_byte_budget();
-        let profile = profile_serialized(
+        let limits = CanonicalLimits::content_bounded(
+            usize::try_from(ceiling)
+                .map_err(|_| limit("nonlinear retention limit exceeds address space"))?,
+            65_536,
+            64,
+        );
+        // The retained block is immutable and holds the whole accepted point history. It is
+        // charged as its own contract from the profile it derives once, so admissions repeated
+        // per phase and per replayed phase do not traverse it again. Two separately profiled
+        // contracts never estimate less than one combined profile: each adds its own envelope.
+        let block = match &self.block {
+            Some(block) => block.block.serialized_profile(limits)?,
+            None => runmat_canonical_codec::SerializedCanonicalProfile {
+                encoded_bytes_upper_bound: 0,
+                materialization_resident_bytes_estimate: 0,
+            },
+        };
+        let rest = profile_serialized(
             &(
                 &self.preparation.product.compiled,
                 &self.preparation.product.workload,
@@ -50,7 +67,6 @@ impl NonlinearSolidStudyCoordinator {
                 proposed,
                 Attempts(&self.attempts),
                 plan,
-                self.block.as_ref().map(|b| &b.block),
                 self.source_host
                     .as_ref()
                     .map(|h| (&h.workload, &h.artifact_access)),
@@ -65,14 +81,19 @@ impl NonlinearSolidStudyCoordinator {
                 }),
                 self.fields.as_ref().map(|f| (&f.manifest, &f.output)),
             ),
-            CanonicalLimits::content_bounded(
-                usize::try_from(ceiling)
-                    .map_err(|_| limit("nonlinear retention limit exceeds address space"))?,
-                65_536,
-                64,
-            ),
+            limits,
         )
         .map_err(AnalysisBridgeError::from)?;
+        let profile = runmat_canonical_codec::SerializedCanonicalProfile {
+            encoded_bytes_upper_bound: rest
+                .encoded_bytes_upper_bound
+                .checked_add(block.encoded_bytes_upper_bound)
+                .ok_or_else(|| limit("nonlinear retained block wire overflow"))?,
+            materialization_resident_bytes_estimate: rest
+                .materialization_resident_bytes_estimate
+                .checked_add(block.materialization_resident_bytes_estimate)
+                .ok_or_else(|| limit("nonlinear retained block storage overflow"))?,
+        };
         // Cold replay profiles borrowed state and imports separately admitted wire
         // objects. It never encodes this entire coordinator. Root publication owns
         // its separate encoding peak; keep the conservative producer allowance.

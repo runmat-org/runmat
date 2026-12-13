@@ -408,3 +408,65 @@ fn publication_derives_each_large_digest_once_and_still_refuses_changed_payloads
         "a new payload allocation is re-derived"
     );
 }
+
+#[test]
+fn retained_block_profile_is_derived_once_and_never_undercharges() {
+    use crate::contracts::profile_memo::derivations;
+    use runmat_canonical_codec::{profile_serialized, CanonicalLimits};
+    let (model, mesh, _) = fixture::prepare(1, false);
+    let workload = NonlinearSolidWorkload {
+        model,
+        controls: NonlinearSolveOptions {
+            increment_count: 1,
+            max_accepted_increments: 8,
+            tolerance: 1e-9,
+            linear_tolerance: 1e-12,
+            ..NonlinearSolveOptions::default()
+        },
+    };
+    let request = NonlinearSolidBlockRequest::initial(
+        &workload,
+        Digest::from_bytes(*mesh.canonical_digest.bytes()),
+        8,
+    )
+    .unwrap();
+    let block = workload.execute_block(mesh, &request, None).unwrap();
+    let limits = CanonicalLimits::content_bounded(1 << 30, 65_536, 64);
+    let direct = profile_serialized(&block, limits).unwrap();
+
+    // A coordinator re-admits retention several times per phase, for every original and
+    // replayed phase. The block is traversed once, however many admissions follow.
+    let before = derivations();
+    for _ in 0..64 {
+        assert_eq!(block.serialized_profile(limits).unwrap(), direct);
+    }
+    assert_eq!(derivations(), before + 1);
+    assert_eq!(block.clone().serialized_profile(limits).unwrap(), direct);
+    assert_eq!(derivations(), before + 1);
+
+    // A decoded block derives its own profile once, from its own content.
+    let cold = NonlinearSolidBlockArtifact::from_canonical_bytes(
+        &block.canonical_bytes().unwrap(),
+        block.identity(),
+    )
+    .unwrap();
+    assert_eq!(cold.serialized_profile(limits).unwrap(), direct);
+    assert_eq!(cold.serialized_profile(limits).unwrap(), direct);
+    assert_eq!(derivations(), before + 2);
+
+    // Charging the block as its own contract never estimates less than profiling it
+    // inside the retained tuple.
+    let rest = (&request, Some(&workload.controls), 7_u64);
+    let combined = profile_serialized(&(rest, Some(&block)), limits).unwrap();
+    let separate =
+        profile_serialized(&(rest, None::<&NonlinearSolidBlockArtifact>), limits).unwrap();
+    assert!(
+        separate.encoded_bytes_upper_bound + direct.encoded_bytes_upper_bound
+            >= combined.encoded_bytes_upper_bound
+    );
+    assert!(
+        separate.materialization_resident_bytes_estimate
+            + direct.materialization_resident_bytes_estimate
+            >= combined.materialization_resident_bytes_estimate
+    );
+}
