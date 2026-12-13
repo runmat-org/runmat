@@ -9,7 +9,6 @@ use crate::{
         build_static_resource_plan_selecting, verify_assembled_structural_storage,
         FeaResourceDemand, ResourcePlanningError, SolveResourcePolicy,
         SolverAdmissionResourcePolicy, StaticResourcePreflight, StaticSolvePath,
-        StaticSolveSelection,
     },
     post::fields::structural_static_observable_field_definitions,
     results::observation::{
@@ -19,6 +18,10 @@ use crate::{
 };
 
 use super::StaticResourceAdmission;
+use solve_selection::static_solve_selection;
+pub(super) use solve_selection::{elastic_solve_inputs, StaticPathSource};
+
+mod solve_selection;
 
 pub(super) struct StaticPreassembly {
     pub constraints: Option<CanonicalStructuralConstraintPlan>,
@@ -26,16 +29,6 @@ pub(super) struct StaticPreassembly {
     pub solver_admission: Option<SolverAdmissionResourcePolicy>,
     /// The planned solve path (`None` for synthetic operators, which have no plan).
     pub solve_path: Option<StaticSolvePath>,
-}
-
-/// How the static preassembly selects its solve path.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum StaticPathSource {
-    /// The admitted plan's recorded path, or the automatic choice within the ceiling.
-    Planned,
-    /// The automatic path's fallback after the elastic rigidity proof refused element blocks:
-    /// the proving factorization alone, planned within the same effective ceiling.
-    RigidityFallback,
 }
 
 /// Direct and prepared CPU physical solves derive observations and recovery demand before
@@ -121,33 +114,7 @@ pub(super) fn prepare_static_preassembly(
         ObservationError::Accounting(cause) => FeaRunError::Usage(cause),
         other => FeaRunError::Assembly(other.to_string()),
     })?;
-    // An admitted plan fixes the path; a direct run selects it within the authored ceiling and
-    // the memory a single solve may use on this host. The rigidity fallback plans the
-    // factorization within that same ceiling. Under an admitted plan it must also fit the memory
-    // that plan reserved, since the worker pool admitted only that reservation.
-    let selection = match admitted.as_ref() {
-        _ if source == StaticPathSource::RigidityFallback => StaticSolveSelection::Forced {
-            path: StaticSolvePath::ProvingFactorization,
-            machine_memory_bytes: fallback_memory_bytes(
-                crate::solve::shared_sparse::default_memory_budget(),
-                admitted.as_ref().map(|admission| admission.plan.request.memory_bytes),
-            ),
-        },
-        Some(admission) => {
-            match crate::planning::resource::recorded_static_solve_path(admission.plan) {
-                Some(path) => StaticSolveSelection::Recorded(path),
-                None => {
-                    return Err(ResourcePlanningError::Invalid(
-                        "admitted static plan records no solve path".into(),
-                    )
-                    .into())
-                }
-            }
-        }
-        None => StaticSolveSelection::WithinCeiling {
-            machine_memory_bytes: crate::solve::shared_sparse::default_memory_budget(),
-        },
-    };
+    let selection = static_solve_selection(admitted.as_ref(), source)?;
     let resource_plan = build_static_resource_plan_selecting(
         StaticResourcePreflight {
             compilation: Some(&compilation),
@@ -245,26 +212,8 @@ pub(super) fn model_has_explicit_structural_elements(model: &AnalysisModel) -> b
         .is_some_and(|structural| !structural.elements.is_empty())
 }
 
-/// The memory the rigidity fallback's factorization may plan within: this host's single-solve
-/// budget, and under an admitted plan no more than that plan reserved.
-fn fallback_memory_bytes(host: Option<u64>, reserved: Option<u64>) -> Option<u64> {
-    match (host, reserved) {
-        (Some(host), Some(reserved)) => Some(host.min(reserved)),
-        (host, reserved) => host.or(reserved),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn rigidity_fallback_fits_the_admitted_reservation() {
-        assert_eq!(super::fallback_memory_bytes(Some(64), Some(16)), Some(16));
-        assert_eq!(super::fallback_memory_bytes(Some(8), Some(16)), Some(8));
-        assert_eq!(super::fallback_memory_bytes(None, Some(16)), Some(16));
-        assert_eq!(super::fallback_memory_bytes(Some(64), None), Some(64));
-        assert_eq!(super::fallback_memory_bytes(None, None), None);
-    }
-
     use super::*;
     use crate::fixtures::{fixture_model, FixtureId};
     use crate::planning::resource::build_static_resource_plan;

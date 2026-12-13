@@ -284,15 +284,18 @@ where
             .await?;
         }
     }
-    let preassembly = preflight::prepare_static_preassembly(
-        model,
-        execution_step,
-        admission.effective,
-        &options,
-        constraint_plan,
-        admitted,
-        preflight::StaticPathSource::Planned,
-    )?;
+    let preassemble = |source| {
+        preflight::prepare_static_preassembly(
+            model,
+            execution_step,
+            admission.effective,
+            &options,
+            constraint_plan,
+            admitted,
+            source,
+        )
+    };
+    let preassembly = preassemble(preflight::StaticPathSource::Planned)?;
     let assembly_constraint_plan = constraint_plan.or(preassembly.constraints.as_ref());
     // Align the immutable source only after numerical resource admission has succeeded.
     let thermal_transfer = thermal_source
@@ -478,55 +481,15 @@ where
     );
     drop(phase_clock);
     let phase_clock = crate::progress::phase_timer("structural_static.solve");
-    // On the automatic path, element blocks the elastic rigidity proof refuses send the solve
-    // to the proving factorization, planned within the same ceiling. An explicit iterative
-    // request, and any refusal that is not element-level, still refuse.
-    let mut solver_admission = preassembly.solver_admission.clone();
-    let mut rigidity_fallback = None;
-    let mut elastic_reuse = match elastic_capture.map(|capture| capture.into_elastic_reuse()) {
-        None => None,
-        Some(Ok(reuse)) => Some(reuse),
-        Some(Err(refusal)) => match refusal.elements {
-            Some(elements)
-                if options.preconditioner_kind
-                    == crate::solve::preconditioner::SpdPreconditionerKind::Auto =>
-            {
-                let fallback = preflight::prepare_static_preassembly(
-                    model,
-                    execution_step,
-                    admission.effective,
-                    &options,
-                    assembly_constraint_plan,
-                    admitted,
-                    preflight::StaticPathSource::RigidityFallback,
-                )
-                .map_err(|error| match error {
-                    FeaRunError::Cancelled | FeaRunError::Usage(_) => error,
-                    other => FeaRunError::Solve(format!(
-                        "FEA_ELASTIC_RIGIDITY_REFUSED: {}; the direct factorization fallback was refused: {other}",
-                        refusal.error
-                    )),
-                })?;
-                solver_admission = fallback.solver_admission;
-                rigidity_fallback = Some(static_diagnostics::rigidity_fallback_direct(&elements));
-                None
-            }
-            _ => {
-                return Err(FeaRunError::Solve(format!(
-                    "FEA_ELASTIC_RIGIDITY_REFUSED: {}",
-                    refusal.error
-                ))
-                .into())
-            }
-        },
-    };
+    let mut elastic =
+        preflight::elastic_solve_inputs(elastic_capture, &preassembly, &options, preassemble)?;
     let solve_result = if awaited_solid {
         solve::solve_static_system_with_owner(
             &summary,
             &options,
-            solver_admission.as_ref(),
+            elastic.solver_admission.as_ref(),
             planned_reduced_support.as_ref(),
-            elastic_reuse.as_mut(),
+            elastic.reuse.as_mut(),
             &mut before_block,
         )
         .await?
@@ -534,12 +497,12 @@ where
         solve::solve_static_system(
             &summary,
             &options,
-            solver_admission.as_ref(),
+            elastic.solver_admission.as_ref(),
             planned_reduced_support.as_ref(),
-            elastic_reuse.as_mut(),
+            elastic.reuse.as_mut(),
         )?
     };
-    let operator_proof = match elastic_reuse.as_ref().and_then(|reuse| reuse.certificate()) {
+    let operator_proof = match elastic.reuse.as_ref().and_then(|reuse| reuse.certificate()) {
         Some(certificate) if certificate.proved_by_elastic_rigidity() => {
             crate::contracts::StaticOperatorProof::ElasticRigidity
         }
@@ -741,7 +704,7 @@ where
             message: format!("solver_mesh_artifact_path={path}{mesh_summary}"),
         });
     }
-    diagnostics.extend(rigidity_fallback);
+    diagnostics.extend(elastic.fallback);
     if let Some(diagnostic) = static_diagnostics::solid_assembly(&summary) {
         diagnostics.push(diagnostic);
     }
