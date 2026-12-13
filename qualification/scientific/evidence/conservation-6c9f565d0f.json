@@ -1,0 +1,30 @@
+{
+ "schema_version": 1,
+ "name": "conservation-6c9f565d0f",
+ "source_revision": "6c9f565d0f",
+ "previous_accepted_revision": "4af5224588",
+ "changed_scientific_inputs": [
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/cavity.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/execution.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/facet_delaunay.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/support_refinement.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/tests.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/tests/requeue_log.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/facet_recovery/working.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/segment_recovery.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "6c9f565d0f",
+   "host": "local (python, no build)",
+   "method": "git diff 4af5224588 6c9f565d0f over the policy input roots: 8 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-6c9f565d0f",
+   "revision": "6c9f565d0f",
+   "result": "4af5224588..6c9f565d0f. runmat-meshing-tetrahedron facet recovery speedups that return identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026). Six-crate meshing conformance 1196 passed; fmt and clippy clean. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "4af5224588..6c9f565d0f. runmat-meshing-tetrahedron facet recovery speedups that return identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026). Six-crate meshing conformance 1196 passed; fmt and clippy clean. The measurements on 1dd596831d stand."
+}
