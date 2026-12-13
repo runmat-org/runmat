@@ -1115,8 +1115,15 @@ fn triangle_edges(triangle: [StableDigest; 3]) -> [[StableDigest; 2]; 3] {
 pub(super) fn recovered_segment_edges(
     recovery: &DelaunaySegmentRecovery,
 ) -> Vec<[StableDigest; 2]> {
+    recovered_segment_edges_of(&recovery.segments)
+}
+
+/// The intervals of every chain of `segments`, as sorted identities in ascending order.
+pub(super) fn recovered_segment_edges_of(
+    segments: &[crate::cdt::DelaunayRecoveredSegment],
+) -> Vec<[StableDigest; 2]> {
     let mut edges = BTreeSet::new();
-    for segment in &recovery.segments {
+    for segment in segments {
         for pair in segment.nodes.windows(2) {
             let mut edge = [pair[0].identity, pair[1].identity];
             edge.sort_unstable();

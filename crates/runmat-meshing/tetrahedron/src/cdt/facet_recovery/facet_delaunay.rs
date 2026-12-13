@@ -183,6 +183,24 @@ fn contains(triangle: [[f64; 3]; 3], apex: [f64; 3], point: [f64; 3]) -> Option<
     Some(true)
 }
 
+/// Recovered segment intervals as sorted identities: a set, or a slice in ascending order.
+pub(super) trait SegmentEdges {
+    fn contains_edge(&self, edge: &[StableDigest; 2]) -> bool;
+}
+
+impl SegmentEdges for BTreeSet<[StableDigest; 2]> {
+    fn contains_edge(&self, edge: &[StableDigest; 2]) -> bool {
+        self.contains(edge)
+    }
+}
+
+/// The slice must be sorted ascending.
+impl SegmentEdges for [[StableDigest; 2]] {
+    fn contains_edge(&self, edge: &[StableDigest; 2]) -> bool {
+        self.binary_search(edge).is_ok()
+    }
+}
+
 /// Inserts `nodes`, in order, into the unrecovered facet triangles `triangles` by 2D
 /// Bowyer-Watson steps. Edges in `segment_edges` (sorted identities) bound every cavity, and so
 /// does the outer boundary of `triangles`. A node outside every triangle is skipped. Returns
@@ -191,7 +209,7 @@ pub(super) fn insert_nodes(
     topology: &impl TetrahedralTopology,
     triangles: Vec<PendingSupportTriangle>,
     nodes: &[StableDigest],
-    segment_edges: &BTreeSet<[StableDigest; 2]>,
+    segment_edges: &(impl SegmentEdges + ?Sized),
 ) -> Option<Vec<PendingSupportTriangle>> {
     let nodes = nodes.iter().map(|node| (*node, None)).collect::<Vec<_>>();
     insert_nodes_at(
@@ -210,7 +228,7 @@ pub(super) fn insert_segment_nodes(
     topology: &impl TetrahedralTopology,
     triangles: Vec<PendingSupportTriangle>,
     nodes: &[(StableDigest, [StableDigest; 2])],
-    segment_edges: &BTreeSet<[StableDigest; 2]>,
+    segment_edges: &(impl SegmentEdges + ?Sized),
 ) -> Option<Vec<PendingSupportTriangle>> {
     let nodes = nodes
         .iter()
@@ -228,7 +246,7 @@ fn insert_nodes_at(
     coordinates: &impl Fn(StableDigest) -> Option<[f64; 3]>,
     mut triangles: Vec<PendingSupportTriangle>,
     nodes: &[(StableDigest, Option<[StableDigest; 2]>)],
-    segment_edges: &BTreeSet<[StableDigest; 2]>,
+    segment_edges: &(impl SegmentEdges + ?Sized),
 ) -> Option<Vec<PendingSupportTriangle>> {
     let triangle_coordinates = |triangle: [StableDigest; 3]| {
         let [Some(a), Some(b), Some(c)] = triangle.map(coordinates) else {
@@ -286,7 +304,7 @@ fn insert_nodes_at(
             let [a, b, c] = triangles[index].triangle.node_identities;
             for (first, second) in [(a, b), (b, c), (c, a)] {
                 let edge = sorted_edge(first, second);
-                if segment_edges.contains(&edge) {
+                if segment_edges.contains_edge(&edge) {
                     continue;
                 }
                 for neighbor in owners.get(&edge).into_iter().flatten().copied() {
@@ -372,7 +390,7 @@ pub(super) fn segment_split_cavities(
     edge: [StableDigest; 2],
     node: StableDigest,
     point: [f64; 3],
-    segment_edges: &BTreeSet<[StableDigest; 2]>,
+    segment_edges: &(impl SegmentEdges + ?Sized),
     maximum: usize,
 ) -> Vec<SplitFacetCavity> {
     segment_split_cavities_at(
@@ -408,7 +426,7 @@ fn segment_split_cavities_at(
     edge: [StableDigest; 2],
     node: StableDigest,
     point: [f64; 3],
-    segment_edges: &BTreeSet<[StableDigest; 2]>,
+    segment_edges: &(impl SegmentEdges + ?Sized),
     maximum: usize,
 ) -> Vec<SplitFacetCavity> {
     let split_edge = sorted_edge(edge[0], edge[1]);
@@ -454,7 +472,7 @@ fn segment_split_cavities_at(
             let [a, b, c] = local[index].node_identities;
             for (first, second) in [(a, b), (b, c), (c, a)] {
                 let shared = sorted_edge(first, second);
-                if shared == split_edge || segment_edges.contains(&shared) {
+                if shared == split_edge || segment_edges.contains_edge(&shared) {
                     continue;
                 }
                 for neighbor in owners.get(&shared).into_iter().flatten().copied() {
@@ -592,7 +610,7 @@ mod tests {
         let segment_edges = [[0, 2], [2, 1], [1, 3], [3, 0]]
             .map(|[a, b]| sorted_edge(id(a), id(b)))
             .into_iter()
-            .collect();
+            .collect::<BTreeSet<_>>();
         let triangles = vec![pending([0, 3, 1]), pending([0, 1, 2])];
         let result = insert_nodes_at(&lookup, triangles, &[(id(4), None)], &segment_edges)
             .expect("the cavity is star-shaped");
@@ -633,7 +651,7 @@ mod tests {
         let segment_edges = [[0, 2], [2, 1], [1, 3], [3, 0], [0, 1]]
             .map(|[a, b]| sorted_edge(id(a), id(b)))
             .into_iter()
-            .collect();
+            .collect::<BTreeSet<_>>();
         let triangles = vec![pending([0, 3, 1]), pending([0, 1, 2])];
         let result = insert_nodes_at(&lookup, triangles, &[(id(4), None)], &segment_edges)
             .expect("the cavity is star-shaped");
@@ -674,7 +692,7 @@ mod tests {
         let segment_edges = [[0, 1], [1, 2], [2, 0], [1, 5], [0, 6], [6, 3], [3, 5]]
             .map(|[a, b]| sorted_edge(id(a), id(b)))
             .into_iter()
-            .collect();
+            .collect::<BTreeSet<_>>();
         let cavities = segment_split_cavities_at(
             &lookup,
             &protected,
@@ -734,7 +752,7 @@ mod tests {
         let segment_edges = [[0, 3], [3, 1], [1, 2], [2, 0]]
             .map(|[a, b]| sorted_edge(id(a), id(b)))
             .into_iter()
-            .collect();
+            .collect::<BTreeSet<_>>();
         let located = insert_nodes_at(
             &lookup,
             vec![pending([0, 1, 2])],

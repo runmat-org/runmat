@@ -1,5 +1,6 @@
 //! Ordered facet recovery over one mutable topology owner. Artifact types and
 //! independent terminal verification remain in the parent and validation modules.
+use super::working::LoggedSegmentSplit;
 use super::*;
 
 pub(in crate::cdt) fn construct_delaunay_facet_recovery(
@@ -239,7 +240,7 @@ pub(in crate::cdt) fn construct_delaunay_facet_recovery(
                         protected_splits,
                     );
                     requeue_after_segment_split(
-                        &working,
+                        &mut working,
                         &mut pending,
                         pending_triangle,
                         &mut protected_edges,
@@ -350,7 +351,7 @@ pub(in crate::cdt) fn construct_delaunay_facet_recovery(
                             protected_splits,
                         );
                         requeue_after_segment_split(
-                            &working,
+                            &mut working,
                             &mut pending,
                             pending_triangle,
                             &mut protected_edges,
@@ -494,7 +495,7 @@ pub(in crate::cdt) fn construct_delaunay_facet_recovery(
                                 protected_splits,
                             );
                             requeue_after_segment_split(
-                                &working,
+                                &mut working,
                                 &mut pending,
                                 pending_triangle,
                                 &mut protected_edges,
@@ -522,7 +523,7 @@ pub(in crate::cdt) fn construct_delaunay_facet_recovery(
                             protected_splits,
                         );
                         requeue_after_segment_split(
-                            &working,
+                            &mut working,
                             &mut pending,
                             pending_triangle,
                             &mut protected_edges,
@@ -668,74 +669,173 @@ fn push_vanished(
 /// Returns `pending_triangle` to the queue after a recovered segment edge was split, places the
 /// split nodes on the unrecovered support and makes the refined segment intervals the protected
 /// edges.
+///
+/// `protected_edges` holds the intervals of every chain as of the previous requeue. The working
+/// state logs each split since then, so the new nodes and the changed intervals come from that
+/// log; a canonical provider that replaced the segments, or a logged node that a chain already
+/// held, makes this rebuild from every segment instead, with the same result.
 fn requeue_after_segment_split(
-    working: &FacetRecoveryWorking,
+    working: &mut FacetRecoveryWorking,
     pending: &mut VecDeque<PendingSupportTriangle>,
     pending_triangle: PendingSupportTriangle,
     protected_edges: &mut Vec<[StableDigest; 2]>,
     maximum_pending: u64,
     constraint_index: u32,
 ) -> Result<(), DelaunayFacetRecoveryError> {
-    let refined_edges = working
-        .segments
-        .iter()
-        .flat_map(|segment| segment.nodes.windows(2))
-        .map(|pair| {
-            let mut edge = [pair[0].identity, pair[1].identity];
-            edge.sort_unstable();
-            edge
-        })
-        .collect::<std::collections::BTreeSet<_>>();
     pending.push_front(pending_triangle);
+    let logged = working.drain_segment_splits();
+    let nodes = match logged
+        .as_deref()
+        .and_then(|splits| logged_segment_split_nodes(working, splits))
+    {
+        Some(nodes) => {
+            let splits = logged.as_deref().unwrap_or_default();
+            update_protected_edges(working, protected_edges, splits);
+            nodes
+        }
+        None => {
+            let nodes = segment_split_nodes(working, protected_edges);
+            *protected_edges =
+                super::support_refinement::recovered_segment_edges_of(&working.segments);
+            nodes
+        }
+    };
     insert_segment_split_nodes(
         working,
         pending,
+        &nodes,
         protected_edges,
-        &refined_edges,
         maximum_pending,
         constraint_index,
-    )?;
-    *protected_edges = refined_edges.into_iter().collect();
-    Ok(())
+    )
 }
 
-/// Places the nodes that a segment split added on the current facet's unrecovered support: a
-/// split node on the facet boundary enters the pending triangles by the same 2D Bowyer-Watson
-/// step as a facet Steiner node, so no pending triangle keeps an edge that is no longer a
-/// segment interval. Nodes off the pending triangles are skipped.
-fn insert_segment_split_nodes(
+/// Makes the sorted `protected_edges` match the maintained segment intervals on every interval
+/// that a logged split touched; the other intervals did not change since the previous requeue.
+pub(super) fn update_protected_edges(
     working: &FacetRecoveryWorking,
-    pending: &mut VecDeque<PendingSupportTriangle>,
+    protected_edges: &mut Vec<[StableDigest; 2]>,
+    splits: &[LoggedSegmentSplit],
+) {
+    let mut touched = splits
+        .iter()
+        .flat_map(|split| {
+            [
+                [split.left, split.right],
+                [split.left, split.identity],
+                [split.identity, split.right],
+            ]
+        })
+        .map(|mut edge| {
+            edge.sort_unstable();
+            edge
+        })
+        .collect::<Vec<_>>();
+    touched.sort_unstable();
+    touched.dedup();
+    for edge in touched {
+        let present = working.segment_edge_count(&edge) > 0;
+        match protected_edges.binary_search(&edge) {
+            Ok(index) if !present => {
+                protected_edges.remove(index);
+            }
+            Err(index) if present => protected_edges.insert(index, edge),
+            _ => {}
+        }
+    }
+}
+
+/// [`segment_split_nodes`] from the split log: only the chains that a logged split touched hold
+/// nodes that are new since the previous requeue, and a node is new exactly when every chain
+/// occurrence of it was logged. `None` when a logged node was already on a chain before (the
+/// caller then rebuilds from every segment).
+pub(super) fn logged_segment_split_nodes(
+    working: &FacetRecoveryWorking,
+    splits: &[LoggedSegmentSplit],
+) -> Option<Vec<(StableDigest, [StableDigest; 2])>> {
+    let mut occurrences = std::collections::BTreeMap::<StableDigest, u32>::new();
+    for split in splits {
+        *occurrences.entry(split.identity).or_default() += 1;
+    }
+    if occurrences
+        .iter()
+        .any(|(identity, count)| working.segment_node_count(identity) != *count)
+    {
+        return None;
+    }
+    let mut touched = splits
+        .iter()
+        .map(|split| split.segment_index)
+        .collect::<Vec<_>>();
+    touched.sort_unstable();
+    touched.dedup();
+    let mut nodes = Vec::new();
+    for segment_index in touched {
+        chain_split_nodes(
+            &working.segments[segment_index].nodes,
+            |identity| !occurrences.contains_key(identity),
+            &mut nodes,
+        );
+    }
+    Some(nodes)
+}
+
+/// Each node that is not on a chain of `previous_edges`, in segment and chain order, with the
+/// edge it split: between the last node already placed before it and the next node that existed
+/// before the split.
+pub(super) fn segment_split_nodes(
+    working: &FacetRecoveryWorking,
     previous_edges: &[[StableDigest; 2]],
-    refined_edges: &std::collections::BTreeSet<[StableDigest; 2]>,
-    maximum_pending: u64,
-    constraint_index: u32,
-) -> Result<(), DelaunayFacetRecoveryError> {
+) -> Vec<(StableDigest, [StableDigest; 2])> {
     let previous_nodes = previous_edges
         .iter()
         .flatten()
         .copied()
         .collect::<std::collections::BTreeSet<_>>();
-    // Each new node, in chain order, with the edge it split: between the last node already
-    // placed before it and the next node that existed before the split.
     let mut nodes = Vec::new();
     for segment in &working.segments {
-        let chain = &segment.nodes;
-        let mut placed = None;
-        for (index, entry) in chain.iter().enumerate() {
-            if previous_nodes.contains(&entry.identity) {
-                placed = Some(entry.identity);
-                continue;
-            }
-            let next = chain[index + 1..]
-                .iter()
-                .find(|later| previous_nodes.contains(&later.identity));
-            if let (Some(left), Some(right)) = (placed, next) {
-                nodes.push((entry.identity, [left, right.identity]));
-            }
-            placed = Some(entry.identity);
-        }
+        chain_split_nodes(
+            &segment.nodes,
+            |identity| previous_nodes.contains(identity),
+            &mut nodes,
+        );
     }
+    nodes
+}
+
+fn chain_split_nodes(
+    chain: &[crate::cdt::DelaunayRecoveredSegmentNode],
+    previous: impl Fn(&StableDigest) -> bool,
+    nodes: &mut Vec<(StableDigest, [StableDigest; 2])>,
+) {
+    let mut placed = None;
+    for (index, entry) in chain.iter().enumerate() {
+        if previous(&entry.identity) {
+            placed = Some(entry.identity);
+            continue;
+        }
+        let next = chain[index + 1..]
+            .iter()
+            .find(|later| previous(&later.identity));
+        if let (Some(left), Some(right)) = (placed, next) {
+            nodes.push((entry.identity, [left, right.identity]));
+        }
+        placed = Some(entry.identity);
+    }
+}
+
+/// Places the nodes that a segment split added on the current facet's unrecovered support: a
+/// split node on the facet boundary enters the pending triangles by the same 2D Bowyer-Watson
+/// step as a facet Steiner node, so no pending triangle keeps an edge that is no longer a
+/// segment interval. Nodes off the pending triangles are skipped. `refined_edges` is sorted.
+fn insert_segment_split_nodes(
+    working: &FacetRecoveryWorking,
+    pending: &mut VecDeque<PendingSupportTriangle>,
+    nodes: &[(StableDigest, [StableDigest; 2])],
+    refined_edges: &[[StableDigest; 2]],
+    maximum_pending: u64,
+    constraint_index: u32,
+) -> Result<(), DelaunayFacetRecoveryError> {
     if nodes.is_empty() {
         return Ok(());
     }
@@ -743,7 +843,7 @@ fn insert_segment_split_nodes(
     let Some(triangles) = facet_delaunay::insert_segment_nodes(
         working.topology(),
         region.clone(),
-        &nodes,
+        nodes,
         refined_edges,
     ) else {
         pending.extend(region);
@@ -806,9 +906,8 @@ fn push_split(
             .iter()
             .map(|insertion| insertion.node_identity)
             .collect::<Vec<_>>();
-        let segment_edges = protected_edges.iter().copied().collect();
         if let Some(triangles) =
-            facet_delaunay::insert_nodes(working.topology(), region, &nodes, &segment_edges)
+            facet_delaunay::insert_nodes(working.topology(), region, &nodes, protected_edges)
         {
             if triangles.len() as u64 > maximum_pending {
                 return Err(resource(

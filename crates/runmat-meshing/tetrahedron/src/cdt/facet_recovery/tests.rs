@@ -603,3 +603,5 @@ fn shared_vertex_pair_split_stays_inside_the_shorter_edge() {
         "the two points lie {long_radius} m and {short_radius} m from the corner"
     );
 }
+#[path = "tests/requeue_log.rs"]
+mod requeue_log;

@@ -5,6 +5,7 @@ use crate::cdt::{
     insertion::topology_access::TetrahedralTopology,
     mutation::{TopologyMutation, TopologyMutationError},
 };
+use std::collections::BTreeMap;
 
 pub(super) struct FacetRecoveryWorking {
     topology: TopologyMutation,
@@ -19,6 +20,71 @@ pub(super) struct FacetRecoveryWorking {
     /// undoes the entries its scope added instead of restoring copies of the whole inventory.
     split_journal: Vec<RecordedSplit>,
     atomic_depth: u32,
+    /// The recovered segment intervals as sorted identities, each with the number of chain
+    /// windows that carry it, and the chain nodes with the number of chains that hold them.
+    /// Maintained per split, so a requeue reads the refined intervals instead of rebuilding
+    /// them from every segment.
+    segment_edge_counts: BTreeMap<[StableDigest; 2], u32>,
+    segment_node_counts: BTreeMap<StableDigest, u32>,
+    /// Segment splits since the last [`Self::drain_segment_splits`], oldest first.
+    splits_since_drain: Vec<LoggedSegmentSplit>,
+    /// Set when the segments changed other than through [`Self::record_segment_split`] since
+    /// the last drain (a canonical provider replaced them), or a drain ran inside an atomic
+    /// scope; the next drain then asks for a rebuild from every segment.
+    segments_replaced: bool,
+}
+
+/// One segment split since the last drain: the new node and the interval it split.
+#[derive(Clone, Copy)]
+pub(super) struct LoggedSegmentSplit {
+    pub(super) segment_index: usize,
+    pub(super) identity: StableDigest,
+    pub(super) left: StableDigest,
+    pub(super) right: StableDigest,
+}
+
+fn sorted_pair(first: StableDigest, second: StableDigest) -> [StableDigest; 2] {
+    if first <= second {
+        [first, second]
+    } else {
+        [second, first]
+    }
+}
+
+fn increment<K: Ord>(counts: &mut BTreeMap<K, u32>, key: K) {
+    *counts.entry(key).or_default() += 1;
+}
+
+fn decrement<K: Ord>(counts: &mut BTreeMap<K, u32>, key: K) {
+    if let std::collections::btree_map::Entry::Occupied(mut entry) = counts.entry(key) {
+        *entry.get_mut() -= 1;
+        if *entry.get() == 0 {
+            entry.remove();
+        }
+    }
+}
+
+/// The interval and node counts of `segments`: every window of every chain with at least two
+/// nodes, as [`super::support_refinement::recovered_segment_edges`] reads them.
+fn segment_counts(
+    segments: &[crate::cdt::DelaunayRecoveredSegment],
+) -> (
+    BTreeMap<[StableDigest; 2], u32>,
+    BTreeMap<StableDigest, u32>,
+) {
+    let mut edges = BTreeMap::new();
+    let mut nodes = BTreeMap::new();
+    for segment in segments {
+        for pair in segment.nodes.windows(2) {
+            increment(&mut edges, sorted_pair(pair[0].identity, pair[1].identity));
+        }
+        if segment.nodes.len() >= 2 {
+            for node in &segment.nodes {
+                increment(&mut nodes, node.identity);
+            }
+        }
+    }
+    (edges, nodes)
 }
 
 /// One segment split recorded inside an atomic scope.
@@ -33,6 +99,7 @@ struct RecordedSplit {
 
 impl FacetRecoveryWorking {
     pub(super) fn new(source: &DelaunaySegmentRecovery) -> Self {
+        let (segment_edge_counts, segment_node_counts) = segment_counts(&source.segments);
         Self {
             topology: TopologyMutation::from_canonical(source.topology.clone()),
             canonical: Some(source.topology.clone()),
@@ -41,6 +108,10 @@ impl FacetRecoveryWorking {
             recovery_passes: source.recovery_passes,
             split_journal: Vec::new(),
             atomic_depth: 0,
+            segment_edge_counts,
+            segment_node_counts,
+            splits_since_drain: Vec::new(),
+            segments_replaced: false,
         }
     }
 
@@ -86,6 +157,9 @@ impl FacetRecoveryWorking {
         self.topology = TopologyMutation::from_canonical(source.topology.clone());
         self.canonical = Some(source.topology);
         self.segments = source.segments;
+        (self.segment_edge_counts, self.segment_node_counts) = segment_counts(&self.segments);
+        self.splits_since_drain.clear();
+        self.segments_replaced = true;
         self.steiner_node_identities = source.steiner_node_identities;
         self.recovery_passes = source.recovery_passes;
         Ok(result)
@@ -119,6 +193,7 @@ impl FacetRecoveryWorking {
         // inside it and is valid again after a rollback.
         let canonical = self.canonical.take();
         let journal_start = self.split_journal.len();
+        let logged_start = self.splits_since_drain.len();
         let nodes_before = self.topology.nodes().len();
         self.atomic_depth += 1;
         self.topology.begin_detached_trial();
@@ -139,15 +214,29 @@ impl FacetRecoveryWorking {
                     .split_journal
                     .pop()
                     .expect("journal entry above the scope start");
-                self.segments[split.segment_index]
-                    .nodes
-                    .remove(split.position);
+                let chain = &mut self.segments[split.segment_index].nodes;
+                chain.remove(split.position);
+                let (left, right) = (
+                    chain[split.position - 1].identity,
+                    chain[split.position].identity,
+                );
+                decrement(
+                    &mut self.segment_edge_counts,
+                    sorted_pair(left, split.identity),
+                );
+                decrement(
+                    &mut self.segment_edge_counts,
+                    sorted_pair(split.identity, right),
+                );
+                increment(&mut self.segment_edge_counts, sorted_pair(left, right));
+                decrement(&mut self.segment_node_counts, split.identity);
                 if split.new_steiner {
                     if let Ok(index) = self.steiner_node_identities.binary_search(&split.identity) {
                         self.steiner_node_identities.remove(index);
                     }
                 }
             }
+            self.splits_since_drain.truncate(logged_start);
         }
         outcome.map(|(result, _)| result)
     }
@@ -162,6 +251,11 @@ impl FacetRecoveryWorking {
             .steiner_node_identities
             .binary_search(&node.identity)
             .is_err();
+        let interval = self
+            .segments
+            .get(segment_index)
+            .and_then(|segment| segment.nodes.get(interval_index..interval_index + 2))
+            .map(|pair| (pair[0].identity, pair[1].identity));
         crate::cdt::segment_recovery::record_recovered_segment_split_on(
             &mut self.segments,
             &mut self.steiner_node_identities,
@@ -170,6 +264,25 @@ impl FacetRecoveryWorking {
             node,
         )
         .map_err(super::segment_error)?;
+        // The insert succeeded, so the interval exists.
+        if let Some((left, right)) = interval {
+            decrement(&mut self.segment_edge_counts, sorted_pair(left, right));
+            increment(
+                &mut self.segment_edge_counts,
+                sorted_pair(left, node.identity),
+            );
+            increment(
+                &mut self.segment_edge_counts,
+                sorted_pair(node.identity, right),
+            );
+            increment(&mut self.segment_node_counts, node.identity);
+            self.splits_since_drain.push(LoggedSegmentSplit {
+                segment_index,
+                identity: node.identity,
+                left,
+                right,
+            });
+        }
         if self.atomic_depth > 0 {
             self.split_journal.push(RecordedSplit {
                 segment_index,
@@ -179,6 +292,31 @@ impl FacetRecoveryWorking {
             });
         }
         Ok(())
+    }
+
+    /// The segment splits since the last drain, oldest first, or `None` when the caller must
+    /// rebuild from every segment: a canonical provider replaced the segments, or the drain
+    /// runs inside an atomic scope (whose rollback could undo splits already handed out).
+    pub(super) fn drain_segment_splits(&mut self) -> Option<Vec<LoggedSegmentSplit>> {
+        if self.atomic_depth > 0 {
+            self.segments_replaced = true;
+            return None;
+        }
+        let splits = std::mem::take(&mut self.splits_since_drain);
+        if std::mem::take(&mut self.segments_replaced) {
+            return None;
+        }
+        Some(splits)
+    }
+
+    /// The number of chain intervals that carry `edge` (sorted identities).
+    pub(super) fn segment_edge_count(&self, edge: &[StableDigest; 2]) -> u32 {
+        self.segment_edge_counts.get(edge).copied().unwrap_or(0)
+    }
+
+    /// The number of chains (with at least two nodes) that hold `identity`.
+    pub(super) fn segment_node_count(&self, identity: &StableDigest) -> u32 {
+        self.segment_node_counts.get(identity).copied().unwrap_or(0)
     }
 
     pub(super) fn steiner_node_count(&self) -> usize {
