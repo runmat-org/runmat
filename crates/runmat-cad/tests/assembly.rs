@@ -269,7 +269,36 @@ fn a01_composes_places_and_attaches() {
     assert_eq!(bolt_protos.len(), 1);
     assert_eq!(bolt_protos[0].instances, 2);
     assert!(
-        codes(&r).contains(&DiagCode::AsmUnlocked),
+        !codes(&r).contains(&DiagCode::AsmUnlocked),
+        "without a lock, ids come from paths and nothing is reported"
+    );
+    // A lock that misses the items reports them, once per file.
+    let r = run_with(
+        &src,
+        "rig.assembly",
+        &ResolveRequest::default(),
+        Some(&LockSection::default()),
+        None,
+        None,
+        None,
+    );
+    let unlocked = r
+        .diagnostics
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == DiagCode::AsmUnlocked)
+        .count();
+    assert!(unlocked >= 1, "a lock without entries reports the items");
+    let files: std::collections::BTreeSet<_> = r
+        .diagnostics
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == DiagCode::AsmUnlocked)
+        .map(|d| d.site.param.clone())
+        .collect();
+    assert_eq!(
+        files.len(),
+        unlocked,
         "unlocked items are reported once per file"
     );
 }

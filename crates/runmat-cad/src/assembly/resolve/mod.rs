@@ -764,7 +764,12 @@ impl<'a, 'b> Resolver<'a, 'b> {
     }
 
     fn finish(mut self, top: &FilePath, variant: BTreeMap<String, String>) -> ResolvedAssembly {
-        for (file, n) in std::mem::take(&mut self.unlocked_files) {
+        // Without a lock section every id comes from its path, as the caller chose; the note
+        // is for a lock that misses entries. (The product's resolve passes no lock, so a note
+        // here would ask for a lock no file supplies, once for every sub-assembly.)
+        let unlocked = std::mem::take(&mut self.unlocked_files);
+        let locked = self.ctx.lock.is_some();
+        for (file, n) in unlocked.into_iter().filter(|_| locked) {
             self.diag(
                 DiagCode::AsmUnlocked,
                 Severity::Info,

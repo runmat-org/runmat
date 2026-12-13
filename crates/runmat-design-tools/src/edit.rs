@@ -193,7 +193,8 @@ pub struct StagedChange {
     pub summary: String,
     pub files: Vec<StagedFile>,
     pub diff: ChangeDiff,
-    /// The diagnostics of every changed design file with the change applied.
+    /// The diagnostics of every changed design file with the change applied, leaving out info
+    /// notes about files the change didn't touch.
     pub diagnostics: Vec<DesignDiagnostic>,
     /// The change leaves no errors.
     pub ok: bool,
@@ -516,6 +517,10 @@ fn circuit_rows(path: &str, files: &Files) -> Vec<Value> {
 }
 
 /// Diagnostics of every changed design file with `after` applied.
+///
+/// Info notes about files the change leaves alone are left out (an assembly reports one
+/// `cad.asm.unlocked` note for each sub-assembly it places, whatever the change touched), and a
+/// note two changed files both report is kept once. `design.check` still lists them all.
 fn diagnostics_after(changed: &[StagedFile], after: &Files) -> Vec<DesignDiagnostic> {
     let mut out = Vec::new();
     for f in changed.iter().filter(|f| is_design_path(&f.path)) {
@@ -528,10 +533,34 @@ fn diagnostics_after(changed: &[StagedFile], after: &Files) -> Vec<DesignDiagnos
             },
             after,
         ) {
-            out.extend(c.diagnostics);
+            keep_diagnostics(changed, c.diagnostics, &mut out);
         }
     }
     out
+}
+
+/// Adds `found` to `out`, leaving out info notes about files outside `changed` and repeats of a
+/// diagnostic already in `out`.
+fn keep_diagnostics(
+    changed: &[StagedFile],
+    found: Vec<DesignDiagnostic>,
+    out: &mut Vec<DesignDiagnostic>,
+) {
+    let touched = |d: &DesignDiagnostic| {
+        d.about()
+            .is_none_or(|file| changed.iter().any(|f| f.path == file))
+    };
+    for d in found {
+        let repeat = out.iter().any(|o| {
+            o.severity == d.severity
+                && o.code == d.code
+                && o.message == d.message
+                && o.about() == d.about()
+        });
+        if (d.severity != "info" || touched(&d)) && !repeat {
+            out.push(d);
+        }
+    }
 }
 
 /// Builds the staged change from new file texts.
@@ -757,6 +786,58 @@ fn not_an_edit(command: &str, answer: &serde_json::Value) -> ToolError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn note(severity: &str, message: &str, file: Option<&str>) -> DesignDiagnostic {
+        DesignDiagnostic {
+            id: None,
+            severity: severity.into(),
+            code: Some("cad.asm.unlocked".into()),
+            message: message.into(),
+            cause: "root".into(),
+            root: None,
+            subject: Some("document".into()),
+            failed_features: Vec::new(),
+            range: Some(crate::Range {
+                path: "/drone.assembly".into(),
+                start: 0,
+                end: 0,
+                line: 1,
+                column: 1,
+            }),
+            repairs: Vec::new(),
+            file: file.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn staged_diagnostics_leave_out_info_notes_about_untouched_files() {
+        let changed = vec![StagedFile {
+            path: "/drone.assembly".into(),
+            created: false,
+            text: String::new(),
+            edits: Vec::new(),
+        }];
+        let mut found = Vec::new();
+        for i in 0..10 {
+            let file = format!("/mechanical/sub_{i}.assembly");
+            let message = format!("12 item(s) of `{file}` have no lock entry");
+            // Each note comes twice, as the assembly check used to report them.
+            found.push(note("info", &message, Some(&file)));
+            found.push(note("info", &message, Some(&file)));
+        }
+        let own = "39 item(s) of `/drone.assembly` have no lock entry";
+        found.push(note("info", own, Some("/drone.assembly")));
+        found.push(note("info", own, Some("/drone.assembly")));
+        // A note written in the changed file with no other file named is about that file.
+        found.push(note("info", "the mate is redundant", None));
+        // Warnings and errors stay, whichever file they are about.
+        let warning = "`/mechanical/sub_0.assembly` has 600 direct children";
+        found.push(note("warning", warning, Some("/mechanical/sub_0.assembly")));
+        let mut out = Vec::new();
+        keep_diagnostics(&changed, found, &mut out);
+        let messages: Vec<&str> = out.iter().map(|d| d.message.as_str()).collect();
+        assert_eq!(messages, vec![own, "the mate is redundant", warning]);
+    }
 
     #[test]
     fn a_patch_is_whole_lines_and_unique() {

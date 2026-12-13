@@ -49,6 +49,57 @@ pub struct DesignDiagnostic {
     /// Typed repairs the compiler offers (one click in the editor).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repairs: Vec<Value>,
+    /// The design file the diagnostic is about, when the file it is written in reports it for
+    /// another file (an assembly reports each sub-assembly whose items have no lock entry).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+}
+
+impl DesignDiagnostic {
+    /// The design file the diagnostic is about: `file`, or else the file it is written in.
+    pub fn about(&self) -> Option<&str> {
+        self.file
+            .as_deref()
+            .or_else(|| self.range.as_ref().map(|r| r.path.as_str()))
+    }
+}
+
+/// The design file a CAD diagnostic names as its subject: a document-level diagnostic whose
+/// parameter is a design path (`cad.asm.unlocked`, `cad.asm.too_many_children`).
+fn subject_file(d: &CadDiagnostic) -> Option<String> {
+    match (&d.site.subject, &d.site.param) {
+        (Subject::Document, Some(param)) if crate::is_design_path(param) => Some(param.clone()),
+        _ => None,
+    }
+}
+
+/// The messages of an assembly index's info diagnostics about design files other than `path`
+/// (one `cad.asm.unlocked` note for each sub-assembly without lock entries).
+pub(crate) fn info_about_other_files(
+    index: &Value,
+    path: &str,
+) -> std::collections::BTreeSet<String> {
+    serde_json::from_value::<Vec<CadDiagnostic>>(index["diagnostics"].clone())
+        .unwrap_or_default()
+        .iter()
+        .filter(|d| d.severity == Severity::Info)
+        .filter(|d| subject_file(d).is_some_and(|file| file != path))
+        .map(|d| d.message.clone())
+        .collect()
+}
+
+/// Leaves out a diagnostic that repeats an earlier one (same severity, code, message and
+/// file), keeping the first.
+fn drop_repeats(diagnostics: &mut Vec<DesignDiagnostic>) {
+    let mut seen = std::collections::BTreeSet::new();
+    diagnostics.retain(|d| {
+        seen.insert((
+            d.severity.clone(),
+            d.code.clone(),
+            d.message.clone(),
+            d.about().map(str::to_owned),
+        ))
+    });
 }
 
 /// An input as regeneration resolved it.
@@ -159,6 +210,7 @@ fn check_scoped(input: &CheckInput, files: &Files) -> Result<CheckOutput, ToolEr
                     failed_features: Vec::new(),
                     range: Some(locator.range_utf16(&input.path, d.span.start, d.span.end)),
                     repairs: Vec::new(),
+                    file: None,
                 });
             }
             let module = runmat_language::shared::read_module(text);
@@ -175,6 +227,7 @@ fn check_scoped(input: &CheckInput, files: &Files) -> Result<CheckOutput, ToolEr
             }
         }
     }
+    drop_repeats(&mut out.diagnostics);
     out.errors = out
         .diagnostics
         .iter()
@@ -224,6 +277,7 @@ pub(crate) fn runtime_diagnostic(
         failed_features: Vec::new(),
         range: Some(Locator::new(text).range_utf16(&d.path, d.start, d.end)),
         repairs: Vec::new(),
+        file: None,
     }
 }
 
@@ -289,6 +343,7 @@ pub(crate) fn cad_diagnostics(
                     .iter()
                     .filter_map(|r| serde_json::to_value(r).ok())
                     .collect(),
+                file: subject_file(d),
             }
         })
         .collect()
@@ -407,16 +462,19 @@ fn check_assembly(path: &str, text: &str, files: &Files, out: &mut CheckOutput) 
                     .unwrap_or_default(),
             };
             report.attach_spans(&parsed.spans);
+            // Resolution's own diagnostics come back twice: as runtime problems (no id, no
+            // subject) and in the index with their root-cause structure. Keep the index's.
+            let resolved = cad_diagnostics(path, text, &report.diagnostics, &BTreeMap::new());
             out.diagnostics = problems
                 .iter()
+                .filter(|p| {
+                    !resolved
+                        .iter()
+                        .any(|d| d.code.as_deref() == Some(&p.code) && d.message == p.message)
+                })
                 .map(|d| runtime_diagnostic(d, files, text))
                 .collect();
-            out.diagnostics.extend(cad_diagnostics(
-                path,
-                text,
-                &report.diagnostics,
-                &BTreeMap::new(),
-            ));
+            out.diagnostics.extend(resolved);
             let len = |k: &str| index[k].as_array().map_or(0, Vec::len);
             out.counts.insert("occurrences".into(), len("occurrences"));
             out.counts.insert("mates".into(), len("mates"));
@@ -453,6 +511,7 @@ fn check_drawing(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
             failed_features: Vec::new(),
             range: Some(locator.range(path, d.span.start, d.span.end)),
             repairs: Vec::new(),
+            file: None,
         });
     }
     let Some(document) = parsed.document else {
@@ -491,6 +550,7 @@ fn check_drawing(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
                     failed_features: Vec::new(),
                     range,
                     repairs: Vec::new(),
+                    file: None,
                 });
             }
         }
@@ -505,6 +565,7 @@ fn check_drawing(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
             failed_features: Vec::new(),
             range: None,
             repairs: Vec::new(),
+            file: None,
         }),
     }
     out.counts.insert("sheets".into(), document.sheets.len());
@@ -537,6 +598,7 @@ fn check_circuit(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
             failed_features: Vec::new(),
             range: Some(Locator::new(file_text).range_utf16(&d.path, d.start, d.end)),
             repairs: Vec::new(),
+            file: None,
         });
     }
     if let Some(index) = &result.index {

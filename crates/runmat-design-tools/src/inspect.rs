@@ -462,8 +462,13 @@ fn assembly(s: &mut Sections, path: &str, text: &str, files: &Files) -> Result<(
                 ),
             )
         })?;
+    // Info notes about other files (each unlocked sub-assembly) belong to `design.check`.
+    let elsewhere = crate::check::info_about_other_files(&index, path);
     for p in problems {
-        s.out.notes.push(p.message);
+        let about_elsewhere = p.severity == "info" && elsewhere.contains(&p.message);
+        if !about_elsewhere && !s.out.notes.contains(&p.message) {
+            s.out.notes.push(p.message);
+        }
     }
     let rows = |v: &Value| v.as_array().cloned().unwrap_or_default();
     s.add(
