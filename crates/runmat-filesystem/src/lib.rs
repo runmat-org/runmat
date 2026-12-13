@@ -43,6 +43,8 @@ pub mod remote_location;
 pub mod sandbox;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
+mod workspace_identity;
+pub use workspace_identity::{WorkspaceIdentity, WorkspaceToken};
 #[cfg(not(target_arch = "wasm32"))]
 mod workspace_native;
 
@@ -444,6 +446,14 @@ impl DirEntry {
 
 #[async_trait(?Send)]
 pub trait FsProvider: Send + Sync + 'static {
+    /// The workspace this provider serves, when other provider objects can
+    /// serve the same workspace (a reinstalled host provider, or a view that
+    /// adds read-only mounts). `None` identifies the workspace by this
+    /// provider object alone. See [`WorkspaceIdentity`].
+    fn workspace_token(&self) -> Option<WorkspaceToken> {
+        None
+    }
+
     /// Inventory authority for committed run snapshots issued by this exact
     /// provider. Ordinary filesystem reads never imply this capability.
     fn pinned_input_inventory(&self) -> Option<&dyn pinned::PinnedInputInventory> {

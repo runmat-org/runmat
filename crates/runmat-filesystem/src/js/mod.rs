@@ -11,6 +11,7 @@ mod provider;
 mod scratch;
 mod staged;
 mod workspace_streaming;
+mod workspace_token;
 
 pub use provider::JsFsProvider;
 pub(crate) use scratch::JsWorkspaceScratch;

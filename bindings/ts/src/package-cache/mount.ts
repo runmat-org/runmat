@@ -164,6 +164,8 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
    * whole namespace, and retain the original provider generation. */
   readonly workspaceTransfer?: RunMatWorkspaceTransfer;
   readonly localWorkspaceTransactions?: true;
+  /** Package mounts add read-only trees to the host's workspace; it stays the same workspace. */
+  readonly workspaceIdentity: object;
   readonly lookupPinnedInput?: NonNullable<RunMatFilesystemProvider["lookupPinnedInput"]>;
   readonly readPinnedInputDirectoryPage?: NonNullable<RunMatFilesystemProvider["readPinnedInputDirectoryPage"]>;
   readonly readVersionRange?: NonNullable<RunMatFilesystemProvider["readVersionRange"]>;
@@ -173,6 +175,7 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
   private readonly publishWorkspaceLocal: RunMatFilesystemProvider["publishWorkspace"];
 
   constructor(private readonly workspace: RunMatFilesystemProvider) {
+    this.workspaceIdentity = workspace.workspaceIdentity ?? workspace;
     this.captureWorkspaceLocal = workspace.captureWorkspace?.bind(workspace);
     this.lookupWorkspaceLocal = workspace.lookupWorkspacePublication?.bind(workspace);
     this.publishWorkspaceLocal = workspace.publishWorkspace?.bind(workspace);

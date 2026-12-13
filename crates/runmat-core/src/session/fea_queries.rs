@@ -9,35 +9,33 @@ use std::{collections::VecDeque, sync::Arc};
 const MAX_SNAPSHOTS: usize = 4;
 const MAX_BYTES: usize = 128 * 1024 * 1024;
 
+/// Checked products of one workspace and project revision. The products hold
+/// their captured inputs, so the cache is keyed by the workspace the inputs came
+/// from, never by the provider object that served them: a host may install a new
+/// provider over the same workspace (for example when it resolves the project
+/// again), and a different workspace or project revision must never see them.
 #[derive(Default)]
 pub(super) struct CheckedSourceCache {
     snapshots: VecDeque<(FeaSourceCheckResult, Arc<CheckedFeaSessionSource>, usize)>,
     bytes: usize,
-    provider: Option<Arc<dyn runmat_filesystem::FsProvider>>,
+    scope: Option<CheckedSourceScope>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct CheckedSourceScope {
+    workspace: runmat_filesystem::WorkspaceIdentity,
     project: Option<runmat_package::ProjectRevision>,
 }
 
 impl CheckedSourceCache {
-    fn belongs_to(
-        &self,
-        provider: &Arc<dyn runmat_filesystem::FsProvider>,
-        project: &Option<runmat_package::ProjectRevision>,
-    ) -> bool {
-        self.provider
-            .as_ref()
-            .is_some_and(|owner| Arc::ptr_eq(owner, provider))
-            && &self.project == project
+    fn belongs_to(&self, scope: &CheckedSourceScope) -> bool {
+        self.scope.as_ref() == Some(scope)
     }
 
-    fn admit(
-        &mut self,
-        provider: Arc<dyn runmat_filesystem::FsProvider>,
-        project: Option<runmat_package::ProjectRevision>,
-    ) {
-        if !self.belongs_to(&provider, &project) {
+    fn admit(&mut self, scope: CheckedSourceScope) {
+        if !self.belongs_to(&scope) {
             *self = Self::default();
-            self.provider = Some(provider);
-            self.project = project;
+            self.scope = Some(scope);
         }
     }
     pub fn insert(&mut self, result: &FeaSourceCheckResult, source: Arc<CheckedFeaSessionSource>) {
@@ -126,23 +124,30 @@ impl super::RunMatSession {
         result: &FeaSourceCheckResult,
         source: Arc<CheckedFeaSessionSource>,
     ) {
-        let provider = runmat_filesystem::current_provider();
-        let project = self
-            .project_handoff
-            .as_ref()
-            .map(|handoff| handoff.project.revision());
-        self.checked_fea_sources.admit(provider, project);
+        let scope = self.checked_fea_scope();
+        self.checked_fea_sources.admit(scope);
         self.checked_fea_sources.insert(result, source);
     }
 
-    fn checked_fea_scope_matches(&self) -> bool {
-        self.checked_fea_sources.belongs_to(
-            &runmat_filesystem::current_provider(),
-            &self
+    /// The workspace of the selected provider and the installed project revision.
+    fn checked_fea_scope(&self) -> CheckedSourceScope {
+        CheckedSourceScope {
+            workspace: runmat_filesystem::WorkspaceIdentity::current(),
+            project: self
                 .project_handoff
                 .as_ref()
                 .map(|handoff| handoff.project.revision()),
-        )
+        }
+    }
+
+    fn checked_fea_scope_matches(&self) -> bool {
+        self.checked_fea_sources
+            .belongs_to(&self.checked_fea_scope())
+    }
+
+    /// Retire every checked product of this session.
+    pub(super) fn retire_checked_fea_sources(&mut self) {
+        self.checked_fea_sources = Default::default();
     }
     /// Retrieves the checked product, never recompiles a live file as a fallback.
     pub fn checked_fea_source(

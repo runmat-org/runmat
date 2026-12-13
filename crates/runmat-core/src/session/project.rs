@@ -490,8 +490,9 @@ impl RunMatSession {
             .clone()
             .with_program_revision(Some(program_revision));
         self.source_evaluator.set_project_sources(Some(&handoff));
+        // Checked FEA products stay keyed by the project revision they were
+        // checked under; a different revision cannot reach them.
         self.project_handoff = Some(handoff);
-        self.checked_fea_sources = Default::default();
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.private_project_root = None;
@@ -511,7 +512,7 @@ impl RunMatSession {
             // Working-source checks also retain project-scoped products when
             // no frozen handoff is installed. Clearing the project retires
             // those products without starting an unnecessary host retirement.
-            self.checked_fea_sources = Default::default();
+            self.retire_checked_fea_sources();
             return Ok(());
         };
         let cache = self
@@ -557,13 +558,20 @@ impl RunMatSession {
     pub fn clear_project_handoff(
         &mut self,
     ) -> std::result::Result<(), runmat_package::FrozenProjectHandoffError> {
+        if self.project_handoff.is_none() {
+            // As on native hosts: clearing with no project retires the
+            // products of working-source checks made without one.
+            self.retire_checked_fea_sources();
+        }
         self.forget_project_handoff();
         Ok(())
     }
 
     fn forget_project_handoff(&mut self) {
+        // Checked FEA products checked under the project stay keyed by its
+        // revision: reinstalling the same revision over the same workspace
+        // reaches them again, and no other scope can.
         self.project_handoff = None;
-        self.checked_fea_sources = Default::default();
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.private_project_root = None;

@@ -45,6 +45,10 @@ impl PinnedInputInventory for JsFsProvider {
 
 #[async_trait(?Send)]
 impl FsProvider for JsFsProvider {
+    fn workspace_token(&self) -> Option<crate::WorkspaceToken> {
+        Some(self.funcs.workspace_token)
+    }
+
     fn workspace_transfer(&self) -> Option<&dyn WorkspaceTransfer> {
         self.funcs
             .workspace_transfer

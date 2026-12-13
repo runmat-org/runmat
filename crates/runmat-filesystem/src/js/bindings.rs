@@ -25,6 +25,7 @@ mod pinned_tests;
 #[derive(Clone)]
 pub(super) struct JsFsFuncs {
     bindings: JsValue,
+    pub(super) workspace_token: crate::WorkspaceToken,
     pub(super) workspace_transfer: Option<JsWorkspaceTransfer>,
     local_workspace_transactions: bool,
     read_file: Option<Function>,
@@ -89,6 +90,7 @@ impl JsFsFuncs {
         }
         Ok(Self {
             bindings: bindings.clone(),
+            workspace_token: super::workspace_token::workspace_token(bindings)?,
             workspace_transfer: JsWorkspaceTransfer::optional(bindings)?,
             local_workspace_transactions: Reflect::get(
                 bindings,

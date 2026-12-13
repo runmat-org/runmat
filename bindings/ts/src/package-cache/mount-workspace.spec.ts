@@ -163,3 +163,14 @@ it("keeps pinned inventory and bytes on the original package filesystem", async 
   expect(() => readMountedRange("/other/../__runmat/packages/a/main.m", "old", 3, snapshotId, 1, 2))
     .toThrow(/read-only/);
 });
+
+it("names the host workspace, so checked sources survive a project resolved again", () => {
+  const workspace = createInMemoryFsProvider();
+  const first = new BrowserPackageMountFilesystem(workspace);
+  const second = new BrowserPackageMountFilesystem(workspace);
+  expect(first.workspaceIdentity).toBe(workspace);
+  expect(second.workspaceIdentity).toBe(first.workspaceIdentity);
+  const named = Object.assign(createInMemoryFsProvider(), { workspaceIdentity: {} });
+  expect(new BrowserPackageMountFilesystem(named).workspaceIdentity).toBe(named.workspaceIdentity);
+  expect(new BrowserPackageMountFilesystem(createInMemoryFsProvider()).workspaceIdentity).not.toBe(workspace);
+});

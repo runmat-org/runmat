@@ -107,6 +107,12 @@ export interface RunMatWorkspaceTransfer {
 }
 
 export interface RunMatFilesystemProvider {
+  /** Names the workspace this provider serves. Every provider object over one workspace
+   * carries the same object: a provider installed again over the same workspace, or a view
+   * that adds read-only mounts to it. Checked simulation sources stay available while the
+   * installed provider names the same workspace. Without it, the provider object is its own
+   * workspace. */
+  readonly workspaceIdentity?: object;
   workspaceTransfer?: RunMatWorkspaceTransfer;
   /** Only for a trusted, in-process capture/publish/lookup implementation. */
   readonly localWorkspaceTransactions?: true;
