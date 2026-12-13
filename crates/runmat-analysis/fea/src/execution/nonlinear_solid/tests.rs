@@ -563,10 +563,7 @@ fn replay_scope_decodes_each_block_and_state_once_and_still_refuses_changed_byte
     let cold = decodes() - before;
     // Without reuse: each block as an output (BLOCKS), every block but the first again as a
     // predecessor (BLOCKS - 1), the state once, and the prefixes 1 + 2 + ... + BLOCKS.
-    assert_eq!(
-        cold,
-        BLOCKS + (BLOCKS - 1) + 1 + BLOCKS * (BLOCKS + 1) / 2
-    );
+    assert_eq!(cold, BLOCKS + (BLOCKS - 1) + 1 + BLOCKS * (BLOCKS + 1) / 2);
 
     let reuse = Arc::new(DecodeReuse::default());
     let before = decodes();
