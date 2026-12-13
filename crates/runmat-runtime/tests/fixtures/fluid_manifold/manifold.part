@@ -56,9 +56,31 @@ part manifold {
         c = circle(center = [15 mm, 30 mm], radius = 4 mm)
     }
     feature cap_b = surface.planar(profile = sketch.s_cap_b)
-    feature coolant = fluid_volume(bodies = [feature.block.body, feature.elbow_a.body, feature.elbow_b.body, feature.stub_a.body, feature.stub_b.body], caps = [feature.cap_a.body, feature.cap_b.body], ports = [port_A, port_B])
+    feature coolant = fluid_volume(
+        bodies = [
+            feature.block.body,
+            feature.elbow_a.body,
+            feature.elbow_b.body,
+            feature.stub_a.body,
+            feature.stub_b.body,
+        ],
+        caps = [feature.cap_a.body, feature.cap_b.body],
+        ports = [port_A, port_B],
+    )
     output coolant = { body = feature.coolant.body }
-    region port_A : face = { select = [feature.coolant.face.port(port_A)], expect = exactly_one, body = feature.coolant.body }
-    region port_B : face = { select = [feature.coolant.face.port(port_B)], expect = exactly_one, body = feature.coolant.body }
-    region wetted_walls : face = { select = [feature.coolant.face.wetted], expect = one_or_more, body = feature.coolant.body }
+    region port_A : face = {
+        select = [feature.coolant.face.port(port_A)]
+        expect = exactly_one
+        body = feature.coolant.body
+    }
+    region port_B : face = {
+        select = [feature.coolant.face.port(port_B)]
+        expect = exactly_one
+        body = feature.coolant.body
+    }
+    region wetted_walls : face = {
+        select = [feature.coolant.face.wetted]
+        expect = one_or_more
+        body = feature.coolant.body
+    }
 }
