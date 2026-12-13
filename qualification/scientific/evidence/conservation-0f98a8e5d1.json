@@ -1,0 +1,27 @@
+{
+ "schema_version": 1,
+ "name": "conservation-0f98a8e5d1",
+ "source_revision": "0f98a8e5d1",
+ "previous_accepted_revision": "090e1815d9",
+ "changed_scientific_inputs": [
+  "crates/runmat-execution-runner-native/tests/analysis_process_conformance/result_transaction.rs",
+  "crates/runmat-runtime/src/analysis/operations/point_field.rs",
+  "crates/runmat-runtime/src/analysis/solver_mesh_artifact.rs",
+  "crates/runmat-runtime/src/analysis/storage.rs",
+  "crates/runmat-runtime/src/analysis/storage/async_access.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "0f98a8e5d1",
+   "host": "local (python, no build)",
+   "method": "git diff 090e1815d9 0f98a8e5d1 over the policy input roots: 5 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-0f98a8e5d1",
+   "revision": "0f98a8e5d1",
+   "result": "090e1815d9..0f98a8e5d1. Solver mesh reads route through the result store for store-root paths, so cloud-project results reopen; local behaviour is unchanged. Checks: runtime clippy -D warnings, runner-native clippy (occt-native), result-transaction e2e (local and transaction providers, including field scene and field extrema), runtime analysis lib tests. No contract types changed. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "090e1815d9..0f98a8e5d1. Solver mesh reads route through the result store for store-root paths, so cloud-project results reopen; local behaviour is unchanged. Checks: runtime clippy -D warnings, runner-native clippy (occt-native), result-transaction e2e (local and transaction providers, including field scene and field extrema), runtime analysis lib tests. No contract types changed. The measurements on 1dd596831d stand."
+}
