@@ -29,6 +29,8 @@ pub(super) fn eigen(m: M3) -> [(f64, [f64; 3]); 3] {
                 row[p] = c * akp - s * akq;
                 row[q] = s * akp + c * akq;
             }
+            // Rows p and q change together, column by column.
+            #[allow(clippy::needless_range_loop)]
             for k in 0..3 {
                 let (apk, aqk) = (a[p][k], a[q][k]);
                 a[p][k] = c * apk - s * aqk;
