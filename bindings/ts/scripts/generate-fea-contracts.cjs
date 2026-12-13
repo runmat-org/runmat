@@ -245,8 +245,9 @@ function rustTypeToTs(type) {
     case "ProcedureStepId":
       return { type: "string", nullable: false };
     case "AnalysisFieldPageValues":
+      // Adjacently tagged in Rust (tag "numeric_representation", content "values"): the wire key is snake_case.
       return {
-        type: '{ numericRepresentation: "real" | "complex_interleaved"; values: number[] }',
+        type: '{ numeric_representation: "real" | "complex_interleaved"; values: number[] }',
         nullable: false,
       };
     case "runmat_analysis_fea::results::field::RecoveredFieldSample":

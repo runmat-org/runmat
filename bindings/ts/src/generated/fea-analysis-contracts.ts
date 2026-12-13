@@ -267,7 +267,7 @@ export interface FeaFieldResult {
   runId: string;
   fieldId: string;
   descriptor: FeaFieldDescriptor;
-  values: { numericRepresentation: "real" | "complex_interleaved"; values: number[] };
+  values: { numeric_representation: "real" | "complex_interleaved"; values: number[] };
   offset: number;
   count: number;
   totalCount: number;

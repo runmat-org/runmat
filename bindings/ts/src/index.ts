@@ -181,7 +181,11 @@ import type {
   FeaRunDatasetFieldPagingPolicy,
   FeaRunDatasetPayload,
   FeaRunDatasetStudyRef,
-  FeaRunResult
+  FeaRunResult,
+  FeaResultsProbeRequest,
+  FeaResultsProbeData,
+  FeaResultsExtremaRequest,
+  FeaResultsExtremaData
 } from "./fea-contracts.js";
 import {
   isFeaSourceCheckContract,
@@ -334,7 +338,20 @@ export type {
   FeaRunDatasetPayload,
   FeaRunDatasetStudyRef,
   FeaRunResult,
-  FeaRunArtifactRole
+  FeaRunArtifactRole,
+  FeaResultsProbeRequest,
+  FeaResultsProbeData,
+  FeaResultsProbeLocation,
+  FeaResultsProbeElementPoint,
+  FeaResultsProbeNode,
+  FeaResultsProbeValue,
+  FeaResultsProbeBatch,
+  FeaResultsProbeSlotError,
+  FeaResultsProbeInterpolation,
+  FeaResultsExtremaRequest,
+  FeaResultsExtremaData,
+  FeaResultsExtremum,
+  FeaOperationError
 } from "./fea-contracts.js";
 export {
   createInMemoryFsProvider,
@@ -1565,6 +1582,13 @@ export interface RunMatSessionHandle {
   discardFeaChanges(id: FeaChangeSetId): Promise<void>;
   checkFeaWorkingSource(request: FeaWorkingCheckRequest): Promise<FeaSourceCheckResult>;
   feaField(runId: string, fieldId: string, options?: FeaFieldRequestOptions): Promise<FeaFieldResult>;
+  /**
+   * `fea.results_probe` on a saved run: the field value at an element point or a node, or one value
+   * per location for a list. Rejects with the operation's error envelope (FeaOperationError).
+   */
+  feaResultsProbe(request: FeaResultsProbeRequest): Promise<FeaResultsProbeData>;
+  /** `fea.results_extrema` on a saved run: the field's lowest and highest values with their locations. */
+  feaResultsExtrema(request: FeaResultsExtremaRequest): Promise<FeaResultsExtremaData>;
   materializeDataFileVariable(
     path: string,
     selector: WorkspaceMaterializeSelector,
@@ -1738,6 +1762,8 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
     fieldId: string,
     options?: FeaFieldRequestOptions,
   ) => FeaFieldResult | Promise<FeaFieldResult>;
+  feaResultsProbe?: (request: FeaResultsProbeRequest) => FeaResultsProbeData | Promise<FeaResultsProbeData>;
+  feaResultsExtrema?: (request: FeaResultsExtremaRequest) => FeaResultsExtremaData | Promise<FeaResultsExtremaData>;
   materializeDataFileVariable?: (
     path: string,
     array: string,
@@ -3455,6 +3481,22 @@ class WebRunMatSession implements RunMatSessionHandle {
       throw new Error("The loaded runmat-wasm module does not expose feaField yet.");
     }
     return this.native.feaField(runId, fieldId, options);
+  }
+
+  async feaResultsProbe(request: FeaResultsProbeRequest): Promise<FeaResultsProbeData> {
+    this.ensureActive();
+    if (typeof this.native.feaResultsProbe !== "function") {
+      throw new Error("The loaded runmat-wasm module does not expose feaResultsProbe yet.");
+    }
+    return this.native.feaResultsProbe(request);
+  }
+
+  async feaResultsExtrema(request: FeaResultsExtremaRequest): Promise<FeaResultsExtremaData> {
+    this.ensureActive();
+    if (typeof this.native.feaResultsExtrema !== "function") {
+      throw new Error("The loaded runmat-wasm module does not expose feaResultsExtrema yet.");
+    }
+    return this.native.feaResultsExtrema(request);
   }
 
   async materializeDataFileVariable(

@@ -1475,6 +1475,67 @@ describe("materializeVariable wiring", () => {
   });
 });
 
+describe("FEA results probe and extrema wiring", () => {
+  afterEach(() => {
+    __internals.setNativeModuleOverride(null);
+    vi.restoreAllMocks();
+  });
+
+  it("forwards probe and extrema requests to the native session and resolves its data", async () => {
+    const probeValue = {
+      field_id: "modal.mode_shape",
+      quantity: "displacement",
+      unit: "m",
+      value: 0.25,
+      interpolation: "shape_functions",
+      element: 4,
+      nearest_node: 9,
+      distance_to_element_m: 0,
+    };
+    const extrema = {
+      field_id: "modal.mode_shape",
+      quantity: "displacement",
+      unit: "m",
+      count: 12,
+      min: { value: 0, node: 1, position_m: [0, 0, 0] },
+      max: { value: 1, node: 7, position_m: [0, 0.1, 0] },
+    };
+    const feaResultsProbe = vi.fn(async () => probeValue);
+    const feaResultsExtrema = vi.fn(async () => extrema);
+    const native: NativeModule = {
+      stringElementWireSchemaVersion: () => 1, default: async () => {},
+      initRunMat: async () => createMockNativeSession({ feaResultsProbe, feaResultsExtrema })
+    } as NativeModule;
+    __internals.setNativeModuleOverride(native);
+
+    const session = await initRunMat({ enableGpu: false });
+    const probeRequest = {
+      run_id: "run-1",
+      field_id: "modal.mode_shape",
+      mode: 1,
+      at: { element: 4, point_m: [0, 0.05, 0] as [number, number, number] },
+    };
+    await expect(session.feaResultsProbe(probeRequest)).resolves.toEqual(probeValue);
+    expect(feaResultsProbe).toHaveBeenCalledWith(probeRequest);
+    const extremaRequest = { run_id: "run-1", field_id: "modal.mode_shape", mode: 1 };
+    await expect(session.feaResultsExtrema(extremaRequest)).resolves.toEqual(extrema);
+    expect(feaResultsExtrema).toHaveBeenCalledWith(extremaRequest);
+  });
+
+  it("passes the operation's error envelope through and names a missing export", async () => {
+    const envelope = { error_code: "RM.FEA.RESULTS_PROBE.MESH_REQUIRED", message: "mesh required" };
+    const native: NativeModule = {
+      stringElementWireSchemaVersion: () => 1, default: async () => {},
+      initRunMat: async () => createMockNativeSession({ feaResultsProbe: vi.fn(async () => { throw envelope; }) })
+    } as NativeModule;
+    __internals.setNativeModuleOverride(native);
+
+    const session = await initRunMat({ enableGpu: false });
+    await expect(session.feaResultsProbe({ run_id: "run-1", field_id: "f", at: { node: 0 } })).rejects.toBe(envelope);
+    await expect(session.feaResultsExtrema({ run_id: "run-1", field_id: "f" })).rejects.toThrow("does not expose feaResultsExtrema");
+  });
+});
+
 describe("setFusionPlanEnabled", () => {
   afterEach(() => {
     __internals.setNativeModuleOverride(null);
