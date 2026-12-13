@@ -37,13 +37,14 @@ pub(super) struct SegmentEdgeSplit {
 /// Splits `edge` at the appended node `inserted`. Protected triangles of the facets on the edge
 /// whose circumcircle holds the node leave protection and are re-triangulated in their facet;
 /// the split and the link flips then see them as ordinary faces, and the caller's admission
-/// requires their replacements. `segment_edges` bounds the facet cavities and includes `edge`.
+/// requires their replacements. `segment_edges` bounds the facet cavities; `edge` bounds them
+/// whether or not it is listed.
 pub(super) fn split_edge_with_facet_cavities(
     topology: &TopologyMutation,
     inserted: u32,
     split: SegmentEdgeSplit,
-    protected: &[DelaunayRecoveredFacetTriangle],
-    segment_edges: &BTreeSet<[StableDigest; 2]>,
+    protected: &ProtectedView<'_>,
+    segment_edges: &(impl super::super::facet_delaunay::SegmentEdges + ?Sized),
     constraint_index: u32,
 ) -> Result<CavitySplit, DelaunayFacetRecoveryError> {
     let SegmentEdgeSplit {
@@ -144,13 +145,16 @@ pub(super) fn retriangulated_face_missing(
 pub(super) fn split_and_admit_locally(
     topology: &mut TopologyMutation,
     split: SegmentEdgeSplit,
-    protected: &[DelaunayRecoveredFacetTriangle],
+    protected: &ProtectedView<'_>,
     protected_edges: &[[StableDigest; 2]],
     constraint_index: u32,
     options: crate::cdt::DelaunayInsertionOptions,
     cancellation: &dyn runmat_meshing_core::MeshingCancellationSignal,
 ) -> Result<LocalSplit, DelaunayFacetRecoveryError> {
     let SegmentEdgeSplit { node, edge, .. } = split;
+    // The facet cavities look edges up by binary search.
+    #[cfg(test)]
+    assert!(protected_edges.windows(2).all(|pair| pair[0] < pair[1]));
     let mut split_edge_key = edge;
     split_edge_key.sort_unstable();
     let mut observed = topology.observe_edge_changes();
@@ -167,11 +171,7 @@ pub(super) fn split_and_admit_locally(
         inserted,
         split,
         protected,
-        &protected_edges
-            .iter()
-            .copied()
-            .chain([split_edge_key])
-            .collect(),
+        protected_edges,
         constraint_index,
     )?;
     if removed.is_empty() {
@@ -259,8 +259,8 @@ pub(super) fn split_and_admit_locally(
     let protected_faces = if flips.is_empty() {
         protected_faces
     } else {
-        let mut current = protected.to_vec();
-        apply_protected_facet_splits(&mut [], &mut current, copy_splits(&splits));
+        let mut current = protected.clone();
+        current.apply_splits(&splits);
         let Some(flip_splits) = facet_flip_splits(&observed, &mut current, &flips) else {
             return Ok(LocalSplit::Declined(
                 "a facet-plane flip names a protected triangle that is not recorded".to_owned(),
@@ -414,16 +414,6 @@ pub(super) fn illegal_star_face(
     }
 }
 
-pub(super) fn copy_splits(splits: &[ProtectedFacetSplit]) -> Vec<ProtectedFacetSplit> {
-    splits
-        .iter()
-        .map(|split| ProtectedFacetSplit {
-            source: split.source,
-            children: split.children.clone(),
-        })
-        .collect()
-}
-
 pub(super) fn protected_face_keys(
     protected: &[DelaunayRecoveredFacetTriangle],
 ) -> BTreeSet<[StableDigest; 3]> {
@@ -444,7 +434,7 @@ pub(super) fn protected_face_keys(
 /// in `protected`.
 pub(super) fn facet_flip_splits(
     topology: &TopologyMutation,
-    protected: &mut Vec<DelaunayRecoveredFacetTriangle>,
+    protected: &mut ProtectedView<'_>,
     flips: &[crate::cdt::insertion::FacetFlip],
 ) -> Option<Vec<ProtectedFacetSplit>> {
     let point = |identity: StableDigest| {
@@ -494,7 +484,7 @@ pub(super) fn facet_flip_splits(
                 children: Vec::new(),
             },
         ];
-        apply_protected_facet_splits(&mut [], protected, copy_splits(&applied));
+        protected.apply_splits(&applied);
         records.extend(applied);
     }
     Some(records)

@@ -22,7 +22,7 @@ mod working;
 use crate::cdt::insertion::topology_access::TetrahedralTopology;
 pub(super) use execution::construct_delaunay_facet_recovery;
 use execution::support_edge_exists;
-use protection::{CappedFaces, FacetProtection};
+use protection::{CappedFaces, FacetProtection, ProtectedTriangles, ProtectedView};
 use working::FacetRecoveryWorking;
 
 use cavity::{

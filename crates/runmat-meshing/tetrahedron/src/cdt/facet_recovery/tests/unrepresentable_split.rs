@@ -133,7 +133,7 @@ fn an_unrepresentable_temporary_support_split_declines_to_the_complete_repair() 
         &mut working,
         &pending,
         SupportRefinementContext {
-            protected_triangles: &[],
+            protected_triangles: ProtectedTriangles::from(&[][..]),
             protected_faces: &protected_faces,
             protected_face_set: &protected_face_set,
             protected_edges: &[],

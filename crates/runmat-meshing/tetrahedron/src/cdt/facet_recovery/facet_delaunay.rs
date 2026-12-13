@@ -18,7 +18,8 @@ use runmat_meshing_core::{
     StableDigest,
 };
 
-use super::{DelaunayRecoveredFacetTriangle, PendingSupportTriangle};
+use super::protection::edge_index::{triangle_edges, OrderKey};
+use super::{DelaunayRecoveredFacetTriangle, PendingSupportTriangle, ProtectedView};
 use crate::cdt::insertion::topology_access::TetrahedralTopology;
 
 fn coordinates(topology: &impl TetrahedralTopology, identity: StableDigest) -> Option<[f64; 3]> {
@@ -368,6 +369,7 @@ fn insert_nodes_at(
 
 /// Protected triangles of one facet that a segment split re-triangulates, and their 2D
 /// Bowyer-Watson replacement around the split node.
+#[derive(Debug, PartialEq)]
 pub(super) struct SplitFacetCavity {
     pub(super) sources: Vec<DelaunayRecoveredFacetTriangle>,
     pub(super) children: Vec<DelaunayRecoveredFacetTriangle>,
@@ -386,22 +388,51 @@ pub(super) struct SplitFacetCavity {
 /// star-shaped from the node is left out, and the caller keeps the plain split.
 pub(super) fn segment_split_cavities(
     topology: &impl TetrahedralTopology,
-    protected: &[DelaunayRecoveredFacetTriangle],
+    protected: &ProtectedView<'_>,
     edge: [StableDigest; 2],
     node: StableDigest,
     point: [f64; 3],
     segment_edges: &(impl SegmentEdges + ?Sized),
     maximum: usize,
 ) -> Vec<SplitFacetCavity> {
-    segment_split_cavities_at(
-        &|identity| coordinates(topology, identity),
+    let coordinates = |identity| coordinates(topology, identity);
+    if !protected.is_indexed() {
+        return segment_split_cavities_at(
+            &coordinates,
+            protected,
+            edge,
+            node,
+            point,
+            segment_edges,
+            maximum,
+        );
+    }
+    let cavities = indexed_segment_split_cavities(
+        &coordinates,
         protected,
         edge,
         node,
         point,
         segment_edges,
         maximum,
-    )
+    );
+    #[cfg(test)]
+    {
+        let scanned = segment_split_cavities_at(
+            &coordinates,
+            protected,
+            edge,
+            node,
+            point,
+            segment_edges,
+            maximum,
+        );
+        assert_eq!(
+            cavities, scanned,
+            "indexed split cavities differ from the scan"
+        );
+    }
+    cavities
 }
 
 /// Floating-point prefilter for the exact in-circle test, with a wide relative margin.
@@ -499,19 +530,108 @@ fn segment_split_cavities_at(
         if !bounded || !grew {
             continue;
         }
-        if let Some(children) = fan(
-            coordinates,
-            &local,
-            &cavity,
-            &owners,
-            split_edge,
-            node,
-            point,
-        ) {
-            cavities.push(SplitFacetCavity {
-                sources: cavity.iter().map(|index| local[*index]).collect(),
-                children,
-            });
+        let sources = cavity.iter().map(|index| local[*index]).collect::<Vec<_>>();
+        if let Some(children) = fan(coordinates, &sources, split_edge, node, point) {
+            cavities.push(SplitFacetCavity { sources, children });
+        }
+    }
+    cavities
+}
+
+/// [`segment_split_cavities_at`] through the view's edge index: the cavities grow from the
+/// triangles on `edge` across edge lookups, so the cost follows the cavities and their
+/// neighbors instead of the protected list. A neighbor joins under the same test as the scan
+/// (on the edge, or passing the prefilter and strictly inside the circumcircle), neighbors are
+/// visited in list order, and each cavity lists its triangles in list order, so the result is
+/// the scan's.
+fn indexed_segment_split_cavities(
+    coordinates: &impl Fn(StableDigest) -> Option<[f64; 3]>,
+    protected: &ProtectedView<'_>,
+    edge: [StableDigest; 2],
+    node: StableDigest,
+    point: [f64; 3],
+    segment_edges: &(impl SegmentEdges + ?Sized),
+    maximum: usize,
+) -> Vec<SplitFacetCavity> {
+    let split_edge = sorted_edge(edge[0], edge[1]);
+    let corners_of = |triangle: &DelaunayRecoveredFacetTriangle| {
+        let [Some(a), Some(b), Some(c)] = triangle.node_identities.map(coordinates) else {
+            return None;
+        };
+        Some([a, b, c])
+    };
+    let on_edge = |triangle: &DelaunayRecoveredFacetTriangle| {
+        edge.iter()
+            .all(|endpoint| triangle.node_identities.contains(endpoint))
+    };
+    // The scan's candidates on one edge, in list order.
+    let mut owners_cache =
+        BTreeMap::<[StableDigest; 2], Vec<(OrderKey, DelaunayRecoveredFacetTriangle)>>::new();
+    let mut owners = |shared: [StableDigest; 2]| {
+        owners_cache
+            .entry(shared)
+            .or_insert_with(|| {
+                let mut found = protected
+                    .on_edge(shared)
+                    .into_iter()
+                    .filter(|(_, triangle)| {
+                        on_edge(triangle)
+                            || corners_of(triangle)
+                                .is_some_and(|corners| near_circumcircle(corners, point))
+                    })
+                    .collect::<Vec<_>>();
+                found.sort_by(|first, second| first.0.cmp(&second.0));
+                found
+            })
+            .clone()
+    };
+    let seeds = owners(split_edge)
+        .into_iter()
+        .filter(|(_, triangle)| on_edge(triangle))
+        .collect::<Vec<_>>();
+    let mut assigned = BTreeSet::<OrderKey>::new();
+    let mut cavities = Vec::new();
+    for (seed_key, seed) in seeds {
+        if assigned.contains(&seed_key) {
+            continue;
+        }
+        let mut cavity = BTreeMap::from([(seed_key.clone(), seed)]);
+        let mut queue = vec![seed];
+        let mut bounded = true;
+        while let Some(triangle) = queue.pop() {
+            let [a, b, c] = triangle.node_identities;
+            for (first, second) in [(a, b), (b, c), (c, a)] {
+                let shared = sorted_edge(first, second);
+                if shared == split_edge || segment_edges.contains_edge(&shared) {
+                    continue;
+                }
+                for (key, neighbor) in owners(shared) {
+                    if cavity.contains_key(&key) {
+                        continue;
+                    }
+                    let joins = on_edge(&neighbor)
+                        || corners_of(&neighbor)
+                            .is_some_and(|corners| strictly_inside_circumcircle(corners, point));
+                    if !joins {
+                        continue;
+                    }
+                    cavity.insert(key, neighbor);
+                    queue.push(neighbor);
+                }
+            }
+            if cavity.len() > maximum {
+                bounded = false;
+                break;
+            }
+        }
+        let grew = cavity.values().any(|triangle| !on_edge(triangle));
+        assigned.extend(cavity.keys().cloned());
+        if !bounded || !grew {
+            continue;
+        }
+        let sources = cavity.into_values().collect::<Vec<_>>();
+        if let Some(children) = fan(coordinates, &sources, split_edge, node, point) {
+            cavities.push(SplitFacetCavity { sources, children });
         }
     }
     cavities
@@ -521,16 +641,14 @@ fn segment_split_cavities_at(
 /// triangle would turn against the triangle that owned its boundary edge.
 fn fan(
     coordinates: &impl Fn(StableDigest) -> Option<[f64; 3]>,
-    local: &[DelaunayRecoveredFacetTriangle],
-    cavity: &BTreeSet<usize>,
-    owners: &BTreeMap<[StableDigest; 2], Vec<usize>>,
+    cavity: &[DelaunayRecoveredFacetTriangle],
     split_edge: [StableDigest; 2],
     node: StableDigest,
     point: [f64; 3],
 ) -> Option<Vec<DelaunayRecoveredFacetTriangle>> {
     let mut children = Vec::new();
-    for index in cavity {
-        let [a, b, c] = local[*index].node_identities;
+    for (index, triangle) in cavity.iter().enumerate() {
+        let [a, b, c] = triangle.node_identities;
         let corners = [coordinates(a)?, coordinates(b)?, coordinates(c)?];
         let apex = lift(corners)?;
         let reference = orient3d([corners[0], corners[1], corners[2], apex]).ok()?;
@@ -542,11 +660,11 @@ fn fan(
             if shared == split_edge {
                 continue;
             }
-            let interior = owners.get(&shared).is_some_and(|owners| {
-                owners
-                    .iter()
-                    .any(|owner| owner != index && cavity.contains(owner))
-            });
+            // Another cavity triangle owns this edge: it is inside the cavity.
+            let interior = cavity
+                .iter()
+                .enumerate()
+                .any(|(other, owner)| other != index && triangle_edges(owner).contains(&shared));
             if interior {
                 continue;
             }
@@ -773,5 +891,122 @@ mod tests {
             let nodes = entry.triangle.node_identities;
             nodes.contains(&id(0)) && nodes.contains(&id(1))
         }));
+    }
+
+    /// The edge index finds the cavities of the fixture above without reading the far
+    /// triangles: coordinate lookups stay the same when the protected list grows by 4000
+    /// triangles, the result equals the scan, and both still agree after a split moves the
+    /// fixture's triangles into the view's delta.
+    #[test]
+    fn indexed_split_cavities_equal_the_scan_and_skip_far_triangles() {
+        use crate::cdt::facet_recovery::{FacetProtection, ProtectedTriangles};
+        use std::cell::Cell;
+        use std::collections::HashMap;
+        let fixture = [
+            [0.0, 0.0, 0.0],
+            [4.0, 0.0, 0.0],
+            [2.0, 1.0, 0.0],
+            [1.0, -1.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [4.0, -1.0, 0.0],
+            [-3.0, -6.0, 0.0],
+        ];
+        let far_id = |index: u32| {
+            let mut bytes = [0xEE; 32];
+            bytes[..4].copy_from_slice(&index.to_le_bytes());
+            StableDigest::from_bytes(bytes)
+        };
+        let triangle = |nodes: [u8; 3]| DelaunayRecoveredFacetTriangle {
+            node_identities: nodes.map(id),
+        };
+        let segment_edges = [[0, 1], [1, 2], [2, 0], [1, 5], [0, 6], [6, 3], [3, 5]]
+            .map(|[a, b]| sorted_edge(id(a), id(b)))
+            .into_iter()
+            .collect::<BTreeSet<_>>();
+        let local = [
+            triangle([0, 1, 2]),
+            triangle([1, 0, 3]),
+            triangle([1, 3, 5]),
+            triangle([0, 6, 3]),
+        ];
+        let lookups_for = |far_count: u32| {
+            let mut points = (0..fixture.len() as u8)
+                .map(|index| (id(index), fixture[index as usize]))
+                .collect::<HashMap<_, _>>();
+            let mut protection = FacetProtection::default();
+            for index in 0..far_count {
+                let corner = [1000.0 + f64::from(index), 1000.0, 0.0];
+                let nodes = [0, 1, 2].map(|offset| far_id(3 * index + offset));
+                let shifted = |axis: usize| {
+                    let mut point = corner;
+                    point[axis] += 0.5;
+                    point
+                };
+                for (node, point) in nodes.iter().zip([corner, shifted(0), shifted(1)]) {
+                    points.insert(*node, point);
+                }
+                protection.insert(DelaunayRecoveredFacetTriangle {
+                    node_identities: nodes,
+                });
+                if index == far_count / 2 {
+                    for entry in local {
+                        protection.insert(entry);
+                    }
+                }
+            }
+            if far_count == 0 {
+                for entry in local {
+                    protection.insert(entry);
+                }
+            }
+            let calls = Cell::new(0_usize);
+            let lookup = |identity: StableDigest| {
+                calls.set(calls.get() + 1);
+                points.get(&identity).copied()
+            };
+            let mut view = ProtectedView::new(ProtectedTriangles::indexed(
+                &protection.triangles,
+                &protection.index,
+            ));
+            let run = |view: &ProtectedView<'_>| {
+                let indexed = indexed_segment_split_cavities(
+                    &lookup,
+                    view,
+                    [id(0), id(1)],
+                    id(4),
+                    fixture[4],
+                    &segment_edges,
+                    16,
+                );
+                let before = calls.get();
+                let scanned = segment_split_cavities_at(
+                    &lookup,
+                    view,
+                    [id(0), id(1)],
+                    id(4),
+                    fixture[4],
+                    &segment_edges,
+                    16,
+                );
+                calls.set(before);
+                assert_eq!(indexed, scanned);
+                assert_eq!(indexed.len(), 1);
+                indexed
+            };
+            run(&view);
+            let first = calls.get();
+            // Replace two fixture triangles by equal children: they now come from the delta.
+            view.apply_splits(&[[1, 3, 5], [0, 6, 3]].map(|nodes| {
+                super::super::conforming_split::ProtectedFacetSplit {
+                    source: triangle(nodes),
+                    children: vec![triangle(nodes)],
+                }
+            }));
+            run(&view);
+            first
+        };
+        let small = lookups_for(0);
+        let large = lookups_for(4000);
+        assert_eq!(small, large, "the indexed cavities read far triangles");
     }
 }

@@ -21,7 +21,7 @@ pub(super) struct SegmentEdgePair {
 pub(super) fn split_pair_at_shared_vertex(
     working: &mut super::super::working::FacetRecoveryWorking,
     pair: SegmentEdgePair,
-    protected: &[DelaunayRecoveredFacetTriangle],
+    protected: &ProtectedView<'_>,
     protected_edges: &[[StableDigest; 2]],
     constraint_index: u32,
     work: &mut FacetRecoveryWork<'_>,
@@ -138,7 +138,7 @@ pub(super) fn split_pair_at_shared_vertex(
         let mut trial = topology.cavity_trial();
         let outcome = (|| -> Result<Result<Vec<ProtectedFacetSplit>, String>, DelaunayFacetRecoveryError> {
             let mut observed = trial.observe_edge_changes();
-            let mut protected = protected.to_vec();
+            let mut protected = protected.clone();
             let mut all_splits = Vec::new();
             let mut retriangulated = Vec::new();
             let mut halves = vec![
@@ -265,22 +265,12 @@ pub(super) fn split_pair_at_shared_vertex(
                 if let Err(failure) = observed.replace_cavity(&removed, created) {
                     return Ok(Err(format!("a split replacement was rejected: {failure}")));
                 }
-                apply_protected_facet_splits(
-                    &mut [],
-                    &mut protected,
-                    splits
-                        .iter()
-                        .map(|split| ProtectedFacetSplit {
-                            source: split.source,
-                            children: split.children.clone(),
-                        })
-                        .collect(),
-                );
+                protected.apply_splits(&splits);
                 all_splits.extend(splits);
                 match crate::cdt::insertion::legalize_inserted_nodes_with_facet_flips(
                     &mut observed,
                     &[index],
-                    &protected_face_set(&protected),
+                    &protected_face_set(&protected[..]),
                     &kept_edges,
                     true,
                     insertion,
@@ -312,7 +302,7 @@ pub(super) fn split_pair_at_shared_vertex(
                     Err(failure) => return Ok(Err(format!("link flips failed: {failure}"))),
                 }
             }
-            let protected_faces = protected_face_set(&protected);
+            let protected_faces = protected_face_set(&protected[..]);
             if retriangulated_face_missing(&observed, &retriangulated, &protected_faces) {
                 return Ok(Err(
                     "a re-triangulated facet triangle is not a face after link flips".to_owned(),

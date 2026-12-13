@@ -112,7 +112,10 @@ pub(in crate::cdt) fn construct_delaunay_facet_recovery(
                     suspend(&mut protection, &suspended);
                     let protected_faces = protection.ordered_faces();
                     let context = || SupportRefinementContext {
-                        protected_triangles: &protection.triangles,
+                        protected_triangles: ProtectedTriangles::indexed(
+                            &protection.triangles,
+                            &protection.index,
+                        ),
                         protected_faces: &protected_faces,
                         protected_face_set: &protection.faces,
                         protected_edges: &protected_edges,
@@ -154,7 +157,10 @@ pub(in crate::cdt) fn construct_delaunay_facet_recovery(
                                     match split_segment_encroached_by_support_edge(
                                         &mut working,
                                         &pending_triangle,
-                                        &protection.triangles,
+                                        ProtectedTriangles::indexed(
+                                            &protection.triangles,
+                                            &protection.index,
+                                        ),
                                         &protected_edges,
                                         constraint_index as u32,
                                         &mut work,
@@ -338,7 +344,7 @@ pub(in crate::cdt) fn construct_delaunay_facet_recovery(
                     if let Some(protected_splits) = split_segment_encroached_by_apex(
                         &mut working,
                         &pending_triangle,
-                        &protection.triangles,
+                        ProtectedTriangles::indexed(&protection.triangles, &protection.index),
                         &protected_edges,
                         constraint_index as u32,
                         &mut work,
@@ -380,7 +386,10 @@ pub(in crate::cdt) fn construct_delaunay_facet_recovery(
                     suspend(&mut protection, &interior_suspended);
                     let protected_faces = protection.ordered_faces();
                     let interior_context = || SupportRefinementContext {
-                        protected_triangles: &protection.triangles,
+                        protected_triangles: ProtectedTriangles::indexed(
+                            &protection.triangles,
+                            &protection.index,
+                        ),
                         protected_faces: &protected_faces,
                         protected_face_set: &protection.faces,
                         protected_edges: &protected_edges,
@@ -510,7 +519,7 @@ pub(in crate::cdt) fn construct_delaunay_facet_recovery(
                     if let Some(protected_splits) = split_segment_encroached_by_interior_node(
                         &mut working,
                         &pending_triangle,
-                        &protection.triangles,
+                        ProtectedTriangles::indexed(&protection.triangles, &protection.index),
                         &protected_edges,
                         constraint_index as u32,
                         &mut work,

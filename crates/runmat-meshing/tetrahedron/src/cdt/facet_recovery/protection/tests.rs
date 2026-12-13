@@ -8,6 +8,7 @@ fn triangle(indices: [u8; 3]) -> DelaunayRecoveredFacetTriangle {
 }
 fn check(protection: &FacetProtection, expected: &[DelaunayRecoveredFacetTriangle]) {
     assert_eq!(protection.triangles, expected);
+    assert_eq!(protection.index.triangles(), expected);
     let faces = expected
         .iter()
         .map(|triangle| {
@@ -91,4 +92,36 @@ fn capped_faces_borrow_the_maintained_set_and_restore_it() {
     }
     assert_eq!(protection.faces, before);
     check(&protection, &[kept]);
+}
+
+/// Splitting the same spot again and again exhausts the key gap there; the index relabels and
+/// keeps list order, and a removal takes the last occurrence as the list does.
+#[test]
+fn edge_index_keeps_list_order_through_relabels_and_removals() {
+    let mut protection = FacetProtection::default();
+    let [low, high] = [[1, 2, 3], [7, 8, 9]].map(triangle);
+    protection.insert(low);
+    protection.insert(high);
+    let mut expected = vec![low, high];
+    let mut source = low;
+    for round in 0..120_u8 {
+        let children = [[10, 11, round], [12, 13, round], [14, 15, round]].map(triangle);
+        protection.apply_splits(
+            &mut [],
+            vec![ProtectedFacetSplit {
+                source,
+                children: children.to_vec(),
+            }],
+        );
+        let position = expected.iter().position(|entry| *entry == source).unwrap();
+        expected.splice(position..=position, children);
+        // The middle child is split next, so the gap keeps shrinking at one place.
+        source = children[1];
+        check(&protection, &expected);
+    }
+    let last = expected[expected.len() - 2];
+    assert!(protection.remove(last));
+    let position = expected.iter().rposition(|entry| *entry == last).unwrap();
+    expected.remove(position);
+    check(&protection, &expected);
 }

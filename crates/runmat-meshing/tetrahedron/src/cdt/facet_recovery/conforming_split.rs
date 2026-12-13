@@ -11,7 +11,7 @@ use runmat_meshing_core::{
 use super::{
     cavity::recovered_segments_exist, error, node_index, DelaunayFacetRecoveryError,
     DelaunayFacetRecoveryErrorKind, DelaunayRecoveredFacetTriangle, DelaunaySegmentRecovery,
-    FacetRecoveryWork,
+    FacetRecoveryWork, ProtectedView,
 };
 use crate::cdt::{
     insertion::{
@@ -163,12 +163,12 @@ pub(super) fn try_split_recovered_segment_edge(
 pub(super) fn split_recovered_segment_edge_in_place(
     working: &mut super::working::FacetRecoveryWorking,
     edge: [StableDigest; 2],
-    protected: &[DelaunayRecoveredFacetTriangle],
+    protected: super::ProtectedTriangles<'_>,
     protected_edges: &[[StableDigest; 2]],
     constraint_index: u32,
     work: &mut FacetRecoveryWork<'_>,
 ) -> Result<Option<Vec<ProtectedFacetSplit>>, DelaunayFacetRecoveryError> {
-    let protected = protected.to_vec();
+    let protected = super::ProtectedView::new(protected);
     let protected_edges = protected_edges.to_vec();
     let mut trial_splits = Vec::new();
     // The cascade edits the working topology through committed splits; a declined cascade

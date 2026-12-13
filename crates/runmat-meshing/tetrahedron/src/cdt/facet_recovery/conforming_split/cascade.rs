@@ -10,9 +10,9 @@ pub(super) const MAXIMUM_SPLIT_FACET_CAVITY_TRIANGLES: usize = 64;
 /// One level of an encroachment cascade: the segment edge to split, the protected facet
 /// triangles and segment edges it must keep, its nesting depth and the edge whose split it
 /// serves.
-pub(super) struct EncroachmentCascade {
+pub(super) struct EncroachmentCascade<'a> {
     pub(super) edge: [StableDigest; 2],
-    pub(super) protected: Vec<DelaunayRecoveredFacetTriangle>,
+    pub(super) protected: ProtectedView<'a>,
     pub(super) protected_edges: Vec<[StableDigest; 2]>,
     pub(super) depth: u8,
     pub(super) parent: Option<[StableDigest; 2]>,
@@ -22,7 +22,7 @@ pub(super) struct EncroachmentCascade {
 /// in application order, including those of encroached edges split first.
 pub(super) fn split_with_encroachment_cascade(
     working: &mut super::super::working::FacetRecoveryWorking,
-    cascade: EncroachmentCascade,
+    cascade: EncroachmentCascade<'_>,
     constraint_index: u32,
     work: &mut FacetRecoveryWork<'_>,
     splits: &mut Vec<ProtectedFacetSplit>,
@@ -296,20 +296,10 @@ pub(super) fn split_with_encroachment_cascade(
 pub(super) fn refresh_constraint_views(
     working: &super::super::working::FacetRecoveryWorking,
     applied: &[ProtectedFacetSplit],
-    protected: &mut Vec<DelaunayRecoveredFacetTriangle>,
+    protected: &mut ProtectedView<'_>,
     protected_edges: &mut Vec<[StableDigest; 2]>,
 ) {
-    apply_protected_facet_splits(
-        &mut [],
-        protected,
-        applied
-            .iter()
-            .map(|split| ProtectedFacetSplit {
-                source: split.source,
-                children: split.children.clone(),
-            })
-            .collect(),
-    );
+    protected.apply_splits(applied);
     *protected_edges = working
         .segments
         .iter()

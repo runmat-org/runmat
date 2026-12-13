@@ -3,9 +3,14 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(super) mod edge_index;
+pub(super) use edge_index::{ProtectedEdgeIndex, ProtectedTriangles, ProtectedView};
+
 #[derive(Default)]
 pub(super) struct FacetProtection {
     pub(super) triangles: Vec<DelaunayRecoveredFacetTriangle>,
+    /// Mirrors `triangles` for edge lookups; every change to `triangles` goes through here.
+    pub(super) index: ProtectedEdgeIndex,
     oriented: BTreeMap<[StableDigest; 3], usize>,
     pub(super) faces: BTreeSet<[StableDigest; 3]>,
 }
@@ -13,6 +18,7 @@ impl FacetProtection {
     pub(super) fn insert(&mut self, triangle: DelaunayRecoveredFacetTriangle) {
         if self.insert_key(triangle.node_identities) {
             self.triangles.push(triangle);
+            self.index.push(triangle);
         }
     }
     fn insert_key(&mut self, oriented: [StableDigest; 3]) -> bool {
@@ -54,6 +60,7 @@ impl FacetProtection {
         }
         if let Some(index) = self.triangles.iter().rposition(|entry| *entry == triangle) {
             self.triangles.remove(index);
+            self.index.remove_last(&triangle);
         }
         true
     }
@@ -94,6 +101,9 @@ impl FacetProtection {
                     self.faces.insert(face);
                 }
             }
+        }
+        for split in &splits {
+            self.index.splice_first(&split.source, &split.children);
         }
         conforming_split::apply_protected_facet_splits(facets, &mut self.triangles, splits);
     }

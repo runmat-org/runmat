@@ -17,7 +17,7 @@ use super::{
     },
     error, node_index, segment_error, support_edge_exists, DelaunayFacetRecoveryError,
     DelaunayFacetRecoveryErrorKind, DelaunayFacetSteinerInsertion, DelaunayRecoveredFacetTriangle,
-    DelaunaySegmentRecovery, FacetRecoveryWork,
+    DelaunaySegmentRecovery, FacetRecoveryWork, ProtectedTriangles,
 };
 use crate::cdt::segment_recovery::{
     recover_delaunay_edges_with_local_flips_in_place, recover_temporary_delaunay_segment,
@@ -58,7 +58,7 @@ enum SupportNodeInsertionState {
 }
 
 pub(super) struct SupportRefinementContext<'a> {
-    pub(super) protected_triangles: &'a [DelaunayRecoveredFacetTriangle],
+    pub(super) protected_triangles: ProtectedTriangles<'a>,
     pub(super) protected_faces: &'a [[StableDigest; 3]],
     /// The same faces as `protected_faces`, as the maintained set the in-place steps borrow.
     pub(super) protected_face_set: &'a std::collections::BTreeSet<[StableDigest; 3]>,
@@ -220,7 +220,7 @@ pub(super) fn ensure_support_triangle_edges_in_place(
 pub(super) fn split_segment_encroached_by_support_edge(
     working: &mut super::working::FacetRecoveryWorking,
     pending: &PendingSupportTriangle,
-    protected_triangles: &[DelaunayRecoveredFacetTriangle],
+    protected_triangles: ProtectedTriangles<'_>,
     protected_edges: &[[StableDigest; 2]],
     constraint_index: u32,
     work: &mut FacetRecoveryWork<'_>,
@@ -283,7 +283,7 @@ pub(super) fn split_segment_encroached_by_support_edge(
 pub(super) fn split_segment_encroached_by_apex(
     working: &mut super::working::FacetRecoveryWorking,
     pending: &PendingSupportTriangle,
-    protected_triangles: &[DelaunayRecoveredFacetTriangle],
+    protected_triangles: ProtectedTriangles<'_>,
     protected_edges: &[[StableDigest; 2]],
     constraint_index: u32,
     work: &mut FacetRecoveryWork<'_>,
@@ -319,7 +319,7 @@ pub(super) fn split_segment_encroached_by_apex(
                 Ok(try_split_recovered_segment_edge(
                     source,
                     encroached,
-                    protected_triangles,
+                    &protected_triangles,
                     constraint_index,
                     work,
                 )?
@@ -492,7 +492,7 @@ pub(super) fn ensure_support_triangle_edges(
         let Some(refined) = try_split_recovered_segment_edge(
             recovery,
             conflict,
-            protected_triangles,
+            &protected_triangles,
             constraint_index,
             work,
         )?
@@ -763,7 +763,7 @@ fn interior_split_coordinates(sorted_corners: [[f64; 3]; 3]) -> [f64; 3] {
 pub(super) fn split_segment_encroached_by_interior_node(
     working: &mut super::working::FacetRecoveryWorking,
     pending: &PendingSupportTriangle,
-    protected_triangles: &[DelaunayRecoveredFacetTriangle],
+    protected_triangles: ProtectedTriangles<'_>,
     protected_edges: &[[StableDigest; 2]],
     constraint_index: u32,
     work: &mut FacetRecoveryWork<'_>,
@@ -784,7 +784,7 @@ pub(super) fn split_segment_encroached_by_interior_node(
     };
     let node = interior_split_coordinates([first, second, third]);
     let encroached_faces =
-        super::facet_delaunay::encroached_by_point(working.topology(), protected_triangles, node);
+        super::facet_delaunay::encroached_by_point(working.topology(), &protected_triangles, node);
     let across = protected_edges
         .iter()
         .copied()
@@ -824,7 +824,7 @@ pub(super) fn split_segment_encroached_by_interior_node(
                 Ok(try_split_recovered_segment_edge(
                     source,
                     encroached,
-                    protected_triangles,
+                    &protected_triangles,
                     constraint_index,
                     work,
                 )?
@@ -953,7 +953,7 @@ fn temporary_segment_candidate_rank(refinement_rank: u64, numerator: u64, expone
 fn try_insert_support_node(
     recovery: &mut DelaunaySegmentRecovery,
     node: crate::cdt::DelaunayVolumeNode,
-    protected_triangles: &[DelaunayRecoveredFacetTriangle],
+    protected_triangles: ProtectedTriangles<'_>,
     protected_faces: &[[StableDigest; 3]],
     constraint_index: u32,
     work: &mut FacetRecoveryWork<'_>,
@@ -961,7 +961,7 @@ fn try_insert_support_node(
     let conforming = try_insert_on_protected_facets(
         recovery,
         node,
-        protected_triangles,
+        &protected_triangles,
         constraint_index,
         work,
     )?;
@@ -992,7 +992,7 @@ fn try_insert_support_node(
             let Some(refined) = try_split_recovered_segment_edge(
                 recovery,
                 conflicts[0],
-                protected_triangles,
+                &protected_triangles,
                 constraint_index,
                 work,
             )?
