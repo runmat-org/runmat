@@ -71,6 +71,51 @@ fn check_reads_a_parts_module_imports_from_the_workspace() {
     );
 }
 
+/// A clamp extruded 18 mm about its mid-plane (`symmetric`) with its bore cut through all from
+/// the same mid-plane sketch: an extrude goes one way from its sketch plane, so the bore stops
+/// at the mid-plane and check warns at the cut. Cut both ways (`second = through_all`), or from
+/// the clamp's end face, the bore goes through and check is clean.
+#[test]
+fn check_warns_when_a_through_cut_from_a_mid_plane_sketch_stops_partway() {
+    let clamp = |bore: &str| {
+        format!("part clamp {{\n    sketch s on origin.yz {{\n        l1 = line(start = [-10 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = l1.end, end = [10 mm, 20 mm])\n        l3 = line(start = l2.end, end = [-10 mm, 20 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }}\n    feature body = extrude(profile = sketch.s, distance = 18 mm, symmetric = true)\n{bore}    output clamp = {{ body = feature.bore.body }}\n}}\n")
+    };
+    let mid = "    sketch bore_s on origin.yz {\n        c = circle(center = [0 mm, 10 mm], radius = 4 mm)\n    }\n";
+    let check = |bore: String| {
+        let files: Files = [("/p/clamp.part".to_owned(), clamp(&bore))].into();
+        ok("design.check", json!({ "path": "/p/clamp.part" }), &files)
+    };
+    let warned = |out: &Value| {
+        out["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["code"] == "cad.feature.cut_stops_at_sketch_plane")
+            .cloned()
+    };
+    let one_way = check(format!(
+        "{mid}    feature bore = extrude(profile = sketch.bore_s, through_all = true, mode = cut)\n"
+    ));
+    assert_eq!(one_way["errors"], 0, "{one_way:#}");
+    let w = warned(&one_way).unwrap_or_else(|| panic!("{one_way:#}"));
+    assert_eq!(w["severity"], "warning", "{w:#}");
+    assert_eq!(w["subject"], "feature.bore", "{w:#}");
+    assert!(
+        w["message"].as_str().unwrap().contains("Add `second = through_all` to cut both ways"),
+        "{w:#}"
+    );
+    // Line 12 holds `feature bore = extrude(…)`.
+    assert_eq!(w["range"]["line"], 12, "the warning points at the cut: {w:#}");
+    let both_ways = check(format!(
+        "{mid}    feature bore = extrude(profile = sketch.bore_s, through_all = true, second = through_all, mode = cut)\n"
+    ));
+    assert_eq!(both_ways["errors"], 0, "{both_ways:#}");
+    assert!(warned(&both_ways).is_none(), "{both_ways:#}");
+    let from_face = check("    sketch bore_s on feature.body.face.end {\n        c = circle(center = [0 mm, 10 mm], radius = 4 mm)\n    }\n    feature bore = extrude(profile = sketch.bore_s, through_all = true, mode = cut)\n".to_owned());
+    assert_eq!(from_face["errors"], 0, "{from_face:#}");
+    assert!(warned(&from_face).is_none(), "{from_face:#}");
+}
+
 #[test]
 fn check_reports_the_root_cause_with_the_features_it_failed_and_where() {
     let out = ok(

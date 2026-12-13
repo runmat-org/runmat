@@ -425,6 +425,8 @@ fn check_part(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
         });
     }
     out.diagnostics = cad_diagnostics(path, text, &part.result.diagnostics.diagnostics, &failed);
+    out.diagnostics
+        .extend(cuts_stopping_at_their_sketch_plane(path, text, &part));
     out.inputs = part
         .index
         .inputs
@@ -444,6 +446,66 @@ fn check_part(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
         .insert("regions".into(), part.index.regions.len());
     out.counts
         .insert("published".into(), part.index.publishes.len());
+}
+
+/// A one-way through-all cut extrude whose sketch plane lies inside the body: the cut leaves
+/// material on its start plane (its start face survives in the body), so a bore drilled from a
+/// mid-plane sketch stops at that plane and the body behind it stays solid. An extrude goes one
+/// way from its sketch plane (docs/design/mcad/part/features.md), so the cut is what was written;
+/// the warning names the cut and the two ways to make it go through.
+fn cuts_stopping_at_their_sketch_plane(
+    path: &str,
+    text: &str,
+    part: &runmat_cad_wasm::runtime::RegeneratedPart,
+) -> Vec<DesignDiagnostic> {
+    use runmat_cad::model::feature::{BodyMode, Extent, FeatureKind};
+    use runmat_cad::refs::{EntityName, Role};
+    let locator = Locator::new(text);
+    let start_face_kept = |id: &runmat_cad::ids::FeatureId| {
+        part.result.state.bodies.iter().any(|b| {
+            b.names.faces.iter().flatten().any(|n| {
+                matches!(n, EntityName::Generated(g) if g.feature == *id && g.role == Role::StartCap)
+            })
+        })
+    };
+    part.document
+        .features
+        .iter()
+        .filter(|f| !f.suppressed)
+        .filter(|f| match &f.kind {
+            FeatureKind::Extrude(x) => {
+                matches!(x.mode, BodyMode::Cut { .. })
+                    && x.extent == Extent::ThroughAll
+                    && x.second.is_none()
+                    && x.from.is_sketch_plane()
+            }
+            _ => false,
+        })
+        .filter(|f| start_face_kept(&f.id))
+        .map(|f| {
+            let key = format!("feature.{}", f.id);
+            DesignDiagnostic {
+                id: None,
+                severity: "warning".into(),
+                code: Some("cad.feature.cut_stops_at_sketch_plane".into()),
+                message: format!(
+                    "cut `{}` goes through all one way from its sketch plane, and that plane lies inside the body: the cut stops there and the body behind the plane stays solid. Add `second = through_all` to cut both ways, or sketch the profile on the body's outer face",
+                    f.id
+                ),
+                cause: "root".into(),
+                root: None,
+                subject: Some(key.clone()),
+                failed_features: Vec::new(),
+                range: part.spans.spans.get(&key).map(|s| {
+                    let file = s.file.as_str();
+                    let file = if file.is_empty() { path } else { file };
+                    locator.range(file, s.start as usize, s.end as usize)
+                }),
+                repairs: Vec::new(),
+                file: None,
+            }
+        })
+        .collect()
 }
 
 fn check_assembly(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
