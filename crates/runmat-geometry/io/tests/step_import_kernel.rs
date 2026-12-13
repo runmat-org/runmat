@@ -17,13 +17,9 @@ use std::sync::Arc;
 use runmat_geometry_io::{step_imports, with_step_imports, OcctKernel};
 use runmat_geometry_kernel::op::{Kernel, KernelError, KernelOp};
 
-fn bracket() -> String {
-    std::fs::read_to_string(format!(
-        "{}/../../../docs/simulation/examples/geometry/bracket.step",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .unwrap()
-}
+#[path = "support/step_external_reference.rs"]
+mod support;
+use support::{bracket, with_external_reference, OutsideFile};
 
 fn import(source: &str, digest: &str) -> Result<Vec<usize>, KernelError> {
     let out = OcctKernel::new().execute(
@@ -118,37 +114,6 @@ fn a_changed_file_fails_its_recorded_digest() {
 
 /// A STEP file outside any table, at an absolute path on disk, and the same file named by a
 /// `../` path from the working directory; removed on drop.
-struct OutsideFile {
-    dir: std::path::PathBuf,
-    absolute: String,
-    traversal: String,
-}
-
-impl OutsideFile {
-    fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("runmat-import-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("secret.step");
-        std::fs::write(&file, bracket()).unwrap();
-        let file = std::fs::canonicalize(file).unwrap();
-        let absolute = file.to_string_lossy().into_owned();
-        let cwd = std::env::current_dir().unwrap();
-        let up = "../".repeat(cwd.components().count().saturating_sub(1));
-        let traversal = format!("{up}{}", absolute.trim_start_matches('/'));
-        Self {
-            dir,
-            absolute,
-            traversal,
-        }
-    }
-}
-
-impl Drop for OutsideFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
 fn import_with(kernel: &OcctKernel, source: &str) -> Result<usize, KernelError> {
     let out = kernel.execute(
         &KernelOp::Import {
@@ -231,24 +196,6 @@ fn an_imports_only_kernel_reads_no_filesystem_without_a_table() {
         runmat_geometry_io::ImportSource::StepText(Arc::from(bracket().as_str())),
     );
     assert!(import_with(&kernel, "bracket.step").unwrap() > 0);
-}
-
-/// The bracket with an external reference to `file` (a product definition with an associated
-/// document file), which OCCT's transfer would open from disk.
-fn with_external_reference(file: &str) -> String {
-    let text = bracket();
-    let product = "#1840=PRODUCT_DEFINITION('','',#1842,#1841);";
-    assert!(text.contains(product));
-    let text = text.replace(
-        product,
-        "#1840=PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS('','',#1842,#1841,(#9001));",
-    );
-    let end = text.rfind("ENDSEC;").unwrap();
-    format!(
-        "{}#9000=DOCUMENT_TYPE('');\n#9001=DOCUMENT_FILE('{file}','',$,#9000,'',$);\n{}",
-        &text[..end],
-        &text[end..]
-    )
 }
 
 #[test]

@@ -481,6 +481,11 @@ CadDocument read_step_shape(const std::string& path,
     throw std::runtime_error("OCCT STEP reader produced no STEP model");
   }
   step_model->InternalParameters.ReadSubshapeNames = true;
+  // An import reads only the bytes its caller passed. A file naming other files is refused before
+  // transfer, which would open them from disk relative to `path` (a worker's own disk).
+  if (step_has_external_references(reader.Reader().WS())) {
+    throw std::runtime_error(kStepExternalReferencesRefused);
+  }
   verify_step_source_units(reader.Reader(), bytes, options);
   // STEP declares physical units. Exact imports request a stable millimetre
   // kernel representation to preserve tolerance-scale features; preview imports

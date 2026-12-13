@@ -160,6 +160,13 @@ pub enum GeometryImportError {
     UnresolvedUnits(String),
     #[error("GEOMETRY_IMPORT_CANCELLED: geometry import cancelled")]
     Cancelled,
+    /// The STEP file names other files (external references, such as a DOCUMENT_FILE). An import
+    /// reads only the bytes it was given, so the file is refused and no other file is opened.
+    #[error(
+        "GEOMETRY_EXTERNAL_REFERENCES_REFUSED: the STEP file references other files (external \
+         references); import a STEP file that holds its own shapes"
+    )]
+    ExternalReferences,
 }
 
 pub fn import_geometry(

@@ -769,6 +769,11 @@ fn load_error_mapping_covers_exact_import_failures() {
             "RM.GEOMETRY.LOAD.REVISION_CONFLICT",
             OperationErrorType::Validation,
         ),
+        (
+            GeometryImportError::ExternalReferences,
+            "RM.GEOMETRY.LOAD.EXTERNAL_REFERENCES_REFUSED",
+            OperationErrorType::Input,
+        ),
     ];
     for (source, code, error_type) in cases {
         let error = map_geometry_load_error("/part.brep", source, &context);
@@ -776,6 +781,48 @@ fn load_error_mapping_covers_exact_import_failures() {
         assert_eq!(error.error_type, error_type);
         assert!(!error.retryable);
     }
+}
+
+#[cfg(feature = "occt-native")]
+#[path = "../../../runmat-geometry/io/tests/support/step_external_reference.rs"]
+mod step_external_reference;
+
+// A STEP file that names other files is refused before OCCT's transfer opens them: a study on a
+// cluster worker reads only the bytes it was given, never the worker's disk.
+#[cfg(feature = "occt-native")]
+#[test]
+fn load_op_refuses_step_external_references() {
+    use step_external_reference as support;
+    let outside = support::OutsideFile::new("runtime");
+    for text in [
+        support::with_external_reference(&outside.absolute),
+        support::with_external_reference("secret.step"),
+        support::with_external_document_reference(&outside.absolute),
+    ] {
+        let error = geometry_load_op(
+            "/assembly.step",
+            text.as_bytes(),
+            OperationContext::new(None, None),
+        )
+        .expect_err("a STEP file with external references must be refused");
+        assert_eq!(
+            error.error_code,
+            "RM.GEOMETRY.LOAD.EXTERNAL_REFERENCES_REFUSED"
+        );
+        assert_eq!(error.error_type, OperationErrorType::Input);
+        assert!(
+            error.message.contains("external references"),
+            "{}",
+            error.message
+        );
+    }
+    // The same file without the reference loads.
+    geometry_load_op(
+        "/assembly.step",
+        support::bracket().as_bytes(),
+        OperationContext::new(None, None),
+    )
+    .expect("the bracket loads");
 }
 
 #[test]

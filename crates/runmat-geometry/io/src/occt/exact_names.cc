@@ -3,6 +3,7 @@
 
 #include <TCollection_AsciiString.hxx>
 #include <TCollection_ExtendedString.hxx>
+#include <STEPConstruct_ExternRefs.hxx>
 #include <TDF_ChildIterator.hxx>
 #include <TDF_LabelSequence.hxx>
 #include <TColStd_HSequenceOfExtendedString.hxx>
@@ -91,6 +92,16 @@ void forget_absent_step_names(const TDF_Label& root) {
   for (TDF_Label& label : absent) {
     label.ForgetAttribute(TDataStd_Name::GetID());
   }
+}
+
+const char* const kStepExternalReferencesRefused =
+    "the STEP file references other files (external references); import a STEP file that holds "
+    "its own shapes";
+
+bool step_has_external_references(const Handle(XSControl_WorkSession)& session) {
+  STEPConstruct_ExternRefs extern_refs(session);
+  extern_refs.LoadExternRefs();
+  return extern_refs.NbExternRefs() > 0;
 }
 
 std::string exact_label_name(const TDF_Label& label) {

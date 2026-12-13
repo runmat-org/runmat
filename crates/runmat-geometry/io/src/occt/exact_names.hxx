@@ -4,6 +4,7 @@
 
 #include <TDF_Label.hxx>
 #include <TopoDS_Shape.hxx>
+#include <XSControl_WorkSession.hxx>
 
 #include <functional>
 #include <string>
@@ -71,6 +72,17 @@ bool is_absent_step_name(const std::string& name);
 // Removes absent names (see `is_absent_step_name`) from every label of a document read from
 // STEP, so labels fall back to the generated names unnamed geometry gets.
 void forget_absent_step_names(const TDF_Label& root);
+
+// A STEP file can name other files: external references, such as a product definition's
+// associated DOCUMENT_FILE or an external file identification. OCCT's transfer opens each one
+// from disk by that name, relative to the path the read was given, so a file read from memory
+// could make the process read any file on its disk. Every STEP read calls this between
+// ReadStream and Transfer and refuses the file when it returns true; nothing is opened.
+bool step_has_external_references(const Handle(XSControl_WorkSession)& session);
+
+// The refusal a STEP read raises for a file with external references. Rust maps it to
+// GeometryImportError::ExternalReferences (exchange imports) and KernelError (design imports).
+extern const char* const kStepExternalReferencesRefused;
 
 void append_names(rust::Vec<rust::String>& destination, const std::vector<std::string>& names);
 

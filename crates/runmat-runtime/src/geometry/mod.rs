@@ -1973,6 +1973,11 @@ fn map_geometry_load_error(
             OperationErrorType::Cancelled,
             false,
         ),
+        GeometryImportError::ExternalReferences => (
+            "RM.GEOMETRY.LOAD.EXTERNAL_REFERENCES_REFUSED",
+            OperationErrorType::Input,
+            false,
+        ),
     };
     operation_error(
         GEOMETRY_LOAD_OPERATION,

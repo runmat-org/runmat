@@ -21,6 +21,8 @@ const DEFAULT_LINEAR_DEFLECTION: f64 = 0.01;
 const DEFAULT_ANGULAR_DEFLECTION: f64 = 0.5;
 const IGES_MATERIALIZATION_CHUNK_BYTES: usize = 1024 * 1024;
 const OCCT_IMPORT_CANCELLED_MESSAGE: &str = "OCCT CAD import cancelled";
+/// The bridge's refusal of a STEP file with external references (`kStepExternalReferencesRefused`).
+const STEP_EXTERNAL_REFERENCES_MESSAGE: &str = "references other files (external references)";
 const XCAF_REMAP_CONFLICT_PREFIX: &str = "RUNMAT_XCAF_REMAP|";
 static NATIVE_CAD_BACKEND_USED: AtomicBool = AtomicBool::new(false);
 
@@ -415,6 +417,8 @@ fn occt_bridge_error(operation: &str, err: impl std::fmt::Display) -> GeometryIm
     let message = err.to_string();
     if message.contains(OCCT_IMPORT_CANCELLED_MESSAGE) {
         GeometryImportError::Cancelled
+    } else if message.contains(STEP_EXTERNAL_REFERENCES_MESSAGE) {
+        GeometryImportError::ExternalReferences
     } else {
         GeometryImportError::ParseFailed(format!("{operation}: {message}"))
     }
@@ -429,6 +433,8 @@ fn exact_bridge_error(
         GeometryImportError::RevisionConflict { conflict }
     } else if message.contains(OCCT_IMPORT_CANCELLED_MESSAGE) {
         GeometryImportError::Cancelled
+    } else if message.contains(STEP_EXTERNAL_REFERENCES_MESSAGE) {
+        GeometryImportError::ExternalReferences
     } else if message.contains("exact representation exceeded") {
         GeometryImportError::ExactRepresentationCapacityExceeded {
             limit: options.max_representation_bytes,
