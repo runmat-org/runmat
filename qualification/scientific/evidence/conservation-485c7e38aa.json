@@ -1,0 +1,45 @@
+{
+ "schema_version": 1,
+ "name": "conservation-485c7e38aa",
+ "source_revision": "485c7e38aa",
+ "previous_accepted_revision": "ffb5bf6acb",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/execution/src/lib.rs",
+  "crates/runmat-analysis/execution/src/serial_kernel.rs",
+  "crates/runmat-analysis/execution/src/serial_kernel/host.rs",
+  "crates/runmat-analysis/execution/src/serial_kernel/structural_modal.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/mod.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/modal.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/modal/counted.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/preflight.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/preflight/counted.rs",
+  "crates/runmat-analysis/fea/src/study/mod.rs",
+  "crates/runmat-analysis/fea/src/study/planning.rs",
+  "crates/runmat-analysis/fea/src/study/planning/dynamics.rs",
+  "crates/runmat-core/src/lib.rs",
+  "crates/runmat-core/src/session/fea_browser_budget.rs",
+  "crates/runmat-core/src/session/fea_execution.rs",
+  "crates/runmat-core/src/session/fea_preflight.rs",
+  "crates/runmat-core/src/session/mod.rs",
+  "crates/runmat-core/tests/fea_execution_preflight.rs",
+  "crates/runmat-execution-runner-native/src/analysis_kernel.rs",
+  "crates/runmat-execution-runner-native/src/analysis_kernel/modal.rs",
+  "crates/runmat-execution-runner-native/src/analysis_kernel/modal_browser_tests.rs",
+  "crates/runmat-runtime/src/analysis/mod.rs",
+  "crates/runmat-wasm/src/api/fea_execution.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "485c7e38aa",
+   "host": "local (python, no build)",
+   "method": "git diff ffb5bf6acb 485c7e38aa over the policy input roots: 23 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-485c7e38aa",
+   "revision": "485c7e38aa",
+   "result": "ffb5bf6acb..485c7e38aa. Browser structural modal: shared admission, the native modal kernel moved into the shared serial kernel unchanged, a check-time modal estimate, and serial-host modal execution. Native modal results are unchanged (identical frequencies native vs browser on the same mesh and path). Checks: fmt, clippy -D warnings on core, analysis-execution, runner-native and runtime, FEA lint debt conserved, wasm32 check, modal comparison test, build:types clean. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "ffb5bf6acb..485c7e38aa. Browser structural modal: shared admission, the native modal kernel moved into the shared serial kernel unchanged, a check-time modal estimate, and serial-host modal execution. Native modal results are unchanged (identical frequencies native vs browser on the same mesh and path). Checks: fmt, clippy -D warnings on core, analysis-execution, runner-native and runtime, FEA lint debt conserved, wasm32 check, modal comparison test, build:types clean. The measurements on 1dd596831d stand."
+}
