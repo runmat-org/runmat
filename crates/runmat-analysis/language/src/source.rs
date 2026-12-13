@@ -38,8 +38,8 @@ pub enum GeometryInspectionCapability {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GeometryInspection {
-    /// Extents measured from the already imported preview, in canonical metres.
-    /// Advisory planning evidence only; not an exact meshing bound.
+    /// Extents measured from the already imported preview, in canonical metres. Planning
+    /// evidence and the length scale of omitted mesh sizes; not an exact meshing bound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_extent_m: Option<[f64; 3]>,
     /// Volume, area and sizing spectrum of the same preview, in canonical metres, for the

@@ -94,8 +94,9 @@ pub use request::{
 };
 pub use runmat_geometry_core::{GeometryTolerancePolicy, PersistentEntityId, PersistentEntityKind};
 pub use settings::{
-    production_algorithm_versions, resolve_meshing_request, CrossSectionMeshSettings,
-    MeshingRequestSettings,
+    geometry_scaled_target_edge_length_m, production_algorithm_versions, resolve_mesh_sizes,
+    resolve_meshing_request, CrossSectionMeshSettings, MeshSizes, MeshingRequestSettings,
+    DEFAULT_DEVIATION_PER_TARGET_EDGE, DEFAULT_TARGET_EDGE_PER_DIAGONAL,
 };
 pub use size_controls::{
     size_control_evidence, validate_size_controls, AppliedSizeControl, MeshSizeControl,

@@ -36,8 +36,9 @@ pub enum GeometryDefinitionSource {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImportedGeometryDefinition {
-    /// Derived inspection evidence for advisory planning, not authored geometry
-    /// or part of the exact-kernel materialization wire contract.
+    /// Derived inspection evidence, not authored geometry or part of the exact-kernel
+    /// materialization wire contract. The check sizes omitted mesh settings from it
+    /// (`runmat_meshing_core::resolve_mesh_sizes`) and records the resolved sizes in the mesh.
     #[serde(skip)]
     pub preview_extent_m: Option<[f64; 3]>,
     /// Derived preview volume, area and sizing spectrum for the check-time mesh estimate;

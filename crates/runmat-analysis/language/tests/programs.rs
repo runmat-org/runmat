@@ -819,13 +819,15 @@ mesh volume on geometry.part {{ {body} }}
         assert!(program.is_valid(), "{:#?}", program.diagnostics);
         let settings = &program.meshes.values().next().unwrap().settings;
         let defaults = runmat_meshing_core::MeshingRequestSettings::default();
+        // A constructed geometry has no measured extent at check time.
+        let sizes = runmat_meshing_core::resolve_mesh_sizes(None, None, None);
         assert_eq!(
             settings.target_edge_length_m.canonical_value(),
-            defaults.target_edge_length_m.canonical_value()
+            sizes.target_edge_length_m
         );
         assert_eq!(
             settings.maximum_chordal_deviation_m.canonical_value(),
-            defaults.maximum_chordal_deviation_m.canonical_value()
+            sizes.maximum_chordal_deviation_m
         );
         assert_eq!(
             settings.element_order,
@@ -836,4 +838,49 @@ mesh volume on geometry.part {{ {body} }}
             }
         );
     }
+}
+
+#[test]
+fn omitted_mesh_sizes_scale_with_the_imported_geometry() {
+    let check = |extent_m: [f64; 3], body: &str| {
+        let mut host = TestHost::default().with_geometry("project/geometry/part.step", 8);
+        host = host.with_geometry_extent("project/geometry/part.step", extent_m);
+        let source = format!(
+            r#"
+geometry part {{
+    file = "./geometry/part.step"
+    units = mm
+}}
+mesh volume on geometry.part {{ tetrahedra {{ {body} }} }}
+"#
+        );
+        let program = FeaCompiler::new(&host).check(CheckRequest {
+            modules: ModuleGraphRequest {
+                source_root: LogicalSourcePath::new("project").unwrap(),
+                root: source_module("project/main.fea", &source, 1),
+            },
+        });
+        assert!(program.is_valid(), "{:#?}", program.diagnostics);
+        let settings = &program.meshes.values().next().unwrap().settings;
+        (
+            settings.target_edge_length_m.canonical_value(),
+            settings.maximum_chordal_deviation_m.canonical_value(),
+        )
+    };
+    let (target, deviation) = check([0.09, 0.012, 0.012], "");
+    assert_eq!(target, 0.0046);
+    assert!((deviation - target / 20.0).abs() < 1e-18);
+    // The same shape at ten times the size takes ten times the default sizes.
+    let (large_target, large_deviation) = check([0.9, 0.12, 0.12], "");
+    assert!((large_target - 10.0 * target).abs() < 1e-15);
+    assert!((large_deviation - 10.0 * deviation).abs() < 1e-15);
+    // Authored sizes keep their values; an authored target alone sets the deviation.
+    let (authored_target, authored_deviation) = check(
+        [0.9, 0.12, 0.12],
+        "target_size = 2 mm; maximum_deviation = 0.01 mm",
+    );
+    assert!((authored_target - 0.002).abs() < 1e-15);
+    assert!((authored_deviation - 0.00001).abs() < 1e-18);
+    let (_, target_only_deviation) = check([0.9, 0.12, 0.12], "target_size = 2 mm");
+    assert!((target_only_deviation - 0.0001).abs() < 1e-18);
 }

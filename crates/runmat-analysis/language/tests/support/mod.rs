@@ -87,6 +87,16 @@ impl TestHost {
         )
     }
 
+    /// Sets the measured preview extent of a geometry added before.
+    #[allow(dead_code)]
+    pub fn with_geometry_extent(mut self, path: &str, extent_m: [f64; 3]) -> Self {
+        self.geometries
+            .get_mut(path)
+            .expect("geometry added before its extent")
+            .preview_extent_m = Some(extent_m);
+        self
+    }
+
     pub fn with_geometry_inspection(mut self, path: &str, inspection: GeometryInspection) -> Self {
         self.geometries.insert(path.to_string(), inspection);
         self

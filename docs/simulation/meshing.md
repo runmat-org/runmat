@@ -97,7 +97,7 @@ geometry, generates or resolves the canonical solver mesh, compiles the model, a
 admitted analysis graph.
 
 For a linear mesh, change only `order = linear`. Omit mesh settings when their
-canonical defaults are acceptable; the geometry, mesh, and model bindings
+defaults are acceptable; the geometry, mesh, and model bindings
 remain required. The direct CLI and programmatic API expose a maximum-element admission cap; the
 current `.fea` mesh declaration does not.
 
@@ -130,18 +130,35 @@ identities and implementation choices are recorded as evidence; they are not use
 backends. `maximum_grading_ratio` limits how quickly the requested size may change through adjacent
 regions. Lower values produce smoother transitions and can require more elements.
 
-Every setting has a canonical default, taken from the mesher's request defaults. An omitted setting
-takes its default, and a `mesh` declaration with no element block meshes the solid with linear
-tetrahedra at those defaults:
+Every setting has a default. An omitted setting takes its default, and a `mesh` declaration with
+no element block meshes the solid with linear tetrahedra at those defaults:
 
 | Setting | Default |
 |---|---|
 | `order` | `linear` (shell triangles and beam lines are always linear) |
-| `target_size` | 10 mm |
-| `maximum_deviation` | 0.1 mm |
+| `target_size` | 1/20 of the geometry's bounding-box diagonal, rounded to two significant digits |
+| `maximum_deviation` | 1/20 of the target size in use |
 | `maximum_grading_ratio` | 1.3 |
 | `deterministic_seed` | 0 |
 | `cells_across_gap` | 2 element layers |
+
+The size defaults follow the part. `runmat check` measures the bounding box of the imported or
+design geometry and resolves the omitted sizes from it, so a part ten times larger gets ten times
+the default `target_size` and `maximum_deviation`. The diagonal gives about 20 elements along
+the part's longest dimension; proximity sizing adds element layers across thin walls and narrow
+gaps, so slender and thin parts need no separate correction. For example:
+
+| Geometry | Bounding box | Default `target_size` | Default `maximum_deviation` |
+|---|---|---|---|
+| Drone arm | 90 × 12 × 12 mm | 4.6 mm | 0.23 mm |
+| Rail | 2000 × 100 × 100 mm | 100 mm | 5 mm |
+
+An explicit `target_size` or `maximum_deviation` keeps its exact value. When only `target_size`
+is set, the default `maximum_deviation` is 1/20 of it; when only `maximum_deviation` is set,
+`target_size` still comes from the geometry. Constructed, derived, and generated geometry has no
+measured bounding box at check time, so its default `target_size` is 10 mm and its default
+`maximum_deviation` is 0.5 mm. The check-time memory estimate, run planning, and the mesher all
+use the same resolved sizes.
 
 An explicit setting still passes the usual type, unit, and value checks. A `mesh` declaration
 accepts at most one `tetrahedra`, `triangles`, or `lines` block. `cells_across_gap` and `refine`

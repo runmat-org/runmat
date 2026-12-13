@@ -111,6 +111,70 @@ impl Default for MeshingRequestSettings {
     }
 }
 
+/// The default target edge length as a fraction of the geometry's bounding-box diagonal: about
+/// twenty elements along the diagonal. Proximity sizing adds layers across thin walls and narrow
+/// gaps, so slender parts need no separate correction.
+pub const DEFAULT_TARGET_EDGE_PER_DIAGONAL: f64 = 1.0 / 20.0;
+/// The default maximum chordal deviation as a fraction of the target edge length. A circle of
+/// radius equal to the target edge then takes about ten segments.
+pub const DEFAULT_DEVIATION_PER_TARGET_EDGE: f64 = 1.0 / 20.0;
+
+/// Target edge length and chordal deviation of one mesh, in metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeshSizes {
+    pub target_edge_length_m: f64,
+    pub maximum_chordal_deviation_m: f64,
+}
+
+/// Resolves the mesh sizes from the authored values and the extent of the geometry being meshed.
+///
+/// This is the one place that fills omitted sizes. An authored value keeps its exact meaning.
+/// An omitted target is [`DEFAULT_TARGET_EDGE_PER_DIAGONAL`] of the extent's diagonal, rounded
+/// to two significant digits so small differences in the measured extent leave the mesh
+/// unchanged. An omitted deviation is [`DEFAULT_DEVIATION_PER_TARGET_EDGE`] of the target in
+/// use, authored or derived. Without a usable extent the target falls back to the canonical
+/// [`MeshingRequestSettings::default`] target.
+pub fn resolve_mesh_sizes(
+    authored_target_edge_length_m: Option<f64>,
+    authored_maximum_chordal_deviation_m: Option<f64>,
+    geometry_extent_m: Option<[f64; 3]>,
+) -> MeshSizes {
+    let target_edge_length_m = authored_target_edge_length_m.unwrap_or_else(|| {
+        geometry_extent_m
+            .and_then(geometry_scaled_target_edge_length_m)
+            .unwrap_or_else(|| {
+                MeshingRequestSettings::default()
+                    .target_edge_length_m
+                    .canonical_value()
+            })
+    });
+    MeshSizes {
+        target_edge_length_m,
+        maximum_chordal_deviation_m: authored_maximum_chordal_deviation_m
+            .unwrap_or(target_edge_length_m * DEFAULT_DEVIATION_PER_TARGET_EDGE),
+    }
+}
+
+/// The default target edge of a geometry with the given axis-aligned extent, or `None` when
+/// the extent has no finite positive diagonal.
+pub fn geometry_scaled_target_edge_length_m(extent_m: [f64; 3]) -> Option<f64> {
+    let diagonal = extent_m.iter().map(|x| x * x).sum::<f64>().sqrt();
+    let target = diagonal * DEFAULT_TARGET_EDGE_PER_DIAGONAL;
+    if !(target.is_finite() && target > 0.0) {
+        return None;
+    }
+    // Two significant digits; dividing by an exact power of ten keeps the decimal value.
+    let digits = 1 - target.log10().floor() as i32;
+    let rounded = if digits >= 0 {
+        let scale = 10f64.powi(digits);
+        (target * scale).round() / scale
+    } else {
+        let scale = 10f64.powi(-digits);
+        (target / scale).round() * scale
+    };
+    (rounded.is_finite() && rounded > 0.0).then_some(rounded)
+}
+
 impl MeshingRequestSettings {
     pub fn validate(&self) -> Result<(), MeshingContractError> {
         for (field, value) in [
@@ -272,6 +336,39 @@ mod tests {
             1_000.0
         );
         assert_eq!(request.quality.volume.maximum_metric_edge_length, 1.0);
+    }
+
+    #[test]
+    fn omitted_sizes_scale_with_the_geometry() {
+        let small = resolve_mesh_sizes(None, None, Some([0.09, 0.012, 0.012]));
+        let large = resolve_mesh_sizes(None, None, Some([0.9, 0.12, 0.12]));
+        // Diagonal 91.6 mm: target 4.58 mm rounds to 4.6 mm, deviation 0.23 mm.
+        assert_eq!(small.target_edge_length_m, 0.0046);
+        assert!((small.maximum_chordal_deviation_m - 0.00023).abs() < 1e-15);
+        assert!((large.target_edge_length_m - 10.0 * small.target_edge_length_m).abs() < 1e-15);
+        assert!(
+            (large.maximum_chordal_deviation_m - 10.0 * small.maximum_chordal_deviation_m).abs()
+                < 1e-15
+        );
+        // A 2 m rail with a 100 mm section: diagonal 2.005 m, target 100 mm.
+        let rail = resolve_mesh_sizes(None, None, Some([2.0, 0.1, 0.1]));
+        assert_eq!(rail.target_edge_length_m, 0.1);
+    }
+
+    #[test]
+    fn authored_sizes_keep_their_meaning() {
+        let extent = Some([1.0, 1.0, 1.0]);
+        let both = resolve_mesh_sizes(Some(0.003), Some(0.00002), extent);
+        assert_eq!(both.target_edge_length_m, 0.003);
+        assert_eq!(both.maximum_chordal_deviation_m, 0.00002);
+        let target_only = resolve_mesh_sizes(Some(0.004), None, extent);
+        assert!((target_only.maximum_chordal_deviation_m - 0.0002).abs() < 1e-18);
+        let deviation_only = resolve_mesh_sizes(None, Some(0.0001), extent);
+        assert_eq!(deviation_only.target_edge_length_m, 0.087);
+        assert_eq!(deviation_only.maximum_chordal_deviation_m, 0.0001);
+        let unknown = resolve_mesh_sizes(None, None, None);
+        assert_eq!(unknown.target_edge_length_m, 0.01);
+        assert_eq!(resolve_mesh_sizes(None, None, Some([0.0; 3])), unknown);
     }
 
     #[test]

@@ -62,14 +62,24 @@ fn definition(
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) -> Option<MeshDefinition> {
     let geometry = geometry_reference(bound, declaration, diagnostics)?;
-    let section = geometries.values().any(|definition| {
-        definition.module_path == geometry.module_path
-            && definition.geometry_id == geometry.geometry_id
-            && matches!(
-                definition.source,
-                runmat_geometry_core::GeometryDefinitionSource::CrossSection(_)
-            )
-    });
+    let definition_source = geometries
+        .values()
+        .find(|definition| {
+            definition.module_path == geometry.module_path
+                && definition.geometry_id == geometry.geometry_id
+        })
+        .map(|definition| &definition.source);
+    let section = matches!(
+        definition_source,
+        Some(runmat_geometry_core::GeometryDefinitionSource::CrossSection(_))
+    );
+    // The measured extent of an imported or design geometry sizes the omitted mesh settings.
+    let geometry_extent_m = match definition_source {
+        Some(runmat_geometry_core::GeometryDefinitionSource::Imported(imported)) => {
+            imported.preview_extent_m
+        }
+        _ => None,
+    };
     if section {
         return cross_section_definition(declaration, geometry, diagnostics);
     }
@@ -78,9 +88,9 @@ fn definition(
     reject_unsupported_top_level(declaration, diagnostics);
     reject_unsupported_settings(declaration, header, settings_block, diagnostics);
 
-    // Omitted settings use the canonical mesher defaults; explicit settings still pass the
-    // normal type, duplicate, and value checks. Shell triangles and beam segments are linear;
-    // solids choose their tetrahedral order.
+    // Omitted order, grading and seed use the canonical mesher defaults; explicit settings
+    // still pass the normal type, duplicate, and value checks. Shell triangles and beam
+    // segments are linear; solids choose their tetrahedral order.
     let defaults = MeshingRequestSettings::default();
     let order = if dimension != MeshDimension::Solid {
         Some(ElementOrder::Tet4)
@@ -103,21 +113,27 @@ fn definition(
             }
         })
     };
-    let target_edge_length_m = if assignment(settings_block, "target_size").is_none() {
-        Some(defaults.target_edge_length_m.canonical_value())
-    } else {
-        required_length(declaration, settings_block, "target_size", diagnostics)
+    // Omitted sizes derive from the geometry's extent in the meshing crate's one resolver, so
+    // the check-time estimate, planning and the mesher all read the same resolved settings.
+    // Explicit sizes keep their exact values. `Some(None)` is an authored size that failed
+    // its check.
+    let authored_length = |name: &str, diagnostics: &mut Vec<FeaDiagnostic>| {
+        assignment(settings_block, name)
+            .is_some()
+            .then(|| required_length(declaration, settings_block, name, diagnostics))
     };
-    let maximum_chordal_deviation_m = if assignment(settings_block, "maximum_deviation").is_none() {
-        Some(defaults.maximum_chordal_deviation_m.canonical_value())
-    } else {
-        required_length(
-            declaration,
-            settings_block,
-            "maximum_deviation",
-            diagnostics,
-        )
+    let authored_target = authored_length("target_size", diagnostics);
+    let authored_deviation = authored_length("maximum_deviation", diagnostics);
+    let sizes = match (authored_target, authored_deviation) {
+        (Some(None), _) | (_, Some(None)) => None,
+        (target, deviation) => Some(runmat_meshing_core::resolve_mesh_sizes(
+            target.flatten(),
+            deviation.flatten(),
+            geometry_extent_m,
+        )),
     };
+    let target_edge_length_m = sizes.map(|sizes| sizes.target_edge_length_m);
+    let maximum_chordal_deviation_m = sizes.map(|sizes| sizes.maximum_chordal_deviation_m);
 
     let maximum_grading_ratio = optional_scalar(
         declaration,

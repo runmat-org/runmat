@@ -263,10 +263,9 @@ fn preview_extent_m(asset: &runmat_geometry_core::GeometryAsset) -> Option<[f64;
             max[axis] = max[axis].max(point[axis]);
         }
     }
-    let extent = std::array::from_fn(|axis| (max[axis] - min[axis]) * scale);
-    extent
-        .iter()
-        .all(|x| x.is_finite() && *x > 0.0)
+    let extent: [f64; 3] = std::array::from_fn(|axis| (max[axis] - min[axis]) * scale);
+    // A flat sheet has one zero extent and still sizes its shell mesh.
+    (extent.iter().all(|x| x.is_finite() && *x >= 0.0) && extent.iter().any(|x| *x > 0.0))
         .then_some(extent)
 }
 
@@ -391,6 +390,20 @@ mod preflight_extent_tests {
         assert_eq!(
             super::preview_extent_m(&imported.asset),
             Some([0.01, 0.02, 0.03])
+        );
+        let flat = runmat_geometry_io::import_geometry(
+            "sheet.obj",
+            b"v 0 0 0\nv 10 0 0\nv 0 20 0\nf 1 2 3\n",
+            runmat_geometry_io::GeometryImportOptions {
+                units: runmat_geometry_core::LengthUnit::Millimeter,
+                source_units: Some(runmat_geometry_core::LengthUnit::Millimeter),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            super::preview_extent_m(&flat.asset),
+            Some([0.01, 0.02, 0.0])
         );
         let mut empty = imported.asset;
         empty.surface_meshes.clear();
