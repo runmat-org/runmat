@@ -26,8 +26,7 @@ use super::contract::{
     ResolvedObservationPlanContents, ResolvedObservationPlanIdentity, ResolvedObservationPoint,
     ResolvedObservationTarget,
 };
-use super::history::resolve_history_sample_bounds;
-use super::topology::ObservationTopology;
+use super::{history::resolve_history_sample_bounds, topology::ObservationTopology};
 
 mod projection;
 pub use projection::resolve_observation_plan;
@@ -582,7 +581,7 @@ fn restrict_to_support(
             indices,
             identities,
         } => {
-            let support = resolve(crate::results::field::RecoveredFieldEntityDomain::Nodes)?;
+            let support = resolve(RecoveredFieldEntityDomain::Nodes)?;
             let (indices, identities) = keep(indices, identities, &support);
             ResolvedObservationTarget::Nodes {
                 indices,
@@ -606,8 +605,7 @@ fn restrict_to_support(
             element_indices,
             element_identities,
         } => {
-            let support =
-                resolve(crate::results::field::RecoveredFieldEntityDomain::VolumeElements)?;
+            let support = resolve(RecoveredFieldEntityDomain::VolumeElements)?;
             let (element_indices, element_identities) =
                 keep(element_indices, element_identities, &support);
             ResolvedObservationTarget::Volume {

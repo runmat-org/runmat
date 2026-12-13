@@ -1,5 +1,6 @@
 //! Shared scoped PCG execution, admission, and stopping policy.
 use crate::planning::resource::{LocalExecutionPlan, SolverAdmissionResourcePolicy};
+use crate::{algebra::ScopedSpmvError, contracts::FeaRunError};
 
 pub(crate) const DEFAULT_RELATIVE_TOLERANCE: f64 = 1.0e-8;
 
@@ -41,5 +42,12 @@ impl<'a> ScopedLinearSolveSettings<'a> {
             preparation: None,
             multigrid: crate::solve::shared_sparse::MultigridLayout::SCALAR,
         }
+    }
+}
+
+pub(super) fn scoped_solve_error(error: ScopedSpmvError) -> FeaRunError {
+    match error {
+        ScopedSpmvError::Usage(cause) => FeaRunError::Usage(cause),
+        other => FeaRunError::Solve(other.to_string()),
     }
 }

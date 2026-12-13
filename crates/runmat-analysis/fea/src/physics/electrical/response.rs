@@ -4,6 +4,7 @@ use crate::algebra::{
     NullspaceEliminationEvidence, OperatorRole, RealSparseMatrix,
 };
 use crate::solve::backend::linear_algebra::LinearAlgebraBackend;
+use crate::solve::preconditioner::SpdPreconditionerKind;
 use runmat_analysis_core::StaticElectricalEquation;
 use serde::{Deserialize, Serialize};
 
@@ -294,10 +295,8 @@ pub(super) fn solve(
                 constrained,
                 scale.recip(),
             );
-            let strategy = planned.map_or(
-                crate::solve::preconditioner::SpdPreconditionerKind::Auto,
-                |planned| planned.strategy(),
-            );
+            let strategy =
+                planned.map_or(SpdPreconditionerKind::Auto, |planned| planned.strategy());
             let mut linear_solve = |guess: Option<&[f64]>, tolerance: f64| {
                 let solution = system
                     .with_canonical_system(|numerical| {

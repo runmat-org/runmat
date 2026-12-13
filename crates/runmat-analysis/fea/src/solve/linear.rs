@@ -2,13 +2,13 @@ use serde::{Deserialize, Serialize};
 
 mod admission;
 mod input;
+pub(crate) use input::solve_structural_system_with_settings;
 pub(crate) use input::{solve_structural_system_reusing, StructuralLinearSystemView};
 mod diagnostics;
 mod settings;
 use diagnostics::SuccessfulDiagnostic;
 pub(crate) use diagnostics::{successful_diagnostic_record_count, successful_diagnostics_profile};
-pub(crate) use settings::accelerator_iteration_limit;
-pub(crate) use settings::ScopedLinearSolveSettings;
+pub(crate) use settings::{accelerator_iteration_limit, ScopedLinearSolveSettings};
 
 use admission::{incompatible_system_result, invalid_system_result, rejected_system_result};
 
@@ -166,50 +166,6 @@ pub(crate) fn solve_linear_system_with_execution_admitted(
     )
 }
 
-/// The admitted structural solve with explicit scoped settings: execution plan, admission,
-/// preparation reuse and multigrid layout. An unconstrained operator solves with the settings'
-/// multigrid layout, as the owner path does. A constrained system solves through its affine
-/// reduction with the default tolerance and the scalar layout, as
-/// [`solve_linear_system_with_execution_admitted`] does.
-pub(crate) fn solve_structural_system_with_settings(
-    summary: &AssemblySummary,
-    preconditioner_kind: SpdPreconditionerKind,
-    backend_kind: LinearAlgebraBackendKind,
-    algebra_backend: &dyn LinearAlgebraBackend,
-    initial_guess: Option<&[f64]>,
-    planned_reduced_support: Option<&crate::algebra::SparsePattern>,
-    settings: ScopedLinearSolveSettings<'_>,
-) -> Result<LinearSolveResult, ScopedSpmvError> {
-    if summary.affine_constraint_reduction.is_some() || summary.constraint_matrix.is_some() {
-        let ScopedLinearSolveSettings {
-            plan,
-            admission,
-            preparation,
-            ..
-        } = settings;
-        return solve_linear_system_with_execution_admitted(
-            summary,
-            preconditioner_kind,
-            backend_kind,
-            algebra_backend,
-            initial_guess,
-            plan,
-            admission,
-            planned_reduced_support,
-            preparation,
-        );
-    }
-    input::refuse_nested_or_cancelled(settings.plan)?;
-    solve_operator_system_scoped(
-        &summary.operator,
-        preconditioner_kind,
-        backend_kind,
-        algebra_backend,
-        initial_guess,
-        settings,
-    )
-}
-
 pub(crate) fn solve_operator_system_scoped(
     operator: &AssembledRealSystem,
     preconditioner_kind: SpdPreconditionerKind,
@@ -344,7 +300,7 @@ where
             initial_guess,
             settings,
         )
-        .map_err(|error| NumericalCapacityError::Numerical(scoped_solve_error(error)));
+        .map_err(|error| NumericalCapacityError::Numerical(settings::scoped_solve_error(error)));
     }
     let plan = settings.plan;
     let admission = settings.admission;
@@ -381,13 +337,6 @@ where
         before_factor,
     )
     .await
-}
-
-fn scoped_solve_error(error: ScopedSpmvError) -> FeaRunError {
-    match error {
-        ScopedSpmvError::Usage(cause) => FeaRunError::Usage(cause),
-        other => FeaRunError::Solve(other.to_string()),
-    }
 }
 
 async fn solve_prepared_operator_system_owned<O, F, A>(
