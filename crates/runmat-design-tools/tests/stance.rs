@@ -84,6 +84,13 @@ fn bars_clamped_under_the_body_leave_the_camera_lowest() {
         message.starts_with("camera reaches 10 mm below the contact set's lowest point"),
         "{message}"
     );
+    // 10 mm below plus the 10 mm clearance, and 0.5 mm to spare: 21 mm lower.
+    assert_eq!(
+        s["fix"],
+        json!(["lower skid_left, skid_right 21 mm (longer legs) to give camera 10 mm clearance"]),
+        "{s:#}"
+    );
+    assert!(s["summary"].as_str().unwrap().ends_with(" To stand: lower skid_left, skid_right 21 mm (longer legs) to give camera 10 mm clearance."), "{s:#}");
 }
 
 #[test]
@@ -132,6 +139,8 @@ fn bars_on_legs_carry_the_camera_clear_with_the_centre_of_mass_inside() {
     );
     assert!(near(&stance["ratio"]["y"], 0.9), "{stance:#}");
     assert!(s["summary"].as_str().unwrap().starts_with("Standing on skid_left, skid_right: lowest other component camera, 30 mm above the ground; centre of mass inside the support, 45 mm from its"), "{s:#}");
+    assert!(s.get("fix").is_none(), "{s:#}");
+    assert!(!s["summary"].as_str().unwrap().contains("To stand"), "{s:#}");
 }
 
 #[test]
@@ -153,6 +162,13 @@ fn bars_drawn_in_tip_under_thirty_degrees_and_the_stance_is_not_ok() {
         message.contains("after leaning 28.5° (needs at least 30°)"),
         "{message}"
     );
+    // Tipping at 30° needs 73.8 · tan 30° = 42.6 mm to each side edge, 2.6 mm more than either
+    // has: moving the bars sideways fixes one side and breaks the other, so both go out 4 mm.
+    assert_eq!(
+        s["fix"],
+        json!(["the support is too short along y to tip at 30° each way: extend it 4 mm past its +y edge and 4 mm past its -y edge"]),
+        "{s:#}"
+    );
 }
 
 #[test]
@@ -170,6 +186,19 @@ fn bars_moved_aft_leave_the_centre_of_mass_outside() {
         message.contains("outside the support past its -x edge"),
         "{message}"
     );
+    // Tipping at 30° needs the centre of mass 73.8 · tan 30° = 42.6 mm inside the -x edge,
+    // 55.3 mm more than now. The bars carry 32000 / 440000 of the mass with them, so they move
+    // 55.3 / (1 - 0.073) = 59.7 mm, 61 mm rounded up with 0.5 mm to spare; the +x edge keeps
+    // ample margin.
+    assert_eq!(
+        s["fix"],
+        json!(["move skid_left, skid_right 61 mm toward -x (seat the legs or clamps that hold them 61 mm further toward -x) to bring the centre of mass 42.6 mm inside its -x edge, where it tips at 30°"]),
+        "{s:#}"
+    );
+    // Moved there, the stance is ok.
+    let moved = stance(&rig(30.0, 100.0 - 61.0));
+    assert_eq!(moved["ok"], true, "{moved:#}");
+    assert!(moved.get("fix").is_none(), "{moved:#}");
 }
 
 #[test]

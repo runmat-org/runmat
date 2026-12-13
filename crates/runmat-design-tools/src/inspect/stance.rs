@@ -255,7 +255,8 @@ struct Support {
     margin: f64,
     /// The tip-over angle over the nearest edge, radians, when inside.
     tip: Option<f64>,
-    edges: Vec<(f64, Value)>,
+    /// Each edge's margin, outward normal in the ground plane and row.
+    edges: Vec<(f64, [f64; 2], Value)>,
     least_side: Option<String>,
 }
 
@@ -439,6 +440,7 @@ pub(crate) fn stance(
                 least = least.min(m);
                 edges.push((
                     m,
+                    n,
                     json!({
                         "side": g.side(n),
                         "length_mm": mm(len),
@@ -463,7 +465,7 @@ pub(crate) fn stance(
         let tip = inside.then(|| margin.atan2(height.max(1e-9)));
         let least_side = edges
             .first()
-            .map(|e| e.1["side"].as_str().unwrap_or("").to_owned());
+            .map(|e| e.2["side"].as_str().unwrap_or("").to_owned());
         Support {
             com,
             height,
@@ -551,6 +553,43 @@ pub(crate) fn stance(
     }
     let ok = findings.iter().all(|f| f["severity"] != "error");
 
+    // The moves that make it stand: lower the contact set under a component that reaches the
+    // ground, and move or extend the support where the centre of mass is short of its edge.
+    let mut fixes = Vec::new();
+    if let Some((clear, name)) = &lowest {
+        if *clear * 1000.0 < MIN_CLEARANCE_MM {
+            fixes.push(format!(
+                "lower {} {} mm (longer legs) to give {name} {MIN_CLEARANCE_MM} mm clearance",
+                contact.join(", "),
+                up_mm(MIN_CLEARANCE_MM / 1000.0 - clear)
+            ));
+        }
+    }
+    if let (Some(sp), true) = (&support, outline.len() >= 3 && area > 1e-6) {
+        let contact_mass: f64 = mass
+            .parts
+            .iter()
+            .filter(|p| {
+                contact
+                    .iter()
+                    .any(|c| p.path == *c || p.path.starts_with(&format!("{c}/")))
+            })
+            .filter_map(|p| p.mass)
+            .sum();
+        let share = mass
+            .total
+            .as_ref()
+            .filter(|t| t.mass > 0.0)
+            .map_or(0.0, |t| (contact_mass / t.mass).clamp(0.0, 0.9));
+        fixes.extend(support_fixes(
+            &sp.edges,
+            sp.height,
+            share,
+            &g,
+            &contact.join(", "),
+        ));
+    }
+
     let clearance_text = match &lowest {
         Some((clear, name)) => format!(
             "lowest other component {name}, {} mm above the ground",
@@ -568,8 +607,13 @@ pub(crate) fn stance(
         ),
         Some(sp) => format!("centre of mass {} mm outside the support", mm(-sp.margin)),
     };
+    let fix_text = if fixes.is_empty() {
+        String::new()
+    } else {
+        format!(" To stand: {}.", fixes.join("; "))
+    };
     let summary = format!(
-        "Standing on {}: {clearance_text}; {support_text}; stance {} × {} mm ({a} × {b}) against {} × {} mm overall.",
+        "Standing on {}: {clearance_text}; {support_text}; stance {} × {} mm ({a} × {b}) against {} × {} mm overall.{fix_text}",
         contact.join(", "),
         mm(support_size[0]),
         mm(support_size[1]),
@@ -609,7 +653,7 @@ pub(crate) fn stance(
             "min_margin_mm": support.as_ref().map(|sp| mm(sp.margin)),
             "min_tip_angle_deg": support.as_ref().and_then(|sp| sp.tip.map(deg)),
             "required_tip_angle_deg": MIN_TIP_DEG,
-            "edges": support.map(|sp| sp.edges.into_iter().map(|e| e.1).collect::<Vec<_>>()).unwrap_or_default(),
+            "edges": support.map(|sp| sp.edges.into_iter().map(|e| e.2).collect::<Vec<_>>()).unwrap_or_default(),
         },
         "stance": {
             format!("{a}_mm"): mm(support_size[0]),
@@ -618,10 +662,73 @@ pub(crate) fn stance(
             "ratio": { a.clone(): ratio(support_size[0], overall[0]), b.clone(): ratio(support_size[1], overall[1]) },
         },
     });
+    if !fixes.is_empty() {
+        value["fix"] = json!(fixes);
+    }
     if !notes.is_empty() {
         value["notes"] = json!(notes);
     }
     Ok(value)
+}
+
+/// A length to move, m, as whole mm rounded up with 0.5 mm to spare.
+fn up_mm(v: f64) -> f64 {
+    (v * 1000.0 + 0.5).ceil()
+}
+
+/// Where the support must go for the centre of mass to tip at [`MIN_TIP_DEG`] over every edge:
+/// `height · tan(MIN_TIP_DEG)` inside it. `edges` are the support's (margin, outward normal,
+/// row), `height` the centre of mass's above the ground (m), and `share` the contact set's part
+/// of the mass, which moves with it. Along each ground axis with an edge short of that margin,
+/// moving the contact set toward the short edge fixes it when the opposite edge has margin to
+/// spare; otherwise the support is extended past both edges.
+fn support_fixes(
+    edges: &[(f64, [f64; 2], Value)],
+    height: f64,
+    share: f64,
+    g: &Ground,
+    contact: &str,
+) -> Vec<String> {
+    let need = height.max(0.0) * MIN_TIP_DEG.to_radians().tan();
+    let mut fixes = Vec::new();
+    for k in 0..2 {
+        // The largest shortfall on each side of this axis, measured along it.
+        let mut short = [f64::NEG_INFINITY; 2];
+        for (m, n, _) in edges {
+            let along = n[k].abs();
+            if along < 1e-9 || n[1 - k].abs() > along {
+                continue;
+            }
+            let side = usize::from(n[k] < 0.0);
+            short[side] = short[side].max((need - m) / along);
+        }
+        let name = &g.names[k];
+        let [plus, minus] = short;
+        if plus <= 1e-9 && minus <= 1e-9 {
+            continue;
+        }
+        let (worst, spare, sign) = if plus >= minus {
+            (plus, minus, "+")
+        } else {
+            (minus, plus, "-")
+        };
+        if worst + spare <= 0.0 {
+            let by = up_mm(worst / (1.0 - share));
+            fixes.push(format!(
+                "move {contact} {by} mm toward {sign}{name} (seat the legs or clamps that hold {} {by} mm further toward {sign}{name}) to bring the centre of mass {} mm inside its {sign}{name} edge, where it tips at {MIN_TIP_DEG}°",
+                if contact.contains(", ") { "them" } else { "it" },
+                mm(need)
+            ));
+        } else {
+            let past = |v: f64, s: &str| (v > 1e-9).then(|| format!("{} mm past its {s}{name} edge", up_mm(v)));
+            let parts: Vec<String> = [past(plus, "+"), past(minus, "-")].into_iter().flatten().collect();
+            fixes.push(format!(
+                "the support is too short along {name} to tip at {MIN_TIP_DEG}° each way: extend it {}",
+                parts.join(" and ")
+            ));
+        }
+    }
+    fixes
 }
 
 #[cfg(test)]
