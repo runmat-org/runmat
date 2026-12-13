@@ -33,7 +33,7 @@
     },
     {
       "name": "support.function.part",
-      "match": "(?<![\\w])(?:mate_connector|edges_between|perpendicular|construction|face_fillet|sheet_metal|through_all|coincident|concentric|full_round|horizontal|up_to_next|collinear|symmetric|vertex_of|coradial|diameter|distance|midpoint|parallel|vertical|weldment|body_op|boolean|chamfer|extrude|library|pattern|revolve|surface|tangent|circle|direct|emboss|fillet|import|length|mirror|origin|radius|sketch|thread|angle|curve|draft|equal|frame|limit|piece|plane|point|shell|split|sweep|up_to|axis|hole|line|loft|mold|arc|fix|rib)(?![\\w])"
+      "match": "(?<![\\w])(?:mate_connector|edges_between|perpendicular|construction|fluid_volume|face_fillet|sheet_metal|through_all|coincident|concentric|full_round|horizontal|up_to_next|collinear|symmetric|vertex_of|coradial|diameter|distance|midpoint|parallel|vertical|weldment|body_op|boolean|chamfer|extrude|library|pattern|revolve|surface|tangent|circle|direct|emboss|fillet|import|length|mirror|origin|radius|sketch|thread|angle|curve|draft|equal|frame|limit|piece|plane|point|shell|split|sweep|up_to|axis|hole|line|loft|mold|arc|fix|rib)(?![\\w])"
     },
     {
       "name": "keyword.control.part",
@@ -94,6 +94,7 @@
           "face_fillet",
           "fillet",
           "fix",
+          "fluid_volume",
           "frame",
           "full_round",
           "hole",
