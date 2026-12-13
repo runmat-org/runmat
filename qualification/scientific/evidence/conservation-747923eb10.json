@@ -1,0 +1,33 @@
+{
+ "schema_version": 1,
+ "name": "conservation-747923eb10",
+ "source_revision": "747923eb10",
+ "previous_accepted_revision": "fcc9dea2c8",
+ "changed_scientific_inputs": [
+  "crates/runmat-geometry/io/src/import/mod.rs",
+  "crates/runmat-geometry/io/src/occt/exact_names.cc",
+  "crates/runmat-geometry/io/src/occt/exact_names.hxx",
+  "crates/runmat-geometry/io/src/occt/exact_sweep_loft.cc",
+  "crates/runmat-geometry/io/src/occt/native.rs",
+  "crates/runmat-geometry/io/src/occt/occt_bridge.cc",
+  "crates/runmat-geometry/io/tests/step_external_references.rs",
+  "crates/runmat-geometry/io/tests/step_import_kernel.rs",
+  "crates/runmat-geometry/io/tests/support/step_external_reference.rs",
+  "crates/runmat-runtime/src/geometry/mod.rs",
+  "crates/runmat-runtime/src/geometry/tests.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "747923eb10",
+   "host": "local (python, no build)",
+   "method": "git diff fcc9dea2c8 747923eb10 over the policy input roots: 11 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-747923eb10",
+   "revision": "747923eb10",
+   "result": "fcc9dea2c8..747923eb10. Security: STEP external references refused in the runtime import as in the design kernel. All 65 tracked STEP files import with identical fingerprints before and after; geometry-io lib 131, runtime geometry 123 and analysis::source 28 tests pass; fmt and clippy clean. The cohorts' geometry is unchanged, so the measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "fcc9dea2c8..747923eb10. Security: STEP external references refused in the runtime import as in the design kernel. All 65 tracked STEP files import with identical fingerprints before and after; geometry-io lib 131, runtime geometry 123 and analysis::source 28 tests pass; fmt and clippy clean. The cohorts' geometry is unchanged, so the measurements on 1dd596831d stand."
+}
