@@ -440,3 +440,49 @@ fn without_a_study_range_the_scale_still_follows_the_data() {
     assert_eq!(legend.range_source, ScalarRangeSource::Data);
     assert_eq!((legend.below, legend.above), (None, None));
 }
+
+/// A field scene keeps, per drawn triangle, the solver volume element it came from and each
+/// vertex's undeformed position, so a pick on the deformed shape can name the element and the
+/// reference point it hit.
+#[test]
+fn field_scene_chunks_name_each_triangles_element_and_reference_corners() {
+    let topology = AnalysisRenderTopology {
+        schema_version: "test".into(),
+        source: AnalysisRenderTopologySource::AnalysisMesh,
+        volume_element_count: 8,
+        meshes: vec![AnalysisRenderMesh {
+            mesh_id: "mesh".into(),
+            vertices: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            triangles: vec![[0, 1, 2]],
+            regions: vec![],
+            vertex_volume_node_indices: vec![Some(0), Some(1), Some(2)],
+            triangle_volume_element_indices: vec![Some(7)],
+        }],
+    };
+    let displacement = FieldData::inline(
+        AnalysisFieldLocation::Node,
+        3,
+        vec![0.0, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.1, 0.0],
+        "structural.displacement",
+        "m",
+    );
+    let (scene, _) = scene_from_topology(
+        "run",
+        &topology,
+        Some(&displacement),
+        Some(&displacement),
+        "true",
+        1.0,
+        false,
+    )
+    .unwrap();
+    let chunk = &scene.chunks[0];
+    let source = chunk.field_source.as_deref().expect("field scene source");
+    assert_eq!(source.triangle_elements, vec![Some(7)]);
+    assert_eq!(
+        source.reference_positions,
+        vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
+    );
+    // The drawn vertex moved; its reference did not.
+    assert_eq!(chunk.vertices[1].position, [1.1, 0.0, 0.0]);
+}

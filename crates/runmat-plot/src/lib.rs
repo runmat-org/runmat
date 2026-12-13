@@ -68,12 +68,13 @@ pub use event::{
 pub use geometry_scene::{
     cad_default_material, vertex as geometry_scene_vertex, GeometryScene,
     GeometrySceneAnnotationKind, GeometrySceneAssemblyNode, GeometrySceneCacheKey,
-    GeometrySceneChunk, GeometrySceneCompleteness, GeometrySceneDisplayMode, GeometrySceneOverlay,
-    GeometryScenePickIndex, GeometryScenePickMode, GeometryScenePickRequest,
-    GeometryScenePickResult, GeometryScenePresentation, GeometrySceneProjection,
-    GeometrySceneRegion, GeometrySceneRegionAnnotation, GeometrySceneRegionColor,
-    GeometrySceneRegionSummary, GeometrySceneTopologySelection, GeometrySceneTriangleRange,
-    ViewOverlayItem, ViewOverlayLayer, ViewOverlayPick, CAD_BODY_REGION_TAG,
+    GeometrySceneChunk, GeometrySceneCompleteness, GeometrySceneDisplayMode,
+    GeometrySceneFieldSource, GeometrySceneOverlay, GeometryScenePickIndex, GeometryScenePickMode,
+    GeometryScenePickRequest, GeometryScenePickResult, GeometryScenePresentation,
+    GeometrySceneProjection, GeometrySceneRegion, GeometrySceneRegionAnnotation,
+    GeometrySceneRegionColor, GeometrySceneRegionSummary, GeometrySceneTopologySelection,
+    GeometrySceneTriangleRange, ViewOverlayItem, ViewOverlayLayer, ViewOverlayPick,
+    CAD_BODY_REGION_TAG,
 };
 pub use plots::{
     project_figure_for_persistence, AreaPlot, AxesGridCell, ContourFillPlot, ContourPlot, Figure,

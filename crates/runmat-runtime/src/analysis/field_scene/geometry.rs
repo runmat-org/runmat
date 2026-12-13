@@ -4,6 +4,7 @@ use super::bodies::{
 };
 use super::regions::RegionDraw;
 use super::*;
+use runmat_plot::GeometrySceneFieldSource;
 #[cfg(test)]
 pub(super) fn scene_from_topology(
     run_id: &str,
@@ -120,6 +121,12 @@ pub(super) fn scene_from_topology_with_stats(
                 group.triangles.chunks(MAX_TRIANGLES_PER_TILE).enumerate()
             {
                 let mut vertices = Vec::with_capacity(triangles.len() * 3);
+                // The solver mesh behind each drawn triangle, so a pick names its volume element
+                // and the undeformed point it hit.
+                let mut source = GeometrySceneFieldSource {
+                    triangle_elements: Vec::with_capacity(triangles.len()),
+                    reference_positions: Vec::with_capacity(triangles.len() * 3),
+                };
                 for &triangle_index in triangles {
                     let triangle = &mesh.triangles[triangle_index];
                     let positions = triangle.map(|index| mesh.vertices.get(index as usize));
@@ -130,6 +137,14 @@ pub(super) fn scene_from_topology_with_stats(
                         ));
                     };
                     let positions = [a, b, c].map(|position| cast_position(*position));
+                    source.reference_positions.extend(positions);
+                    source.triangle_elements.push(
+                        mesh.triangle_volume_element_indices
+                            .get(triangle_index)
+                            .copied()
+                            .flatten()
+                            .and_then(|element| u32::try_from(element).ok()),
+                    );
                     let deformed = [0, 1, 2].map(|corner| {
                         let node = mesh
                             .vertex_volume_node_indices
@@ -172,7 +187,9 @@ pub(super) fn scene_from_topology_with_stats(
                     triangle_count += 1;
                 }
                 vertex_count += vertices.len();
-                chunks.push(group.chunk(mesh, batch_index, vertices));
+                let mut chunk = group.chunk(mesh, batch_index, vertices);
+                chunk.field_source = Some(std::sync::Arc::new(source));
+                chunks.push(chunk);
             }
         }
     }

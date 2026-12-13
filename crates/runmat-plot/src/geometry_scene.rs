@@ -16,6 +16,8 @@ mod edge_stroke;
 #[cfg(test)]
 mod highlight_tests;
 #[cfg(test)]
+mod pick_field_source_tests;
+#[cfg(test)]
 mod dimension_tests;
 mod instances;
 mod paint;
@@ -757,6 +759,20 @@ pub struct GeometrySceneChunk {
     /// A face pick takes this chunk only where no other chunk lies under the cursor: a CAD
     /// view's translucent datum planes, drawn through the body, leave its faces to the click.
     pub pick_last: bool,
+    /// Where a field scene's triangles came from in the solver mesh, so a pick can name the
+    /// volume element and the undeformed point it hit. Unset for every other scene.
+    pub field_source: Option<std::sync::Arc<GeometrySceneFieldSource>>,
+}
+
+/// The solver mesh behind a field scene chunk's triangles. Picking reads it; drawing ignores it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct GeometrySceneFieldSource {
+    /// Per triangle, in index order: the zero-based index into the run's stored solver mesh
+    /// volume elements, or `None` where the surface triangle names none.
+    pub triangle_elements: Vec<Option<u32>>,
+    /// Per vertex: the undeformed position in the solver mesh's frame, in metres. A deformed
+    /// scene draws displaced vertices; this keeps where each one sits on the reference mesh.
+    pub reference_positions: Vec<[f32; 3]>,
 }
 
 impl GeometrySceneChunk {
@@ -802,6 +818,7 @@ impl GeometrySceneChunk {
             instances: Vec::new(),
             lod_pixels: None,
             pick_last: false,
+            field_source: None,
         }
     }
 
@@ -829,6 +846,7 @@ impl GeometrySceneChunk {
             instances: Vec::new(),
             lod_pixels: None,
             pick_last: false,
+            field_source: None,
         }
     }
 
