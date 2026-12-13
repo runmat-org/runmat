@@ -1,0 +1,36 @@
+{
+ "schema_version": 1,
+ "name": "conservation-04a8139af3",
+ "source_revision": "04a8139af3",
+ "previous_accepted_revision": "de911108e3",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/execution/src/transport.rs",
+  "crates/runmat-execution-runner-native/src/exact_meshing_root.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_study_root.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_study_root/contract.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_sweep_root/contract.rs",
+  "crates/runmat-execution-runner-native/src/exact_structural_sweep_root/mod.rs",
+  "crates/runmat-execution-runner-native/src/geometry_meshing_root.rs",
+  "crates/runmat-execution-runner-native/src/lib.rs",
+  "crates/runmat-execution-runner-native/src/structural_study_root.rs",
+  "crates/runmat-execution-runner-native/src/structural_study_root_tests.rs",
+  "crates/runmat-execution/src/executable/envelope.rs",
+  "crates/runmat-execution/src/executable/mod.rs",
+  "crates/runmat-execution/src/lib.rs",
+  "crates/runmat-execution/src/wire_bytes.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "04a8139af3",
+   "host": "local (python, no build)",
+   "method": "git diff de911108e3 04a8139af3 over the policy input roots: 14 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-04a8139af3",
+   "revision": "04a8139af3",
+   "result": "de911108e3..04a8139af3. Lets studies whose compiled programs exceed 48 KiB (cantilever-impact's signal generator) decode; contract decode bounds only. Checks: fmt, clippy -D warnings on runmat-execution, analysis-execution, runner-native; runmat-execution lib; fea response_spectrum; runner-native structural_study_root. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "de911108e3..04a8139af3. Lets studies whose compiled programs exceed 48 KiB (cantilever-impact's signal generator) decode; contract decode bounds only. Checks: fmt, clippy -D warnings on runmat-execution, analysis-execution, runner-native; runmat-execution lib; fea response_spectrum; runner-native structural_study_root. The measurements on 1dd596831d stand."
+}
