@@ -10,7 +10,7 @@ The finished plate is 60 mm square and 5 mm thick, with a center bore for the mo
 
 ## 1. Start the file
 
-Run New Part in the Desktop, or create `motor_plate.part` in the project folder. Every design file starts with the language version and the standard library version, then one `part` block named after the file:
+Run New Part in the Desktop, or create `motor_plate.part` in the project folder. A part file holds one `part` block named after the file. Each step's snippet below is checked as a file of its own, so its block takes that snippet's file name; in your project, the block stays `motor_plate`:
 
 ```part file=empty_plate.part
 part empty_plate {
