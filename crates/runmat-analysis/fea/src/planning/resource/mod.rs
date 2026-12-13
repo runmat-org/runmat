@@ -233,10 +233,11 @@ pub use local_execution::{
 };
 pub use modal::{
     build_structural_modal_resource_plan, build_structural_modal_resource_plan_from_compilation,
-    build_structural_modal_resource_plan_selecting, recorded_modal_solve_path,
-    structural_modal_receipt_payload_bytes_upper_bound,
+    build_structural_modal_resource_plan_selecting, estimate_modal_solid_from_counts,
+    recorded_modal_solve_path, structural_modal_receipt_payload_bytes_upper_bound,
     structural_modal_result_output_resource_facts,
-    structural_modal_result_payload_bytes_upper_bound, StructuralModalResourcePlanningInput,
+    structural_modal_result_payload_bytes_upper_bound, CountedModalSolidEstimate,
+    StructuralModalResourcePlanningInput,
 };
 mod acoustic_frequency_assembly;
 pub use acoustic_frequency_assembly::build_acoustic_frequency_assembly_resource_plan;

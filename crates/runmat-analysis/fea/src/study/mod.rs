@@ -17,6 +17,7 @@ mod maxwell_planning;
 mod maxwell_product;
 mod nonlinear_product;
 mod planning;
+pub(crate) use planning::modal_search_policy;
 mod product;
 mod thermal_planning;
 mod thermal_product;

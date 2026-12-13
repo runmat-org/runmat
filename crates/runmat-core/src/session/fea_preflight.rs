@@ -2,14 +2,18 @@
 //! No geometry materialization, solver mesh, assembly, or numerical solve occurs here.
 //!
 //! The check estimates the solver mesh from the imported preview's measure and the mesh
-//! settings, then the static solid plan's memory from those counts, so a study too large for
-//! its target is refused with numbers before Run instead of after meshing.
+//! settings, then the memory of the solid plan the study runs (static or modal) from those
+//! counts, so a study too large for its target is refused with numbers before Run instead of
+//! after meshing. Browser admission here and in serial preparation is one function,
+//! [`browser_solve`].
 use super::fea_browser_budget::{BrowserResourceLimit, BrowserResourceTerm};
 use super::CheckedFeaSessionSource;
 use runmat_analysis_fea::planning::operations::{
     estimate_static_solid_operations_from_counts, FeaOperationEstimate,
 };
-use runmat_analysis_fea::planning::resource::estimate_static_solid_from_counts;
+use runmat_analysis_fea::planning::resource::{
+    estimate_modal_solid_from_counts, estimate_static_solid_from_counts,
+};
 use runmat_geometry_core::GeometryDefinitionSource;
 use runmat_meshing_core::{
     estimate_solid_mesh_size, MeshDimension, MeshingRequestSettings, SolidMeshCounts,
@@ -35,8 +39,8 @@ pub struct FeaExecutionPreflight {
 pub struct FeaCheckEstimate {
     pub element_count: u64,
     pub node_count: u64,
-    /// Resident bytes of the static multigrid plan with the prepared mesh; absent for studies
-    /// other than one linear static solid step.
+    /// Resident bytes of the browser's plan with the prepared mesh (the static multigrid plan
+    /// or the modal LOBPCG plan); absent for studies the browser does not run.
     pub memory_bytes: Option<u64>,
     /// Scratch bytes of the same plan.
     pub scratch_bytes: Option<u64>,
@@ -97,6 +101,72 @@ impl FeaCheckEstimate {
     }
 }
 
+/// Why a simulation group runs in the desktop app.
+pub(super) const GROUP_DESKTOP_REASON: &str = "Run simulation groups in the desktop app.";
+/// Why a study with assessment functions runs in the desktop app.
+pub(super) const ASSESSMENT_FUNCTION_DESKTOP_REASON: &str =
+    "Run simulations with assessment functions in the desktop app.";
+/// Why a study of another simulation type runs in the desktop app.
+pub(super) const SIMULATION_TYPE_DESKTOP_REASON: &str =
+    "Run this simulation type in the desktop app.";
+
+/// The solve the browser's serial host runs for a study.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BrowserSolve {
+    /// One linear static structural step.
+    LinearStatic,
+    /// One structural modal extraction step.
+    Modal,
+}
+
+/// Browser admission of a study's assessments, shared by the check and by Run.
+pub(super) fn assessment_desktop_reason(
+    assessments: &[runmat_analysis_core::AuthoredAssessment],
+) -> Option<&'static str> {
+    assessments
+        .iter()
+        .any(|assessment| {
+            matches!(
+                assessment.rule,
+                runmat_analysis_core::AssessmentRule::Function { .. }
+            )
+        })
+        .then_some(ASSESSMENT_FUNCTION_DESKTOP_REASON)
+}
+
+/// Browser admission of a realized study, shared by the check and by Run: the solve the serial
+/// host runs, or why the study runs in the desktop app. The browser runs one structural step,
+/// linear static or modal extraction, on imported or constructed geometry.
+pub(super) fn browser_solve(
+    steps: &[runmat_analysis_core::ProcedureStep],
+    geometry: &GeometryDefinitionSource,
+) -> Result<BrowserSolve, &'static str> {
+    use runmat_analysis_core::{AnalysisProcedure, PhysicsFamily};
+    if !matches!(
+        geometry,
+        GeometryDefinitionSource::Imported(_) | GeometryDefinitionSource::Constructed(_)
+    ) {
+        return Err(SIMULATION_TYPE_DESKTOP_REASON);
+    }
+    match steps {
+        [step] if step.family == PhysicsFamily::Structural => match step.procedure {
+            AnalysisProcedure::Static => Ok(BrowserSolve::LinearStatic),
+            AnalysisProcedure::ModalExtraction => Ok(BrowserSolve::Modal),
+            _ => Err(SIMULATION_TYPE_DESKTOP_REASON),
+        },
+        _ => Err(SIMULATION_TYPE_DESKTOP_REASON),
+    }
+}
+
+/// The planning policy the browser plans a study's workloads with.
+pub(super) fn browser_planning_policy() -> runmat_analysis_fea::study::StructuralStudyPlanningPolicy
+{
+    runmat_analysis_fea::study::StructuralStudyPlanningPolicy {
+        backend: runmat_analysis_fea::ComputeBackend::Cpu,
+        numerics: runmat_analysis_fea::study::StructuralNumericalPlanningPolicy::production(),
+    }
+}
+
 impl CheckedFeaSessionSource {
     pub fn fea_execution_preflight(&self) -> Result<FeaExecutionPreflight, String> {
         let root = self.resolve_root(None).map_err(|e| e.to_string())?;
@@ -104,7 +174,7 @@ impl CheckedFeaSessionSource {
             return Ok(FeaExecutionPreflight {
                 estimate: None,
                 browser_supported: false,
-                desktop_reason: Some("Run simulation groups in the desktop app."),
+                desktop_reason: Some(GROUP_DESKTOP_REASON),
             });
         };
         let measure = match &resolved.geometry.source {
@@ -124,48 +194,41 @@ impl CheckedFeaSessionSource {
                 static_solid_operations: operations.then_some((counts, curved_share)),
             })
         };
-        if resolved.study.assessments.iter().any(|a| {
-            matches!(
-                a.rule,
-                runmat_analysis_core::AssessmentRule::Function { .. }
-            )
-        }) {
+        if let Some(reason) = assessment_desktop_reason(&resolved.study.assessments) {
             return Ok(FeaExecutionPreflight {
                 estimate: element_estimate(None, u64::MAX, false),
                 browser_supported: false,
-                desktop_reason: Some(
-                    "Run simulations with assessment functions in the desktop app.",
-                ),
+                desktop_reason: Some(reason),
             });
         }
         let realized = resolved
             .study
             .realize_with_models(&resolved.models, &resolved.geometry, &[])
             .map_err(|e| e.to_string())?;
-        let supported = realized.sequence.steps.len() == 1
-            && realized.sequence.steps.iter().all(|step| {
-                step.family == runmat_analysis_core::PhysicsFamily::Structural
-                    && step.procedure == runmat_analysis_core::AnalysisProcedure::Static
-            })
-            && matches!(
-                resolved.geometry.source,
-                GeometryDefinitionSource::Imported(_) | GeometryDefinitionSource::Constructed(_)
-            );
-        let authored = realized
-            .sequence
-            .steps
+        let steps = &realized.sequence.steps;
+        let solve = browser_solve(steps, &resolved.geometry.source);
+        let authored = steps
             .iter()
             .map(|step| step.accuracy.resources.resident_byte_budget())
             .min()
             .unwrap_or(u64::MAX);
-        let memory = counts
-            .filter(|_| supported)
-            .and_then(|counts| estimate_static_solid_from_counts(counts).ok())
-            .map(|plan| (plan.memory_bytes, plan.scratch_bytes));
+        // The estimate of the plan the browser solves: the static multigrid plan, or the modal
+        // LOBPCG plan; each is the path a constrained budget selects.
+        let memory = counts.and_then(|counts| match (solve, steps.as_slice()) {
+            (Ok(BrowserSolve::LinearStatic), _) => estimate_static_solid_from_counts(counts)
+                .ok()
+                .map(|plan| (plan.memory_bytes, plan.scratch_bytes)),
+            (Ok(BrowserSolve::Modal), [step]) => {
+                estimate_modal_solid_from_counts(counts, step, browser_planning_policy())
+                    .ok()
+                    .map(|plan| (plan.memory_bytes, plan.scratch_bytes))
+            }
+            _ => None,
+        });
         Ok(FeaExecutionPreflight {
-            estimate: element_estimate(memory, authored, supported),
-            browser_supported: supported,
-            desktop_reason: (!supported).then_some("Run this simulation type in the desktop app."),
+            estimate: element_estimate(memory, authored, solve == Ok(BrowserSolve::LinearStatic)),
+            browser_supported: solve.is_ok(),
+            desktop_reason: solve.err(),
         })
     }
 }

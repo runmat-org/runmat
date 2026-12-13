@@ -30,6 +30,8 @@ const FIXED_WORKER_SCRATCH_BYTES: u64 = 8 * 1024 * 1024;
 mod accelerator;
 use accelerator::modal_accelerator_requirements;
 mod arithmetic;
+mod counted;
+pub use counted::{estimate_modal_solid_from_counts, CountedModalSolidEstimate};
 mod energy;
 mod observations;
 pub(super) mod output;

@@ -76,7 +76,7 @@ mod fea_execution;
 mod fea_geometry_program;
 pub use fea_execution::{
     FeaGeometryExecutionHost, FeaStudyPreparationError, PreparedSerialFeaExecutionError,
-    PreparedSerialFeaStudy,
+    PreparedSerialFeaStudy, SerialFeaNumericalResult,
 };
 pub use fea_geometry_program::FeaStudyGeometryPreviewProgram;
 pub use fea_source::CheckedFeaSessionSource;

@@ -268,6 +268,19 @@ fn prestressed_modal_template(
     Ok(template)
 }
 
+/// The requested mode count and convergence policy a standalone modal step plans with: the
+/// same values [`modal_workload`] puts in its workload, available before any mesh exists.
+pub(crate) fn modal_search_policy(
+    step: &ProcedureStep,
+    policy: StructuralStudyPlanningPolicy,
+) -> Result<(usize, ModalConvergencePolicy), StructuralStudyPlanningError> {
+    let truncation = modal_truncation(step, policy)?;
+    Ok((
+        truncation.requested_mode_count(),
+        modal_convergence(step, policy)?,
+    ))
+}
+
 fn modal_truncation(
     step: &ProcedureStep,
     policy: StructuralStudyPlanningPolicy,

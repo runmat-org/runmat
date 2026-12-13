@@ -19,6 +19,7 @@ use crate::ComputeBackend;
 use super::CompiledAnalysisStudy;
 
 mod dynamics;
+pub(crate) use dynamics::modal_search_policy;
 mod initial_fields;
 #[cfg(test)]
 mod tests;

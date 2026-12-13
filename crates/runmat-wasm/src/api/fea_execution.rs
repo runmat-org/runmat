@@ -575,18 +575,13 @@ impl RunMatWasm {
             .ok_or_else(|| js_error("Invalid numerical execution response."))?;
             context.check().await?;
             ensure_not_cancelled(&cancellation)?;
-            let numerical: runmat_runtime::analysis::StructuralStudySequenceNumericalResult =
+            let numerical: runmat_core::SerialFeaNumericalResult =
                 serde_json::from_str(&json).map_err(|e| js_error(&e.to_string()))?;
             let recover_step = StudyStep::Recover.span();
             let outputs = study.compiled.outputs.len();
-            let result = recover_step.in_scope(|| runmat_runtime::analysis::StructuralStudyResult::new(
-                study.compiled,
-                study.mesh,
-                study.evidence,
-                study.workloads,
-                runmat_runtime::analysis::StructuralStudyNumericalResult::LinearSequence(numerical),
-            ))
-            .map_err(|e| js_error(&e))?;
+            let result = recover_step
+                .in_scope(|| study.complete(numerical))
+                .map_err(|e| js_error(&e))?;
             trace::finish(&recover_step, &trace::outputs_result(outputs));
             drop(recover_step);
             // Frozen source inputs have finished their job. Result I/O uses the
@@ -811,8 +806,8 @@ async fn execute_prepared_fea_study_local(
             runmat_execution_artifact::object::ObjectInventoryLimits::admitted(available_memory),
         )
         .map_err(|e| js_error(&e.to_string()))?;
-        let result = study
-            .execute_with_capacity(
+        let numerical = study
+            .execute_numerical_with_capacity(
                 &mut host,
                 &mut store,
                 &|| js_sys::Date::now() as u64,
@@ -832,14 +827,6 @@ async fn execute_prepared_fea_study_local(
                 }
                 js_error(&error.to_string())
             })?;
-
-        let runmat_runtime::analysis::StructuralStudyNumericalResult::LinearSequence(numerical) =
-            result.into_parts().4
-        else {
-            return Err(js_error(
-                "Unexpected numerical procedure returned by serial host.",
-            ));
-        };
         serde_json::to_string(&numerical).map_err(|e| js_error(&e.to_string()))
     };
     let mut future = std::pin::pin!(future);

@@ -715,9 +715,10 @@ pub use nonlinear_field_recovery::{
 
 mod serial_kernel;
 pub use serial_kernel::{
-    execute_serial_structural_sequence, execute_serial_structural_sequence_with_capacity,
-    execute_state_publication_kernel, execute_structural_linear_kernel, SerialAnalysisHost,
-    SerialAnalysisServices, SerialStructuralAnalysisKernel,
+    execute_serial_structural_modal_with_capacity, execute_serial_structural_sequence,
+    execute_serial_structural_sequence_with_capacity, execute_state_publication_kernel,
+    execute_structural_linear_kernel, execute_structural_modal_kernel, SerialAnalysisHost,
+    SerialAnalysisServices, SerialStructuralAnalysisKernel, StructuralModalSolve,
 };
 
 /// Source-bound artifact authority shared by checked-source execution hosts.

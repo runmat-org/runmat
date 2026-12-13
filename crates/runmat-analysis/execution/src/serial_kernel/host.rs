@@ -141,6 +141,7 @@ impl SerialAnalysisHost {
             host.workload.kind,
             runmat_analysis_fea::execution::AnalysisWorkKind::Solve
                 | runmat_analysis_fea::execution::AnalysisWorkKind::PublishState
+                | runmat_analysis_fea::execution::AnalysisWorkKind::ExtractStructuralModes
         ) {
             return Err(AnalysisBridgeError::Invalid(
                 "This procedure requires another execution host.".into(),
@@ -352,4 +353,42 @@ pub async fn execute_serial_structural_sequence_with_capacity<S: CacheImport + C
         coordinator.complete_metered_state_wave(store, state_wave, responses, attempts)?;
     }
     coordinator.finish()
+}
+
+/// Runs one standalone modal extraction on the serial host: the task the native placement
+/// prepares from the same preparation, executed by the shared modal kernel and imported by the
+/// same importer. `capacity` admits the preparation work before the task is prepared.
+pub async fn execute_serial_structural_modal_with_capacity<S: CacheImport + CacheExport>(
+    preparation: StructuralModalTaskPreparation,
+    store: &mut S,
+    host: &mut SerialAnalysisHost,
+    clock: &dyn Fn() -> u64,
+    cancelled: &dyn Fn() -> bool,
+    capacity: Option<&dyn AsyncCapacityOwner>,
+) -> AnalysisBridgeResult<ImportedStructuralModalResult> {
+    if cancelled() {
+        return Err(AnalysisBridgeError::Invalid("Simulation stopped.".into()));
+    }
+    if let Some(capacity) = capacity {
+        let work = runmat_analysis_fea::structural_linear_preparation_work_upper_bound(
+            preparation.workload.model(),
+            Some(&preparation.mesh),
+        )?;
+        capacity.ensure_capacity(work).await.map_err(|cause| {
+            AnalysisBridgeError::FeaRun(runmat_analysis_fea::FeaRunError::Usage(cause))
+        })?;
+    }
+    let limits = preparation.inventory_limits;
+    let prepared = prepare_structural_modal_task(preparation)?;
+    let (response, _) = host
+        .execute_with_capacity(
+            &prepared.host,
+            &prepared.program,
+            &prepared.inputs,
+            &prepared.resource_plan,
+            store,
+            SerialAnalysisServices { clock, capacity },
+        )
+        .await?;
+    import_structural_modal_result(store, response, &prepared, limits)
 }

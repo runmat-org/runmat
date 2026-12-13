@@ -11,7 +11,6 @@ use runmat_analysis_execution::{
     decode_prepared_structural_modal_response_spectrum_direction_request,
     decode_prepared_structural_modal_response_spectrum_direction_result,
     decode_prepared_structural_modal_response_spectrum_workload,
-    decode_prepared_structural_modal_workload,
     decode_prepared_structural_random_response_assembly_request,
     decode_prepared_structural_random_response_interval_request,
     decode_prepared_structural_random_response_interval_result,
@@ -31,7 +30,7 @@ use runmat_analysis_fea::execution::{
     ObservationPartitionEvaluationRequest, ObservationPartitionReductionRequest,
     ResultPublicationRequest, SemanticStatePublicationSource, StructuralBucklingNumericalReceipt,
     StructuralFrequencySolverPlan, StructuralFrequencyStateInputs, StructuralFrequencyWorkload,
-    StructuralLinearWorkload, StructuralLinearWorkloadResult, StructuralModalNumericalReceipt,
+    StructuralLinearWorkload, StructuralLinearWorkloadResult,
     StructuralModalResponseSpectrumNumericalReceipt, StructuralModalResponseSpectrumSolverResult,
     StructuralRandomResponseNumericalReceipt, StructuralRandomResponseSolverResult,
     StructuralTransientBlockRequest, StructuralTransientCheckpoint,
@@ -59,34 +58,31 @@ use runmat_analysis_fea::planning::resource::{
     structural_frequency_receipt_payload_bytes_upper_bound,
     structural_frequency_recovery_payload_bytes_upper_bound,
     structural_frequency_result_payload_bytes_upper_bound,
-    structural_modal_receipt_payload_bytes_upper_bound,
     structural_modal_response_spectrum_assembly_payload_bytes_upper_bound,
     structural_modal_response_spectrum_direction_payload_bytes_upper_bound,
     structural_modal_response_spectrum_receipt_payload_bytes_upper_bound,
-    structural_modal_result_output_resource_facts,
     structural_random_response_assembly_payload_bytes_upper_bound,
     structural_random_response_interval_payload_bytes_upper_bound,
     structural_random_response_receipt_payload_bytes_upper_bound, validate_resource_usage_evidence,
     FeaResourceDemand, FeaResourcePhase, FeaResourcePlan, ObservationPartitionResourcePlanning,
     ObservationPartitionSourceWorkspace, PreparedPhaseResourceFacts,
-    PreparedStructuralBucklingResourceFacts, PreparedStructuralModalResourceFacts,
-    ResourceUsageEvidence, StructuralFrequencyRecoveryResourceInput,
+    PreparedStructuralBucklingResourceFacts, ResourceUsageEvidence,
+    StructuralFrequencyRecoveryResourceInput,
 };
-use runmat_analysis_fea::post::fields::{
-    structural_observable_field_definitions, take_structural_observable_fields,
-};
+use runmat_analysis_fea::post::fields::take_structural_observable_fields;
 use runmat_analysis_fea::post::recover_constraint_group_observable_fields;
 use runmat_analysis_fea::results::accuracy::AccuracyArtifact;
 use runmat_analysis_fea::results::field::{
     canonical_field_partitions, RecoveredFieldArtifact, RecoveredFieldPartitionSet,
     StructuralRecoveredFieldTopology,
 };
+#[cfg(test)]
+use runmat_analysis_fea::results::observation::ObservationLimits;
 use runmat_analysis_fea::results::observation::{
     evaluate_structural_observation_partition,
     evaluate_structural_observation_partition_accelerated, reduce_observation_partitions,
-    ObservationArtifact, ObservationArtifactInput, ObservationLimits,
-    ObservationPartitionContribution, ObservationPartitionPlan, ObservationResult,
-    StructuralObservationAccelerationInput,
+    ObservationArtifact, ObservationArtifactInput, ObservationPartitionContribution,
+    ObservationPartitionPlan, ObservationResult, StructuralObservationAccelerationInput,
 };
 use runmat_analysis_fea::results::publication::PublishedAnalysisResult;
 use runmat_meshing_core::{CanonicalMeshingContract, SolverMeshArtifact};
@@ -107,6 +103,8 @@ mod history_finalization;
 mod magnetostatic;
 mod maxwell_harmonic;
 mod modal;
+#[cfg(test)]
+mod modal_browser_tests;
 #[cfg(test)]
 mod modal_tests;
 mod nonlinear_block;

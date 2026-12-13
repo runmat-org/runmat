@@ -18,6 +18,7 @@ mod backend;
 mod compilation;
 mod counted;
 pub use compilation::build_structural_resource_plan_from_compilation;
+pub(in crate::planning::resource) use counted::{counted_solid_operator, CountedSolidOperator};
 pub use counted::{estimate_static_solid_from_counts, CountedStaticSolidEstimate};
 mod linearization;
 mod solve_workspace;

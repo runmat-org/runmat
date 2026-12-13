@@ -220,7 +220,7 @@ pub struct StructuralStudyTransientNumericalResult {
     pub numerical_receipt: runmat_analysis_fea::execution::StructuralTransientNumericalReceipt,
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct StructuralStudyModalNumericalResult {
     pub frozen_project_digest: Option<runmat_execution::Digest>,
     pub step_id: ProcedureStepId,

@@ -2,16 +2,17 @@
 //! the shared authoring, meshing, numerical and publication owners retain meaning.
 use super::CheckedFeaSessionSource;
 use runmat_analysis_execution::{
+    execute_serial_structural_modal_with_capacity,
     execute_serial_structural_sequence_with_capacity, AsyncCapacityOwner, GeometryProviderProfile,
     PreparedGeometryMaterializationProgram, PreparedGeometrySource, SerialAnalysisHost,
-    StructuralSequencePreparation,
+    StructuralModalTaskPreparation, StructuralSequencePreparation,
 };
 use runmat_analysis_fea::{
-    execution::{StructuralStudyWorkloads, DEFAULT_ANALYSIS_CHUNK_BYTES},
-    planning::resource::{FeaResourcePlan, LocalExecutionPlan},
+    execution::{StructuralModalWorkload, StructuralStudyWorkloads, DEFAULT_ANALYSIS_CHUNK_BYTES},
+    planning::resource::{FeaResourcePlan, LocalExecutionPlan, ModalSolveSelection},
     study::{
         compile_analysis_study, plan_structural_study, AnalysisStudyCompilationInput,
-        CompiledAnalysisStudy, StructuralNumericalPlanningPolicy, StructuralStudyPlanningPolicy,
+        CompiledAnalysisStudy,
     },
 };
 use runmat_execution::{Digest, ProgramRevision};
@@ -20,8 +21,9 @@ use runmat_execution_artifact::{
 };
 use runmat_meshing_core::{MeshingEvidence, MeshingRequestSettings, SolverMeshArtifact};
 use runmat_runtime::analysis::{
-    ResolvedFeaRoot, StructuralStudyNumericalResult, StructuralStudyResult,
-    StructuralStudySequenceNumericalResult, StructuralStudyStepNumericalResult,
+    ResolvedFeaRoot, StructuralStudyModalNumericalResult, StructuralStudyNumericalResult,
+    StructuralStudyResult, StructuralStudySequenceNumericalResult,
+    StructuralStudyStepNumericalResult,
 };
 use std::{collections::BTreeSet, future::Future};
 
@@ -129,37 +131,25 @@ impl CheckedFeaSessionSource {
         authority: &str,
         worker_budget_bytes: Option<u64>,
     ) -> Result<PreparedSerialFeaStudy, FeaStudyPreparationError> {
+        // The same admission the check reports (`fea_execution_preflight`).
         let ResolvedFeaRoot::Study(resolved) =
             self.resolve_root(None).map_err(|e| e.to_string())?
         else {
             return Err(FeaStudyPreparationError::RequiresDesktop(
-                "Run this simulation group in the desktop app.",
+                super::fea_preflight::GROUP_DESKTOP_REASON,
             ));
         };
-        if resolved.study.assessments.iter().any(|assessment| {
-            matches!(
-                assessment.rule,
-                runmat_analysis_core::AssessmentRule::Function { .. }
-            )
-        }) {
-            return Err(FeaStudyPreparationError::RequiresDesktop(
-                "Run simulations with assessment functions in the desktop app.",
-            ));
+        if let Some(reason) =
+            super::fea_preflight::assessment_desktop_reason(&resolved.study.assessments)
+        {
+            return Err(FeaStudyPreparationError::RequiresDesktop(reason));
         }
         let realized = resolved
             .study
             .realize_with_models(&resolved.models, &resolved.geometry, &[])
             .map_err(|e| e.to_string())?;
-        if realized.sequence.steps.len() != 1
-            || realized.sequence.steps.iter().any(|step| {
-                step.family != runmat_analysis_core::PhysicsFamily::Structural
-                    || step.procedure != runmat_analysis_core::AnalysisProcedure::Static
-            })
-        {
-            return Err(FeaStudyPreparationError::RequiresDesktop(
-                "Run this type of simulation in the desktop app.",
-            ));
-        }
+        super::fea_preflight::browser_solve(&realized.sequence.steps, &resolved.geometry.source)
+            .map_err(FeaStudyPreparationError::RequiresDesktop)?;
         let revision = self.program_revision()?;
         let access = runmat_analysis_execution::checked_fea_artifact_access(authority);
         let super::fea_geometry_program::SerialGeometryProgram {
@@ -223,14 +213,9 @@ impl CheckedFeaSessionSource {
                 mesh: &geometry.mesh,
             })
             .map_err(|e| e.to_string())?;
-            let workloads = plan_structural_study(
-                &compiled,
-                StructuralStudyPlanningPolicy {
-                    backend: runmat_analysis_fea::ComputeBackend::Cpu,
-                    numerics: StructuralNumericalPlanningPolicy::production(),
-                },
-            )
-            .map_err(|e| e.to_string())?;
+            let workloads =
+                plan_structural_study(&compiled, super::fea_preflight::browser_planning_policy())
+                    .map_err(|e| e.to_string())?;
             Ok::<_, String>((compiled, workloads))
         })?;
         let frozen_project_digest = self
@@ -250,8 +235,8 @@ impl CheckedFeaSessionSource {
         )
         .instrument(assemble_step.clone())
         .await?;
-        // The browser runs static structural studies on solid meshes: three displacement
-        // unknowns per node.
+        // The browser runs static and modal structural studies on solid meshes: three
+        // displacement unknowns per node.
         trace::finish(
             &assemble_step,
             &trace::dof_result(3 * geometry.mesh.topology.nodes.len() as u64),
@@ -347,6 +332,30 @@ async fn plan_admitted_solve(
     inputs: SolvePlanInputs<'_>,
     machine_memory_bytes: Option<u64>,
 ) -> Result<FeaResourcePlan, FeaStudyPreparationError> {
+    if let StructuralStudyWorkloads::StructuralModal { workload } = inputs.workloads {
+        let work = runmat_analysis_fea::structural_linear_preparation_work_upper_bound(
+            workload.model(),
+            Some(inputs.mesh),
+        )
+        .map_err(|error| {
+            preparation_bridge_error(runmat_analysis_execution::AnalysisBridgeError::FeaRun(
+                error,
+            ))
+        })?;
+        host.ensure_preparation_capacity(work)
+            .await
+            .map_err(FeaStudyPreparationError::Admission)?;
+        let prepared = runmat_analysis_execution::prepare_structural_modal_task(modal_preparation(
+            workload,
+            &inputs,
+            Placement {
+                local_execution: LocalExecutionPlan::serial(),
+                machine_memory_bytes,
+            },
+        ))
+        .map_err(preparation_bridge_error)?;
+        return Ok(prepared.resource_plan);
+    }
     let preparation = sequence_preparation(
         inputs.workloads,
         inputs.mesh,
@@ -396,6 +405,31 @@ fn preparation_bridge_error(
 struct Placement {
     local_execution: LocalExecutionPlan,
     machine_memory_bytes: Option<u64>,
+}
+/// The modal task the native placement prepares, placed on the serial host: the plan chooses
+/// its path within the placement's memory, as `analysis_placement` does natively.
+fn modal_preparation(
+    workload: &StructuralModalWorkload,
+    inputs: &SolvePlanInputs<'_>,
+    placement: Placement,
+) -> StructuralModalTaskPreparation {
+    StructuralModalTaskPreparation {
+        local_execution: placement.local_execution,
+        authored_study_digest: inputs.authored_study_digest,
+        frozen_project_digest: inputs.frozen_project_digest,
+        program_revision: inputs.revision.clone(),
+        artifact_access: inputs.access.clone(),
+        workload: workload.clone(),
+        mesh: inputs.mesh.clone(),
+        prestress_state: None,
+        chunk_bytes: DEFAULT_ANALYSIS_CHUNK_BYTES,
+        inventory_limits: ObjectInventoryLimits::default(),
+        required_capabilities: BTreeSet::new(),
+        accelerator_requests: Vec::new(),
+        solve_selection: ModalSolveSelection::WithinCeiling {
+            machine_memory_bytes: placement.machine_memory_bytes,
+        },
+    }
 }
 fn sequence_preparation(
     workloads: &StructuralStudyWorkloads,
@@ -497,6 +531,18 @@ impl PreparedSerialFeaStudy {
         &self,
         local_execution: LocalExecutionPlan,
     ) -> Result<FeaResourcePlan, String> {
+        if let StructuralStudyWorkloads::StructuralModal { workload } = &self.workloads {
+            return runmat_analysis_execution::prepare_structural_modal_task(modal_preparation(
+                workload,
+                &self.plan_inputs(),
+                Placement {
+                    local_execution,
+                    machine_memory_bytes: self.machine_memory_bytes,
+                },
+            ))
+            .map(|prepared| prepared.resource_plan)
+            .map_err(|e| e.to_string());
+        }
         let preparation = sequence_preparation(
             &self.workloads,
             &self.mesh,
@@ -542,18 +588,27 @@ impl PreparedSerialFeaStudy {
         cancelled: &dyn Fn() -> bool,
         capacity: Option<&dyn AsyncCapacityOwner>,
     ) -> Result<StructuralStudyResult, PreparedSerialFeaExecutionError> {
-        let sequence = sequence_preparation(
-            &self.workloads,
-            &self.mesh,
-            self.revision,
-            self.artifact_access,
-            self.authored_study_digest,
-            self.frozen_project_digest,
-            Placement {
-                local_execution: LocalExecutionPlan::serial(),
-                machine_memory_bytes: self.machine_memory_bytes,
-            },
-        )?;
+        let numerical = self
+            .execute_numerical_with_capacity(host, store, clock, cancelled, capacity)
+            .await?;
+        self.complete(numerical)
+            .map_err(PreparedSerialFeaExecutionError::Result)
+    }
+
+    /// Solves the study on the serial host and returns its numerical result, the part an owned
+    /// worker sends back to the session that prepared the study.
+    pub async fn execute_numerical_with_capacity(
+        &self,
+        host: &mut SerialAnalysisHost,
+        store: &mut MemoryObjectStore,
+        clock: &dyn Fn() -> u64,
+        cancelled: &dyn Fn() -> bool,
+        capacity: Option<&dyn AsyncCapacityOwner>,
+    ) -> Result<SerialFeaNumericalResult, PreparedSerialFeaExecutionError> {
+        let placement = Placement {
+            local_execution: LocalExecutionPlan::serial(),
+            machine_memory_bytes: self.machine_memory_bytes,
+        };
         runmat_analysis_fea::progress::emit_phase(
             "fea.run",
             runmat_analysis_fea::FeaProgressPhase::Solve,
@@ -562,10 +617,60 @@ impl PreparedSerialFeaStudy {
             None,
             None,
         );
-        let completed = execute_serial_structural_sequence_with_capacity(
-            sequence, store, host, clock, cancelled, capacity,
-        )
-        .await?;
+        let numerical =
+            if let StructuralStudyWorkloads::StructuralModal { workload } = &self.workloads {
+                let completed = execute_serial_structural_modal_with_capacity(
+                    modal_preparation(workload, &self.plan_inputs(), placement),
+                    store,
+                    host,
+                    clock,
+                    cancelled,
+                    capacity,
+                )
+                .await?;
+                SerialFeaNumericalResult::StructuralModal(Box::new(
+                    StructuralStudyModalNumericalResult {
+                        frozen_project_digest: self.frozen_project_digest,
+                        step_id: workload.step_id().clone(),
+                        result: completed.result,
+                        numerical_receipt: completed.numerical_receipt,
+                    },
+                ))
+            } else {
+                let sequence = sequence_preparation(
+                    &self.workloads,
+                    &self.mesh,
+                    self.revision.clone(),
+                    self.artifact_access.clone(),
+                    self.authored_study_digest,
+                    self.frozen_project_digest,
+                    placement,
+                )?;
+                let completed = execute_serial_structural_sequence_with_capacity(
+                    sequence, store, host, clock, cancelled, capacity,
+                )
+                .await?;
+                SerialFeaNumericalResult::LinearSequence(StructuralStudySequenceNumericalResult {
+                    frozen_project_digest: self.frozen_project_digest,
+                    effective_memory_ceiling_bytes: self.machine_memory_bytes,
+                    steps: completed
+                        .steps
+                        .into_iter()
+                        .map(|step| StructuralStudyStepNumericalResult {
+                            step_id: step.step_id,
+                            solver_result_identity: step.result_identity,
+                            result: step.result,
+                            numerical_receipt: step.numerical_receipt,
+                            static_solve_path: Some(step.static_solve_path),
+                        })
+                        .collect(),
+                    states: completed
+                        .states
+                        .into_iter()
+                        .map(|state| state.state)
+                        .collect(),
+                })
+            };
         runmat_analysis_fea::progress::emit_phase(
             "fea.run",
             runmat_analysis_fea::FeaProgressPhase::Solve,
@@ -574,36 +679,37 @@ impl PreparedSerialFeaStudy {
             Some(1),
             Some(1),
         );
-        let numerical = StructuralStudyNumericalResult::LinearSequence(
-            StructuralStudySequenceNumericalResult {
-                frozen_project_digest: self.frozen_project_digest,
-                effective_memory_ceiling_bytes: self.machine_memory_bytes,
-                steps: completed
-                    .steps
-                    .into_iter()
-                    .map(|step| StructuralStudyStepNumericalResult {
-                        step_id: step.step_id,
-                        solver_result_identity: step.result_identity,
-                        result: step.result,
-                        numerical_receipt: step.numerical_receipt,
-                        static_solve_path: Some(step.static_solve_path),
-                    })
-                    .collect(),
-                states: completed
-                    .states
-                    .into_iter()
-                    .map(|state| state.state)
-                    .collect(),
-            },
-        );
+        Ok(numerical)
+    }
+
+    /// The completed study from its numerical result.
+    pub fn complete(
+        self,
+        numerical: SerialFeaNumericalResult,
+    ) -> Result<StructuralStudyResult, String> {
         StructuralStudyResult::new(
             self.compiled,
             self.mesh,
             self.evidence,
             self.workloads,
-            numerical,
+            numerical.into(),
         )
-        .map_err(PreparedSerialFeaExecutionError::Result)
+    }
+}
+
+/// The numerical result of a serial study: what an owned worker returns as text.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "procedure", content = "result", rename_all = "snake_case")]
+pub enum SerialFeaNumericalResult {
+    LinearSequence(StructuralStudySequenceNumericalResult),
+    StructuralModal(Box<StructuralStudyModalNumericalResult>),
+}
+impl From<SerialFeaNumericalResult> for StructuralStudyNumericalResult {
+    fn from(numerical: SerialFeaNumericalResult) -> Self {
+        match numerical {
+            SerialFeaNumericalResult::LinearSequence(result) => Self::LinearSequence(result),
+            SerialFeaNumericalResult::StructuralModal(result) => Self::StructuralModal(result),
+        }
     }
 }
 

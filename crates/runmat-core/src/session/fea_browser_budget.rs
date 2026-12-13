@@ -129,6 +129,17 @@ impl BrowserResourceLimit {
                     maximum_bytes: maximum,
                 }
             }),
+            // Neither modal path fits. The refusal names the LOBPCG plan, the path the
+            // planner falls back to when the factorization does not fit.
+            ResourcePlanningError::ModalSolveCeiling {
+                lobpcg_resident_bytes,
+                maximum,
+                ..
+            } => Some(Self {
+                term: BrowserResourceTerm::SolveMemory,
+                required_bytes: Some(lobpcg_resident_bytes),
+                maximum_bytes: maximum,
+            }),
             ResourcePlanningError::MemoryBudget {
                 required_memory_bytes,
                 available_memory_bytes,

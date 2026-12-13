@@ -8,8 +8,10 @@ use runmat_analysis_fea::{
     run_linear_static_with_prepared_constraint_plan, LinearStaticSolveOptions,
 };
 use runmat_meshing_core::{CanonicalMeshingContract, SolverMeshArtifact};
-mod structural_linear;
 mod state_publication;
+mod structural_linear;
+mod structural_modal;
+pub use structural_modal::{execute_structural_modal_kernel, StructuralModalSolve};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SerialStructuralAnalysisKernel;
@@ -21,6 +23,13 @@ impl AnalysisKernel for SerialStructuralAnalysisKernel {
         match invocation.kind {
             AnalysisWorkKind::Solve => structural_linear::execute(invocation),
             AnalysisWorkKind::PublishState => state_publication::execute(invocation),
+            // One thread: the serial host's solve runs where it is called.
+            AnalysisWorkKind::ExtractStructuralModes => {
+                structural_modal::execute_structural_modal_kernel(
+                    invocation,
+                    |_, solve| Ok(solve()),
+                )
+            }
             _ => Err(AnalysisBridgeError::Invalid(
                 "This task requires an execution kernel not provided by this host.".into(),
             )),
@@ -110,6 +119,6 @@ fn constraint_plan_manifest_identity(
 
 mod host;
 pub use host::{
-    execute_serial_structural_sequence, execute_serial_structural_sequence_with_capacity,
-    SerialAnalysisHost, SerialAnalysisServices,
+    execute_serial_structural_modal_with_capacity, execute_serial_structural_sequence,
+    execute_serial_structural_sequence_with_capacity, SerialAnalysisHost, SerialAnalysisServices,
 };

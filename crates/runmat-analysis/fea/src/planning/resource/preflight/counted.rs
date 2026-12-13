@@ -48,10 +48,28 @@ pub struct CountedStaticSolidEstimate {
     pub scratch_bytes: u64,
 }
 
-/// Bounds a linear static solid's multigrid plan from mesh counts, serial execution.
-pub fn estimate_static_solid_from_counts(
+/// The terms every solid structural plan holds, sized from mesh counts: the operator patterns,
+/// the assembly contributions, the prepared mesh and the decoded resource plan. The static and
+/// modal count estimates add their own solve and recovery phases to these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::planning::resource) struct CountedSolidOperator {
+    pub nodes: u64,
+    pub elements: u64,
+    pub dofs: u64,
+    pub stiffness_nonzeros: u64,
+    pub mass_nonzeros: u64,
+    /// Topology and the stiffness, mass and damping CSR storage.
+    pub persistent_bytes: u64,
+    pub assembly_bytes: u64,
+    pub mesh_bytes: u64,
+    pub plan_decoded_bytes: u64,
+    pub plan_transport_bytes: u64,
+    pub assembly_scratch_bytes: u64,
+}
+
+pub(in crate::planning::resource) fn counted_solid_operator(
     counts: SolidMeshCounts,
-) -> Result<CountedStaticSolidEstimate, ResourcePlanningError> {
+) -> Result<CountedSolidOperator, ResourcePlanningError> {
     let overflow = ResourcePlanningError::Overflow;
     let mul = |a: u64, b: u64, label| a.checked_mul(b).ok_or(overflow(label));
     let add = |a: u64, b: u64, label| a.checked_add(b).ok_or(overflow(label));
@@ -109,6 +127,65 @@ pub fn estimate_static_solid_from_counts(
         CONTRIBUTION_BYTES,
         "counted contributions",
     )?;
+    let mesh_bytes = [
+        mul(nodes, MESH_BYTES_PER_NODE, "counted mesh nodes")?,
+        mul(
+            elements,
+            MESH_BYTES_PER_ELEMENT_BASE + 8 * width,
+            "counted mesh elements",
+        )?,
+        mul(
+            counts.boundary_facets,
+            MESH_BYTES_PER_BOUNDARY_FACET,
+            "counted mesh facets",
+        )?,
+    ]
+    .into_iter()
+    .try_fold(0, |sum, bytes| add(sum, bytes, "counted mesh bytes"))?;
+    // The resource plan itself is an input of the solve: its decoded form is resident and
+    // its transport closure is retained, as for every operator plan.
+    let plan_input = crate::planning::resource::estimate::implicit_resource_plan_input_facts()?;
+    let assembly_scratch = add(
+        FIXED_ASSEMBLY_SCRATCH_BYTES_PER_WORKER,
+        mul(
+            elements,
+            ASSEMBLY_SCRATCH_BYTES_PER_ELEMENT,
+            "counted assembly scratch",
+        )?,
+        "counted assembly scratch",
+    )?;
+    Ok(CountedSolidOperator {
+        nodes,
+        elements,
+        dofs,
+        stiffness_nonzeros,
+        mass_nonzeros,
+        persistent_bytes: persistent,
+        assembly_bytes: assembly,
+        mesh_bytes,
+        plan_decoded_bytes: plan_input.decoded_resident_bytes_admission_budget.0,
+        plan_transport_bytes: plan_input.transport_closure_bytes.0,
+        assembly_scratch_bytes: assembly_scratch,
+    })
+}
+
+/// Bounds a linear static solid's multigrid plan from mesh counts, serial execution.
+pub fn estimate_static_solid_from_counts(
+    counts: SolidMeshCounts,
+) -> Result<CountedStaticSolidEstimate, ResourcePlanningError> {
+    let overflow = ResourcePlanningError::Overflow;
+    let mul = |a: u64, b: u64, label| a.checked_mul(b).ok_or(overflow(label));
+    let add = |a: u64, b: u64, label| a.checked_add(b).ok_or(overflow(label));
+    let as_usize = |value: u64| usize::try_from(value).map_err(|_| overflow("counted size"));
+    let operator = counted_solid_operator(counts)?;
+    let CountedSolidOperator {
+        nodes,
+        elements,
+        dofs,
+        stiffness_nonzeros,
+        ..
+    } = operator;
+    let width = counts.nodes_per_element();
     let vectors = mul(
         dofs,
         STRUCTURAL_SOLVE_VECTOR_COUNT * 8,
@@ -146,50 +223,23 @@ pub fn estimate_static_solid_from_counts(
         STRUCTURAL_ARTIFACT_OVERHEAD_BYTES,
         "counted recovery resident",
     )?;
-    let mesh_bytes = [
-        mul(nodes, MESH_BYTES_PER_NODE, "counted mesh nodes")?,
-        mul(
-            elements,
-            MESH_BYTES_PER_ELEMENT_BASE + 8 * width,
-            "counted mesh elements",
-        )?,
-        mul(
-            counts.boundary_facets,
-            MESH_BYTES_PER_BOUNDARY_FACET,
-            "counted mesh facets",
-        )?,
-    ]
-    .into_iter()
-    .try_fold(0, |sum, bytes| add(sum, bytes, "counted mesh bytes"))?;
-    // The resource plan itself is an input of the solve: its decoded form is resident and
-    // its transport closure is retained, as for every operator plan.
-    let plan_input = crate::planning::resource::estimate::implicit_resource_plan_input_facts()?;
     let numerical = crate::planning::resource::estimate::operator_peak_resident_bytes(
-        persistent,
-        mesh_bytes,
-        plan_input.decoded_resident_bytes_admission_budget.0,
-        assembly,
+        operator.persistent_bytes,
+        operator.mesh_bytes,
+        operator.plan_decoded_bytes,
+        operator.assembly_bytes,
         solve,
         recovery,
     )?;
     let memory_bytes = [
         numerical,
-        plan_input.transport_closure_bytes.0,
+        operator.plan_transport_bytes,
         STRUCTURAL_FIXED_WORKER_MEMORY_BYTES,
     ]
     .into_iter()
     .try_fold(0, |sum, bytes| add(sum, bytes, "counted memory"))?;
-    let assembly_scratch = add(
-        FIXED_ASSEMBLY_SCRATCH_BYTES_PER_WORKER,
-        mul(
-            elements,
-            ASSEMBLY_SCRATCH_BYTES_PER_ELEMENT,
-            "counted assembly scratch",
-        )?,
-        "counted assembly scratch",
-    )?;
     let scratch_bytes = add(
-        assembly_scratch.max(recovery),
+        operator.assembly_scratch_bytes.max(recovery),
         STRUCTURAL_FIXED_WORKER_SCRATCH_BYTES,
         "counted scratch",
     )?;
@@ -197,7 +247,7 @@ pub fn estimate_static_solid_from_counts(
         nodes,
         elements,
         stiffness_nonzeros,
-        mesh_bytes,
+        mesh_bytes: operator.mesh_bytes,
         memory_bytes,
         scratch_bytes,
     })
