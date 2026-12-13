@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "name": "conservation-e20114c2c5",
+ "source_revision": "e20114c2c5",
+ "previous_accepted_revision": "32fb6d71d7",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/core/src/lib.rs",
+  "crates/runmat-analysis/core/src/study/assessment.rs",
+  "crates/runmat-analysis/core/src/study/output/quantity.rs",
+  "crates/runmat-analysis/core/src/study/output/quantity/source_names.rs",
+  "crates/runmat-analysis/core/src/validate_outputs/family.rs",
+  "crates/runmat-analysis/core/src/validate_outputs/mod.rs",
+  "crates/runmat-analysis/fea/src/execution/source_field_locations_tests.rs",
+  "crates/runmat-analysis/fea/src/pipeline/modal.rs",
+  "crates/runmat-analysis/fea/src/results/observation/resolve.rs",
+  "crates/runmat-analysis/language/src/semantic/pending.rs",
+  "crates/runmat-analysis/language/src/semantic/procedure/output/published.rs",
+  "crates/runmat-cli/src/commands/fea/result_presentation.rs",
+  "crates/runmat-cli/src/commands/fea/result_presentation/local.rs",
+  "crates/runmat-cli/tests/check_cli.rs",
+  "crates/runmat-cli/tests/check_run_parity.rs",
+  "crates/runmat-cli/tests/fea_snapshot_cli.rs",
+  "crates/runmat-runtime/src/analysis/assessment.rs",
+  "crates/runmat-runtime/src/analysis/operations/query.rs",
+  "crates/runmat-runtime/src/analysis/storage.rs",
+  "crates/runmat-runtime/src/analysis/storage/assessment.rs",
+  "crates/runmat-runtime/src/analysis/storage/publication.rs",
+  "crates/runmat-runtime/src/analysis/storage/publication/assessment.rs",
+  "crates/runmat-runtime/src/analysis/tests/run_record_shape.rs",
+  "crates/runmat-runtime/src/analysis/tests/structural_study_storage.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "e20114c2c5",
+   "host": "local (python, no build)",
+   "method": "git diff 32fb6d71d7 e20114c2c5 over the policy input roots: 24 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-e20114c2c5",
+   "revision": "e20114c2c5",
+   "result": "32fb6d71d7..e20114c2c5. Mode-located outputs and per-mode assessments. No solver arithmetic, mesher or numerical path changes; the arm study's first mode is unchanged at 533.05 Hz, fork and prestress run as before. The stored run record format version moves because modal.backward_error's quantity label changed (identical values); no cohort test pins that label or format. Checks: runtime analysis lib 489 passed; check_run_parity, check_cli, fea_snapshot_cli mode tests pass; clippy --no-deps -D warnings clean on core, language, runtime, runmat; FEA lint debt conserved; docs-lint 0 errors. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "32fb6d71d7..e20114c2c5. Mode-located outputs and per-mode assessments. No solver arithmetic, mesher or numerical path changes; the arm study's first mode is unchanged at 533.05 Hz, fork and prestress run as before. The stored run record format version moves because modal.backward_error's quantity label changed (identical values); no cohort test pins that label or format. Checks: runtime analysis lib 489 passed; check_run_parity, check_cli, fea_snapshot_cli mode tests pass; clippy --no-deps -D warnings clean on core, language, runtime, runmat; FEA lint debt conserved; docs-lint 0 errors. The measurements on 1dd596831d stand."
+}
