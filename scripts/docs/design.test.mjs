@@ -79,7 +79,7 @@ test("ledger prose renders as MDX-safe text on the status page", async () => {
     assert.doesNotMatch(outsideCode, /[<{}]/);
 });
 
-test("a clip marker names a clip in clips.json, and each clip has its alt text, size, length and files", () => {
+test("a clip marker names a clip in clips.json, and each clip has its alt text, length and files", () => {
     const root = fixture();
     try {
         const page = join(root, "docs/design/eml/overview.md");

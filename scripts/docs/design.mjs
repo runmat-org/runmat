@@ -13,7 +13,8 @@
 // - docs/design/clips.json lists the short flow videos the pages show. A page places one on its
 //   own line as <!-- design:clip:<family>/<flow> --> (the site renders the video there, as it
 //   renders the simulation pages' <!-- fea:example:... --> figures). Each clip has its alt text,
-//   size, length and the base of its light and dark files: <base>-{light,dark}.{mp4,webm,webp}.
+//   length and the base of its light and dark files: <base>-{light,dark}.{mp4,webm,webp}. The site
+//   measures each clip's size from its files.
 //
 // `designDocsProblems` is the lint; `collectDesign` writes the export's design/ files.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -44,7 +45,7 @@ export function loadDesign(source) {
 
 /** A clip marker on its own line: <!-- design:clip:mcad/sketch -->. */
 export const CLIP_MARKER = /^<!-- design:clip:([a-z0-9-]+\/[a-z0-9-]+) -->$/gm;
-const CLIP_FIELDS = ["id", "alt", "width", "height", "seconds", "base"];
+const CLIP_FIELDS = ["id", "alt", "seconds", "base"];
 
 export const STATUS_PAGE = "docs/design/eml/status.md";
 const AREA_TITLES = { language: "EML", mcad: "MCAD", ecad: "ECAD", tooling: "Tools" };

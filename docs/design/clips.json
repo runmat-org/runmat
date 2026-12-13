@@ -3,24 +3,18 @@
     {
       "id": "mcad/sketch",
       "alt": "A rectangle drawn on the hinge mount's top face arrives with horizontal and vertical relations, two dimensions set it to 8 by 5 mm, and Fix on a corner leaves the sketch fully defined at 0 degrees of freedom.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 14.9,
       "base": "/design-assets/flow-clips/mcad/sketch/sketch"
     },
     {
       "id": "mcad/extrude",
       "alt": "A 5 by 8 mm sketch on the hinge mount's lug, between the screw bores and the pin bore, is extruded: the preview shows a 10 mm boss, the depth on the model is set to 4 mm, and the boss joins the part, clear of every bore.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 7.4,
       "base": "/design-assets/flow-clips/mcad/extrude/extrude"
     },
     {
       "id": "mcad/revolve",
       "alt": "A hinge leaf's knuckle sketch is revolved about the leaf's front top edge, picked on the model as the axis: the full-turn preview shows two knuckles, and they join the leaf.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 8.2,
       "base": "/design-assets/flow-clips/mcad/revolve/revolve",
       "approved": true
@@ -28,8 +22,6 @@
     {
       "id": "mcad/fillet",
       "alt": "On the hinge mount, Fillet picks three edges at the back block's top corner, the preview rounds them at 2 mm, the radius on the model is set to 1 mm, and the rounds join the part, carried around the lug's top edge.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 9.1,
       "base": "/design-assets/flow-clips/mcad/fillet/fillet",
       "approved": true
@@ -37,32 +29,24 @@
     {
       "id": "mcad/chamfer",
       "alt": "On the hinge mount, Chamfer picks the upper lug's front top edge, the preview bevels it at 1 mm and carries the bevel around the lug's rounded end, the distance on the model is set to 1.5 mm, and the bevel joins the part.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 8.2,
       "base": "/design-assets/flow-clips/mcad/chamfer/chamfer"
     },
     {
       "id": "mcad/pattern",
       "alt": "On the hinge mount, Pattern takes a 2 mm locating post and the back top edge as the direction, the copies preview at 10 mm, the spacing is set to 5 mm, and a row of three posts joins the part.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 9.6,
       "base": "/design-assets/flow-clips/mcad/pattern/pattern"
     },
     {
       "id": "mcad/mate",
       "alt": "In an assembly, Mate set to Concentric takes the floating hinge pin's side and the hinge mount's pin bore; the preview ghosts the pin in the bore, and the pin moves there, flush with both lugs.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 8.8,
       "base": "/design-assets/flow-clips/mcad/mate/mate"
     },
     {
       "id": "mcad/drawing",
       "alt": "On the hinge mount's drawing, Projected view takes the front view and places the right-side view beside it, then Smart dimension picks the back block's top and bottom edges and places the 20.2 mm clevis height.",
-      "width": 1344,
-      "height": 800,
       "seconds": 10.8,
       "base": "/design-assets/flow-clips/mcad/drawing/drawing",
       "approved": true
@@ -70,48 +54,36 @@
     {
       "id": "ecad/place",
       "alt": "On the flight controller's mcu sheet, Part places C24, a 100 nF decoupling capacitor, upright under C5 in the row of C8 and C9, and Power port gives it +3V3 on its top pin and GND on its bottom pin, like its neighbors.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 8.3,
       "base": "/design-assets/flow-clips/ecad/place/place"
     },
     {
       "id": "ecad/wire",
       "alt": "On the mcu sheet's status LEDs, Wire runs from R5's free end across and down to D2's anode on the LED2_K net, as R4 is wired to D1, and both unconnected-pin markers clear.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 7.4,
       "base": "/design-assets/flow-clips/ecad/wire/wire"
     },
     {
       "id": "ecad/erc",
       "alt": "On the mcu sheet, zoomed on the microcontroller's lower pins, ERC finds one warning, the spare PB15 pin unconnected; No-ERC marks the unused pin as meant to be open, and ERC runs again with no violations.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 10.8,
       "base": "/design-assets/flow-clips/ecad/erc/erc"
     },
     {
       "id": "ecad/update-board",
       "alt": "With C24 added to the mcu sheet, Update board (ECO) lists C24 Add component with its 0402 footprint; Apply; the Board tab shows C24 beside the board with two airwires and 2 unrouted connections.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 9.4,
       "base": "/design-assets/flow-clips/ecad/update-board/update-board"
     },
     {
       "id": "ecad/drc",
       "alt": "On the board, zoomed on D1, D2, R4 and R5, DRC finds the LED2_K net in two pieces; Route joins D2's cathode pad to R5's second pad on the top layer, and DRC runs again with no violations.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 11.3,
       "base": "/design-assets/flow-clips/ecad/drc/drc"
     },
     {
       "id": "ecad/route",
       "alt": "With C24 moved 2.1 mm under C5, Route joins C24's +3V3 pad and then its GND pad to C5's with 0.25 mm top-layer tracks, Via drops a GND stitching via on the new ground track between the two capacitors, and the In1.Cu view shows the via joined to the ground plane.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 14.4,
       "base": "/design-assets/flow-clips/ecad/route/route",
       "approved": true
@@ -119,72 +91,54 @@
     {
       "id": "ecad/pour",
       "alt": "On the bottom layer, Draw pour takes GND as its net, four clicks draw its outline inside the board's edge, B.Cu is set as its layer, and the bottom layer fills with ground clear of every other net's copper.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 10.3,
       "base": "/design-assets/flow-clips/ecad/pour/pour"
     },
     {
       "id": "ecad/outputs",
       "alt": "The Fabrication outputs panel shows the fab-house package and a clean pre-flight (DRC, ERC, unrouted and schematic changes all 0); Generate writes the package and lists its 19 files under the board.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 6.9,
       "base": "/design-assets/flow-clips/ecad/outputs/outputs"
     },
     {
       "id": "mcad/direct",
       "alt": "On the ESC heatsink, zoomed to the pedestal that seats the ESC, Offset face takes the pedestal's top face and moves it down 0.5 mm for a thicker gap pad; the four standoffs now stand 0.5 mm prouder of the seat.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 9.6,
       "base": "/design-assets/flow-clips/mcad/direct/direct"
     },
     {
       "id": "mcad/weldment",
       "alt": "The drone's launch stand starts as its layout sketches; Structural member places 20 by 20 by 1.5 mm 6061 aluminium square tube on every line, mitred at the frame corners, and Cut list groups the 12 members into 5 items by length and end angle, with each item's material and mass.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 11.0,
       "base": "/design-assets/flow-clips/mcad/weldment/weldment"
     },
     {
       "id": "mcad/evaluate",
       "alt": "On one arm unit of the drone, Mass properties runs over every part: 43.8 g, the center of gravity and the inertia about it, with a row per part giving its material, density, volume and mass.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 8.4,
       "base": "/design-assets/flow-clips/mcad/evaluate/evaluate"
     },
     {
       "id": "mcad/surfaces",
       "alt": "The drone body's skin starts as five closed stations, nose to tail; Lofted surface skins them into one sheet, and Thicken grows the sheet 1.8 mm inward into a solid molded wall, its rim showing at the open tail.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 13.5,
       "base": "/design-assets/flow-clips/mcad/surfaces/surfaces"
     },
     {
       "id": "mcad/sheet-metal",
       "alt": "The battery bracket starts as a 60 by 24 mm sketch; Base flange makes it a 1.5 mm aluminium plate, Edge flange folds a 14 mm flange up along its front long edge with a 1 mm inside bend radius, and Flat pattern shows the blank the laser cuts, fitted in the view.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 17.1,
       "base": "/design-assets/flow-clips/mcad/sheet-metal/sheet-metal"
     },
     {
       "id": "mcad/mold",
       "alt": "The drone's landing skid gets a parting plane on its centre line; Core/cavity split builds a mold block 10 mm round the skid and splits it at the plane, and one half shown on its own carries the skid's impression.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 10.5,
       "base": "/design-assets/flow-clips/mcad/mold/mold"
     },
     {
       "id": "ecad/parts",
       "alt": "On the flight controller's pwr sheet with part vendors searched, \"buck 36 V\" lists three regulators with stock, price at 1k and lifecycle; the 3 A QFN buck's detail shows its symbol, footprint and 3D body, and Place puts it on the sheet as U6.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 11.5,
       "base": "/design-assets/flow-clips/ecad/parts/parts",
       "approved": true
@@ -192,8 +146,6 @@
     {
       "id": "ecad/ac",
       "alt": "On the ESC's ch[0] channel, Run simulation runs the current_sense section: the AC response plots the shunt amplifier's filtered output, V(ISENSE), rolling off with its 15.92 kHz -3 dB point marked, and the measurements table shows f3db at 15.92 kHz against its 14 to 18 kHz spec with a pass badge.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 8.4,
       "base": "/design-assets/flow-clips/ecad/ac/ac",
       "approved": true
@@ -201,8 +153,6 @@
     {
       "id": "ecad/monte-carlo",
       "alt": "On the ESC's ch[0] channel, Run simulation runs the current_sense section's 1,000-run Monte Carlo over the parts' tolerances: 20 of the runs' AC responses fan around the nominal V(ISENSE) between the 14 and 18 kHz spec lines, then a click on the f3db_spread row opens the bandwidth histogram: all 1,000 runs in spec around a 15.94 kHz mean, with the measurements table's yield 100.0 % badge.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 11.9,
       "base": "/design-assets/flow-clips/ecad/monte-carlo/monte-carlo",
       "approved": true
@@ -210,8 +160,6 @@
     {
       "id": "ecad/transient",
       "alt": "On the ESC's ch[0] channel, Run simulation runs the current_sense section, and a click on the rise row in the measurements table brings forward the Transient step figure: V(ISENSE) follows a step in the phase current, with its 21.97 µs rise marked, and the row shows rise at 21.97 µs against its 30 µs limit with a pass badge.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 9.6,
       "base": "/design-assets/flow-clips/ecad/transient/transient",
       "approved": true
@@ -219,8 +167,6 @@
     {
       "id": "ecad/high-speed",
       "alt": "On a memory byte lane board (an MCU driving DQ0 to DQ7 through 10 Ω series resistors to a header), the Outline lists the byte0 length group with all eight lines short of its 250 ps ±2 ps target (157.60 to 239.82 ps). Tune group adds trombone meanders to the lines, every line reads 250.00 ps and the group 8/8 matched; selecting DQ3 shows its Properties: delay 250.00 ps through R4.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 14.8,
       "base": "/design-assets/flow-clips/ecad/high-speed/high-speed",
       "approved": true
@@ -228,8 +174,6 @@
     {
       "id": "ecad/3d",
       "alt": "On the camera drone's flight controller, the 3D tab shows the assembled board: the FR-4 substrate edge, green solder mask, gold (ENIG) pads and plated mounting holes, and the component bodies with their silkscreen designators. A slow drag orbits the board a quarter turn and closes in on the microcontroller, then Export STEP writes the board as a STEP AP242 file with 54 named solids.",
-      "width": 1664,
-      "height": 1180,
       "seconds": 22.6,
       "base": "/design-assets/flow-clips/ecad/3d/3d",
       "approved": true
@@ -237,8 +181,6 @@
     {
       "id": "mcad/step-exchange",
       "alt": "NIST's CTC-03 test part, received as an AP242 STEP file, opens in RunMat; Offset face raises its top face 2 mm and the part rebuilds, then Export writes it back out as STEP AP242 with PMI, 99 named faces.",
-      "width": 1920,
-      "height": 1200,
       "seconds": 20.1,
       "base": "/design-assets/flow-clips/mcad/step-exchange/step-exchange",
       "approved": true
@@ -246,8 +188,6 @@
     {
       "id": "mcad/source-units",
       "alt": "In hinge_mount.part's Source view, the upper lug's depth is retyped from 3.4 mm to 0.25 in and the Model view shows the thicker lug; the depth is then set to 8 in the lug's Properties, and Source shows the line rewritten as 8 mm.",
-      "width": 1920,
-      "height": 1200,
       "seconds": 14.8,
       "base": "/design-assets/flow-clips/mcad/source-units/source-units",
       "approved": true
@@ -255,8 +195,6 @@
     {
       "id": "mcad/house",
       "alt": "A two-story house turns on the canvas, then its layers come apart: the wall, floor and roof framing, the ducts, pipes and wiring over the slab, and the ground floor's rooms. A section cut at window height looks down on the plan and closes in on a stud of the south wall, where the solved temperature through the wall runs from 21 °C in the room to -10 °C outside, 8.8 W/m² and U = 0.28 W/m²K; the elevations sheet and the wall section A-A drawing follow.",
-      "width": 1920,
-      "height": 1200,
       "seconds": 25.1,
       "base": "/design-assets/flow-clips/mcad/house/house",
       "approved": true
