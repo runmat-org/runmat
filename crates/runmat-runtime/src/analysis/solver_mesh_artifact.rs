@@ -230,6 +230,34 @@ pub(super) fn load_solver_mesh_artifact(
     Ok(artifact)
 }
 
+/// Reads a saved run's solver mesh where the run published it: through the
+/// result store's provider and root, the same filesystem its stored fields are
+/// read from. A shared cloud project's store is not the process's installed
+/// provider, so the path is not readable through it. A path outside the store
+/// root (an owned session input, a mesh named by a local path) is read as
+/// [`load_solver_mesh_artifact`] reads it.
+pub(super) fn load_run_solver_mesh_artifact(
+    path: &Path,
+) -> Result<SolverMeshArtifact, SolverMeshArtifactLoadError> {
+    let scoped = SCOPED_INPUT.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|(original, _)| original == path)
+    });
+    if scoped {
+        return load_solver_mesh_artifact(path);
+    }
+    let maximum = SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64;
+    let Some(bytes) = super::storage::read_result_file(path, maximum) else {
+        return load_solver_mesh_artifact(path);
+    };
+    let bytes = bytes.map_err(SolverMeshArtifactLoadError::Read)?;
+    let artifact = SolverMeshArtifact::canonical_decode(&bytes)
+        .map_err(SolverMeshArtifactLoadError::Invalid)?;
+    validate_content_address(path, &artifact)?;
+    Ok(artifact)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
