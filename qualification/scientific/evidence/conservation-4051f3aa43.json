@@ -1,0 +1,59 @@
+{
+ "schema_version": 1,
+ "name": "conservation-4051f3aa43",
+ "source_revision": "4051f3aa43",
+ "previous_accepted_revision": "8cfb37f06f",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/fea/src/adaptation/structural_recovery/qualification_tests.rs",
+  "crates/runmat-analysis/fea/src/adaptation/structural_recovery/qualification_tests/elastic_static_path.rs",
+  "crates/runmat-analysis/fea/src/physics/electrical/response.rs",
+  "crates/runmat-analysis/fea/src/physics/scalar_constraints.rs",
+  "crates/runmat-analysis/fea/src/pipeline/linear_static/solve.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/contract.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/mod.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/preflight.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/preflight/counted.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/solve_policy.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/tests.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/tests/exact_work.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/tests/static_path_selection.rs",
+  "crates/runmat-analysis/fea/src/solve/affine.rs",
+  "crates/runmat-analysis/fea/src/solve/linear.rs",
+  "crates/runmat-analysis/fea/src/solve/linear/input.rs",
+  "crates/runmat-analysis/fea/src/solve/linear/settings.rs",
+  "crates/runmat-analysis/fea/src/solve/linear/tests.rs",
+  "crates/runmat-analysis/fea/src/solve/nonlinear/solid/linear_correction.rs",
+  "crates/runmat-analysis/fea/src/solve/shared_sparse.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/insertion.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/insertion/mutable.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/mutation.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/mutation/planned.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/mutation/replace.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_mesh/quality_convergence.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_mesh/quality_convergence/seeding.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_mesh/quality_convergence/tests.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/node_size.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/working.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/working/context.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/working/grading.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/working/ranking.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_refinement/admission.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_refinement/working.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_refinement/working/tests.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_state/insertion.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "4051f3aa43",
+   "host": "local (python, no build)",
+   "method": "git diff 8cfb37f06f 4051f3aa43 over the policy input roots: 37 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-4051f3aa43",
+   "revision": "4051f3aa43",
+   "result": "8cfb37f06f..4051f3aa43. Build-2 final: tet refinement rejections planned before apply (6a826475d8; reference meshes byte-identical), interior seeding on a sizing octree before tet quality refinement (4132ca5aec; changes some tet meshes), and the elastic rigidity multigrid with rigid-body modes as the default static solver path for admitted linear static solids (a53cde65a5, 84ed1b739c, 4051f3aa43; decision nallana 2026-12-11). Mesher and numerical path changes, so authored-cli-physics and driver-recovery-physics are re-measured fresh on 4051f3aa43 (linux-x86_64, design-073-numerics) and their receipts carry no conservation. This review conserves circuit-large-board-performance and cad-airliner-drawing-memory only: runmat-circuit depends on neither runmat-analysis-fea nor runmat-meshing-tetrahedron, and the airliner drawing compile in runmat-geometry-wasm-host runs no FEA solve, solve planning or tet refinement. The measurements of these two cohorts on 1dd596831d stand."
+  }
+ ],
+ "review": "8cfb37f06f..4051f3aa43. Build-2 final: tet refinement rejections planned before apply (6a826475d8; reference meshes byte-identical), interior seeding on a sizing octree before tet quality refinement (4132ca5aec; changes some tet meshes), and the elastic rigidity multigrid with rigid-body modes as the default static solver path for admitted linear static solids (a53cde65a5, 84ed1b739c, 4051f3aa43; decision nallana 2026-12-11). Mesher and numerical path changes, so authored-cli-physics and driver-recovery-physics are re-measured fresh on 4051f3aa43 (linux-x86_64, design-073-numerics) and their receipts carry no conservation. This review conserves circuit-large-board-performance and cad-airliner-drawing-memory only: runmat-circuit depends on neither runmat-analysis-fea nor runmat-meshing-tetrahedron, and the airliner drawing compile in runmat-geometry-wasm-host runs no FEA solve, solve planning or tet refinement. The measurements of these two cohorts on 1dd596831d stand."
+}

@@ -6,8 +6,8 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "e8438fe70dde92347eed2c7d91301cd5e5650245944d330d0b41eba5d4ef5acd",
-  "files": 27914,
+  "sha256": "0145529d8e40db32284c33ed31d442064301a9cd448fb0e0ffea25c38a5a84fc",
+  "files": 27917,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "cohorts": [
@@ -300,6 +300,34 @@
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/adaptation/structural_recovery/qualification_tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ce9a6232a08d423ec5bc410adad9b6a373352276"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8088d9e02af0f7ad4e1a02982cd0a030a1740c09"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/adaptation/structural_recovery/qualification_tests/elastic_static_path.rs",
+   "before": [
+    "100644",
+    "blob",
+    "26e5a1587546a02e25406e9e97801f15af648400"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "028a3ac159c075493f9c896cf86a5d0bc4bf90d2"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/execution/source_field_locations_tests.rs",
    "before": [
     "100644",
@@ -342,6 +370,48 @@
    "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. Planning accepts a terminal preload after a thermal producer (a lone static step without one is still refused); the existing prestress-consumer chains plan exactly as before."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/physics/electrical/response.rs",
+   "before": [
+    "100644",
+    "blob",
+    "4f4321ef115430bf5c5dd5c12b32dc10161374d6"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "171e29024364db96c1423c06f4222a76a1e052d5"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/physics/scalar_constraints.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a139286501c6e299ce0e69028204fbc09394bc22"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "27b71b09003f743c69b6299f3035f430150589e6"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/pipeline/linear_static/solve.rs",
+   "before": [
+    "100644",
+    "blob",
+    "664103cff1b996e53918d7e3d85deddf34823094"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a75c6706698b833fe43203b29663b7bfe6af3128"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/pipeline/modal.rs",
    "before": [
     "100644",
@@ -370,6 +440,20 @@
    "reason": "3c4e26c0c7: symmetry_residual sweeps stored entries instead of every upper-triangle pair; the residual is bit-identical (strictly increasing columns per row, a symmetric pair term, an order-independent max from 0), so the published evidence and its validation are unchanged; adds a unit test outside every cohort's binary."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/contract.rs",
+   "before": [
+    "100644",
+    "blob",
+    "097387d03a3b218b5c0590559cb3b9eb5ec4bd5f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1b10e519dd44d2957f693fc62ac1407a4c5c2406"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/planning/resource/mod.rs",
    "before": [
     "100644",
@@ -379,9 +463,9 @@
    "after": [
     "100644",
     "blob",
-    "b829e530195276fc1252b5763c1bef79159eff3b"
+    "6aefbc93b04267f46ffe10321d7826d59e43abeb"
    ],
-   "reason": "485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. Browser admission (one function used by check and Run), serial-host modal task acceptance and result import; native execution paths are unchanged."
+   "reason": "485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. Browser admission (one function used by check and Run), serial-host modal task acceptance and result import; native execution paths are unchanged. Then: a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
   },
   {
    "path": "crates/runmat-analysis/fea/src/planning/resource/modal.rs",
@@ -417,9 +501,9 @@
    "after": [
     "100644",
     "blob",
-    "f3f618606ce49526a241306aaec7eca2cdcc6f00"
+    "9ccab8965d8602fe20ff0ecb31d6791dae24ea99"
    ],
-   "reason": "485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. A count-based modal memory estimate for the pre-Run check, sharing operator terms with the static estimate; it gates browser admission only and never changes a native plan."
+   "reason": "485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. A count-based modal memory estimate for the pre-Run check, sharing operator terms with the static estimate; it gates browser admission only and never changes a native plan. Then: a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
   },
   {
    "path": "crates/runmat-analysis/fea/src/planning/resource/preflight/counted.rs",
@@ -431,9 +515,61 @@
    "after": [
     "100644",
     "blob",
-    "a9e8331a2fabb60db061817b672b6aa0fe2b6af0"
+    "9d9d8eb8b7f88520fd7a2bac98d46e3e91329c93"
    ],
-   "reason": "485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. A count-based modal memory estimate for the pre-Run check, sharing operator terms with the static estimate; it gates browser admission only and never changes a native plan."
+   "reason": "485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. A count-based modal memory estimate for the pre-Run check, sharing operator terms with the static estimate; it gates browser admission only and never changes a native plan. Then: a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/solve_policy.rs",
+   "before": [
+    "100644",
+    "blob",
+    "0608b799ebbb7d116cb41ca5cf76c252337a2dcb"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "d03af4782ad812f7af77657807d41b9325e0c2c9"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "59a049cf340f9c97efd1a68611df5e86558f491d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "339040434edb946e5e2377ee7a20e1c8285cf8fe"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/tests/exact_work.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7009ced02766c2f8040ecef5df426df0eb4abbc1"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "72655eb028438f552b3b2290155f0a0db87e6cea"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/tests/static_path_selection.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "1ff2d2d0dda4aa30528767111347782043c7e2a7"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
   },
   {
    "path": "crates/runmat-analysis/fea/src/results/observation/distributed_numeric.rs",
@@ -476,6 +612,104 @@
     "da4b4df2a1bd317ca6f0f985adf5a8ad5ccf60b0"
    ],
    "reason": "e20114c2c5 (fea/075-mode-outputs): mode-located study outputs check, run and can be assessed per mode; snapshots and run --json carry per-mode frequencies. The modal step skips re-evaluating mode-located outputs it already writes as run fields, and the backward-error run field takes the new backward_error quantity; no solver arithmetic changes."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/affine.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b7f1af1eeeb20c7cd903e2e1d67b3c689dc77504"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "d37e7b543a21687cb8752fafa1461bc360fe709a"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/linear.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ed52f5d05374a6426ae1f1cd216ae42bd4e13467"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1ca106716300c3832d4d570f134bd4d6167d2cee"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/linear/input.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ea5c44ebbe6faba58c938aac952973f7cf4e2c06"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2f7bb688b9835f3efe729fb26ab44b96db804fa8"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/linear/settings.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f929a8b267b81edce4495cd13aca34bc9e66d5cd"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "b35548158854030f0a6670f8d3d72a76813f63e6"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/linear/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6e8caa8a4840c3bf48ae6abb2333353b1a0e08c1"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "cc0d3cf0e63fc7c7caebcb64c524ff3a5d3ed8a2"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/nonlinear/solid/linear_correction.rs",
+   "before": [
+    "100644",
+    "blob",
+    "185c969386998a57a8fefe41d85156269e3c7b50"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2c50d60f6af691e54455a8cd9ea878f8c84d1253"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/shared_sparse.rs",
+   "before": [
+    "100644",
+    "blob",
+    "220a2c0071b20b031bcb1cd550d4e66233354408"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "41c39ae13d80ed92de0266c4988f244858609bc2"
+   ],
+   "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
   },
   {
    "path": "crates/runmat-analysis/fea/src/study/mod.rs",
@@ -4249,9 +4483,9 @@
    "after": [
     "100644",
     "blob",
-    "d8c33aaa518bd69b3fae7041b699b21cdff73786"
+    "bc10589c58077ba7c365c35043b298c9891e3c43"
    ],
-   "reason": "630dbbbc3c (fea/075-tet-heroes): tetrahedralization fixes for the landing heroes. Facet recovery skips the full canonical cavity rebuild when the in-place path proves the canonical provider must decline too (circumsphere violation or removed protected face on the same refill, same protected faces), and keeps the protected-face set incremental. Only meshes that reach a doubly-declined facet differ, and only in tetrahedron numbering after the skip; cohort meshes and the three reference meshes are byte-identical."
+   "reason": "630dbbbc3c (fea/075-tet-heroes): tetrahedralization fixes for the landing heroes. Facet recovery skips the full canonical cavity rebuild when the in-place path proves the canonical provider must decline too (circumsphere violation or removed protected face on the same refill, same protected faces), and keeps the protected-face set incremental. Only meshes that reach a doubly-declined facet differ, and only in tetrahedron numbering after the skip; cohort meshes and the three reference meshes are byte-identical. Then: 6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
   },
   {
    "path": "crates/runmat-meshing/tetrahedron/src/cdt/insertion/mutable.rs",
@@ -4263,9 +4497,47 @@
    "after": [
     "100644",
     "blob",
-    "9d6ee43bd7c81e3572cf8c50bd386d2a69a551d4"
+    "269d8b08053b1ccf537250fcf43c1c762e46a18a"
    ],
-   "reason": "630dbbbc3c (fea/075-tet-heroes): tetrahedralization fixes for the landing heroes. Facet recovery skips the full canonical cavity rebuild when the in-place path proves the canonical provider must decline too (circumsphere violation or removed protected face on the same refill, same protected faces), and keeps the protected-face set incremental. Only meshes that reach a doubly-declined facet differ, and only in tetrahedron numbering after the skip; cohort meshes and the three reference meshes are byte-identical."
+   "reason": "630dbbbc3c (fea/075-tet-heroes): tetrahedralization fixes for the landing heroes. Facet recovery skips the full canonical cavity rebuild when the in-place path proves the canonical provider must decline too (circumsphere violation or removed protected face on the same refill, same protected faces), and keeps the protected-face set incremental. Only meshes that reach a doubly-declined facet differ, and only in tetrahedron numbering after the skip; cohort meshes and the three reference meshes are byte-identical. Then: 6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-meshing/tetrahedron/src/cdt/mutation.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ec3ce01b168351ae67622b6ae59709fd231eb74e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2c9a9dacf3c938cd4d295a0291d96a92da200949"
+   ],
+   "reason": "6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-meshing/tetrahedron/src/cdt/mutation/planned.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "f5ab98830a2cdae00e9283f41d084f9ac11f644d"
+   ],
+   "reason": "6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-meshing/tetrahedron/src/cdt/mutation/replace.rs",
+   "before": [
+    "100644",
+    "blob",
+    "325628db05c20e4f4c3e084a94870cfab864e71d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "15d08ae9c67b503996163e2f733a481c921147b2"
+   ],
+   "reason": "6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
   },
   {
    "path": "crates/runmat-meshing/tetrahedron/src/cdt/segment_recovery.rs",
@@ -4310,6 +4582,58 @@
    "reason": "75558274f9: adds a regression test (zero-grant ledger gives Accounting); test code only."
   },
   {
+   "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_mesh/quality_convergence.rs",
+   "before": [
+    "100644",
+    "blob",
+    "419c444f4790a53b45001374ad899c6498992050"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "475fcce17aaf38a37aa4ee25cbcfcf70f2b08435"
+   ],
+   "reason": "6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_mesh/quality_convergence/seeding.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "11ec39e396aa342a35d26e352f9d784cb7b33245"
+   ],
+   "reason": "6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_mesh/quality_convergence/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "141abbf5bfa0c5232137f148d9da0db7279dcc1e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "0487f4cd3c3d7bf574acdfa1e1ef358ae2273aac"
+   ],
+   "reason": "6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/node_size.rs",
+   "before": [
+    "100644",
+    "blob",
+    "afe27ef548773c345cf4920183850180f71c35dd"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "77d8f3d34acc22bc467b66664f2034e7caef8a40"
+   ],
+   "reason": "6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
    "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/working.rs",
    "before": [
     "100644",
@@ -4319,9 +4643,23 @@
    "after": [
     "100644",
     "blob",
-    "c039ca1319cac4e81a12ee1984098acbfc29fa0f"
+    "c0b72608d638baebd181a2a691faec9a9b416efc"
    ],
-   "reason": "630dbbbc3c (fea/075-tet-heroes): tetrahedralization fixes for the landing heroes. Scoped quality skips grading-cap rewrites for kept cells whose cap is bit-identical and for neighbors that did not change; the stored values are the same, so the mesh is identical."
+   "reason": "630dbbbc3c (fea/075-tet-heroes): tetrahedralization fixes for the landing heroes. Scoped quality skips grading-cap rewrites for kept cells whose cap is bit-identical and for neighbors that did not change; the stored values are the same, so the mesh is identical. Then: 6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/working/context.rs",
+   "before": [
+    "100644",
+    "blob",
+    "d77e2a2d767a3868cddc83ec842664b9412b42c3"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "3db52c23963e6056c0439fc147cc286f8cefaa7e"
+   ],
+   "reason": "6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
   },
   {
    "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/working/grading.rs",
@@ -4333,9 +4671,9 @@
    "after": [
     "100644",
     "blob",
-    "7cf2ab473dbf6ace07b85a2ac5155d442c67ed9c"
+    "54c2e47f328ed5196946401c216dd72baaad4b1e"
    ],
-   "reason": "630dbbbc3c (fea/075-tet-heroes): tetrahedralization fixes for the landing heroes. Scoped quality skips grading-cap rewrites for kept cells whose cap is bit-identical and for neighbors that did not change; the stored values are the same, so the mesh is identical."
+   "reason": "630dbbbc3c (fea/075-tet-heroes): tetrahedralization fixes for the landing heroes. Scoped quality skips grading-cap rewrites for kept cells whose cap is bit-identical and for neighbors that did not change; the stored values are the same, so the mesh is identical. Then: 6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
   },
   {
    "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/working/output.rs",
@@ -4352,6 +4690,48 @@
    "reason": "630dbbbc3c (fea/075-tet-heroes): tetrahedralization fixes for the landing heroes. Scoped quality skips grading-cap rewrites for kept cells whose cap is bit-identical and for neighbors that did not change; the stored values are the same, so the mesh is identical."
   },
   {
+   "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_quality/working/ranking.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f53ecf8ccaf264bc702c983dd6d378ad75704d6b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1b8d195a280d10ef455863676aca7e64acbe0021"
+   ],
+   "reason": "6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_refinement/admission.rs",
+   "before": [
+    "100644",
+    "blob",
+    "8d5b2bc03353a3e411d99ae16d8dddf507206f01"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "348c6ec037c95b26dfa392029f5b92241f5059fe"
+   ],
+   "reason": "6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_refinement/working.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c45e5c9a5435686a47e4bf9d1ebbf71f826beb9d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "d5e316569798d87395ad9417d75ca0eaf6dcc6f8"
+   ],
+   "reason": "6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
    "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_refinement/working/tests.rs",
    "before": [
     "100644",
@@ -4361,9 +4741,23 @@
    "after": [
     "100644",
     "blob",
-    "f222917fffb48ccf9fea9d7cb6219cac0c6324de"
+    "9457ee65e13277e4deafa96f42ffb45f4ca5a417"
    ],
-   "reason": "630dbbbc3c (fea/075-tet-heroes): tetrahedralization fixes for the landing heroes. Test code only."
+   "reason": "630dbbbc3c (fea/075-tet-heroes): tetrahedralization fixes for the landing heroes. Test code only. Then: 6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_state/insertion.rs",
+   "before": [
+    "100644",
+    "blob",
+    "66a619abbe93cc993b1306e2246e0fcd21c358ca"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "099576ae591e06b3b589783aa1c8d2d1ad9b455a"
+   ],
+   "reason": "6a826475d8, 4132ca5aec (fea/075-build2-final): volume refinement plans each candidate's cavity replacement and decides rejections before applying (reference meshes byte-identical), and the volume mesher seeds region interiors on a sizing octree before quality refinement (changes some tet meshes). authored-cli-physics and driver-recovery-physics, which mesh volumes, are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-meshing-tetrahedron, and the airliner drawing compile runs no tet refinement, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
   },
   {
    "path": "crates/runmat-mex/Cargo.toml",
@@ -5796,7 +6190,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-04a8139af3.json",
    "sha256": "f27b305913b61af0248c9b24750a6c6409efabfe27c4cbb0748b0c3c3473730c"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-4051f3aa43.json",
+   "sha256": "d252448e69abc2310b4b4a00dbfcb8f56c865300713da13f5e6eda7e26f8050b"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand. Also conserved across 56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 3ee2866be9..a6da48467a. Part import of STEP files now reads bytes through the RunMat filesystem (any letter case), keyed by content digest, and an imported body keeps exactly the faces its file gives it: op 22 skips same-domain unification for imports. That changes topology (more faces, different indices) for .part STEP imports whose same-surface faces used to merge. There's also a geometry asset cache and an import deadline. None of the qualified cohorts imports a STEP file. typed_fea_geometry_cli, the driver_replacement_tests and runtime_scale have no STEP input. cad_airliner_drawing compiles the text-defined airliner parts (aircraft_text::files()) with no .step/.stp, so the wasm host's step_imports map is empty as before. The topology change does affect runmat-examples studies whose .part imports STEP; the final 0.7.5 fresh re-measure and example checks cover those. The measurements on 1dd596831d stand. Also conserved across f2ff47e61f..ceb74be6d4. Local FEA runs no longer take a server lease: with no installed host the runtime grants an unlimited local budget (LocalFeaRunAdmission). Touched code is fea_run_admission, runmat-fea-admission-native, the AOT runtime's admission choice and the CLI. Budget and granted ops are read only by admission and the fea_delegation/fea_proxy ledgers; runmat-analysis meshing, resource planning and solvers do not read them, and allocated CPU is None as before. The cohorts (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) produce the same physics inputs; only admission errors and messages differ. The measurements on 1dd596831d stand. Also conserved across 581667057f..5fdded38d9. Mesher fixes for the landing heroes. Hole alignment acts only on periodic faces whose inner loops were lifted into another period copy (which failed before); the sizing index, segment chunks and UV-bounds cache return bit-identical values to the code they replace; the rest is logging. runmat mesh solver-mesh cbor sha256 is byte-identical base vs tip for tuning-fork tet10 (6723/11038), pin-fin tet4 (10392/2176) and manifold-oil tet4 (158692/29148). Algorithm-conformance set 1185 passed; fmt, clippy --no-deps -D warnings, geometry-io, native and CLI tests pass; FEA clippy debt conserved (179 sites). The cohorts' meshes are unchanged, so the measurements on 1dd596831d stand. Also conserved across aaa76b9cbf..ad3b25e8c0. Adds the fluid_volume part feature: the cavity enclosed by solids and caps as a body with named ports and wetted walls (OCCT op 49). No qualified cohort declares fluid_volume. The only change to existing behaviour is the export name of a part with exactly one output and no label (now the output's name, as documented); no cohort selects a body by such a name, and geometry, meshes and solver inputs are unchanged. Checks: runtime smoke, cad-wasm, design-tools, clippy, FEA lint debt conserved, architecture check, runmat check of the fixture 0 errors. The measurements on 1dd596831d stand. Also conserved across 1199fb1f18..a893b6a1d8. Study STEP bytes are made deterministic across repeated writes in one process by renumbering assembly occurrence ids in file order (the Model view refused 'geometry changed after checking' on a second write). Receipts record inputs and measured physics, not study STEP bytes; occurrence ids carry no geometry or naming, so the cohorts' geometry, meshes and solves are unchanged. The measurements on 1dd596831d stand. Also conserved across 75d5475924..418145bec9. Adds the thermal stress study (thermal steady then a terminal thermomechanical preload) in planning, execution, the native runner, the runtime and the remote exact-study root. No solver kernel or numerical path changes; existing thermal-prestress consumer chains are unchanged. The driver-recovery-physics thermal matrix gains a ThermalStress branch alongside its unchanged cases; it passed (10 cases) on 1199fb1f18 plus this change, and the final fresh 0.7.5 measurement covers it. Checks: native thermal lib tests 29 passed; fea_snapshot_cli thermomechanical_preload and check_cli thermal_prestress (release) pass; clippy --no-deps -D warnings and fmt clean; FEA lint debt conserved. The measurements on 1dd596831d stand for every measured case. Also conserved across e0829cc4fc..b5750c09bd. Meshing speed only: concurrent partitions under memory shares, merged in fixed order, plus exact memoization and replay inside surface refinement. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Solver allocation is unchanged. Checks: fmt, clippy --no-deps -D warnings on the meshing crates and runner-native, meshing lib tests, runner-native lib (469 passed), algorithm-conformance set. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand. Also conserved across e000de0cb4..630dbbbc3c. Tetrahedralization only (runmat-meshing-tetrahedron): an unrepresentable in-place temporary-segment split declines instead of failing; facet recovery skips a canonical rebuild that must decline; exact grading-rewrite skips. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Six-crate meshing conformance set 1194 passed; full tetrahedron lib tests 627 passed; fmt and clippy --no-deps -D warnings clean. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand. Also conserved across c38805f536..778c8cc39d. Study-editor .fea edits plus a multi-id persistent-id region selector. No solver, mesher or compiler-lowering change. Region resolution of a one-id selector is unchanged; the selector is excluded from geometry digests and GeometryDefinitionRef, and no qualified cohort (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) selects by persistent id. The measurements on 1dd596831d stand. Also conserved across 7b80176a6c..82c3f79a2e. runmat-filesystem workspace transactions gain an async local route for browser providers; the cloud and native paths are unchanged and results are byte-for-byte what the solver produces. runmat-filesystem lib and integration tests pass (229 plus suites), clippy native clean; the wasm test compiles. No cohort runs in a browser workspace. The measurements on 1dd596831d stand. Also conserved across 32fb6d71d7..e20114c2c5. Mode-located outputs and per-mode assessments. No solver arithmetic, mesher or numerical path changes; the arm study's first mode is unchanged at 533.05 Hz, fork and prestress run as before. The stored run record format version moves because modal.backward_error's quantity label changed (identical values); no cohort test pins that label or format. Checks: runtime analysis lib 489 passed; check_run_parity, check_cli, fea_snapshot_cli mode tests pass; clippy --no-deps -D warnings clean on core, language, runtime, runmat; FEA lint debt conserved; docs-lint 0 errors. The measurements on 1dd596831d stand. Also conserved across 6ec3f293dd..d7f72ef998. Security hardening of design imports (closed import set, no filesystem fallback inside a host scope, STEP external references refused). Geometry from passed imports is unchanged and no qualified cohort imports STEP through a part, so the cohorts' inputs to meshing and solving are unchanged. The measurements on 1dd596831d stand. Also conserved across 4af5224588..6c9f565d0f. runmat-meshing-tetrahedron facet recovery speedups that return identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026). Six-crate meshing conformance 1196 passed; fmt and clippy clean. The measurements on 1dd596831d stand. Also conserved across fcc9dea2c8..747923eb10. Security: STEP external references refused in the runtime import as in the design kernel. All 65 tracked STEP files import with identical fingerprints before and after; geometry-io lib 131, runtime geometry 123 and analysis::source 28 tests pass; fmt and clippy clean. The cohorts' geometry is unchanged, so the measurements on 1dd596831d stand. Also conserved across 58380e571c..7e76b5dbcc. Results probe and extrema (read-only queries over stored runs), the result-store mesh loader, and field-scene pick metadata. No solver, mesher or stored-result change; von Mises reduction is shared, not altered. Checks: runtime analysis::operations probe/extrema tests, occt-native end-to-end result-transaction test (local and transaction providers), clippy --no-deps -D warnings on runtime and runner-native, TS generator check and tsc. The measurements on 1dd596831d stand. Also conserved across a85e072ccc..35ce0c16c5. runmat-meshing-tetrahedron facet-recovery speedup with identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026); meshing conformance 1198 passed; fmt and clippy clean. The measurements on 1dd596831d stand. Also conserved across 090e1815d9..0f98a8e5d1. Solver mesh reads route through the result store for store-root paths, so cloud-project results reopen; local behaviour is unchanged. Checks: runtime clippy -D warnings, runner-native clippy (occt-native), result-transaction e2e (local and transaction providers, including field scene and field extrema), runtime analysis lib tests. No contract types changed. The measurements on 1dd596831d stand. Also conserved across 4d198d2214..4e0d7d7db9. rustfmt of one test file; no code change. Also conserved across ddd8b2c953..c6f7b87b68 (merge with 5b49d7b83c). The only changed scientific input is the generated part.tmLanguage.json highlighter grammar, regenerated from the compiler registries to add fluid_volume. It is editor syntax highlighting data; no compiler, solver or mesher reads it. The measurements on 1dd596831d stand. Also conserved across ffb5bf6acb..485c7e38aa. Browser structural modal: shared admission, the native modal kernel moved into the shared serial kernel unchanged, a check-time modal estimate, and serial-host modal execution. Native modal results are unchanged (identical frequencies native vs browser on the same mesh and path). Checks: fmt, clippy -D warnings on core, analysis-execution, runner-native and runtime, FEA lint debt conserved, wasm32 check, modal comparison test, build:types clean. The measurements on 1dd596831d stand. Also conserved across de911108e3..04a8139af3. Lets studies whose compiled programs exceed 48 KiB (cantilever-impact's signal generator) decode; contract decode bounds only. Checks: fmt, clippy -D warnings on runmat-execution, analysis-execution, runner-native; runmat-execution lib; fea response_spectrum; runner-native structural_study_root. The measurements on 1dd596831d stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand. Also conserved across 56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 3ee2866be9..a6da48467a. Part import of STEP files now reads bytes through the RunMat filesystem (any letter case), keyed by content digest, and an imported body keeps exactly the faces its file gives it: op 22 skips same-domain unification for imports. That changes topology (more faces, different indices) for .part STEP imports whose same-surface faces used to merge. There's also a geometry asset cache and an import deadline. None of the qualified cohorts imports a STEP file. typed_fea_geometry_cli, the driver_replacement_tests and runtime_scale have no STEP input. cad_airliner_drawing compiles the text-defined airliner parts (aircraft_text::files()) with no .step/.stp, so the wasm host's step_imports map is empty as before. The topology change does affect runmat-examples studies whose .part imports STEP; the final 0.7.5 fresh re-measure and example checks cover those. The measurements on 1dd596831d stand. Also conserved across f2ff47e61f..ceb74be6d4. Local FEA runs no longer take a server lease: with no installed host the runtime grants an unlimited local budget (LocalFeaRunAdmission). Touched code is fea_run_admission, runmat-fea-admission-native, the AOT runtime's admission choice and the CLI. Budget and granted ops are read only by admission and the fea_delegation/fea_proxy ledgers; runmat-analysis meshing, resource planning and solvers do not read them, and allocated CPU is None as before. The cohorts (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) produce the same physics inputs; only admission errors and messages differ. The measurements on 1dd596831d stand. Also conserved across 581667057f..5fdded38d9. Mesher fixes for the landing heroes. Hole alignment acts only on periodic faces whose inner loops were lifted into another period copy (which failed before); the sizing index, segment chunks and UV-bounds cache return bit-identical values to the code they replace; the rest is logging. runmat mesh solver-mesh cbor sha256 is byte-identical base vs tip for tuning-fork tet10 (6723/11038), pin-fin tet4 (10392/2176) and manifold-oil tet4 (158692/29148). Algorithm-conformance set 1185 passed; fmt, clippy --no-deps -D warnings, geometry-io, native and CLI tests pass; FEA clippy debt conserved (179 sites). The cohorts' meshes are unchanged, so the measurements on 1dd596831d stand. Also conserved across aaa76b9cbf..ad3b25e8c0. Adds the fluid_volume part feature: the cavity enclosed by solids and caps as a body with named ports and wetted walls (OCCT op 49). No qualified cohort declares fluid_volume. The only change to existing behaviour is the export name of a part with exactly one output and no label (now the output's name, as documented); no cohort selects a body by such a name, and geometry, meshes and solver inputs are unchanged. Checks: runtime smoke, cad-wasm, design-tools, clippy, FEA lint debt conserved, architecture check, runmat check of the fixture 0 errors. The measurements on 1dd596831d stand. Also conserved across 1199fb1f18..a893b6a1d8. Study STEP bytes are made deterministic across repeated writes in one process by renumbering assembly occurrence ids in file order (the Model view refused 'geometry changed after checking' on a second write). Receipts record inputs and measured physics, not study STEP bytes; occurrence ids carry no geometry or naming, so the cohorts' geometry, meshes and solves are unchanged. The measurements on 1dd596831d stand. Also conserved across 75d5475924..418145bec9. Adds the thermal stress study (thermal steady then a terminal thermomechanical preload) in planning, execution, the native runner, the runtime and the remote exact-study root. No solver kernel or numerical path changes; existing thermal-prestress consumer chains are unchanged. The driver-recovery-physics thermal matrix gains a ThermalStress branch alongside its unchanged cases; it passed (10 cases) on 1199fb1f18 plus this change, and the final fresh 0.7.5 measurement covers it. Checks: native thermal lib tests 29 passed; fea_snapshot_cli thermomechanical_preload and check_cli thermal_prestress (release) pass; clippy --no-deps -D warnings and fmt clean; FEA lint debt conserved. The measurements on 1dd596831d stand for every measured case. Also conserved across e0829cc4fc..b5750c09bd. Meshing speed only: concurrent partitions under memory shares, merged in fixed order, plus exact memoization and replay inside surface refinement. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Solver allocation is unchanged. Checks: fmt, clippy --no-deps -D warnings on the meshing crates and runner-native, meshing lib tests, runner-native lib (469 passed), algorithm-conformance set. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand. Also conserved across e000de0cb4..630dbbbc3c. Tetrahedralization only (runmat-meshing-tetrahedron): an unrepresentable in-place temporary-segment split declines instead of failing; facet recovery skips a canonical rebuild that must decline; exact grading-rewrite skips. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Six-crate meshing conformance set 1194 passed; full tetrahedron lib tests 627 passed; fmt and clippy --no-deps -D warnings clean. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand. Also conserved across c38805f536..778c8cc39d. Study-editor .fea edits plus a multi-id persistent-id region selector. No solver, mesher or compiler-lowering change. Region resolution of a one-id selector is unchanged; the selector is excluded from geometry digests and GeometryDefinitionRef, and no qualified cohort (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) selects by persistent id. The measurements on 1dd596831d stand. Also conserved across 7b80176a6c..82c3f79a2e. runmat-filesystem workspace transactions gain an async local route for browser providers; the cloud and native paths are unchanged and results are byte-for-byte what the solver produces. runmat-filesystem lib and integration tests pass (229 plus suites), clippy native clean; the wasm test compiles. No cohort runs in a browser workspace. The measurements on 1dd596831d stand. Also conserved across 32fb6d71d7..e20114c2c5. Mode-located outputs and per-mode assessments. No solver arithmetic, mesher or numerical path changes; the arm study's first mode is unchanged at 533.05 Hz, fork and prestress run as before. The stored run record format version moves because modal.backward_error's quantity label changed (identical values); no cohort test pins that label or format. Checks: runtime analysis lib 489 passed; check_run_parity, check_cli, fea_snapshot_cli mode tests pass; clippy --no-deps -D warnings clean on core, language, runtime, runmat; FEA lint debt conserved; docs-lint 0 errors. The measurements on 1dd596831d stand. Also conserved across 6ec3f293dd..d7f72ef998. Security hardening of design imports (closed import set, no filesystem fallback inside a host scope, STEP external references refused). Geometry from passed imports is unchanged and no qualified cohort imports STEP through a part, so the cohorts' inputs to meshing and solving are unchanged. The measurements on 1dd596831d stand. Also conserved across 4af5224588..6c9f565d0f. runmat-meshing-tetrahedron facet recovery speedups that return identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026). Six-crate meshing conformance 1196 passed; fmt and clippy clean. The measurements on 1dd596831d stand. Also conserved across fcc9dea2c8..747923eb10. Security: STEP external references refused in the runtime import as in the design kernel. All 65 tracked STEP files import with identical fingerprints before and after; geometry-io lib 131, runtime geometry 123 and analysis::source 28 tests pass; fmt and clippy clean. The cohorts' geometry is unchanged, so the measurements on 1dd596831d stand. Also conserved across 58380e571c..7e76b5dbcc. Results probe and extrema (read-only queries over stored runs), the result-store mesh loader, and field-scene pick metadata. No solver, mesher or stored-result change; von Mises reduction is shared, not altered. Checks: runtime analysis::operations probe/extrema tests, occt-native end-to-end result-transaction test (local and transaction providers), clippy --no-deps -D warnings on runtime and runner-native, TS generator check and tsc. The measurements on 1dd596831d stand. Also conserved across a85e072ccc..35ce0c16c5. runmat-meshing-tetrahedron facet-recovery speedup with identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026); meshing conformance 1198 passed; fmt and clippy clean. The measurements on 1dd596831d stand. Also conserved across 090e1815d9..0f98a8e5d1. Solver mesh reads route through the result store for store-root paths, so cloud-project results reopen; local behaviour is unchanged. Checks: runtime clippy -D warnings, runner-native clippy (occt-native), result-transaction e2e (local and transaction providers, including field scene and field extrema), runtime analysis lib tests. No contract types changed. The measurements on 1dd596831d stand. Also conserved across 4d198d2214..4e0d7d7db9. rustfmt of one test file; no code change. Also conserved across ddd8b2c953..c6f7b87b68 (merge with 5b49d7b83c). The only changed scientific input is the generated part.tmLanguage.json highlighter grammar, regenerated from the compiler registries to add fluid_volume. It is editor syntax highlighting data; no compiler, solver or mesher reads it. The measurements on 1dd596831d stand. Also conserved across ffb5bf6acb..485c7e38aa. Browser structural modal: shared admission, the native modal kernel moved into the shared serial kernel unchanged, a check-time modal estimate, and serial-host modal execution. Native modal results are unchanged (identical frequencies native vs browser on the same mesh and path). Checks: fmt, clippy -D warnings on core, analysis-execution, runner-native and runtime, FEA lint debt conserved, wasm32 check, modal comparison test, build:types clean. The measurements on 1dd596831d stand. Also conserved across de911108e3..04a8139af3. Lets studies whose compiled programs exceed 48 KiB (cantilever-impact's signal generator) decode; contract decode bounds only. Checks: fmt, clippy -D warnings on runmat-execution, analysis-execution, runner-native; runmat-execution lib; fea response_spectrum; runner-native structural_study_root. The measurements on 1dd596831d stand. Also conserved across 8cfb37f06f..4051f3aa43. Build-2 final: tet refinement rejections planned before apply (6a826475d8; reference meshes byte-identical), interior seeding on a sizing octree before tet quality refinement (4132ca5aec; changes some tet meshes), and the elastic rigidity multigrid with rigid-body modes as the default static solver path for admitted linear static solids (a53cde65a5, 84ed1b739c, 4051f3aa43; decision nallana 2026-12-11). Mesher and numerical path changes, so authored-cli-physics and driver-recovery-physics are re-measured fresh on 4051f3aa43 (linux-x86_64, design-073-numerics) and their receipts carry no conservation. This review conserves circuit-large-board-performance and cad-airliner-drawing-memory only: runmat-circuit depends on neither runmat-analysis-fea nor runmat-meshing-tetrahedron, and the airliner drawing compile in runmat-geometry-wasm-host runs no FEA solve, solve planning or tet refinement. The measurements of these two cohorts on 1dd596831d stand."
 }
