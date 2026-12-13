@@ -20,6 +20,7 @@ use runmat_meshing_size::metric::MetricFieldRequest;
 
 mod repair;
 mod schedule;
+mod seeding;
 use schedule::{Next, RefinementStep, RepairStep};
 
 pub(super) struct ConvergedVolumeQuality {
@@ -114,6 +115,25 @@ pub(super) fn converge_volume_quality(
     let mut search = WorkingRefinement::coupled();
     let mut quality_mutations = Vec::new();
     let mut remaining_refinement = options.refinement.maximum_insertions;
+    // Seed the interior before quality refinement so refinement cavities stay local; the
+    // boundary-only volume would otherwise give every insertion a domain-spanning cavity.
+    let mut seeds = seeding::InteriorSeeds::plan(&state, cancellation)?;
+    while let Some(inserted) = seeds.insert_batch(
+        &mut state,
+        options.refinement.step,
+        remaining_refinement,
+        cancellation,
+    )? {
+        runmat_meshing_core::work_count::add_volume_points(inserted.len() as u64);
+        remaining_refinement = remaining_refinement.saturating_sub(inserted.len() as u64);
+        quality_mutations.extend(
+            inserted
+                .into_iter()
+                .map(super::DelaunayVolumeQualityMutation::Refined),
+        );
+        charge.cover_working(&state, &quality_mutations, retained)?;
+    }
+    drop(seeds);
     let mut remaining_optimization = options.sliver.maximum_passes;
     let repair = repair::RepairExecution {
         context,

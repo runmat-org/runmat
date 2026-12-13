@@ -141,6 +141,30 @@ impl NodeSizeField {
         Ok(metrics)
     }
 
+    /// The sizing an interior node placed at `point` in `region` carries: the region's constant
+    /// sizing intersected with every entity-local and face-supported source graded to the point.
+    pub(in crate::cdt) fn interior_metric(
+        &self,
+        nodes: &[DelaunayVolumeNode],
+        point: [f64; 3],
+        region: &PersistentEntityId,
+    ) -> Result<MetricTensor3, DelaunayVolumeQualityError> {
+        if let Some(uniform) = self.uniform {
+            return Ok(uniform);
+        }
+        self.prepare_surfaces(nodes)?;
+        let constant = self.region_constant(region)?;
+        let surfaces = self.surfaces.borrow();
+        self.field
+            .evaluate_graded_with_surfaces(
+                constant,
+                &self.all_local,
+                surfaces.as_deref().unwrap_or_default(),
+                point,
+            )
+            .map_err(metric_error)
+    }
+
     fn node_metric(
         &self,
         nodes: &[DelaunayVolumeNode],

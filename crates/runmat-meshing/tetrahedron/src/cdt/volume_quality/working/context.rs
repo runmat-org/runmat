@@ -152,6 +152,16 @@ impl<'a> PreparedLocalQuality<'a> {
         self.metric_for_corners([face[0], face[1], face[2], StableDigest::ZERO], region)
     }
 
+    /// The target sizing at an interior point of `region`, as an interior node there carries it.
+    pub(in crate::cdt) fn interior_metric(
+        &self,
+        nodes: &[crate::cdt::DelaunayVolumeNode],
+        point: [f64; 3],
+        region: &PersistentEntityId,
+    ) -> Result<MetricTensor3, DelaunayVolumeQualityError> {
+        self.node_size.interior_metric(nodes, point, region)
+    }
+
     pub(in crate::cdt) fn metric_for_corners(
         &self,
         corners: [StableDigest; 4],
