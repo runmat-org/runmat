@@ -122,7 +122,7 @@ where $\mathbf r_c$ are the support reactions. Once the part is supported, $\mat
 - The multigrid plan does not fit the run's memory ceiling.
 - One or more elements fall below the rigidity margin. Flat slivers in an imported quadratic tetrahedral mesh are the usual cause; meshes from RunMat's mesher pass the margin. The run result then carries an `FEA_ELASTIC_RIGIDITY_FALLBACK_DIRECT` warning that gives the number of refused elements and the first few element ids, each with its smallest energy ratio and the margin it missed.
 
-The factorization must also fit the memory ceiling. When it does not, the run is refused, and the error names both the rigidity refusal and the memory shortfall.
+The factorization must also fit the memory ceiling, and on a worker pool the memory the pool reserved for the run when it admitted the multigrid plan. When it does not, the run is refused, and the error names both the rigidity refusal and the memory shortfall.
 
 **Stress recovery.** Stress follows from the solved displacements, $\boldsymbol\sigma = \mathbf D\,\mathbf B_e\,\mathbf u_e$, at the four Gauss points of each element. The element stress is their volume-weighted average; the nodal stress extrapolates the Gauss-point values to the nodes and averages them between neighboring elements of the same material. The von Mises stress combines the components into one scalar, $\sigma_{vm} = \sqrt{\tfrac32\,\mathbf s : \mathbf s}$, where $\mathbf s$ is the deviatoric stress. The [structural physics reference](../physics/structural.md) covers the other structural procedures.
 
