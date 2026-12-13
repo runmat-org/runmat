@@ -6,7 +6,7 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "52015c706dec652c41fd3f1730fd89357b4b07333d2cc7e99e9b2f311bd16f44",
+  "sha256": "75da53a567f44fccf2ecb705feca764e9dedeae6a217db8573f64c29db61a7b5",
   "files": 27917,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
@@ -15,6 +15,34 @@
   "driver-recovery-physics"
  ],
  "changed_inputs": [
+  {
+   "path": "crates/runmat-analysis/fea/examples/connected_static_patch_cost.rs",
+   "before": [
+    "100644",
+    "blob",
+    "88dd848e68713a65ef39622d0d2ad35a83f2e9bf"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "fbbc46decc2e4521c65a14759e02941f08a3b082"
+   ],
+   "reason": "c148f27337: a cost example (not a cohort) requests the Direct solver its plan assumes."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/planning/operations/qualification_tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f68a992045b424afe09a27b9bee34182b439fa95"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8d356467c0682fe135c48f5365dca51ad47cab78"
+   ],
+   "reason": "19af5319a5: test code only - the calibration test measures the factorization path with an explicit Direct request."
+  },
   {
    "path": "crates/runmat-analysis/language/src/semantic/mesh.rs",
    "before": [
@@ -165,9 +193,9 @@
    "after": [
     "100644",
     "blob",
-    "3c93434d73943571cb64f1bdaa5d4076b468a3c8"
+    "27828cbec3f2438a1733c3882a8d60ec6f0b7fb8"
    ],
-   "reason": "513ac8e102: omitted mesh target_size / maximum_deviation resolve from the geometry's bounding-box diagonal (target = diagonal/20, deviation = target/20) in one resolver read by check, preflight and the mesher. Every cohort mesh block (typed_box_*.fea fixtures and docs/simulation/examples/thermal-prestress.fea) sets both explicitly, so no cohort mesh changes."
+   "reason": "513ac8e102: omitted mesh target_size / maximum_deviation resolve from the geometry's bounding-box diagonal (target = diagonal/20, deviation = target/20) in one resolver read by check, preflight and the mesher. Every cohort mesh block (typed_box_*.fea fixtures and docs/simulation/examples/thermal-prestress.fea) sets both explicitly, so no cohort mesh changes. Then: 4968357319: ImportedGeometryDefinition::validate accepts a finite, non-negative extent with at least one positive axis, matching the resolver's flat-sheet extent. It only admits sheet geometry that was wrongly refused; every cohort geometry is a solid with all axes positive, so no cohort input changes."
   },
   {
    "path": "crates/runmat-meshing/core/src/contracts/canonical/mod.rs",
@@ -212,6 +240,20 @@
    "reason": "513ac8e102: omitted mesh target_size / maximum_deviation resolve from the geometry's bounding-box diagonal (target = diagonal/20, deviation = target/20) in one resolver read by check, preflight and the mesher. Every cohort mesh block (typed_box_*.fea fixtures and docs/simulation/examples/thermal-prestress.fea) sets both explicitly, so no cohort mesh changes."
   },
   {
+   "path": "crates/runmat-meshing/tetrahedron/src/cdt/volume_refinement/working.rs",
+   "before": [
+    "100644",
+    "blob",
+    "d5e316569798d87395ad9417d75ca0eaf6dcc6f8"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "17faad9d1a696ef4a95112b088f1bf82bd2bc904"
+   ],
+   "reason": "96b8acdfc2: removes a #[allow(clippy::too_many_arguments)] attribute; no code change."
+  },
+  {
    "path": "crates/runmat-runtime/src/analysis/source/geometry_resolver.rs",
    "before": [
     "100644",
@@ -224,6 +266,76 @@
     "c7c01545a88294efd67b9c4a2ac7b13f5ded91fc"
    ],
    "reason": "513ac8e102: omitted mesh target_size / maximum_deviation resolve from the geometry's bounding-box diagonal (target = diagonal/20, deviation = target/20) in one resolver read by check, preflight and the mesher. Every cohort mesh block (typed_box_*.fea fixtures and docs/simulation/examples/thermal-prestress.fea) sets both explicitly, so no cohort mesh changes."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/storage.rs",
+   "before": [
+    "100644",
+    "blob",
+    "dc4353c0583ace599dd8f9e56e395458c0b552c6"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "dfcaa9de854c712b22d305f1a3041af22081be76"
+   ],
+   "reason": "bdb78fda1e: storage format labels only (analysis_run_artifact/2026-12-002; structural and acoustic frequency records 2026-12-001), so stored records whose shape changed under the iterative static default carry new versions. No solver, mesh or numeric change; receipts measure solves and outputs, not storage labels."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/storage/frequency.rs",
+   "before": [
+    "100644",
+    "blob",
+    "37d9a469b02f5d8d852c3526e0c9ed5cd3f9df7d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2acb5921570a5b1f145aeefd5e0c7e4445ed311f"
+   ],
+   "reason": "bdb78fda1e: storage format labels only (analysis_run_artifact/2026-12-002; structural and acoustic frequency records 2026-12-001), so stored records whose shape changed under the iterative static default carry new versions. No solver, mesh or numeric change; receipts measure solves and outputs, not storage labels."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/storage/frequency_sample.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c7f83283a14261a75d5815cdba673ad4b5af9d5d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "3292f20d7efe731ac66a90e1590695c7277297ba"
+   ],
+   "reason": "bdb78fda1e: storage format labels only (analysis_run_artifact/2026-12-002; structural and acoustic frequency records 2026-12-001), so stored records whose shape changed under the iterative static default carry new versions. No solver, mesh or numeric change; receipts measure solves and outputs, not storage labels."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/tests/run_record_shape.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c455628f691e5175da7e4faeb210b8330875cae4"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "c5403b558f6539a53b4c0715a40db19789e338db"
+   ],
+   "reason": "bdb78fda1e: test code only - new pinned shape digests."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/tests/structural_study_storage.rs",
+   "before": [
+    "100644",
+    "blob",
+    "95e45328637163b3591ada0835d019a0cf949c3c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "9cecec114fe951ba9aa37b17a80f1d027aa8a5b4"
+   ],
+   "reason": "bdb78fda1e: test code only."
   },
   {
    "path": "crates/runmat-runtime/tests/fixtures/fluid_manifold/manifold.part",
@@ -244,7 +356,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-eefd70ddd2-fresh.json",
    "sha256": "f082c6042aeddfbb3bb424686c50cf9fc60ffbb5cab976fb47f3c7707ef2f40a"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-19af5319a5.json",
+   "sha256": "5351d3932ebdbe09d8a1db26911bd94c58f1db4724a41c7224d2a479f7067037"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand."
 }

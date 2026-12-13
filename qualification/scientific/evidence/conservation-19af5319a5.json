@@ -1,0 +1,31 @@
+{
+ "schema_version": 1,
+ "name": "conservation-19af5319a5",
+ "source_revision": "19af5319a5",
+ "previous_accepted_revision": "65a6c7df29",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/fea/examples/connected_static_patch_cost.rs",
+  "crates/runmat-analysis/fea/src/planning/operations/qualification_tests.rs",
+  "crates/runmat-geometry/core/src/model/authoring.rs",
+  "crates/runmat-meshing/tetrahedron/src/cdt/volume_refinement/working.rs",
+  "crates/runmat-runtime/src/analysis/storage.rs",
+  "crates/runmat-runtime/src/analysis/storage/frequency.rs",
+  "crates/runmat-runtime/src/analysis/storage/frequency_sample.rs",
+  "crates/runmat-runtime/src/analysis/tests/run_record_shape.rs",
+  "crates/runmat-runtime/src/analysis/tests/structural_study_storage.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "19af5319a5",
+   "host": "local (python, no build)",
+   "method": "git diff 65a6c7df29 19af5319a5 over the policy input roots: 9 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-19af5319a5",
+   "revision": "19af5319a5",
+   "result": "65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand."
+  }
+ ],
+ "review": "65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand."
+}
