@@ -1183,6 +1183,21 @@ fn load_fea_field(
     .data)
 }
 
+/// An operation's data, or its error envelope as the rejection value, as JSON-shaped JS values.
+fn operation_result_to_js<T: serde::Serialize>(
+    result: Result<
+        runmat_runtime::operations::OperationEnvelope<T>,
+        runmat_runtime::operations::OperationErrorEnvelope,
+    >,
+) -> Result<JsValue, JsValue> {
+    match result {
+        Ok(envelope) => crate::wire::json_contract_to_js(&envelope.data)
+            .map_err(|error| js_error(&error.to_string())),
+        Err(error) => Err(crate::wire::json_contract_to_js(&error)
+            .unwrap_or_else(|_| js_error(&operation_error_message(error)))),
+    }
+}
+
 fn filename_for_display(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
@@ -1749,6 +1764,46 @@ impl RunMatWasm {
         self.ensure_not_disposed()?;
         serde_wasm_bindgen::to_value(&payload)
             .map_err(|err| js_error(&format!("Failed to serialize FEA field: {err}")))
+    }
+
+    /// `fea.results_probe` on a saved run. Resolves to the operation's data; rejects with the
+    /// operation's error envelope (`error_code`, `message`, `context`).
+    #[wasm_bindgen(js_name = feaResultsProbe)]
+    pub async fn fea_results_probe_js(&self, request: JsValue) -> Result<JsValue, JsValue> {
+        self.ensure_not_disposed()?;
+        let request: runmat_runtime::analysis::AnalysisResultsProbeRequest =
+            serde_wasm_bindgen::from_value(request)
+                .map_err(|err| js_error(&format!("FEA probe request parse failed: {err}")))?;
+        let result = runmat_runtime::analysis::storage::with_artifact_access(false, |_| {
+            runmat_runtime::analysis::analysis_results_probe_by_run_id_op(
+                request,
+                runmat_runtime::operations::OperationContext::new(None, None),
+            )
+        })
+        .await
+        .map_err(|error| js_error(&error.to_string()))?;
+        self.ensure_not_disposed()?;
+        operation_result_to_js(result)
+    }
+
+    /// `fea.results_extrema` on a saved run. Resolves to the operation's data; rejects with the
+    /// operation's error envelope.
+    #[wasm_bindgen(js_name = feaResultsExtrema)]
+    pub async fn fea_results_extrema_js(&self, request: JsValue) -> Result<JsValue, JsValue> {
+        self.ensure_not_disposed()?;
+        let request: runmat_runtime::analysis::AnalysisResultsExtremaRequest =
+            serde_wasm_bindgen::from_value(request)
+                .map_err(|err| js_error(&format!("FEA extrema request parse failed: {err}")))?;
+        let result = runmat_runtime::analysis::storage::with_artifact_access(false, |_| {
+            runmat_runtime::analysis::analysis_results_extrema_by_run_id_op(
+                request,
+                runmat_runtime::operations::OperationContext::new(None, None),
+            )
+        })
+        .await
+        .map_err(|error| js_error(&error.to_string()))?;
+        self.ensure_not_disposed()?;
+        operation_result_to_js(result)
     }
 
     #[wasm_bindgen(js_name = resetSession)]

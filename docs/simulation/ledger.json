@@ -3001,6 +3001,25 @@
       "docs": [
         "guides/linear-static.md"
       ]
+    },
+    {
+      "id": "results.probe-extrema",
+      "title": "Result probe and extrema host operations (`fea.results_probe`, `fea.results_extrema`)",
+      "kind": "tooling",
+      "area": "results",
+      "status": "pending",
+      "acceptance": "A host reads a saved run's field at picked element points and nodes (shape-function interpolation on Tet4 and Tet10, outside points refused with their distance, list probes answered slot by slot) and its minimum and maximum, whole or by region, with the same answers after the result store is reopened.",
+      "owner": "fea",
+      "witness": [
+        "runmat-runtime analysis::operations::probe and ::extrema tests",
+        "runmat-execution-runner-native analysis_process_conformance --result-transaction-only"
+      ],
+      "requirements": [
+        "FEA-PUBLIC-RESULTS-001"
+      ],
+      "docs": [
+        "operation-reference.md"
+      ]
     }
   ],
   "checks": [

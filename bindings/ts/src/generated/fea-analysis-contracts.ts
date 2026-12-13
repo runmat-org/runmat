@@ -43,6 +43,8 @@ export type FeaQualityPolicy = "strict" | "balanced" | "exploratory";
 
 export type FeaPressureVelocityCoupling = "coupled" | "segregated";
 
+export type FeaResultsProbeInterpolation = "shape_functions" | "nodal" | "element_constant" | "integration_point_mean";
+
 export type FeaProgressPhase = "geometry_load" | "region_resolution" | "mesh_prep" | "model_assembly" | "solve" | "postprocess" | "artifact_persistence" | "complete";
 
 export type FeaProgressStatus = "started" | "advanced" | "completed" | "failed" | "cancelled";
@@ -134,6 +136,7 @@ export interface FeaObservationSpec {
 export type FeaFieldLocationContract = "node" | "point" | "cell" | "element" | "integration_point" | "face" | "edge" | "interface" | "connector" | "constraint" | "reference_point" | "mode" | "global";
 export type FeaObservationValueShape = "scalar" | "vector3" | "symmetric_tensor3" | { tensor: { extents: number[] } };
 export type FeaComplexRepresentation = "real" | "imaginary" | "magnitude" | "phase_radians" | "complex" | "sound_pressure_level";
+export type FeaObservationComponent = "all" | "x" | "y" | "z" | "normal" | "tangent1" | "tangent2" | "trace" | "hydrostatic" | "deviatoric" | "von_mises" | "maximum_principal" | "minimum_principal" | "magnitude";
 export type FeaFieldOrdinal = { kind: "single" } | { kind: "step"; index: number } | { kind: "mode"; index: number };
 export type FeaFieldStatistic = "component_magnitude_envelope" | "root_mean_square" | "variance";
 export interface FeaFieldLayout { quantity: FeaObservationQuantity; location: FeaFieldLocationContract; value_shape: FeaObservationValueShape; representation?: FeaComplexRepresentation; ordinal: FeaFieldOrdinal; statistic?: FeaFieldStatistic; }
@@ -471,6 +474,93 @@ export interface FeaMaxwellHarmonicOptions {
   precision_mode: FeaPrecisionMode;
   residual_target: number;
 }
+
+export interface FeaResultsProbeElementPoint {
+  element: number;
+  point_m: [number, number, number];
+}
+
+export interface FeaResultsProbeNode {
+  node: number;
+}
+
+export interface FeaResultsProbeRequest {
+  run_id: string;
+  field_id: string;
+  solver_mesh_artifact_path?: string;
+  component?: FeaObservationComponent | number;
+  mode?: number;
+  at: FeaResultsProbeLocation | FeaResultsProbeLocation[];
+}
+
+export interface FeaResultsProbeValue {
+  field_id: string;
+  quantity: FeaObservationQuantity;
+  unit: string;
+  value: number | [number, number, number];
+  interpolation: FeaResultsProbeInterpolation;
+  element?: number;
+  node?: number;
+  nearest_node: number;
+  distance_to_element_m: number;
+  integration_point_count?: number;
+}
+
+export interface FeaResultsProbeSlotError {
+  error: FeaOperationError;
+}
+
+export interface FeaResultsProbeBatch {
+  values: (FeaResultsProbeValue | FeaResultsProbeSlotError)[];
+}
+
+export interface FeaResultsExtremaRequest {
+  run_id: string;
+  field_id: string;
+  solver_mesh_artifact_path?: string;
+  component?: FeaObservationComponent | number;
+  mode?: number;
+  region?: string;
+}
+
+export interface FeaResultsExtremum {
+  value: number;
+  node?: number;
+  element?: number;
+  integration_point?: number;
+  position_m: [number, number, number];
+}
+
+export interface FeaResultsExtremaData {
+  field_id: string;
+  quantity: FeaObservationQuantity;
+  unit: string;
+  count: number;
+  min: FeaResultsExtremum;
+  max: FeaResultsExtremum;
+}
+
+export type FeaOperationErrorType = "input" | "validation" | "capacity" | "backend" | "internal" | "contract" | "cancelled";
+
+export type FeaOperationErrorSeverity = "warning" | "error" | "fatal";
+
+export interface FeaOperationError {
+  error_code: string;
+  error_type: FeaOperationErrorType;
+  message: string;
+  operation: string;
+  op_version: string;
+  retryable: boolean;
+  severity: FeaOperationErrorSeverity;
+  context: Record<string, string>;
+  trace_id: string | null;
+  request_id: string | null;
+  timestamp: string;
+}
+
+export type FeaResultsProbeLocation = FeaResultsProbeElementPoint | FeaResultsProbeNode;
+
+export type FeaResultsProbeData = FeaResultsProbeValue | FeaResultsProbeBatch;
 
 export type FeaRegionSelector = { kind: "name"; value: string } | { kind: "tag"; value: string } | { kind: "persistent_id"; value: string } | { kind: "feature_result"; value: string } | { kind: "boundary_introduced_by"; value: string } | { kind: "generated_output"; value: string } | { kind: "result" };
 

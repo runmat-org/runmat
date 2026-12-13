@@ -88,6 +88,39 @@ Host integrations use versioned operation envelopes. The main object-oriented op
 | `fea.results/v1` | query persisted result metadata |
 | `fea.results_compare/v1` | compare persisted results |
 | `fea.trends/v1` | query result trends |
+| `fea.results_probe/v1` | read one result field at picked elements or nodes ([not yet in the current release](pending:results.probe-extrema)) |
+| `fea.results_extrema/v1` | find the smallest and largest stored value of one result field ([not yet in the current release](pending:results.probe-extrema)) |
+
+### Probe and extrema
+
+`fea.results_probe` and `fea.results_extrema` read one field of a saved run. A result viewer uses them for a picked value and for a minimum and maximum readout. Both name the run's solver mesh with `solver_mesh_artifact_path`, the path in the study run data, because the saved run record does not name its mesh yet. The field is optional in the request shape; a request without it is refused with `RM.FEA.RESULTS_PROBE.MESH_REQUIRED` (or `RM.FEA.RESULTS_EXTREMA.MESH_REQUIRED`). Element and node numbers are zero-based indices into that mesh's volume elements and nodes; the element index is the one a field scene's picked triangle carries. Positions are undeformed reference positions in metres.
+
+A probe location is `{ "element": e, "point_m": [x, y, z] }` or `{ "node": n }`. `at` takes one location or a list:
+
+```json
+{
+  "run_id": "run_1765500000000_3",
+  "field_id": "structural.displacement",
+  "solver_mesh_artifact_path": "<solver mesh path from the study run data>",
+  "component": "magnitude",
+  "at": [
+    { "element": 412, "point_m": [0.12, 0.004, 0.03] },
+    { "node": 97 }
+  ]
+}
+```
+
+The probe evaluates a nodal field at a point with the element's shape functions: Tet4 elements use barycentric coordinates, and Tet10 elements use their quadratic shape functions. The point's natural coordinates come from the element's own geometric map, which the probe inverts exactly for a straight-sided element and by Newton iteration for a curved one. An element field returns the element's value. An integration-point field returns the mean of the element's integration-point values, with `interpolation` set to `integration_point_mean` and `integration_point_count` giving the number of points. A complex field returns the modulus of each interpolated component.
+
+The probe accepts a point within a small tolerance of its element: 10^-6 of the element's longest edge plus the rounding of single-precision coordinates at the element's position. A pick on a boundary face therefore passes. The probe evaluates such a point at the closest point of the element and reports `distance_to_element_m`. A point farther away is refused with `RM.FEA.RESULTS_PROBE.OUTSIDE_ELEMENT`, whose `context` carries `distance_to_element_m` and `tolerance_m`.
+
+A single location returns one value or one error envelope. A list returns `{ "values": [...] }` with one slot per location, in request order. Each slot is either a probe value or `{ "error": <error envelope> }`, so one refused location does not fail the others. Errors that apply to the whole request, such as an unknown run, field or component, fail the whole request.
+
+`component` takes a name from the observation component vocabulary (`magnitude`, `x`, `y`, `z`, `von_mises`, `maximum_principal`, `minimum_principal`, `trace`, `hydrostatic`, and `all` for the three components of a vector) or an integer index into the field's stored components, in descriptor order. A vector field defaults to `magnitude` and a symmetric stress or strain tensor to `von_mises`; a scalar field ignores `component`. A component that does not apply to the field's value shape is refused with `COMPONENT_INVALID`. `mode` selects one mode of a per-mode field.
+
+`fea.results_extrema` takes the same `run_id`, `field_id`, `solver_mesh_artifact_path`, `component` and `mode`, and an optional `region`. It reads every stored node, element or integration-point value, so display smoothing cannot hide a peak. `count` is the number of values compared. `min` and `max` each give the value and its node, or its element (and integration point), with `position_m`: the node position or the element's corner centroid. `region` is a canonical analysis selection id (`persistent-entity:sha256:...`), the id a field scene's regions carry. A solid region keeps its elements and their nodes. A boundary region keeps its faces' nodes and the elements next to those faces.
+
+Error codes start with `RM.FEA.RESULTS_PROBE.` or `RM.FEA.RESULTS_EXTREMA.`. Codes include `RUN_NOT_FOUND`, `FIELD_NOT_FOUND`, `SAMPLE_REQUIRED`, `MESH_REQUIRED`, `MESH_UNAVAILABLE`, `MESH_MISMATCH`, `COMPONENT_REQUIRED`, `COMPONENT_INVALID`, `LOCATION_UNSUPPORTED`, `ELEMENT_OUT_OF_RANGE`, `NODE_OUT_OF_RANGE`, `OUTSIDE_ELEMENT`, `REGION_INVALID` and `REGION_NOT_FOUND`. The TypeScript contracts are `FeaResultsProbeRequest`, `FeaResultsProbeData`, `FeaResultsExtremaRequest` and `FeaResultsExtremaData` in the generated FEA analysis contracts.
 
 Typed `.fea` source checking and native root execution use their public source/result contracts directly rather than serializing an authoring document through these object operations.
 

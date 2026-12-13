@@ -384,11 +384,10 @@ fn project_component(
         ResolvedComponentProjection::VonMisesSymmetricTensor
             if !complex_output && value.len() == 6 =>
         {
-            let [xx, yy, zz, xy, yz, zx] = <[f64; 6]>::try_from(value).map_err(|_| {
+            let tensor = <[f64; 6]>::try_from(value).map_err(|_| {
                 ObservationError::Identity("symmetric stress projection has the wrong shape")
             })?;
-            let normal = 0.5 * ((xx - yy).powi(2) + (yy - zz).powi(2) + (zz - xx).powi(2));
-            Ok(vec![(normal + 3.0 * (xy * xy + yz * yz + zx * zx)).sqrt()])
+            Ok(vec![symmetric_von_mises(tensor)])
         }
         ResolvedComponentProjection::MaximumPrincipalSymmetricTensor
         | ResolvedComponentProjection::MinimumPrincipalSymmetricTensor
@@ -407,6 +406,29 @@ fn project_component(
         _ => Err(ObservationError::Unsupported(
             "component projection is not implemented for this recovered value shape",
         )),
+    }
+}
+
+fn symmetric_von_mises([xx, yy, zz, xy, yz, zx]: [f64; 6]) -> f64 {
+    let normal = 0.5 * ((xx - yy).powi(2) + (yy - zz).powi(2) + (zz - xx).powi(2));
+    (normal + 3.0 * (xy * xy + yz * yz + zx * zx)).sqrt()
+}
+
+/// One scalar of a real symmetric tensor stored `[xx, yy, zz, xy, yz, zx]`: its von Mises
+/// equivalent, largest or smallest principal value, trace, or hydrostatic part (trace / 3).
+/// `None` for a component that is not a scalar of a symmetric tensor.
+pub fn symmetric_tensor_scalar(
+    tensor: [f64; 6],
+    component: runmat_analysis_core::ObservationComponent,
+) -> Option<f64> {
+    use runmat_analysis_core::ObservationComponent as C;
+    match component {
+        C::VonMises => Some(symmetric_von_mises(tensor)),
+        C::MaximumPrincipal => Some(principal_extrema(tensor)[1]),
+        C::MinimumPrincipal => Some(principal_extrema(tensor)[0]),
+        C::Trace => Some(tensor[0] + tensor[1] + tensor[2]),
+        C::Hydrostatic => Some((tensor[0] + tensor[1] + tensor[2]) / 3.0),
+        _ => None,
     }
 }
 

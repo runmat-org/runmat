@@ -435,6 +435,8 @@ async fn reopen_results(
     .unwrap_or_err(label, "field page");
     assert!(page.data.count > 0, "{label}: field {field_id} is empty");
 
+    probe_and_extrema(label, run, &metadata.data);
+
     // The result view: render tiles, field values and the solver mesh.
     let (scene, _, _) = field_scene::build_scene_view(
         &run_id,
@@ -457,6 +459,154 @@ async fn reopen_results(
         .await
         .map_err(|error| error.to_string())
         .unwrap_or_err(label, "fea.results");
+}
+
+/// The results picker's reads: the von Mises extremes, a probe at the peak element, and the
+/// displacement extremes against the study's published peak output.
+fn probe_and_extrema(
+    label: &str,
+    run: &runmat_runtime::analysis::AnalysisStudyRunData,
+    metadata: &runmat_runtime::analysis::AnalysisResultsData,
+) {
+    use runmat_analysis_core::ObservationQuantity;
+    use runmat_runtime::analysis::{
+        analysis_results_extrema_by_run_id_op, analysis_results_probe_by_run_id_op,
+        AnalysisFieldLocation, AnalysisResultsExtremaRequest, AnalysisResultsProbeData,
+        AnalysisResultsProbeElementPoint, AnalysisResultsProbeInterpolation,
+        AnalysisResultsProbeLocation, AnalysisResultsProbeNode, AnalysisResultsProbeQuantity,
+        AnalysisResultsProbeRequest, AnalysisResultsProbeSlot, AnalysisResultsProbeTarget,
+    };
+    use runmat_runtime::operations::OperationContext;
+    let run_id = run.steps[0].run_id.clone();
+    let mesh = run
+        .solver_mesh_artifact_path
+        .clone()
+        .unwrap_or_else(|| panic!("{label}: the study run names no solver mesh"));
+    let field_of = |quantity: ObservationQuantity, location: AnalysisFieldLocation| {
+        metadata
+            .field_descriptors
+            .iter()
+            .find(|d| d.layout.quantity == quantity && d.location == location)
+            .unwrap_or_else(|| panic!("{label}: no {quantity:?} field at {location:?}"))
+            .field_id
+            .clone()
+    };
+    let von_mises = field_of(
+        ObservationQuantity::VonMisesStress,
+        AnalysisFieldLocation::Element,
+    );
+    let extrema = |field_id: &str| {
+        analysis_results_extrema_by_run_id_op(
+            AnalysisResultsExtremaRequest {
+                run_id: run_id.clone(),
+                field_id: field_id.to_string(),
+                solver_mesh_artifact_path: Some(mesh.clone()),
+                component: None,
+                mode: None,
+                region: None,
+            },
+            OperationContext::new(None, None),
+        )
+        .map_err(|error| format!("{}: {}", error.error_code, error.message))
+        .unwrap_or_err(label, "extrema")
+        .data
+    };
+    let stress = extrema(&von_mises);
+    assert!(stress.max.value > 0.0 && stress.min.value <= stress.max.value);
+    let peak_element = stress
+        .max
+        .element
+        .expect("an element field's extreme is an element");
+    let probe = analysis_results_probe_by_run_id_op(
+        AnalysisResultsProbeRequest {
+            run_id: run_id.clone(),
+            field_id: von_mises.clone(),
+            solver_mesh_artifact_path: Some(mesh.clone()),
+            component: None,
+            mode: None,
+            at: AnalysisResultsProbeTarget::Many(vec![
+                AnalysisResultsProbeLocation::ElementPoint(AnalysisResultsProbeElementPoint {
+                    element: peak_element,
+                    point_m: stress.max.position_m,
+                }),
+                AnalysisResultsProbeLocation::ElementPoint(AnalysisResultsProbeElementPoint {
+                    element: peak_element,
+                    point_m: [1.0e3, 1.0e3, 1.0e3],
+                }),
+            ]),
+        },
+        OperationContext::new(None, None),
+    )
+    .map_err(|error| format!("{}: {}", error.error_code, error.message))
+    .unwrap_or_err(label, "probe")
+    .data;
+    let AnalysisResultsProbeData::Batch(batch) = probe else {
+        panic!("{label}: a list probe answers with slots");
+    };
+    match &batch.values[..] {
+        [AnalysisResultsProbeSlot::Value(value), AnalysisResultsProbeSlot::Error(outside)] => {
+            assert_eq!(
+                value.value,
+                AnalysisResultsProbeQuantity::Scalar(stress.max.value),
+                "{label}: the probe at the peak element reads the peak"
+            );
+            assert_eq!(
+                value.interpolation,
+                AnalysisResultsProbeInterpolation::ElementConstant
+            );
+            assert_eq!(value.distance_to_element_m, 0.0);
+            assert_eq!(
+                outside.error.error_code,
+                "RM.FEA.RESULTS_PROBE.OUTSIDE_ELEMENT"
+            );
+        }
+        other => panic!("{label}: unexpected probe slots {other:?}"),
+    }
+
+    // The displacement magnitude extremes, against the published peak output (`max` of the
+    // displacement magnitude over the only body) and a nodal probe at the peak node.
+    let displacement = field_of(
+        ObservationQuantity::Displacement,
+        AnalysisFieldLocation::Node,
+    );
+    let motion = extrema(&displacement);
+    let peak = run
+        .assessments
+        .iter()
+        .filter_map(|assessment| assessment.evidence.as_ref())
+        .find(|evidence| evidence.source_field_id.as_deref() == Some(displacement.as_str()))
+        .unwrap_or_else(|| panic!("{label}: the study publishes no displacement peak"));
+    assert!(
+        (motion.max.value - peak.value).abs() <= 1.0e-12 * peak.value.abs(),
+        "{label}: extrema max {} differs from the published peak {}",
+        motion.max.value,
+        peak.value
+    );
+    let at_node = analysis_results_probe_by_run_id_op(
+        AnalysisResultsProbeRequest {
+            run_id: run_id.clone(),
+            field_id: displacement,
+            solver_mesh_artifact_path: Some(mesh),
+            component: None,
+            mode: None,
+            at: AnalysisResultsProbeTarget::One(AnalysisResultsProbeLocation::Node(
+                AnalysisResultsProbeNode {
+                    node: motion.max.node.expect("a nodal extreme is a node"),
+                },
+            )),
+        },
+        OperationContext::new(None, None),
+    )
+    .map_err(|error| format!("{}: {}", error.error_code, error.message))
+    .unwrap_or_err(label, "nodal probe")
+    .data;
+    let AnalysisResultsProbeData::One(at_node) = at_node else {
+        panic!("{label}: one location answers with one value");
+    };
+    assert_eq!(
+        at_node.value,
+        AnalysisResultsProbeQuantity::Scalar(motion.max.value)
+    );
 }
 
 /// A reassessment of the saved study, which saves its own evidence.

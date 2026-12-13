@@ -10,6 +10,7 @@ mod catalog;
 mod contract;
 mod distributed;
 mod distributed_numeric;
+pub use distributed_numeric::symmetric_tensor_scalar;
 mod entity;
 mod evaluate;
 mod extrema;

@@ -1,4 +1,11 @@
 mod compare;
+mod extrema;
+mod point_field;
+mod probe;
+#[cfg(test)]
+mod point_test_support;
+pub use extrema::{analysis_results_extrema_by_run_id_op, analysis_results_extrema_op};
+pub use probe::{analysis_results_probe_by_run_id_op, analysis_results_probe_op};
 mod observation_history;
 mod query;
 pub use observation_history::analysis_observation_history_sample_by_run_id_op;

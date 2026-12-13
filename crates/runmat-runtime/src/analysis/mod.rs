@@ -363,10 +363,16 @@ pub use contracts::{
     AnalysisObjectArtifactMetadata, AnalysisOperationEstimate, AnalysisRandomResponseRunOptions,
     AnalysisRenderMesh, AnalysisRenderRegion, AnalysisRenderTopology, AnalysisRenderTopologySource,
     AnalysisRenderTriangleRange, AnalysisResourceLimit, AnalysisResponseSpectrumRunOptions,
-    AnalysisResultsCompareData, AnalysisResultsCompareQuery, AnalysisResultsData,
-    AnalysisResultsQuery, AnalysisResultsSummary, AnalysisRunDatasetFieldPagingPolicy,
-    AnalysisRunDatasetPayload, AnalysisRunDatasetStudyRef, AnalysisRunOptions, AnalysisRunResult,
-    AnalysisRuntimeCapabilities, AnalysisSolverOptions, AnalysisStructuralFrequencyRunOptions,
+    AnalysisResultsCompareData, AnalysisResultsCompareQuery, AnalysisResultsComponent,
+    AnalysisResultsData, AnalysisResultsExtremaData, AnalysisResultsExtremaRequest,
+    AnalysisResultsExtremum, AnalysisResultsProbeBatch, AnalysisResultsProbeData,
+    AnalysisResultsProbeElementPoint, AnalysisResultsProbeInterpolation,
+    AnalysisResultsProbeLocation, AnalysisResultsProbeNode, AnalysisResultsProbeQuantity,
+    AnalysisResultsProbeRequest, AnalysisResultsProbeSlot, AnalysisResultsProbeSlotError,
+    AnalysisResultsProbeTarget, AnalysisResultsProbeValue, AnalysisResultsQuery,
+    AnalysisResultsSummary, AnalysisRunDatasetFieldPagingPolicy, AnalysisRunDatasetPayload,
+    AnalysisRunDatasetStudyRef, AnalysisRunOptions, AnalysisRunResult, AnalysisRuntimeCapabilities,
+    AnalysisSolverOptions, AnalysisStructuralFrequencyRunOptions,
     AnalysisStructuralFrequencySolver, AnalysisStructuralTimeStepPolicy, AnalysisStudyIssue,
     AnalysisStudyPlanData, AnalysisStudyPlanStepData, AnalysisStudyRunData, AnalysisStudySpec,
     AnalysisStudyStatePublicationData, AnalysisStudyStepNumericalResultData,
@@ -406,8 +412,10 @@ pub enum AnalysisFigureMeshSource {
 
 pub use operations::{
     analysis_field_page_by_run_id_op, analysis_observation_history_sample_by_run_id_op,
-    analysis_results_by_run_id_op, analysis_results_compare_op, analysis_results_op,
-    analysis_trends_op, bounded_default_results_query, RESULTS_INLINE_FIELD_BYTES,
+    analysis_results_by_run_id_op, analysis_results_compare_op,
+    analysis_results_extrema_by_run_id_op, analysis_results_extrema_op, analysis_results_op,
+    analysis_results_probe_by_run_id_op, analysis_results_probe_op, analysis_trends_op,
+    bounded_default_results_query, RESULTS_INLINE_FIELD_BYTES,
 };
 pub(crate) use operations::{analysis_run_field_ids, collect_analysis_result_fields};
 pub use runmat_analysis_fea::{FeaProgressEvent, FeaProgressPhase, FeaProgressStatus};
@@ -448,6 +456,10 @@ const ANALYSIS_RESULTS_COMPARE_OPERATION: &str = "fea.results_compare";
 const ANALYSIS_RESULTS_COMPARE_OP_VERSION: &str = "fea.results_compare/v1";
 const ANALYSIS_TRENDS_OPERATION: &str = "fea.trends";
 const ANALYSIS_TRENDS_OP_VERSION: &str = "fea.trends/v1";
+const ANALYSIS_RESULTS_PROBE_OPERATION: &str = "fea.results_probe";
+const ANALYSIS_RESULTS_PROBE_OP_VERSION: &str = "fea.results_probe/v1";
+const ANALYSIS_RESULTS_EXTREMA_OPERATION: &str = "fea.results_extrema";
+const ANALYSIS_RESULTS_EXTREMA_OP_VERSION: &str = "fea.results_extrema/v1";
 const TRANSIENT_RESIDUAL_WARN_THRESHOLD: f64 = 1.0e-4;
 
 fn reject_moment_loads_for_run_family(

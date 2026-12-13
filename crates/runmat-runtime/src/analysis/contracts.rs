@@ -41,7 +41,9 @@ pub use authoring_catalog::{
     analysis_procedure_ids,
 };
 mod field_units;
+mod results_probe;
 use field_units::infer_field_unit;
+pub use results_probe::*;
 mod study_step_run;
 pub use study_step_run::{AnalysisStudyStepRunData, RenderTopologyPresence};
 

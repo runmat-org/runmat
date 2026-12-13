@@ -90,6 +90,7 @@ const analysisEnumTypes = [
   ["PreconditionerMode", "FeaPreconditionerMode"],
   ["QualityPolicy", "FeaQualityPolicy"],
   ["PressureVelocityCoupling", "FeaPressureVelocityCoupling"],
+  ["AnalysisResultsProbeInterpolation", "FeaResultsProbeInterpolation"],
 ];
 const progressEnumTypes = [
   ["FeaProgressPhase", "FeaProgressPhase"],
@@ -127,7 +128,19 @@ const analysisStructTypes = [
   ["ContactEnforcementOptions", "FeaContactEnforcementOptions", {}],
   ["AnalysisNonlinearRunOptions", "FeaStructuralNonlinearOptions", {}],
   ["AnalysisMaxwellRunOptions", "FeaMaxwellHarmonicOptions", {}],
+  ["AnalysisResultsProbeElementPoint", "FeaResultsProbeElementPoint", {}],
+  ["AnalysisResultsProbeNode", "FeaResultsProbeNode", {}],
+  ["AnalysisResultsProbeRequest", "FeaResultsProbeRequest", {}],
+  ["AnalysisResultsProbeValue", "FeaResultsProbeValue", {}],
+  ["AnalysisResultsProbeSlotError", "FeaResultsProbeSlotError", {}],
+  ["AnalysisResultsProbeBatch", "FeaResultsProbeBatch", {}],
+  ["AnalysisResultsExtremaRequest", "FeaResultsExtremaRequest", {}],
+  ["AnalysisResultsExtremum", "FeaResultsExtremum", {}],
+  ["AnalysisResultsExtremaData", "FeaResultsExtremaData", {}],
 ];
+// The operation error envelope of crates/runmat-runtime/src/operations.rs; point operations
+// return it per refused location.
+const rustOperationsPath = path.resolve(repoRoot, "crates/runmat-runtime/src/operations.rs");
 // Progress timing and metadata keys of crates/runmat-analysis/fea/src/progress/rate.rs. Hosts
 // that draw heartbeats from their own timer read these instead of copying the numbers.
 const rustFeaProgressRatePath = path.resolve(
@@ -243,6 +256,22 @@ function rustTypeToTs(type) {
       };
     case "runmat_analysis_fea::results::field::RecoveredFieldNumericRepresentation":
       return { type: '"real" | "complex_interleaved"', nullable: false };
+    case "AnalysisResultsComponent":
+      return { type: "FeaObservationComponent | number", nullable: false };
+    case "AnalysisResultsProbeTarget":
+      return { type: "FeaResultsProbeLocation | FeaResultsProbeLocation[]", nullable: false };
+    case "AnalysisResultsProbeQuantity":
+      return { type: "number | [number, number, number]", nullable: false };
+    case "AnalysisResultsProbeSlot":
+      return { type: "(FeaResultsProbeValue | FeaResultsProbeSlotError)", nullable: false };
+    case "runmat_analysis_core::ObservationQuantity":
+      return { type: "FeaObservationQuantity", nullable: false };
+    case "OperationErrorEnvelope":
+      return { type: "FeaOperationError", nullable: false };
+    case "OperationErrorType":
+      return { type: "FeaOperationErrorType", nullable: false };
+    case "OperationErrorSeverity":
+      return { type: "FeaOperationErrorSeverity", nullable: false };
     case "runmat_analysis_core::FieldStatistic":
       return { type: "FeaFieldStatistic", nullable: false };
     case "runmat_analysis_core::SpectrumDirection":
@@ -478,6 +507,7 @@ function main() {
     + "\n" + fs.readFileSync(path.resolve(repoRoot, "crates/runmat-runtime/src/analysis/contracts/nonlinear_run_options.rs"), "utf8")
     + "\n" + fs.readFileSync(path.resolve(repoRoot, "crates/runmat-runtime/src/analysis/contracts/execution_choices.rs"), "utf8")
     + "\n" + fs.readFileSync(path.resolve(repoRoot, "crates/runmat-runtime/src/analysis/contracts/study_step_run.rs"), "utf8")
+    + "\n" + fs.readFileSync(path.resolve(repoRoot, "crates/runmat-runtime/src/analysis/contracts/results_probe.rs"), "utf8")
     + "\n" + fs.readFileSync(rustMaxwellRunOptionsPath, "utf8")
     + "\n" + fs.readFileSync(path.resolve(repoRoot, "crates/runmat-analysis/fea/src/physics/cfd/canonical.rs"), "utf8")
     + "\n" + fs.readFileSync(path.resolve(repoRoot, "crates/runmat-analysis/fea/src/solve/fixed_point.rs"), "utf8")
@@ -604,6 +634,7 @@ export interface FeaObservationSpec {
 ${formatTypeUnion("FeaFieldLocationContract", readEnumValues(fieldLocationSource, "FieldLocation"))}
 export type FeaObservationValueShape = "scalar" | "vector3" | "symmetric_tensor3" | { tensor: { extents: number[] } };
 ${formatTypeUnion("FeaComplexRepresentation", readEnumValues(fieldLocationSource, "ComplexRepresentation"))}
+${formatTypeUnion("FeaObservationComponent", readEnumValues(fieldLocationSource, "ObservationComponent"))}
 export type FeaFieldOrdinal = { kind: "single" } | { kind: "step"; index: number } | { kind: "mode"; index: number };
 ${formatTypeUnion("FeaFieldStatistic", readEnumValues(coreFieldSource, "FieldStatistic"))}
 export interface FeaFieldLayout { quantity: FeaObservationQuantity; location: FeaFieldLocationContract; value_shape: FeaObservationValueShape; representation?: FeaComplexRepresentation; ordinal: FeaFieldOrdinal; statistic?: FeaFieldStatistic; }
@@ -704,6 +735,14 @@ export interface FeaSequenceBranch { branch_id: string; producer_step: string; s
   const analysisInterfaces = analysisStructTypes.map(([rustName, tsName, options]) =>
     formatInterface(tsName, readStructFields(analysisSource, rustName, options))
   );
+  const operationsSource = fs.readFileSync(rustOperationsPath, "utf8");
+  const pointOperationContracts = [
+    formatTypeUnion("FeaOperationErrorType", readEnumValues(operationsSource, "OperationErrorType")),
+    formatTypeUnion("FeaOperationErrorSeverity", readEnumValues(operationsSource, "OperationErrorSeverity")),
+    formatInterface("FeaOperationError", readStructFields(operationsSource, "OperationErrorEnvelope", {})),
+    "export type FeaResultsProbeLocation = FeaResultsProbeElementPoint | FeaResultsProbeNode;",
+    "export type FeaResultsProbeData = FeaResultsProbeValue | FeaResultsProbeBatch;",
+  ];
   const progressInterfaces = progressStructTypes.map(([rustName, tsName, options]) =>
     formatInterface(tsName, readStructFields(progressSource, rustName, options))
   );
@@ -731,6 +770,7 @@ export interface FeaSequenceBranch { branch_id: string; producer_step: string; s
     "",
     ...progressInterfaces.flatMap((interfaceSource) => [interfaceSource, ""]),
     ...analysisInterfaces.flatMap((interfaceSource) => [interfaceSource, ""]),
+    ...pointOperationContracts.flatMap((typeSource) => [typeSource, ""]),
     canonicalInputs,
   ].join("\n");
   if (unboundedWideIntegers.length) {
