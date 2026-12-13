@@ -216,10 +216,15 @@ fn solve_patch(
     mesh: &SolverMeshArtifact,
     local_execution: LocalExecutionPlan,
 ) -> Result<FeaRunResult, FeaRunError> {
+    // The proving factorization, as the cost plan assumes. Repeated centroid refinement makes
+    // slivers whose Tet10 blocks fall below the elastic rigidity margin, so the automatic
+    // multigrid path refuses the refined Tet10 patch.
     run_linear_static_with_options(
         model,
         ComputeBackend::Cpu,
         LinearStaticSolveOptions {
+            preconditioner_kind:
+                runmat_analysis_fea::solve::preconditioner::SpdPreconditionerKind::Direct,
             solver_mesh: Some(mesh.clone()),
             solver_mesh_artifact_path: Some("connected-static-patch-cost.rmmesh".into()),
             local_execution,
