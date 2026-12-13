@@ -44,6 +44,8 @@ impl Drop for OutsideFile {
 }
 
 fn part(source: &str) -> String {
+    // The part language reads `\` as an escape, so Windows paths are written with `/`.
+    let source = source.replace('\\', "/");
     format!(
         "part imported {{\n    feature step = import(source = \"{source}\", digest = sha256_test)\n}}\n"
     )
