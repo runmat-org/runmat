@@ -78,7 +78,7 @@ fn check_reads_a_parts_module_imports_from_the_workspace() {
 #[test]
 fn check_warns_when_a_through_cut_from_a_mid_plane_sketch_stops_partway() {
     let clamp = |bore: &str| {
-        format!("part clamp {{\n    sketch s on origin.yz {{\n        l1 = line(start = [-10 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = l1.end, end = [10 mm, 20 mm])\n        l3 = line(start = l2.end, end = [-10 mm, 20 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }}\n    feature body = extrude(profile = sketch.s, distance = 18 mm, symmetric = true)\n{bore}    output clamp = {{ body = feature.bore.body }}\n}}\n")
+        format!("part clamp {{\n    sketch s on origin.yz {{\n        l1 = line(start = [-10 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = l1.end, end = [10 mm, 20 mm])\n        l3 = line(start = l2.end, end = [-10 mm, 20 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }}\n    feature body = extrude(profile = sketch.s, distance = 18 mm, symmetric = true)\n{bore}    output clamp = {{ body = feature.body.body }}\n}}\n")
     };
     let mid = "    sketch bore_s on origin.yz {\n        c = circle(center = [0 mm, 10 mm], radius = 4 mm)\n    }\n";
     let check = |bore: String| {
