@@ -585,7 +585,7 @@ impl PointMesh {
                  solver_mesh_artifact_path from its study run data",
             )
         })?;
-        let artifact = super::super::solver_mesh_artifact::load_run_solver_mesh_artifact(
+        let artifact = super::super::solver_mesh_artifact::load_solver_mesh_artifact(
             std::path::Path::new(path),
         )
         .map_err(|error| {

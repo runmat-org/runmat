@@ -173,18 +173,10 @@ pub(in crate::analysis) fn read_result_file(
     path: &Path,
     maximum: u64,
 ) -> Option<std::io::Result<Vec<u8>>> {
-    let store = match capture_artifact_store() {
-        Ok(store) => store,
-        Err(error) => return Some(Err(std::io::Error::other(error))),
+    let (root, relative, provider) = match result_file_location(path)? {
+        Ok(location) => location,
+        Err(error) => return Some(Err(error)),
     };
-    let (root, provider) = store.filesystem_scope()?;
-    let relative = path.strip_prefix(&root).ok()?;
-    if relative
-        .components()
-        .any(|part| !matches!(part, std::path::Component::Normal(_)))
-    {
-        return None;
-    }
     let access = match provider.workspace_access(&root, false, maximum) {
         Ok(access) => Ok(access),
         Err(error)
@@ -200,7 +192,57 @@ pub(in crate::analysis) fn read_result_file(
         }
         Err(error) => Err(error),
     };
-    Some(access.and_then(|access| access.read(relative, maximum)))
+    Some(access.and_then(|access| access.read(&relative, maximum)))
+}
+
+/// [`read_result_file`] for async callers: a transaction-backed store's read
+/// view is captured without blocking the calling task.
+pub(in crate::analysis) async fn read_result_file_async(
+    path: &Path,
+    maximum: u64,
+) -> Option<std::io::Result<Vec<u8>>> {
+    let (root, relative, provider) = match result_file_location(path)? {
+        Ok(location) => location,
+        Err(error) => return Some(Err(error)),
+    };
+    let access = match provider.workspace_access(&root, false, maximum) {
+        Ok(access) => Ok(access),
+        Err(error)
+            if error.kind() == ErrorKind::Unsupported
+                && provider.supports_workspace_transactions() =>
+        {
+            match WorkspaceTransaction::capture(provider, root.clone(), false, maximum, &mut || {
+                Ok(())
+            })
+            .await
+            {
+                Ok(transaction) => transaction.view().workspace_access(&root, false, maximum),
+                Err(error) => Err(error),
+            }
+        }
+        Err(error) => Err(error),
+    };
+    Some(access.and_then(|access| access.read(&relative, maximum)))
+}
+
+/// The result store's root, the path relative to it, and the store's
+/// provider. `None` for a path outside the result tree or a store with no
+/// filesystem.
+type ResultFileLocation = (PathBuf, PathBuf, Arc<dyn runmat_filesystem::FsProvider>);
+fn result_file_location(path: &Path) -> Option<std::io::Result<ResultFileLocation>> {
+    let store = match capture_artifact_store() {
+        Ok(store) => store,
+        Err(error) => return Some(Err(std::io::Error::other(error))),
+    };
+    let (root, provider) = store.filesystem_scope()?;
+    let relative = path.strip_prefix(&root).ok()?.to_path_buf();
+    if relative
+        .components()
+        .any(|part| !matches!(part, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    Some(Ok((root, relative, provider)))
 }
 
 struct Restore(Option<Arc<dyn AnalysisArtifactStore>>);

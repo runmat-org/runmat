@@ -453,12 +453,69 @@ async fn reopen_results(
         !scene.chunks.is_empty(),
         "{label}: the field scene has no meshes"
     );
+    solver_mesh_scene_and_extrema(label, run, &field_id);
 
     // The `fea.results` object a script or the agent opens.
     runmat_runtime::call_builtin_async("fea.results", &[run_id.as_str().into()])
         .await
         .map_err(|error| error.to_string())
         .unwrap_or_err(label, "fea.results");
+}
+
+/// The field scene and its extrema drawn from the run's solver mesh, which the
+/// study run published under the result store's root: a corner-detail scene
+/// (the payload-budget scene, which reads the mesh, not the render tiles) and
+/// the field-scene extrema over the mesh's nodes and elements.
+fn solver_mesh_scene_and_extrema(
+    label: &str,
+    run: &runmat_runtime::analysis::AnalysisStudyRunData,
+    field_id: &str,
+) {
+    use runmat_runtime::analysis::{
+        field_scene::{self, extrema, legend::ScalarScale, regions::ViewRegions, SceneShape},
+        AnalysisFieldSelection, SurfaceDetail,
+    };
+    let run_id = run.steps[0].run_id.clone();
+    let mesh = run
+        .solver_mesh_artifact_path
+        .clone()
+        .unwrap_or_else(|| panic!("{label}: the study run names no solver mesh"));
+    let selection = AnalysisFieldSelection::new(field_id.to_owned(), None);
+    let (scene, _, _) = field_scene::build_scene(
+        &run_id,
+        Some(&mesh),
+        Some(&selection),
+        None,
+        ScalarScale::default(),
+        SceneShape {
+            mode: "undeformed",
+            exaggeration: 1.0,
+            deformation: None,
+            show_undeformed_outline: false,
+        },
+        &ViewRegions::default(),
+        SurfaceDetail::Corners,
+    )
+    .unwrap_or_err(label, "solver-mesh field scene");
+    assert!(
+        !scene.chunks.is_empty(),
+        "{label}: the solver-mesh field scene has no meshes"
+    );
+
+    let (nodes, elements) =
+        extrema::solver_mesh_entities(&mesh).unwrap_or_err(label, "field-scene solver mesh");
+    assert!(
+        !nodes.is_empty() && !elements.is_empty(),
+        "{label}: the solver mesh has no nodes or elements"
+    );
+    let found = extrema::field_extrema(&run_id, &selection, Some(&nodes), Some(&elements))
+        .unwrap_or_err(label, "field-scene extrema");
+    assert!(
+        found.minimum.value <= found.maximum.value,
+        "{label}: field-scene extrema {} > {}",
+        found.minimum.value,
+        found.maximum.value
+    );
 }
 
 /// The results picker's reads: the von Mises extremes, a probe at the peak element, and the

@@ -74,27 +74,62 @@ impl fmt::Display for SolverMeshArtifactLoadError {
 impl std::error::Error for SolverMeshArtifactLoadError {}
 
 /// Read through the selected invocation before entering numerical work.
-/// An artifact store's path prefix is not the selected filesystem authority:
-/// two projects can both have the same logical result root.
+/// The mesh is read from the places [`load_solver_mesh_artifact`] lists in
+/// steps 2 to 4, in that order. A transaction-backed result store's read view
+/// is captured without blocking the calling task.
 pub(super) async fn load_solver_mesh_artifact_async(
     path: &Path,
 ) -> Result<SolverMeshArtifact, SolverMeshArtifactLoadError> {
-    let (selection, resolved) = select_path(path).map_err(SolverMeshArtifactLoadError::Read)?;
     let maximum = SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64;
-    let bytes = match expected_content_address(path) {
-        Some(_) => selection
-            .read_published_workspace(&resolved, maximum)
-            .map_err(SolverMeshArtifactLoadError::Read)?,
-        None => None,
+    let retained = retained_location(path).map_err(SolverMeshArtifactLoadError::Read)?;
+    let stored = match retained {
+        Some(_) => None,
+        None => load_stored_async(path, maximum).await,
     };
-    let bytes = match bytes {
-        Some(bytes) => bytes,
-        None => selection
-            .read(&resolved, maximum)
+    match stored {
+        Some(Ok(artifact)) => Ok(artifact),
+        Some(Err(stored)) => load_selected_async(path, maximum)
             .await
-            .map_err(SolverMeshArtifactLoadError::Read)?,
+            .map_err(|selected| with_stored_error(selected, stored)),
+        None => load_selected_async(path, maximum).await,
+    }
+}
+
+/// The result store's copy of a path under its root, decoded and checked
+/// against its content address. `None` for a path outside the store root.
+async fn load_stored_async(
+    path: &Path,
+    maximum: u64,
+) -> Option<Result<SolverMeshArtifact, SolverMeshArtifactLoadError>> {
+    // Capture the invocation first, so cancellation and owner checks cover
+    // the store read as they cover a selected read.
+    let selection = match super::meshing::MeshFilesystemAuthority::capture(&[]) {
+        Ok((selection, _)) => selection,
+        Err(error) => return Some(Err(SolverMeshArtifactLoadError::Read(error))),
     };
-    let artifact = SolverMeshArtifact::canonical_decode_with_cancellation(&bytes, &selection)
+    let bytes = super::storage::read_result_file_async(path, maximum).await?;
+    Some(
+        bytes
+            .map_err(SolverMeshArtifactLoadError::Read)
+            .and_then(|bytes| decode_selected(path, &bytes, &selection)),
+    )
+}
+
+async fn load_selected_async(
+    path: &Path,
+    maximum: u64,
+) -> Result<SolverMeshArtifact, SolverMeshArtifactLoadError> {
+    let (selection, resolved) = select_path(path).map_err(SolverMeshArtifactLoadError::Read)?;
+    let bytes = read_selected_async(&selection, &resolved, path, maximum).await?;
+    decode_selected(path, &bytes, &selection)
+}
+
+fn decode_selected(
+    path: &Path,
+    bytes: &[u8],
+    selection: &super::meshing::MeshFilesystemAuthority,
+) -> Result<SolverMeshArtifact, SolverMeshArtifactLoadError> {
+    let artifact = SolverMeshArtifact::canonical_decode_with_cancellation(bytes, selection)
         .map_err(SolverMeshArtifactLoadError::Invalid)?;
     selection
         .check()
@@ -103,8 +138,48 @@ pub(super) async fn load_solver_mesh_artifact_async(
     Ok(artifact)
 }
 
-fn select_path(path: &Path) -> std::io::Result<(super::meshing::MeshFilesystemAuthority, PathBuf)> {
-    let retained = SCOPED_LOCATIONS.with(|slot| {
+/// Both places failed: report the selected filesystem's error, which callers
+/// classify, and keep the result store's error in its message.
+fn with_stored_error(
+    selected: SolverMeshArtifactLoadError,
+    stored: SolverMeshArtifactLoadError,
+) -> SolverMeshArtifactLoadError {
+    match selected {
+        SolverMeshArtifactLoadError::Read(error) => {
+            SolverMeshArtifactLoadError::Read(std::io::Error::new(
+                error.kind(),
+                format!("{error}; the result store's copy: {stored}"),
+            ))
+        }
+        invalid => invalid,
+    }
+}
+
+async fn read_selected_async(
+    selection: &super::meshing::MeshFilesystemAuthority,
+    resolved: &Path,
+    path: &Path,
+    maximum: u64,
+) -> Result<Vec<u8>, SolverMeshArtifactLoadError> {
+    let bytes = match expected_content_address(path) {
+        Some(_) => selection
+            .read_published_workspace(resolved, maximum)
+            .map_err(SolverMeshArtifactLoadError::Read)?,
+        None => None,
+    };
+    match bytes {
+        Some(bytes) => Ok(bytes),
+        None => selection
+            .read(resolved, maximum)
+            .await
+            .map_err(SolverMeshArtifactLoadError::Read),
+    }
+}
+
+/// The study location already issued for this descriptor, if the selected
+/// host operation holds one.
+fn retained_location(path: &Path) -> std::io::Result<Option<runmat_value::FeaMeshLocation>> {
+    SCOPED_LOCATIONS.with(|slot| {
         let locations = slot.borrow();
         let Some(locations) = locations.as_ref() else {
             return Ok(None);
@@ -122,12 +197,21 @@ fn select_path(path: &Path) -> std::io::Result<(super::meshing::MeshFilesystemAu
             ));
         }
         Ok(Some(first.clone()))
-    })?;
-    if let Some(retained) = retained {
-        // Do not consult the later command's CWD for a retained native path.
-        let (selection, _) = super::meshing::MeshFilesystemAuthority::capture(&[])?;
-        let resolved = selection.select_native_location(&retained)?.to_owned();
-        return Ok((selection, resolved));
+    })
+}
+
+fn select_retained(
+    retained: &runmat_value::FeaMeshLocation,
+) -> std::io::Result<(super::meshing::MeshFilesystemAuthority, PathBuf)> {
+    // Do not consult the later command's CWD for a retained native path.
+    let (selection, _) = super::meshing::MeshFilesystemAuthority::capture(&[])?;
+    let resolved = selection.select_native_location(retained)?.to_owned();
+    Ok((selection, resolved))
+}
+
+fn select_path(path: &Path) -> std::io::Result<(super::meshing::MeshFilesystemAuthority, PathBuf)> {
+    if let Some(retained) = retained_location(path)? {
+        return select_retained(&retained);
     }
     let (selection, mut resolved) = super::meshing::MeshFilesystemAuthority::capture(&[path])?;
     Ok((selection, resolved.pop().expect("one selected mesh input")))
@@ -171,6 +255,19 @@ fn validate_content_address(
 ///
 /// The canonical codec is the only accepted persisted representation. JSON payloads from
 /// non-authoritative producers are rejected rather than inferred or upgraded.
+///
+/// The loader picks where to read the mesh from its path:
+/// 1. the owned input installed for the running numerical work;
+/// 2. the study location already issued for the descriptor;
+/// 3. for a path under the result store's root, the result store's provider
+///    and root, where a study run publishes its meshes. A cloud project's
+///    store has its own transaction-backed provider, so the process's
+///    installed provider cannot read the path;
+/// 4. the filesystem selected for the path. A supplied mesh is published
+///    there by the invocation that supplied it, and a path outside the store
+///    root is read only there. When the result store's copy is missing or
+///    fails its canonical or content-address check, the selected filesystem
+///    is read before the load fails.
 pub(super) fn load_solver_mesh_artifact(
     path: &Path,
 ) -> Result<SolverMeshArtifact, SolverMeshArtifactLoadError> {
@@ -184,17 +281,29 @@ pub(super) fn load_solver_mesh_artifact(
             .map_err(SolverMeshArtifactLoadError::Invalid)?;
         return Ok(mesh);
     }
-    // A content-addressed mesh is read through the filesystem selected for its
-    // path. A provider that allows access only through a captured transaction
-    // (a cloud project's result store) refuses that read; the mesh is then read
-    // where it was published, through the result store's provider: from the
-    // open artifact scope or a read-only snapshot.
     let maximum = SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64;
-    let read_published =
-        |error: std::io::Error| match super::storage::read_result_file(path, maximum) {
-            Some(result) if error.kind() == std::io::ErrorKind::Unsupported => result,
-            _ => Err(error),
-        };
+    let retained = retained_location(path).map_err(SolverMeshArtifactLoadError::Read)?;
+    let stored = match retained {
+        Some(_) => None,
+        None => super::storage::read_result_file(path, maximum).map(|bytes| {
+            bytes
+                .map_err(SolverMeshArtifactLoadError::Read)
+                .and_then(|bytes| decode(path, &bytes))
+        }),
+    };
+    match stored {
+        Some(Ok(artifact)) => Ok(artifact),
+        Some(Err(stored)) => {
+            load_selected(path, maximum).map_err(|selected| with_stored_error(selected, stored))
+        }
+        None => load_selected(path, maximum),
+    }
+}
+
+fn load_selected(
+    path: &Path,
+    maximum: u64,
+) -> Result<SolverMeshArtifact, SolverMeshArtifactLoadError> {
     let bytes = if expected_content_address(path).is_some() {
         let (selection, resolved) = select_path(path).map_err(SolverMeshArtifactLoadError::Read)?;
         let owned = selection
@@ -213,46 +322,17 @@ pub(super) fn load_solver_mesh_artifact(
                             "selected mesh must be loaded asynchronously",
                         ))
                     })?
-                    .or_else(read_published)
                     .map_err(SolverMeshArtifactLoadError::Read)?
             }
         }
     } else {
-        match super::storage::read_result_file(path, maximum) {
-            Some(result) => result,
-            None => runmat_filesystem::read(path),
-        }
-        .map_err(SolverMeshArtifactLoadError::Read)?
+        runmat_filesystem::read(path).map_err(SolverMeshArtifactLoadError::Read)?
     };
-    let artifact = SolverMeshArtifact::canonical_decode(&bytes)
-        .map_err(SolverMeshArtifactLoadError::Invalid)?;
-    validate_content_address(path, &artifact)?;
-    Ok(artifact)
+    decode(path, &bytes)
 }
 
-/// Reads a saved run's solver mesh where the run published it: through the
-/// result store's provider and root, the same filesystem its stored fields are
-/// read from. A shared cloud project's store is not the process's installed
-/// provider, so the path is not readable through it. A path outside the store
-/// root (an owned session input, a mesh named by a local path) is read as
-/// [`load_solver_mesh_artifact`] reads it.
-pub(super) fn load_run_solver_mesh_artifact(
-    path: &Path,
-) -> Result<SolverMeshArtifact, SolverMeshArtifactLoadError> {
-    let scoped = SCOPED_INPUT.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .is_some_and(|(original, _)| original == path)
-    });
-    if scoped {
-        return load_solver_mesh_artifact(path);
-    }
-    let maximum = SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64;
-    let Some(bytes) = super::storage::read_result_file(path, maximum) else {
-        return load_solver_mesh_artifact(path);
-    };
-    let bytes = bytes.map_err(SolverMeshArtifactLoadError::Read)?;
-    let artifact = SolverMeshArtifact::canonical_decode(&bytes)
+fn decode(path: &Path, bytes: &[u8]) -> Result<SolverMeshArtifact, SolverMeshArtifactLoadError> {
+    let artifact = SolverMeshArtifact::canonical_decode(bytes)
         .map_err(SolverMeshArtifactLoadError::Invalid)?;
     validate_content_address(path, &artifact)?;
     Ok(artifact)
@@ -261,6 +341,97 @@ pub(super) fn load_run_solver_mesh_artifact(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A mesh under the result store's root is read through the store's own
+    /// provider, which is not the installed provider (a cloud project). The
+    /// installed provider serves supplied meshes and paths outside the root.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn routes_store_paths_through_the_result_store_provider() {
+        use runmat_filesystem::MemoryFsProvider;
+        let _guard = crate::analysis::tests::analysis_test_guard();
+        let store = Arc::new(MemoryFsProvider::new());
+        let root = PathBuf::from("/.artifacts");
+        let previous = crate::analysis::replace_fea_runtime(crate::analysis::FeaRuntimeConfig {
+            artifact_root: Some(root.clone()),
+            study_artifact_root: Some(root.join("studies")),
+            ..Default::default()
+        })
+        .unwrap();
+        {
+            let _store = runmat_filesystem::replace_provider(store.clone());
+            super::super::storage::configure_artifact_store(
+                super::super::storage::AnalysisArtifactStoreConfig::Filesystem {
+                    root: root.clone(),
+                },
+            )
+            .unwrap();
+        }
+        let installed = Arc::new(MemoryFsProvider::new());
+        let _installed = runmat_filesystem::replace_provider(installed.clone());
+
+        let mesh = runmat_meshing_core::fixtures::canonical_tetrahedron_solver_mesh(
+            runmat_meshing_core::ElementOrder::Tet4,
+        );
+        let bytes = mesh.canonical_encode().unwrap();
+        let name = format!(
+            "{}.solver-mesh.cbor",
+            super::super::meshing::encode_digest(mesh.canonical_digest.bytes())
+        );
+        let load_both = |path: &Path| {
+            let sync = load_solver_mesh_artifact(path);
+            let asynchronous = futures::executor::block_on(load_solver_mesh_artifact_async(path));
+            (sync, asynchronous)
+        };
+
+        // Published by a study run: only the store's provider holds it.
+        let stored = root.join("meshes").join(&name);
+        store.write_project_path(&stored, &bytes).unwrap();
+        assert!(installed.read_project_path(&stored).is_err());
+        let (sync, asynchronous) = load_both(&stored);
+        assert_eq!(sync.unwrap(), mesh);
+        assert_eq!(asynchronous.unwrap(), mesh);
+
+        // A stale store object fails its content-address check and is never
+        // returned; with no other copy the load reports the selected read.
+        store.write_project_path(&stored, b"stale").unwrap();
+        let (sync, asynchronous) = load_both(&stored);
+        for result in [sync, asynchronous] {
+            assert!(matches!(
+                result,
+                Err(SolverMeshArtifactLoadError::Read(ref error))
+                    if error.kind() == std::io::ErrorKind::NotFound
+                        && error.to_string().contains("the result store's copy")
+            ));
+        }
+
+        // A supplied mesh the invocation published through its own
+        // filesystem, under the same logical root.
+        installed.write_project_path(&stored, &bytes).unwrap();
+        let (sync, asynchronous) = load_both(&stored);
+        assert_eq!(sync.unwrap(), mesh);
+        assert_eq!(asynchronous.unwrap(), mesh);
+
+        // A path outside the store root is read through the installed provider.
+        let outside = PathBuf::from("/project/meshes").join(&name);
+        installed.write_project_path(&outside, &bytes).unwrap();
+        store
+            .write_project_path(&outside, b"not consulted")
+            .unwrap();
+        let (sync, asynchronous) = load_both(&outside);
+        assert_eq!(sync.unwrap(), mesh);
+        assert_eq!(asynchronous.unwrap(), mesh);
+
+        // The owned input of running numerical work comes first.
+        let owned = root.join("meshes").join("owned.solver-mesh.cbor");
+        let scoped = futures::executor::block_on(with_scoped_solver_mesh_future(
+            owned.clone(),
+            mesh.clone(),
+            async { load_solver_mesh_artifact(&owned) },
+        ));
+        assert_eq!(scoped.unwrap(), mesh);
+        crate::analysis::replace_fea_runtime(previous).unwrap();
+    }
 
     #[test]
     fn rejects_json_instead_of_guessing_an_obsolete_mesh_contract() {

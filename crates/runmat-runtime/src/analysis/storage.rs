@@ -764,8 +764,8 @@ mod source_access;
 mod async_access;
 mod store_config;
 pub(in crate::analysis) use async_access::{
-    read_result_file, scoped_artifact_provider, with_workspace_artifact_transaction,
-    ResultStoreProvider,
+    read_result_file, read_result_file_async, scoped_artifact_provider,
+    with_workspace_artifact_transaction, ResultStoreProvider,
 };
 pub use async_access::{
     with_artifact_access, with_artifact_access_async, with_result_reads,
