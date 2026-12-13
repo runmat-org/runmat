@@ -305,18 +305,31 @@ pub fn check(args: &[String], io: &mut Io) -> ExitCode {
     }
 }
 
-/// The files `path` reads directly that the workspace walk left out (a STEP file a part imports
-/// from outside its project folder), read from disk.
+/// The files `path` reads, transitively, that the workspace walk left out (a STEP file a part
+/// imports from outside its project folder), read from disk. The tools' kernel reads imports
+/// only from the files it is passed ([`crate::kernel::install`]), so the CLI, which runs on the
+/// user's own files, gathers them here.
 fn add_outside_dependencies(path: &str, files: &mut crate::Files) {
-    let Some(text) = files.get(path).cloned() else {
-        return;
-    };
-    for dependency in crate::dependencies(path, &text) {
-        if dependency.ends_with('/') || files.contains_key(&dependency) {
+    let mut queue = vec![path.to_owned()];
+    let mut visited = std::collections::BTreeSet::new();
+    while let Some(next) = queue.pop() {
+        if !visited.insert(next.clone()) {
             continue;
         }
-        if let Ok(text) = std::fs::read_to_string(&dependency) {
-            files.insert(dependency, text);
+        let Some(text) = files.get(&next).cloned() else {
+            continue;
+        };
+        for dependency in crate::dependencies(&next, &text) {
+            if dependency.ends_with('/') {
+                continue;
+            }
+            if !files.contains_key(&dependency) {
+                let Ok(text) = std::fs::read_to_string(&dependency) else {
+                    continue;
+                };
+                files.insert(dependency.clone(), text);
+            }
+            queue.push(dependency);
         }
     }
 }
@@ -436,7 +449,7 @@ fn run(args: &[String], io: &mut Io) -> ExitCode {
     let base = root
         .and_then(|r| std::fs::canonicalize(r).ok())
         .unwrap_or_else(|| crate::workspace::project_root(&file));
-    let files = crate::workspace::read_workspace(&base);
+    let mut files = crate::workspace::read_workspace(&base);
     let path = source_path(&file);
     let Some(text) = files
         .get(&path)
@@ -446,6 +459,8 @@ fn run(args: &[String], io: &mut Io) -> ExitCode {
         tell!(io, "{path}: can't read it");
         return ExitCode::FAILURE;
     };
+    files.entry(path.clone()).or_insert_with(|| text.clone());
+    add_outside_dependencies(&path, &mut files);
     crate::kernel::install();
     let request = crate::commands::RunRequest {
         command: command.clone(),
@@ -664,7 +679,8 @@ fn export(args: &[String], io: &mut Io) -> ExitCode {
     let root = root
         .and_then(|r| std::fs::canonicalize(r).ok())
         .unwrap_or_else(|| crate::workspace::project_root(&file));
-    let files = crate::workspace::read_workspace(&root);
+    let mut files = crate::workspace::read_workspace(&root);
+    add_outside_dependencies(&source_path(&file), &mut files);
     let mut input = json!({
         "path": source_path(&file),
         "format": format,

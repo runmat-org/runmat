@@ -152,12 +152,15 @@ fn compile_part(
         policy: Default::default(),
         slots: None,
     };
-    let result = regenerate(
-        &document,
-        &ctx,
-        &RegenRequest::default(),
-        &mut RegenCache::default(),
-    );
+    // The part's imports come from the STEP files gathered with it (the kernel reads no disk).
+    let result = runmat_design_tools::kernel::with_imports(&all, || {
+        regenerate(
+            &document,
+            &ctx,
+            &RegenRequest::default(),
+            &mut RegenCache::default(),
+        )
+    });
     let mut report = result.diagnostics.clone();
     report.attach_spans(&parsed.spans);
     let waiting = !pending.borrow().is_empty();

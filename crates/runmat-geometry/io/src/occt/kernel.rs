@@ -436,17 +436,21 @@ pub fn step_imports<'a>(
 }
 
 thread_local! {
-    /// The imports of the evaluation running on this thread ([`with_step_imports`]).
-    static SCOPED_IMPORTS: std::cell::RefCell<BTreeMap<String, ImportSource>> =
-        const { std::cell::RefCell::new(BTreeMap::new()) };
+    /// The imports the host passed for the evaluation running on this thread
+    /// ([`with_step_imports`]); `None` when no host passed any.
+    static SCOPED_IMPORTS: std::cell::RefCell<Option<BTreeMap<String, ImportSource>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
-/// Runs `f` with `imports` visible to every [`OcctKernel`] used on this thread, whichever host
-/// made the kernel. A kernel's own [`OcctKernel::imports`] come first; a source in neither is
-/// read through the RunMat filesystem. The previous imports come back afterwards, also when `f`
-/// panics.
+/// Runs `f` with `imports` as the only files a part's `import(source = …)` can read, for every
+/// [`OcctKernel`] used on this thread, whichever host made the kernel. A kernel's own
+/// [`OcctKernel::imports`] come first; a source in neither fails with an error that names it.
+/// Nothing is read from any filesystem, so a server running someone's design reads only the
+/// files it gathered for the call, never its own disk (an absolute path or a `../` path that
+/// leaves the project fails the same way). The previous imports come back afterwards, also when
+/// `f` panics.
 pub fn with_step_imports<T>(imports: BTreeMap<String, ImportSource>, f: impl FnOnce() -> T) -> T {
-    struct Restore(Option<BTreeMap<String, ImportSource>>);
+    struct Restore(Option<Option<BTreeMap<String, ImportSource>>>);
     impl Drop for Restore {
         fn drop(&mut self) {
             if let Some(previous) = self.0.take() {
@@ -454,7 +458,7 @@ pub fn with_step_imports<T>(imports: BTreeMap<String, ImportSource>, f: impl FnO
             }
         }
     }
-    let previous = SCOPED_IMPORTS.with(|cell| std::mem::replace(&mut *cell.borrow_mut(), imports));
+    let previous = SCOPED_IMPORTS.with(|cell| cell.borrow_mut().replace(imports));
     let _restore = Restore(Some(previous));
     f()
 }
@@ -472,17 +476,35 @@ fn listed_import(imports: &BTreeMap<String, ImportSource>, source: &str) -> Opti
     imports.get(tail).cloned()
 }
 
-fn scoped_import(source: &str) -> Option<ImportSource> {
-    SCOPED_IMPORTS.with(|cell| listed_import(&cell.borrow(), source))
+/// The import the host's table ([`with_step_imports`]) lists for `source`: `None` when no host
+/// passed a table, `Some(None)` when the table doesn't list it.
+fn scoped_import(source: &str) -> Option<Option<ImportSource>> {
+    SCOPED_IMPORTS.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map(|imports| listed_import(imports, source))
+    })
+}
+
+/// The error for an import the host didn't pass: no filesystem is read for it.
+fn import_not_passed(source: &str) -> KernelError {
+    failed(format!(
+        "cannot read `{source}`: it isn't among the files passed with this request"
+    ))
 }
 
 /// The OCCT kernel.
 #[derive(Clone, Debug, Default)]
 pub struct OcctKernel {
-    /// Imports by source path; a source not listed is read as a STEP file under `root`, through
-    /// the RunMat filesystem.
+    /// Imports by source path; a source not listed (here or in the host's
+    /// [`with_step_imports`] table) is read as a STEP file under `root`, through the RunMat
+    /// filesystem, unless [`OcctKernel::imports_only`] is set.
     pub imports: BTreeMap<String, ImportSource>,
     pub root: Option<PathBuf>,
+    /// Imports come only from [`OcctKernel::imports`] and the host's [`with_step_imports`]
+    /// table: a source in neither fails and no filesystem is read for it. Hosts that run other
+    /// people's designs (the servers' design tools) make their kernels this way.
+    pub imports_only: bool,
 }
 
 fn gen(role: Role, tag: KernelTag, ordinal: Option<u32>) -> HistorySource {
@@ -2691,6 +2713,14 @@ impl OcctKernel {
         Self::default()
     }
 
+    /// A kernel whose imports come only from what the host passes ([`OcctKernel::imports_only`]).
+    pub fn imports_only() -> Self {
+        Self {
+            imports_only: true,
+            ..Self::default()
+        }
+    }
+
     /// The OCCT version this backend was built against.
     pub fn occt_version() -> String {
         backend::version()
@@ -3616,7 +3646,16 @@ impl OcctKernel {
         l: &mut Lower<'_>,
     ) -> Result<(), KernelError> {
         // `./geometry/x.step` names the same file as `geometry/x.step`.
-        let listed = listed_import(&self.imports, source).or_else(|| scoped_import(source));
+        let listed = match listed_import(&self.imports, source) {
+            Some(own) => Some(own),
+            // A host that passed a table passed every file the evaluation may read.
+            None => match scoped_import(source) {
+                Some(Some(passed)) => Some(passed),
+                Some(None) => return Err(import_not_passed(source)),
+                None if self.imports_only => return Err(import_not_passed(source)),
+                None => None,
+            },
+        };
         let read;
         let bytes: &[u8] = match &listed {
             Some(ImportSource::Boxes(boxes)) => return lower_boxes(boxes, l),
@@ -3625,6 +3664,8 @@ impl OcctKernel {
                 read = read_import(source, path)?;
                 &read
             }
+            // No host table and no `imports_only`: a local host (Desktop, the CLI) reads the file
+            // through the RunMat filesystem provider it installed.
             None => {
                 let path = match &self.root {
                     Some(r) => r.join(source),
@@ -4701,8 +4742,13 @@ mod import_lookup_tests {
     #[test]
     fn scoped_imports_last_only_while_their_scope_runs() {
         let imports = step_imports(&files(&["/p/x.step"]));
-        let inside = with_step_imports(imports, || scoped_import("x.step").is_some());
-        assert!(inside);
+        let inside = with_step_imports(imports, || {
+            (
+                matches!(scoped_import("x.step"), Some(Some(_))),
+                matches!(scoped_import("/etc/y.step"), Some(None)),
+            )
+        });
+        assert_eq!(inside, (true, true));
         assert!(scoped_import("x.step").is_none());
     }
 }
