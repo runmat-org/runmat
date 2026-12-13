@@ -551,6 +551,15 @@ pub fn seat(input: &SeatInput, files: &Files) -> Result<SeatOutput, ToolError> {
             &mesh(&moving.display, |p| n.world.apply(p)),
             |names| runmat_cad_wasm::probe::placed_parts(path, &after, &after_files, names),
         );
+        // A seat picked by a ray: each move as the target.from that makes it.
+        let from = target_in
+            .and_then(|t| t.from.as_deref())
+            .filter(|f| f.len() == 3 && holes.is_none() && mirror_of.is_none());
+        if let Some(f) = from {
+            for c in interference.iter_mut().flat_map(|r| r.clears.iter_mut()) {
+                c.target_from = moved_from([f[0], f[1], f[2]], &c.toward, c.mm);
+            }
+        }
     }
     let mut near: Vec<GapRow> = found
         .near
@@ -640,7 +649,7 @@ pub fn seat(input: &SeatInput, files: &Files) -> Result<SeatOutput, ToolError> {
                 .iter()
                 .map(|o| format!("{} by {} mm³{}", o.with, o.volume_mm3, clears_text(o)))
                 .collect::<Vec<_>>()
-                .join(", ");
+                .join("; ");
             if unmeasured.is_empty() {
                 format!("overlaps {overlaps}")
             } else {
@@ -804,6 +813,7 @@ fn clear_moves(moving: &Mesh, fixed: &Mesh, free: &[usize]) -> Vec<ClearMove> {
             (d > 0.0).then(|| ClearMove {
                 toward: format!("{}{}", if sign > 0.0 { "+" } else { "-" }, ["x", "y", "z"][k]),
                 mm: (d * 1000.0 + 0.5).ceil(),
+                target_from: None,
             })
         })
         .collect();
@@ -811,18 +821,38 @@ fn clear_moves(moving: &Mesh, fixed: &Mesh, free: &[usize]) -> Vec<ClearMove> {
     moves
 }
 
-/// `: it clears esc_heatsink 12 mm further toward -x or 9 mm toward +y`, or nothing.
+/// `target.from` moved `mm` toward `toward` (`+y`), mm.
+fn moved_from(from: V3, toward: &str, mm: f64) -> Option<[f64; 3]> {
+    let k = match toward.get(1..)? {
+        "x" => 0,
+        "y" => 1,
+        "z" => 2,
+        _ => return None,
+    };
+    let mut f = from;
+    f[k] += if toward.starts_with('-') { -mm } else { mm };
+    Some(f.map(|v| round(v, 2)))
+}
+
+/// `; it clears esc_heatsink 7 mm further toward +y, at target.from [35, 37, -100], or 26 mm
+/// toward +x, at target.from [61, 30, -100]`, or nothing.
 fn clears_text(row: &OverlapRow) -> String {
     let moves: Vec<String> = row
         .clears
         .iter()
         .enumerate()
-        .map(|(i, c)| format!("{} mm {}toward {}", c.mm, if i == 0 { "further " } else { "" }, c.toward))
+        .map(|(i, c)| {
+            let at = c
+                .target_from
+                .map(|f| format!(", at target.from [{}, {}, {}]", f[0], f[1], f[2]))
+                .unwrap_or_default();
+            format!("{} mm {}toward {}{at}", c.mm, if i == 0 { "further " } else { "" }, c.toward)
+        })
         .collect();
     if moves.is_empty() {
         String::new()
     } else {
-        format!(" (it clears {} {})", row.with, moves.join(" or "))
+        format!("; it clears {} {}", row.with, moves.join(", or "))
     }
 }
 
@@ -1132,18 +1162,26 @@ mod tests {
         assert_eq!(
             moves,
             vec![
-                ClearMove { toward: "-y".into(), mm: 7.0 },
-                ClearMove { toward: "-x".into(), mm: 13.0 },
+                ClearMove { toward: "-y".into(), mm: 7.0, target_from: None },
+                ClearMove { toward: "-x".into(), mm: 13.0, target_from: None },
             ]
         );
-        let row = OverlapRow {
+        let mut row = OverlapRow {
             with: "esc_heatsink".into(),
             volume_mm3: 180.0,
             clears: moves,
         };
         assert_eq!(
             clears_text(&row),
-            " (it clears esc_heatsink 7 mm further toward -y or 13 mm toward -x)"
+            "; it clears esc_heatsink 7 mm further toward -y, or 13 mm toward -x"
+        );
+        // Seated by a ray from [35, 30, -100]: each move as the target.from that makes it.
+        for c in &mut row.clears {
+            c.target_from = moved_from([35.0, 30.0, -100.0], &c.toward, c.mm);
+        }
+        assert_eq!(
+            clears_text(&row),
+            "; it clears esc_heatsink 7 mm further toward -y, at target.from [35, 23, -100], or 13 mm toward -x, at target.from [22, 30, -100]"
         );
         let none = OverlapRow {
             clears: Vec::new(),

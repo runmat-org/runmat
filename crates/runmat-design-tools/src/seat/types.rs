@@ -205,11 +205,15 @@ pub struct OverlapRow {
     pub clears: Vec<ClearMove>,
 }
 
-/// A move that clears an overlap: `mm` toward `toward` (`+x`, `-y`, …, assembly axes).
+/// A move that clears an overlap: `mm` toward `toward` (`+x`, `-y`, …, assembly axes), and
+/// the `target.from` that makes it when the seat was picked by a ray.
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct ClearMove {
     pub toward: String,
     pub mm: f64,
+    /// With a seat by `target.from`: the `target.from` (mm) that seats it moved this way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_from: Option<[f64; 3]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
