@@ -101,7 +101,7 @@ pub(super) async fn run() {
                 )
                 .unwrap();
         }
-        let expected = completed.terminal_block.block.result.accepted_state.clone();
+        let expected = completed.terminal_block.block.result().accepted_state.clone();
         drop(completed);
         drop(source);
         let (dto, objects) =
@@ -115,7 +115,7 @@ pub(super) async fn run() {
             )
             .unwrap();
         objects.authenticate(&dto, memory).unwrap();
-        assert_eq!(dto.terminal_block.result.accepted_state, expected);
+        assert_eq!(dto.terminal_block.result().accepted_state, expected);
         let prefix = objects.materialize_block(&dto, 0, 0, memory).unwrap();
         assert_eq!(prefix.load_factors.len(), 9);
         let alpha = (5.6 * 0.9 - 5.0) / 30.0;

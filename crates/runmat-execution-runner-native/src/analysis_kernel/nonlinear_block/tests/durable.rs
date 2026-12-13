@@ -178,10 +178,10 @@ pub(super) fn verify_original_root_with(
     let terminal = reopened.import_original_block(&cold, 1).unwrap();
     let expected_factors = prefix
         .block
-        .result
+        .result()
         .load_factors
         .iter()
-        .chain(&terminal.block.result.load_factors)
+        .chain(&terminal.block.result().load_factors)
         .copied()
         .collect::<Vec<_>>();
     assert_eq!(
@@ -189,7 +189,7 @@ pub(super) fn verify_original_root_with(
         original
             .terminal_block
             .block
-            .checkpoint
+            .checkpoint()
             .work()
             .accepted_increments()
     );
@@ -202,15 +202,15 @@ pub(super) fn verify_original_root_with(
         &expected_factors,
         reference,
     );
-    assert!(!prefix.block.complete);
-    assert!((prefix.block.result.accepted_state.load_factor() - 0.9).abs() < 1e-14);
-    assert_eq!(prefix.block.result.load_factors.len(), 9);
+    assert!(!prefix.block.complete());
+    assert!((prefix.block.result().accepted_state.load_factor() - 0.9).abs() < 1e-14);
+    assert_eq!(prefix.block.result().load_factors.len(), 9);
     match reference {
         runtime_publication::history::Reference::Uniaxial => {
             let alpha = (5.6 * 0.9 - 5.0) / 30.0;
             assert!(prefix
                 .block
-                .result
+                .result()
                 .accepted_state
                 .point_history()
                 .all(|(_, _, point)| (point.equivalent_plastic_strain - alpha).abs() < 2e-9));

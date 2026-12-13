@@ -50,8 +50,8 @@ pub(super) fn validate(
     let step = &workload.model.sequence.steps[0];
     if w.manifest.logical_identity != workload.identity()?.digest()
         || m.manifest.logical_identity != Digest::from_bytes(*mesh.canonical_digest.bytes())
-        || m.manifest.logical_identity != block.request.topology
-        || !block.complete
+        || m.manifest.logical_identity != block.request().topology
+        || !block.complete()
         || receipt.source_result() != request.source_result
         || workload.producer_identity()? != request.producer
         || request.plan != step.accuracy

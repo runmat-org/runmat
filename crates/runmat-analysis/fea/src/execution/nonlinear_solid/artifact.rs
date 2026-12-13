@@ -4,22 +4,43 @@ use crate::{
     pipeline::nonlinear::NonlinearBlockOutput,
     solve::nonlinear::{NonlinearLoadContinuation, NonlinearSolveResult},
 };
+use crate::contracts::digest_memo::DigestMemo;
 use runmat_canonical_codec::decode_contract;
 use serde::{Deserialize, Serialize};
 
 const PREFIX: &[u8] = b"runmat-nonlinear-solid-block-artifact/v1\0";
 
+/// Fields are private and no method takes `&mut self`, so a built or decoded artifact never
+/// changes. Its identity digest is derived once (at construction, or at the first validation of
+/// a decoded value) and later validations compare against that digest.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NonlinearSolidBlockArtifact {
-    pub identity: Digest,
-    pub request: NonlinearSolidBlockRequest,
-    pub result: NonlinearSolveResult,
-    pub checkpoint: NonlinearLoadContinuation,
-    pub complete: bool,
+    identity: Digest,
+    request: NonlinearSolidBlockRequest,
+    result: NonlinearSolveResult,
+    checkpoint: NonlinearLoadContinuation,
+    complete: bool,
+    #[serde(skip)]
+    identity_memo: DigestMemo,
 }
 
 impl NonlinearSolidBlockArtifact {
+    pub fn identity(&self) -> Digest {
+        self.identity
+    }
+    pub fn request(&self) -> &NonlinearSolidBlockRequest {
+        &self.request
+    }
+    pub fn result(&self) -> &NonlinearSolveResult {
+        &self.result
+    }
+    pub fn checkpoint(&self) -> &NonlinearLoadContinuation {
+        &self.checkpoint
+    }
+    pub fn complete(&self) -> bool {
+        self.complete
+    }
     pub fn source_result_identity(
         &self,
     ) -> AnalysisExecutionResult<super::super::SolverResultIdentity> {
@@ -36,10 +57,29 @@ impl NonlinearSolidBlockArtifact {
             result: block.result,
             checkpoint: block.checkpoint,
             complete: block.complete,
+            identity_memo: DigestMemo::default(),
         };
-        value.identity = value.derive_identity()?;
+        value.identity = value.content_identity()?;
         value.validate()?;
         Ok(value)
+    }
+    /// A copy whose result was changed in place after decoding, with no derived digest yet.
+    /// Tests use it to show validation still refuses a changed payload.
+    #[cfg(test)]
+    pub(crate) fn decoded_with_changed_result(
+        &self,
+        change: impl FnOnce(&mut NonlinearSolveResult),
+    ) -> Self {
+        let mut value = Self {
+            identity_memo: DigestMemo::default(),
+            ..self.clone()
+        };
+        change(&mut value.result);
+        value
+    }
+    /// Digest of request, result, checkpoint and completion, derived once per value.
+    fn content_identity(&self) -> AnalysisExecutionResult<Digest> {
+        self.identity_memo.get_or_derive(|| self.derive_identity())
     }
     fn derive_identity(&self) -> AnalysisExecutionResult<Digest> {
         digest(
@@ -163,7 +203,7 @@ impl NonlinearSolidBlockArtifact {
                 .chain(&r.increment_norms)
                 .chain(&r.relative_increment_norms)
                 .any(|v| !v.is_finite() || *v < 0.0)
-            || self.identity != self.derive_identity()?
+            || self.identity != self.content_identity()?
         {
             return Err(invalid(
                 "malformed original nonlinear block inventory or identity",

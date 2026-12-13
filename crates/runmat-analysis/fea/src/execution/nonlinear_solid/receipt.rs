@@ -63,63 +63,63 @@ impl NonlinearSolidNumericalReceiptArtifact {
         workload.validate()?;
         block.validate()?;
         let source_workload = workload.identity()?;
-        if block.request.workload != source_workload {
+        if block.request().workload != source_workload {
             return Err(invalid("nonlinear receipt differs from original workload"));
         }
-        if block.result.solver_backend
+        if block.result().solver_backend
             != crate::solve::backend::kind::LinearAlgebraBackendKind::CpuReference
-            || block.result.solver_method
+            || block.result().solver_method
                 != crate::contracts::SolverMethod::IncrementalNewtonRaphson
-            || block.result.preconditioner != crate::contracts::SolverPreconditioner::SparseCholesky
-            || !block.result.accelerator_evidence.is_empty()
-            || block.result.device_apply_k_count != 0
-            || block.result.device_apply_k_attempt_count != 0
+            || block.result().preconditioner != crate::contracts::SolverPreconditioner::SparseCholesky
+            || !block.result().accelerator_evidence.is_empty()
+            || block.result().device_apply_k_count != 0
+            || block.result().device_apply_k_attempt_count != 0
         {
             return Err(invalid(
                 "nonlinear receipt solver provenance differs from CPU Newton envelope",
             ));
         }
         block
-            .checkpoint
+            .checkpoint()
             .work()
             .validate(&workload.controls)
             .map_err(invalid)?;
         let receipt = NonlinearSolidNumericalReceipt {
             producer: workload.producer_identity()?,
-            topology: block.request.topology,
-            request: block.request.identity()?,
-            integration: block.result.accepted_state.integration_identity(),
-            physical_scope: block.result.accepted_state.scope_identity(),
-            controller: block.checkpoint.controller_scope(),
+            topology: block.request().topology,
+            request: block.request().identity()?,
+            integration: block.result().accepted_state.integration_identity(),
+            physical_scope: block.result().accepted_state.scope_identity(),
+            controller: block.checkpoint().controller_scope(),
             original_point_count: u64::try_from(
-                block.result.accepted_state.point_history().count(),
+                block.result().accepted_state.point_history().count(),
             )
             .map_err(invalid)?,
-            first_output_ordinal: block.request.first_output_ordinal,
+            first_output_ordinal: block.request().first_output_ordinal,
             last_output_ordinal: block.last_output_ordinal()?,
-            initial_load_factor: block.result.initial_load_factor,
-            terminal_load_factor: block.result.accepted_state.load_factor(),
-            complete: block.complete,
-            accepted_relative_residual_maximum: block.checkpoint.maximum_relative_residual(),
+            initial_load_factor: block.result().initial_load_factor,
+            terminal_load_factor: block.result().accepted_state.load_factor(),
+            complete: block.complete(),
+            accepted_relative_residual_maximum: block.checkpoint().maximum_relative_residual(),
             relative_residual_tolerance: workload.controls.tolerance,
-            accepted_relative_increment_maximum: block.checkpoint.maximum_relative_increment(),
+            accepted_relative_increment_maximum: block.checkpoint().maximum_relative_increment(),
             relative_increment_tolerance: workload.controls.tolerance,
             linear_relative_tolerance: workload.controls.linear_tolerance,
-            maximum_linear_relative_residual: block.checkpoint.maximum_linear_relative_residual(),
+            maximum_linear_relative_residual: block.checkpoint().maximum_linear_relative_residual(),
             accumulated_plastic_dissipation_j: block
-                .result
+                .result()
                 .accepted_state
                 .accumulated_plastic_dissipation_j(),
-            cumulative_work: block.checkpoint.work(),
+            cumulative_work: block.checkpoint().work(),
         };
         let artifact = Self {
             schema_version: 3,
             identity: NumericalReceiptIdentity::derive(
                 "nonlinear-solid-numerical-receipt",
-                &(source_workload, block.identity, &receipt),
+                &(source_workload, block.identity(), &receipt),
             )?,
             source_workload,
-            source_block: block.identity,
+            source_block: block.identity(),
             source_result: block.source_result_identity()?,
             receipt,
         };

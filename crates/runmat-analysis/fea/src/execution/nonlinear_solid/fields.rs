@@ -55,9 +55,9 @@ impl NonlinearSolidBlockArtifact {
             &workload.model.sequence.steps[0],
         )
         .map_err(invalid)?;
-        if !self.complete
-            || self.request.workload != workload.identity()?
-            || self.request.topology != Digest::from_bytes(*mesh.canonical_digest.bytes())
+        if !self.complete()
+            || self.request().workload != workload.identity()?
+            || self.request().topology != Digest::from_bytes(*mesh.canonical_digest.bytes())
         {
             return Err(invalid(
                 "original terminal field source differs from workload, mesh or complete state",

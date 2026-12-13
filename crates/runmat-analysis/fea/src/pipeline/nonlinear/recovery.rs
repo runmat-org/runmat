@@ -488,11 +488,11 @@ pub fn recover_original_nonlinear_block(
     block
         .validate()
         .map_err(|e| FeaRunError::Solve(e.to_string()))?;
-    if block.request.workload
+    if block.request().workload
         != workload
             .identity()
             .map_err(|e| FeaRunError::InvalidModel(e.to_string()))?
-        || block.request.topology
+        || block.request().topology
             != runmat_execution::Digest::from_bytes(*mesh.canonical_digest.bytes())
     {
         return Err(FeaRunError::InvalidModel(
@@ -505,26 +505,26 @@ pub fn recover_original_nonlinear_block(
     let prepared = preparation::prepare_recovery(
         &workload.model,
         &options,
-        block.result.load_factors.len(),
+        block.result().load_factors.len(),
         additional_retained_bytes,
     )?;
     crate::solve::nonlinear::validate_original_terminal_result(
         &workload.model,
         &prepared.summary,
         &options,
-        &block.result,
+        block.result(),
     )?;
-    let first = usize::try_from(block.request.first_output_ordinal - 1)
+    let first = usize::try_from(block.request().first_output_ordinal - 1)
         .map_err(|_| FeaRunError::Solve("original output ordinal overflow".into()))?;
     first
-        .checked_add(block.result.load_factors.len())
+        .checked_add(block.result().load_factors.len())
         .ok_or_else(|| FeaRunError::Solve("original output ordinal overflow".into()))?;
     recover(
         &workload.model,
         ComputeBackend::Cpu,
         &options,
         prepared,
-        block.result.clone(),
+        block.result().clone(),
         first,
     )
 }

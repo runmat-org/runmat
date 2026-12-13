@@ -83,7 +83,7 @@ fn nonlinear_accuracy_context_binds_the_authored_accuracy_plan() {
     let block = workload
         .execute_block(mesh.clone(), &request, None)
         .unwrap();
-    assert!(block.complete);
+    assert!(block.complete());
     let receipt = NonlinearSolidNumericalReceiptArtifact::new(&workload, &block).unwrap();
     let inputs = [
         object(
@@ -95,7 +95,7 @@ fn nonlinear_accuracy_context_binds_the_authored_accuracy_plan() {
         mesh_object(&mesh),
         object(
             Kind::NonlinearSolidBlockArtifact,
-            block.identity,
+            block.identity(),
             block.canonical_bytes().unwrap(),
             ObjectNamespace::ResultValue,
         ),

@@ -52,8 +52,8 @@ fn cold_original_material_history_and_accuracy_do_not_promote_missing_mesh_evide
         let done = super::process::run_terminated(directory.path(), &solve.program, policy);
         let store = FilesystemObjectStore::open(&path, limits.max_object_bytes).unwrap();
         let imported = import_nonlinear_solid_block(&store, done, &solve).unwrap();
-        assert!(imported.block.complete);
-        let original = imported.block.result.accepted_state.clone();
+        assert!(imported.block.complete());
+        let original = imported.block.result().accepted_state.clone();
         let workload_objects = solve
             .inputs
             .iter()
@@ -171,16 +171,16 @@ fn cold_original_material_history_and_accuracy_do_not_promote_missing_mesh_evide
             else {
                 panic!("original point and field payload required");
             };
-            assert_eq!(history.block.result.accepted_state, original);
+            assert_eq!(history.block.result().accepted_state, original);
             assert!(history
                 .block
-                .result
+                .result()
                 .accepted_state
                 .point_history()
                 .all(|(_, _, p)| (p.equivalent_plastic_strain - 0.02).abs() < 2e-9));
             for strain in history
                 .block
-                .result
+                .result()
                 .total_strain_snapshots
                 .last()
                 .unwrap()

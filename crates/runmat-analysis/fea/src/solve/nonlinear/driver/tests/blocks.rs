@@ -222,7 +222,7 @@ fn altered_cold_controller_and_point_state_reject_without_mutating_original() {
             5 => changed.controller_scope = Digest::sha256(b"foreign-controller"),
             _ => changed.accepted_state.displacement[0] += 1.0,
         }
-        changed.content_digest = changed.derive_digest().unwrap();
+        changed.seal().unwrap();
         assert!(
             block(
                 &model,

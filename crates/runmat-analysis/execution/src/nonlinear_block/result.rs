@@ -153,7 +153,7 @@ pub fn import_nonlinear_solid_block(
         &objects.payload(),
         output.logical_identity,
     )?;
-    if block.request != prepared.request {
+    if *block.request() != prepared.request {
         return Err(invalid(
             "nonlinear output differs from original block request",
         ));

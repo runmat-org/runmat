@@ -96,7 +96,7 @@ fn terminated_producers_resume_original_history() {
             FilesystemObjectStore::open(directory.path().join("store"), limits.max_object_bytes)
                 .unwrap();
         let cold = import_nonlinear_solid_block(&store, response, &first).unwrap();
-        assert!(!cold.block.complete);
+        assert!(!cold.block.complete());
         let retained = cold
             .retained_storage_bytes(
                 workload.model.sequence.steps[0]
@@ -112,7 +112,7 @@ fn terminated_producers_resume_original_history() {
         let alpha = (0.9 * 5.6 - 5.0) / 30.0;
         assert!(cold
             .block
-            .result
+            .result()
             .accepted_state
             .point_history()
             .all(|(_, _, p)| (p.equivalent_plastic_strain - alpha).abs() < 2e-9));
@@ -121,14 +121,14 @@ fn terminated_producers_resume_original_history() {
             first_output_ordinal: cold.block.last_output_ordinal().unwrap() + 1,
             accepted_block_limit: 3,
             predecessor: Some(NonlinearSolidBlockReference {
-                artifact_digest: cold.block.identity,
-                controller_digest: cold.block.checkpoint.content_digest(),
+                artifact_digest: cold.block.identity(),
+                controller_digest: cold.block.checkpoint().content_digest(),
             }),
             ..request
         };
         let initial_alpha = cold
             .block
-            .result
+            .result()
             .equivalent_plastic_strain_snapshots
             .last()
             .unwrap()
@@ -141,12 +141,12 @@ fn terminated_producers_resume_original_history() {
             FilesystemObjectStore::open(directory.path().join("store"), limits.max_object_bytes)
                 .unwrap();
         let terminal = import_nonlinear_solid_block(&store, response, &resumed).unwrap();
-        assert!(terminal.block.complete);
+        assert!(terminal.block.complete());
         assert_eq!(
-            terminal.block.result.initial_equivalent_plastic_strain,
+            terminal.block.result().initial_equivalent_plastic_strain,
             initial_alpha
         );
-        for (_, _, p) in terminal.block.result.accepted_state.point_history() {
+        for (_, _, p) in terminal.block.result().accepted_state.point_history() {
             assert!((p.equivalent_plastic_strain - 0.02).abs() < 2e-9);
             for (actual, exact) in p
                 .engineering_plastic_strain

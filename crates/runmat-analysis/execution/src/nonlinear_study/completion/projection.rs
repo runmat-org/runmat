@@ -52,7 +52,7 @@ impl CompletedNonlinearSolidStudy {
         additional_retained_bytes: u64,
     ) -> AnalysisBridgeResult<OriginalNonlinearSolidBlockProjection> {
         workspace::validate(&self.closures)?;
-        let terminal_ordinal = self.terminal_block.block.request.block_ordinal;
+        let terminal_ordinal = self.terminal_block.block.request().block_ordinal;
         let Self {
             replay,
             compiled,

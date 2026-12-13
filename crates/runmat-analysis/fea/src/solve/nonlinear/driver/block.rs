@@ -10,6 +10,7 @@ use super::{
 };
 use crate::{
     assembly::{nonlinear_solid::CanonicalNonlinearSolidBasis, AssemblySummary},
+    contracts::digest_memo::DigestMemo,
     diagnostics::{FeaDiagnostic, FeaDiagnosticSeverity},
     ComputeBackend, FeaRunError,
 };
@@ -176,6 +177,7 @@ pub(crate) fn run_nonlinear_load_block(
             maximum_relative_residual: 0.0,
             maximum_relative_increment: 0.0,
             maximum_linear_relative_residual: 0.0,
+            digest_memo: DigestMemo::default(),
         },
         NonlinearLoadBlockStart::Continue {
             continuation,
@@ -190,7 +192,10 @@ pub(crate) fn run_nonlinear_load_block(
             problem
                 .validate_accepted_record(continuation.accepted_state(), &mut prefix_work)
                 .map_err(map_error)?;
-            continuation.clone()
+            // The cursor changes below and is resealed before it leaves this block.
+            let mut cursor = continuation.clone();
+            cursor.digest_memo = DigestMemo::default();
+            cursor
         }
     };
     cursor.work.linear_solves = add(cursor.work.linear_solves, prefix_work.linear_solves)?;
@@ -286,7 +291,7 @@ pub(crate) fn run_nonlinear_load_block(
     cursor
         .work
         .validate_with_contact(options, coupling.is_some())?;
-    cursor.content_digest = cursor.derive_digest()?;
+    cursor.seal()?;
     result.total_increments = result.load_factors.len();
     result.converged_increments = result.total_increments;
     result.accepted_state = cursor.accepted_state.clone();

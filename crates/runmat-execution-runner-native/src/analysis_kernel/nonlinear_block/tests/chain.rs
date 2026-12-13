@@ -47,7 +47,7 @@ fn generic_native_program_and_cold_store_preserve_original_checkpoint_lineage() 
         cold.numerical_receipt
             .validate_against(&workload, &cold.block)
             .unwrap();
-        assert!(!cold.block.complete);
+        assert!(!cold.block.complete());
         assert!(
             runmat_analysis_fea::execution::nonlinear_solid_state_publication_requests(
                 &workload,
@@ -61,7 +61,7 @@ fn generic_native_program_and_cold_store_preserve_original_checkpoint_lineage() 
         assert_eq!(next.first_output_ordinal, 10);
         let original_alpha = cold
             .block
-            .result
+            .result()
             .equivalent_plastic_strain_snapshots
             .last()
             .unwrap()
@@ -86,7 +86,7 @@ fn generic_native_program_and_cold_store_preserve_original_checkpoint_lineage() 
             .numerical_receipt
             .validate_against(&workload, &terminal.block)
             .unwrap();
-        assert!(terminal.block.complete);
+        assert!(terminal.block.complete());
         assert!(
             NonlinearSolidBlockRequest::continue_original(&workload, &terminal.block, 3).is_err()
         );
@@ -105,12 +105,12 @@ fn generic_native_program_and_cold_store_preserve_original_checkpoint_lineage() 
                 >= prefix_increment
         );
         assert_eq!(
-            terminal.block.result.initial_equivalent_plastic_strain,
+            terminal.block.result().initial_equivalent_plastic_strain,
             original_alpha
         );
         assert!(terminal
             .block
-            .result
+            .result()
             .accepted_state
             .point_history()
             .all(|(_, _, p)| (p.equivalent_plastic_strain - 0.02).abs() < 2e-9));

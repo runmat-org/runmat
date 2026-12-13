@@ -20,6 +20,8 @@ impl CanonicalSemanticState {
         {
             if state.as_ref() == previous.as_ref() {
                 *state = Arc::clone(previous);
+                // The memo re-checks kind, topology and the shared allocation on use.
+                self.content_memo = original.content_memo.clone();
             }
         }
     }

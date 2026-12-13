@@ -197,7 +197,7 @@ impl<S: CacheImport + Send + Sync> NonlinearSolidStudySource for OriginalSource<
                 recovery_retained,
             )
             .map_err(fea)?;
-        if projection.block.block.complete {
+        if projection.block.block.complete() {
             if let Some(published) = &projection.observations {
                 let mut observations = Vec::new();
                 for declaration in &projection.workload.model.sequence.steps[0].observations {
@@ -260,7 +260,7 @@ fn completion(
     let block_count = completed
         .terminal_block
         .block
-        .request
+        .request()
         .block_ordinal
         .checked_add(1)
         .ok_or("nonlinear block count overflow")?;

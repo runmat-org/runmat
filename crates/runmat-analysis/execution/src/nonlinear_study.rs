@@ -177,7 +177,7 @@ impl NonlinearSolidStudyCoordinator {
         }
     }
     pub fn terminal_block(&self) -> Option<&ImportedNonlinearSolidBlock> {
-        self.block.as_ref().filter(|b| b.block.complete)
+        self.block.as_ref().filter(|b| b.block.complete())
     }
     pub fn accuracy(&self) -> Option<&ImportedAccuracy> {
         self.tail.as_ref().and_then(|t| t.accuracy.as_ref())

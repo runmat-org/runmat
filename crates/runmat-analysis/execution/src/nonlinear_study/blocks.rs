@@ -65,7 +65,7 @@ impl NonlinearSolidStudyCoordinator {
         let task_attempts = accounting.resource_graph(&task.resource_plan)?.attempts;
         let mut attempts = self.attempts.clone();
         attempts.extend(task_attempts.iter().cloned());
-        let tail = if imported.block.complete
+        let tail = if imported.block.complete()
             && self.preparation.product.workload.model.sequence.steps[0]
                 .observations
                 .is_empty()
@@ -83,7 +83,7 @@ impl NonlinearSolidStudyCoordinator {
         };
         let source_host = task.host.clone();
         let source_plan = task.resource_plan.clone();
-        let complete = imported.block.complete;
+        let complete = imported.block.complete();
         // All fallible source/accounting/admission work precedes visible lifecycle mutation.
         let closure =
             NonlinearSolidStudyResultClosure::new(phase, &task.host, response, accounting);

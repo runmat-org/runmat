@@ -240,7 +240,7 @@ pub fn rederive_nonlinear_solid_block_resource_plan(
             Kind::NonlinearSolidBlockArtifact => {
                 let previous =
                     previous.ok_or_else(|| invalid("unexpected nonlinear predecessor"))?;
-                (previous.identity, previous.canonical_bytes()?)
+                (previous.identity(), previous.canonical_bytes()?)
             }
             Kind::ResourcePlan => continue,
             _ => return Err(invalid("unexpected nonlinear block input")),

@@ -69,7 +69,7 @@ fn rehashed_cold_yielded_history_requires_physical_validation() {
                     .swap(0, 1),
                 _ => changed.accepted_state.accumulated_plastic_dissipation_j *= 0.5,
             }
-            changed.content_digest = changed.derive_digest().unwrap();
+            changed.seal().unwrap();
             let bytes = changed.canonical_bytes().unwrap();
             // Explicitly pass integrity transport: rejection must happen downstream.
             let cold =

@@ -1,7 +1,7 @@
 //! Original controller identity and irreversible accepted history, not restart authority
 //! by themselves. The execution layer authenticates an immutable object's expected digest.
 use super::super::{AcceptedSolidState, LoadIncrementSchedule, NonlinearSolveOptions};
-use crate::FeaRunError;
+use crate::{contracts::digest_memo::DigestMemo, FeaRunError};
 use runmat_canonical_codec::{decode_contract, encode_contract, CanonicalLimits};
 use runmat_execution::Digest;
 use serde::{Deserialize, Serialize};
@@ -102,9 +102,26 @@ pub struct NonlinearLoadContinuation {
     pub(super) maximum_relative_increment: f64,
     /// Largest achieved relative residual of any completed tangent solve in the trajectory.
     pub(super) maximum_linear_relative_residual: f64,
+    /// Digest of the content above, filled by `seal` or by the first validation of a
+    /// decoded value. Fields are private to the driver, which reseals after every change.
+    #[serde(skip)]
+    pub(super) digest_memo: DigestMemo,
 }
 
 impl NonlinearLoadContinuation {
+    /// Freezes the content: derives its digest once and stores it as the content digest.
+    pub(super) fn seal(&mut self) -> Result<(), FeaRunError> {
+        self.digest_memo = DigestMemo::default();
+        let digest = self.digest_memo.get_or_derive(|| self.derive_digest())?;
+        self.content_digest = digest;
+        Ok(())
+    }
+
+    /// The content's digest, derived at most once per sealed or decoded value.
+    fn sealed_digest(&self) -> Result<Digest, FeaRunError> {
+        self.digest_memo.get_or_derive(|| self.derive_digest())
+    }
+
     /// Integrity transport only. The consumer must additionally authenticate the
     /// immutable object and validate original controller scope and equilibrium.
     pub fn canonical_bytes(&self) -> Result<Vec<u8>, FeaRunError> {
@@ -140,7 +157,7 @@ impl NonlinearLoadContinuation {
             || !self.maximum_linear_relative_residual.is_finite()
             || self.maximum_linear_relative_residual < 0.0
             || self.content_digest != expected
-            || self.derive_digest()? != expected
+            || self.sealed_digest()? != expected
         {
             return Err(FeaRunError::InvalidModel(
                 "J2 continuation content differs from original object".into(),
@@ -182,7 +199,7 @@ impl NonlinearLoadContinuation {
         self.nominal_increment
     }
 
-    pub(super) fn derive_digest(&self) -> Result<Digest, FeaRunError> {
+    fn derive_digest(&self) -> Result<Digest, FeaRunError> {
         digest(
             b"runmat-j2-load-continuation/v4\0",
             &(
@@ -219,7 +236,7 @@ impl NonlinearLoadContinuation {
             || self.maximum_relative_residual > options.tolerance
             || self.maximum_relative_increment > options.tolerance
             || self.content_digest != expected_digest
-            || self.derive_digest()? != expected_digest
+            || self.sealed_digest()? != expected_digest
             || self.controller_scope != controller_scope
             || self.original_start.to_bits() != start.to_bits()
             || self.original_end.to_bits() != end.to_bits()

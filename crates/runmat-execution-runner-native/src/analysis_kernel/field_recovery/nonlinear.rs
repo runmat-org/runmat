@@ -57,7 +57,7 @@ pub(super) fn execute(
     if request.producer != invocation.host.workload.step
         || invocation.host.workload.execution_plan
             != ExecutionPlanIdentity::new(
-                NumericalPlanIdentity::from_nonlinear_solid_block(&block.request)?,
+                NumericalPlanIdentity::from_nonlinear_solid_block(block.request())?,
                 plan.identity.digest(),
             )?
     {

@@ -110,7 +110,7 @@ fn verify_lifecycle(quadratic: bool, final_fields: bool) {
     assert!(completed
         .terminal_block
         .block
-        .result
+        .result()
         .accepted_state
         .point_history()
         .all(|(_, _, point)| (point.equivalent_plastic_strain - 0.02).abs() < 2e-9));
@@ -140,7 +140,7 @@ fn verify_lifecycle(quadratic: bool, final_fields: bool) {
             assert!(tensor[1..].iter().all(|v| v.abs() < 2e-9));
         }
     }
-    let original = completed.terminal_block.block.result.accepted_state.clone();
+    let original = completed.terminal_block.block.result().accepted_state.clone();
     let closures = completed.closures;
     let mut reordered = closures.clone();
     reordered.swap(0, 1);
@@ -172,7 +172,7 @@ fn verify_lifecycle(quadratic: bool, final_fields: bool) {
         closures,
     )
     .unwrap();
-    assert_eq!(cold.terminal_block.block.result.accepted_state, original);
+    assert_eq!(cold.terminal_block.block.result().accepted_state, original);
     assert_eq!(cold.states, completed.states);
     assert_eq!(cold.observation_catalog, completed.observation_catalog);
     assert_eq!(cold.fields, completed.fields);

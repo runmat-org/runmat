@@ -21,7 +21,7 @@ impl CanonicalNonlinearSolidStatePayload {
                 | StateKind::StructuralStressStrain
         ) || state.completeness != StateCompleteness::Complete
             || state.producer != self.workload.producer_identity()?
-            || state.topology_digest != self.block.request.topology
+            || state.topology_digest != self.block.request().topology
             || state.source_result != self.block.source_result_identity()?
             || !self.workload.model.sequence.steps[0]
                 .state_outputs
@@ -50,7 +50,7 @@ fn validate_source(
     block: &NonlinearSolidBlockArtifact,
 ) -> AnalysisExecutionResult<()> {
     NonlinearSolidNumericalReceiptArtifact::new(workload, block)?;
-    if !block.complete {
+    if !block.complete() {
         return Err(invalid(
             "partial nonlinear load block is not completed material-history publication",
         ));
@@ -80,7 +80,7 @@ pub fn nonlinear_solid_state_publication_requests(
                 SemanticStatePublicationSource::NonlinearSolidOriginalState,
                 workload.producer_identity()?,
                 declaration,
-                block.request.topology,
+                block.request().topology,
                 block.source_result_identity()?,
             )
         })

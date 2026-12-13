@@ -32,14 +32,14 @@ fn terminated_native_blocks_preserve_nonuniform_material_history() {
             FilesystemObjectStore::open(directory.path().join("store"), limits.max_object_bytes)
                 .unwrap();
         let cold = import_nonlinear_solid_block(&store, response, &first).unwrap();
-        assert!(!cold.block.complete);
+        assert!(!cold.block.complete());
         reference::verify(&mesh, &cold.block, 0.9);
         cold.numerical_receipt
             .validate_against(&workload, &cold.block)
             .unwrap();
         let initial_history = cold
             .block
-            .result
+            .result()
             .equivalent_plastic_strain_snapshots
             .last()
             .unwrap()
@@ -48,7 +48,7 @@ fn terminated_native_blocks_preserve_nonuniform_material_history() {
             NonlinearSolidBlockRequest::continue_original(&workload, &cold.block, 3).unwrap();
         assert_eq!(next.first_output_ordinal, 10);
         assert_eq!(next.block_ordinal, 1);
-        let prefix_work = cold.block.checkpoint.work();
+        let prefix_work = cold.block.checkpoint().work();
         drop(first);
         drop(store);
         let resumed = prepare(&workload, &mesh, next, Some(cold.objects));
@@ -58,14 +58,14 @@ fn terminated_native_blocks_preserve_nonuniform_material_history() {
             FilesystemObjectStore::open(directory.path().join("store"), limits.max_object_bytes)
                 .unwrap();
         let terminal = import_nonlinear_solid_block(&store, response, &resumed).unwrap();
-        assert!(terminal.block.complete);
+        assert!(terminal.block.complete());
         reference::verify(&mesh, &terminal.block, 1.0);
         assert_eq!(
-            terminal.block.result.initial_equivalent_plastic_strain,
+            terminal.block.result().initial_equivalent_plastic_strain,
             initial_history
         );
         assert!(
-            terminal.block.checkpoint.work().accepted_increments()
+            terminal.block.checkpoint().work().accepted_increments()
                 > prefix_work.accepted_increments()
         );
         terminal

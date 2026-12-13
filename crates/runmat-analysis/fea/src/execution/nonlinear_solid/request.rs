@@ -49,9 +49,9 @@ impl NonlinearSolidBlockRequest {
     ) -> AnalysisExecutionResult<Self> {
         let request = Self {
             workload: workload.identity()?,
-            topology: previous.request.topology,
+            topology: previous.request().topology,
             block_ordinal: previous
-                .request
+                .request()
                 .block_ordinal
                 .checked_add(1)
                 .ok_or_else(|| invalid("nonlinear block ordinal overflow"))?,
@@ -61,8 +61,8 @@ impl NonlinearSolidBlockRequest {
                 .ok_or_else(|| invalid("nonlinear output ordinal overflow"))?,
             accepted_block_limit,
             predecessor: Some(NonlinearSolidBlockReference {
-                artifact_digest: previous.identity,
-                controller_digest: previous.checkpoint.content_digest(),
+                artifact_digest: previous.identity(),
+                controller_digest: previous.checkpoint().content_digest(),
             }),
         };
         request.validate_for(workload, request.topology, Some(previous))?;
@@ -118,12 +118,12 @@ impl NonlinearSolidBlockRequest {
             (None, None) => Ok(()),
             (Some(expected), Some(previous)) => {
                 previous.validate()?;
-                if previous.complete
-                    || previous.request.workload != self.workload
-                    || previous.request.topology != self.topology
-                    || previous.identity != expected.artifact_digest
-                    || previous.checkpoint.content_digest() != expected.controller_digest
-                    || previous.request.block_ordinal.checked_add(1) != Some(self.block_ordinal)
+                if previous.complete()
+                    || previous.request().workload != self.workload
+                    || previous.request().topology != self.topology
+                    || previous.identity() != expected.artifact_digest
+                    || previous.checkpoint().content_digest() != expected.controller_digest
+                    || previous.request().block_ordinal.checked_add(1) != Some(self.block_ordinal)
                     || previous.last_output_ordinal()?.checked_add(1)
                         != Some(self.first_output_ordinal)
                 {

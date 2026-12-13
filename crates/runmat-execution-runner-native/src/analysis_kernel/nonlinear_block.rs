@@ -127,7 +127,7 @@ pub(super) fn execute(
     Ok(vec![
         AnalysisKernelOutput::prepared(prepare_analysis_objects(
             Kind::NonlinearSolidBlockArtifact,
-            result.identity,
+            result.identity(),
             &bytes,
             policy.chunk_bytes(),
             ObjectNamespace::ResultValue,

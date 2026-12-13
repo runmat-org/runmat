@@ -120,7 +120,7 @@ pub fn prepare_nonlinear_field_recovery(
         .iter()
         .find(|i| i.kind == Kind::ResourcePlan)
         .ok_or_else(|| invalid("original nonlinear source omits resource plan"))?;
-    let numerical = NumericalPlanIdentity::from_nonlinear_solid_block(&block.request)?;
+    let numerical = NumericalPlanIdentity::from_nonlinear_solid_block(block.request())?;
     if p.source_host.workload.step != workload.producer_identity()?
         || p.source_host.workload.execution_plan
             != ExecutionPlanIdentity::new(numerical, original_plan.logical_identity)?
@@ -293,7 +293,7 @@ pub fn import_nonlinear_recovered_fields(
         || prepared.host.workload.step != workload.producer_identity()?
         || prepared.host.workload.execution_plan
             != ExecutionPlanIdentity::new(
-                NumericalPlanIdentity::from_nonlinear_solid_block(&block.request)?,
+                NumericalPlanIdentity::from_nonlinear_solid_block(block.request())?,
                 prepared.resource_plan.identity.digest(),
             )?
     {

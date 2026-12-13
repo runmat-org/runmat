@@ -85,8 +85,8 @@ fn decode_source(
         b.manifest.logical_identity,
     )?;
     if w.manifest.logical_identity != workload.identity()?.digest()
-        || block.request.workload != workload.identity()?
-        || !block.complete
+        || block.request().workload != workload.identity()?
+        || !block.complete()
     {
         return Err(invalid(
             "nonlinear publication original workload/block differs or is partial",
@@ -208,7 +208,7 @@ pub fn prepare_nonlinear_solid_state_publication(
     let mut inputs = vec![p.workload, p.block];
     authenticate(&inputs, p.output_policy)?;
     let (workload, block) = decode_source(&inputs)?;
-    let original_request = block.request.identity()?;
+    let original_request = block.request().identity()?;
     if workload.producer_identity()? != p.source_host.workload.step
         || !p.source_host.workload.inputs.iter().any(|i| {
             i.kind == K::NonlinearSolidBlockRequest && i.logical_identity == original_request

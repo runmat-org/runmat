@@ -83,7 +83,7 @@ fn cold_final_j2_observations_preserve_original_plastic_stress_and_source() {
         let block = workload
             .execute_block(mesh.clone(), &request, None)
             .unwrap();
-        assert!(block.complete);
+        assert!(block.complete());
         let mut original =
             runmat_analysis_fea::pipeline::nonlinear::recover_original_nonlinear_block(
                 &workload, &mesh, &block, 0,
@@ -278,7 +278,7 @@ pub(super) fn reject_recovery_understatements(
             reference_kind: ValueRefKind::DriverObject,
         };
         let execution_plan = ExecutionPlanIdentity::new(
-            NumericalPlanIdentity::from_nonlinear_solid_block(&block.request).unwrap(),
+            NumericalPlanIdentity::from_nonlinear_solid_block(block.request()).unwrap(),
             altered.identity.digest(),
         )
         .unwrap();

@@ -90,9 +90,9 @@ fn original_plastic_history_survives_native_task_boundaries_for_both_orders() {
             objects.manifest.logical_identity,
         )
         .unwrap();
-        assert!(!partial.complete);
+        assert!(!partial.complete());
         assert!(partial
-            .result
+            .result()
             .equivalent_plastic_strain_snapshots
             .last()
             .unwrap()
@@ -103,8 +103,8 @@ fn original_plastic_history_survives_native_task_boundaries_for_both_orders() {
             first_output_ordinal: partial.last_output_ordinal().unwrap() + 1,
             accepted_block_limit: 3,
             predecessor: Some(NonlinearSolidBlockReference {
-                artifact_digest: partial.identity,
-                controller_digest: partial.checkpoint.content_digest(),
+                artifact_digest: partial.identity(),
+                controller_digest: partial.checkpoint().content_digest(),
             }),
             ..request
         };
@@ -130,8 +130,8 @@ fn original_plastic_history_survives_native_task_boundaries_for_both_orders() {
             original.manifest.logical_identity,
         )
         .unwrap();
-        assert!(terminal.complete);
-        for (_, _, p) in terminal.result.accepted_state.point_history() {
+        assert!(terminal.complete());
+        for (_, _, p) in terminal.result().accepted_state.point_history() {
             assert!((p.equivalent_plastic_strain - 0.02).abs() < 2e-9);
             for (actual, exact) in p
                 .engineering_plastic_strain
@@ -143,7 +143,7 @@ fn original_plastic_history_survives_native_task_boundaries_for_both_orders() {
         }
         for (node, u) in mesh.topology.nodes.iter().zip(
             terminal
-                .result
+                .result()
                 .accepted_state
                 .displacement()
                 .chunks_exact(3),
@@ -155,7 +155,7 @@ fn original_plastic_history_survives_native_task_boundaries_for_both_orders() {
             }
         }
         for tensor in terminal
-            .result
+            .result()
             .stress_snapshots
             .last()
             .unwrap()
@@ -166,9 +166,9 @@ fn original_plastic_history_survives_native_task_boundaries_for_both_orders() {
             }
         }
         assert_eq!(
-            terminal.result.initial_equivalent_plastic_strain,
+            terminal.result().initial_equivalent_plastic_strain,
             *partial
-                .result
+                .result()
                 .equivalent_plastic_strain_snapshots
                 .last()
                 .unwrap()

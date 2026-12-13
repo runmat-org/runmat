@@ -4,6 +4,7 @@ pub use static_convergence::{
 };
 pub mod accelerator_admission;
 pub mod canonical_digest;
+pub mod digest_memo;
 mod field_ids;
 mod run_error;
 mod solver_compatibility;

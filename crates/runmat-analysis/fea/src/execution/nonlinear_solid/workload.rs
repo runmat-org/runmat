@@ -77,7 +77,7 @@ impl NonlinearSolidWorkload {
         )?;
         let input = match predecessor {
             Some(previous) => NonlinearBlockInput::Continue {
-                checkpoint: &previous.checkpoint,
+                checkpoint: previous.checkpoint(),
                 expected_digest: request
                     .predecessor
                     .as_ref()

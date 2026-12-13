@@ -26,6 +26,7 @@ mod retention;
 pub use resource_profile::SemanticStatePublicationProfileSource;
 pub use retention::semantic_state_retained_storage_bytes;
 mod acoustic;
+mod content_memo;
 mod electrical;
 mod fluid;
 mod line_parameters;
@@ -74,6 +75,9 @@ pub struct CanonicalSemanticState {
     pub topology_digest: Digest,
     pub source_result: SolverResultIdentity,
     pub payload: CanonicalSemanticStatePayload,
+    /// Content digest derived once for a shared nonlinear-solid payload; see `content_memo`.
+    #[serde(skip)]
+    content_memo: content_memo::StateContentMemo,
 }
 
 pub struct CanonicalSemanticStateInput {
@@ -106,8 +110,9 @@ impl CanonicalSemanticState {
             topology_digest: input.topology_digest,
             source_result: input.source_result,
             payload: input.payload,
+            content_memo: Default::default(),
         };
-        state.content_digest = state.derive_content_digest()?;
+        state.content_digest = state.content_digest_once()?;
         state.identity = state.derive_identity()?;
         state.validate()?;
         Ok(state)
@@ -336,7 +341,7 @@ impl CanonicalSemanticState {
                 statistics.validate()?;
             }
         }
-        let content_digest = self.derive_content_digest()?;
+        let content_digest = self.content_digest_once()?;
         if self.content_digest != content_digest || self.identity != self.derive_identity()? {
             return Err(AnalysisExecutionError::Identity(
                 "semantic state identity does not converge",
@@ -359,6 +364,14 @@ impl CanonicalSemanticState {
         let state: Self = decode_contract(STATE_PREFIX, "semantic-state", bytes, STATE_LIMITS)?;
         state.validate()?;
         Ok(state)
+    }
+
+    /// The content digest, derived once while kind, topology and shared payload stay the same.
+    fn content_digest_once(&self) -> AnalysisExecutionResult<Digest> {
+        self.content_memo
+            .get_or_derive(self.kind, self.topology_digest, &self.payload, || {
+                self.derive_content_digest()
+            })
     }
 
     fn derive_content_digest(&self) -> AnalysisExecutionResult<Digest> {

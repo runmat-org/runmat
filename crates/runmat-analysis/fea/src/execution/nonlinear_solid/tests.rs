@@ -44,34 +44,35 @@ fn cold_blocks_bind_original_history_predecessor_and_output_order() {
             workload.controls.tolerance
         );
         assert!(
-            first.checkpoint.work().linear_solves() > first.checkpoint.work().newton_iterations()
+            first.checkpoint().work().linear_solves()
+                > first.checkpoint().work().newton_iterations()
         );
         assert_eq!(
             cold_receipt.receipt().cumulative_work,
-            first.checkpoint.work()
+            first.checkpoint().work()
         );
-        assert!(!first.complete);
-        let original_state = first.result.accepted_state.clone();
+        assert!(!first.complete());
+        let original_state = first.result().accepted_state.clone();
         let reference = NonlinearSolidBlockReference {
-            artifact_digest: first.identity,
-            controller_digest: first.checkpoint.content_digest(),
+            artifact_digest: first.identity(),
+            controller_digest: first.checkpoint().content_digest(),
         };
         let bytes = first.canonical_bytes().unwrap();
         drop(first);
         let cold =
             NonlinearSolidBlockArtifact::from_canonical_bytes(&bytes, reference.artifact_digest)
                 .unwrap();
-        assert_eq!(cold.result.accepted_state, original_state);
-        let mut malformed = cold.result.clone();
+        assert_eq!(cold.result().accepted_state, original_state);
+        let mut malformed = cold.result().clone();
         malformed.total_strain_snapshots[0].pop();
         // Construction rehashes the changed payload; rejection must come from shape,
         // not merely comparison with an obsolete digest.
         assert!(NonlinearSolidBlockArtifact::new(
-            cold.request.clone(),
+            cold.request().clone(),
             crate::pipeline::nonlinear::NonlinearBlockOutput {
                 result: malformed,
-                checkpoint: cold.checkpoint.clone(),
-                complete: cold.complete,
+                checkpoint: cold.checkpoint().clone(),
+                complete: cold.complete(),
             }
         )
         .is_err());
@@ -86,20 +87,20 @@ fn cold_blocks_bind_original_history_predecessor_and_output_order() {
             .execute_block(mesh.clone(), &next, Some(&cold))
             .unwrap();
         assert!(cold_receipt.validate_against(&workload, &last).is_err());
-        assert!(last.complete);
+        assert!(last.complete());
         let whole_request = NonlinearSolidBlockRequest {
             accepted_block_limit: 8,
             ..request.clone()
         };
         let whole = workload.execute_block(mesh, &whole_request, None).unwrap();
-        assert_eq!(last.result.accepted_state, whole.result.accepted_state);
+        assert_eq!(last.result().accepted_state, whole.result().accepted_state);
         assert_eq!(
-            last.result.stress_snapshots.last(),
-            whole.result.stress_snapshots.last()
+            last.result().stress_snapshots.last(),
+            whole.result().stress_snapshots.last()
         );
         assert_eq!(
-            last.result.total_strain_snapshots.last(),
-            whole.result.total_strain_snapshots.last()
+            last.result().total_strain_snapshots.last(),
+            whole.result().total_strain_snapshots.last()
         );
         for substitution in 0..4 {
             let mut altered = next.clone();
@@ -125,11 +126,12 @@ fn cold_blocks_bind_original_history_predecessor_and_output_order() {
             Digest::sha256(b"foreign")
         )
         .is_err());
-        let mut damaged = cold.clone();
-        damaged.result.stress_snapshots[0][0] += 1.0;
+        // The artifact gives no `&mut` access; a changed payload can only arrive decoded,
+        // with no derived digest, and its first validation refuses it.
+        let damaged = cold.decoded_with_changed_result(|r| r.stress_snapshots[0][0] += 1.0);
         assert!(damaged.validate().is_err());
-        let mut skipped = cold;
-        skipped.result.load_factors.clear();
+        assert!(damaged.source_result_identity().is_err());
+        let skipped = cold.decoded_with_changed_result(|r| r.load_factors.clear());
         assert!(skipped.validate().is_err());
     }
 }
@@ -162,7 +164,7 @@ fn original_recovery_rejects_rehashed_terminal_projection_substitutions() {
         )
         .unwrap();
         for field in 0..6 {
-            let mut result = original.result.clone();
+            let mut result = original.result().clone();
             let values = match field {
                 0 => &mut result.internal_force_snapshots,
                 1 => &mut result.stress_snapshots,
@@ -177,8 +179,8 @@ fn original_recovery_rejects_rehashed_terminal_projection_substitutions() {
                 request.clone(),
                 crate::pipeline::nonlinear::NonlinearBlockOutput {
                     result,
-                    checkpoint: original.checkpoint.clone(),
-                    complete: original.complete,
+                    checkpoint: original.checkpoint().clone(),
+                    complete: original.complete(),
                 },
             )
             .unwrap();
@@ -231,7 +233,7 @@ fn default_nonlinear_plan_is_decided_by_achieved_tangent_solve_residuals() {
         predecessor: None,
     };
     let block = workload.execute_block(mesh, &request, None).unwrap();
-    assert!(block.complete);
+    assert!(block.complete());
     let receipt = NonlinearSolidNumericalReceiptArtifact::from_canonical_bytes(
         &NonlinearSolidNumericalReceiptArtifact::new(&workload, &block)
             .unwrap()
@@ -243,7 +245,7 @@ fn default_nonlinear_plan_is_decided_by_achieved_tangent_solve_residuals() {
     assert!(achieved.is_finite() && achieved <= workload.controls.linear_tolerance);
     assert_eq!(
         achieved,
-        block.checkpoint.maximum_linear_relative_residual()
+        block.checkpoint().maximum_linear_relative_residual()
     );
     let evaluate = |plan: AccuracyPlan| {
         let request = AccuracyEvaluationRequest::new(
@@ -289,4 +291,120 @@ fn default_nonlinear_plan_is_decided_by_achieved_tangent_solve_residuals() {
         assert_eq!(refused.gate().decision, PublicationDecision::Block);
         assert_eq!(refused.gate().status, AccuracyStatus::NotSatisfied);
     }
+}
+
+#[test]
+fn publication_derives_each_large_digest_once_and_still_refuses_changed_payloads() {
+    use crate::contracts::digest_memo::derivations;
+    use crate::execution::{
+        nonlinear_solid_state_publication_requests, CanonicalNonlinearSolidStatePayload,
+        CanonicalSemanticState, CanonicalSemanticStatePayload,
+    };
+    use runmat_analysis_core::{
+        StateCompleteness, StateId, StateKind, StateOutput, StatePersistence,
+    };
+    use std::sync::Arc;
+    let (mut model, mesh, _) = fixture::prepare(1, false);
+    model.sequence.steps[0].state_outputs = vec![StateOutput {
+        state_id: StateId("j2-history".into()),
+        kind: StateKind::MaterialHistory,
+        completeness: StateCompleteness::Complete,
+        persistence: StatePersistence::Canonical,
+    }];
+    let workload = NonlinearSolidWorkload {
+        model,
+        controls: NonlinearSolveOptions {
+            increment_count: 1,
+            max_accepted_increments: 8,
+            tolerance: 1e-9,
+            linear_tolerance: 1e-12,
+            ..NonlinearSolveOptions::default()
+        },
+    };
+    let request = NonlinearSolidBlockRequest::initial(
+        &workload,
+        Digest::from_bytes(*mesh.canonical_digest.bytes()),
+        8,
+    )
+    .unwrap();
+    let block = workload.execute_block(mesh, &request, None).unwrap();
+    assert!(block.complete());
+
+    // Construction derived the block identity and the controller digest. Every later
+    // validation on the publication path reuses them.
+    let built = derivations();
+    for _ in 0..4 {
+        block.validate().unwrap();
+        block.source_result_identity().unwrap();
+        block.canonical_bytes().unwrap();
+        NonlinearSolidNumericalReceiptArtifact::new(&workload, &block).unwrap();
+    }
+    let requests = nonlinear_solid_state_publication_requests(&workload, &block).unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(derivations(), built);
+
+    // A new state derives its content digest once; validation and encoding reuse it.
+    let state =
+        CanonicalSemanticState::from_nonlinear_solid_publication(&requests[0], &workload, &block)
+            .unwrap();
+    assert_eq!(derivations(), built + 1);
+    for _ in 0..4 {
+        state.validate().unwrap();
+        state.clone().canonical_bytes().unwrap();
+    }
+    assert_eq!(derivations(), built + 1);
+
+    // A decoded block derives its identity and controller digest once, from its own bytes.
+    let cold = NonlinearSolidBlockArtifact::from_canonical_bytes(
+        &block.canonical_bytes().unwrap(),
+        block.identity(),
+    )
+    .unwrap();
+    assert_eq!(derivations(), built + 3);
+    cold.validate().unwrap();
+    cold.source_result_identity().unwrap();
+    assert_eq!(derivations(), built + 3);
+    // A decoded state derives its content digest and its block's two digests once.
+    let cold_state =
+        CanonicalSemanticState::from_canonical_bytes(&state.canonical_bytes().unwrap()).unwrap();
+    assert_eq!(derivations(), built + 6);
+    cold_state.validate().unwrap();
+    assert_eq!(derivations(), built + 6);
+    assert_eq!(cold_state.identity, state.identity);
+
+    // A changed result can only arrive decoded, with no derived digest, and is refused.
+    let damaged = block.decoded_with_changed_result(|r| r.von_mises_snapshots[0][0] += 1.0);
+    assert!(damaged.validate().is_err());
+    assert!(damaged.source_result_identity().is_err());
+    assert!(NonlinearSolidNumericalReceiptArtifact::new(&workload, &damaged).is_err());
+
+    // A state's public fields can change; the memo is then re-derived or the state refused.
+    let mut moved = state.clone();
+    moved.topology_digest = Digest::sha256(b"foreign-topology");
+    assert!(moved.validate().is_err());
+    let mut stale = state.clone();
+    stale.content_digest = Digest::sha256(b"stale-content");
+    assert!(stale.validate().is_err());
+    let mut substituted = state.clone();
+    substituted.payload = CanonicalSemanticStatePayload::NonlinearSolid {
+        state: Arc::new(CanonicalNonlinearSolidStatePayload {
+            workload: Box::new(workload.clone()),
+            block: Box::new(damaged),
+        }),
+    };
+    assert!(substituted.validate().is_err());
+    let CanonicalSemanticStatePayload::NonlinearSolid { state: shared } = &state.payload else {
+        unreachable!("nonlinear state payload")
+    };
+    let mut equal = state.clone();
+    equal.payload = CanonicalSemanticStatePayload::NonlinearSolid {
+        state: Arc::new((**shared).clone()),
+    };
+    let before = derivations();
+    equal.validate().unwrap();
+    assert_eq!(
+        derivations(),
+        before + 1,
+        "a new payload allocation is re-derived"
+    );
 }

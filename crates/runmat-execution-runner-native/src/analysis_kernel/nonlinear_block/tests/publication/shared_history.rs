@@ -46,7 +46,11 @@ pub(super) fn verify(original: &CanonicalSemanticState) {
     let CanonicalSemanticStatePayload::NonlinearSolid { state } = &mut foreign.payload else {
         unreachable!();
     };
-    Arc::make_mut(state).block.request.block_ordinal += 1;
+    // The block gives no `&mut` access; a changed block can only arrive decoded.
+    let mut changed = serde_json::to_value(&*state.block).unwrap();
+    let ordinal = changed["request"]["block_ordinal"].as_u64().unwrap();
+    changed["request"]["block_ordinal"] = (ordinal + 1).into();
+    Arc::make_mut(state).block = Box::new(serde_json::from_value(changed).unwrap());
     foreign.share_original_nonlinear_payload(original);
     assert!(!Arc::ptr_eq(payload(original), payload(&foreign)));
     assert!(foreign.validate().is_err());

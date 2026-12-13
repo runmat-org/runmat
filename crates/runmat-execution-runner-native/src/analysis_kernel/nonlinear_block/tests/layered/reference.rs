@@ -16,9 +16,9 @@ pub(crate) fn state(yield_stress: f64, factor: f64) -> (f64, f64, [f64; 6]) {
 }
 
 pub(crate) fn verify(mesh: &SolverMeshArtifact, block: &NonlinearSolidBlockArtifact, factor: f64) {
-    assert!((block.result.accepted_state.load_factor() - factor).abs() < 1e-14);
+    assert!((block.result().accepted_state.load_factor() - factor).abs() < 1e-14);
     let references = [state(2.0, factor), state(3.5, factor)];
-    let result = &block.result;
+    let result = block.result();
     let count = result.load_factors.len();
     assert_eq!(result.displacement_snapshots.len(), count);
     assert_eq!(result.stress_snapshots.len(), count);
@@ -39,14 +39,14 @@ pub(crate) fn verify(mesh: &SolverMeshArtifact, block: &NonlinearSolidBlockArtif
         .topology
         .nodes
         .iter()
-        .zip(block.result.accepted_state.displacement().chunks_exact(3))
+        .zip(block.result().accepted_state.displacement().chunks_exact(3))
     {
         let x = node.coordinates_m.canonical_value()[0];
         let expected = references[0].0 * x.min(0.5) + references[1].0 * (x - 0.5).max(0.0);
         assert!((displacement[0] - expected).abs() < 2e-9);
         assert!(displacement[1].abs() < 2e-9 && displacement[2].abs() < 2e-9);
     }
-    for (element_id, _, point) in block.result.accepted_state.point_history() {
+    for (element_id, _, point) in block.result().accepted_state.point_history() {
         let element = mesh
             .topology
             .volume_elements
@@ -69,7 +69,7 @@ pub(crate) fn verify(mesh: &SolverMeshArtifact, block: &NonlinearSolidBlockArtif
     }
     for (element, stress) in mesh.topology.volume_elements.iter().zip(
         block
-            .result
+            .result()
             .stress_snapshots
             .last()
             .unwrap()
@@ -83,7 +83,7 @@ pub(crate) fn verify(mesh: &SolverMeshArtifact, block: &NonlinearSolidBlockArtif
     let expected_dissipation = 0.5 * (2.0 * references[0].1 + 3.5 * references[1].1);
     assert!(
         (block
-            .result
+            .result()
             .accepted_state
             .accumulated_plastic_dissipation_j()
             - expected_dissipation)

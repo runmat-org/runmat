@@ -22,13 +22,13 @@ pub(super) fn validate(
     if expected.workload != completed.workload
         || completed.compiled.definition_digest().map_err(string)? != definition
         || !completed.catalog.roots.contains(&completed.root)
-        || !completed.terminal_block.complete
-        || completed.terminal_block.request.topology
+        || !completed.terminal_block.complete()
+        || completed.terminal_block.request().topology
             != Digest::from_bytes(*mesh.canonical_digest.bytes())
         || completed.block_count
             != completed
                 .terminal_block
-                .request
+                .request()
                 .block_ordinal
                 .checked_add(1)
                 .ok_or("nonlinear block count overflow")?

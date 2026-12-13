@@ -69,7 +69,7 @@ pub(super) fn admit(
     if history.load_factors.len()
         != completed
             .terminal_block
-            .checkpoint
+            .checkpoint()
             .work()
             .accepted_increments()
     {

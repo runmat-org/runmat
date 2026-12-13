@@ -23,7 +23,7 @@ pub fn nonlinear_recovery_workspace(
     block: &NonlinearSolidBlockArtifact,
 ) -> Result<ByteCount, ResourcePlanningError> {
     let input =
-        super::nonlinear::block::derive_recovery(workload, mesh, block.result.load_factors.len())?;
+        super::nonlinear::block::derive_recovery(workload, mesh, block.result().load_factors.len())?;
     Ok(ByteCount(build_resource_plan(input)?.request.memory_bytes))
 }
 
