@@ -1,0 +1,23 @@
+{
+ "schema_version": 1,
+ "name": "conservation-c6f7b87b68",
+ "source_revision": "c6f7b87b68",
+ "previous_accepted_revision": "ddd8b2c953",
+ "changed_scientific_inputs": [
+  "crates/runmat-language/grammar/part.tmLanguage.json"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "c6f7b87b68",
+   "host": "local (python, no build)",
+   "method": "git diff ddd8b2c953 c6f7b87b68 over the policy input roots: 1 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-c6f7b87b68",
+   "revision": "c6f7b87b68",
+   "result": "ddd8b2c953..c6f7b87b68 (merge with 5b49d7b83c). The only changed scientific input is the generated part.tmLanguage.json highlighter grammar, regenerated from the compiler registries to add fluid_volume. It is editor syntax highlighting data; no compiler, solver or mesher reads it. The measurements on 1dd596831d stand."
+  }
+ ],
+ "review": "ddd8b2c953..c6f7b87b68 (merge with 5b49d7b83c). The only changed scientific input is the generated part.tmLanguage.json highlighter grammar, regenerated from the compiler registries to add fluid_volume. It is editor syntax highlighting data; no compiler, solver or mesher reads it. The measurements on 1dd596831d stand."
+}
