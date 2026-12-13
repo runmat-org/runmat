@@ -59,6 +59,13 @@ impl SolidNewtonProblem<'_> {
                     return Ok(increment);
                 }
                 Err(SolidNewtonError::NotConverged { reason, .. }) => {
+                    tracing::debug!(
+                        target: "runmat_analysis_fea::nonlinear_solid",
+                        factor = next,
+                        cutbacks,
+                        reason = reason.as_str(),
+                        "J2 increment rejected"
+                    );
                     if cutbacks == self.policy.max_cutbacks {
                         return Err(SolidNewtonError::NotConverged {
                             factor: next,

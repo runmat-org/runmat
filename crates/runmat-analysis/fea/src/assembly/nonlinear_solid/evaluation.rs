@@ -166,6 +166,9 @@ impl CanonicalNonlinearSolidBasis {
             // Point scratch lives on the stack and is reused for every quadrature point.
             let mut point_columns = [(0usize, [0.0; 6]); 30];
             let mut point_products = [[0.0; 6]; 30];
+            // The element tangent sums every quadrature point before one scatter into the
+            // global pattern, so the planned-pattern lookup runs once per element entry.
+            let mut element_tangent = [[0.0; 30]; 30];
             let column_count = element.dofs.len() * 3;
             if !matches!(element.dofs.len(), 4 | 10) {
                 return Err(NonlinearSolidError::Authority(
@@ -226,32 +229,28 @@ impl CanonicalNonlinearSolidBasis {
                             .sum::<f64>()
                     });
                 }
-                for (row, b) in basis {
+                for ((row, b), local_row) in basis.iter().zip(element_tangent.iter_mut()) {
                     internal_force[*row] += point.weight_m3
                         * b.iter()
                             .zip(response.stress_pa)
                             .map(|(v, s)| v * s)
                             .sum::<f64>();
-                    for (right, (column, _)) in basis.iter().enumerate() {
-                        tangent.add(
-                            *row,
-                            *column,
-                            point.weight_m3
-                                * b.iter().zip(cb[right]).map(|(a, c)| a * c).sum::<f64>(),
-                        );
+                    for (entry, product) in local_row.iter_mut().zip(cb.iter()) {
+                        *entry += point.weight_m3
+                            * b.iter().zip(product).map(|(a, c)| a * c).sum::<f64>();
                     }
                 }
                 let stress_pa = if large {
                     // Initial-stress (geometric) stiffness: (∇N_aᵀ S ∇N_b) I for every node pair.
                     let s = voigt_tensor(&response.stress_pa);
-                    for (rows_a, ga) in element.dofs.iter().zip(&point.gradients) {
+                    for (a, ga) in point.gradients.iter().enumerate() {
                         let sga: [f64; 3] =
                             std::array::from_fn(|i| (0..3).map(|j| s[i][j] * ga[j]).sum::<f64>());
-                        for (rows_b, gb) in element.dofs.iter().zip(&point.gradients) {
+                        for (b, gb) in point.gradients.iter().enumerate() {
                             let value =
                                 point.weight_m3 * (0..3).map(|i| sga[i] * gb[i]).sum::<f64>();
                             for k in 0..3 {
-                                tangent.add(rows_a[k], rows_b[k], value);
+                                element_tangent[3 * a + k][3 * b + k] += value;
                             }
                         }
                     }
@@ -288,6 +287,12 @@ impl CanonicalNonlinearSolidBasis {
                 });
                 trial_state.points[ordinal] = response.state;
                 ordinal += 1;
+            }
+            let element_columns = element.dofs.iter().flat_map(|rows| rows.iter().copied());
+            for (row, local_row) in element_columns.clone().zip(&element_tangent) {
+                for (column, value) in element_columns.clone().zip(local_row) {
+                    tangent.add(row, column, *value);
+                }
             }
             for i in 0..6 {
                 evidence.mean_total_engineering_strain[i] /= evidence.volume_m3;

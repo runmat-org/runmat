@@ -249,6 +249,63 @@ fn assembled_consistent_tangent_differentiates_internal_force_from_same_committe
     }
 }
 
+/// The tangent sums all quadrature points of an element before one scatter into the global
+/// pattern. It must equal the point-by-point assembly of the same consistent tangents.
+#[test]
+fn element_summed_tangent_matches_point_by_point_assembly_both_orders() {
+    for order in [ElementOrder::Tet4, ElementOrder::Tet10] {
+        let (model, mesh, initial) = fixture(order, true);
+        let basis = CanonicalNonlinearSolidBasis::prepare(&model, &mesh, &initial).unwrap();
+        let committed = basis.zero_state();
+        let u = affine_displacement(&mesh, &initial, [0.08, -0.01, 0.0, 0.01, 0.02, -0.01]);
+        let evaluated = basis.evaluate(&u, &committed).unwrap();
+        let n = basis.dof_count;
+        let mut reference = vec![0.0_f64; n * n];
+        let mut ordinal = 0;
+        for element in &basis.elements {
+            for point in &element.points {
+                let kinematics = evaluation::point_kinematics(basis.kinematics, element, point, &u);
+                let response = element
+                    .constitutive
+                    .update(kinematics.strain, &committed.points[ordinal])
+                    .unwrap();
+                ordinal += 1;
+                let basis_columns = element
+                    .dofs
+                    .iter()
+                    .zip(&point.gradients)
+                    .flat_map(|(rows, g)| {
+                        rows.iter()
+                            .copied()
+                            .zip(evaluation::columns(g, &kinematics.deformation_gradient))
+                    })
+                    .collect::<Vec<_>>();
+                for (row, b_row) in &basis_columns {
+                    for (column, b_column) in &basis_columns {
+                        let c_b: [f64; 6] = std::array::from_fn(|i| {
+                            (0..6)
+                                .map(|j| response.tangent_pa[i][j] * b_column[j])
+                                .sum()
+                        });
+                        reference[row * n + column] +=
+                            point.weight_m3 * (0..6).map(|i| b_row[i] * c_b[i]).sum::<f64>();
+                    }
+                }
+            }
+        }
+        let assembled = evaluated.tangent.to_dense();
+        let scale = reference.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+        let error = assembled
+            .iter()
+            .zip(&reference)
+            .fold(0.0_f64, |m, (a, r)| m.max((a - r).abs()));
+        assert!(
+            error <= 1e-13 * scale,
+            "order={order:?}, error={error}, scale={scale}"
+        );
+    }
+}
+
 #[test]
 fn foreign_history_and_changed_material_authority_are_rejected() {
     let (model, mesh, initial) = fixture(ElementOrder::Tet10, true);

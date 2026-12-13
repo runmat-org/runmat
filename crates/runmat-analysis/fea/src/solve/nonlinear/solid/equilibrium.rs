@@ -87,6 +87,15 @@ impl SolidNewtonProblem<'_> {
             let motion_scale =
                 measured_norm(&displacement)?.max(measured_norm(&committed.displacement)?);
             let relative_increment = measured_relative_norm(&correction, motion_scale)?;
+            tracing::debug!(
+                target: "runmat_analysis_fea::nonlinear_solid",
+                factor,
+                iteration,
+                relative_residual,
+                relative_increment,
+                backtracks,
+                "J2 Newton iteration"
+            );
             if relative_residual <= self.policy.relative_residual_tolerance
                 && relative_increment <= self.policy.relative_residual_tolerance
             {
