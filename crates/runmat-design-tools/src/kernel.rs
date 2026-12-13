@@ -5,19 +5,24 @@
 
 /// Installs OCCT as the design kernel when the `occt` feature is on; otherwise does nothing.
 /// Safe to call before every tool call.
+///
+/// The kernel reads a part's imports only from the files the host passed ([`with_imports`]),
+/// never from a filesystem: the servers run these tools on other people's designs, and a part
+/// that imports `/etc/…` or `../../…` must not read the server's disk. Hosts gather the STEP
+/// files a part imports ([`crate::dependencies`] lists them).
 pub fn install() {
     #[cfg(feature = "occt")]
     {
-        runmat_cad_wasm::kernel::install(
-            "occt",
-            || Box::new(runmat_geometry_io::OcctKernel::new()),
-        );
+        runmat_cad_wasm::kernel::install("occt", || {
+            Box::new(runmat_geometry_io::OcctKernel::imports_only())
+        });
     }
 }
 
 /// Runs `f` with the STEP files among `files` as the kernel's imports, so a part's
 /// `import(source = …)` reads the file the host gathered (a browser, cloud or server project has
-/// no local copy). Without the `occt` feature it just runs `f`.
+/// no local copy). A source that isn't among them fails; no filesystem is read for it. Without
+/// the `occt` feature it just runs `f`.
 pub fn with_imports<T>(files: &crate::Files, f: impl FnOnce() -> T) -> T {
     #[cfg(feature = "occt")]
     {

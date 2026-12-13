@@ -83,11 +83,22 @@ pub fn design_dependencies(dialect: Dialect, path: &str, text: &str) -> Vec<Stri
         // its imports name (`import { oak } from "../materials.module"`): without them an
         // imported name resolves to no declaration, so hover has no properties and Go to
         // Definition has no line to open.
+        // And the STEP files its `import(source = …)` features read: the design kernel reads
+        // imports only from the files it is passed.
         Dialect::Part => {
-            let mut out = runmat_cad::syntax::parse_part(path, text)
-                .document
-                .map(|doc| runmat_cad::value::m_functions::call_folders(path, text, &doc))
+            let document = runmat_cad::syntax::parse_part(path, text).document;
+            let mut out = document
+                .as_ref()
+                .map(|doc| runmat_cad::value::m_functions::call_folders(path, text, doc))
                 .unwrap_or_default();
+            for feature in document.iter().flat_map(|doc| &doc.features) {
+                if let runmat_cad::model::FeatureKind::Import(import) = &feature.kind {
+                    let file = workspace_path::resolve_path(path, &import.source);
+                    if !out.contains(&file) {
+                        out.push(file);
+                    }
+                }
+            }
             for file in import_files(dialect, path, text) {
                 if !out.contains(&file) {
                     out.push(file);

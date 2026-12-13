@@ -142,6 +142,12 @@ pub struct OverviewOutput {
 }
 
 pub fn overview(input: &OverviewInput, files: &Files) -> Result<OverviewOutput, ToolError> {
+    // Hosts call this directly as well as through [`crate::call`]: a part's imports come
+    // only from `files` either way.
+    crate::kernel::with_imports(files, || overview_scoped(input, files))
+}
+
+fn overview_scoped(input: &OverviewInput, files: &Files) -> Result<OverviewOutput, ToolError> {
     let kind = kind_of(&input.path)?;
     text_of(files, &input.path)?;
     let path = input.path.as_str();

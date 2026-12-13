@@ -39,6 +39,7 @@
 #include <Interface_Static.hxx>
 #include <STEPCAFControl_Controller.hxx>
 #include <STEPCAFControl_Reader.hxx>
+#include <STEPConstruct_ExternRefs.hxx>
 #include <Standard_Failure.hxx>
 #include <TCollection_AsciiString.hxx>
 #include <TColgp_HArray1OfPnt.hxx>
@@ -664,6 +665,13 @@ Handle(TDocStd_Document) read_step(rust::Slice<const std::uint8_t> bytes) {
   std::istringstream stream(
       std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
   if (reader.ReadStream("import.step", stream) != IFSelect_RetDone) fail("the STEP file cannot be read");
+  // A STEP file can name other files (external references), which OCCT's transfer opens from
+  // disk by that name, relative to the process's working directory for a file read from memory.
+  // An import reads only the bytes its host passed, so such a file is refused before transfer.
+  STEPConstruct_ExternRefs extern_refs(reader.ChangeReader().WS());
+  extern_refs.LoadExternRefs();
+  if (extern_refs.NbExternRefs() > 0)
+    fail("the STEP file references other files (external references); import a STEP file that holds its own shapes");
   if (!reader.Transfer(doc)) fail("the STEP file's shapes cannot be transferred");
   // Placeholder names (NONE, blank) are absent: products and faces take their generated names.
   runmat_geometry_io::occt_backend::forget_absent_step_names(doc->Main());

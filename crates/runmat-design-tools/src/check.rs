@@ -106,6 +106,12 @@ pub struct CheckOutput {
 }
 
 pub fn check(input: &CheckInput, files: &Files) -> Result<CheckOutput, ToolError> {
+    // Hosts call this directly as well as through [`crate::call`]: a part's imports come
+    // only from `files` either way.
+    crate::kernel::with_imports(files, || check_scoped(input, files))
+}
+
+fn check_scoped(input: &CheckInput, files: &Files) -> Result<CheckOutput, ToolError> {
     let kind = kind_of(&input.path)?;
     let text = text_of(files, &input.path)?;
     let mut out = CheckOutput {
