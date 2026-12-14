@@ -6,8 +6,8 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "3b345107c6b0ee16f8f4aca9d801a341a0e5c2e6340b817db532ee15a6262fab",
-  "files": 27920,
+  "sha256": "b7b8bc24254f7858e5707fd6694d20aaf73e4e750fbadf2a7808bce522298559",
+  "files": 27927,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "cohorts": [
@@ -15,6 +15,44 @@
   "driver-recovery-physics"
  ],
  "changed_inputs": [
+  {
+   "path": "crates/runmat-analysis/core/src/study/assessment.rs",
+   "before": [
+    "100644",
+    "blob",
+    "dc78810d5907fb0793fe63a00ed539bf2f004e60"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "e58a051689367483a47af9305c0c8295c27fc701"
+   ],
+   "reason": "a2f652f3a3: module-size move: inline tests move to their own file and two test modules join; no production change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/core/src/study/assessment/tests.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "e565df1f2e52c44eff477a8b648e0a9e0d0bcdd2"
+   ],
+   "reason": "a2f652f3a3: module-size move: inline tests move to their own file and two test modules join; no production change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/core/src/study/output/quantity.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b7b1989afdea4f2539d9b50aa539f001b3a4eaf2"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "816088dbb948968e4c2050180ab4c569d1be2264"
+   ],
+   "reason": "a2f652f3a3: module-size move: inline tests move to their own file and two test modules join; no production change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
   {
    "path": "crates/runmat-analysis/fea/examples/connected_static_patch_cost.rs",
    "before": [
@@ -28,6 +66,44 @@
     "fbbc46decc2e4521c65a14759e02941f08a3b082"
    ],
    "reason": "c148f27337: a cost example (not a cohort) requests the Direct solver its plan assumes."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/adaptation/structural_recovery/qualification_tests/elastic_static_path.rs",
+   "before": [
+    "100644",
+    "blob",
+    "028a3ac159c075493f9c896cf86a5d0bc4bf90d2"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "d922e68231a0b4e76c131fb077ad12b026be007e"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/adaptation/structural_recovery/qualification_tests/elastic_static_path/measured_plans.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "941c86e14a4c89744a989756b2dfa1ee4606d12a"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/physics/electrical/response.rs",
+   "before": [
+    "100644",
+    "blob",
+    "171e29024364db96c1423c06f4222a76a1e052d5"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "9d4ef749728a3841fc4694a7cd0fef3799cac000"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
   },
   {
    "path": "crates/runmat-analysis/fea/src/planning/operations/qualification_tests.rs",
@@ -44,6 +120,148 @@
    "reason": "19af5319a5: test code only - the calibration test measures the factorization path with an explicit Direct request."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/preflight.rs",
+   "before": [
+    "100644",
+    "blob",
+    "9ccab8965d8602fe20ff0ecb31d6791dae24ea99"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8f651dbfaa5cadbaffa03c7e837c331aa2d03659"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/preflight/path_selection.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "2306a0d9fbf2a233840b7731b8d09094bfe24f02"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/results/observation/distributed_numeric.rs",
+   "before": [
+    "100644",
+    "blob",
+    "5a4c241ecd9013b28fd6b20b72f64228b099f2fd"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7bc99e0b40da8fb172989eeffd8451527d5599de"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/results/observation/distributed_numeric/symmetric_tensor.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "49847df782864cbc63ad4be311b22e5aa7322058"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/results/observation/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "9cce1c28380cc0cfbf97856183ab65efaf830e9e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "4235967236a998273b6534498925d46d499ecb19"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/results/observation/resolve.rs",
+   "before": [
+    "100644",
+    "blob",
+    "da4b4df2a1bd317ca6f0f985adf5a8ad5ccf60b0"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "e0b7dffbd089b58f3ec8405d5434864e93fc3a89"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/linear.rs",
+   "before": [
+    "100644",
+    "blob",
+    "1ca106716300c3832d4d570f134bd4d6167d2cee"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a9b82a659fa21559ec22f9fc47860b53f2ae12a6"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/linear/input.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2f7bb688b9835f3efe729fb26ab44b96db804fa8"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a2b1f1e2cb5ecf5494335135213f70b281c19bfb"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/linear/settings.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b35548158854030f0a6670f8d3d72a76813f63e6"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "d3adf497ad72dcc5fba0967ccb9856a7ecd88371"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/shared_sparse.rs",
+   "before": [
+    "100644",
+    "blob",
+    "41c39ae13d80ed92de0266c4988f244858609bc2"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "34d0f18a5bf39b8aaa49b98a84ee9e4efe206df3"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/shared_sparse/multigrid.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "bb4b54f444288d8c2296b8c4c492e95a342f9f72"
+   ],
+   "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
    "path": "crates/runmat-analysis/language/src/semantic/mesh.rs",
    "before": [
     "100644",
@@ -53,9 +271,19 @@
    "after": [
     "100644",
     "blob",
-    "ec1233ef7eb0e7b6847055a1e939793a1873d13b"
+    "85f4fc481276ab2588a69f1c74cdb0c2c17d7006"
    ],
-   "reason": "513ac8e102: omitted mesh target_size / maximum_deviation resolve from the geometry's bounding-box diagonal (target = diagonal/20, deviation = target/20) in one resolver read by check, preflight and the mesher. Every cohort mesh block (typed_box_*.fea fixtures and docs/simulation/examples/thermal-prestress.fea) sets both explicitly, so no cohort mesh changes."
+   "reason": "513ac8e102: omitted mesh target_size / maximum_deviation resolve from the geometry's bounding-box diagonal (target = diagonal/20, deviation = target/20) in one resolver read by check, preflight and the mesher. Every cohort mesh block (typed_box_*.fea fixtures and docs/simulation/examples/thermal-prestress.fea) sets both explicitly, so no cohort mesh changes. Then: c174c77d69: pure move of the coded mesh lowering diagnostic into its own submodule; no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/language/src/semantic/mesh/coded_diagnostic.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "0719d911c3c8a4da1205f0f3aa289fe09e989d73"
+   ],
+   "reason": "c174c77d69: pure move of the coded mesh lowering diagnostic into its own submodule; no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
   },
   {
    "path": "crates/runmat-analysis/language/src/source.rs",
@@ -222,6 +450,20 @@
    "reason": "fd9e1a4d3c (Design): design-tool diagnostics only - assembly lock notes only against a supplied lock, no duplicate check diagnostics, optional file on DesignDiagnostic, StagedChange/inspect drop info notes about untouched files. No geometry, mesh or solver change."
   },
   {
+   "path": "crates/runmat-design-tools/tests/import_sandbox.rs",
+   "before": [
+    "100644",
+    "blob",
+    "d6662c092fe0d7be9b5ca2aee903b100ce259cd7"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "308628a8e8e9c39a1c9e953fbdda696b63c95286"
+   ],
+   "reason": "fecd73c528: test code only: the import sandbox test writes Windows temp paths with forward slashes. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
    "path": "crates/runmat-filesystem/src/js/bindings.rs",
    "before": [
     "100644",
@@ -368,6 +610,128 @@
    "reason": "96b8acdfc2: removes a #[allow(clippy::too_many_arguments)] attribute; no code change."
   },
   {
+   "path": "crates/runmat-runtime/src/analysis/contracts.rs",
+   "before": [
+    "100644",
+    "blob",
+    "16a918bdb7ae99f94ae87e492fcfd31244835b82"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f96d4eef535d1f099db3db7c0562eaa82273c7bb"
+   ],
+   "reason": "1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a0f87dbc33bb1d00bb387495c68003b5b24942ed"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5834254db0873dbe90ae2a6af324ce6330eb5225"
+   ],
+   "reason": "1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/extrema.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7eac9f2ecc92dec85f69059c7538f2d5e4b91e0d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7d8ffe78e8973fd3eb9fdc6a69f7f0f5f8406ccb"
+   ],
+   "reason": "1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/point_field.rs",
+   "before": [
+    "100644",
+    "blob",
+    "40a4dd78fa899466a1c334fabd20392b88c21d4f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "e9fb12d846f0dd8d9a249c3ba5a0f4eb0c181d46"
+   ],
+   "reason": "1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/point_field/mesh.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "f75d673c571bfab23a530d3b5a4a948c5f56ae87"
+   ],
+   "reason": "1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/probe.rs",
+   "before": [
+    "100644",
+    "blob",
+    "fa8f517cce6ff37aa57cbb87f670e56cde398f9b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8c3ad078b492f660a4bfc5b5046c89c432e4cef2"
+   ],
+   "reason": "1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/query.rs",
+   "before": [
+    "100644",
+    "blob",
+    "9a2b219f92e8014978e6b4734a1dbb0ddb9b96a3"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "718bb337ea59e07c85250e90d4ace4f4a63c3a5d"
+   ],
+   "reason": "1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/query/field_inventory.rs",
+   "before": [
+    "100644",
+    "blob",
+    "45a3ee2392aacc422726b79f16f69edc2246b522"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "161f380a1e0bf86b48949012b2f7df40bee53d96"
+   ],
+   "reason": "1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/operations/trends.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ebe4321d1e7d1af5dad1e950e4fef121cce4223c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "3beb3c460605857b4cd621de99581a2508b21248"
+   ],
+   "reason": "1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
    "path": "crates/runmat-runtime/src/analysis/source/geometry_resolver.rs",
    "before": [
     "100644",
@@ -391,9 +755,9 @@
    "after": [
     "100644",
     "blob",
-    "dfcaa9de854c712b22d305f1a3041af22081be76"
+    "c76a1b5fd5adeeb31883e3874b53332c5250314a"
    ],
-   "reason": "bdb78fda1e: storage format labels only (analysis_run_artifact/2026-12-002; structural and acoustic frequency records 2026-12-001), so stored records whose shape changed under the iterative static default carry new versions. No solver, mesh or numeric change; receipts measure solves and outputs, not storage labels."
+   "reason": "bdb78fda1e: storage format labels only (analysis_run_artifact/2026-12-002; structural and acoustic frequency records 2026-12-001), so stored records whose shape changed under the iterative static default carry new versions. No solver, mesh or numeric change; receipts measure solves and outputs, not storage labels. Then: 1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
   },
   {
    "path": "crates/runmat-runtime/src/analysis/storage/frequency.rs",
@@ -422,6 +786,34 @@
     "3292f20d7efe731ac66a90e1590695c7277297ba"
    ],
    "reason": "bdb78fda1e: storage format labels only (analysis_run_artifact/2026-12-002; structural and acoustic frequency records 2026-12-001), so stored records whose shape changed under the iterative static default carry new versions. No solver, mesh or numeric change; receipts measure solves and outputs, not storage labels."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/storage/publication.rs",
+   "before": [
+    "100644",
+    "blob",
+    "0b0320a8cb0d1abc27a88c3dbb9f4a52c6deb1c9"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "d7dac122d7e72c0dadfb9a954839936bc5550e33"
+   ],
+   "reason": "1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/storage/publication/resources.rs",
+   "before": [
+    "100644",
+    "blob",
+    "29219fef052c99fdbce6ddf719aaadf0f0a82d9b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "61b6eea9511dff1905d9da8fb0e7188890cb189c"
+   ],
+   "reason": "1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
   },
   {
    "path": "crates/runmat-runtime/src/analysis/tests/run_record_shape.rs",
@@ -496,7 +888,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-f33261006f.json",
    "sha256": "c4bb626e1f756b31d4494139d4ee2255c26322319d9c92cc1b9792e90b2b8ac9"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-fecd73c528.json",
+   "sha256": "d5ac7cb320a0d37ac02793f62ece5cbc97ca03af5dfa98d9ab06a1f93fb7c03d"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand."
 }

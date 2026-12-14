@@ -1,0 +1,54 @@
+{
+ "schema_version": 1,
+ "name": "conservation-fecd73c528",
+ "source_revision": "fecd73c528",
+ "previous_accepted_revision": "d9d34c2882",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/core/src/study/assessment.rs",
+  "crates/runmat-analysis/core/src/study/assessment/tests.rs",
+  "crates/runmat-analysis/core/src/study/output/quantity.rs",
+  "crates/runmat-analysis/fea/src/adaptation/structural_recovery/qualification_tests/elastic_static_path.rs",
+  "crates/runmat-analysis/fea/src/adaptation/structural_recovery/qualification_tests/elastic_static_path/measured_plans.rs",
+  "crates/runmat-analysis/fea/src/physics/electrical/response.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/preflight.rs",
+  "crates/runmat-analysis/fea/src/planning/resource/preflight/path_selection.rs",
+  "crates/runmat-analysis/fea/src/results/observation/distributed_numeric.rs",
+  "crates/runmat-analysis/fea/src/results/observation/distributed_numeric/symmetric_tensor.rs",
+  "crates/runmat-analysis/fea/src/results/observation/mod.rs",
+  "crates/runmat-analysis/fea/src/results/observation/resolve.rs",
+  "crates/runmat-analysis/fea/src/solve/linear.rs",
+  "crates/runmat-analysis/fea/src/solve/linear/input.rs",
+  "crates/runmat-analysis/fea/src/solve/linear/settings.rs",
+  "crates/runmat-analysis/fea/src/solve/shared_sparse.rs",
+  "crates/runmat-analysis/fea/src/solve/shared_sparse/multigrid.rs",
+  "crates/runmat-analysis/language/src/semantic/mesh.rs",
+  "crates/runmat-analysis/language/src/semantic/mesh/coded_diagnostic.rs",
+  "crates/runmat-design-tools/tests/import_sandbox.rs",
+  "crates/runmat-runtime/src/analysis/contracts.rs",
+  "crates/runmat-runtime/src/analysis/mod.rs",
+  "crates/runmat-runtime/src/analysis/operations/extrema.rs",
+  "crates/runmat-runtime/src/analysis/operations/point_field.rs",
+  "crates/runmat-runtime/src/analysis/operations/point_field/mesh.rs",
+  "crates/runmat-runtime/src/analysis/operations/probe.rs",
+  "crates/runmat-runtime/src/analysis/operations/query.rs",
+  "crates/runmat-runtime/src/analysis/operations/query/field_inventory.rs",
+  "crates/runmat-runtime/src/analysis/operations/trends.rs",
+  "crates/runmat-runtime/src/analysis/storage.rs",
+  "crates/runmat-runtime/src/analysis/storage/publication.rs",
+  "crates/runmat-runtime/src/analysis/storage/publication/resources.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "fecd73c528",
+   "host": "local (python, no build)",
+   "method": "git diff d9d34c2882 fecd73c528 over the policy input roots: 32 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-fecd73c528",
+   "revision": "fecd73c528",
+   "result": "d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand."
+  }
+ ],
+ "review": "d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand."
+}
