@@ -1,0 +1,31 @@
+{
+ "schema_version": 1,
+ "name": "conservation-ca624c649e",
+ "source_revision": "ca624c649e",
+ "previous_accepted_revision": "dcdaaa802f",
+ "changed_scientific_inputs": [
+  "crates/runmat-design-tools/src/check.rs",
+  "crates/runmat-design-tools/src/inspect/frame.rs",
+  "crates/runmat-design-tools/src/inspect/stance.rs",
+  "crates/runmat-design-tools/src/seat.rs",
+  "crates/runmat-design-tools/src/seat/geometry.rs",
+  "crates/runmat-design-tools/src/seat/types.rs",
+  "crates/runmat-design-tools/tests/seat.rs",
+  "crates/runmat-design-tools/tests/stance.rs",
+  "crates/runmat-design-tools/tests/tools.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "ca624c649e",
+   "host": "local (python, no build)",
+   "method": "git diff dcdaaa802f ca624c649e over the policy input roots: 9 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-ca624c649e",
+   "revision": "ca624c649e",
+   "result": "dcdaaa802f..ca624c649e. Design's seat-hints lane (design/075-seat-hints 2d6a72adb1, 11 commits) plus a rustfmt commit, all in crates/runmat-design-tools: design-tool feedback changes, no FEA cohort input changes. Evidence at this code: design-tools tests pass and clippy (--no-deps -D warnings) is clean; the authored-cli-physics cohort command reruns on design-073-numerics with 12 passed, 0 failed (log sha256 459bb62969e3\u2026), matching its receipt; this run also covers the certificate floor below it."
+  }
+ ],
+ "review": "dcdaaa802f..ca624c649e. Design's seat-hints lane (design/075-seat-hints 2d6a72adb1, 11 commits) plus a rustfmt commit, all in crates/runmat-design-tools: design-tool feedback changes, no FEA cohort input changes. Evidence at this code: design-tools tests pass and clippy (--no-deps -D warnings) is clean; the authored-cli-physics cohort command reruns on design-073-numerics with 12 passed, 0 failed (log sha256 459bb62969e3\u2026), matching its receipt; this run also covers the certificate floor below it."
+}

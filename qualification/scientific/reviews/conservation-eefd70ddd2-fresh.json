@@ -6,7 +6,7 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "3e7c9d0bcb9c26713f5bf3fe3835d973f3d3ac5be03ae23c843db931a81f63c8",
+  "sha256": "8ddb1dfc277e2d04395cd11c2dabcdf65ea0e10471059aa020b28c76db9a68bb",
   "files": 27933,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
@@ -1163,9 +1163,9 @@
    "after": [
     "100644",
     "blob",
-    "9e8d8f1db0944dd8f096bd282d44bd470f6654d5"
+    "67c2ce9e55878cd48c9e893e0f12d67cb35cdcc5"
    ],
-   "reason": "fd9e1a4d3c (Design): design-tool diagnostics only - assembly lock notes only against a supplied lock, no duplicate check diagnostics, optional file on DesignDiagnostic, StagedChange/inspect drop info notes about untouched files. No geometry, mesh or solver change."
+   "reason": "fd9e1a4d3c (Design): design-tool diagnostics only - assembly lock notes only against a supplied lock, no duplicate check diagnostics, optional file on DesignDiagnostic, StagedChange/inspect drop info notes about untouched files. No geometry, mesh or solver change. Then: 9719379c8e: design-tool feedback text and seat/stance hint geometry for the design agent (clearing moves, stance fixes, levelWith station limit, through-all cut warning). Design-tool inspection and messages only; no FEA assembly, meshing, solver numerics or study outputs."
   },
   {
    "path": "crates/runmat-design-tools/src/edit.rs",
@@ -1196,6 +1196,34 @@
    "reason": "fd9e1a4d3c (Design): design-tool diagnostics only - assembly lock notes only against a supplied lock, no duplicate check diagnostics, optional file on DesignDiagnostic, StagedChange/inspect drop info notes about untouched files. No geometry, mesh or solver change."
   },
   {
+   "path": "crates/runmat-design-tools/src/inspect/frame.rs",
+   "before": [
+    "100644",
+    "blob",
+    "8f62f8ae707d0bfb0af073457192d55bc74cbeda"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8c09fb58142522616b4022ed056f9df72943da39"
+   ],
+   "reason": "adef1b85bd: design-tool feedback text and seat/stance hint geometry for the design agent (clearing moves, stance fixes, levelWith station limit, through-all cut warning). Design-tool inspection and messages only; no FEA assembly, meshing, solver numerics or study outputs."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/inspect/stance.rs",
+   "before": [
+    "100644",
+    "blob",
+    "0e47f165ff62b072012c4c0f972c63dfbbab8248"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "0785a6c01c1b7e9f185c60e46d3a447391f93d5d"
+   ],
+   "reason": "ca624c649e, 9c0b60ecce, 783daec2a4, 460abb7017, c7f6fcacd2: design-tool feedback text and seat/stance hint geometry for the design agent (clearing moves, stance fixes, levelWith station limit, through-all cut warning). Design-tool inspection and messages only; no FEA assembly, meshing, solver numerics or study outputs."
+  },
+  {
    "path": "crates/runmat-design-tools/src/rules.rs",
    "before": [
     "100644",
@@ -1210,6 +1238,48 @@
    "reason": "fd9e1a4d3c (Design): design-tool diagnostics only - assembly lock notes only against a supplied lock, no duplicate check diagnostics, optional file on DesignDiagnostic, StagedChange/inspect drop info notes about untouched files. No geometry, mesh or solver change."
   },
   {
+   "path": "crates/runmat-design-tools/src/seat.rs",
+   "before": [
+    "100644",
+    "blob",
+    "52707097719d3a8be1ce6fea91d0eabddc7e2ee4"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a520742fd916d4b062c93d013178994ad2813401"
+   ],
+   "reason": "ca624c649e, 8886cf2fd2, ac7fcc2bbf, 60e5f01261, e81a1a917c: design-tool feedback text and seat/stance hint geometry for the design agent (clearing moves, stance fixes, levelWith station limit, through-all cut warning). Design-tool inspection and messages only; no FEA assembly, meshing, solver numerics or study outputs."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/seat/geometry.rs",
+   "before": [
+    "100644",
+    "blob",
+    "89dea68b4d577deddb46c0297a851eeb218e3153"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "d21d061466a820bf81b7abfdc0ca16127e6408c9"
+   ],
+   "reason": "ca624c649e, 60e5f01261: design-tool feedback text and seat/stance hint geometry for the design agent (clearing moves, stance fixes, levelWith station limit, through-all cut warning). Design-tool inspection and messages only; no FEA assembly, meshing, solver numerics or study outputs."
+  },
+  {
+   "path": "crates/runmat-design-tools/src/seat/types.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6278ff0907848561f3cf8cb163d6f7547d752dfd"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "4789dae333ee6bc66cc81b3f4087b50626c48fb0"
+   ],
+   "reason": "ac7fcc2bbf, 60e5f01261: design-tool feedback text and seat/stance hint geometry for the design agent (clearing moves, stance fixes, levelWith station limit, through-all cut warning). Design-tool inspection and messages only; no FEA assembly, meshing, solver numerics or study outputs."
+  },
+  {
    "path": "crates/runmat-design-tools/tests/import_sandbox.rs",
    "before": [
     "100644",
@@ -1222,6 +1292,48 @@
     "308628a8e8e9c39a1c9e953fbdda696b63c95286"
    ],
    "reason": "fecd73c528: test code only: the import sandbox test writes Windows temp paths with forward slashes. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-design-tools/tests/seat.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7f41c86806621dd1f759d22ddd32650c98b92cb6"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "941fc19da77bfb4ce084d3ce71090a9fa1df9891"
+   ],
+   "reason": "ca624c649e, e81a1a917c: test code only."
+  },
+  {
+   "path": "crates/runmat-design-tools/tests/stance.rs",
+   "before": [
+    "100644",
+    "blob",
+    "592d5758ecfcdfe0c759da1112845a87bfcbe133"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1c9b12516ab61c3eaf9c69fa99ceaf950e4f804a"
+   ],
+   "reason": "ca624c649e, 9c0b60ecce, 783daec2a4, 460abb7017, c7f6fcacd2: test code only."
+  },
+  {
+   "path": "crates/runmat-design-tools/tests/tools.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a74ae30669b7f799dd8421706b270bf59c7d042e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "9352f509c490458918064b1f4f348fe50f75f294"
+   ],
+   "reason": "ca624c649e, 36fd6fca00, 9719379c8e: test code only."
   },
   {
    "path": "crates/runmat-execution-runner-native/src/analysis_kernel/field_recovery/nonlinear.rs",
@@ -1902,7 +2014,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-2262924daf.json",
    "sha256": "91d11e0d42ea7c13917db74e20d95078838818d5af1ebe9f3fa905e9df9ffcfa"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-ca624c649e.json",
+   "sha256": "497df7497a377ad81ca85076dce02cacfbae1dd11f58979734ed2dc4a02ca45a"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand. Also conserved across 2fb38b4c91..5e9d619ea8. When the automatic linear-static path's elastic rigidity proof refuses element blocks, the solve now falls back to the proving direct factorization within the same memory ceiling (min of host budget and an admitted pool reservation) instead of refusing the study (nallana: never refuse a study we can solve). Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand. Also conserved across 953c6c6d33..7f089aef57. Nonlinear solver work from the example-solver-defects lane: J2 tangent assembly order, memoized nonlinear replay/profiling/digests, handoff fingerprints, and buckling acceptance of backward-stable modes at the rounding floor with the runtime classifier sharing the solver's predicate (buckling result schema 2 adds per-mode backward error and rounding bound). Cohort outcomes are unchanged. Evidence at the stack tip's code (70ac15a3d2, identical code tree): both cohort commands rerun on design-073-numerics, the cohort machine: authored-cli-physics 12 passed, 0 failed (log sha256 59bf9fd1815d\u2026); driver-recovery-physics, whose thermal-preload branch runs a structural buckling study, 18 passed, 0 failed (log sha256 a623aef135e7\u2026), matching the 4051f3aa43 receipts (12 and 18 passed). No cohort exercises J2 plasticity. Also conserved across cad413b571..2262924daf. The nonsingularity certificate's rounding floor becomes (widest row + 1)\u00b7\u03b5\u00b7\u03ba\u2081 instead of n\u00b7\u03b5\u00b7\u03ba\u2081, the standard bound on rounding in the residual the defect estimate is computed from. The dimension term refused the exhaust muffler (n 287,926, defect 1.6e-10, \u03ba\u2081 1.0e9) at q = 0.65. The bound only decreases, so every operator certified before is still certified with the same factorization, solve and solution. Only the recorded contraction_bound value is smaller, and no cohort test reads it. Operators whose condition reaches 1/\u03b5 still fail closed. Checks at 2fcf952ab8 (same content): fmt, FEA lint debt conserved, and lib tests solve::certificate and physics::acoustic pass on design-073-numerics."
+ "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand. Also conserved across 2fb38b4c91..5e9d619ea8. When the automatic linear-static path's elastic rigidity proof refuses element blocks, the solve now falls back to the proving direct factorization within the same memory ceiling (min of host budget and an admitted pool reservation) instead of refusing the study (nallana: never refuse a study we can solve). Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand. Also conserved across 953c6c6d33..7f089aef57. Nonlinear solver work from the example-solver-defects lane: J2 tangent assembly order, memoized nonlinear replay/profiling/digests, handoff fingerprints, and buckling acceptance of backward-stable modes at the rounding floor with the runtime classifier sharing the solver's predicate (buckling result schema 2 adds per-mode backward error and rounding bound). Cohort outcomes are unchanged. Evidence at the stack tip's code (70ac15a3d2, identical code tree): both cohort commands rerun on design-073-numerics, the cohort machine: authored-cli-physics 12 passed, 0 failed (log sha256 59bf9fd1815d\u2026); driver-recovery-physics, whose thermal-preload branch runs a structural buckling study, 18 passed, 0 failed (log sha256 a623aef135e7\u2026), matching the 4051f3aa43 receipts (12 and 18 passed). No cohort exercises J2 plasticity. Also conserved across cad413b571..2262924daf. The nonsingularity certificate's rounding floor becomes (widest row + 1)\u00b7\u03b5\u00b7\u03ba\u2081 instead of n\u00b7\u03b5\u00b7\u03ba\u2081, the standard bound on rounding in the residual the defect estimate is computed from. The dimension term refused the exhaust muffler (n 287,926, defect 1.6e-10, \u03ba\u2081 1.0e9) at q = 0.65. The bound only decreases, so every operator certified before is still certified with the same factorization, solve and solution. Only the recorded contraction_bound value is smaller, and no cohort test reads it. Operators whose condition reaches 1/\u03b5 still fail closed. Checks at 2fcf952ab8 (same content): fmt, FEA lint debt conserved, and lib tests solve::certificate and physics::acoustic pass on design-073-numerics. Also conserved across dcdaaa802f..ca624c649e. Design's seat-hints lane (design/075-seat-hints 2d6a72adb1, 11 commits) plus a rustfmt commit, all in crates/runmat-design-tools: design-tool feedback changes, no FEA cohort input changes. Evidence at this code: design-tools tests pass and clippy (--no-deps -D warnings) is clean; the authored-cli-physics cohort command reruns on design-073-numerics with 12 passed, 0 failed (log sha256 459bb62969e3\u2026), matching its receipt; this run also covers the certificate floor below it."
 }
