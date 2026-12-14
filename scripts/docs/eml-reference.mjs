@@ -126,8 +126,8 @@ export function diagnosticCodes(source) {
 
 /** Shared forms the parser reports as errors since 0.7.3, with what replaces them (runmat-language src/parser/design.rs). */
 const REMOVED = new Map([
-    ["runmat", "a version header line: the project's `runmat.toml` states the RunMat version"],
-    ["std", "a version header line: the project's `runmat.toml` states the RunMat version"],
+    ["runmat", "a version header line: the project's `runmat.toml` states the version in `runmat-version`"],
+    ["std", "a version header line: the project's `runmat.toml` states the version in `runmat-version`"],
     ["use", "write `import`"],
 ]);
 

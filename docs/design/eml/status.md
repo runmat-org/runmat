@@ -1,5 +1,5 @@
 ---
-description: Design features that the RunMat design docs describe and the current release does not include yet, with what each needs to ship. Generated from the design feature ledger.
+description: Design features that the design docs describe and the current release does not include yet, with what each needs to ship. Generated from the design feature ledger.
 keywords: [feature status, roadmap, not yet released, RunMat MCAD, RunMat ECAD]
 ---
 # Feature status

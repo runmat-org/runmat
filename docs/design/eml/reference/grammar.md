@@ -25,7 +25,7 @@ value-declaration-word = word   (* in a .module or a .circuit library: material,
                                    table, rule, footprint, symbol, part *)
 ```
 
-A design file holds one declaration named after the file: `bracket.part` holds `part bracket`. A `.module` holds any number of value and block declarations. Imports come first. 0.7.2 forms are errors that name what to write: `use` lines (replaced by `import`), an import that writes a kind, and the `runmat` and `std` version header lines (the project's `runmat.toml` states the RunMat version).
+A design file holds one declaration named after the file: `bracket.part` holds `part bracket`. A `.module` holds any number of value and block declarations. Imports come first. 0.7.2 forms are errors that name what to write: `use` lines (replaced by `import`), an import that writes a kind, and the `runmat` and `std` version header lines (the project's `runmat.toml` states the version in `runmat-version`).
 
 ## Statements
 
