@@ -1,5 +1,5 @@
 ---
-description: Reference for sketches in a RunMat assembly. Sketch on an assembly origin plane or on a placed component's face, with the same tools, relations and dimensions as a part sketch, and keep the sketch on the face when the component moves.
+description: Reference for sketches in an assembly. Sketch on an assembly origin plane or on a placed component's face, with the same tools, relations and dimensions as a part sketch, and keep the sketch on the face when the component moves.
 keywords: [assembly sketch, in-context sketch, layout sketch, sketch on a component face, top-down design, sketch in an assembly]
 ---
 # Sketches in an assembly

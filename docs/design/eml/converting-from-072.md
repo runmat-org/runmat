@@ -1,10 +1,10 @@
 ---
-description: Convert .part, .assembly, .drawing, .circuit, .circuit.layout and .fea files written for RunMat 0.7.2 to Engineering Model Language (EML) in RunMat 0.7.3, and look up what changed when reading an old file.
+description: Convert .part, .assembly, .drawing, .circuit, .circuit.layout and .fea files written for release 0.7.2 to Engineering Model Language (EML) in release 0.7.3, and look up what changed when reading an old file.
 keywords: [convert, converter, RunMat 0.7.2, RunMat 0.7.3, old files, runmat 0.7 header, std 1, EML]
 ---
 # Converting from 0.7.2
 
-RunMat is in 0.x releases, and its file formats were expected to change before 1.0. RunMat 0.7.3 made that change early: `.part`, `.assembly`, `.drawing`, `.circuit`, `.circuit.layout`, `.fea` and `.module` files now share one syntax, Engineering Model Language (EML), so their shape stays stable from here on. RunMat 0.7.3 reads only EML. A file written for 0.7.2 or earlier gets errors from `runmat check` that name the form to write instead.
+Releases are still 0.x, and the file formats were expected to change before 1.0. Release 0.7.3 made that change early: `.part`, `.assembly`, `.drawing`, `.circuit`, `.circuit.layout`, `.fea` and `.module` files now share one syntax, Engineering Model Language (EML), so their shape stays stable from here on. Release 0.7.3 reads only EML. A file written for 0.7.2 or earlier gets errors from `runmat check` that name the form to write instead.
 
 Conversion changes how a file is written, never what it describes or computes. Every converted design parses to the same model it had before, and each converted study setting selects the same solver policy. A test in the RunMat repository checks this for every example file.
 

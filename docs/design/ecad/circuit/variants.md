@@ -1,5 +1,5 @@
 ---
-description: Reference for build variants in a RunMat circuit. Fitted and not-fitted components, alternate parts and values, variants built on other variants, components in channels, and how ERC, the BOM and the assembly outputs follow each variant.
+description: Reference for build variants in a circuit. Fitted and not-fitted components, alternate parts and values, variants built on other variants, components in channels, and how ERC, the BOM and the assembly outputs follow each variant.
 keywords: [variants, assembly variants, not fitted, DNP, do not populate, alternate parts, BOM variants, build options]
 ---
 # Variants

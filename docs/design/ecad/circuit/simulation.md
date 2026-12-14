@@ -1,5 +1,5 @@
 ---
-description: Reference for simulation sections in a RunMat circuit. Sources, models, tolerances, operating point, DC, AC, transient, noise, temperature and Monte Carlo analyses, probes, and measures with limits that a check enforces.
+description: Reference for simulation sections in a circuit. Sources, models, tolerances, operating point, DC, AC, transient, noise, temperature and Monte Carlo analyses, probes, and measures with limits that a check enforces.
 keywords: [circuit simulation, SPICE, transient analysis, AC analysis, Monte Carlo, tolerance analysis, measures, bandwidth, rise time, settling time, noise analysis, simulation in CI]
 ---
 # Simulation sections and measures

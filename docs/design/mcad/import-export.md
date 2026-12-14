@@ -1,10 +1,10 @@
 ---
-description: Exchange RunMat designs with other tools. STEP AP242 with PMI and part numbers in and out, DXF and DWG drawings and flat patterns, PDF sheets, 3MF, STL and glTF meshes, and BOMs.
+description: Exchange designs with other tools. STEP AP242 with PMI and part numbers in and out, DXF and DWG drawings and flat patterns, PDF sheets, 3MF, STL and glTF meshes, and BOMs.
 keywords: [STEP, AP242, PMI, import STEP, export STEP, DXF, DWG, PDF drawing, 3MF, STL, glTF, BOM export, CAD interoperability]
 ---
 # Import and export
 
-RunMat reads STEP into a part and writes every common mechanical exchange format. Exports come from the editor's Export command, from the agent (`design.export`) and from the command line (`runmat design export`), all through the same writers.
+Import reads STEP into a part, and export writes every common mechanical exchange format. Exports come from the editor's Export command, from the agent (`design.export`) and from the command line (`runmat design export`), all through the same writers.
 
 ## Import
 
@@ -75,7 +75,7 @@ Region labels become STEP face names, which is how a study selects them: a regio
 
 ## Studies of a design
 
-A study imports a part or an assembly and names it with `design = arm`. RunMat regenerates it on the same kernel at its default inputs, and the study selects its regions by name. A `.fea` geometry that sets the part's or assembly's inputs, `geometry arm { part = arm, inputs = { length = 92 mm } }`, regenerates it at those inputs [not yet in the current release](pending:design.fea.part-geometry).
+A study imports a part or an assembly and names it with `design = arm`. The compiler regenerates it on the same kernel at its default inputs, and the study selects its regions by name. A `.fea` geometry that sets the part's or assembly's inputs, `geometry arm { part = arm, inputs = { length = 92 mm } }`, regenerates it at those inputs [not yet in the current release](pending:design.fea.part-geometry).
 
 ## Read next
 

@@ -1,5 +1,5 @@
 ---
-description: Design a sheet-metal part in RunMat MCAD. Start from a base flange with its thickness, bend radius and K-factor, add edge flanges, corner reliefs and formed features, unfold it to a flat pattern, and draw the flat pattern with its bend table for the shop.
+description: Design a sheet-metal part. Start from a base flange with its thickness, bend radius and K-factor, add edge flanges, corner reliefs and formed features, unfold it to a flat pattern, and draw the flat pattern with its bend table for the shop.
 keywords: [sheet metal, sheet metal tutorial, base flange, edge flange, bend radius, K-factor, bend allowance, corner relief, louver, flat pattern, bend table, DXF flat pattern]
 ---
 # Sheet metal

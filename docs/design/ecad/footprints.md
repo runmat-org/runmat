@@ -1,10 +1,10 @@
 ---
-description: RunMat ECAD footprints. Name a standard package with a generator string and get its IPC-7351B land pattern, or declare a custom footprint in a .module library file and use it by name.
+description: Footprints for circuit boards. Name a standard package with a generator string and get its IPC-7351B land pattern, or declare a custom footprint in a .module library file and use it by name.
 keywords: [footprints, land patterns, IPC-7351, footprint generator, QFN footprint, SOIC footprint, custom footprint, footprint library, symbols, .module library]
 ---
 # Footprints
 
-A part's `package` names its footprint. For a standard package, write a generator string such as `"QFN24_4mm_P0.5_EP2.6"`: RunMat generates the land pattern from the IPC-7351B equations, with pads, courtyard, silkscreen with a pin-1 mark, fabrication outline and a 3D body. For a package no generator family covers, such as a module or an unusual connector, declare a `footprint` in a `.module` library file and name it: `package = gps_lcc12`.
+A part's `package` names its footprint. For a standard package, write a generator string such as `"QFN24_4mm_P0.5_EP2.6"`: the footprint generator builds the land pattern from the IPC-7351B equations, with pads, courtyard, silkscreen with a pin-1 mark, fabrication outline and a 3D body. For a package no generator family covers, such as a module or an unusual connector, declare a `footprint` in a `.module` library file and name it: `package = gps_lcc12`.
 
 Use a generator string whenever a family below fits. A custom footprint is for the rest.
 

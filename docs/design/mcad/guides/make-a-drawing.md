@@ -1,5 +1,5 @@
 ---
-description: Make an engineering drawing in RunMat MCAD. Lay out a sheet and title block, place standard, projected, section and isometric views, dimension the part from its faces, show its holes and tolerances from the part's PMI, and export PDF and DXF.
+description: Make an engineering drawing. Lay out a sheet and title block, place standard, projected, section and isometric views, dimension the part from its faces, show its holes and tolerances from the part's PMI, and export PDF and DXF.
 keywords: [make a drawing, engineering drawing tutorial, 2D drawing, title block, section view, dimensions, hole callout, GD&T, PDF export, DXF export, auto drawing]
 ---
 # Make a drawing
@@ -152,7 +152,7 @@ A `note` annotation is for text tied to one place, often with a `leader` to a fa
 
 A reference that stops resolving after an edit, such as a dimension to a face that was removed, is an error on that annotation, with the face it lost.
 
-## 5. Let RunMat lay it out
+## 5. Lay it out with Auto-drawing
 
 The Auto-drawing command lays out a drawing for a part or an assembly in one step: three views, a section through the first hole, overall dimensions, hole callouts and tables, at the largest scale that fits the sheet. Start from it and move, add or remove views and annotations as needed. Auto-balloon numbers an assembly's occurrences against its BOM table.
 

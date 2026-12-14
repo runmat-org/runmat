@@ -1,5 +1,5 @@
 ---
-description: Reference for RunMat board files (.circuit.layout). Stackups and rigid-flex regions, outline and cutouts, limits, net classes and rules, rooms, footprints and packages, tracks, arcs, vias, pours, keepouts, text and dimensions, the sync section, and the design-rule checks.
+description: Reference for board files (.circuit.layout). Stackups and rigid-flex regions, outline and cutouts, limits, net classes and rules, rooms, footprints and packages, tracks, arcs, vias, pours, keepouts, text and dimensions, the sync section, and the design-rule checks.
 keywords: [PCB layout, board file, stackup, rigid flex, footprints, tracks, vias, copper pour, keepout, design rules, DRC, clearance, differential pairs, length matching]
 ---
 # Board layout
@@ -217,7 +217,7 @@ In the Desktop, DRC on the Board tab runs the full check and lists each finding 
 
 ### Impedance-driven widths
 
-Give a net class a target impedance in ohms, and RunMat solves its track width, and for a pair its gap, on each copper layer from the stackup:
+Give a net class a target impedance in ohms, and the layout solves its track width, and for a pair its gap, on each copper layer from the stackup:
 
 ```circuit.layout fragment
 net_class rf = { impedance = 50 }
@@ -291,7 +291,7 @@ A part's body adds no length. Groups, DRC and Tune length use the signal's total
 
 A via is plated through every layer it is drilled through, but its net connects only where its tracks or pads touch the barrel. The barrel past the outermost connected layer is a stub. A through via that takes a signal from F.Cu to In1.Cu on a 1.6 mm board leaves about 1 mm of stub hanging down to the bottom copper. A stub resonates when it is a quarter wave long, so at multi-gigabit rates it notches the channel; well below that it loads the line as a small capacitance.
 
-RunMat measures each via's stub from the stackup: from the centre of the last connected layer to the outer face of the drilled span's end copper. Set limits and back-drill on a net or class:
+The layout measures each via's stub from the stackup: from the centre of the last connected layer to the outer face of the drilled span's end copper. Set limits and back-drill on a net or class:
 
 ```circuit.layout fragment
 net_class pcie = { diff_impedance = 85, stub_max = 0.25 mm, backdrill = true }

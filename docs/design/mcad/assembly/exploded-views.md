@@ -1,5 +1,5 @@
 ---
-description: Reference for exploded views in a RunMat assembly. Ordered translate, rotate and radial steps, steps that move a whole pattern or mirror, spacing, base views, sub-assembly views and explode lines.
+description: Reference for exploded views in an assembly. Ordered translate, rotate and radial steps, steps that move a whole pattern or mirror, spacing, base views, sub-assembly views and explode lines.
 keywords: [exploded view, explode steps, assembly instructions, radial explode, explode lines, trail lines, pattern explode, mirror explode, service view]
 ---
 # Exploded views

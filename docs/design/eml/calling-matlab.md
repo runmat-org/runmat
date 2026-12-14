@@ -4,7 +4,7 @@ keywords: [MATLAB, .m functions, generated signals, generated spectra, generated
 ---
 # Calling MATLAB from EML
 
-A value in an Engineering Model Language (EML) file can be the result of a MATLAB function. The function lives in a `.m` file in the same folder as the EML file, and the EML file calls it by name with named arguments. When an input changes, RunMat calls the function again and regenerates what depends on it. The function is ordinary MATLAB code: it can call other functions in its folder, use `private/` helpers, and be tested on its own. To call Python, C, C++, Java or Fortran, wrap the library in a `.m` function; [Using interop from EML](/docs/interop/from-eml) shows how.
+A value in an Engineering Model Language (EML) file can be the result of a MATLAB function. The function lives in a `.m` file in the same folder as the EML file, and the EML file calls it by name with named arguments. When an input changes, the function runs again and what depends on it regenerates. The function is ordinary MATLAB code: it can call other functions in its folder, use `private/` helpers, and be tested on its own. To call Python, C, C++, Java or Fortran, wrap the library in a `.m` function; [Using interop from EML](/docs/interop/from-eml) shows how.
 
 ## A cam from its motion law
 
@@ -99,8 +99,8 @@ Change `lift` from 8 mm to 10 mm and the base circle grows to keep the pressure 
 A design must regenerate the same way every time, so a value function must be deterministic.
 
 - **Effects need `volatile`.** A function whose code calls the clock (`tic`, `toc`, `clock`, `now`, `datetime`), reads or writes files (`fopen`, `load`, `save`, `readtable`, `readmatrix`), uses the network (`webread`, `websave`), reads the environment (`getenv`), asks for input, runs a shell command (`system`) or draws unseeded random numbers (`rand`, `randn`, `randi`, `randperm`) is an error at the call unless the call is marked `volatile`. Functions it calls in its folder are checked the same way.
-- **The audit.** On first use, RunMat evaluates each deterministic call twice. Results that differ bit for bit fail as `design.value.nondeterministic`.
-- **Interop wrappers.** A value function can call a library through interop: a MEX function, Python (`py.*`), a native library or Java. RunMat can't see inside those calls, so it treats the wrapper as a function of its arguments and relies on the audit: the library must return the same result for the same arguments. A library that reads the clock, files or the network belongs behind a `volatile` call. The cache key includes the digests of the library files beside the wrapper (the MEX binary, the `py.<module>` files, the libraries named in `loadlibrary` and `calllib`), so rebuilding one recomputes every value that reaches it.
+- **The audit.** On first use, the compiler evaluates each deterministic call twice. Results that differ bit for bit fail as `design.value.nondeterministic`.
+- **Interop wrappers.** A value function can call a library through interop: a MEX function, Python (`py.*`), a native library or Java. The compiler can't see inside those calls, so it treats the wrapper as a function of its arguments and relies on the audit: the library must return the same result for the same arguments. A library that reads the clock, files or the network belongs behind a `volatile` call. The cache key includes the digests of the library files beside the wrapper (the MEX binary, the `py.<module>` files, the libraries named in `loadlibrary` and `calllib`), so rebuilding one recomputes every value that reaches it.
 - **Folder files.** Only function files in the function's folder and its `private/` folder join the call. A script beside them, such as a `try.m` that tests the wrapper, is left out.
 - **Volatile values** are evaluated each time the part or assembly regenerates, and a release records the value it used in `runmat.lock`, so the released part or assembly reproduces bit for bit [not yet in the current release](pending:design.language.volatile-lock).
 
@@ -153,7 +153,7 @@ The study then names the function by its bare name, `impactPulse`. A `.m` import
 
 The imported file must define the named function entrypoint. It is found beside the study, as
 MATLAB finds functions in the current folder: a study in a `runmat.toml` project reads it through
-the project, and a study outside a project reads it from the study's folder. RunMat checks its
+the project, and a study outside a project reads it from the study's folder. The compiler checks its
 arguments, result, effects, capabilities, source digest, and executable revision. Scripts, ambient workspace reads, unapproved effects, ambiguous definitions,
 or an incompatible result fail before materialization. Numerical signal generators may
 suspend only when the compiler proves deterministic data-local work, including cooperative
@@ -202,7 +202,7 @@ The signal declaration owns physical quantity, domain, sample range, interpolati
 and tolerance. The `.m` function computes values for admitted samples; it does not mutate the
 model, select geometry, or run inside a solver kernel.
 
-Sampling is deterministic. RunMat may divide the sample domain into portable chunks and place
+Sampling is deterministic. The planner may divide the sample domain into portable chunks and place
 those chunks locally or on cluster workers. The materialized signal records the function source,
 arguments, sample contract, result digest, and execution evidence so local and remote paths can be
 compared exactly.
@@ -210,7 +210,7 @@ compared exactly.
 #### Generators that call interop code
 
 A generator can be a `.m` wrapper that calls a MEX function, Python, a native library or Java.
-The analysis can't see inside those calls, so RunMat treats the wrapper as an opaque function of
+The analysis can't see inside those calls, so it treats the wrapper as an opaque function of
 its arguments:
 
 - **Admitted:** a wrapper whose only effects beyond computation are interop calls. The
@@ -341,7 +341,7 @@ geometry bracket {
 ```
 
 `makeBracket.m` returns the typed geometry value expected by that declaration. Geometry operations
-are the same immutable operations available to ordinary RunMat code; `geometry.withRegion` gives
+are the same immutable operations available to ordinary `.m` code; `geometry.withRegion` gives
 the returned body the `output.region.body` name used by the `.fea` selector:
 
 ```matlab
@@ -368,7 +368,7 @@ Lengths arrive in meters because `length` inputs normalize to SI before portable
 execution. The function does not read the `.fea` geometry declaration or invent selector names at
 runtime; its checked return value explicitly publishes the named region.
 
-The function result must satisfy the declared geometry-output contract. RunMat admits the result
+The function result must satisfy the declared geometry-output contract. The compiler admits the result
 through the same canonical geometry validation, persistent-topology, region, meshing, caching, and
 evidence path as imported or declaratively constructed geometry.
 

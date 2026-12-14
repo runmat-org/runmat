@@ -1,5 +1,5 @@
 ---
-description: Reference for RunMat assemblies. Place parts and sub-assemblies as occurrences, set their configurations and placements, and join them with connectors and mates, including revolute, slider, gear, rack-and-pinion, screw, pin-slot, cam, width, symmetric, path, linear coupler, hinge and universal joint mates.
+description: Reference for assemblies. Place parts and sub-assemblies as occurrences, set their configurations and placements, and join them with connectors and mates, including revolute, slider, gear, rack-and-pinion, screw, pin-slot, cam, width, symmetric, path, linear coupler, hinge and universal joint mates.
 keywords: [assembly, occurrences, mates, mate connectors, revolute, slider, cylindrical, planar, ball, gear mate, rack and pinion, screw mate, pin slot, cam mate, width mate, symmetric mate, path mate, linear coupler, hinge, universal joint, kinematics, degrees of freedom]
 ---
 # Occurrences and mates

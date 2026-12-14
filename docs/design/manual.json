@@ -5,7 +5,7 @@
       "id": "mcad-start",
       "route": "/docs/get-started/first-part",
       "title": "First part",
-      "summary": "Start designing mechanical parts in RunMat. Create a part file, set its inputs, check it, place it in an assembly, and export STEP, in the Desktop, with the agent or from the command line.",
+      "summary": "Start designing mechanical parts. Create a part file, set its inputs, check it, place it in an assembly, and export STEP, in the Desktop, with the agent or from the command line.",
       "keywords": [
         "get started",
         "RunMat MCAD",
@@ -38,7 +38,7 @@
       "id": "ecad-start",
       "route": "/docs/get-started/first-circuit",
       "title": "First circuit",
-      "summary": "Start designing electronics in RunMat. Write a schematic as a .circuit file, check it, start its board, simulate a filter and write fabrication outputs, in the Desktop, with the agent or from the command line.",
+      "summary": "Start designing electronics. Write a schematic as a .circuit file, check it, start its board, simulate a filter and write fabrication outputs, in the Desktop, with the agent or from the command line.",
       "keywords": [
         "get started",
         "RunMat ECAD",
@@ -105,7 +105,7 @@
       "id": "language-values",
       "route": "/docs/eml/values-and-units",
       "title": "Values, units and expressions",
-      "summary": "Values in RunMat design files are quantities with units, numbers, strings, lists, records, references and expressions. Learn inputs, let values, tolerances and the units each file kind reads.",
+      "summary": "Values in design files are quantities with units, numbers, strings, lists, records, references and expressions. Learn inputs, let values, tolerances and the units each file kind reads.",
       "keywords": [
         "design values",
         "units",
@@ -143,7 +143,7 @@
       "id": "language-names",
       "route": "/docs/eml/names-and-selectors",
       "title": "Names, references and selectors",
-      "summary": "How RunMat design files name faces, edges, bodies, occurrences, pins and nets so references survive edits. Generation names, relational selectors, regions, published names and canonical IDs.",
+      "summary": "How design files name faces, edges, bodies, occurrences, pins and nets so references survive edits. Generation names, relational selectors, regions, published names and canonical IDs.",
       "keywords": [
         "topological naming",
         "face selection",
@@ -179,7 +179,7 @@
       "id": "language-modules",
       "route": "/docs/eml/imports-and-modules",
       "title": "Imports, modules and materials",
-      "summary": "In RunMat, a design file names every other design it uses through an import at the top of the file. Import forms, folders and +package folders, aliases, pins and errors.",
+      "summary": "A design file names every other design it uses through an import at the top of the file. Import forms, folders and +package folders, aliases, pins and errors.",
       "keywords": [
         "modules",
         "folders",
@@ -215,7 +215,7 @@
       "id": "language-matlab",
       "route": "/docs/eml/calling-matlab",
       "title": "Calling MATLAB from EML",
-      "summary": "A RunMat design value can call a MATLAB function in the same folder. Resolution, arguments and units across the boundary, determinism, volatile values and caching, with a disc cam whose profile comes from its motion law.",
+      "summary": "A design value can call a MATLAB function in the same folder. Resolution, arguments and units across the boundary, determinism, volatile values and caching, with a disc cam whose profile comes from its motion law.",
       "keywords": [
         "MATLAB",
         ".m functions",
@@ -251,7 +251,7 @@
       "id": "language-checks",
       "route": "/docs/eml/checks-and-diagnostics",
       "title": "Checks and diagnostics",
-      "summary": "How RunMat checks design files and reports problems. Root causes and cascades, diagnostic codes, typed repairs, and the circuit checks that gate continuous integration.",
+      "summary": "How the compiler checks design files and reports problems. Root causes and cascades, diagnostic codes, typed repairs, and the circuit checks that gate continuous integration.",
       "keywords": [
         "diagnostics",
         "design check",
@@ -558,7 +558,7 @@
       "id": "language-status",
       "route": "/docs/eml/status",
       "title": "Feature status",
-      "summary": "Design features that the RunMat design docs describe and the current release does not include yet, with what each needs to ship. Generated from the design feature ledger.",
+      "summary": "Design features that the design docs describe and the current release does not include yet, with what each needs to ship. Generated from the design feature ledger.",
       "keywords": [
         "feature status",
         "roadmap",
@@ -589,7 +589,7 @@
       "id": "language-converting",
       "route": "/docs/eml/converting-from-072",
       "title": "Converting from 0.7.2",
-      "summary": "Convert .part, .assembly, .drawing, .circuit, .circuit.layout and .fea files written for RunMat 0.7.2 with the converter, and read old files with the table of changes.",
+      "summary": "Convert .part, .assembly, .drawing, .circuit, .circuit.layout and .fea files written for release 0.7.2 with the converter, and read old files with the table of changes.",
       "keywords": [
         "convert",
         "RunMat 0.7.2",
@@ -613,7 +613,7 @@
       "id": "mcad-guide-part",
       "route": "/docs/mcad/guides/model-a-part",
       "title": "Model a part",
-      "summary": "Model a parametric part in RunMat MCAD. Sketch a constrained profile, extrude it, add holes and rounds, drive the sizes from inputs, name the faces other files use, give it a material and part number, then check and weigh it.",
+      "summary": "Model a parametric part. Sketch a constrained profile, extrude it, add holes and rounds, drive the sizes from inputs, name the faces other files use, give it a material and part number, then check and weigh it.",
       "keywords": [
         "model a part",
         "CAD tutorial",
@@ -650,7 +650,7 @@
       "id": "mcad-guide-assembly",
       "route": "/docs/mcad/guides/build-an-assembly",
       "title": "Build an assembly",
-      "summary": "Build an assembly in RunMat MCAD. Place parts by name, set an occurrence's size, join moving parts with mates, repeat parts with patterns, drive the motion from an input, and check fit, interference and the bill of materials.",
+      "summary": "Build an assembly. Place parts by name, set an occurrence's size, join moving parts with mates, repeat parts with patterns, drive the motion from an input, and check fit, interference and the bill of materials.",
       "keywords": [
         "build an assembly",
         "CAD assembly tutorial",
@@ -686,7 +686,7 @@
       "id": "mcad-guide-drawing",
       "route": "/docs/mcad/guides/make-a-drawing",
       "title": "Make a drawing",
-      "summary": "Make an engineering drawing in RunMat MCAD. Lay out a sheet and title block, place standard, projected, section and isometric views, dimension the part from its faces, show its holes and tolerances from the part's PMI, and export PDF and DXF.",
+      "summary": "Make an engineering drawing. Lay out a sheet and title block, place standard, projected, section and isometric views, dimension the part from its faces, show its holes and tolerances from the part's PMI, and export PDF and DXF.",
       "keywords": [
         "make a drawing",
         "engineering drawing tutorial",
@@ -723,7 +723,7 @@
       "id": "mcad-guide-sheet-metal",
       "route": "/docs/mcad/guides/sheet-metal",
       "title": "Sheet metal",
-      "summary": "Design a sheet-metal part in RunMat MCAD. Start from a base flange with its thickness, bend radius and K-factor, add edge flanges, corner reliefs and formed features, unfold it to a flat pattern, and draw the flat pattern with its bend table for the shop.",
+      "summary": "Design a sheet-metal part. Start from a base flange with its thickness, bend radius and K-factor, add edge flanges, corner reliefs and formed features, unfold it to a flat pattern, and draw the flat pattern with its bend table for the shop.",
       "keywords": [
         "sheet metal",
         "sheet metal tutorial",
@@ -761,7 +761,7 @@
       "id": "mcad-guide-configurations",
       "route": "/docs/mcad/guides/configurations",
       "title": "Product families and configurations",
-      "summary": "Build a product family in RunMat MCAD. Give one part several configurations with their own sizes, suppressed features and part numbers, make left- and right-hand versions, place each configuration in an assembly, and export and draw every member of the family.",
+      "summary": "Build a product family. Give one part several configurations with their own sizes, suppressed features and part numbers, make left- and right-hand versions, place each configuration in an assembly, and export and draw every member of the family.",
       "keywords": [
         "product family",
         "configurations",
@@ -798,7 +798,7 @@
       "id": "mcad-files",
       "route": "/docs/mcad/files",
       "title": "Mechanical CAD file reference",
-      "summary": "Reference for RunMat MCAD files. Every statement a .part, .assembly and .drawing file can hold, what it does, and where its full reference lives, with examples that check.",
+      "summary": "Reference for MCAD files. Every statement a .part, .assembly and .drawing file can hold, what it does, and where its full reference lives, with examples that check.",
       "keywords": [
         ".part file",
         ".assembly file",
@@ -828,7 +828,7 @@
       "id": "mcad-sketches",
       "route": "/docs/mcad/part/sketches",
       "title": "Sketches and constraints",
-      "summary": "Reference for RunMat sketches. Sketch planes, lines, arcs, circles, splines, points and construction geometry, shared points, geometric and dimensional constraints, limits and the solved cache.",
+      "summary": "Reference for sketches. Sketch planes, lines, arcs, circles, splines, points and construction geometry, shared points, geometric and dimensional constraints, limits and the solved cache.",
       "keywords": [
         "sketch",
         "2D sketch",
@@ -866,7 +866,7 @@
       "id": "mcad-features",
       "route": "/docs/mcad/part/features",
       "title": "Features",
-      "summary": "Reference for every feature a RunMat part can hold, with its parameters and examples. Extrude, revolve, sweep, loft, holes and threads, fillets and chamfers, shell, draft, patterns, mirrors, booleans, surfaces, sheet metal, weldments, mold tools, direct edits, imports and datums.",
+      "summary": "Reference for every feature a part can hold, with its parameters and examples. Extrude, revolve, sweep, loft, holes and threads, fillets and chamfers, shell, draft, patterns, mirrors, booleans, surfaces, sheet metal, weldments, mold tools, direct edits, imports and datums.",
       "keywords": [
         "CAD features",
         "extrude",
@@ -912,7 +912,7 @@
       "id": "mcad-regions",
       "route": "/docs/mcad/part/regions-and-publish",
       "title": "Outputs, regions and published values",
-      "summary": "Reference for what a RunMat part file exposes to other files and to manufacturing. Outputs and part numbers, materials, regions, published values, semantic PMI (datums, GD&T, size and location tolerances, surface finish), properties and links.",
+      "summary": "Reference for what a part file exposes to other files and to manufacturing. Outputs and part numbers, materials, regions, published values, semantic PMI (datums, GD&T, size and location tolerances, surface finish), properties and links.",
       "keywords": [
         "part output",
         "part number",
@@ -952,7 +952,7 @@
       "id": "mcad-configurations",
       "route": "/docs/mcad/part/configurations",
       "title": "Configurations",
-      "summary": "Reference for RunMat part configurations. Override inputs, suppress features, set a feature's own parameters, and give each configuration its own part number and description, for product families and left- and right-hand parts.",
+      "summary": "Reference for part configurations. Override inputs, suppress features, set a feature's own parameters, and give each configuration its own part number and description, for product families and left- and right-hand parts.",
       "keywords": [
         "configurations",
         "product family",
@@ -988,7 +988,7 @@
       "id": "mcad-mates",
       "route": "/docs/mcad/assembly/mates",
       "title": "Occurrences and mates",
-      "summary": "Reference for RunMat assemblies. Place parts and sub-assemblies as occurrences, set their configurations and placements, and join them with connectors and mates, including revolute, slider, gear, rack-and-pinion, screw, pin-slot and cam mates.",
+      "summary": "Reference for assemblies. Place parts and sub-assemblies as occurrences, set their configurations and placements, and join them with connectors and mates, including revolute, slider, gear, rack-and-pinion, screw, pin-slot and cam mates.",
       "keywords": [
         "assembly",
         "occurrences",
@@ -1030,7 +1030,7 @@
       "id": "mcad-patterns",
       "route": "/docs/mcad/assembly/patterns-and-mirrors",
       "title": "Patterns, mirrors and fasteners",
-      "summary": "Reference for repeating and mirroring occurrences in a RunMat assembly, and for fastener sets laid out along paths. Linear, grid, circular, table and follow-pattern layouts, mirrors of patterns, keyed copies, and fastener rules.",
+      "summary": "Reference for repeating and mirroring occurrences in an assembly, and for fastener sets laid out along paths. Linear, grid, circular, table and follow-pattern layouts, mirrors of patterns, keyed copies, and fastener rules.",
       "keywords": [
         "assembly pattern",
         "circular pattern",
@@ -1066,7 +1066,7 @@
       "id": "mcad-assembly-sketches",
       "route": "/docs/mcad/assembly/sketches",
       "title": "Sketches in an assembly",
-      "summary": "Reference for sketches in a RunMat assembly. Sketch on an assembly origin plane or on a placed component's face, with the same tools, relations and dimensions as a part sketch, and keep the sketch on the face when the component moves.",
+      "summary": "Reference for sketches in an assembly. Sketch on an assembly origin plane or on a placed component's face, with the same tools, relations and dimensions as a part sketch, and keep the sketch on the face when the component moves.",
       "keywords": [
         "assembly sketch",
         "in-context sketch",
@@ -1098,7 +1098,7 @@
       "id": "mcad-assembly-features",
       "route": "/docs/mcad/assembly/features",
       "title": "Assembly features",
-      "summary": "Reference for assembly features in RunMat. Cut through several components, drill matching holes across parts, or add a weld bead, from a sketch in the assembly, without changing the part files.",
+      "summary": "Reference for assembly features. Cut through several components, drill matching holes across parts, or add a weld bead, from a sketch in the assembly, without changing the part files.",
       "keywords": [
         "assembly feature",
         "assembly cut",
@@ -1126,7 +1126,7 @@
       "id": "mcad-exploded",
       "route": "/docs/mcad/assembly/exploded-views",
       "title": "Exploded views",
-      "summary": "Reference for exploded views in a RunMat assembly. Ordered translate, rotate and radial steps, steps that move a whole pattern or mirror, spacing, base views, sub-assembly views and explode lines.",
+      "summary": "Reference for exploded views in an assembly. Ordered translate, rotate and radial steps, steps that move a whole pattern or mirror, spacing, base views, sub-assembly views and explode lines.",
       "keywords": [
         "exploded view",
         "explode steps",
@@ -1161,7 +1161,7 @@
       "id": "mcad-motion",
       "route": "/docs/mcad/assembly/motion",
       "title": "Motion studies",
-      "summary": "Reference for motion studies in a RunMat assembly. Drive a revolute, slider, cylindrical, distance or angle mate through a range over time, play the solved motion, plot speed and acceleration, and check the motion for collisions.",
+      "summary": "Reference for motion studies in an assembly. Drive a revolute, slider, cylindrical, distance or angle mate through a range over time, play the solved motion, plot speed and acceleration, and check the motion for collisions.",
       "keywords": [
         "motion study",
         "animation",
@@ -1191,7 +1191,7 @@
       "id": "mcad-drawings",
       "route": "/docs/mcad/drawing/views-and-annotations",
       "title": "Drawing views and annotations",
-      "summary": "Reference for RunMat drawing files. Sheet formats and title blocks, standard, projected, section, detail, auxiliary and broken-out views, dimensions, hole callouts, GD&T frames from the part's PMI, surface finish and weld symbols, notes, balloons, and BOM, hole, revision, bend, weld and cut-list tables.",
+      "summary": "Reference for drawing files. Sheet formats and title blocks, standard, projected, section, detail, auxiliary and broken-out views, dimensions, hole callouts, GD&T frames from the part's PMI, surface finish and weld symbols, notes, balloons, and BOM, hole, revision, bend, weld and cut-list tables.",
       "keywords": [
         "engineering drawing",
         "2D drawing",
@@ -1231,7 +1231,7 @@
       "id": "mcad-evaluate",
       "route": "/docs/mcad/evaluate",
       "title": "Evaluate",
-      "summary": "Evaluate a RunMat part or assembly. Mass, center of gravity and inertia from materials, interference and clearance between parts, weldment cut lists, and design-for-manufacture checks for machining, sheet metal, molding and additive.",
+      "summary": "Evaluate a part or assembly. Mass, center of gravity and inertia from materials, interference and clearance between parts, weldment cut lists, and design-for-manufacture checks for machining, sheet metal, molding and additive.",
       "keywords": [
         "mass properties",
         "center of gravity",
@@ -1268,7 +1268,7 @@
       "id": "mcad-exchange",
       "route": "/docs/mcad/import-export",
       "title": "Import and export",
-      "summary": "Exchange RunMat designs with other tools. STEP AP242 with PMI and part numbers in and out, DXF and DWG drawings and flat patterns, PDF sheets, 3MF, STL and glTF meshes, and BOMs.",
+      "summary": "Exchange designs with other tools. STEP AP242 with PMI and part numbers in and out, DXF and DWG drawings and flat patterns, PDF sheets, 3MF, STL and glTF meshes, and BOMs.",
       "keywords": [
         "STEP",
         "AP242",
@@ -1307,7 +1307,7 @@
       "id": "mcad-scripting",
       "route": "/docs/mcad/scripting",
       "title": "Scripting and sweeps",
-      "summary": "Drive RunMat MCAD designs from MATLAB-language code. Compute design values in .m functions, regenerate a part at chosen input values for one run, and sweep inputs from a script with cad.evaluate, cad.study and cad.check, under runmat test.",
+      "summary": "Drive MCAD designs from MATLAB-language code. Compute design values in .m functions, regenerate a part at chosen input values for one run, and sweep inputs from a script with cad.evaluate, cad.study and cad.check, under runmat test.",
       "keywords": [
         "scripting",
         "sweeps",
@@ -1347,7 +1347,7 @@
       "id": "ecad-guide-schematic",
       "route": "/docs/ecad/guides/draw-a-schematic",
       "title": "Draw a schematic",
-      "summary": "Draw a schematic in RunMat ECAD. Place library parts, connect pins into nets, mark power rails and net classes, split the design into sheets, compute a component value in a .m function, and check it with the electrical rules and design-review suites.",
+      "summary": "Draw a schematic. Place library parts, connect pins into nets, mark power rails and net classes, split the design into sheets, compute a component value in a .m function, and check it with the electrical rules and design-review suites.",
       "keywords": [
         "draw a schematic",
         "schematic tutorial",
@@ -1385,7 +1385,7 @@
       "id": "ecad-guide-board",
       "route": "/docs/ecad/guides/lay-out-a-board",
       "title": "Lay out a board",
-      "summary": "Lay out a printed circuit board in RunMat ECAD. Start a board for a schematic, set its outline, stackup and fabricator limits, take the schematic's components with Update board, place footprints, route tracks and vias, pour ground, and clear the design-rule check.",
+      "summary": "Lay out a printed circuit board. Start a board for a schematic, set its outline, stackup and fabricator limits, take the schematic's components with Update board, place footprints, route tracks and vias, pour ground, and clear the design-rule check.",
       "keywords": [
         "lay out a board",
         "PCB layout tutorial",
@@ -1423,7 +1423,7 @@
       "id": "ecad-guide-simulation",
       "route": "/docs/ecad/guides/run-a-simulation",
       "title": "Run a circuit simulation",
-      "summary": "Run a circuit simulation in RunMat ECAD. Add a simulation section to a schematic, drive it with sources, run transient, AC and Monte Carlo analyses, measure bandwidth, rise time and settled value against limits, and run the same checks in CI.",
+      "summary": "Run a circuit simulation. Add a simulation section to a schematic, drive it with sources, run transient, AC and Monte Carlo analyses, measure bandwidth, rise time and settled value against limits, and run the same checks in CI.",
       "keywords": [
         "circuit simulation tutorial",
         "SPICE simulation",
@@ -1460,7 +1460,7 @@
       "id": "ecad-guide-fabrication",
       "route": "/docs/ecad/guides/make-fabrication-outputs",
       "title": "Make fabrication outputs",
-      "summary": "Make fabrication outputs for a RunMat ECAD board. Choose a preset for the board house or the assembly house, pick the layers, set Gerber units and the BOM columns, run the pre-flight checks, and generate Gerber, drill, drawings, pick-and-place and BOM files, from the Desktop or the command line.",
+      "summary": "Make fabrication outputs for a board. Choose a preset for the board house or the assembly house, pick the layers, set Gerber units and the BOM columns, run the pre-flight checks, and generate Gerber, drill, drawings, pick-and-place and BOM files, from the Desktop or the command line.",
       "keywords": [
         "fabrication outputs tutorial",
         "Gerber",
@@ -1497,7 +1497,7 @@
       "id": "ecad-files",
       "route": "/docs/ecad/files",
       "title": "Electrical CAD file reference",
-      "summary": "Reference for RunMat ECAD files. Every statement a .circuit schematic and a .circuit.layout board can hold, sheets and hierarchy, repeated channels, components and library parts, nets, buses and net classes, variants, electrical rules and design-review suites, with examples that check.",
+      "summary": "Reference for ECAD files. Every statement a .circuit schematic and a .circuit.layout board can hold, sheets and hierarchy, repeated channels, components and library parts, nets, buses and net classes, variants, electrical rules and design-review suites, with examples that check.",
       "keywords": [
         ".circuit file",
         ".circuit.layout file",
@@ -1530,7 +1530,7 @@
       "id": "ecad-sheets",
       "route": "/docs/ecad/circuit/sheets-and-channels",
       "title": "Sheets, hierarchy and channels",
-      "summary": "Reference for sheets in a RunMat circuit. The root sheet, sheet ports and their directions, sheets placed as blocks with instance, channels repeated with repeat and bound to buses, and how designators and nets are named in each copy.",
+      "summary": "Reference for sheets in a circuit. The root sheet, sheet ports and their directions, sheets placed as blocks with instance, channels repeated with repeat and bound to buses, and how designators and nets are named in each copy.",
       "keywords": [
         "schematic sheets",
         "hierarchical schematic",
@@ -1565,7 +1565,7 @@
       "id": "ecad-components",
       "route": "/docs/ecad/circuit/components-and-parts",
       "title": "Components and library parts",
-      "summary": "Reference for components in a RunMat circuit. Placing library parts by MPN, values with tolerances, values computed in .m functions, component classes and properties, power for the thermal map, automatic designators and renames, and parts declared in the file.",
+      "summary": "Reference for components in a circuit. Placing library parts by MPN, values with tolerances, values computed in .m functions, component classes and properties, power for the thermal map, automatic designators and renames, and parts declared in the file.",
       "keywords": [
         "schematic components",
         "library parts",
@@ -1601,7 +1601,7 @@
       "id": "ecad-nets",
       "route": "/docs/ecad/circuit/nets-and-classes",
       "title": "Nets and net classes",
-      "summary": "Reference for nets in a RunMat circuit. Connect lists and endpoints, net settings (global, power flag, class), buses, interfaces and harnesses, differential pairs, and net classes whose track width and clearance the board's design rules use.",
+      "summary": "Reference for nets in a circuit. Connect lists and endpoints, net settings (global, power flag, class), buses, interfaces and harnesses, differential pairs, and net classes whose track width and clearance the board's design rules use.",
       "keywords": [
         "nets",
         "connect",
@@ -1638,7 +1638,7 @@
       "id": "ecad-variants",
       "route": "/docs/ecad/circuit/variants",
       "title": "Variants",
-      "summary": "Reference for build variants in a RunMat circuit. Fitted and not-fitted components, alternate parts and values, variants built on other variants, components in channels, and how ERC, the BOM and the assembly outputs follow each variant.",
+      "summary": "Reference for build variants in a circuit. Fitted and not-fitted components, alternate parts and values, variants built on other variants, components in channels, and how ERC, the BOM and the assembly outputs follow each variant.",
       "keywords": [
         "variants",
         "assembly variants",
@@ -1672,7 +1672,7 @@
       "id": "ecad-rules",
       "route": "/docs/ecad/circuit/rules-and-checks",
       "title": "Rules and checks",
-      "summary": "Reference for the checks on a RunMat circuit and board. The electrical rules and their pin-type matrix, the design-review suites for decoupling, I2C, crystals, straps, USB-C and switching regulators, the board checks, and running them all from the command line and in CI.",
+      "summary": "Reference for the checks on a circuit and board. The electrical rules and their pin-type matrix, the design-review suites for decoupling, I2C, crystals, straps, USB-C and switching regulators, the board checks, and running them all from the command line and in CI.",
       "keywords": [
         "ERC",
         "electrical rules check",
@@ -1708,7 +1708,7 @@
       "id": "ecad-simulation",
       "route": "/docs/ecad/circuit/simulation",
       "title": "Simulation sections and measures",
-      "summary": "Reference for simulation sections in a RunMat circuit. Sources, models, tolerances, operating point, DC, AC, transient, noise, temperature and Monte Carlo analyses, probes, and measures with limits that a check enforces.",
+      "summary": "Reference for simulation sections in a circuit. Sources, models, tolerances, operating point, DC, AC, transient, noise, temperature and Monte Carlo analyses, probes, and measures with limits that a check enforces.",
       "keywords": [
         "circuit simulation",
         "SPICE",
@@ -1746,7 +1746,7 @@
       "id": "ecad-layout",
       "route": "/docs/ecad/layout",
       "title": "Board layout",
-      "summary": "Reference for RunMat board files (.circuit.layout). Stackups and rigid-flex regions, outline and cutouts, limits, net classes and rules, rooms, footprints and packages, tracks, arcs, vias, pours, keepouts, text and dimensions, the sync section, and the design-rule checks.",
+      "summary": "Reference for board files (.circuit.layout). Stackups and rigid-flex regions, outline and cutouts, limits, net classes and rules, rooms, footprints and packages, tracks, arcs, vias, pours, keepouts, text and dimensions, the sync section, and the design-rule checks.",
       "keywords": [
         "PCB layout",
         "board file",
@@ -1786,7 +1786,7 @@
       "id": "ecad-fabrication",
       "route": "/docs/ecad/fabrication",
       "title": "Fabrication outputs and netlists",
-      "summary": "Fabrication outputs and netlists from a RunMat board. Presets, the layer table, settings saved with the board, Gerber X2 with a job file, Excellon drill files and drill map, fabrication and assembly drawings, BOM and pick-and-place per variant, IPC-2581, ODB++, the pre-flight checks, and KiCad, SPICE, EDIF and IPC-D-356A netlists.",
+      "summary": "Fabrication outputs and netlists from a board. Presets, the layer table, settings saved with the board, Gerber X2 with a job file, Excellon drill files and drill map, fabrication and assembly drawings, BOM and pick-and-place per variant, IPC-2581, ODB++, the pre-flight checks, and KiCad, SPICE, EDIF and IPC-D-356A netlists.",
       "keywords": [
         "Gerber",
         "Gerber X2",
@@ -1826,7 +1826,7 @@
       "id": "ecad-import",
       "route": "/docs/ecad/import",
       "title": "Import",
-      "summary": "Bring existing electronics designs into RunMat. KiCad projects, symbol and footprint libraries with their SPICE fields, SPICE model libraries, and the formats still to come.",
+      "summary": "Bring existing electronics designs in as `.circuit` sources. KiCad projects, symbol and footprint libraries with their SPICE fields, SPICE model libraries, and the formats still to come.",
       "keywords": [
         "KiCad import",
         "import schematic",
@@ -1859,7 +1859,7 @@
       "id": "ecad-library",
       "route": "/docs/ecad/parts-library",
       "title": "The parts library",
-      "summary": "The RunMat parts library. Find orderable parts with their pins, packages, parameters, datasheets and SPICE models, embed them in a circuit as part declarations, and preview their symbols and footprints.",
+      "summary": "The parts library. Find orderable parts with their pins, packages, parameters, datasheets and SPICE models, embed them in a circuit as part declarations, and preview their symbols and footprints.",
       "keywords": [
         "parts library",
         "component library",
@@ -1898,7 +1898,7 @@
       "id": "ecad-footprints",
       "route": "/docs/ecad/footprints",
       "title": "Footprints",
-      "summary": "RunMat ECAD footprints. Name a standard package with a generator string and get its IPC-7351B land pattern, or declare a custom footprint in a library .circuit file and use it by name.",
+      "summary": "Footprints for circuit boards. Name a standard package with a generator string and get its IPC-7351B land pattern, or declare a custom footprint in a library .circuit file and use it by name.",
       "keywords": [
         "footprints",
         "land patterns",

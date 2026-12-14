@@ -1,5 +1,5 @@
 ---
-description: Reference for repeating and mirroring occurrences in a RunMat assembly, and for fastener sets laid out along paths. Linear, grid, circular, table and follow-pattern layouts, mirrors of patterns, keyed copies, and fastener rules.
+description: Reference for repeating and mirroring occurrences in an assembly, and for fastener sets laid out along paths. Linear, grid, circular, table and follow-pattern layouts, mirrors of patterns, keyed copies, and fastener rules.
 keywords: [assembly pattern, circular pattern, linear pattern, mirror, keyed instances, fasteners, rivets, bolt patterns, follow pattern, skip instances]
 ---
 # Patterns, mirrors and fasteners

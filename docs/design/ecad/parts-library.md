@@ -1,5 +1,5 @@
 ---
-description: The RunMat parts library. Find orderable parts with their pins, packages, parameters, datasheets and SPICE models, embed them in a circuit as part declarations, and preview their symbols and footprints.
+description: The parts library. Find orderable parts with their pins, packages, parameters, datasheets and SPICE models, embed them in a circuit as part declarations, and preview their symbols and footprints.
 keywords: [parts library, component library, MPN, part search, footprints, symbols, SPICE models, datasheets, embedded part definitions, .module library]
 ---
 # The parts library
@@ -10,7 +10,7 @@ A circuit names each component's part by MPN: `component U1 : "LDO-3V3-SOT23"`. 
 
 Search in the Desktop's left rail finds parts along with files and docs. Type an MPN, a description or a parameter (`buck 36 V`, `10k 0402`), and the results come in groups:
 
-- **Project:** the project's files and the RunMat docs.
+- **Project:** the project's files and the documentation.
 - **Library:** parts from KiCad symbol libraries opened beside the open circuit. Choose **Open KiCad library** in the group's header and name a `.kicad_sym` file relative to the circuit. The library is read in place, and its parts are found without any network request.
 - **Vendors:** orderable parts from vendors, with each vendor's stock, price breaks and lifecycle. This group appears only after you check **Search part vendors** under the search field.
 
@@ -64,7 +64,7 @@ A declared part replaces a built-in part of the same MPN. A part with a `spice` 
 
 ## Footprints
 
-A part's `package` string names a standard package, and RunMat generates its land pattern from the IPC-7351B equations, so a standard part needs no footprint file: `"R0402"`, `"SOIC8"`, `"QFN24_4mm_P0.5_EP2.6"`, `"SOT23-6"`, `"PinHeader1x04"`. [Footprints](/docs/ecad/footprints) lists every family with its string and pad numbering.
+A part's `package` string names a standard package, and the footprint generator builds its land pattern from the IPC-7351B equations, so a standard part needs no footprint file: `"R0402"`, `"SOIC8"`, `"QFN24_4mm_P0.5_EP2.6"`, `"SOT23-6"`, `"PinHeader1x04"`. [Footprints](/docs/ecad/footprints) lists every family with its string and pad numbering.
 
 A package no family covers, such as a module or an odd connector, gets a `footprint` declaration in a library file under `electrical/library/footprints/`, and the part names it: `package = gps_lcc12`.
 

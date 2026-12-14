@@ -1,5 +1,5 @@
 ---
-description: How RunMat checks Engineering Model Language (EML) files and reports problems. Root causes and cascades, diagnostic codes, typed repairs, the circuit checks that gate continuous integration, and runmat check and runmat plan on .fea studies.
+description: How the compiler checks Engineering Model Language (EML) files and reports problems. Root causes and cascades, diagnostic codes, typed repairs, the circuit checks that gate continuous integration, and runmat check and runmat plan on .fea studies.
 keywords: [diagnostics, .fea diagnostics, runmat check, runmat plan, logical plan, design check, root cause, regeneration errors, ERC, DRC, CI, continuous integration, error codes, repairs]
 ---
 # Checks and diagnostics

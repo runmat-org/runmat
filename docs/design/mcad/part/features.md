@@ -1,5 +1,5 @@
 ---
-description: Reference for every feature a RunMat part can hold, with its parameters and examples. Extrude, revolve, sweep, loft, holes and threads, fillets and chamfers, shell, draft, patterns, mirrors, booleans, surfaces, sheet metal, weldments, mold tools, direct edits, imports, fluid volumes and datums.
+description: Reference for every feature a part can hold, with its parameters and examples. Extrude, revolve, sweep, loft, holes and threads, fillets and chamfers, shell, draft, patterns, mirrors, booleans, surfaces, sheet metal, weldments, mold tools, direct edits, imports, fluid volumes and datums.
 keywords: [CAD features, fluid volume, cavity extraction, internal flow, extrude, revolve, sweep, loft, hole, thread, fillet, chamfer, shell, draft, pattern, mirror, boolean, surface modeling, sheet metal, weldment, mold design, direct editing, datum planes]
 ---
 # Features
@@ -307,7 +307,7 @@ feature trim = surface.cut_with_surface(body = feature.body.body, surface = feat
 
 ## Fluid volumes
 
-`fluid_volume` makes the space that solids enclose into a solid body, for an internal-flow or conjugate heat transfer study. Close each opening of the passage with a cap, a `surface.planar` or `surface.fill` body whose boundary lies on the walls around the opening. RunMat splits the solids' faces and the caps into closed cells and keeps the cell that lies outside every solid and inside the caps. The solids stay as they are and the caps are used up.
+`fluid_volume` makes the space that solids enclose into a solid body, for an internal-flow or conjugate heat transfer study. Close each opening of the passage with a cap, a `surface.planar` or `surface.fill` body whose boundary lies on the walls around the opening. The feature splits the solids' faces and the caps into closed cells and keeps the cell that lies outside every solid and inside the caps. The solids stay as they are and the caps are used up.
 
 <!-- arguments:table fluid_volume -->
 | Argument | Kind | Default | Meaning |

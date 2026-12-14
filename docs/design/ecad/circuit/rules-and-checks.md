@@ -1,5 +1,5 @@
 ---
-description: Reference for the checks on a RunMat circuit and board. The electrical rules and their pin-type matrix, the design-review suites for decoupling, I2C, crystals, straps, USB-C and switching regulators, the board checks, and running them all from the command line and in CI.
+description: Reference for the checks on a circuit and board. The electrical rules and their pin-type matrix, the design-review suites for decoupling, I2C, crystals, straps, USB-C and switching regulators, the board checks, and running them all from the command line and in CI.
 keywords: [ERC, electrical rules check, design review, decoupling check, I2C pull-up check, crystal load capacitance, USB-C, DRC, circuit check, CI]
 ---
 # Rules and checks

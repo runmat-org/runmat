@@ -1,5 +1,5 @@
 ---
-description: Reference for assembly features in RunMat. Cut through several components, drill matching holes across parts, or add a weld bead, from a sketch in the assembly, without changing the part files.
+description: Reference for assembly features. Cut through several components, drill matching holes across parts, or add a weld bead, from a sketch in the assembly, without changing the part files.
 keywords: [assembly feature, assembly cut, hole across parts, match drilling, weld bead, assembly-level machining]
 ---
 # Assembly features

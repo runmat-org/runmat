@@ -1,5 +1,5 @@
 ---
-description: Reference for nets in a RunMat circuit. Connect lists and endpoints, net settings (global, power flag, class), buses, interfaces and harnesses, differential pairs, and net classes whose track width and clearance the board's design rules use.
+description: Reference for nets in a circuit. Connect lists and endpoints, net settings (global, power flag, class), buses, interfaces and harnesses, differential pairs, and net classes whose track width and clearance the board's design rules use.
 keywords: [nets, connect, net class, power flag, global net, bus, harness, interface, differential pair, track width, clearance]
 ---
 # Nets and net classes

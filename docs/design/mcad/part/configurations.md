@@ -1,5 +1,5 @@
 ---
-description: Reference for RunMat part configurations. Override inputs, suppress features, set a feature's own parameters, and give each configuration its own part number and description, for product families and left- and right-hand parts.
+description: Reference for part configurations. Override inputs, suppress features, set a feature's own parameters, and give each configuration its own part number and description, for product families and left- and right-hand parts.
 keywords: [configurations, product family, design table, part number, suppress feature, variants, left hand, right hand, dash numbers, family of parts]
 ---
 # Configurations

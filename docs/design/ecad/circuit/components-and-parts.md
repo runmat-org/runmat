@@ -1,5 +1,5 @@
 ---
-description: Reference for components in a RunMat circuit. Placing library parts by MPN, values with tolerances, values computed in .m functions, component classes and properties, power for the thermal map, automatic designators and renames, and parts declared in the file.
+description: Reference for components in a circuit. Placing library parts by MPN, values with tolerances, values computed in .m functions, component classes and properties, power for the thermal map, automatic designators and renames, and parts declared in the file.
 keywords: [schematic components, library parts, MPN, component value, tolerance, designators, annotate, renamed_from, part declaration, component properties]
 ---
 # Components and library parts

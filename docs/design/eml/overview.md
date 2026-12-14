@@ -62,16 +62,16 @@ part plate {
 }
 ```
 
-## The RunMat version
+## The required version
 
-A project states the RunMat version it needs once, in `runmat.toml`:
+A project states the version it needs once, in `runmat.toml`:
 
 ```toml
 [package]
 runmat-version = "0.7.3"
 ```
 
-When the installed RunMat doesn't meet that requirement, the project reports it once when it opens. A file outside a project is read by the installed RunMat. [Projects and runmat.toml](/docs/get-started/projects) describes the project file.
+When the installed release doesn't meet that requirement, the project reports it once when it opens. A file outside a project is read by the installed release. [Projects and runmat.toml](/docs/get-started/projects) describes the project file.
 
 Comments start with `//` and run to the end of the line. Blank lines and indentation carry no meaning; the formatter (`runmat fmt`) writes four spaces per level and keeps comments and blank lines between statements where they are written.
 
@@ -133,4 +133,4 @@ Every problem has a severity, a code, the place it is written and, for a root ca
 
 - [Values, units and expressions](/docs/eml/values-and-units), the first page of Learn EML.
 - A first file for your domain: [First part](/docs/get-started/first-part), [First circuit](/docs/get-started/first-circuit) or [First simulation](/docs/get-started/first-simulation).
-- Files written for RunMat 0.7.2: [Converting from 0.7.2](/docs/eml/converting-from-072).
+- Files written for 0.7.2: [Converting from 0.7.2](/docs/eml/converting-from-072).

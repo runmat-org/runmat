@@ -1,5 +1,5 @@
 ---
-description: Reference for RunMat sketches. Sketch planes, lines, arcs, circles, splines, ellipses, text, points and construction geometry, shared points, geometric and dimensional constraints, limits and the solved cache.
+description: Reference for sketches. Sketch planes, lines, arcs, circles, splines, ellipses, text, points and construction geometry, shared points, geometric and dimensional constraints, limits and the solved cache.
 keywords: [sketch, 2D sketch, constraints, parametric sketch, coincident, tangent, horizontal, vertical, midpoint, symmetric, dimension, construction geometry, spline, ellipse, elliptical arc, sketch text, engraving, embossing, sketch solver]
 ---
 # Sketches and constraints

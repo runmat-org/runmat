@@ -1,5 +1,5 @@
 ---
-description: Build an assembly in RunMat MCAD. Place parts by name, set an occurrence's size, join moving parts with mates, repeat parts with patterns, drive the motion from an input, and check fit, interference and the bill of materials.
+description: Build an assembly. Place parts by name, set an occurrence's size, join moving parts with mates, repeat parts with patterns, drive the motion from an input, and check fit, interference and the bill of materials.
 keywords: [build an assembly, CAD assembly tutorial, mates, revolute joint, place parts, pattern, bill of materials, interference check, clearance check, motion]
 ---
 # Build an assembly

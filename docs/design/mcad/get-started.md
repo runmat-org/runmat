@@ -1,10 +1,10 @@
 ---
-description: Start designing mechanical parts in RunMat. Create a part file, set its inputs, check it, place it in an assembly, and export STEP, in the Desktop, with the agent or from the command line.
+description: Start designing mechanical parts. Create a part file, set its inputs, check it, place it in an assembly, and export STEP, in the Desktop, with the agent or from the command line.
 keywords: [get started, RunMat MCAD, first part, CAD tutorial, parametric part, text CAD, export STEP]
 ---
 # First part
 
-RunMat MCAD designs live in a project folder as text files written in Engineering Model Language (EML): a `.part` per part, a `.assembly` per assembly and a `.drawing` per drawing. The Desktop edits them in a 3D canvas and a source view side by side; the agent and the command line read and write the same files.
+MCAD designs live in a project folder as text files written in Engineering Model Language (EML): a `.part` per part, a `.assembly` per assembly and a `.drawing` per drawing. The Desktop edits them in a 3D canvas and a source view side by side; the agent and the command line read and write the same files.
 
 ## 1. A part
 

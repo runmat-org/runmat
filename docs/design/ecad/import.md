@@ -1,10 +1,10 @@
 ---
-description: Bring existing electronics designs into RunMat. KiCad projects, symbol and footprint libraries with their SPICE fields, SPICE model libraries, and the formats still to come.
+description: Bring existing electronics designs in as `.circuit` sources. KiCad projects, symbol and footprint libraries with their SPICE fields, SPICE model libraries, and the formats still to come.
 keywords: [KiCad import, import schematic, import PCB, symbol library, footprint library, SPICE models, migrate PCB design]
 ---
 # Import
 
-RunMat reads existing electronics designs into `.circuit` and `.circuit.layout` sources, staged for review before anything is written.
+Import reads existing electronics designs into `.circuit` and `.circuit.layout` sources, staged for review before anything is written.
 
 | Source | Becomes |
 |---|---|
@@ -18,7 +18,7 @@ RunMat reads existing electronics designs into `.circuit` and `.circuit.layout` 
 | A JSON schematic and board (`.json`, shape-string form) | a `.circuit` with a component and a `part` declaration for each part number, and its nets; a `.circuit.layout` whose outline, footprints, holes, tracks, vias, zones, dimensions, board texts and copper layers come from the board; and a `.kicad_mod` footprint per package in `<name>-footprints/` |
 | SPICE model libraries (`.lib`, `.cir`, `.sp`) | models a part or a simulation section names; libraries in other common dialects read in, their parasitics becoming their own elements |
 
-Import runs from the agent (`design.import`) and the Desktop. Imported footprints, symbols and parts land as native declarations in `.module` library files under `electrical/library/`, and export writes them back to the foreign formats [not yet in the current release](pending:design.ecad.library-import). RunMat never writes a foreign footprint file during normal work.
+Import runs from the agent (`design.import`) and the Desktop. Imported footprints, symbols and parts land as native declarations in `.module` library files under `electrical/library/`, and export writes them back to the foreign formats [not yet in the current release](pending:design.ecad.library-import). Normal work never writes a foreign footprint file.
 
 A part's `package` can still name a `.kicad_mod` file, read in place for a one-off file. It is listed as a dependency of the circuit, and a missing file is a diagnostic.
 

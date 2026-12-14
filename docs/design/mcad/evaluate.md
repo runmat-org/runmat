@@ -1,5 +1,5 @@
 ---
-description: Evaluate a RunMat part or assembly. Mass, center of gravity and inertia from materials, interference and clearance between parts, weldment cut lists, and design-for-manufacture checks for machining, sheet metal, molding and additive.
+description: Evaluate a part or assembly. Mass, center of gravity and inertia from materials, interference and clearance between parts, weldment cut lists, and design-for-manufacture checks for machining, sheet metal, molding and additive.
 keywords: [check geometry, wall thickness map, curvature, zebra stripes, surface continuity, deviation, short edges, invalid faces, self-intersection, mass properties, center of gravity, moment of inertia, interference detection, clearance check, interface check, hole alignment, hole and fastener check, fastener grip, cut list, weldment, DFM, design for manufacturing, wall thickness, draft analysis]
 ---
 # Evaluate

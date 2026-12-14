@@ -1,10 +1,10 @@
 ---
-description: Reference for motion studies in a RunMat assembly. Drive a revolute, slider, cylindrical, distance or angle mate through a range over time, simulate the mechanism under gravity, springs and motors, send joint loads to a simulation, play the solved motion, plot speed and acceleration, check the motion for collisions, and save named mate positions.
+description: Reference for motion studies in an assembly. Drive a revolute, slider, cylindrical, distance or angle mate through a range over time, simulate the mechanism under gravity, springs and motors, send joint loads to a simulation, play the solved motion, plot speed and acceleration, check the motion for collisions, and save named mate positions.
 keywords: [motion study, animation, mechanism, drive a mate, kinematics, dynamics, gravity, spring, motor, joint reaction, motion loads, inertia load, body force, collision detection, speed plot, acceleration, cycloidal motion]
 ---
 # Motion studies
 
-A motion study moves a mechanism by driving one of its mates through a range of values over time. RunMat solves the mechanism's position at every frame with the same mate solve that places the assembly, so each frame the Desktop plays is a real pose of the mechanism. It then reports the drive value and the speed and acceleration of a component you choose at each frame.
+A motion study moves a mechanism by driving one of its mates through a range of values over time. The motion study solves the mechanism's position at every frame with the same mate solve that places the assembly, so each frame the Desktop plays is a real pose of the mechanism. It then reports the drive value and the speed and acceleration of a component you choose at each frame.
 
 This hinge turns an arm a quarter turn on its base over 2 seconds:
 
@@ -59,7 +59,7 @@ Fasten, planar, ball and the other mate kinds have no value to drive, and a stud
 
 ## How the motion is solved
 
-At each frame time, RunMat sets each driven mate to its value for that time and solves the mates for every component's position. Each solve starts from the previous frame's pose, so a linkage stays on the branch it started on. Speed and acceleration are the derivatives of the solved positions over time, computed with central differences. The plotted point is the center of the tracked component's bounding box.
+At each frame time, the motion study sets each driven mate to its value for that time and solves the mates for every component's position. Each solve starts from the previous frame's pose, so a linkage stays on the branch it started on. Speed and acceleration are the derivatives of the solved positions over time, computed with central differences. The plotted point is the center of the tracked component's bounding box.
 
 When a frame doesn't solve, the study ends at the previous frame and its row reports the time and the reason. A drive that pulls a linkage past the position it can reach, or that conflicts with another mate, ends the study this way.
 
@@ -107,7 +107,7 @@ The Outline lists positions under **Mate positions**. Start Mate controller from
 
 ## Simulate the mechanism under its loads
 
-A dynamic study lets the mechanism move under gravity, springs and motors instead of driving a mate through set values. RunMat integrates the mechanism's equations of motion over the study's duration: the mates are the joints, and each moving component carries the mass and inertia of its parts, computed from their bodies and materials. Every part that moves needs a material.
+A dynamic study lets the mechanism move under gravity, springs and motors instead of driving a mate through set values. The dynamic study integrates the mechanism's equations of motion over the study's duration: the mates are the joints, and each moving component carries the mass and inertia of its parts, computed from their bodies and materials. Every part that moves needs a material.
 
 This study releases the arm and lets it swing under gravity along −Y for 2 seconds, with a torsion spring and damper on the hinge:
 
@@ -138,7 +138,7 @@ Each frame of a dynamic study records every mate's load on the components it joi
 2. Enter the time. The loads come from the solved frame nearest that time.
 3. Pick the part to simulate, or leave it empty for the first part a mate loads.
 
-RunMat turns the loads and the motion into the part's own axes at that frame and starts the Simulation setup guide with them, as **New study** does. The guide asks for the supports, material and acceptance limit, and writes the `.fea` file. The request lists:
+The app turns the loads and the motion into the part's own axes at that frame and starts the Simulation setup guide with them, as **New study** does. The guide asks for the supports, material and acceptance limit, and writes the `.fea` file. The request lists:
 
 - for each mate, the connector's position in millimeters, the force in newtons and the moment in newton-meters about the connector;
 - the weight and the linear inertia together, as one `body_force` on the part's solid: ρ(**g** − **a**) in N/m³, from the part's density ρ, gravity **g** and the center of mass's acceleration **a**;

@@ -1,5 +1,5 @@
 ---
-description: Draw a schematic in RunMat ECAD. Place library parts, connect pins into nets, mark power rails and net classes, split the design into sheets, compute a component value in a .m function, and check it with the electrical rules and design-review suites.
+description: Draw a schematic. Place library parts, connect pins into nets, mark power rails and net classes, split the design into sheets, compute a component value in a .m function, and check it with the electrical rules and design-review suites.
 keywords: [draw a schematic, schematic tutorial, schematic capture, place parts, nets, power flag, net class, hierarchical sheets, ERC, design review, I2C pull-ups, decoupling]
 ---
 # Draw a schematic

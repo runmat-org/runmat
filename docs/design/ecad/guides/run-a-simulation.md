@@ -1,5 +1,5 @@
 ---
-description: Run a circuit simulation in RunMat ECAD. Add a simulation section to a schematic, drive it with sources, run transient, AC and Monte Carlo analyses, measure bandwidth, rise time and settled value against limits, and run the same checks in CI.
+description: Run a circuit simulation. Add a simulation section to a schematic, drive it with sources, run transient, AC and Monte Carlo analyses, measure bandwidth, rise time and settled value against limits, and run the same checks in CI.
 keywords: [circuit simulation tutorial, SPICE simulation, RC filter, transient analysis, AC analysis, Monte Carlo, tolerance analysis, bandwidth, rise time, measures, simulation in CI]
 ---
 # Run a circuit simulation

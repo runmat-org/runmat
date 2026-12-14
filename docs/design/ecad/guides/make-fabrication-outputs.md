@@ -1,5 +1,5 @@
 ---
-description: Make fabrication outputs for a RunMat ECAD board. Choose a preset for the board house or the assembly house, pick the layers, set Gerber units and the BOM columns, run the pre-flight checks, and generate Gerber, drill, drawings, pick-and-place and BOM files, from the Desktop or the command line.
+description: Make fabrication outputs for a board. Choose a preset for the board house or the assembly house, pick the layers, set Gerber units and the BOM columns, run the pre-flight checks, and generate Gerber, drill, drawings, pick-and-place and BOM files, from the Desktop or the command line.
 keywords: [fabrication outputs tutorial, Gerber, drill files, pick and place, BOM, assembly drawing, board house, assembly house, pre-flight check, PCB manufacturing files, zip]
 ---
 # Make fabrication outputs

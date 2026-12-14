@@ -1,5 +1,5 @@
 ---
-description: Reference for what a RunMat part file exposes to other files and to manufacturing. Outputs and part numbers, materials, regions, published values, semantic PMI (datums, GD&T, size and location tolerances, surface finish), properties and links.
+description: Reference for what a part file exposes to other files and to manufacturing. Outputs and part numbers, materials, regions, published values, semantic PMI (datums, GD&T, size and location tolerances, surface finish), properties and links.
 keywords: [part output, part number, material, regions, representation, defeature, midsurface, beam, publish, PMI, GD&T, datum, flatness, parallelism, tolerance, surface finish, coating, weld symbol, 3D annotation, model-based definition, MBD, annotation view, auto-dimension, traceability, links]
 ---
 # Outputs, regions and published values
@@ -91,7 +91,7 @@ A study reads a body by its output's name (`select name "bracket"`). Edge and ve
 
 ## Analysis representations
 
-A representation is simplified geometry for meshing. The part's source declares it, and RunMat builds it from the regenerated part each time it is drawn. The part's features stay as they are.
+A representation is simplified geometry for meshing. The part's source declares it, and it is built from the regenerated part each time it is drawn. The part's features stay as they are.
 
 ```part fragment
 representation simple : defeatured = { max_fillet = 2 mm, max_hole = 8 mm, max_chamfer = 1 mm }
@@ -99,7 +99,7 @@ representation shell : midsurface = { body = feature.body.body }
 representation spar : beam = { body = feature.body.body }
 ```
 
-| Kind | What RunMat builds | Refused when |
+| Kind | What is built | Refused when |
 |---|---|---|
 | `defeatured` | The bodies with every fillet at or below `max_fillet` (radius), hole at or below `max_hole` (diameter) and chamfer at or below `max_chamfer` (distance) removed. The kernel extends the neighboring faces over each gap. A hole is a hole feature's faces or any full concave cylinder, so cut and imported holes count too. | No threshold is set. |
 | `midsurface` | The kernel's mid-surface of the body, from every pair of opposite parallel planar faces closer than half the width of their overlap, with each pair's wall thickness. | The body has no such pair: it isn't a thin wall. |
@@ -109,7 +109,7 @@ representation spar : beam = { body = feature.body.body }
 
 In the editor, **Simulate › Defeature** adds a `defeatured` representation and **Simulate › Representation** adds any of the three. Each is built before it is written, so a beam of a body that isn't prismatic is refused and nothing is written. The new representation is drawn at once. The **Representation** menu in the bottom strip switches between **full** (the part as modeled) and each representation; beside it, the strip lists what the drawn one removed, its wall thicknesses or its beam section, or why it could not be built.
 
-Each representation has a row in the Outline's **Representations** folder. Select a defeatured representation's row to change its thresholds or **Keep named regions** in Properties; RunMat rebuilds it at once and refuses a change it cannot build. A mid-surface or beam has no thresholds to edit. Right-click a row and choose **Delete** to remove the representation. If it was the one drawn, the strip goes back to **full**.
+Each representation has a row in the Outline's **Representations** folder. Select a defeatured representation's row to change its thresholds or **Keep named regions** in Properties; the app rebuilds it at once and refuses a change it cannot build. A mid-surface or beam has no thresholds to edit. Right-click a row and choose **Delete** to remove the representation. If it was the one drawn, the strip goes back to **full**.
 
 A study reads a part in its full representation. A `.fea` geometry cannot yet select a part's `defeatured`, `midsurface` or `beam` representation, so meshing one of them in a study is not available yet.
 

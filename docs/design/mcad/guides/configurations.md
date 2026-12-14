@@ -1,10 +1,10 @@
 ---
-description: Build a product family in RunMat MCAD. Give one part several configurations with their own sizes, suppressed features and part numbers, make left- and right-hand versions, place each configuration in an assembly, give the assembly its own configurations and display states, and export and draw every member of the family.
+description: Build a product family. Give one part several configurations with their own sizes, suppressed features and part numbers, make left- and right-hand versions, place each configuration in an assembly, give the assembly its own configurations and display states, and export and draw every member of the family.
 keywords: [product family, configurations, design table, dash numbers, part numbers, suppress feature, left hand, right hand, opposite hand, mirror, family of parts, assembly configuration, display state]
 ---
 # Product families and configurations
 
-A product family is one design sold or built in several versions: lengths, thicknesses, with or without a feature, left and right hand. In RunMat MCAD the family lives in one `.part` file as a list of configurations, and every assembly, drawing, BOM and export can name a member by its configuration.
+A product family is one design sold or built in several versions: lengths, thicknesses, with or without a feature, left and right hand. The family lives in one `.part` file as a list of configurations, and every assembly, drawing, BOM and export can name a member by its configuration.
 
 This guide makes a family of angle brackets: a standard size, a long version, a thick version, a version without its stiffening rib, and a left-hand version.
 

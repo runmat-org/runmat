@@ -174,10 +174,10 @@ material oak_dry = { extends = oak, mass_density = 650 kg/m^3 }
 ```
 
 - **Fields:** `mass_density`, the groups `elastic`, `orthotropic_lamina`, `rayleigh_damping`, `thermal`, `acoustic`, `porous`, `fluid`, `electrical` and `plastic`, and `extends`, `color`, `section_lining` and `source`. The property names and groups are the `.fea` material block's. Each property has the dimension the property registry gives it, so `mass_density = 7 GPa` is an error.
-- **Display.** `color = "#a0703c"` is the color a part or body made of the material draws in, in the editor and in exported 3MF and glTF files; `#RRGGBBAA` adds opacity. `section_lining = wood` is the lining a drawing's section view draws in a cut through it: `general` (the default), `steel`, `concrete`, `wood`, `insulation`, `rigid_insulation`, `gypsum` or `earth`. A material without a `color` draws in the default grey. RunMat reads both from the declaration only, never from the material's name. Interference checks leave out bodies whose material is lined `insulation`, since batts and loose fill give way around a pipe or cable.
+- **Display.** `color = "#a0703c"` is the color a part or body made of the material draws in, in the editor and in exported 3MF and glTF files; `#RRGGBBAA` adds opacity. `section_lining = wood` is the lining a drawing's section view draws in a cut through it: `general` (the default), `steel`, `concrete`, `wood`, `insulation`, `rigid_insulation`, `gypsum` or `earth`. A material without a `color` draws in the default grey. Both come from the declaration only, never from the material's name. Interference checks leave out bodies whose material is lined `insulation`, since batts and loose fill give way around a pipe or cable.
 - **`extends = oak`** copies `oak`, then applies this material's fields. A field inside a group replaces one property: `oak_dry` above keeps `oak`'s elastic and thermal properties. `extends` names a material of the same module or one the module imports. A cycle is an error that names the chain.
 - **No defaults.** A material holds what it writes and what it extends. A part's mass needs `mass_density`; a part whose material has none reports its mass as unknown, *material `foam` (lib/shop.module) has no `mass_density`*.
-- **Every material is declared.** RunMat has no built-in table of material names. A part, assembly or member group that names a material the file doesn't import is an error, *material `steel_1018` is not declared*. The editor's quick fix adds the material to the project's `materials.module` (the nearest one in the file's folder or above it, or a new one beside the file) and imports it. A material from the picker's list gets its density, color and section lining; any other name gets an empty record to fill in. Choosing a material in the editor's material picker makes the same two edits: the declaration goes into the project's `materials.module`, unless that module already declares the material, and the part imports it.
+- **Every material is declared.** There is no built-in table of material names. A part, assembly or member group that names a material the file doesn't import is an error, *material `steel_1018` is not declared*. The editor's quick fix adds the material to the project's `materials.module` (the nearest one in the file's folder or above it, or a new one beside the file) and imports it. A material from the picker's list gets its density, color and section lining; any other name gets an empty record to fill in. Choosing a material in the editor's material picker makes the same two edits: the declaration goes into the project's `materials.module`, unless that module already declares the material, and the part imports it.
 - **Using a material:** a part imports it and names it on an output, `import { oak } from "//lib/shop.module"`, then `output top = { body = feature.body.body, material = material.oak }`. The material's `mass_density` sets the part's mass. A part passes on the materials it imports, so a study or an assembly that imports `oak` from the part gets the same material.
 - **One name, two modules:** a material is its declaration, the module file and the name together. Two modules can each declare `steel` with different fields. In an assembly whose parts import different `steel` declarations, each occurrence draws, sections and weighs by the declaration its own part imports. An occurrence's `material = material.steel` names the declaration the assembly imports, and that declaration's `mass_density` sets the occurrence's mass unless the part has its own `density` property. One file can't import both under one name: the second import is an error that names both modules, and its quick fix gives it a local name, `import { steel as steel_shop } from "./shop.module"`.
 - **In the editor,** hovering `material.oak` shows the material's properties, its `extends` chain and its `///` comment, and go to definition opens the declaration in the module. Completion inside a material offers its fields, or a group's properties inside a group record. After `material = ` in a part or assembly, completion lists the materials the file imports, then the ones the project's `materials.module` declares (choosing one adds the import), then the picker's materials marked *library, not declared*; the quick fix declares a library material after you choose it.
@@ -341,7 +341,7 @@ A study imports a function defined in a `.m` file the same way:
 import { impactPulse } from "./impactPulse.m"
 ```
 
-The `.m` extension makes the name a RunMat function. A study names the function by its bare name, without a namespace:
+The `.m` extension makes the name a `.m` function. A study names the function by its bare name, without a namespace:
 
 ```fea
 generated by impactPulse {
@@ -359,7 +359,7 @@ import { linear as linear_ramp } from "./linear.m"
 
 ### A part or assembly in a study
 
-A geometry reads a RunMat MCAD part or assembly through an import:
+A geometry reads an MCAD part or assembly through an import:
 
 ```fea
 import { arm_study } from "./arm_study.assembly"

@@ -1,5 +1,5 @@
 ---
-description: Model a parametric part in RunMat MCAD. Sketch a constrained profile, extrude it, add holes and rounds, drive the sizes from inputs, name the faces other files use, give it a material and part number, then check and weigh it.
+description: Model a parametric part. Sketch a constrained profile, extrude it, add holes and rounds, drive the sizes from inputs, name the faces other files use, give it a material and part number, then check and weigh it.
 keywords: [model a part, CAD tutorial, parametric part, sketch constraints, extrude, hole, fillet, inputs, named faces, mass properties, text CAD]
 ---
 # Model a part

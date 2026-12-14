@@ -1,5 +1,5 @@
 ---
-description: Fabrication outputs and netlists from a RunMat board. Presets, the layer table, settings saved with the board, Gerber X2 with a job file, Excellon drill files and drill map, fabrication and assembly drawings, BOM and pick-and-place per variant, IPC-2581, ODB++, the pre-flight checks, and KiCad, SPICE, EDIF and IPC-D-356A netlists.
+description: Fabrication outputs and netlists from a board. Presets, the layer table, settings saved with the board, Gerber X2 with a job file, Excellon drill files and drill map, fabrication and assembly drawings, BOM and pick-and-place per variant, IPC-2581, ODB++, the pre-flight checks, and KiCad, SPICE, EDIF and IPC-D-356A netlists.
 keywords: [Gerber, Gerber X2, Excellon, drill files, pick and place, BOM, assembly drawing, IPC-2581, ODB++, IPC-D-356, netlist, fabrication outputs, PCB manufacturing files, fabrication presets]
 ---
 # Fabrication outputs and netlists

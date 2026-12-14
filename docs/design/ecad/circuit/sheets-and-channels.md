@@ -1,5 +1,5 @@
 ---
-description: Reference for sheets in a RunMat circuit. The root sheet, sheet ports and their directions, sheets placed as blocks with instance, channels repeated with repeat and bound to buses, and how designators and nets are named in each copy.
+description: Reference for sheets in a circuit. The root sheet, sheet ports and their directions, sheets placed as blocks with instance, channels repeated with repeat and bound to buses, and how designators and nets are named in each copy.
 keywords: [schematic sheets, hierarchical schematic, sheet ports, sheet symbol, multi-channel design, repeat, channels, bus binding, hierarchy]
 ---
 # Sheets, hierarchy and channels

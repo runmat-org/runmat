@@ -1,5 +1,5 @@
 ---
-description: Lay out a printed circuit board in RunMat ECAD. Start a board for a schematic, set its outline, stackup and fabricator limits, take the schematic's components with Update board, place footprints, route tracks and vias, pour ground, and clear the design-rule check.
+description: Lay out a printed circuit board. Start a board for a schematic, set its outline, stackup and fabricator limits, take the schematic's components with Update board, place footprints, route tracks and vias, pour ground, and clear the design-rule check.
 keywords: [lay out a board, PCB layout tutorial, PCB design, board outline, stackup, design rules, update board, place footprints, route tracks, vias, ground pour, DRC]
 ---
 # Lay out a board
