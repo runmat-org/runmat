@@ -52,6 +52,9 @@ impl FsProvider for WorkspaceView {
     fn workspace_token(&self) -> Option<WorkspaceToken> {
         Some(self.1)
     }
+    fn path_namespace(&self) -> runmat_filesystem::FsPathNamespace {
+        self.0.path_namespace()
+    }
     fn current_dir_override(&self) -> Option<PathBuf> {
         self.0.current_dir_override()
     }
