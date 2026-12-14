@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "name": "conservation-3ed8fd4e52",
+ "source_revision": "3ed8fd4e52",
+ "previous_accepted_revision": "a20b771293",
+ "changed_scientific_inputs": [
+  "crates/runmat-design-tools/tests/action_matrix/SUMMARY.md",
+  "crates/runmat-design-tools/tests/action_matrix/baseline.json"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "3ed8fd4e52",
+   "host": "local (python, no build)",
+   "method": "git diff a20b771293 3ed8fd4e52 over the policy input roots: 2 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-3ed8fd4e52",
+   "revision": "3ed8fd4e52",
+   "result": "a20b771293..3ed8fd4e52. The design-tools action matrix baseline gains the simulate.fluid-volume group (90 cells, all correctly refused). The command was added in 014af4d137 after the last bless. No existing row changes; matrix_cells rises by exactly the command's 96. Test baseline data only: no FEA assembly, meshing, solver numerics or study outputs change."
+  }
+ ],
+ "review": "a20b771293..3ed8fd4e52. The design-tools action matrix baseline gains the simulate.fluid-volume group (90 cells, all correctly refused). The command was added in 014af4d137 after the last bless. No existing row changes; matrix_cells rises by exactly the command's 96. Test baseline data only: no FEA assembly, meshing, solver numerics or study outputs change."
+}
