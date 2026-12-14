@@ -4,7 +4,7 @@ keywords: [MATLAB, .m functions, generated signals, generated spectra, generated
 ---
 # Calling MATLAB from EML
 
-A value in an Engineering Model Language (EML) file can be the result of a MATLAB function. The function lives in a `.m` file in the same folder as the EML file, and the EML file calls it by name with named arguments. When an input changes, RunMat calls the function again and regenerates what depends on it. The function is ordinary MATLAB code: it can call other functions in its folder, use `private/` helpers, and be tested on its own.
+A value in an Engineering Model Language (EML) file can be the result of a MATLAB function. The function lives in a `.m` file in the same folder as the EML file, and the EML file calls it by name with named arguments. When an input changes, RunMat calls the function again and regenerates what depends on it. The function is ordinary MATLAB code: it can call other functions in its folder, use `private/` helpers, and be tested on its own. To call Python, C, C++, Java or Fortran, wrap the library in a `.m` function; [Using interop from EML](/docs/interop/from-eml) shows how.
 
 ## A cam from its motion law
 
