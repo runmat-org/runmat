@@ -14,5 +14,5 @@ The filename is a nominal part label. Imported dimensions are approximately
 The native study uses the actual solid and its face areas. The flat mounting face
 is the first source face, at y = −2.54 mm, with area approximately 4,366.20 mm².
 
-Material and boundary conditions are instructional RunMat inputs, not specifications
+Material and boundary conditions are instructional example inputs, not specifications
 or measured performance supplied by the CAD author or a heat-sink manufacturer.
