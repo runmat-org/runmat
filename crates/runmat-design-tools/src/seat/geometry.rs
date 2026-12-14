@@ -631,7 +631,10 @@ mod tests {
                 q([1, 3, 7, 5]),
             ]
             .concat();
-            Mesh { points: p, triangles }
+            Mesh {
+                points: p,
+                triangles,
+            }
         };
         let big = cube([0.0; 3], 5.0);
         let small = cube([1.0, 0.0, 0.0], 1.0);

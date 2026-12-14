@@ -765,8 +765,13 @@ fn support_fixes(
                 mm(need)
             ));
         } else {
-            let past = |v: f64, s: &str| (v > 1e-9).then(|| format!("{} mm past its {s}{name} edge", up_mm(v)));
-            let parts: Vec<String> = [past(plus, "+"), past(minus, "-")].into_iter().flatten().collect();
+            let past = |v: f64, s: &str| {
+                (v > 1e-9).then(|| format!("{} mm past its {s}{name} edge", up_mm(v)))
+            };
+            let parts: Vec<String> = [past(plus, "+"), past(minus, "-")]
+                .into_iter()
+                .flatten()
+                .collect();
             fixes.push(format!(
                 "the support is too short along {name} to tip at {MIN_TIP_DEG}° each way: extend it {}",
                 parts.join(" and ")

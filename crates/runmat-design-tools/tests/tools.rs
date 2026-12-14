@@ -101,11 +101,17 @@ fn check_warns_when_a_through_cut_from_a_mid_plane_sketch_stops_partway() {
     assert_eq!(w["severity"], "warning", "{w:#}");
     assert_eq!(w["subject"], "feature.bore", "{w:#}");
     assert!(
-        w["message"].as_str().unwrap().contains("Add `second = through_all` to cut both ways"),
+        w["message"]
+            .as_str()
+            .unwrap()
+            .contains("Add `second = through_all` to cut both ways"),
         "{w:#}"
     );
     // Line 12 holds `feature bore = extrude(…)`.
-    assert_eq!(w["range"]["line"], 12, "the warning points at the cut: {w:#}");
+    assert_eq!(
+        w["range"]["line"], 12,
+        "the warning points at the cut: {w:#}"
+    );
     let both_ways = check(format!(
         "{mid}    feature bore = extrude(profile = sketch.bore_s, through_all = true, second = through_all, mode = cut)\n"
     ));

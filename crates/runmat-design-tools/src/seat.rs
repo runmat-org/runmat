@@ -798,10 +798,9 @@ fn clearing_moves(
             points: Vec::new(),
             triangles: Vec::new(),
         };
-        for p in parts
-            .iter()
-            .filter(|p| p.occurrence == row.with || p.occurrence.starts_with(&format!("{}/", row.with)))
-        {
+        for p in parts.iter().filter(|p| {
+            p.occurrence == row.with || p.occurrence.starts_with(&format!("{}/", row.with))
+        }) {
             let m = mesh(&p.display, |q| p.world.apply(q));
             fixed.points.extend(m.points);
             fixed.triangles.extend(m.triangles);
@@ -827,7 +826,11 @@ fn clear_moves(moving: &Mesh, fixed: &Mesh, free: &[usize]) -> Vec<ClearMove> {
                 .into_iter()
                 .min_by(|a, b| a.1.total_cmp(&b.1))?;
             (d > 0.0).then(|| ClearMove {
-                toward: format!("{}{}", if sign > 0.0 { "+" } else { "-" }, ["x", "y", "z"][k]),
+                toward: format!(
+                    "{}{}",
+                    if sign > 0.0 { "+" } else { "-" },
+                    ["x", "y", "z"][k]
+                ),
                 mm: (d * 1000.0 + 0.5).ceil(),
                 target_from: None,
             })
@@ -862,7 +865,12 @@ fn clears_text(row: &OverlapRow) -> String {
                 .target_from
                 .map(|f| format!(", at target.from [{}, {}, {}]", f[0], f[1], f[2]))
                 .unwrap_or_default();
-            format!("{} mm {}toward {}{at}", c.mm, if i == 0 { "further " } else { "" }, c.toward)
+            format!(
+                "{} mm {}toward {}{at}",
+                c.mm,
+                if i == 0 { "further " } else { "" },
+                c.toward
+            )
         })
         .collect();
     if moves.is_empty() {
@@ -1185,8 +1193,16 @@ mod tests {
         assert_eq!(
             moves,
             vec![
-                ClearMove { toward: "-y".into(), mm: 7.0, target_from: None },
-                ClearMove { toward: "-x".into(), mm: 13.0, target_from: None },
+                ClearMove {
+                    toward: "-y".into(),
+                    mm: 7.0,
+                    target_from: None
+                },
+                ClearMove {
+                    toward: "-x".into(),
+                    mm: 13.0,
+                    target_from: None
+                },
             ]
         );
         let mut row = OverlapRow {

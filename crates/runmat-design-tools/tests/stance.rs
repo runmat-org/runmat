@@ -140,7 +140,10 @@ fn bars_on_legs_carry_the_camera_clear_with_the_centre_of_mass_inside() {
     assert!(near(&stance["ratio"]["y"], 0.9), "{stance:#}");
     assert!(s["summary"].as_str().unwrap().starts_with("Standing on skid_left, skid_right: lowest other component camera, 30 mm above the ground; centre of mass inside the support, 45 mm from its"), "{s:#}");
     assert!(s.get("fix").is_none(), "{s:#}");
-    assert!(!s["summary"].as_str().unwrap().contains("To stand"), "{s:#}");
+    assert!(
+        !s["summary"].as_str().unwrap().contains("To stand"),
+        "{s:#}"
+    );
 }
 
 #[test]
@@ -209,7 +212,10 @@ fn feet_reaching_below_the_bars_carry_it_and_the_bars_stand_clear() {
     files.insert("/p/foot.part".to_owned(), block("foot", 10, 10, 10));
     let assembly = files.get_mut("/p/craft.assembly").unwrap();
     *assembly = assembly
-        .replace("import { bar }", "import { foot } from \"./foot.part\"\nimport { bar }")
+        .replace(
+            "import { bar }",
+            "import { foot } from \"./foot.part\"\nimport { bar }",
+        )
         .replace(
             "assembly craft {\n",
             &format!(
@@ -222,7 +228,11 @@ fn feet_reaching_below_the_bars_carry_it_and_the_bars_stand_clear() {
     assert!(near(&s["ground_mm"], 25.0), "{s:#}");
     // Which of the contact set reaches lowest is the designer's call: a fact, not a finding.
     assert!(
-        s["findings"].as_array().unwrap().iter().all(|f| !f["message"].as_str().unwrap_or("").contains("stand clear")),
+        s["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| !f["message"].as_str().unwrap_or("").contains("stand clear")),
         "{s:#}"
     );
     assert_eq!(
