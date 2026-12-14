@@ -54,7 +54,7 @@ const signedPercent = ratio => `${ratio < 0 ? "−" : "+"}${Math.abs(ratio * 100
 const testName = test => test.name.split("::").at(-1);
 
 function receiptTable(evidence) {
-    const lines = ["| Quantity | Mesh | RunMat | Reference | Difference |", "| --- | --- | ---: | ---: | ---: |"];
+    const lines = ["| Quantity | Mesh | Result | Reference | Difference |", "| --- | --- | ---: | ---: | ---: |"];
     const order = [...new Set(evidence.receipts.map(receipt => receipt.quantity))];
     for (const quantity of order) {
         evidence.receipts.filter(receipt => receipt.quantity === quantity).forEach((receipt, index) => {
@@ -94,7 +94,7 @@ export function familyPage(source, area) {
     const checks = ledger.checks.filter(check => check.area === area && check.status !== "planned");
     const planned = ledger.checks.filter(check => check.area === area && check.status === "planned");
     const lines = HEADER(
-        `Reference checks for RunMat ${label.toLowerCase()} analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result.`,
+        `Reference checks for ${label.toLowerCase()} analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result.`,
         [`${label.toLowerCase()} validation`, "verification", "reference solution", "mesh convergence", "FEA accuracy"],
         "validation", `${label} validation`);
     if (!checks.length) {
@@ -103,7 +103,7 @@ export function familyPage(source, area) {
         return lines.join("\n");
     }
     lines.push(
-        "Each check compares a RunMat result with an independent reference: a closed-form solution, a manufactured solution or a published benchmark. The tests listed under a check run on every change and in the evidence report; receipts record a public study run with its build, commit and mesh. The [validation methodology](./methodology.md) explains how checks are built and how tolerances are set, and [Status](./status.md) summarizes every family.",
+        "Each check compares a study result with an independent reference: a closed-form solution, a manufactured solution or a published benchmark. The tests listed under a check run on every change and in the evidence report; receipts record a public study run with its build, commit and mesh. The [validation methodology](./methodology.md) explains how checks are built and how tolerances are set, and [Status](./status.md) summarizes every family.",
         "",
     );
     for (const analysis of [...new Set(checks.map(check => check.analysis))]) {
@@ -131,13 +131,13 @@ export function statusPage(source, tests = countTests(source)) {
     const evidence = checkTests(root);
     const receipts = receiptIndex(root);
     const lines = HEADER(
-        "Which analysis types of each RunMat physics family have a reference check, how many reference checks and automated tests each family has, and when they last ran.",
+        "Which analysis types of each physics family have a reference check, how many reference checks and automated tests each family has, and when they last ran.",
         ["validation status", "reference checks", "automated tests", "verification", "FEA accuracy"],
         "release-status", "Status");
     lines.push(
-        `Validation for RunMat ${ledger.release}, by physics family. Each family page lists its reference checks with the problem, reference, tolerance and result.`,
+        `Validation for release ${ledger.release}, by physics family. Each family page lists its reference checks with the problem, reference, tolerance and result.`,
         "",
-        `Reference checks are published benchmark problems compared against a known answer within a stated tolerance. Automated tests are the unit, regression and qualification tests in the RunMat source for that family. Another <!-- tests -->${formatCount(tests.shared)}<!-- /tests --> tests cover meshing, the sparse solvers and study planning, which every family uses. Last run is the latest evidence-report run or receipt date among the family's reference checks.`,
+        `Reference checks are published benchmark problems compared against a known answer within a stated tolerance. Automated tests are the unit, regression and qualification tests in the source code for that family. Another <!-- tests -->${formatCount(tests.shared)}<!-- /tests --> tests cover meshing, the sparse solvers and study planning, which every family uses. Last run is the latest evidence-report run or receipt date among the family's reference checks.`,
         "",
         "| Family | Analysis types with a reference check | Reference checks | Automated tests | Last run |",
         "| --- | --- | ---: | ---: | --- |",

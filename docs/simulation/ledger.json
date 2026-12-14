@@ -2491,7 +2491,7 @@
     },
     {
       "id": "geometry.source.mcad",
-      "title": "RunMat MCAD parts and assemblies as study geometry (`import { x } from \"./x.part\"` with `design = x`)",
+      "title": "MCAD parts and assemblies as study geometry (`import { x } from \"./x.part\"` with `design = x`)",
       "kind": "geometry",
       "area": "geometry",
       "status": "release",
@@ -3241,7 +3241,7 @@
       "reference": "Gray-surface radiation at the radiating end, $q = \\varepsilon\\sigma_{SB}(T^4 - T_\\infty^4)$, and conduction $qL/k$ across the bar.",
       "quantity": "Temperatures at both ends and along the bar; applied and radiated power.",
       "tolerance": "Nodal temperature within relative 1e-8 of the closed form; applied power equals radiated power.",
-      "result": "RunMat gives 416.6790 K at the radiating end and 438.9013 K at the heated end; the closed form gives the same values to 1e-12. 10 W applied, 10 W radiated."
+      "result": "The finite-element solution gives 416.6790 K at the radiating end and 438.9013 K at the heated end; the closed form gives the same values to 1e-12. 10 W applied, 10 W radiated."
     },
     {
       "id": "hot-slab-radiation",

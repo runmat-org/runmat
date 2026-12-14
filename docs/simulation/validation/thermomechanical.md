@@ -1,5 +1,5 @@
 ---
-description: "Reference checks for RunMat thermomechanical analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result."
+description: "Reference checks for thermomechanical analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result."
 keywords: [thermomechanical validation, verification, reference solution, mesh convergence, FEA accuracy]
 doc_type: validation
 generated: node scripts/docs/generate-pages.mjs
@@ -8,7 +8,7 @@ generated: node scripts/docs/generate-pages.mjs
 
 <!-- Generated from docs/simulation/ledger.json by scripts/docs/generate-pages.mjs; do not edit by hand. -->
 
-Each check compares a RunMat result with an independent reference: a closed-form solution, a manufactured solution or a published benchmark. The tests listed under a check run on every change and in the evidence report; receipts record a public study run with its build, commit and mesh. The [validation methodology](./methodology.md) explains how checks are built and how tolerances are set, and [Status](./status.md) summarizes every family.
+Each check compares a study result with an independent reference: a closed-form solution, a manufactured solution or a published benchmark. The tests listed under a check run on every change and in the evidence report; receipts record a public study run with its build, commit and mesh. The [validation methodology](./methodology.md) explains how checks are built and how tolerances are set, and [Status](./status.md) summarizes every family.
 
 ## Static
 
@@ -24,7 +24,7 @@ Each check compares a RunMat result with an independent reference: a closed-form
 
 **Result.** Run receipts dated 2026-10-29.
 
-| Quantity | Mesh | RunMat | Reference | Difference |
+| Quantity | Mesh | Result | Reference | Difference |
 | --- | --- | ---: | ---: | ---: |
 | Nodal von Mises stress at the center of the bar (x = 500 mm) | Tet10, 50 mm, 4,679 nodes | [197.584 MPa](receipt:heated-bar-thermal-stress#mid-von-mises) | 192 MPa | +2.91 % |
 | Axial reaction resultant on the clamped face at x = 0 | Tet10, 50 mm, 4,679 nodes | [1975.84 kN](receipt:heated-bar-thermal-stress#clamp-reaction) | 1920 kN | +2.91 % |

@@ -1,5 +1,5 @@
 ---
-description: "Reference checks for RunMat heat transfer analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result."
+description: "Reference checks for heat transfer analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result."
 keywords: [heat transfer validation, verification, reference solution, mesh convergence, FEA accuracy]
 doc_type: validation
 generated: node scripts/docs/generate-pages.mjs
@@ -8,7 +8,7 @@ generated: node scripts/docs/generate-pages.mjs
 
 <!-- Generated from docs/simulation/ledger.json by scripts/docs/generate-pages.mjs; do not edit by hand. -->
 
-Each check compares a RunMat result with an independent reference: a closed-form solution, a manufactured solution or a published benchmark. The tests listed under a check run on every change and in the evidence report; receipts record a public study run with its build, commit and mesh. The [validation methodology](./methodology.md) explains how checks are built and how tolerances are set, and [Status](./status.md) summarizes every family.
+Each check compares a study result with an independent reference: a closed-form solution, a manufactured solution or a published benchmark. The tests listed under a check run on every change and in the evidence report; receipts record a public study run with its build, commit and mesh. The [validation methodology](./methodology.md) explains how checks are built and how tolerances are set, and [Status](./status.md) summarizes every family.
 
 ## Steady
 
@@ -64,7 +64,7 @@ Tests: `canonical_tet10_thermal_matrices_pass_constant_patch_and_capacity_integr
 
 **Tolerance.** Nodal temperature within relative 1e-8 of the closed form; applied power equals radiated power.
 
-**Result.** Passed (1 test) in the evidence run of 2026-11-08. RunMat gives 416.6790 K at the radiating end and 438.9013 K at the heated end; the closed form gives the same values to 1e-12. 10 W applied, 10 W radiated.
+**Result.** Passed (1 test) in the evidence run of 2026-11-08. The finite-element solution gives 416.6790 K at the radiating end and 438.9013 K at the heated end; the closed form gives the same values to 1e-12. 10 W applied, 10 W radiated.
 
 Tests: `radiating_bar_matches_the_gray_surface_closed_form_and_balances_power`.
 

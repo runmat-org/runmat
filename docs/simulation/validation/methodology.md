@@ -1,6 +1,6 @@
 ## How a check is built
 
-A reference check solves one problem in RunMat and compares a named quantity with an independent reference. The reference is one of:
+A reference check solves one problem as a study and compares a named quantity with an independent reference. The reference is one of:
 
 - a closed-form solution, such as Euler's buckling load or the plane-wave transmission loss of a layer;
 - a manufactured solution, where a chosen field sets the loads and the solver must recover that field;
