@@ -6,7 +6,7 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "6dd04866ee9ca9992630e968934772d8d4dbc136d59ac7900330501d3434310e",
+  "sha256": "3b345107c6b0ee16f8f4aca9d801a341a0e5c2e6340b817db532ee15a6262fab",
   "files": 27920,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
@@ -464,6 +464,20 @@
     "009a40fbdf56cf228b4aea9bc65ee80f2b84fe1e"
    ],
    "reason": "e5425240c9: runmat fmt of a runtime test fixture (line wrapping only); no cohort reads it."
+  },
+  {
+   "path": "docs/simulation/examples/geometry/electronics-heatsink-provenance.md",
+   "before": [
+    "100644",
+    "blob",
+    "fd8fa40c4eac0743c8126738e66082bc8d68280f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "c0bfc324b9bee6dcd872e9fcff76f2d309960ef3"
+   ],
+   "reason": "4e883cc577: wording only, \"instructional RunMat inputs\" becomes \"instructional example inputs\". Provenance prose; the example's geometry, study inputs and outputs are unchanged."
   }
  ],
  "qualification_evidence": [
@@ -478,7 +492,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-96c1c474a1.json",
    "sha256": "48d4896e709af65c2974f43f49309289ffc097c572a5b1e3a57aee4dde73f0ae"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-f33261006f.json",
+   "sha256": "c4bb626e1f756b31d4494139d4ee2255c26322319d9c92cc1b9792e90b2b8ac9"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand."
 }

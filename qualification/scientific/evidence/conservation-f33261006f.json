@@ -1,0 +1,23 @@
+{
+ "schema_version": 1,
+ "name": "conservation-f33261006f",
+ "source_revision": "f33261006f",
+ "previous_accepted_revision": "341bd52a3b",
+ "changed_scientific_inputs": [
+  "docs/simulation/examples/geometry/electronics-heatsink-provenance.md"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "f33261006f",
+   "host": "local (python, no build)",
+   "method": "git diff 341bd52a3b f33261006f over the policy input roots: 1 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-f33261006f",
+   "revision": "f33261006f",
+   "result": "341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand."
+  }
+ ],
+ "review": "341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand."
+}
