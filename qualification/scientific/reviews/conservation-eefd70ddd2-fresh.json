@@ -6,8 +6,8 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "31c4a359913927fcc5340c01e66491ab3855255eb03a6dd64fee74af1afb0de0",
-  "files": 27928,
+  "sha256": "4343be62515abb54c3d54742df688396449abbde7cc1859f3d6b62700a204351",
+  "files": 27933,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "cohorts": [
@@ -52,6 +52,212 @@
     "816088dbb948968e4c2050180ab4c569d1be2264"
    ],
    "reason": "a2f652f3a3: module-size move: inline tests move to their own file and two test modules join; no production change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/accuracy_source_context/nonlinear.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c36ba5f34c8e5f2e36be9f8922c59775ffbe80a5"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "6916a1b916a7143150610fddaf5e6328ac9f7da6"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/lib.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2323ea81ae6bcab490fd95a3cfd6b8946a78cde9"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "4c05ea57e007ec9aadcc77b4eef46ddfcc20709e"
+   ],
+   "reason": "8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_block.rs",
+   "before": [
+    "100644",
+    "blob",
+    "24e7d6a59edfa800fce037f4e14b0775314511ed"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8681ac1fe0caed79bc6683b1c179e5cd696bd33f"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_block/result.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2f5a5f97995ad46bd8cb9b7a71ea989169fd26a2"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5ba4db8c21b8b0c64c752b30613691ec375427c5"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_field_recovery.rs",
+   "before": [
+    "100644",
+    "blob",
+    "da763edc76d070f2f42f9216ebb672a215b81904"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "fc95cf44af22de1b8d3d53c1b770c03dfe20620a"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_state_publication.rs",
+   "before": [
+    "100644",
+    "blob",
+    "74644208bc49284dd8e274fc4d068332f8325b2d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "b97c48f94d4334366dd57fced1f156a6dc9b831b"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_study.rs",
+   "before": [
+    "100644",
+    "blob",
+    "07dfddff8951fee424cdc27d889dd09b583f69f6"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5274d3ccc482e508891d61046d4b44c12f41c3ce"
+   ],
+   "reason": "8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values); 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_study/blocks.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6754ad3ff98335c01b60ad2f431b7b49f8433aaf"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1e7cdbb2581c9bc6faa8e41478e3631592f21df0"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_study/completion.rs",
+   "before": [
+    "100644",
+    "blob",
+    "abcbd72c0dc7132a4f309a3734778a4c0d5876ef"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "165d55d09128e0c8eeaa74a378ac6860d0a11384"
+   ],
+   "reason": "8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_study/completion/projection.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b1a8c92170a4ba28f44e58d75acd1db85a55e6cd"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "e7b5c6c5bf2b3742745a034a3c2bf4edfa8650ab"
+   ],
+   "reason": "8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values); 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_study/retention.rs",
+   "before": [
+    "100644",
+    "blob",
+    "051cd8de52c138bccf01eeb62f8f86b819c985cc"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "c39e5a38a76e77a763bfa6c9baa79f0513664bd1"
+   ],
+   "reason": "5f9a128cfc: a retained nonlinear block is profiled once per value (memoized; same profile)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_study/root/wire.rs",
+   "before": [
+    "100644",
+    "blob",
+    "36b28a544720b06ff1627989670516aa0de39d5f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "93ee2c459451d0bfb08f2f413905ba39cb94d36b"
+   ],
+   "reason": "8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/object.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ccb0cfda8c7096c7bda8eb2e84ce2e12fc0312a3"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "ccef5cbb59b1698feee581901529d170aa55f9cb"
+   ],
+   "reason": "fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/object/resident_estimate.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "e83d3498c9de2a842f1fa350c562be1e202ead5f"
+   ],
+   "reason": "1f647b5e1b: test corrections: the replay decode-count expectation and a substitute that really changes state content; fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/tests/accuracy_plan_binding.rs",
+   "before": [
+    "100644",
+    "blob",
+    "52de63ccd37abb999964f92edb3b9684f66250ee"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "485d77e2aeff3a496831ed73381001f462aa89f0"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
   },
   {
    "path": "crates/runmat-analysis/fea/examples/connected_static_patch_cost.rs",
@@ -134,6 +340,34 @@
    "reason": "5c7e770e75: re-exports the refusal record type. Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/assembly/nonlinear_solid/evaluation.rs",
+   "before": [
+    "100644",
+    "blob",
+    "287b9483ec097ff549c1841f45a82e2bc4548d05"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7aba3c9a92f2eff2203d56f028c1ea6f9830cf60"
+   ],
+   "reason": "1da212c3e1: the J2 element tangent is summed over its integration points before one global scatter (floating-point summation order inside the J2 plasticity path only)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/assembly/nonlinear_solid/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "039af1365ba67ef9425b8e08eb737f98ff359d6e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "60720a5e827d8d4e2b3f867e9dcab448b7862bc5"
+   ],
+   "reason": "1da212c3e1: the J2 element tangent is summed over its integration points before one global scatter (floating-point summation order inside the J2 plasticity path only)."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/assembly/solver_solid/energy.rs",
    "before": [
     "100644",
@@ -146,6 +380,214 @@
     "53d8b29a8e1eabed39ff3477ecaefdcc5a6f1c69"
    ],
    "reason": "5c7e770e75: into_elastic_reuse returns the refusal with every refused element block. Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/contracts/digest_memo.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "08ede04bf28824cf0c0594a9b8a8f6b5730d94e4"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/contracts/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "672235ab1890e725e4dbe525cd8d21b4c20e303a"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "37bf164402980735d1fa53171b2e5e0972aba5fc"
+   ],
+   "reason": "8240597ac9: the per-mode buckling acceptance check moves to FeaBucklingRunResult::modes_accepted so runtime analysis/mod.rs keeps its reviewed size; 5f9a128cfc: a retained nonlinear block is profiled once per value (memoized; same profile); 7e298a6488: the runtime buckling quality classifier applies the solver's acceptance predicate instead of a second copy of the rule; 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/contracts/profile_memo.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "1c2e7d0f42b6785eac0d3f712e08dff39ac171d3"
+   ],
+   "reason": "5f9a128cfc: a retained nonlinear block is profiled once per value (memoized; same profile)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/buckling_result.rs",
+   "before": [
+    "100644",
+    "blob",
+    "59a1353f16cb8f4111f6f455c4b0ffc67a57e7e6"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "eed32025de8b03d226a65cf54435b1a39b306956"
+   ],
+   "reason": "d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/decode_reuse.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "2fcaa656a671a5afb6111b131c20290297dd934c"
+   ],
+   "reason": "8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7765c568820b9e2a9b3c31a1a4b6b2ae5226d725"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "df9481774cc8b249837634a3173aca1050bf745d"
+   ],
+   "reason": "8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/nonlinear_solid/artifact.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7cbed35448290f43d8b6570a6a699188ff88276c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2787138fef987344da1229ae95ea55348666377b"
+   ],
+   "reason": "fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content; 8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values); 5f9a128cfc: a retained nonlinear block is profiled once per value (memoized; same profile); 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/nonlinear_solid/fields.rs",
+   "before": [
+    "100644",
+    "blob",
+    "16e08efd925ad5c06176c36198ca33e7d394125d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "116efae49882cc8d873d020cfc6714d7d3e0ce19"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/nonlinear_solid/receipt.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c0d1db7e87a55c11fa48729ac2ffd28b0ffcc221"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5309fa61b77740abf4df087f0df75e08f0b2f1e0"
+   ],
+   "reason": "95fb540582: rustfmt only; 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/nonlinear_solid/request.rs",
+   "before": [
+    "100644",
+    "blob",
+    "e106e70b477399b79b87e39ad94dc0c98a58b40b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "de7d4db3c5e34847d280bcb7962e2e2c2b162276"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/nonlinear_solid/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "40002a4c9f686179c93684a15f1a64bb0d984d7e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "14bc62e090b5632566b7c66cd366e09f529c5c55"
+   ],
+   "reason": "7f089aef57: rustfmt only; 1f647b5e1b: test corrections: the replay decode-count expectation and a substitute that really changes state content; fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content; 8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values); 5f9a128cfc: a retained nonlinear block is profiled once per value (memoized; same profile); 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/nonlinear_solid/workload.rs",
+   "before": [
+    "100644",
+    "blob",
+    "cac30bb1597338a8c4e321e5b5c149e26374ae9e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7914604e765175abad3ad40b03cefaaa746ce21a"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/state.rs",
+   "before": [
+    "100644",
+    "blob",
+    "3962d24e62851eb9dc48931da74fc84b4f9d0622"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8b740c96b6abf6f3bb50b1e44211d21032ac25ca"
+   ],
+   "reason": "fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content; 8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values); 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/state/content_memo.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "4944ee5efd873c54a907a9556f8dd946b99d7cab"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/state/nonlinear.rs",
+   "before": [
+    "100644",
+    "blob",
+    "39546c929cbc03782b8b280a3750840c1a36375d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "ff8ab61a71716d53573b1da8c2e6bc38b8074f9d"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/state/retention.rs",
+   "before": [
+    "100644",
+    "blob",
+    "52ad893419ddc936c92084777e9059889e68ed50"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2d1fecbd8b60bb9fac79568c4a78fe08af237a20"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
   },
   {
    "path": "crates/runmat-analysis/fea/src/physics/electrical/response.rs",
@@ -214,6 +656,34 @@
    "reason": "5c7e770e75: diagnostic naming the fallback and the refused elements. Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/pipeline/nonlinear/recovery.rs",
+   "before": [
+    "100644",
+    "blob",
+    "9e0ea5a6beb5600dfe381019e7517af5b5c3999f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1c1fe8db5137b20d875618c8c7724b063cc7726c"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/pipeline/structural_buckling.rs",
+   "before": [
+    "100644",
+    "blob",
+    "0947582b807e0adeb506c230067ab2b2cfc35feb"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1535e9cef283afe83873bb7f3b34321963a1e80f"
+   ],
+   "reason": "7e298a6488: the runtime buckling quality classifier applies the solver's acceptance predicate instead of a second copy of the rule; d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/planning/operations/qualification_tests.rs",
    "before": [
     "100644",
@@ -226,6 +696,62 @@
     "8d356467c0682fe135c48f5365dca51ad47cab78"
    ],
    "reason": "19af5319a5: test code only - the calibration test measures the factorization path with an explicit Direct request."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/buckling.rs",
+   "before": [
+    "100644",
+    "blob",
+    "341772ae0dfe9591ff50ba1e1ed085ade1afcf21"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "16f793a0ee8e158c5ad01ec0179020d75c2dfe15"
+   ],
+   "reason": "d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/frequency/payload.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ade19c8546a7c79923990c91130be67286f3a016"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "6a91535fe5a577abdb75fa5f02d5494758ba6b5f"
+   ],
+   "reason": "d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6aefbc93b04267f46ffe10321d7826d59e43abeb"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "aa38037241660c5f4f8f4c30ba6943ae611f7564"
+   ],
+   "reason": "d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/nonlinear_recovery.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7d8577e3539d2fb7cef1f2e60dd46d656a6eed8c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "db9ddb7005d005edcff5e188e999c3bb575e5532"
+   ],
+   "reason": "95fb540582: rustfmt only; 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
   },
   {
    "path": "crates/runmat-analysis/fea/src/planning/resource/preflight.rs",
@@ -304,6 +830,20 @@
    "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/solve/buckling.rs",
+   "before": [
+    "100644",
+    "blob",
+    "823f59fdee8904b145553c8b6c1d5b22dd05f62a"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "80c1e90a938c37373b4b9f77437c6f4869716da1"
+   ],
+   "reason": "d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/solve/linear.rs",
    "before": [
     "100644",
@@ -346,6 +886,90 @@
    "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/solve/nonlinear/driver/block.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f34eba6a414cf473112efd518a2f6c2f355e092d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a7385380be86c73c1ccc6692f28075376b9d65f9"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/nonlinear/driver/continuation.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7ea7657b2c7ef71d493ed651f6880fc2964d92a0"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "dfc31bba9d6f7d7af51af73dcdde26842e8c55bd"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/nonlinear/driver/tests/blocks.rs",
+   "before": [
+    "100644",
+    "blob",
+    "039dba33710653f5454b03fc1cf8f54755ec59dc"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "9ab71339f1eda80f5cb4eb22854d83a34e4de5b5"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/nonlinear/driver/tests/blocks/yielded_substitution.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c5bef69a028845cfb0e3c54f1e3fc8c7d6e9283c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f507fc67ce43eb9c4e12db826624f5e79cd14176"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/nonlinear/solid/advance.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6e37a1bcbf3cdc71aa3fa6c440b396e4d124e534"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "6a0353b4be1fbe89a709866bd9ed2ffdf624c61c"
+   ],
+   "reason": "1da212c3e1: the J2 element tangent is summed over its integration points before one global scatter (floating-point summation order inside the J2 plasticity path only)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/nonlinear/solid/equilibrium.rs",
+   "before": [
+    "100644",
+    "blob",
+    "8f1083592eb6d06d9a848c5024a619d74b26dda2"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "504b234b3d442405ccaa2b40de1ffc44df7ace20"
+   ],
+   "reason": "1da212c3e1: the J2 element tangent is summed over its integration points before one global scatter (floating-point summation order inside the J2 plasticity path only)."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/solve/shared_sparse.rs",
    "before": [
     "100644",
@@ -368,6 +992,20 @@
     "bb4b54f444288d8c2296b8c4c492e95a342f9f72"
    ],
    "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "942bf2fb73df1bcd93e53824620741dea9f1adb4"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f7ce8a71593e7d8fee0c81f56cf4c40de402de64"
+   ],
+   "reason": "d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
   },
   {
    "path": "crates/runmat-analysis/language/src/semantic/mesh.rs",
@@ -572,6 +1210,216 @@
    "reason": "fecd73c528: test code only: the import sandbox test writes Windows temp paths with forward slashes. Assembly, meshing, solver numerics and outputs are unchanged."
   },
   {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/field_recovery/nonlinear.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2b86700869a898a736c7388b7cf711623da8e327"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8bf2377147de58f709908b5a6d2584189aed5156"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block.rs",
+   "before": [
+    "100644",
+    "blob",
+    "303a6d3f89fb24830335cd85e652fcad03bfbe2f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "faa6b0738a3a3b12aa2c73c0881a7fa3a109f07c"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "31d703224b31e6142b1a39bd4aaa6e0ecf867d29"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "72d6fbcfecb5fa59a0a47b3f91e183fc6700eadd"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/chain.rs",
+   "before": [
+    "100644",
+    "blob",
+    "3c084066c04da5db266d8417b0fdf7b8da81360b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f3f9ba255d3f1341846c449e45bd184309521dce"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/coordinator.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a9d6e31b91c6d552a5acb06476b997d2d76872e7"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1537ea762d826fe1df85ebff7d9fb6e42c616d16"
+   ],
+   "reason": "95fb540582: rustfmt only; 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/durable.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2317be5622a1d731961a046790b104385837fe06"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "807364b3e4f10132013e94845212b3f7a69e52b4"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/durable/host_workspace.rs",
+   "before": [
+    "100644",
+    "blob",
+    "862b542b77a3ed604ea0dc0ec4a375bae0020206"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a2da95b6fcafeaa869f7f697aaf55a670d081866"
+   ],
+   "reason": "1f647b5e1b: test corrections: the replay decode-count expectation and a substitute that really changes state content; fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/layered.rs",
+   "before": [
+    "100644",
+    "blob",
+    "46be0ecaeddd74b8557251ed4c77f71ad7ec70b1"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "ecf9682ca13ea6a0a50737d32974d3e4500625d9"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/layered/reference.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6a96a841ac6a278d5882e5e7fe288d46d37d79ba"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "39f10eab881b5e52ef87b83b224f2d822add0de9"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/observations.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b09aee2b4ea300bf2b79b2653103165024514ef1"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "80253082a03d2fc0c1364aa1cbb6c1c2c6039eff"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/process.rs",
+   "before": [
+    "100644",
+    "blob",
+    "3a4dba829d4e659ba0bfb658719885883f21b21d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "006ed868becde3a97f774d659d16c6d6a4db18fb"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/publication.rs",
+   "before": [
+    "100644",
+    "blob",
+    "0bd504e1f23ee786f7066955f2d3bc4ccce1184a"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "b063d49ac95f298ed1b979246290861e50c95509"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/publication/shared_history.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2efed8cb7af7af2cdf0f2d9624d48c697e39cd9c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "db35d839a2dd6e3b7ae73171d48887861048d178"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_nonlinear/source.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f01412e033a715905e9536cad725d4dd190bc351"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "36aa0a8a2ca43104e92593c0e0d1e50428b4c85e"
+   ],
+   "reason": "fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content; 8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values); 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/tests/analysis_process_conformance/nonlinear.rs",
+   "before": [
+    "100644",
+    "blob",
+    "23baa370b8d0a453fefd7530fc09440d65025f22"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "dd816660ab6d9bd956261fd9dc970bbe7647a310"
+   ],
+   "reason": "95fb540582: rustfmt only; 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
    "path": "crates/runmat-filesystem/src/js/bindings.rs",
    "before": [
     "100644",
@@ -741,9 +1589,37 @@
    "after": [
     "100644",
     "blob",
-    "5834254db0873dbe90ae2a6af324ce6330eb5225"
+    "24d99119c4cd0dde13d17194c91b79b1946ffbde"
    ],
-   "reason": "1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
+   "reason": "1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged. Then: 8240597ac9: the per-mode buckling acceptance check moves to FeaBucklingRunResult::modes_accepted so runtime analysis/mod.rs keeps its reviewed size; 7e298a6488: the runtime buckling quality classifier applies the solver's acceptance predicate instead of a second copy of the rule."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/nonlinear_study_publication/admission.rs",
+   "before": [
+    "100644",
+    "blob",
+    "3b9c9c2c4cff9cc7a281b46d99830b629caa93c0"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "00705922423fc5e7e8e409d5fe6b5a3519dff13a"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/nonlinear_study_publication/materialization.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7d00cd9fcd0e21964ba4b4e9b6fb5ab3c3103724"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "0523c01995192118348182eaf4044e690de8a65a"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
   },
   {
    "path": "crates/runmat-runtime/src/analysis/operations/extrema.rs",
@@ -1004,7 +1880,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-5e9d619ea8.json",
    "sha256": "19a77d1fc8911d425c87cb5f41ef7f09b09ac8319b81cb1d35b1a30a5f2908fb"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-7f089aef57.json",
+   "sha256": "ff7a3cbec330784cf320ff2c1ed64f46a44909bf6d6d9d2f711a4dfadbdeff41"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand. Also conserved across 2fb38b4c91..5e9d619ea8. When the automatic linear-static path's elastic rigidity proof refuses element blocks, the solve now falls back to the proving direct factorization within the same memory ceiling (min of host budget and an admitted pool reservation) instead of refusing the study (nallana: never refuse a study we can solve). Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand. Also conserved across 2fb38b4c91..5e9d619ea8. When the automatic linear-static path's elastic rigidity proof refuses element blocks, the solve now falls back to the proving direct factorization within the same memory ceiling (min of host budget and an admitted pool reservation) instead of refusing the study (nallana: never refuse a study we can solve). Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand. Also conserved across 953c6c6d33..7f089aef57. Nonlinear solver work from the example-solver-defects lane: J2 tangent assembly order, memoized nonlinear replay/profiling/digests, handoff fingerprints, and buckling acceptance of backward-stable modes at the rounding floor with the runtime classifier sharing the solver's predicate (buckling result schema 2 adds per-mode backward error and rounding bound). Cohort outcomes are unchanged. Evidence at the stack tip's code (70ac15a3d2, identical code tree): both cohort commands rerun on design-073-numerics, the cohort machine: authored-cli-physics 12 passed, 0 failed (log sha256 59bf9fd1815d\u2026); driver-recovery-physics, whose thermal-preload branch runs a structural buckling study, 18 passed, 0 failed (log sha256 a623aef135e7\u2026), matching the 4051f3aa43 receipts (12 and 18 passed). No cohort exercises J2 plasticity."
 }

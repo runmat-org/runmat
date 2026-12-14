@@ -6,8 +6,8 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "31c4a359913927fcc5340c01e66491ab3855255eb03a6dd64fee74af1afb0de0",
-  "files": 27928,
+  "sha256": "4343be62515abb54c3d54742df688396449abbde7cc1859f3d6b62700a204351",
+  "files": 27933,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "cohorts": [
@@ -210,6 +210,20 @@
    "reason": "203145a019: 0.7.3 -> 0.7.4 version lines only (workspace and path-dependency versions, including the wasm-host runmat-cad dev-dependency); no dependency, feature or source change."
   },
   {
+   "path": "crates/runmat-analysis/execution/src/accuracy_source_context/nonlinear.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c36ba5f34c8e5f2e36be9f8922c59775ffbe80a5"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "6916a1b916a7143150610fddaf5e6328ac9f7da6"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
    "path": "crates/runmat-analysis/execution/src/lib.rs",
    "before": [
     "100644",
@@ -219,9 +233,173 @@
    "after": [
     "100644",
     "blob",
-    "2323ea81ae6bcab490fd95a3cfd6b8946a78cde9"
+    "4c05ea57e007ec9aadcc77b4eef46ddfcc20709e"
    ],
-   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass. Then: 485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. Browser admission (one function used by check and Run), serial-host modal task acceptance and result import; native execution paths are unchanged."
+   "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass. Then: 485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. Browser admission (one function used by check and Run), serial-host modal task acceptance and result import; native execution paths are unchanged. Then: 8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_block.rs",
+   "before": [
+    "100644",
+    "blob",
+    "24e7d6a59edfa800fce037f4e14b0775314511ed"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8681ac1fe0caed79bc6683b1c179e5cd696bd33f"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_block/result.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2f5a5f97995ad46bd8cb9b7a71ea989169fd26a2"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5ba4db8c21b8b0c64c752b30613691ec375427c5"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_field_recovery.rs",
+   "before": [
+    "100644",
+    "blob",
+    "da763edc76d070f2f42f9216ebb672a215b81904"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "fc95cf44af22de1b8d3d53c1b770c03dfe20620a"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_state_publication.rs",
+   "before": [
+    "100644",
+    "blob",
+    "74644208bc49284dd8e274fc4d068332f8325b2d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "b97c48f94d4334366dd57fced1f156a6dc9b831b"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_study.rs",
+   "before": [
+    "100644",
+    "blob",
+    "07dfddff8951fee424cdc27d889dd09b583f69f6"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5274d3ccc482e508891d61046d4b44c12f41c3ce"
+   ],
+   "reason": "8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values); 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_study/blocks.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6754ad3ff98335c01b60ad2f431b7b49f8433aaf"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1e7cdbb2581c9bc6faa8e41478e3631592f21df0"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_study/completion.rs",
+   "before": [
+    "100644",
+    "blob",
+    "abcbd72c0dc7132a4f309a3734778a4c0d5876ef"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "165d55d09128e0c8eeaa74a378ac6860d0a11384"
+   ],
+   "reason": "8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_study/completion/projection.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b1a8c92170a4ba28f44e58d75acd1db85a55e6cd"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "e7b5c6c5bf2b3742745a034a3c2bf4edfa8650ab"
+   ],
+   "reason": "8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values); 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_study/retention.rs",
+   "before": [
+    "100644",
+    "blob",
+    "051cd8de52c138bccf01eeb62f8f86b819c985cc"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "c39e5a38a76e77a763bfa6c9baa79f0513664bd1"
+   ],
+   "reason": "5f9a128cfc: a retained nonlinear block is profiled once per value (memoized; same profile)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/nonlinear_study/root/wire.rs",
+   "before": [
+    "100644",
+    "blob",
+    "36b28a544720b06ff1627989670516aa0de39d5f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "93ee2c459451d0bfb08f2f413905ba39cb94d36b"
+   ],
+   "reason": "8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values)."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/object.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ccb0cfda8c7096c7bda8eb2e84ce2e12fc0312a3"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "ccef5cbb59b1698feee581901529d170aa55f9cb"
+   ],
+   "reason": "fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/object/resident_estimate.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "e83d3498c9de2a842f1fa350c562be1e202ead5f"
+   ],
+   "reason": "1f647b5e1b: test corrections: the replay decode-count expectation and a substitute that really changes state content; fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content."
   },
   {
    "path": "crates/runmat-analysis/execution/src/serial_kernel.rs",
@@ -270,6 +448,20 @@
     "8a0378b2417cd453e97db47c8048733dfabdbd92"
    ],
    "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. New thermal stress coordinator, dispatch, placement, completion and exact-study closure. Only studies whose last step is a thermal-fed preload reach it; the existing thermal-prestress consumer branches (buckling, prestressed modal, harmonic) are untouched and their tests pass."
+  },
+  {
+   "path": "crates/runmat-analysis/execution/src/tests/accuracy_plan_binding.rs",
+   "before": [
+    "100644",
+    "blob",
+    "52de63ccd37abb999964f92edb3b9684f66250ee"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "485d77e2aeff3a496831ed73381001f462aa89f0"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
   },
   {
    "path": "crates/runmat-analysis/execution/src/transport.rs",
@@ -404,6 +596,34 @@
    "reason": "5c7e770e75: re-exports the refusal record type. Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/assembly/nonlinear_solid/evaluation.rs",
+   "before": [
+    "100644",
+    "blob",
+    "287b9483ec097ff549c1841f45a82e2bc4548d05"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7aba3c9a92f2eff2203d56f028c1ea6f9830cf60"
+   ],
+   "reason": "1da212c3e1: the J2 element tangent is summed over its integration points before one global scatter (floating-point summation order inside the J2 plasticity path only)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/assembly/nonlinear_solid/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "039af1365ba67ef9425b8e08eb737f98ff359d6e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "60720a5e827d8d4e2b3f867e9dcab448b7862bc5"
+   ],
+   "reason": "1da212c3e1: the J2 element tangent is summed over its integration points before one global scatter (floating-point summation order inside the J2 plasticity path only)."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/assembly/solver_solid/energy.rs",
    "before": [
     "100644",
@@ -418,6 +638,162 @@
    "reason": "5c7e770e75: into_elastic_reuse returns the refusal with every refused element block. Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/contracts/digest_memo.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "08ede04bf28824cf0c0594a9b8a8f6b5730d94e4"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/contracts/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "672235ab1890e725e4dbe525cd8d21b4c20e303a"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "37bf164402980735d1fa53171b2e5e0972aba5fc"
+   ],
+   "reason": "8240597ac9: the per-mode buckling acceptance check moves to FeaBucklingRunResult::modes_accepted so runtime analysis/mod.rs keeps its reviewed size; 5f9a128cfc: a retained nonlinear block is profiled once per value (memoized; same profile); 7e298a6488: the runtime buckling quality classifier applies the solver's acceptance predicate instead of a second copy of the rule; 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/contracts/profile_memo.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "1c2e7d0f42b6785eac0d3f712e08dff39ac171d3"
+   ],
+   "reason": "5f9a128cfc: a retained nonlinear block is profiled once per value (memoized; same profile)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/buckling_result.rs",
+   "before": [
+    "100644",
+    "blob",
+    "59a1353f16cb8f4111f6f455c4b0ffc67a57e7e6"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "eed32025de8b03d226a65cf54435b1a39b306956"
+   ],
+   "reason": "d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/decode_reuse.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "2fcaa656a671a5afb6111b131c20290297dd934c"
+   ],
+   "reason": "8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7765c568820b9e2a9b3c31a1a4b6b2ae5226d725"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "df9481774cc8b249837634a3173aca1050bf745d"
+   ],
+   "reason": "8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/nonlinear_solid/artifact.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7cbed35448290f43d8b6570a6a699188ff88276c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2787138fef987344da1229ae95ea55348666377b"
+   ],
+   "reason": "fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content; 8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values); 5f9a128cfc: a retained nonlinear block is profiled once per value (memoized; same profile); 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/nonlinear_solid/fields.rs",
+   "before": [
+    "100644",
+    "blob",
+    "16e08efd925ad5c06176c36198ca33e7d394125d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "116efae49882cc8d873d020cfc6714d7d3e0ce19"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/nonlinear_solid/receipt.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c0d1db7e87a55c11fa48729ac2ffd28b0ffcc221"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "5309fa61b77740abf4df087f0df75e08f0b2f1e0"
+   ],
+   "reason": "95fb540582: rustfmt only; 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/nonlinear_solid/request.rs",
+   "before": [
+    "100644",
+    "blob",
+    "e106e70b477399b79b87e39ad94dc0c98a58b40b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "de7d4db3c5e34847d280bcb7962e2e2c2b162276"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/nonlinear_solid/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "40002a4c9f686179c93684a15f1a64bb0d984d7e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "14bc62e090b5632566b7c66cd366e09f529c5c55"
+   ],
+   "reason": "7f089aef57: rustfmt only; 1f647b5e1b: test corrections: the replay decode-count expectation and a substitute that really changes state content; fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content; 8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values); 5f9a128cfc: a retained nonlinear block is profiled once per value (memoized; same profile); 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/nonlinear_solid/workload.rs",
+   "before": [
+    "100644",
+    "blob",
+    "cac30bb1597338a8c4e321e5b5c149e26374ae9e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7914604e765175abad3ad40b03cefaaa746ce21a"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/execution/source_field_locations_tests.rs",
    "before": [
     "100644",
@@ -430,6 +806,58 @@
     "9e76684db8a12158b0b9fe5d9df24edde290bf64"
    ],
    "reason": "e20114c2c5 (fea/075-mode-outputs): mode-located study outputs check, run and can be assessed per mode; snapshots and run --json carry per-mode frequencies. Test code only."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/state.rs",
+   "before": [
+    "100644",
+    "blob",
+    "3962d24e62851eb9dc48931da74fc84b4f9d0622"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8b740c96b6abf6f3bb50b1e44211d21032ac25ca"
+   ],
+   "reason": "fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content; 8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values); 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/state/content_memo.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "4944ee5efd873c54a907a9556f8dd946b99d7cab"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/state/nonlinear.rs",
+   "before": [
+    "100644",
+    "blob",
+    "39546c929cbc03782b8b280a3750840c1a36375d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "ff8ab61a71716d53573b1da8c2e6bc38b8074f9d"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/execution/state/retention.rs",
+   "before": [
+    "100644",
+    "blob",
+    "52ad893419ddc936c92084777e9059889e68ed50"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2d1fecbd8b60bb9fac79568c4a78fe08af237a20"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
   },
   {
    "path": "crates/runmat-analysis/fea/src/execution/study_workloads.rs",
@@ -568,6 +996,34 @@
    "reason": "e20114c2c5 (fea/075-mode-outputs): mode-located study outputs check, run and can be assessed per mode; snapshots and run --json carry per-mode frequencies. The modal step skips re-evaluating mode-located outputs it already writes as run fields, and the backward-error run field takes the new backward_error quantity; no solver arithmetic changes."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/pipeline/nonlinear/recovery.rs",
+   "before": [
+    "100644",
+    "blob",
+    "9e0ea5a6beb5600dfe381019e7517af5b5c3999f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1c1fe8db5137b20d875618c8c7724b063cc7726c"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/pipeline/structural_buckling.rs",
+   "before": [
+    "100644",
+    "blob",
+    "0947582b807e0adeb506c230067ab2b2cfc35feb"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1535e9cef283afe83873bb7f3b34321963a1e80f"
+   ],
+   "reason": "7e298a6488: the runtime buckling quality classifier applies the solver's acceptance predicate instead of a second copy of the rule; d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs",
    "before": [
     "100644",
@@ -596,6 +1052,20 @@
    "reason": "19af5319a5: test code only - the calibration test measures the factorization path with an explicit Direct request."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/buckling.rs",
+   "before": [
+    "100644",
+    "blob",
+    "341772ae0dfe9591ff50ba1e1ed085ade1afcf21"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "16f793a0ee8e158c5ad01ec0179020d75c2dfe15"
+   ],
+   "reason": "d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/planning/resource/contract.rs",
    "before": [
     "100644",
@@ -610,6 +1080,20 @@
    "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/frequency/payload.rs",
+   "before": [
+    "100644",
+    "blob",
+    "ade19c8546a7c79923990c91130be67286f3a016"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "6a91535fe5a577abdb75fa5f02d5494758ba6b5f"
+   ],
+   "reason": "d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/planning/resource/mod.rs",
    "before": [
     "100644",
@@ -619,9 +1103,9 @@
    "after": [
     "100644",
     "blob",
-    "6aefbc93b04267f46ffe10321d7826d59e43abeb"
+    "aa38037241660c5f4f8f4c30ba6943ae611f7564"
    ],
-   "reason": "485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. Browser admission (one function used by check and Run), serial-host modal task acceptance and result import; native execution paths are unchanged. Then: a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+   "reason": "485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. Browser admission (one function used by check and Run), serial-host modal task acceptance and result import; native execution paths are unchanged. Then: a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected. Then: d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
   },
   {
    "path": "crates/runmat-analysis/fea/src/planning/resource/modal.rs",
@@ -646,6 +1130,20 @@
     "7b29c92127e6a54658a24a0fc1e1e62399a93d7f"
    ],
    "reason": "485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. A count-based modal memory estimate for the pre-Run check, sharing operator terms with the static estimate; it gates browser admission only and never changes a native plan."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/planning/resource/nonlinear_recovery.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7d8577e3539d2fb7cef1f2e60dd46d656a6eed8c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "db9ddb7005d005edcff5e188e999c3bb575e5532"
+   ],
+   "reason": "95fb540582: rustfmt only; 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
   },
   {
    "path": "crates/runmat-analysis/fea/src/planning/resource/preflight.rs",
@@ -804,6 +1302,20 @@
    "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/solve/buckling.rs",
+   "before": [
+    "100644",
+    "blob",
+    "823f59fdee8904b145553c8b6c1d5b22dd05f62a"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "80c1e90a938c37373b4b9f77437c6f4869716da1"
+   ],
+   "reason": "d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/solve/linear.rs",
    "before": [
     "100644",
@@ -858,6 +1370,90 @@
     "cc0d3cf0e63fc7c7caebcb64c524ff3a5d3ed8a2"
    ],
    "reason": "a53cde65a5, 84ed1b739c, 4051f3aa43 (fea/075-build2-final): the static elastic multigrid aggregates rigid-body modes (block size 3, node positions), checks solver-mesh node order before building them (scalar layout fallback with a warning on mismatch), and Auto static planning takes the elastic rigidity multigrid (AMG-CG) whenever its plan fits min(authored, machine) for admitted linear static Tet4/Tet10 solids, falling back to the proving factorization otherwise; RUNMAT_FEA_STATIC_SOLVE_PATH forces one path for comparisons. This changes the static numerical path, so authored-cli-physics and driver-recovery-physics are measured fresh on 4051f3aa43. runmat-circuit does not depend on runmat-analysis-fea; the airliner drawing compile runs no FEA solve or solve planning, so circuit-large-board-performance and cad-airliner-drawing-memory are unaffected."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/nonlinear/driver/block.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f34eba6a414cf473112efd518a2f6c2f355e092d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a7385380be86c73c1ccc6692f28075376b9d65f9"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/nonlinear/driver/continuation.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7ea7657b2c7ef71d493ed651f6880fc2964d92a0"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "dfc31bba9d6f7d7af51af73dcdde26842e8c55bd"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/nonlinear/driver/tests/blocks.rs",
+   "before": [
+    "100644",
+    "blob",
+    "039dba33710653f5454b03fc1cf8f54755ec59dc"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "9ab71339f1eda80f5cb4eb22854d83a34e4de5b5"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/nonlinear/driver/tests/blocks/yielded_substitution.rs",
+   "before": [
+    "100644",
+    "blob",
+    "c5bef69a028845cfb0e3c54f1e3fc8c7d6e9283c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f507fc67ce43eb9c4e12db826624f5e79cd14176"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/nonlinear/solid/advance.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6e37a1bcbf3cdc71aa3fa6c440b396e4d124e534"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "6a0353b4be1fbe89a709866bd9ed2ffdf624c61c"
+   ],
+   "reason": "1da212c3e1: the J2 element tangent is summed over its integration points before one global scatter (floating-point summation order inside the J2 plasticity path only)."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/solve/nonlinear/solid/equilibrium.rs",
+   "before": [
+    "100644",
+    "blob",
+    "8f1083592eb6d06d9a848c5024a619d74b26dda2"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "504b234b3d442405ccaa2b40de1ffc44df7ace20"
+   ],
+   "reason": "1da212c3e1: the J2 element tangent is summed over its integration points before one global scatter (floating-point summation order inside the J2 plasticity path only)."
   },
   {
    "path": "crates/runmat-analysis/fea/src/solve/nonlinear/solid/linear_correction.rs",
@@ -952,6 +1548,20 @@
     "45de4a00a3af849f8c3ed4eba8b85687832251f5"
    ],
    "reason": "418145bec9 (fea/075-thermomech-preload): thermal steady followed by a terminal thermomechanical preload (a thermal stress study) now plans and runs, locally and remotely, instead of being refused after meshing. Test code only."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "942bf2fb73df1bcd93e53824620741dea9f1adb4"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f7ce8a71593e7d8fee0c81f56cf4c40de402de64"
+   ],
+   "reason": "d30625bc08: a buckling mode is also accepted when its normwise backward error is within the rounding bound of its residual; modes carry backward_error and rounding_bound (buckling result schema 2); the payload bound counts canonical CBOR bytes."
   },
   {
    "path": "crates/runmat-analysis/language/Cargo.toml",
@@ -2510,6 +3120,20 @@
    "reason": "485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. Browser admission (one function used by check and Run), serial-host modal task acceptance and result import; native execution paths are unchanged."
   },
   {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/field_recovery/nonlinear.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2b86700869a898a736c7388b7cf711623da8e327"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "8bf2377147de58f709908b5a6d2584189aed5156"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
    "path": "crates/runmat-execution-runner-native/src/analysis_kernel/modal.rs",
    "before": [
     "100644",
@@ -2532,6 +3156,188 @@
     "468312f8d6ad95ce29ae4b0b5d6896d26c9583e9"
    ],
    "reason": "485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. Test code only."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block.rs",
+   "before": [
+    "100644",
+    "blob",
+    "303a6d3f89fb24830335cd85e652fcad03bfbe2f"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "faa6b0738a3a3b12aa2c73c0881a7fa3a109f07c"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "31d703224b31e6142b1a39bd4aaa6e0ecf867d29"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "72d6fbcfecb5fa59a0a47b3f91e183fc6700eadd"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/chain.rs",
+   "before": [
+    "100644",
+    "blob",
+    "3c084066c04da5db266d8417b0fdf7b8da81360b"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f3f9ba255d3f1341846c449e45bd184309521dce"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/coordinator.rs",
+   "before": [
+    "100644",
+    "blob",
+    "a9d6e31b91c6d552a5acb06476b997d2d76872e7"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "1537ea762d826fe1df85ebff7d9fb6e42c616d16"
+   ],
+   "reason": "95fb540582: rustfmt only; 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/durable.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2317be5622a1d731961a046790b104385837fe06"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "807364b3e4f10132013e94845212b3f7a69e52b4"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/durable/host_workspace.rs",
+   "before": [
+    "100644",
+    "blob",
+    "862b542b77a3ed604ea0dc0ec4a375bae0020206"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "a2da95b6fcafeaa869f7f697aaf55a670d081866"
+   ],
+   "reason": "1f647b5e1b: test corrections: the replay decode-count expectation and a substitute that really changes state content; fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/layered.rs",
+   "before": [
+    "100644",
+    "blob",
+    "46be0ecaeddd74b8557251ed4c77f71ad7ec70b1"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "ecf9682ca13ea6a0a50737d32974d3e4500625d9"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/layered/reference.rs",
+   "before": [
+    "100644",
+    "blob",
+    "6a96a841ac6a278d5882e5e7fe288d46d37d79ba"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "39f10eab881b5e52ef87b83b224f2d822add0de9"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/observations.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b09aee2b4ea300bf2b79b2653103165024514ef1"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "80253082a03d2fc0c1364aa1cbb6c1c2c6039eff"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/process.rs",
+   "before": [
+    "100644",
+    "blob",
+    "3a4dba829d4e659ba0bfb658719885883f21b21d"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "006ed868becde3a97f774d659d16c6d6a4db18fb"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/publication.rs",
+   "before": [
+    "100644",
+    "blob",
+    "0bd504e1f23ee786f7066955f2d3bc4ccce1184a"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "b063d49ac95f298ed1b979246290861e50c95509"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_kernel/nonlinear_block/tests/publication/shared_history.rs",
+   "before": [
+    "100644",
+    "blob",
+    "2efed8cb7af7af2cdf0f2d9624d48c697e39cd9c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "db35d839a2dd6e3b7ae73171d48887861048d178"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/src/analysis_nonlinear/source.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f01412e033a715905e9536cad725d4dd190bc351"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "36aa0a8a2ca43104e92593c0e0d1e50428b4c85e"
+   ],
+   "reason": "fc40eb03b5: a nonlinear handoff is fingerprinted and input payloads are profiled once per content; 8e66cb387c: a nonlinear study root is replayed once per source (memoized decode; same values); 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
   },
   {
    "path": "crates/runmat-execution-runner-native/src/analysis_placement/thermal.rs",
@@ -2982,6 +3788,20 @@
     "7c41a36855a7a83ad2dc30dd1654e2858ac5f84a"
    ],
    "reason": "04a8139af3 (fea/075-example-contract-limits-b2, from 2b5f98e2ac): program-carrying execution roots decode their base64 executable and retained program units with a bound derived from the 256 MiB executable-unit limit instead of an identifier-sized string limit. Test code only."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/tests/analysis_process_conformance/nonlinear.rs",
+   "before": [
+    "100644",
+    "blob",
+    "23baa370b8d0a453fefd7530fc09440d65025f22"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "dd816660ab6d9bd956261fd9dc970bbe7647a310"
+   ],
+   "reason": "95fb540582: rustfmt only; 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
   },
   {
    "path": "crates/runmat-execution-runner-native/tests/analysis_process_conformance/result_transaction.rs",
@@ -5669,9 +6489,37 @@
    "after": [
     "100644",
     "blob",
-    "5834254db0873dbe90ae2a6af324ce6330eb5225"
+    "24d99119c4cd0dde13d17194c91b79b1946ffbde"
    ],
-   "reason": "64e711c6a6: re-exports lexically_normalized; no behavior change. Then: 7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. New read-only result queries over stored fields and meshes, their contracts and the wasm host methods, plus a mesh loader that reads through the result store; no solve, mesh or stored-result change. Then: 485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. Browser admission (one function used by check and Run), serial-host modal task acceptance and result import; native execution paths are unchanged. Then: 1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged."
+   "reason": "64e711c6a6: re-exports lexically_normalized; no behavior change. Then: 7e76b5dbcc (fea/075-results-probe e67b6b589e merged with design/075-fea-probe 2a81e27e76): read-only fea.results_probe and fea.results_extrema operations, a result-store mesh loader, and field-scene face-pick metadata. New read-only result queries over stored fields and meshes, their contracts and the wasm host methods, plus a mesh loader that reads through the result store; no solve, mesh or stored-result change. Then: 485c7e38aa (fea/075-browser-modal): the browser runtime solves standalone structural modal studies with the same kernel as native. Browser admission (one function used by check and Run), serial-host modal task acceptance and result import; native execution paths are unchanged. Then: 1a4dab98dd: pure module-size moves and re-exports in runtime analysis; no behaviour change and no new public items. Assembly, meshing, solver numerics and outputs are unchanged. Then: 8240597ac9: the per-mode buckling acceptance check moves to FeaBucklingRunResult::modes_accepted so runtime analysis/mod.rs keeps its reviewed size; 7e298a6488: the runtime buckling quality classifier applies the solver's acceptance predicate instead of a second copy of the rule."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/nonlinear_study_publication/admission.rs",
+   "before": [
+    "100644",
+    "blob",
+    "3b9c9c2c4cff9cc7a281b46d99830b629caa93c0"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "00705922423fc5e7e8e409d5fe6b5a3519dff13a"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-runtime/src/analysis/nonlinear_study_publication/materialization.rs",
+   "before": [
+    "100644",
+    "blob",
+    "7d00cd9fcd0e21964ba4b4e9b6fb5ab3c3103724"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "0523c01995192118348182eaf4044e690de8a65a"
+   ],
+   "reason": "758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
   },
   {
    "path": "crates/runmat-runtime/src/analysis/operations/extrema.rs",
@@ -6790,7 +7638,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-5e9d619ea8.json",
    "sha256": "19a77d1fc8911d425c87cb5f41ef7f09b09ac8319b81cb1d35b1a30a5f2908fb"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-7f089aef57.json",
+   "sha256": "ff7a3cbec330784cf320ff2c1ed64f46a44909bf6d6d9d2f711a4dfadbdeff41"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand. Also conserved across 56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 3ee2866be9..a6da48467a. Part import of STEP files now reads bytes through the RunMat filesystem (any letter case), keyed by content digest, and an imported body keeps exactly the faces its file gives it: op 22 skips same-domain unification for imports. That changes topology (more faces, different indices) for .part STEP imports whose same-surface faces used to merge. There's also a geometry asset cache and an import deadline. None of the qualified cohorts imports a STEP file. typed_fea_geometry_cli, the driver_replacement_tests and runtime_scale have no STEP input. cad_airliner_drawing compiles the text-defined airliner parts (aircraft_text::files()) with no .step/.stp, so the wasm host's step_imports map is empty as before. The topology change does affect runmat-examples studies whose .part imports STEP; the final 0.7.5 fresh re-measure and example checks cover those. The measurements on 1dd596831d stand. Also conserved across f2ff47e61f..ceb74be6d4. Local FEA runs no longer take a server lease: with no installed host the runtime grants an unlimited local budget (LocalFeaRunAdmission). Touched code is fea_run_admission, runmat-fea-admission-native, the AOT runtime's admission choice and the CLI. Budget and granted ops are read only by admission and the fea_delegation/fea_proxy ledgers; runmat-analysis meshing, resource planning and solvers do not read them, and allocated CPU is None as before. The cohorts (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) produce the same physics inputs; only admission errors and messages differ. The measurements on 1dd596831d stand. Also conserved across 581667057f..5fdded38d9. Mesher fixes for the landing heroes. Hole alignment acts only on periodic faces whose inner loops were lifted into another period copy (which failed before); the sizing index, segment chunks and UV-bounds cache return bit-identical values to the code they replace; the rest is logging. runmat mesh solver-mesh cbor sha256 is byte-identical base vs tip for tuning-fork tet10 (6723/11038), pin-fin tet4 (10392/2176) and manifold-oil tet4 (158692/29148). Algorithm-conformance set 1185 passed; fmt, clippy --no-deps -D warnings, geometry-io, native and CLI tests pass; FEA clippy debt conserved (179 sites). The cohorts' meshes are unchanged, so the measurements on 1dd596831d stand. Also conserved across aaa76b9cbf..ad3b25e8c0. Adds the fluid_volume part feature: the cavity enclosed by solids and caps as a body with named ports and wetted walls (OCCT op 49). No qualified cohort declares fluid_volume. The only change to existing behaviour is the export name of a part with exactly one output and no label (now the output's name, as documented); no cohort selects a body by such a name, and geometry, meshes and solver inputs are unchanged. Checks: runtime smoke, cad-wasm, design-tools, clippy, FEA lint debt conserved, architecture check, runmat check of the fixture 0 errors. The measurements on 1dd596831d stand. Also conserved across 1199fb1f18..a893b6a1d8. Study STEP bytes are made deterministic across repeated writes in one process by renumbering assembly occurrence ids in file order (the Model view refused 'geometry changed after checking' on a second write). Receipts record inputs and measured physics, not study STEP bytes; occurrence ids carry no geometry or naming, so the cohorts' geometry, meshes and solves are unchanged. The measurements on 1dd596831d stand. Also conserved across 75d5475924..418145bec9. Adds the thermal stress study (thermal steady then a terminal thermomechanical preload) in planning, execution, the native runner, the runtime and the remote exact-study root. No solver kernel or numerical path changes; existing thermal-prestress consumer chains are unchanged. The driver-recovery-physics thermal matrix gains a ThermalStress branch alongside its unchanged cases; it passed (10 cases) on 1199fb1f18 plus this change, and the final fresh 0.7.5 measurement covers it. Checks: native thermal lib tests 29 passed; fea_snapshot_cli thermomechanical_preload and check_cli thermal_prestress (release) pass; clippy --no-deps -D warnings and fmt clean; FEA lint debt conserved. The measurements on 1dd596831d stand for every measured case. Also conserved across e0829cc4fc..b5750c09bd. Meshing speed only: concurrent partitions under memory shares, merged in fixed order, plus exact memoization and replay inside surface refinement. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Solver allocation is unchanged. Checks: fmt, clippy --no-deps -D warnings on the meshing crates and runner-native, meshing lib tests, runner-native lib (469 passed), algorithm-conformance set. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand. Also conserved across e000de0cb4..630dbbbc3c. Tetrahedralization only (runmat-meshing-tetrahedron): an unrepresentable in-place temporary-segment split declines instead of failing; facet recovery skips a canonical rebuild that must decline; exact grading-rewrite skips. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Six-crate meshing conformance set 1194 passed; full tetrahedron lib tests 627 passed; fmt and clippy --no-deps -D warnings clean. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand. Also conserved across c38805f536..778c8cc39d. Study-editor .fea edits plus a multi-id persistent-id region selector. No solver, mesher or compiler-lowering change. Region resolution of a one-id selector is unchanged; the selector is excluded from geometry digests and GeometryDefinitionRef, and no qualified cohort (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) selects by persistent id. The measurements on 1dd596831d stand. Also conserved across 7b80176a6c..82c3f79a2e. runmat-filesystem workspace transactions gain an async local route for browser providers; the cloud and native paths are unchanged and results are byte-for-byte what the solver produces. runmat-filesystem lib and integration tests pass (229 plus suites), clippy native clean; the wasm test compiles. No cohort runs in a browser workspace. The measurements on 1dd596831d stand. Also conserved across 32fb6d71d7..e20114c2c5. Mode-located outputs and per-mode assessments. No solver arithmetic, mesher or numerical path changes; the arm study's first mode is unchanged at 533.05 Hz, fork and prestress run as before. The stored run record format version moves because modal.backward_error's quantity label changed (identical values); no cohort test pins that label or format. Checks: runtime analysis lib 489 passed; check_run_parity, check_cli, fea_snapshot_cli mode tests pass; clippy --no-deps -D warnings clean on core, language, runtime, runmat; FEA lint debt conserved; docs-lint 0 errors. The measurements on 1dd596831d stand. Also conserved across 6ec3f293dd..d7f72ef998. Security hardening of design imports (closed import set, no filesystem fallback inside a host scope, STEP external references refused). Geometry from passed imports is unchanged and no qualified cohort imports STEP through a part, so the cohorts' inputs to meshing and solving are unchanged. The measurements on 1dd596831d stand. Also conserved across 4af5224588..6c9f565d0f. runmat-meshing-tetrahedron facet recovery speedups that return identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026). Six-crate meshing conformance 1196 passed; fmt and clippy clean. The measurements on 1dd596831d stand. Also conserved across fcc9dea2c8..747923eb10. Security: STEP external references refused in the runtime import as in the design kernel. All 65 tracked STEP files import with identical fingerprints before and after; geometry-io lib 131, runtime geometry 123 and analysis::source 28 tests pass; fmt and clippy clean. The cohorts' geometry is unchanged, so the measurements on 1dd596831d stand. Also conserved across 58380e571c..7e76b5dbcc. Results probe and extrema (read-only queries over stored runs), the result-store mesh loader, and field-scene pick metadata. No solver, mesher or stored-result change; von Mises reduction is shared, not altered. Checks: runtime analysis::operations probe/extrema tests, occt-native end-to-end result-transaction test (local and transaction providers), clippy --no-deps -D warnings on runtime and runner-native, TS generator check and tsc. The measurements on 1dd596831d stand. Also conserved across a85e072ccc..35ce0c16c5. runmat-meshing-tetrahedron facet-recovery speedup with identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026); meshing conformance 1198 passed; fmt and clippy clean. The measurements on 1dd596831d stand. Also conserved across 090e1815d9..0f98a8e5d1. Solver mesh reads route through the result store for store-root paths, so cloud-project results reopen; local behaviour is unchanged. Checks: runtime clippy -D warnings, runner-native clippy (occt-native), result-transaction e2e (local and transaction providers, including field scene and field extrema), runtime analysis lib tests. No contract types changed. The measurements on 1dd596831d stand. Also conserved across 4d198d2214..4e0d7d7db9. rustfmt of one test file; no code change. Also conserved across ddd8b2c953..c6f7b87b68 (merge with 5b49d7b83c). The only changed scientific input is the generated part.tmLanguage.json highlighter grammar, regenerated from the compiler registries to add fluid_volume. It is editor syntax highlighting data; no compiler, solver or mesher reads it. The measurements on 1dd596831d stand. Also conserved across ffb5bf6acb..485c7e38aa. Browser structural modal: shared admission, the native modal kernel moved into the shared serial kernel unchanged, a check-time modal estimate, and serial-host modal execution. Native modal results are unchanged (identical frequencies native vs browser on the same mesh and path). Checks: fmt, clippy -D warnings on core, analysis-execution, runner-native and runtime, FEA lint debt conserved, wasm32 check, modal comparison test, build:types clean. The measurements on 1dd596831d stand. Also conserved across de911108e3..04a8139af3. Lets studies whose compiled programs exceed 48 KiB (cantilever-impact's signal generator) decode; contract decode bounds only. Checks: fmt, clippy -D warnings on runmat-execution, analysis-execution, runner-native; runmat-execution lib; fea response_spectrum; runner-native structural_study_root. The measurements on 1dd596831d stand. Also conserved across 8cfb37f06f..4051f3aa43. Build-2 final: tet refinement rejections planned before apply (6a826475d8; reference meshes byte-identical), interior seeding on a sizing octree before tet quality refinement (4132ca5aec; changes some tet meshes), and the elastic rigidity multigrid with rigid-body modes as the default static solver path for admitted linear static solids (a53cde65a5, 84ed1b739c, 4051f3aa43; decision nallana 2026-12-11). Mesher and numerical path changes, so authored-cli-physics and driver-recovery-physics are re-measured fresh on 4051f3aa43 (linux-x86_64, design-073-numerics) and their receipts carry no conservation. This review conserves circuit-large-board-performance and cad-airliner-drawing-memory only: runmat-circuit depends on neither runmat-analysis-fea nor runmat-meshing-tetrahedron, and the airliner drawing compile in runmat-geometry-wasm-host runs no FEA solve, solve planning or tet refinement. The measurements of these two cohorts on 1dd596831d stand. Also conserved across 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand. Also conserved across 2fb38b4c91..5e9d619ea8. When the automatic linear-static path's elastic rigidity proof refuses element blocks, the solve now falls back to the proving direct factorization within the same memory ceiling (min of host budget and an admitted pool reservation) instead of refusing the study (nallana: never refuse a study we can solve). Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on 1dd596831d across e821028aa3. e821028aa3 (two files, +11/-5): crates/runmat-runtime/src/context/matlab_project.rs passes a selected MATLAB Project inspection's RootFolder through runmat_filesystem::ordinary_host_path, a pure text function that only rewrites paths carrying the Windows verbatim \\\\?\\ prefix and returns every other path unchanged; on the Linux and macOS hosts the cohorts were measured on, the RootFolder text is identical. Its unit test compares against the same ordinary spelling. crates/runmat-cli/tests/test_command.rs adds the run's output to one assertion message in a buildtool CLI test that is in no cohort's measured binary. No cohort test, example or script in the scientific inputs uses buildtool, a build Plan or a MATLAB Project (git grep over crates/runmat/tests, docs/simulation/examples, verification and scripts/qualification). The fresh measurements on 1dd596831d stand. Also conserved across 585cb363df..b50bba1092 (five commits, 13 measured inputs). Admission (cb7cfc500c): a lease the server refuses with Forbidden now maps to FeaRunDenied::OrganizationForbidden instead of LicenseInvalid, and login drops a saved organization the sign-in is not a member of; every cohort run is admitted by its local admission fixture, so no measured path reaches either change. Tet10 shape floor (06b4503fa9): assembly_minimum_scaled_jacobian now derives its cached floor inside UsageContext::run_detached. The bisection's values do not depend on the ledger when the ledger admits the charge or none is installed; a refusing ledger used to pin the floor at 1.0, which makes any real Tet10 volume fail its shape target, and every receipt run that meshed Tet10 passed, so every measured floor was the admitted one and the meshes are unchanged. No cohort asserts usage totals. FEA source root (da0cce06ed, 2afba79f36): only the branch with no project handoff changes. Every authored-cli-physics case writes runmat.toml and runs `runmat run src/main.fea` from the project folder, and the CLI resolves that project and installs its handoff (runmat-cli commands/fea/source.rs), so the measured source roots are unchanged; the other cohorts do not load .fea sources through the session. OCCT pin (b50bba1092): the measurement CLIs already linked static OCCT 7.8.1; the only measured input it changes is the action-matrix README. The remaining inputs are tests outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across c2443a5fcf (one file, +7): crates/runmat-geometry/io/build.rs now prints cargo:rerun-if-changed for <occt_include>/Standard_Version.hxx in every link mode, right after occt_paths(). Before, only the is_occt_78 check printed it, and a dylib build skipped that check. The line tells cargo when to rerun the build script. It changes no compiled source, compiler flag, define, library or link order. The receipt CLIs were static builds of the bundled OCCT 7.8.1, where the header was already tracked. The fresh measurements on 1dd596831d stand. Also conserved across 3c4e26c0c7 (one file): symmetry_residual in crates/runmat-analysis/fea/src/pipeline/structural_linearization.rs now visits the stored entries of the square geometric stiffness and compares each with its transpose. Before, it read every pair at or above the diagonal with RealSparseMatrix::get. The value is identical. A pair with neither entry stored gives |0 - 0| = 0, and the fold starts at 0. The sparse pattern refuses rows whose columns are not strictly increasing, so each stored entry is unique and values[entry] equals get(row, column). |a_ij - a_ji| is symmetric, so visiting a stored pair from either side gives the same term as the upper-triangle sweep. f64::max is order-independent and drops a NaN term against the non-NaN accumulator in both versions. The published maximum_symmetry_residual and the identity check in validate therefore see the same number. The new unit test compares against the dense definition and is outside every cohort's binary. The fresh measurements on 1dd596831d stand. Also conserved across e8475572df (three OCCT bridge files, 15 lines each way): identifier renames only. exact_extend.cc local far -> far_edge, exact_field.cc local near -> nearest, exact_offset_faces.cc Round field and a local far -> opposite (the Round aggregate is still initialized by position), plus one comment. No other identifier named near or far remains, and the new names clash with nothing in scope. The renames change no operation, argument or order, so the compiled bridge behaves the same; they let the files compile under windows.h's empty near/far macros. The fresh measurements on 1dd596831d stand. Also conserved across 75558274f9 (order_elevation/jacobian.rs, 17 lines in, 6 out, plus one test): shared_element_rule now maps Tet10ElementInvalidity::Accounting to an Accounting failure; every other invalidity is still an InvalidMesh failure with the same text. certify_indices counts only InvalidMesh failures from the shared rule as invalid elements and returns any other failure, as it already did for the Jacobian certificate. validate_elements keeps the failure kind, so the patch, relocation and node optimizers now see Accounting for a refused charge and stop; before, they took it as a rejected move. Geometry validity, element order and charged work are unchanged. The new path runs only when the run's ledger refuses the shared rule's work. A refusal is BudgetExceeded or MoreGrantRequired (or GrantUnavailable on hosted runs). Completed work only grows, and the solve that follows meshing needs far more than one element check, so a receipt run that met a refusal during order elevation would have failed at its cap later. Every receipt passed, so no receipt run took this path. MESH-SWEEP.md (2026-12-09) agrees: 14 studies meshed on both 585cb363df and da0cce06ed with identical digests, elements and nodes; the only differing pair, arm_landing and arm_modal under a 1e12 cap, is this accounting defect. The fresh measurements on 1dd596831d stand. Also conserved across de88f435f6..203145a019, four commits. 64e711c6a6: runmat-core fea_source.rs rooted_request resolves `.` and `..` with runmat_runtime::analysis::lexically_normalized (made pub; body unchanged). rooted_request runs only in source_identity's no-project-handoff branch. Every authored-cli case writes runmat.toml and the CLI installs the project handoff, so no receipt run reaches it (as for 2afba79f36). lexically_normalized drops `.` and folds `..` only into a preceding normal component, so root and prefix stay. The admission outage test now expects OrganizationForbidden for a 403 org.forbidden (test only). dc85d8c2c2: five docs fragments and the docs_snippets test only. b18bc71515: one doc comment on rooted_request. 203145a019: release 0.7.4. Every workspace Cargo.toml and Cargo.lock change is a 0.7.3 -> 0.7.4 version line (checked: no other +/- lines), plus bindings/ts version, both docs ledgers' release field and the CHANGELOG. No code or solver input changes. The fresh measurements on 1dd596831d stand. Also conserved across 56b9196ec4..7357679937, 13 commits. Ten are changelog, docs, CI-runner, release-workflow and validation-page commits that touch no scientific input. 2e54b9a0bd and eb3894b65c rename RML to EML. After mapping RML/EML, rml/eml and both full names to one token, every +/- line pair in the changed inputs matches, so the edits are prose, doc-link paths, golden keys, a test file name and temp-folder prefixes. 7357679937 has runmat-lsp check_study capture current_provider() and pin_thread_provider() on its spawn_blocking thread, plus a test. That is editor diagnostics only; no CLI check, run or solve path calls it. No numeric, solver, mesh or result-identity change. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 8ce5898adc..28af88017c (one commit). Adds coolant property tables and a fluid_state lookup, docs, a guide and a changelog entry. It removes MaterialCategory::Fluid, whose catalog list was empty, so no solid material, lookup result or validation changes. No qualified cohort or solver path calls the new fluid module. The docs changes are outside docs/simulation/examples, the only docs input root. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 58f11a441d..ba2a3f5f6e: d5ea7fca23 plus a changelog entry. STEP names that are empty or NONE become absent; an unnamed solid's region reads 'Body N' instead of 'Solid'; the viewer labels repeated body names 'Name (k)', while region names stay as authored. No geometry, mesh, unit or solver code changes. None of the qualified cohorts reads STEP entity names or the 'Solid' label. typed_fea_geometry_cli, the driver_replacement_tests, runtime_scale and cad_airliner_drawing contain no STEP input, no 'Solid' and no NONE (grep), and no .fea/.part in docs/simulation/examples or runmat-examples selects 'Solid'. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across a305e33e07..803decc0ee (one commit). Reverts the coolant catalog of 28af88017c: runmat-types materials files return to their pre-28af88017c state, and the docs guide is rewritten so the user writes a cited coolant .module. No solid material, solver or receipt path changes; the conserved inputs return to the state accepted at 8ce5898adc for these files. The fresh measurements on 1dd596831d stand; the final 0.7.5 hash gets a fresh re-measure. Also conserved across 3ee2866be9..a6da48467a. Part import of STEP files now reads bytes through the RunMat filesystem (any letter case), keyed by content digest, and an imported body keeps exactly the faces its file gives it: op 22 skips same-domain unification for imports. That changes topology (more faces, different indices) for .part STEP imports whose same-surface faces used to merge. There's also a geometry asset cache and an import deadline. None of the qualified cohorts imports a STEP file. typed_fea_geometry_cli, the driver_replacement_tests and runtime_scale have no STEP input. cad_airliner_drawing compiles the text-defined airliner parts (aircraft_text::files()) with no .step/.stp, so the wasm host's step_imports map is empty as before. The topology change does affect runmat-examples studies whose .part imports STEP; the final 0.7.5 fresh re-measure and example checks cover those. The measurements on 1dd596831d stand. Also conserved across f2ff47e61f..ceb74be6d4. Local FEA runs no longer take a server lease: with no installed host the runtime grants an unlimited local budget (LocalFeaRunAdmission). Touched code is fea_run_admission, runmat-fea-admission-native, the AOT runtime's admission choice and the CLI. Budget and granted ops are read only by admission and the fea_delegation/fea_proxy ledgers; runmat-analysis meshing, resource planning and solvers do not read them, and allocated CPU is None as before. The cohorts (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) produce the same physics inputs; only admission errors and messages differ. The measurements on 1dd596831d stand. Also conserved across 581667057f..5fdded38d9. Mesher fixes for the landing heroes. Hole alignment acts only on periodic faces whose inner loops were lifted into another period copy (which failed before); the sizing index, segment chunks and UV-bounds cache return bit-identical values to the code they replace; the rest is logging. runmat mesh solver-mesh cbor sha256 is byte-identical base vs tip for tuning-fork tet10 (6723/11038), pin-fin tet4 (10392/2176) and manifold-oil tet4 (158692/29148). Algorithm-conformance set 1185 passed; fmt, clippy --no-deps -D warnings, geometry-io, native and CLI tests pass; FEA clippy debt conserved (179 sites). The cohorts' meshes are unchanged, so the measurements on 1dd596831d stand. Also conserved across aaa76b9cbf..ad3b25e8c0. Adds the fluid_volume part feature: the cavity enclosed by solids and caps as a body with named ports and wetted walls (OCCT op 49). No qualified cohort declares fluid_volume. The only change to existing behaviour is the export name of a part with exactly one output and no label (now the output's name, as documented); no cohort selects a body by such a name, and geometry, meshes and solver inputs are unchanged. Checks: runtime smoke, cad-wasm, design-tools, clippy, FEA lint debt conserved, architecture check, runmat check of the fixture 0 errors. The measurements on 1dd596831d stand. Also conserved across 1199fb1f18..a893b6a1d8. Study STEP bytes are made deterministic across repeated writes in one process by renumbering assembly occurrence ids in file order (the Model view refused 'geometry changed after checking' on a second write). Receipts record inputs and measured physics, not study STEP bytes; occurrence ids carry no geometry or naming, so the cohorts' geometry, meshes and solves are unchanged. The measurements on 1dd596831d stand. Also conserved across 75d5475924..418145bec9. Adds the thermal stress study (thermal steady then a terminal thermomechanical preload) in planning, execution, the native runner, the runtime and the remote exact-study root. No solver kernel or numerical path changes; existing thermal-prestress consumer chains are unchanged. The driver-recovery-physics thermal matrix gains a ThermalStress branch alongside its unchanged cases; it passed (10 cases) on 1199fb1f18 plus this change, and the final fresh 0.7.5 measurement covers it. Checks: native thermal lib tests 29 passed; fea_snapshot_cli thermomechanical_preload and check_cli thermal_prestress (release) pass; clippy --no-deps -D warnings and fmt clean; FEA lint debt conserved. The measurements on 1dd596831d stand for every measured case. Also conserved across e0829cc4fc..b5750c09bd. Meshing speed only: concurrent partitions under memory shares, merged in fixed order, plus exact memoization and replay inside surface refinement. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Solver allocation is unchanged. Checks: fmt, clippy --no-deps -D warnings on the meshing crates and runner-native, meshing lib tests, runner-native lib (469 passed), algorithm-conformance set. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand. Also conserved across e000de0cb4..630dbbbc3c. Tetrahedralization only (runmat-meshing-tetrahedron): an unrepresentable in-place temporary-segment split declines instead of failing; facet recovery skips a canonical rebuild that must decline; exact grading-rewrite skips. runmat mesh solver-mesh cbor sha256 is byte-identical before and after for tuning-fork tet10 (1aecad2c\u2026), pin-fin tet4 (e77e0c36\u2026) and manifold-oil tet4 (0c7ea156\u2026). Six-crate meshing conformance set 1194 passed; full tetrahedron lib tests 627 passed; fmt and clippy --no-deps -D warnings clean. The cohorts' meshes and solves are unchanged, so the measurements on 1dd596831d stand. Also conserved across c38805f536..778c8cc39d. Study-editor .fea edits plus a multi-id persistent-id region selector. No solver, mesher or compiler-lowering change. Region resolution of a one-id selector is unchanged; the selector is excluded from geometry digests and GeometryDefinitionRef, and no qualified cohort (typed_fea_geometry_cli, driver_replacement_tests, runtime_scale, cad_airliner_drawing) selects by persistent id. The measurements on 1dd596831d stand. Also conserved across 7b80176a6c..82c3f79a2e. runmat-filesystem workspace transactions gain an async local route for browser providers; the cloud and native paths are unchanged and results are byte-for-byte what the solver produces. runmat-filesystem lib and integration tests pass (229 plus suites), clippy native clean; the wasm test compiles. No cohort runs in a browser workspace. The measurements on 1dd596831d stand. Also conserved across 32fb6d71d7..e20114c2c5. Mode-located outputs and per-mode assessments. No solver arithmetic, mesher or numerical path changes; the arm study's first mode is unchanged at 533.05 Hz, fork and prestress run as before. The stored run record format version moves because modal.backward_error's quantity label changed (identical values); no cohort test pins that label or format. Checks: runtime analysis lib 489 passed; check_run_parity, check_cli, fea_snapshot_cli mode tests pass; clippy --no-deps -D warnings clean on core, language, runtime, runmat; FEA lint debt conserved; docs-lint 0 errors. The measurements on 1dd596831d stand. Also conserved across 6ec3f293dd..d7f72ef998. Security hardening of design imports (closed import set, no filesystem fallback inside a host scope, STEP external references refused). Geometry from passed imports is unchanged and no qualified cohort imports STEP through a part, so the cohorts' inputs to meshing and solving are unchanged. The measurements on 1dd596831d stand. Also conserved across 4af5224588..6c9f565d0f. runmat-meshing-tetrahedron facet recovery speedups that return identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026). Six-crate meshing conformance 1196 passed; fmt and clippy clean. The measurements on 1dd596831d stand. Also conserved across fcc9dea2c8..747923eb10. Security: STEP external references refused in the runtime import as in the design kernel. All 65 tracked STEP files import with identical fingerprints before and after; geometry-io lib 131, runtime geometry 123 and analysis::source 28 tests pass; fmt and clippy clean. The cohorts' geometry is unchanged, so the measurements on 1dd596831d stand. Also conserved across 58380e571c..7e76b5dbcc. Results probe and extrema (read-only queries over stored runs), the result-store mesh loader, and field-scene pick metadata. No solver, mesher or stored-result change; von Mises reduction is shared, not altered. Checks: runtime analysis::operations probe/extrema tests, occt-native end-to-end result-transaction test (local and transaction providers), clippy --no-deps -D warnings on runtime and runner-native, TS generator check and tsc. The measurements on 1dd596831d stand. Also conserved across a85e072ccc..35ce0c16c5. runmat-meshing-tetrahedron facet-recovery speedup with identical results. Reference meshes byte-identical (tuning-fork 1aecad2c\u2026, pin-fin e77e0c36\u2026, manifold-oil 0c7ea156\u2026); meshing conformance 1198 passed; fmt and clippy clean. The measurements on 1dd596831d stand. Also conserved across 090e1815d9..0f98a8e5d1. Solver mesh reads route through the result store for store-root paths, so cloud-project results reopen; local behaviour is unchanged. Checks: runtime clippy -D warnings, runner-native clippy (occt-native), result-transaction e2e (local and transaction providers, including field scene and field extrema), runtime analysis lib tests. No contract types changed. The measurements on 1dd596831d stand. Also conserved across 4d198d2214..4e0d7d7db9. rustfmt of one test file; no code change. Also conserved across ddd8b2c953..c6f7b87b68 (merge with 5b49d7b83c). The only changed scientific input is the generated part.tmLanguage.json highlighter grammar, regenerated from the compiler registries to add fluid_volume. It is editor syntax highlighting data; no compiler, solver or mesher reads it. The measurements on 1dd596831d stand. Also conserved across ffb5bf6acb..485c7e38aa. Browser structural modal: shared admission, the native modal kernel moved into the shared serial kernel unchanged, a check-time modal estimate, and serial-host modal execution. Native modal results are unchanged (identical frequencies native vs browser on the same mesh and path). Checks: fmt, clippy -D warnings on core, analysis-execution, runner-native and runtime, FEA lint debt conserved, wasm32 check, modal comparison test, build:types clean. The measurements on 1dd596831d stand. Also conserved across de911108e3..04a8139af3. Lets studies whose compiled programs exceed 48 KiB (cantilever-impact's signal generator) decode; contract decode bounds only. Checks: fmt, clippy -D warnings on runmat-execution, analysis-execution, runner-native; runmat-execution lib; fea response_spectrum; runner-native structural_study_root. The measurements on 1dd596831d stand. Also conserved across 8cfb37f06f..4051f3aa43. Build-2 final: tet refinement rejections planned before apply (6a826475d8; reference meshes byte-identical), interior seeding on a sizing octree before tet quality refinement (4132ca5aec; changes some tet meshes), and the elastic rigidity multigrid with rigid-body modes as the default static solver path for admitted linear static solids (a53cde65a5, 84ed1b739c, 4051f3aa43; decision nallana 2026-12-11). Mesher and numerical path changes, so authored-cli-physics and driver-recovery-physics are re-measured fresh on 4051f3aa43 (linux-x86_64, design-073-numerics) and their receipts carry no conservation. This review conserves circuit-large-board-performance and cad-airliner-drawing-memory only: runmat-circuit depends on neither runmat-analysis-fea nor runmat-meshing-tetrahedron, and the airliner drawing compile in runmat-geometry-wasm-host runs no FEA solve, solve planning or tet refinement. The measurements of these two cohorts on 1dd596831d stand. Also conserved across 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand. Also conserved across 2fb38b4c91..5e9d619ea8. When the automatic linear-static path's elastic rigidity proof refuses element blocks, the solve now falls back to the proving direct factorization within the same memory ceiling (min of host budget and an admitted pool reservation) instead of refusing the study (nallana: never refuse a study we can solve). Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand. Also conserved across 953c6c6d33..7f089aef57. Nonlinear solver work from the example-solver-defects lane: J2 tangent assembly order, memoized nonlinear replay/profiling/digests, handoff fingerprints, and buckling acceptance of backward-stable modes at the rounding floor with the runtime classifier sharing the solver's predicate (buckling result schema 2 adds per-mode backward error and rounding bound). Cohort outcomes are unchanged. Evidence at the stack tip's code (70ac15a3d2, identical code tree): both cohort commands rerun on design-073-numerics, the cohort machine: authored-cli-physics 12 passed, 0 failed (log sha256 59bf9fd1815d\u2026); driver-recovery-physics, whose thermal-preload branch runs a structural buckling study, 18 passed, 0 failed (log sha256 a623aef135e7\u2026), matching the 4051f3aa43 receipts (12 and 18 passed). No cohort exercises J2 plasticity."
 }
