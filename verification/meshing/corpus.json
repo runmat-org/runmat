@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "corpus_revision": 9,
+  "corpus_revision": 10,
   "fixture_root": "crates/runmat-geometry/io/tests/fixtures",
   "entries": [
     {
@@ -542,6 +542,18 @@
       "features": ["thin-walls", "bores", "solid"],
       "expected": { "outcome": "success", "topology": "one solid of three 3 mm plates: a 15 x 8 mm mount with two 2.2 mm bores, a 20 x 17.9 mm web and a 26 x 26 mm camera plate with four 2.2 mm bores", "mass_properties": "preview volume, area and wall and bore spectrum asserted by imported_previews_measure_volume_walls_and_bores", "regions": 1, "mesh_error_bounds": "preview-measure witness; volume-meshing error bounds are unmeasured" },
       "test": { "source": "crates/runmat-geometry/io/tests/preview_measure.rs", "name": "imported_previews_measure_volume_walls_and_bores" }
+    },
+    {
+      "id": "placeholder-names-assembly",
+      "path": "placeholder_names_assembly.step",
+      "sha256": "808cdda8a52d53a8ae07ed255e7fccb4b7c5c0052f9aacfe528a8cd6b5de2c3e",
+      "tier": "small",
+      "format": "step",
+      "supported_input": true,
+      "provenance": { "origin": "repository-authored assembly fixture written by fixtures/generate_placeholder_names_assembly.cc", "exporter": "Open CASCADE STEP processor", "exporter_version": "7.8", "license": "RunMat repository license" },
+      "features": ["assembly", "instances", "placeholder-names", "disconnected-bodies"],
+      "expected": { "outcome": "success", "topology": "4 bodies (two 10 mm cubes named NONE and product Pin placed twice), 4 solids, 24 faces; every face and component is named NONE", "mass_properties": "cubes 1000 mm^3 each with centroid (5,5,5) mm, Pin 64 mm^3 with centroid (2,2,2) mm, in definition coordinates", "regions": 4, "mesh_error_bounds": "resolved request bounds" },
+      "test": { "source": "crates/runmat-geometry/io/tests/step_placeholder_names.rs", "name": "placeholder_names_are_absent_and_labels_fall_back" }
     }
   ]
 }

@@ -574,6 +574,12 @@
       "source_units": "millimeter",
       "admission_scenarios": [{ "id": "default", "expected": { "outcome": "success", "solid_regions": 1 } }],
       "mesh_scenarios": []
+    },
+    {
+      "fixture_id": "placeholder-names-assembly",
+      "source_units": "millimeter",
+      "admission_scenarios": [{ "id": "default", "expected": { "outcome": "success", "solid_regions": 4 } }],
+      "mesh_scenarios": []
     }
   ],
   "metamorphic_relations": [
