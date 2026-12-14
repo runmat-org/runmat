@@ -5,7 +5,11 @@
 //!   factorization's right-inverse defect `‖I − A F⁻¹‖₁` and of `‖F⁻¹‖₁` (the LAPACK `rcond`
 //!   estimator: a handful of solves with `F` and `Fᵀ`). The certificate records both estimates,
 //!   the condition estimate `κ₁ ≈ ‖A‖₁‖F⁻¹‖₁` and the contraction bound
-//!   `q = SAFETY · max(defect, n·ε·κ₁)`. It fails closed when `q` is not below the caller's limit.
+//!   `q = SAFETY · max(defect, (m+1)·ε·κ₁)`, where `m` is the operator's widest row. The floor
+//!   covers rounding in the residual `A·F⁻¹` the defect estimate is computed from: each residual
+//!   entry sums at most `m` products, so its error is at most `(m+1)·ε·|A||F⁻¹|` (the standard
+//!   residual bound). The solve error itself is what the defect measures. It fails closed when `q`
+//!   is not below the caller's limit.
 //!   `A F⁻¹ = I − E` with `‖E‖ ≤ q < 1` makes `A` invertible (Neumann series) at working precision.
 //! - [`certify_inertia`]: symmetric indefinite factorization (Bunch–Kaufman, signed LDLᵀ fallback)
 //!   whose inertia must equal the expected `(positive, negative)` counts — definiteness and saddle
@@ -191,7 +195,15 @@ pub fn certify_with_factor(
     )
     .map_err(factor_error)?;
     let condition = operator_norm * inverse_norm;
-    let bound = ESTIMATE_SAFETY * defect.max(dimension as f64 * f64::EPSILON * condition);
+    let widest_row = matrix
+        .pattern()
+        .row_offsets()
+        .windows(2)
+        .map(|row| (row[1] - row[0]) as usize)
+        .max()
+        .unwrap_or(0);
+    let rounding = (widest_row + 1) as f64 * f64::EPSILON * condition;
+    let bound = ESTIMATE_SAFETY * defect.max(rounding);
     if !bound.is_finite() || !(bound < limit) {
         return Err(CertificateError::NotContractive { bound, limit });
     }
@@ -332,6 +344,26 @@ mod tests {
                 certified.certificate.operator_identity
             );
         }
+    }
+
+    /// The rounding floor scales with the widest row, not the dimension: a large, well-solved
+    /// operator with condition 1e10 is certified, as its residual is computed to `2·ε·κ₁`.
+    #[test]
+    fn large_ill_conditioned_operator_is_certified_by_its_row_width() {
+        let n = 200_000;
+        let mut a = RealSparseAssembler::new(
+            n,
+            n,
+            OperatorRole::EffectiveTangent,
+            MatrixProperties::GENERAL,
+        );
+        for row in 0..n {
+            a.add(row, row, if row % 2 == 0 { 1.0 } else { 1e-10 });
+        }
+        let a = a.finish().unwrap();
+        let certified = certify_nonsingular(&a, DEFAULT_CONTRACTION_LIMIT).unwrap();
+        assert!(certified.certificate.condition_estimate > 1e9);
+        assert!(certified.certificate.contraction_bound < 1e-4);
     }
 
     #[test]
