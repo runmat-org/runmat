@@ -78,7 +78,7 @@
       "summary": "Prescribe end temperatures on a steel bar and explore its saved temperature and heat-flow fields.",
       "keywords": [
         "Steady heat transfer",
-        "RunMat",
+        "RunPhysics",
         "finite element"
       ],
       "group": "Guides",
@@ -108,10 +108,10 @@
       "id": "modal-analysis",
       "route": "/docs/simulation/guides/modal-analysis",
       "title": "Modal analysis",
-      "summary": "Extract a tuning fork\u2019s natural frequencies and compare its original mode shapes.",
+      "summary": "Extract a tuning fork’s natural frequencies and compare its original mode shapes.",
       "keywords": [
         "Modal analysis",
-        "RunMat",
+        "RunPhysics",
         "finite element"
       ],
       "group": "Guides",
@@ -143,7 +143,7 @@
       "summary": "Compare the same physical model on several meshes and decide which result quantities are stable.",
       "keywords": [
         "Mesh refinement",
-        "RunMat",
+        "RunPhysics",
         "finite element"
       ],
       "group": "Guides",

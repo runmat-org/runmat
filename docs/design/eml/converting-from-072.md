@@ -1,6 +1,6 @@
 ---
 description: Convert .part, .assembly, .drawing, .circuit, .circuit.layout and .fea files written for release 0.7.2 to Engineering Model Language (EML) in release 0.7.3, and look up what changed when reading an old file.
-keywords: [convert, converter, RunMat 0.7.2, RunMat 0.7.3, old files, runmat 0.7 header, std 1, EML]
+keywords: [convert, converter, old files, runmat 0.7 header, std 1, EML]
 ---
 # Converting from 0.7.2
 

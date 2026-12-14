@@ -1,6 +1,6 @@
 ---
-description: Engineering Model Language (EML) describes parts, assemblies, drawings, circuits, boards, studies and shared modules as text files. Learn the file kinds, how EML pairs with MATLAB code, the shared statement forms, and how the files connect.
-keywords: [EML, Engineering Model Language, RunMat MCAD, RunMat ECAD, .part, .assembly, .drawing, .circuit, .circuit.layout, .fea, text CAD, code CAD, parametric CAD]
+description: CompileCAD docs: EML writes parts, assemblies, drawings, circuits, boards, studies and modules as text files that reference each other and call MATLAB code.
+keywords: [EML, Engineering Model Language, CompileCAD, .part, .assembly, .drawing, .circuit, .circuit.layout, .fea, text CAD, code CAD, parametric CAD]
 ---
 # What Engineering Model Language is
 

@@ -1,6 +1,6 @@
 ---
-description: Start designing mechanical parts. Create a part file, set its inputs, check it, place it in an assembly, and export STEP, in the Desktop, with the agent or from the command line.
-keywords: [get started, RunMat MCAD, first part, CAD tutorial, parametric part, text CAD, export STEP]
+description: CompileCAD docs: model parts, assemblies and drawings by hand or as typed text, then check, export and simulate them.
+keywords: [get started, CompileCAD, first part, CAD tutorial, parametric part, text CAD, export STEP]
 ---
 # First part
 

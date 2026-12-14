@@ -1,6 +1,6 @@
 ---
-description: Start designing electronics. Write a schematic as a .circuit file, check it, start its board, simulate a filter and write fabrication outputs, in the Desktop, with the agent or from the command line.
-keywords: [get started, RunMat ECAD, first schematic, PCB tutorial, code-first schematic, circuit simulation, fabrication outputs]
+description: CompileCAD docs: draw schematics, lay out boards, check them and simulate circuits, by hand or as typed text.
+keywords: [get started, CompileCAD, first schematic, PCB tutorial, code-first schematic, circuit simulation, fabrication outputs]
 ---
 # First circuit
 

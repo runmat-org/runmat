@@ -5,10 +5,10 @@
       "id": "mcad-start",
       "route": "/docs/get-started/first-part",
       "title": "First part",
-      "summary": "Start designing mechanical parts. Create a part file, set its inputs, check it, place it in an assembly, and export STEP, in the Desktop, with the agent or from the command line.",
+      "summary": "CompileCAD docs: model parts, assemblies and drawings by hand or as typed text, then check, export and simulate them.",
       "keywords": [
         "get started",
-        "RunMat MCAD",
+        "CompileCAD",
         "first part",
         "CAD tutorial",
         "parametric part",
@@ -38,10 +38,10 @@
       "id": "ecad-start",
       "route": "/docs/get-started/first-circuit",
       "title": "First circuit",
-      "summary": "Start designing electronics. Write a schematic as a .circuit file, check it, start its board, simulate a filter and write fabrication outputs, in the Desktop, with the agent or from the command line.",
+      "summary": "CompileCAD docs: draw schematics, lay out boards, check them and simulate circuits, by hand or as typed text.",
       "keywords": [
         "get started",
-        "RunMat ECAD",
+        "CompileCAD",
         "first schematic",
         "PCB tutorial",
         "code-first schematic",
@@ -563,8 +563,7 @@
         "feature status",
         "roadmap",
         "not yet released",
-        "RunMat MCAD",
-        "RunMat ECAD"
+        "CompileCAD"
       ],
       "group": "Reference",
       "order": 5,
@@ -592,8 +591,6 @@
       "summary": "Convert .part, .assembly, .drawing, .circuit, .circuit.layout and .fea files written for release 0.7.2 with the converter, and read old files with the table of changes.",
       "keywords": [
         "convert",
-        "RunMat 0.7.2",
-        "RunMat 0.7.3",
         "converter",
         "old files",
         "runmat 0.7 header"
