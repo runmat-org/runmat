@@ -1,0 +1,26 @@
+{
+ "schema_version": 1,
+ "name": "conservation-bfb65d61da",
+ "source_revision": "bfb65d61da",
+ "previous_accepted_revision": "a2a2db47e2",
+ "changed_scientific_inputs": [
+  "crates/runmat-core/tests/fea_preview_scope.rs",
+  "crates/runmat-execution-runner-native/tests/analysis_process_conformance/nonlinear_authored.rs",
+  "verification/meshing/corpus.json",
+  "verification/meshing/integration.json"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "bfb65d61da",
+   "host": "local (python, no build)",
+   "method": "git diff a2a2db47e2 bfb65d61da over the policy input roots: 4 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-bfb65d61da",
+   "revision": "bfb65d61da",
+   "result": "a2a2db47e2..bfb65d61da. Build-3 CI fixes: a meshing corpus manifest entry for an existing fixture, a Windows path-namespace fix in a preview test wrapper, and a conformance test switched to accessor methods. Manifest and test changes only: no assembly, meshing, solver numerics or study outputs change, so the fresh 4051f3aa43 measurements stand. Checks on design-073-numerics: fmt, CI's workspace clippy (--all-targets --all-features -D warnings), fea_preview_scope 4/4 and validate_corpus.py all pass."
+  }
+ ],
+ "review": "a2a2db47e2..bfb65d61da. Build-3 CI fixes: a meshing corpus manifest entry for an existing fixture, a Windows path-namespace fix in a preview test wrapper, and a conformance test switched to accessor methods. Manifest and test changes only: no assembly, meshing, solver numerics or study outputs change, so the fresh 4051f3aa43 measurements stand. Checks on design-073-numerics: fmt, CI's workspace clippy (--all-targets --all-features -D warnings), fea_preview_scope 4/4 and validate_corpus.py all pass."
+}

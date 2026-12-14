@@ -6,7 +6,7 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "60fccc81d55bf1cbb07c517495c5a3c5f8088054e922f87823e9af100ea05f68",
+  "sha256": "4aeebf668bf6e2db47bcba41897909f5553af360e28712cb8e1928ef7dc7b5b2",
   "files": 27933,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
@@ -1149,9 +1149,9 @@
    "after": [
     "100644",
     "blob",
-    "1920afde00e260b31de69cc720089fc0c399a1f9"
+    "76abbeb2dc3a8a7a2f937d36384bb6af563324ad"
    ],
-   "reason": "050afda8ff, 96c1c474a1: test code only."
+   "reason": "050afda8ff, 96c1c474a1: test code only. Then: c3a6eeb86f: test code only; the test wrapper forwards path_namespace so the test runs on Windows."
   },
   {
    "path": "crates/runmat-design-tools/src/check.rs",
@@ -1572,6 +1572,20 @@
     "dd816660ab6d9bd956261fd9dc970bbe7647a310"
    ],
    "reason": "95fb540582: rustfmt only; 758ac2612b: each nonlinear publication digest is derived once and reused (same digest values)."
+  },
+  {
+   "path": "crates/runmat-execution-runner-native/tests/analysis_process_conformance/nonlinear_authored.rs",
+   "before": [
+    "100644",
+    "blob",
+    "84d214e0ebd04be266a802f1b10ba92735201507"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "232477587d0bca987ad2a830820c800e9f2fa642"
+   ],
+   "reason": "bfb65d61da: test code only; reads the nonlinear block artifact through its accessors so the all-features test target compiles."
   },
   {
    "path": "crates/runmat-filesystem/src/js/bindings.rs",
@@ -2008,6 +2022,34 @@
     "c0bfc324b9bee6dcd872e9fcff76f2d309960ef3"
    ],
    "reason": "4e883cc577: wording only, \"instructional RunMat inputs\" becomes \"instructional example inputs\". Provenance prose; the example's geometry, study inputs and outputs are unchanged."
+  },
+  {
+   "path": "verification/meshing/corpus.json",
+   "before": [
+    "100644",
+    "blob",
+    "f2bd851f40738266927f9ea796386c0eaa4adb83"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "2e0d424dc930f4f6760433c90561f901547bc689"
+   ],
+   "reason": "e59ac3f33c: registers the existing placeholder_names_assembly.step fixture (added by d5ea7fca23) with provenance, topology and its test; corpus revision 10. Manifest data only; no fixture, meshing or solver change."
+  },
+  {
+   "path": "verification/meshing/integration.json",
+   "before": [
+    "100644",
+    "blob",
+    "9655260711984af8564338f4b56f40f30e30f206"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "7824343008b8b16532c89810ccc99776e77b540b"
+   ],
+   "reason": "e59ac3f33c: admission scenario for the placeholder-names fixture (four disjoint solids, no mesh scenario). Manifest data only."
   }
  ],
  "qualification_evidence": [
@@ -2050,7 +2092,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-3ed8fd4e52.json",
    "sha256": "356d9e1190d1b3e8a78de778d063ecd777f728e1f0905857759d3846d5f611cd"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-bfb65d61da.json",
+   "sha256": "2c54ba79a0ac235be0fe9d9e835740f512a2b299b87b4556bf54c14e07f0dff7"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand. Also conserved across 2fb38b4c91..5e9d619ea8. When the automatic linear-static path's elastic rigidity proof refuses element blocks, the solve now falls back to the proving direct factorization within the same memory ceiling (min of host budget and an admitted pool reservation) instead of refusing the study (nallana: never refuse a study we can solve). Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand. Also conserved across 953c6c6d33..7f089aef57. Nonlinear solver work from the example-solver-defects lane: J2 tangent assembly order, memoized nonlinear replay/profiling/digests, handoff fingerprints, and buckling acceptance of backward-stable modes at the rounding floor with the runtime classifier sharing the solver's predicate (buckling result schema 2 adds per-mode backward error and rounding bound). Cohort outcomes are unchanged. Evidence at the stack tip's code (70ac15a3d2, identical code tree): both cohort commands rerun on design-073-numerics, the cohort machine: authored-cli-physics 12 passed, 0 failed (log sha256 59bf9fd1815d\u2026); driver-recovery-physics, whose thermal-preload branch runs a structural buckling study, 18 passed, 0 failed (log sha256 a623aef135e7\u2026), matching the 4051f3aa43 receipts (12 and 18 passed). No cohort exercises J2 plasticity. Also conserved across cad413b571..2262924daf. The nonsingularity certificate's rounding floor becomes (widest row + 1)\u00b7\u03b5\u00b7\u03ba\u2081 instead of n\u00b7\u03b5\u00b7\u03ba\u2081, the standard bound on rounding in the residual the defect estimate is computed from. The dimension term refused the exhaust muffler (n 287,926, defect 1.6e-10, \u03ba\u2081 1.0e9) at q = 0.65. The bound only decreases, so every operator certified before is still certified with the same factorization, solve and solution. Only the recorded contraction_bound value is smaller, and no cohort test reads it. Operators whose condition reaches 1/\u03b5 still fail closed. Checks at 2fcf952ab8 (same content): fmt, FEA lint debt conserved, and lib tests solve::certificate and physics::acoustic pass on design-073-numerics. Also conserved across dcdaaa802f..ca624c649e. Design's seat-hints lane (design/075-seat-hints 2d6a72adb1, 11 commits) plus a rustfmt commit, all in crates/runmat-design-tools: design-tool feedback changes, no FEA cohort input changes. Evidence at this code: design-tools tests pass and clippy (--no-deps -D warnings) is clean; the authored-cli-physics cohort command reruns on design-073-numerics with 12 passed, 0 failed (log sha256 459bb62969e3\u2026), matching its receipt; this run also covers the certificate floor below it. Also conserved across a20b771293..3ed8fd4e52. The design-tools action matrix baseline gains the simulate.fluid-volume group (90 cells, all correctly refused). The command was added in 014af4d137 after the last bless. No existing row changes; matrix_cells rises by exactly the command's 96. Test baseline data only: no FEA assembly, meshing, solver numerics or study outputs change."
+ "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand. Also conserved across 2fb38b4c91..5e9d619ea8. When the automatic linear-static path's elastic rigidity proof refuses element blocks, the solve now falls back to the proving direct factorization within the same memory ceiling (min of host budget and an admitted pool reservation) instead of refusing the study (nallana: never refuse a study we can solve). Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand. Also conserved across 953c6c6d33..7f089aef57. Nonlinear solver work from the example-solver-defects lane: J2 tangent assembly order, memoized nonlinear replay/profiling/digests, handoff fingerprints, and buckling acceptance of backward-stable modes at the rounding floor with the runtime classifier sharing the solver's predicate (buckling result schema 2 adds per-mode backward error and rounding bound). Cohort outcomes are unchanged. Evidence at the stack tip's code (70ac15a3d2, identical code tree): both cohort commands rerun on design-073-numerics, the cohort machine: authored-cli-physics 12 passed, 0 failed (log sha256 59bf9fd1815d\u2026); driver-recovery-physics, whose thermal-preload branch runs a structural buckling study, 18 passed, 0 failed (log sha256 a623aef135e7\u2026), matching the 4051f3aa43 receipts (12 and 18 passed). No cohort exercises J2 plasticity. Also conserved across cad413b571..2262924daf. The nonsingularity certificate's rounding floor becomes (widest row + 1)\u00b7\u03b5\u00b7\u03ba\u2081 instead of n\u00b7\u03b5\u00b7\u03ba\u2081, the standard bound on rounding in the residual the defect estimate is computed from. The dimension term refused the exhaust muffler (n 287,926, defect 1.6e-10, \u03ba\u2081 1.0e9) at q = 0.65. The bound only decreases, so every operator certified before is still certified with the same factorization, solve and solution. Only the recorded contraction_bound value is smaller, and no cohort test reads it. Operators whose condition reaches 1/\u03b5 still fail closed. Checks at 2fcf952ab8 (same content): fmt, FEA lint debt conserved, and lib tests solve::certificate and physics::acoustic pass on design-073-numerics. Also conserved across dcdaaa802f..ca624c649e. Design's seat-hints lane (design/075-seat-hints 2d6a72adb1, 11 commits) plus a rustfmt commit, all in crates/runmat-design-tools: design-tool feedback changes, no FEA cohort input changes. Evidence at this code: design-tools tests pass and clippy (--no-deps -D warnings) is clean; the authored-cli-physics cohort command reruns on design-073-numerics with 12 passed, 0 failed (log sha256 459bb62969e3\u2026), matching its receipt; this run also covers the certificate floor below it. Also conserved across a20b771293..3ed8fd4e52. The design-tools action matrix baseline gains the simulate.fluid-volume group (90 cells, all correctly refused). The command was added in 014af4d137 after the last bless. No existing row changes; matrix_cells rises by exactly the command's 96. Test baseline data only: no FEA assembly, meshing, solver numerics or study outputs change. Also conserved across a2a2db47e2..bfb65d61da. Build-3 CI fixes: a meshing corpus manifest entry for an existing fixture, a Windows path-namespace fix in a preview test wrapper, and a conformance test switched to accessor methods. Manifest and test changes only: no assembly, meshing, solver numerics or study outputs change, so the fresh 4051f3aa43 measurements stand. Checks on design-073-numerics: fmt, CI's workspace clippy (--all-targets --all-features -D warnings), fea_preview_scope 4/4 and validate_corpus.py all pass."
 }
