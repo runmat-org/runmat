@@ -6,8 +6,8 @@
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "accepted_inputs": {
-  "sha256": "b7b8bc24254f7858e5707fd6694d20aaf73e4e750fbadf2a7808bce522298559",
-  "files": 27927,
+  "sha256": "31c4a359913927fcc5340c01e66491ab3855255eb03a6dd64fee74af1afb0de0",
+  "files": 27928,
   "encoding": "git-mode-type-blob-path-tuples-v1"
  },
  "cohorts": [
@@ -63,9 +63,23 @@
    "after": [
     "100644",
     "blob",
-    "fbbc46decc2e4521c65a14759e02941f08a3b082"
+    "e77ce2f4417af19414c5a492841eb7b87038c30e"
    ],
-   "reason": "c148f27337: a cost example (not a cohort) requests the Direct solver its plan assumes."
+   "reason": "c148f27337: a cost example (not a cohort) requests the Direct solver its plan assumes. Then: 5c7e770e75: example module wiring for its tests; test/example code only."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/examples/connected_static_patch_cost/tests.rs",
+   "before": [
+    "100644",
+    "blob",
+    "b1f23abb8fdf09f8ebba76632c03fb2992b29abe"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "f10f29530bb1f20d7a81a86723896af4dfec7b94"
+   ],
+   "reason": "5c7e770e75: test code only."
   },
   {
    "path": "crates/runmat-analysis/fea/src/adaptation/structural_recovery/qualification_tests/elastic_static_path.rs",
@@ -92,6 +106,48 @@
    "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
   },
   {
+   "path": "crates/runmat-analysis/fea/src/algebra/elastic_rigidity.rs",
+   "before": [
+    "100644",
+    "blob",
+    "409bbb30a14b2befca85f6b1b09420349985b344"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "548901596f93cad616702599b59262e6455ada24"
+   ],
+   "reason": "5c7e770e75: the rigidity capture keeps testing later blocks after an element refusal and records the refused count with the first five. Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/algebra/mod.rs",
+   "before": [
+    "100644",
+    "blob",
+    "43f6e581cca1d472c71b121811aba99fec01b80e"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "4ec2d4f1dcda047735154680245fbdfe9539fdd4"
+   ],
+   "reason": "5c7e770e75: re-exports the refusal record type. Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/assembly/solver_solid/energy.rs",
+   "before": [
+    "100644",
+    "blob",
+    "918c61c6c39cbe49e7b51c1d7b608cc40ce7135c"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "53d8b29a8e1eabed39ff3477ecaefdcc5a6f1c69"
+   ],
+   "reason": "5c7e770e75: into_elastic_reuse returns the refusal with every refused element block. Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
+  },
+  {
    "path": "crates/runmat-analysis/fea/src/physics/electrical/response.rs",
    "before": [
     "100644",
@@ -104,6 +160,58 @@
     "9d4ef749728a3841fc4694a7cd0fef3799cac000"
    ],
    "reason": "fd5ce15cde: pure module-size move (path selection, measured-plan checks, multigrid layout, structural solve entry move into submodules); no behaviour change. Assembly, meshing, solver numerics and outputs are unchanged."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/pipeline/linear_static.rs",
+   "before": [
+    "100644",
+    "blob",
+    "4c832965d757753d62537891d0d72a88bafd1a97"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "6e2c8b6dd536e54b9dd4568c839a0fa930c18d91"
+   ],
+   "reason": "5c7e770e75: an element-level refusal on the Auto path replans the solve as the proving factorization; other refusals and explicit requests still refuse. 8d5630c1a7 moves this logic to preflight/solve_selection.rs. Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/pipeline/linear_static/preflight.rs",
+   "before": [
+    "100644",
+    "blob",
+    "f0f361dc416181a3fa813e4e33d128628066254a"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "17388780e423fbd9439a858d5190ce1926810e15"
+   ],
+   "reason": "5c7e770e75, dab4cd45d5: StaticPathSource::RigidityFallback forces ProvingFactorization within min(host memory budget, admitted plan reservation); unit test. 8d5630c1a7 moves this logic to preflight/solve_selection.rs. Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/pipeline/linear_static/preflight/solve_selection.rs",
+   "before": null,
+   "after": [
+    "100644",
+    "blob",
+    "e18a4c677009918ee6a95b8af4ceaca64d02f044"
+   ],
+   "reason": "8d5630c1a7: path selection, the fallback memory rule with its unit test, and the rigidity-refusal decision move here from linear_static.rs and preflight.rs to keep both at their reviewed sizes. Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
+  },
+  {
+   "path": "crates/runmat-analysis/fea/src/pipeline/linear_static/static_diagnostics.rs",
+   "before": [
+    "100644",
+    "blob",
+    "9539ba90a05c7aec7f2808dff6fc7cb25f99ebef"
+   ],
+   "after": [
+    "100644",
+    "blob",
+    "b36e8d729507b5a794a3bb85d67807c9cb5ec9b9"
+   ],
+   "reason": "5c7e770e75: diagnostic naming the fallback and the refused elements. Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
   },
   {
    "path": "crates/runmat-analysis/fea/src/planning/operations/qualification_tests.rs",
@@ -892,7 +1000,11 @@
   {
    "path": "qualification/scientific/evidence/conservation-fecd73c528.json",
    "sha256": "d5ac7cb320a0d37ac02793f62ece5cbc97ca03af5dfa98d9ab06a1f93fb7c03d"
+  },
+  {
+   "path": "qualification/scientific/evidence/conservation-5e9d619ea8.json",
+   "sha256": "19a77d1fc8911d425c87cb5f41ef7f09b09ac8319b81cb1d35b1a30a5f2908fb"
   }
  ],
- "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand."
+ "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand. Also conserved across 2fb38b4c91..5e9d619ea8. When the automatic linear-static path's elastic rigidity proof refuses element blocks, the solve now falls back to the proving direct factorization within the same memory ceiling (min of host budget and an admitted pool reservation) instead of refusing the study (nallana: never refuse a study we can solve). Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
 }

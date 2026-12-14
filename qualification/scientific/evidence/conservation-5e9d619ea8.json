@@ -1,0 +1,31 @@
+{
+ "schema_version": 1,
+ "name": "conservation-5e9d619ea8",
+ "source_revision": "5e9d619ea8",
+ "previous_accepted_revision": "2fb38b4c91",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/fea/examples/connected_static_patch_cost.rs",
+  "crates/runmat-analysis/fea/examples/connected_static_patch_cost/tests.rs",
+  "crates/runmat-analysis/fea/src/algebra/elastic_rigidity.rs",
+  "crates/runmat-analysis/fea/src/algebra/mod.rs",
+  "crates/runmat-analysis/fea/src/assembly/solver_solid/energy.rs",
+  "crates/runmat-analysis/fea/src/pipeline/linear_static.rs",
+  "crates/runmat-analysis/fea/src/pipeline/linear_static/preflight.rs",
+  "crates/runmat-analysis/fea/src/pipeline/linear_static/preflight/solve_selection.rs",
+  "crates/runmat-analysis/fea/src/pipeline/linear_static/static_diagnostics.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "5e9d619ea8",
+   "host": "local (python, no build)",
+   "method": "git diff 2fb38b4c91 5e9d619ea8 over the policy input roots: 9 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-5e9d619ea8",
+   "revision": "5e9d619ea8",
+   "result": "2fb38b4c91..5e9d619ea8. When the automatic linear-static path's elastic rigidity proof refuses element blocks, the solve now falls back to the proving direct factorization within the same memory ceiling (min of host budget and an admitted pool reservation) instead of refusing the study (nallana: never refuse a study we can solve). Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
+  }
+ ],
+ "review": "2fb38b4c91..5e9d619ea8. When the automatic linear-static path's elastic rigidity proof refuses element blocks, the solve now falls back to the proving direct factorization within the same memory ceiling (min of host budget and an admitted pool reservation) instead of refusing the study (nallana: never refuse a study we can solve). Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand."
+}
