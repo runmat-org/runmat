@@ -4,7 +4,7 @@ Current density appears as source $\mathbf J_s$ in the electromagnetic weak form
 its surface integral $I=\int_\Gamma\mathbf J\cdot\mathbf n\,d\Gamma$. The implemented
 `electric_charge` action is a boundary resultant,
 $Q_\Gamma=\int_\Gamma\sigma_q\,d\Gamma$; the source language does not currently expose a volume
-charge-density load $\int_\Omega\rho_q\,d\Omega$. RunMat keeps these measures distinct during
+charge-density load $\int_\Omega\rho_q\,d\Omega$. The solver keeps these measures distinct during
 projection.
 
 `runmat check` verifies the declarations below, and `runmat run` runs the four electromagnetic
@@ -86,7 +86,7 @@ load coil_current {
 }
 ```
 
-This is a resultant-preserving source. RunMat projects it to canonical source entities and records
+This is a resultant-preserving source. The solver projects it to canonical source entities and records
 source-region coverage/conservation. Use current density when the local distribution is known.
 
 ## How do I model a return current or multiple terminals?

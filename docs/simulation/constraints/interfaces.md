@@ -192,7 +192,7 @@ constraint bonded_joint {
 Use contact instead when opening or slip is part of the physics. Use a first-class cohesive law
 when finite interface stiffness or damage is required; the tie cannot represent adhesive compliance.
 
-## How do I model a fluid–structure boundary in RunMat?
+## How do I model a fluid–structure boundary?
 
 Declare one `fluid_structure.no_slip` interface and use it from a
 `fluid_structure_interaction` procedure. The interface owns the paired CAD regions; the procedure

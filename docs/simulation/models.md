@@ -103,7 +103,7 @@ model enclosure {
 
 `reference_surface` is `mid_surface`, `negative_normal_surface`, `positive_normal_surface`, or `offset_from_mid_surface`. The offset form also requires `reference_offset = <length>`; a positive offset follows the oriented face normal. Surface choice is physical: it changes membrane–bending coupling and rotary inertia because shell translations and rotations live on that surface. It is not a display offset.
 
-RunMat integrates the linear section law analytically through the thickness. There is no integration-point count to tune. The MITC3 formulation also owns its drilling stabilization; drilling stiffness is not a material or section property.
+The shell formulation integrates the linear section law analytically through the thickness. There is no integration-point count to tune. The MITC3 formulation also owns its drilling stabilization; drilling stiffness is not a material or section property.
 
 ### Orthotropic lamina materials
 
@@ -182,9 +182,9 @@ The first declared ply is physically first. With `along_surface_normal`, subsequ
 
 A laminate is the constitutive owner of its shell region. Do not also assign a homogeneous material to that face. Every ply material and the layup itself are preserved in the compiled property identity and audit record; missing ply materials, missing elasticity or density, a competing material assignment, an unbound orientation, or partial face coverage fails before element assembly.
 
-### Laminate equations used by RunMat
+### Laminate equations the solver uses
 
-For ply $k$, RunMat rotates its plane-stress matrix into shell axes as $\bar{Q}_k$, locates its lower and upper surfaces at $z_{k-1}$ and $z_k$ relative to the selected reference surface, and forms
+For ply $k$, the solver rotates its plane-stress matrix into shell axes as $\bar{Q}_k$, locates its lower and upper surfaces at $z_{k-1}$ and $z_k$ relative to the selected reference surface, and forms
 
 $$
 A = \sum_k \bar{Q}_k (z_k-z_{k-1}), \qquad
@@ -203,7 +203,7 @@ $$
 Q_s = A_s\gamma_s,
 $$
 
-where $A_s$ is the thickness-integrated, angle-transformed `13`/`23` shear law including the selected shear correction. Unsymmetric stacking or a non-mid reference surface therefore retains nonzero $B$; RunMat does not silently recenter the laminate.
+where $A_s$ is the thickness-integrated, angle-transformed `13`/`23` shear law including the selected shear correction. Unsymmetric stacking or a non-mid reference surface therefore retains nonzero $B$; the solver does not silently recenter the laminate.
 
 Shell inertia uses all three thickness moments about the same reference surface:
 

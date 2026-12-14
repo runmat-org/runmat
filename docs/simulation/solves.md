@@ -56,7 +56,7 @@ runmat run model.fea \
   --idempotency-key bracket-qualification-42
 ```
 
-The client freezes one checked source/project revision, bundles content-addressed inputs once, binds authority once, and submits one study or sweep root. Workers receive exact program, object, resource, and capability contracts. Encrypted transport, retry, replacement, checkpoint/recovery, cancellation, and publication use the same infrastructure as other RunMat distributed work.
+The client freezes one checked source/project revision, bundles content-addressed inputs once, binds authority once, and submits one study or sweep root. Workers receive exact program, object, resource, and capability contracts. Encrypted transport, retry, replacement, checkpoint/recovery, cancellation, and publication use the same infrastructure as other distributed work in the runtime.
 
 `--detach` returns after submission. Every explicit `--cluster` run requires `--trust-identity`, and `--project` is a UUID. `--workers 0` retains automatic or driver-only allocation behavior.
 

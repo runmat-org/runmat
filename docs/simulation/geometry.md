@@ -37,7 +37,7 @@ Accepted authored coordinate units are meters, millimeters, and inches. The sour
 
 | Format | Analysis use |
 | --- | --- |
-| RunMat MCAD `.part`, `.assembly` | Exact CAD topology regenerated from the design, with its face regions and output bodies as authored names ([Parts and assemblies](#parts-and-assemblies)) |
+| MCAD `.part`, `.assembly` | Exact CAD topology regenerated from the design, with its face regions and output bodies as authored names ([Parts and assemblies](#parts-and-assemblies)) |
 | STEP | Exact CAD topology plus AP242/XCAF product, assembly, label, layer, color, parameter, material, and property evidence when authored by the source tool |
 | IGES | Exact CAD topology and available XCAF names/layers/colors |
 | BREP | Exact native OCCT topology; normally little exchange metadata |
@@ -63,7 +63,7 @@ geometry bracket {
 STEP/IGES product, label and face names carried through XCAF. A name the file does
 not carry is a check error that lists the names the file does carry. There is no
 side file of saved selections. To name a face the file leaves unnamed, import the file
-into a RunMat part, declare a face `region` there, and point the study at the part
+into a `.part` file, declare a face `region` there, and point the study at the part
 ([Parts and assemblies](#parts-and-assemblies)). The part's region names are the names
 the study selects.
 
@@ -87,7 +87,7 @@ from a display label, face ordinal, or geometric proximity.
 
 ## Parts and assemblies
 
-A study reads a RunMat MCAD part or assembly directly. Import the design from its `.part` or
+A study reads an MCAD part or assembly directly. Import the design from its `.part` or
 `.assembly` file and name it in the geometry's `design` field:
 
 ```fea fragment
@@ -116,7 +116,7 @@ not declare is a check error that gives the import to write.
 - `units` with `design`. A part or assembly carries its own units.
 - `design` naming a `.fea` declaration, or a name that no design import binds.
 
-When the study is checked, RunMat regenerates the design on the same OCCT kernel the MCAD editor
+When the study is checked, the compiler regenerates the design on the same OCCT kernel the MCAD editor
 uses and reads the exact B-rep of that regeneration. No STEP file is written to the project. The
 regions come from the same regeneration:
 
@@ -254,7 +254,7 @@ geometry relieved from geometry.bracket {
 
 Derived declarations keep the exact source closure and compose provider-proven created/modified/deleted topology lineage through every feature. They do not mutate the source declaration.
 
-## Generate Geometry With RunMat
+## Generate Geometry With `.m` Functions
 
 ```fea
 import { makeBracket } from "./makeBracket.m"
@@ -317,7 +317,7 @@ values; display through `mesh(part)` does not discretize them for a solver.
 
 AP242 parameters can be named and required as readable or writable facts. Typed parameter values can feed study inputs or derived geometry. Material candidates and engineering properties may be adopted explicitly into an analysis-owned material declaration; visual color or an incomplete elasticity record is not a physical material.
 
-RunMat reports source capabilities honestly. Reading and sidecar change-set generation are distinct from regenerating a STEP file. If the active provider cannot perform a qualified write/regeneration, the request fails closed rather than claiming the source was updated.
+Geometry import reports the capabilities of each source. Reading and sidecar change-set generation are distinct from regenerating a STEP file. If the active provider cannot perform a qualified write/regeneration, the request fails closed rather than claiming the source was updated.
 
 ## Geometry To Mesh To Model
 

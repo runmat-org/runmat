@@ -1,16 +1,16 @@
 ---
-description: Run a first RunMat FEA study from the command line, RunMat Desktop, the agent or .m code. Check, plan and run a .fea file, select studies and sweeps, run on a cluster, and read results in .m.
+description: Run a first FEA study from the command line, RunMat Desktop, the agent or .m code. Check, plan and run a .fea file, select studies and sweeps, run on a cluster, and read results in .m.
 keywords: [get started FEA, runmat check, runmat run, runmat plan, first FEA study, RunMat Desktop, FEA results in MATLAB syntax, fea.results, cluster run]
 doc_type: guide
 examples: [cantilever-static]
 ---
 # First simulation
 
-Every RunMat FEA study is a `.fea` file, written in Engineering Model Language (EML). The same file runs from the command line, in RunMat Desktop, through the RunMat agent and from `.m` code, and each of them produces the same result. This page runs the cantilever example from the [linear static guide](./guides/linear-static.md) each way.
+Every FEA study is a `.fea` file, written in Engineering Model Language (EML). The same file runs from the command line, in RunMat Desktop, through the RunMat agent and from `.m` code, and each of them produces the same result. This page runs the cantilever example from the [linear static guide](./guides/linear-static.md) each way.
 
 ## Run a study from the command line
 
-Install RunMat ([command-line setup](/docs/runtime/getting-started/cli)), download the cantilever example from the [linear static guide](./guides/linear-static.md), and from its folder run:
+Install the `runmat` command line ([command-line setup](/docs/runtime/getting-started/cli)), download the cantilever example from the [linear static guide](./guides/linear-static.md), and from its folder run:
 
 ```sh
 runmat check cantilever-static.fea
@@ -60,7 +60,7 @@ plot(stress);
 tip = fea.field(results, fea.OutputField.named("tip_deflection"));
 ```
 
-`fea.field` selects a field by its physical meaning (`fea.StructuralField.vonMises()`) or by the name of a study output (`fea.OutputField.named`). `plot` and `mesh` are the ordinary RunMat graphics functions; they take the field or mesh object. For a multi-step run, select a step first with `fea.stepResult`. Studies can also be built entirely in `.m` with `fea.study` and solved with `fea.run`; see the [function reference](/docs/reference/builtins).
+`fea.field` selects a field by its physical meaning (`fea.StructuralField.vonMises()`) or by the name of a study output (`fea.OutputField.named`). `plot` and `mesh` are the ordinary `.m` graphics functions; they take the field or mesh object. For a multi-step run, select a step first with `fea.stepResult`. Studies can also be built entirely in `.m` with `fea.study` and solved with `fea.run`; see the [function reference](/docs/reference/builtins).
 
 ## Inspect CAD before naming regions
 
@@ -73,7 +73,7 @@ regions = geometry.listRegions(part);
 mesh(part);
 ```
 
-To use a face the CAD file leaves unnamed, import the file into a RunMat part and name the face there with a `region`; the study then reads the part. See [Parts and assemblies](./geometry.md#parts-and-assemblies) and [Outputs, regions and published values](/docs/mcad/part/regions-and-publish).
+To use a face the CAD file leaves unnamed, import the file into a part (a `.part` file) and name the face there with a `region`; the study then reads the part. See [Parts and assemblies](./geometry.md#parts-and-assemblies) and [Outputs, regions and published values](/docs/mcad/part/regions-and-publish).
 
 ## Read next
 

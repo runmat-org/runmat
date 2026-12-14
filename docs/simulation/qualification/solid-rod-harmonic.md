@@ -91,7 +91,7 @@ cargo test --locked -p runmat-analysis-fea --lib solid_rod_ -- --nocapture
 ```
 
 Direct response is compared with the analytic field at every mesh node. The
-reference is not RunMat's own coarse mesh, modal response, or assembled matrices.
+reference is not the solver's own coarse mesh, modal response, or assembled matrices.
 Success requires convergence under refinement, bounded finest-mesh complex field
 error, independent support-reaction agreement, zero constrained translations,
 full-order physical equilibrium and zero mean input power for this undamped case.
@@ -232,7 +232,7 @@ process-restart or whole-study qualification claim.
 The normal CLI integration target now includes
 `authored_harmonic_generated_and_explicit_sources_preserve_rod_response_and_phase`.
 It runs four producer processes: Tet4/Tet10, each with an explicit complex table and
-a named RunMat generator. All four cases pass the unchanged independent field,
+a named `.m` generator. All four cases pass the unchanged independent field,
 source-equivalence, phase and cold-access assertions; the exact terminal command
 and outcome are tracked in the progress ledger.
 The existing normal `tooling-distributed` CI group runs this target with all features;

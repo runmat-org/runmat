@@ -2,7 +2,7 @@
 
 Electrothermal analysis couples steady current flow to heat transfer. The resistive loss
 $\sigma(T)|\nabla V|^2$ is the volumetric heat source, and the temperature changes the
-conductivity, which changes where the current flows. RunMat solves the two together, steady or over
+conductivity, which changes where the current flows. A study solves the two together, steady or over
 time, from a `.fea` study:
 
 | Procedure | What runs |
@@ -88,7 +88,7 @@ contact resistance is modeled as a thin body with its own conductivity.
 ## How accurate is it?
 
 A bar with fixed end temperatures carrying a fixed current has the closed-form solution
-$\theta(x)=\left(\cos(m(x-L/2))/\cos(mL/2)-1\right)/\alpha$ with $m^2=\alpha J^2\rho_{ref}/k$. RunMat
+$\theta(x)=\left(\cos(m(x-L/2))/\cos(mL/2)-1\right)/\alpha$ with $m^2=\alpha J^2\rho_{ref}/k$. The solver
 reproduces it to the tolerances in [electromagnetic validation](../validation/electromagnetic), and
 its Joule power matches $I^2R(T)$ integrated along the bar.
 

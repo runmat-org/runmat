@@ -36,7 +36,7 @@ A_total = 4 + 2*A_side
 The closed exterior area-vector sum is zero and every lateral surface has
 `n_x=0`. With `nu=0`, constrained transverse motion and displacement
 `u=(U(x),0,0)`, the same axial continuum PDE remains exact on this curved
-extrusion. No slenderness approximation, surrogate coarse mesh or RunMat
+extrusion. No slenderness approximation, surrogate coarse mesh or solver
 operator supplies the reference.
 
 For `E=100 Pa`, `rho=1 kg/m³`, `T=1+0.4i Pa`, and `exp(+i omega t)`, the undamped

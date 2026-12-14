@@ -54,7 +54,7 @@ W_external = U + T + D - U(0)
 ```
 
 Undamped and `(alpha,beta)=(0.8,0.002)` cases use physical density/traction
-signals, not forcing manufactured from RunMat matrices. Initial displacement
+signals, not forcing manufactured from the solver's matrices. Initial displacement
 is exactly affine and initial velocity zero. Fixed Tet4/Tet10 meshes use
 20/40/80 time intervals over 0.2 seconds. U/V/A and elastic/kinetic/dissipated/
 external-work histories must improve by more than three per refinement and

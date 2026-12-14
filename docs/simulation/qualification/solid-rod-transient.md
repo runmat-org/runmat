@@ -33,7 +33,7 @@ The two cases are undamped and `alpha=0.8 s^-1`, `beta=0.002 s`.
 Integration extends to `0.2 s`, one undamped half-period. Spatially integrated
 continuum elastic and kinetic energies are `E lambda² q²/4` and `rho q_dot²/4`.
 Cumulative damping dissipation equals initial energy minus their sum. These
-references use no RunMat stiffness, mass, damping matrices or eigensolve.
+references use none of the solver's stiffness, mass or damping matrices and none of its eigensolves.
 
 ## Authored and verification boundaries
 

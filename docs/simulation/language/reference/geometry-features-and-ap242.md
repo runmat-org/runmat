@@ -31,7 +31,7 @@ and kernel-private shape keys do not become public topology identity.
 
 ## AP242 inspection
 
-RunMat inventories AP242 capabilities per file. The inventory can independently report product
+Geometry import inventories AP242 capabilities per file. The inventory can independently report product
 structure, names, persistent ids, readable parameters, writable parameters, constraints/features,
 material candidates, property provenance, units, and qualified regeneration support. Missing
 capability is represented as missing; it is not inferred from `FILE_SCHEMA`.
@@ -54,7 +54,7 @@ is still assigned to geometry through the ordinary model assignment contract.
 
 An export claim states exactly which product structure, geometry, parameters, persistent ids, and
 properties were preserved, added, changed, or omitted. Round-trip qualification is fixture- and
-capability-specific. RunMat does not describe a file as AP242-complete when only its boundary
+capability-specific. Geometry import does not describe a file as AP242-complete when only its boundary
 representation was retained.
 
 ## Examples

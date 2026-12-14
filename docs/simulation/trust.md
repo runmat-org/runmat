@@ -2,7 +2,7 @@
 
 A run result is useful when you can inspect it, explain it, reproduce it, and judge it against the workflow's standard.
 
-RunMat records those signals in the result payload, saved artifacts, diagnostics, quality reasons, and provenance.
+Each run records those signals in the result payload, saved artifacts, diagnostics, quality reasons, and provenance.
 
 ## What A Run Returns
 
@@ -49,7 +49,7 @@ Read diagnostics with quality reasons:
 
 ## Same Study, Same Result
 
-A study run is deterministic. For the same RunMat build on the same hardware class, the same
+A study run is deterministic. For the same build on the same hardware class, the same
 checked study produces the same mesh digest, the same step run identities, saved solver states
 with identical content digests, and bit-identical assessed values on every run, whatever the local worker count or
 threads per worker. Worker placement, retries, queueing and measured stage times are recorded as

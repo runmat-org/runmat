@@ -1,6 +1,6 @@
 ## Explore steady heat conduction
 
-Hold one end of a steel bar at **300 K** and the other at **350 K**. RunMat solves for temperature inside the solid and recovers heat flux from its temperature gradient. The remaining surfaces have no applied heat flux.
+Hold one end of a steel bar at **300 K** and the other at **350 K**. The study solves for temperature inside the solid and recovers heat flux from its temperature gradient. The remaining surfaces have no applied heat flux.
 
 ### Inspect the bar
 
@@ -54,7 +54,7 @@ $$-\nabla\cdot(k\nabla T)=Q,\qquad \mathbf q=-k\nabla T.$$
 
 Conductivity $k$ relates the temperature gradient to heat flux $\mathbf q$. Volumetric generation $Q$ supplies heat inside a solid. The bar sets $Q=0$ and prescribes end temperatures. For convection, outward heat loss is $q_{out}=h(T-T_\infty)$.
 
-RunMat integrates the solid and boundary terms, solves for nodal temperature, and recovers element heat flux. Choose a transient study when heat capacity and warm-up or cool-down matter.
+The solver integrates the solid and boundary terms, solves for nodal temperature, and recovers element heat flux. Choose a transient study when heat capacity and warm-up or cool-down matter.
 
 See [thermal validation](/docs/simulation/validation/thermal) for formulation and recovery checks, and [thermal loads](/docs/simulation/loads/thermal) for temperature, power and convection boundaries.
 

@@ -1,11 +1,11 @@
 ---
-description: A worked example of linear static analysis. A steel cantilever under an end load is solved by beam theory and by the finite-element method in RunMat, from the governing equations and Tet10 discretization to deflection, stress, reactions and a design check.
+description: A worked example of linear static analysis. A steel cantilever under an end load is solved by beam theory and by the finite-element method, from the governing equations and Tet10 discretization to deflection, stress, reactions and a design check.
 keywords: [linear static analysis, structural FEA, cantilever, beam bending, Euler-Bernoulli, weak form, Tet10, shape functions, stiffness matrix, Ku = f, tip deflection, von Mises stress, support reaction, stress singularity, deflection limit]
 doc_type: guide
 family: [structural]
 examples: [cantilever-static]
 ---
-A linear static analysis finds the displacement, strain and stress in a supported part under loads that do not change with time. It applies while strains stay small, the material stays elastic and contacts neither open nor close. This page works one example in full: the theory a mechanics-of-materials course teaches, the finite-element method that generalizes it, and the solution in RunMat.
+A linear static analysis finds the displacement, strain and stress in a supported part under loads that do not change with time. It applies while strains stay small, the material stays elastic and contacts neither open nor close. This page works one example in full: the theory a mechanics-of-materials course teaches, the finite-element method that generalizes it, and the solution as a `.fea` study.
 
 ## Example 1: A steel cantilever under an end load
 
@@ -117,7 +117,7 @@ $$
 \mathbf K_{ff}\,\mathbf u_f = \mathbf f_f, \qquad \mathbf r_c = \mathbf K_{cf}\,\mathbf u_f - \mathbf f_c ,
 $$
 
-where $\mathbf r_c$ are the support reactions. Once the part is supported, $\mathbf K_{ff}$ is symmetric positive definite. RunMat solves it with conjugate gradients, preconditioned by algebraic multigrid built on the part's six rigid-body modes, and accepts the solution when the true residual meets the solve tolerance. When that plan does not fit the run's memory ceiling, RunMat solves with a sparse Cholesky factorization instead.
+where $\mathbf r_c$ are the support reactions. Once the part is supported, $\mathbf K_{ff}$ is symmetric positive definite. The solver uses conjugate gradients, preconditioned by algebraic multigrid built on the part's six rigid-body modes, and accepts the solution when the true residual meets the solve tolerance. When that plan does not fit the run's memory ceiling, the solver uses a sparse Cholesky factorization instead.
 
 **Stress recovery.** Stress follows from the solved displacements, $\boldsymbol\sigma = \mathbf D\,\mathbf B_e\,\mathbf u_e$, at the four Gauss points of each element. The element stress is their volume-weighted average; the nodal stress extrapolates the Gauss-point values to the nodes and averages them between neighboring elements of the same material. The von Mises stress combines the components into one scalar, $\sigma_{vm} = \sqrt{\tfrac32\,\mathbf s : \mathbf s}$, where $\mathbf s$ is the deviatoric stress. The [structural physics reference](../physics/structural.md) covers the other structural procedures.
 

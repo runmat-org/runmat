@@ -215,7 +215,7 @@ The target must satisfy the topology admitted by the formulation and resolve bef
 is the normal boundary target. A solid-region temperature constraint fixes every projected thermal
 degree of freedom and is usually equivalent to an ideal thermostatted body; use it deliberately.
 Point or edge constraints are valid only if the chosen formulation admits those boundary roles.
-RunMat rejects an incompatible solid/cell or unsupported target rather than silently expanding it.
+The solver rejects an incompatible solid/cell or unsupported target rather than silently expanding it.
 
 ## Why is my steady thermal solve singular?
 
@@ -251,7 +251,7 @@ and belong in [thermal loads](../loads/thermal). Check that the chosen combinati
 and does not impose incompatible temperatures on the same DOFs.
 
 For steady pure-Neumann conduction, adding one physical temperature reference or a positive
-convection boundary removes the constant-temperature nullspace. RunMat rejects an underconstrained
+convection boundary removes the constant-temperature nullspace. The solver rejects an underconstrained
 connected component rather than choosing an arbitrary mean temperature.
 
 ## How do I model hot and cold controlled boundaries in one thermal study?

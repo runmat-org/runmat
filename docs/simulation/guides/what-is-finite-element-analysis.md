@@ -1,5 +1,5 @@
 ---
-description: What finite element analysis is, how it works, why element order and mesh size matter, and what FEA assumes, with a worked steel cantilever solved in RunMat and compared with beam theory.
+description: What finite element analysis is, how it works, why element order and mesh size matter, and what FEA assumes, with a worked steel cantilever solved as a `.fea` study and compared with beam theory.
 keywords: [what is FEA, finite element analysis, finite element method, FEM, mesh convergence, Tet4, Tet10, stress singularity, verification and validation]
 doc_type: concept
 examples: [cantilever-static]
@@ -33,7 +33,7 @@ anything is built.
 | How much stress does uneven heating cause? | Thermal stress | Thermal strain and stress |
 | Where does current flow, and how much heat does it produce? | Electromagnetic, Joule heating | Potential, current density, resistive loss |
 | What sound pressure builds up in an enclosure or duct? | Acoustic | Sound pressure and level |
-| What is the pressure drop and velocity through a channel? | Fluid flow (finite volume in RunMat) | Velocity, pressure, flow rate |
+| What is the pressure drop and velocity through a channel? | Fluid flow (solved by the finite volume method) | Velocity, pressure, flow rate |
 
 ## How does FEA work?
 
@@ -86,7 +86,7 @@ and the bending stress on the top surface as $\sigma = Mc/I$ with $M = P(L - x)$
 
 <!-- fea:example:cantilever-static:stress -->
 
-The figure above is a RunMat solve of this beam on quadratic tetrahedra. Its tip deflection is
+The figure above is a finite-element solve of this beam on quadratic tetrahedra. Its tip deflection is
 [0.2000 mm](receipt:cantilever-static#tip-deflection), and the top-surface stress at x = 100 mm is [5.43 MPa](receipt:cantilever-static#top-von-mises), within 0.6 % of beam theory. The
 model part of the study, the supports and the load, is a few lines of text:
 
@@ -155,7 +155,7 @@ An analysis answers the question its inputs describe. Common sources of error ar
   infinite local stress that real contact does not.
 - **Material.** Linear elastic analysis assumes stress stays below yield and strain stays small.
   Beyond that, a nonlinear analysis with a plasticity model is needed.
-- **Units.** A part drawn in millimeters and read as meters is a thousand times larger. RunMat checks
+- **Units.** A part drawn in millimeters and read as meters is a thousand times larger. The compiler checks
   units on every value and rejects a force where a pressure belongs.
 - **Geometry.** Small fillets, holes and thin walls change local stress; removing them speeds up the
   solve and changes the answer near them.
@@ -166,11 +166,11 @@ An analysis answers the question its inputs describe. Common sources of error ar
 reactions balance the loads, does a simple case match a known answer such as the beam formula
 above? **Validation** asks whether those were the right equations for the real part: do the
 predictions match a test? Both are needed before a result supports a design decision. See
-[validation methodology](../validation/methodology.md) for how RunMat records both.
+[validation methodology](../validation/methodology.md) for how the reference checks record both.
 
-## Finite element analysis in RunMat
+## Finite element analysis as a `.fea` file
 
-In RunMat a complete analysis is a `.fea` text file: geometry from a STEP file, a mesh, materials,
+A complete analysis is a `.fea` text file: geometry from a STEP file, a mesh, materials,
 loads and supports, and the analyses to run. `runmat check` checks units, regions and every
 reference before anything is meshed, and `runmat run` meshes, solves and saves the result,
 which you can read and plot from `.m` code.

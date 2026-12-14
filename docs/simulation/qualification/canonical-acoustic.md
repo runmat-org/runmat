@@ -51,7 +51,7 @@ restricted to explicitly authored impedance boundaries.
 An imposed outward velocity supplies `b_i = -i omega integral_boundary N_i v_n`.
 These signs follow the frequency-domain fluid equations described in
 [COMSOL's pressure-acoustics theory](https://doc.comsol.com/6.3/doc/com.comsol.help.aco/aco_ug_pressure.05.164.html).
-The references below are analytic solutions of those equations, not another RunMat solve.
+The references below are analytic solutions of those equations, not another solve by the solver under test.
 
 The unit Tet4 reference uses `rho=3 kg/m³`, `c=2 m/s`, volume `1/6 m³`, exact
 constant barycentric gradients, `integral N_i²=1/60 m³`, and
@@ -262,7 +262,7 @@ resource/profile inputs. These are cold durable-object checks, not actual proces
 A separate native Tet4 check uses hand-integrated unit-right-tetrahedron coefficients:
 `K44=1/18`, `M44=1/720`, `M4j=1/1440`, and `B44=sqrt(3)/72` for
 `rho=3`, `c=2`, `Z=6`. Three nodes have prescribed unit pressure; the fourth complex
-pressure is obtained by scalar complex division, without RunMat assembly. Exact shape-function
+pressure is obtained by scalar complex division, without the solver's assembly. Exact shape-function
 gradients and moments `<z>=1/4`, `<z²>=1/10` independently check recovered velocity,
 intensity and energy. This is exact-element/native evidence, not continuum convergence.
 

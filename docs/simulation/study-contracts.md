@@ -4,7 +4,7 @@ An FEA model describes physical objects. An analysis sequence describes when tho
 active, which procedure runs, what state crosses a procedure boundary, which results must be
 computed, and what evidence makes the result acceptable.
 
-These are separate contracts in RunMat:
+These are separate contracts:
 
 | Contract | Owns | Does not own |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ These are separate contracts in RunMat:
 | `fea.Observation` | Physical quantity, target, recovery, sampling, reduction, and retention | Plot styling or figure creation |
 | `fea.AccuracyPlan` | Required numerical evidence, tolerances, resource ceilings, and limit action | Solver selection or execution placement |
 
-The objects are immutable and portable. A sequence authored in RunMat code serializes into the
+The objects are immutable and portable. A sequence authored in `.m` code serializes into the
 same solver-neutral analysis contract used by a `.fea` document, a local process, or a cluster
 job. Execution placement may change without changing the sequence identity or physical meaning.
 
@@ -21,7 +21,7 @@ job. Execution placement may change without changing the sequence identity or ph
 
 Most studies should be authored as `.fea` source. The source compiler constructs the sequence,
 procedure steps, state transfers, observations, and placement policy described on this page. The
-RunMat object API is useful when a program must construct those contracts dynamically; it is not a
+`fea.*` object API is useful when a program must construct those contracts dynamically; it is not a
 second study format.
 
 For example, a source study binds the physical model and declares its procedure and outputs
@@ -314,7 +314,7 @@ validation instead of being approximated silently.
 
 A solid path observation is an ordered set of physical positions, not a list of nearby mesh nodes.
 Use a nodal source, `fea.FieldLocation.point()` output, and
-`fea.RecoveryPolicy.shapeFunctionInterpolation()`. RunMat locates each position in its owning Tet4
+`fea.RecoveryPolicy.shapeFunctionInterpolation()`. Recovery locates each position in its owning Tet4
 or Tet10 element, evaluates that formulation's shape functions, and retains the ordered physical
 position and owning element with the result. A point outside the admitted solid fails resolution.
 For example:
@@ -351,7 +351,7 @@ failed attempt, a derived-series event names its source history, and an accuracy
 source report. A solver-owned nonlinear `firstYield` or `contactStatusChange` sample is detected
 from the accepted constitutive or contact state and names that completed solver result. A
 `convergenceFailure` sample can only name a failed attempt; rejected increments inside an otherwise
-completed solve are not relabeled as failed solves. If the requested event never occurs, RunMat
+completed solve are not relabeled as failed solves. If the requested event never occurs, the study
 publishes a valid history with zero samples. That distinction lets callers tell “observed no event”
 from “the observation did not run.” For example, use
 `fea.SamplingPolicy.event(fea.ObservationEvent.firstYield())` as the sampling argument of a
@@ -435,7 +435,7 @@ tip_history = fea.Observation.history( ...
 ```
 
 A series reduction requires every produced sample. A history retained with `latestSamples(...)`
-cannot be reduced after older samples have been discarded; RunMat rejects it rather than reporting
+cannot be reduced after older samples have been discarded; such a reduction is rejected rather than reported as
 a statistic over an accidental suffix. Event histories cannot request a series reduction because
 their inventory is allowed to be empty; callers can explicitly handle the event inventory and then
 reduce a separately defined, nonempty history. Complex means are evaluated component-wise on the
@@ -469,7 +469,7 @@ frequency intervals are immutable, independent tasks followed by a deterministic
 driver is lost, the replacement driver may replay the same closed, explicitly idempotent study from
 its execution-start checkpoint: logical workload and result identities remain fixed, while worker
 and attempt lineage remain execution evidence. Direct and modal transient continuation instead
-resumes from a complete integrator-state checkpoint. RunMat does not relabel whole-study replay as
+resumes from a complete integrator-state checkpoint. Recovery does not relabel whole-study replay as
 transient-state restart or manufacture a procedure checkpoint for a stateless fan-out.
 
 ## Diagnostics and Monitors
@@ -589,11 +589,11 @@ execution qualification {
 
 Sequence, observation, and accuracy objects contain no host paths, device handles, worker ids, or
 live callbacks. Planning converts the validated semantic sequence into execution tasks and selects
-CPU, GPU, remote, or distributed placement under the normal RunMat execution contracts. Independent
+CPU, GPU, remote, or distributed placement under the runtime's normal execution contracts. Independent
 frequency points, samples, branches, and partition-local observation work may scale out when the
 selected formulation supports it. Global reductions retain collective and partition evidence.
 
-The RunMat authoring boundary keeps those responsibilities explicit and typed:
+The `fea.*` authoring boundary keeps those responsibilities explicit and typed:
 
 ```matlab
 backend = fea.ComputeBackend.cpu();

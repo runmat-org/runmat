@@ -86,7 +86,7 @@ Each family's [physics reference](../../physics/index.md) states its weak form, 
 - `factorization`: shift-invert block Lanczos only.
 - `iterative`: block LOBPCG only. It holds no factorization, so it fits models whose factor does not.
 
-Both methods prove that no mode below the highest reported one was missed (a Sturm inertia count) and qualify each mode on the same accuracy criterion. When the plan for a required method does not fit the admitted memory, the run is refused before solving, and the error names the bytes the study needs and the bytes the budget offers. RunMat does not switch to the other method.
+Both methods prove that no mode below the highest reported one was missed (a Sturm inertia count) and qualify each mode on the same accuracy criterion. When the plan for a required method does not fit the admitted memory, the run is refused before solving, and the error names the bytes the study needs and the bytes the budget offers. The solver does not switch to the other method.
 
 ```fea fragment
 analysis modes {
@@ -99,7 +99,7 @@ analysis modes {
 
 ### Modal truncation and residual vectors
 
-A modal-reduced step solves in the space its basis spans: the retained modes, then any residual vectors, then any static correction. RunMat accepts the step when the reduced equations meet the step's relative accuracy tolerance. It then evaluates the full-order equilibrium of the expanded response and publishes the largest relative imbalance as the modal truncation measure (`modal_truncation_balance_error` in `fea.results`, with the frequency where it occurs). That measure reports how much response the reduced space leaves out. It is published for every modal-reduced sweep and is not compared with the algebraic tolerance. A direct solve is accepted on its full-order balance and reports it as `max_frequency_balance_error`.
+A modal-reduced step solves in the space its basis spans: the retained modes, then any residual vectors, then any static correction. The solver accepts the step when the reduced equations meet the step's relative accuracy tolerance. It then evaluates the full-order equilibrium of the expanded response and publishes the largest relative imbalance as the modal truncation measure (`modal_truncation_balance_error` in `fea.results`, with the frequency where it occurs). That measure reports how much response the reduced space leaves out. It is published for every modal-reduced sweep and is not compared with the algebraic tolerance. A direct solve is accepted on its full-order balance and reports it as `max_frequency_balance_error`.
 
 Two enrichments shrink the truncation measure:
 

@@ -1,7 +1,7 @@
 # Constraints
 
 Constraints state what motion or field values are restricted. They are model objects, not meshing
-options and not solver guesses. Every target is a typed geometry region, so RunMat can reject a
+options and not solver guesses. Every target is a typed geometry region, so the compiler can reject a
 solid used where a face is required, a stale persistent id, or an ambiguous selector before solve.
 
 | Domain | Guide |
@@ -42,7 +42,7 @@ directly prescribing the primary unknown.
 
 A `.fea` file accepts the following closed set. Family pages provide complete field syntax,
 equations, examples, conflicts, and verification evidence. If a kind is absent from this table,
-`runmat check` rejects it; RunMat does not reinterpret an unknown constraint as a generic
+`runmat check` rejects it; the compiler does not reinterpret an unknown constraint as a generic
 penalty.
 
 | Family | Constraint kinds | Physical role |
@@ -131,7 +131,7 @@ because it removes rigid modes. For an assembly, inspect reactions by support, c
 forces, interface transfer, and the moment balance about a stated origin. This preserves the load
 path and makes a support-assumption comparison possible.
 
-## How do I model a boundary condition that RunMat does not list?
+## How do I model a boundary condition that is not listed?
 
 Do not reuse the nearest-looking declaration. Write down the field, conjugate flux, equation,
 units, target topology, time/frequency dependence, and whether the relation is essential, natural,
@@ -203,7 +203,7 @@ model supported_bracket {
 ```
 
 If a CAD revision removes or splits the tagged region contrary to its cardinality contract, checking
-fails. RunMat does not silently choose a similarly located face.
+fails. The check does not silently choose a similarly located face.
 
 ## How do I constrain only one direction?
 
@@ -228,7 +228,7 @@ not inferred from matching face shapes.
 
 ## How do I detect an underconstrained model?
 
-RunMat checks field nullspaces before solve where the formulation exposes them: rigid-body modes in
+The solver checks field nullspaces before solve where the formulation exposes them: rigid-body modes in
 structural statics, the constant-temperature mode in pure-Neumann steady conduction, pressure gauge
 freedom in incompressible flow, electric-potential reference freedom, and magnetic gauge freedom.
 Add the physical reference the model is missing; do not add an arbitrary numerical anchor merely to
@@ -237,7 +237,7 @@ make the matrix nonsingular.
 ## How do I avoid conflicting or redundant constraints?
 
 Review overlaps by resolved solver DOF, not declaration name. Two region names can map to the same
-face or node set. RunMat diagnoses incompatible values and records redundant relations; the family
+face or node set. The solver diagnoses incompatible values and records redundant relations; the family
 guides explain valid combinations. In particular, do not combine fixed and nonzero prescribed
 motion on the same DOF, tie and contact on the same pair, or several independent gauge references
 without a physical reason.
@@ -273,7 +273,7 @@ directional.
 ## What happens to constraints when the mesh changes?
 
 Constraints resolve from persistent CAD regions on each admitted mesh. Ties, periodic pairs, and
-interfaces repeat their pairing/projection and report coverage/error. RunMat does not preserve stale
+interfaces repeat their pairing/projection and report coverage/error. The solver does not preserve stale
 node numbers from a prior mesh. Compare target measure, projected entity count, rank, and residual
 between mesh revisions.
 

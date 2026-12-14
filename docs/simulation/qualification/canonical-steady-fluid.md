@@ -67,7 +67,7 @@ transient/coupled procedures and checkpoint resume remain outside this envelope.
 ## Independent numerical witnesses
 
 References are continuum expressions, never residual-generated forcing or fitted
-RunMat outputs. Boundary samples are frozen at original triangle centroids; these
+solver outputs. Boundary samples are frozen at original triangle centroids; these
 tests do not establish authored spatial-profile realization.
 
 * Couette: U=(y,0,0), p=0, ρ=µ=1. Analytic wall shear is ±1 Pa.

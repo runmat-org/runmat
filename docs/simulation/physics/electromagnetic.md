@@ -1,7 +1,7 @@
 # Electromagnetic
 
 Electromagnetic analysis predicts electric potential, current flow, magnetic vector potential,
-flux density, field intensity, and frequency-dependent loss. RunMat uses typed quantities for volts,
+flux density, field intensity, and frequency-dependent loss. Studies use typed quantities for volts,
 amperes, coulombs, current density, and vector potential; it never passes them to a solver as
 unitless numbers.
 
@@ -161,7 +161,7 @@ time-dependent data.
 - Harmonic fields: a grounded far field (`magnetic.vector_potential_ground`). A Coulomb gauge is not
   used: conductivity and permittivity fix the field.
 
-RunMat reports a missing reference instead of adding one.
+The solver reports a missing reference instead of adding one.
 
 ## What material properties does electromagnetic analysis need?
 

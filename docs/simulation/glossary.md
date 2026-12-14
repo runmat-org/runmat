@@ -1,5 +1,5 @@
 ---
-description: Definitions of the terms the RunMat simulation docs use, from study, procedure and region to Tet10, von Mises stress and Rayleigh damping.
+description: Definitions of the terms the simulation docs use, from study, procedure and region to Tet10, von Mises stress and Rayleigh damping.
 keywords: [glossary, FEA terms, study, procedure, region, Tet10, von Mises, degrees of freedom]
 doc_type: glossary
 ---

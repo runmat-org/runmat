@@ -49,7 +49,7 @@
       "id": "validation-methodology",
       "title": "Validation methodology and coverage",
       "route": "/docs/simulation/validation",
-      "summary": "Understand how RunMat checks its finite-element formulations, physical accuracy, and complete execution workflows.",
+      "summary": "Understand how the finite-element formulations, physical accuracy, and complete execution workflows are checked.",
       "keywords": [
         "validation",
         "verification",
@@ -108,7 +108,7 @@
       "id": "modal-analysis",
       "route": "/docs/simulation/guides/modal-analysis",
       "title": "Modal analysis",
-      "summary": "Extract a tuning fork\u2019s natural frequencies and compare its original mode shapes in RunMat.",
+      "summary": "Extract a tuning fork\u2019s natural frequencies and compare its original mode shapes.",
       "keywords": [
         "Modal analysis",
         "RunMat",
@@ -174,7 +174,7 @@
       "id": "thermal-stress",
       "route": "/docs/simulation/guides/thermal-stress",
       "title": "Thermal stress",
-      "summary": "Find the stress and support force in a clamped steel bar heated by 80 K, from the restrained-bar formula and a thermomechanical finite-element solution in RunMat.",
+      "summary": "Find the stress and support force in a clamped steel bar heated by 80 K, from the restrained-bar formula and a thermomechanical finite-element solution.",
       "keywords": [
         "thermal stress",
         "thermal expansion",

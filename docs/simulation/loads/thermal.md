@@ -86,7 +86,7 @@ physics state rather than one averaged constant.
 
 Convert the governing loss model to a volumetric source only when its spatial support is known. For
 uniform loss in a cell or die, use `heat_generation` on that exact solid region. For state-dependent
-loss, generate the source from a typed RunMat function or transfer it from the electrical/chemical
+loss, generate the source from a typed `.m` function or transfer it from the electrical/chemical
 procedure so units, parameter values, and integrated power remain in evidence.
 
 ## How do I apply heat to a thin layer or surface heater?
@@ -351,7 +351,7 @@ do not.
 
 Check integrated power, exterior area, sign convention, temperature units, and energy balance.
 
-## How do I model a chip, PCB, or battery heat source in RunMat?
+## How do I model a chip, PCB, or battery heat source?
 
 Create a solid region for each dissipating component, assign its thermal material, and apply
 `heat_generation` using power divided by that region's admitted volume. Keep sources separate when

@@ -1,6 +1,6 @@
 # Physics guides
 
-RunMat studies use one geometry, one solver mesh, a physical model, and an analysis graph. The
+Studies use one geometry, one solver mesh, a physical model, and an analysis graph. The
 physics block inside each `analysis` declaration states the equation family and procedure; it does
 not silently supply materials, references, boundary conditions, damping, or initial state.
 
@@ -51,7 +51,7 @@ where the family contract exposes them. A registered low-level realization is st
 typed execution path. Admission requires an exact family, procedure, topology, source projection,
 boundary transfer, coupling, and backend match.
 
-## How does RunMat keep physics and execution separate?
+## How are physics and execution kept separate?
 
 A procedure compiles into typed physical state and operators. An execution policy selects eligible
 placement, workers, accelerator requirements, resilience, and publication; it cannot change the

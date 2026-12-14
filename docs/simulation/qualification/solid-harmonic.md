@@ -38,7 +38,7 @@ For the sole free corner degree of freedom, direct shape-function integration gi
 | Straight Tet10 | `20` | `1/420` |
 | Curved Tet10 with warp `w` | Independent 24-point integration | `1/420 + w/315` |
 
-These values are not extracted from RunMat's assembled matrices. For Tet4,
+These values are not extracted from the solver's assembled matrices. For Tet4,
 `grad(N_1)=(-1,-1,-1)`, `lambda=mu=40 Pa`, and volume is `1/6 m^3`.
 For Tet10, `N_1=2 L_1^2-L_1`. The warped geometry has
 `det(J)=1+4 w (L_1-L_2)`, which yields the exact mass above. The existing independent
@@ -47,7 +47,7 @@ governed convergence pair.
 
 The forced-oscillator reference follows [MIT 8.03SC, *The Physics of Waves*,
 chapter 2, equations 2.14–2.24](https://ocw.mit.edu/courses/8-03sc-physics-iii-vibrations-and-waves-fall-2016/782069da3820fc514c10c26ae0c15b01_MIT8_03SCF16_Text_Ch2.pdf).
-Conjugating that source's `exp(-i omega t)` convention gives RunMat's
+Conjugating that source's `exp(-i omega t)` convention gives the solver's
 `exp(+i omega t)` dynamic stiffness:
 
 $$

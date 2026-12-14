@@ -1,11 +1,11 @@
 ---
-description: A worked example of modal analysis. The natural frequencies of a clamped steel tuning fork are estimated from beam vibration theory and computed by the finite-element method in RunMat, from the eigenproblem Kφ = ω²Mφ to mode shapes and a check against an excitation band.
+description: A worked example of modal analysis. The natural frequencies of a clamped steel tuning fork are estimated from beam vibration theory and computed by the finite-element method, from the eigenproblem Kφ = ω²Mφ to mode shapes and a check against an excitation band.
 keywords: [modal analysis, natural frequency, mode shape, eigenvalue problem, free vibration, cantilever beam vibration, consistent mass matrix, block Lanczos, tuning fork, Tet10, excitation band, frequency margin]
 doc_type: guide
 family: [structural]
 examples: [tuning-fork-modal]
 ---
-A modal analysis finds the natural frequencies of a supported structure and the shape it vibrates in at each one. It is the first step in keeping resonances away from the frequencies a machine, a road or a motor will drive, and it supplies the modes that forced-response studies build on. This page works one example in full: the vibration theory of a cantilever, the finite-element eigenproblem that generalizes it, and the solution in RunMat.
+A modal analysis finds the natural frequencies of a supported structure and the shape it vibrates in at each one. It is the first step in keeping resonances away from the frequencies a machine, a road or a motor will drive, and it supplies the modes that forced-response studies build on. This page works one example in full: the vibration theory of a cantilever, the finite-element eigenproblem that generalizes it, and the solution as a `.fea` study.
 
 ## Example 1: Natural frequencies of a clamped tuning fork
 
@@ -94,7 +94,7 @@ $$
 
 This is the spring–mass equation with matrices in place of numbers. Both matrices are symmetric, and $\mathbf M$ is positive definite, so the $\omega_i^2$ are real and the mode shapes are orthogonal with respect to the mass, $\boldsymbol\phi_i^{\mathsf T}\mathbf M\boldsymbol\phi_j = 0$ for $i \ne j$. A part with no supports has six zero frequencies, its rigid-body motions, before the first elastic mode.
 
-**Solution method.** A model has as many modes as unknowns, but design needs only the lowest few. RunMat finds them with a shift-invert block Lanczos method: it factors $\mathbf K - \sigma\mathbf M$ once for a shift $\sigma$ and iterates on a small block of vectors, which converges first to the frequencies nearest the shift. The [structural physics reference](../physics/structural.md#how-do-i-run-a-modal-analysis-and-check-natural-frequencies) lists what each computed mode records.
+**Solution method.** A model has as many modes as unknowns, but design needs only the lowest few. The eigensolver finds them with a shift-invert block Lanczos method: it factors $\mathbf K - \sigma\mathbf M$ once for a shift $\sigma$ and iterates on a small block of vectors, which converges first to the frequencies nearest the shift. The [structural physics reference](../physics/structural.md#how-do-i-run-a-modal-analysis-and-check-natural-frequencies) lists what each computed mode records.
 
 ## Solution
 

@@ -30,7 +30,7 @@ input artifact. A cold canonical workload consumes that field in transient
 execution with explicit boundary histories and volume generation. Tet4 and
 straight Tet10 use two and four time intervals. Temperature, gradient, flux,
 storage density and global power are checked against the equations above, not
-only against another RunMat solve. Absolute tolerances are `1e-8` in the stated
+only against another solve by the solver under test. Absolute tolerances are `1e-8` in the stated
 SI units, and relative power residual is below `1e-10`; requested solver residual
 is `1e-12`. This linear-space/linear-time patch checks input realization and
 power accounting, not spatial or temporal convergence rates.

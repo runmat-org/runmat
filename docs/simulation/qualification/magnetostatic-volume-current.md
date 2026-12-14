@@ -97,7 +97,7 @@ encoded-output reservations. Independent measured residency evidence remains ope
 Extruded unit square, constant μ, uniform J=(0,0,J₀), full exterior tangential A=0:
 `A=(0,0,a(x,y))`, `−Δa=μJ₀`, `a=0` on the square perimeter. The z end caps are
 consistent because A is normal there. Independently separated Fourier/hyperbolic
-series supply a and its derivatives; no RunMat solve is used as the reference.
+series supply a and its derivatives; no solve by the solver under test is used as the reference.
 Stable exponential ratios avoid hyperbolic overflow. For truncation N, conservative
 uniform tails are `|a_tail|≤2μ|J₀|/(π³N²)` and each derivative tail is
 `≤4μ|J₀|/(π²N)`. Field comparisons use N=1023.

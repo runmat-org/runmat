@@ -22,7 +22,7 @@ contributes negative axial velocity. Net transmitted power is
 |A|²(1-R²)/(2Z1)=|AT|²/(2Z2). These coefficients follow the pressure/normal-velocity
 interface conditions presented in the [University of Washington BEE531 wave notes](https://staff.washington.edu/mbruce/pres/Waves.html).
 The benchmark derives all phase and field values directly from these continuum
-relations; no RunMat solve, assembled matrix or recovered field is the oracle.
+relations; no solve, assembled matrix or recovered field from the solver under test is the oracle.
 An algebra-only test checks both interface continuity equations and power partition.
 
 The prescribed inlet is the **total** analytic pressure at x=0, sampled through the

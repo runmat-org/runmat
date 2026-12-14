@@ -233,7 +233,7 @@ initial cavity_pressure {
 ```
 
 This sets the acoustic perturbation pressure, not atmospheric absolute pressure. A second-order
-transient acoustic formulation may also require a compatible initial pressure-rate state; RunMat
+transient acoustic formulation may also require a compatible initial pressure-rate state; the solver
 must reject a requested state component that the selected procedure cannot express.
 
 ## How do I initialize fluid pressure?
@@ -343,7 +343,7 @@ a portable initial condition because remeshing changes node identity and order.
 The admitted initial state must satisfy active essential constraints. If a fixed support owns
 $\mathbf u=0$, a nonzero displacement or velocity on the same constrained degrees of freedom is a
 conflict. For prescribed motion, use the correct left/right signal limit at $t_0$ and initialize
-velocity/acceleration consistently. RunMat should diagnose an incompatible overlap before advancing
+velocity/acceleration consistently. The solver should diagnose an incompatible overlap before advancing
 the first step.
 
 ## How do I check initial energy and momentum?

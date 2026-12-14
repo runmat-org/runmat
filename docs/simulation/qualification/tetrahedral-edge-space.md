@@ -47,7 +47,7 @@ oriented endpoint difference, not a recovered field or a second solve.
 The basis/mapping contract follows [DefElement's first-kind Nédélec element](https://defelement.org/elements/nedelec1.html).
 The physical magnetic weak form and source-compatibility requirements are
 described in [MFEM's magnetostatic notes](https://mfem.org/tesla-notes/).
-The tests use analytic references, not another RunMat solver as an oracle.
+The tests use analytic references, not another in-house solver as an oracle.
 
 ## Remaining vertical chain
 

@@ -29,7 +29,7 @@ zero and curl-curl(E)=2 pi^2 E. With omega=mu=epsilon=1, sigma=0.3,
     J_impressed=(-0.3+i(2 pi^2-1)) E.
 
 The test source is evaluated directly from this continuum expression, never from
-RunMat's assembled matrix. The analytic B follows the derivatives of the mode.
+the solver's assembled matrix. The analytic B follows the derivatives of the mode.
 Integral |E|^2=1/4 for a unit-magnitude phase, so peak ohmic loss is0.3/8 W.
 Refinement compares both complex E and B and physical loss; phase rotation and
 sign reversal must rotate both fields without changing power. Affine Tet10 is

@@ -50,7 +50,7 @@ load actuator_force {
 }
 ```
 
-`force` is a resultant. RunMat projects it to compatible solver entities while preserving
+`force` is a resultant. The solver projects it to compatible solver entities while preserving
 $\sum_i\mathbf f_i=\mathbf F$ within the recorded tolerance. The selected region and projection
 measure determine the distribution; use traction when a known local stress distribution matters.
 
@@ -85,7 +85,7 @@ excitation actuator {
 
 ## How do I distribute a known force over a face?
 
-Apply `force` to the face when the total resultant is known and RunMat should distribute it through
+Apply `force` to the face when the total resultant is known and the solver should distribute it through
 the admitted projection. Apply `traction` when force per area is known. These are not interchangeable:
 doubling target area leaves a resultant force unchanged but doubles the integrated force from an
 unchanged traction.
@@ -321,7 +321,7 @@ and [structural analysis](../physics/structural).
 
 ## How do I represent bolt preload?
 
-RunMat's `structural preload` procedure carries a solved prestress state forward, but this page's
+The `structural preload` procedure carries a solved prestress state forward, but this page's
 closed load set does not currently declare a first-class bolt-section pretension object. Do not
 replace it with an unexplained nodal force or thermal trick. Model a physically justified contact,
 interference, pressure, or applied-force setup only when it represents the assembly process, and

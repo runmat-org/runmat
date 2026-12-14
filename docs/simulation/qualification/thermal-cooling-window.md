@@ -17,7 +17,7 @@ error. For h=1/n, sine modes have eigenvalues
 field `q*x*(1-x)/2` onto these modes and integrate its decayed P1 interpolation.
 Compare to continuum heat `8*q/pi^4 * sum_odd exp(-j²*pi²*t)/j^4`.
 At t=0.1 this gives relative heat errors 1/0.38501345/0.10121678/0.02548858
-for cells 1/2/4/8. This is not another RunMat solve and does not assume that the 3D
+for cells 1/2/4/8. This is not another solve by the solver under test and does not assume that the 3D
 tetrahedral mesh is exactly its 1D discretization.
 
 The separately named resolved Tet4 witness uses cells 2/4/8, chosen from that independent

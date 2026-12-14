@@ -14,7 +14,7 @@ quadrature and scalar projection evidence. On the unit prism with equal terminal
 potential g, choose `rho = s*2*epsilon`, `s=+1` or `-1`. Independently,
 `phi=g+s*x*(1-x)`, `E_x=s*(2*x-1)`, outward terminal flux is `s*epsilon` at each end,
 total charge `s*2*epsilon`, energy `epsilon/6`, source work `epsilon/3`, terminal
-work zero. These formulas are not calculated from RunMat's stiffness or solution.
+work zero. These formulas are not calculated from the solver's stiffness or solution.
 
 Tet10 straight-element nodal potential and averaged field reproduce this quadratic
 solution, including gauges0,1000 and1e12 through retained component departures.

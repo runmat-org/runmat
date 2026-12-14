@@ -79,7 +79,7 @@ meshing work uncounted; no arbitrary conversion weight is assigned to it.
 
 ## Numerical-operation schedule
 
-RunMat applies reference counting at these numerical boundaries:
+Usage accounting applies reference counting at these numerical boundaries:
 
 - Meshing: numerical geometry operations, including their special-function rules.
 - Assembly: element formulation, integration work and matrix/vector accumulation.
@@ -96,7 +96,7 @@ RunMat applies reference counting at these numerical boundaries:
 The primitive costs above apply within these stages. The following sections
 describe the measured batches and explicit exclusions in `rsua-1`.
 
-Before synchronous topology preparation, RunMat requests capacity from a checked
+Before synchronous topology preparation, the run requests capacity from a checked
 upper bound derived from the mesh and the same reference schedule as the kernels.
 The kernels record the work they complete. Unused preparation capacity does not
 count as measured work.
@@ -127,7 +127,7 @@ cost 4p + 1 operations per real column and right-hand side, or 16p + 2 for
 Hermitian complex values. Pivoting block factorizations require their own
 reference schedules; these formulas do not describe Bunch–Kaufman or LU.
 
-For `rsua-1` in RunMat 0.7.0, faer's sparse LU and sparse Bunch–Kaufman
+For `rsua-1` in release 0.7.0, faer's sparse LU and sparse Bunch–Kaufman
 numeric factorization, refactorization and substitution kernels are explicitly
 excluded from the simulation operation count. Pivot choices and their resulting
 work do not have an approved exact reference schedule. The solver classifies

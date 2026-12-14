@@ -67,7 +67,7 @@ A region names part of the geometry so the model can refer to it. Each region de
 | `select output.region.<r>` | a region returned by an `.m` geometry generator |
 | bounded geometric predicates, such as faces within a box [not yet in the current release](pending:geometry.select.predicate) | entities whose position or normal satisfies the predicate |
 
-Region names come only from the CAD file. To select a face the file leaves unnamed, import the file into a RunMat part and declare a face `region` there, then use the part as the study's geometry ([Parts and assemblies](../geometry.md#parts-and-assemblies)); or select the face by its persistent id. Each name resolves once, at import, to canonical persistent ids; from then on the mesh, the solver and the results identify the region by those ids.
+Region names come only from the CAD file. To select a face the file leaves unnamed, import the file into a `.part` file and declare a face `region` there, then use the part as the study's geometry ([Parts and assemblies](../geometry.md#parts-and-assemblies)); or select the face by its persistent id. Each name resolves once, at import, to canonical persistent ids; from then on the mesh, the solver and the results identify the region by those ids.
 
 A region can list several persistent ids, for example faces picked in the Model view that share no CAD name. The region holds every entity the listed ids name, and its `expect` applies to that set. The check fails if an id isn't canonical or appears twice:
 
@@ -193,7 +193,7 @@ Assignments live in the model and target regions of the right role:
 | `face` meshed with `triangles` | a material with a shell `section`, or a `layup`; and an `orientation` |
 | `edge` meshed with `lines` | a material with a beam `section`, and an `orientation` |
 
-A boundary face does not own the material of the solid behind it. Before any coefficient is assembled, RunMat confirms that every element has exactly one owner of each kind it needs. Missing coverage, two owners for one region, a material without the block a step needs, or a target of the wrong role is reported with the line of the assignment.
+A boundary face does not own the material of the solid behind it. Before any coefficient is assembled, the solver confirms that every element has exactly one owner of each kind it needs. Missing coverage, two owners for one region, a material without the block a step needs, or a target of the wrong role is reported with the line of the assignment.
 
 ### Beams
 

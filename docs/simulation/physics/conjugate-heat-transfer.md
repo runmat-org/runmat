@@ -39,7 +39,7 @@ $$
 A finite conductance $h_c$ (or contact resistance $R = 1/h_c$) allows a jump,
 $q_n=h_c(T_s-T_f)$.
 
-## How does RunMat discretize the coupled energy equation?
+## How is the coupled energy equation discretized?
 
 - The solved finite-volume face fluxes are lifted into every fluid tetrahedron as its
   lowest-order Raviart–Thomas velocity. That velocity reproduces each face flux, is exactly

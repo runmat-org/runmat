@@ -20,7 +20,7 @@ $$
 +\boldsymbol\sigma_s\mathbf n_s=\mathbf0.
 $$
 
-RunMat applies them as follows:
+The coupled solver applies them as follows:
 
 - **Traction to the structure.** The pressure and viscous force of every wetted finite-volume
   face, negated, is shared between the face's structural nodes by its consistent shape-function

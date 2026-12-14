@@ -1,7 +1,7 @@
 # Thermal stress
 
 Thermomechanical analysis computes structural response caused by a temperature field, optionally in
-combination with mechanical loading. RunMat treats temperature as typed state and thermal strain as
+combination with mechanical loading. Thermomechanical studies treat temperature as typed state and thermal strain as
 a constitutive contribution; it does not convert temperature into an arbitrary equivalent force.
 
 `runmat check` checks the steady, transient, and nonlinear thermomechanical procedure contracts of a `.fea` study.

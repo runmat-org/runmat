@@ -5,7 +5,7 @@ doc_type: language-reference
 ---
 # Operations and output queries
 
-FEA expressions resolve through RunMat's canonical operation catalog. One public operation name
+FEA expressions resolve through the runtime's canonical operation catalog. One public operation name
 may have numeric `.m` overloads and FEA field overloads, but both use one identity, documentation
 entry, completion item, and lowering registry.
 

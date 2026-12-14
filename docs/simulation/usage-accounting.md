@@ -2,10 +2,10 @@
 
 Simulation is unmetered on every plan, and every license includes local
 simulation. Local runs mesh and solve offline, with no allowance, sign-in or
-connection to RunMat Server. RunMat still measures the work each run does and
+connection to RunMat Server. Each run still measures the work it does and
 reports it, so you can compare runs and size larger jobs.
 
-RunMat measures that work as the floating-point operations the run performs:
+Usage accounting measures that work as the floating-point operations the run performs:
 meshing, assembly, solvers and result recovery. The same algorithm on the same
 model counts the same work however fast it runs, on however many cores or GPUs.
 The count does not measure physical quantities, CAD dimensions, accuracy or
@@ -26,7 +26,7 @@ Larger amounts display on decimal scales of the same count:
 | TFLOP | 1,000,000,000,000 |
 | PFLOP | 1,000,000,000,000,000 |
 
-2,500 GFLOP and 2.5 TFLOP describe the same work. RunMat stores the exact integer
+2,500 GFLOP and 2.5 TFLOP describe the same work. Usage accounting stores the exact integer
 count; the decimal display does not round it.
 
 ## What is counted
@@ -57,7 +57,7 @@ schedules are still being written before accounting version 1 is published.
 ## What is not counted
 
 - OCCT CAD preparation and tessellation (excluded from accounting version `rsua-1`).
-- In RunMat 0.7.0 (`rsua-1`), two kinds of kernel whose pivoting or iteration has no
+- In release 0.7.0 (`rsua-1`), two kinds of kernel whose pivoting or iteration has no
   approved reference schedule yet: sparse LU and Bunch–Kaufman factorizations and
   their substitutions, and the modal and buckling eigen kernels (dense symmetric
   eigen-decomposition, Lanczos and LOBPCG iteration, shift selection and eigenpair
@@ -65,7 +65,7 @@ schedules are still being written before accounting version 1 is published.
   vector operations, preconditioners, LLT and LDLT solves and assembly around
   them are counted.
 - Integer arithmetic, comparisons, memory movement, communication and waiting. Some
-  meshing work is therefore uncounted; RunMat assigns it no conversion weight.
+  meshing work is therefore uncounted; the accounting assigns it no conversion weight.
 - Input validation, field-shape checks and diagnostic formatting.
 - Loading, viewing or copying a result that already exists.
 - Ordinary math execution outside a simulation run.
@@ -107,7 +107,7 @@ Each run can report a usage receipt with:
 - the exact total operations.
 
 Accounting versions stay published so past receipts can be read under the rules
-they were counted with. Example totals on RunMat pages come from actual runs.
+they were counted with. Published example totals come from actual runs.
 
 ## How each operation is counted
 

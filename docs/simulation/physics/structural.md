@@ -1,7 +1,7 @@
 # Structural
 
 Use structural FEA to answer questions about deformation, stress, reactions, natural frequencies,
-forced vibration, shock response, buckling, and nonlinear load paths. RunMat keeps the physical
+forced vibration, shock response, buckling, and nonlinear load paths. Structural studies keep the physical
 model independent from meshing and execution: geometry defines regions, the mesh discretizes them,
 the model assigns materials, sections, supports, and loads, and the study chooses a procedure graph.
 
@@ -9,9 +9,9 @@ A `.fea` study, written in Engineering Model Language (EML), covers the complete
 the native `.fea` execution path runs it. Each result records the actual formulation, operator
 identities, backend, convergence, residual, and recovery evidence.
 
-## What equations does RunMat solve for structural FEA?
+## What equations does structural FEA solve?
 
-For small-strain linear elasticity, RunMat uses displacement as the primary unknown:
+For small-strain linear elasticity, the solver uses displacement as the primary unknown:
 
 $$
 \boldsymbol{\varepsilon}(\mathbf{u}) = \tfrac12\left(\nabla\mathbf{u} +
@@ -51,7 +51,7 @@ The selected procedure determines which terms and states are active:
 | `structural random_response` | Modal transfer functions applied to input CPSD/PSD and integrated statistics |
 | `structural nonlinear` | Incremental equilibrium $\mathbf R(\mathbf u,\lambda)=\mathbf f_{int}-\lambda\mathbf f_{ext}=\mathbf0$ |
 
-RunMat does not silently add weak springs, mass, damping, a reference constraint, or a load case to
+The solver does not silently add weak springs, mass, damping, a reference constraint, or a load case to
 make these systems solvable.
 
 ## How do I run a linear static stress analysis?
@@ -145,7 +145,7 @@ A singular or non-coercive stiffness operator usually means one of the following
 - a material/property assignment misses participating elements;
 - constraints conflict or collapse the admissible subspace.
 
-RunMat reports the typed target and source span for constraints and preserves constrained-space
+The compiler reports the typed target and source span for constraints and preserves constrained-space
 operator evidence. Fix the physical model. Do not add arbitrary supports merely to make
 factorization succeed; that changes reactions, modes, and load paths.
 
@@ -179,7 +179,7 @@ field has unit `1`. Check that:
 ## How do I run transient structural dynamics with a pulse or time history?
 
 Direct transient dynamics uses the canonical mass, damping, and stiffness operators and advances the
-physical state over the declared time samples. RunMat's direct structural path uses Newmark-family
+physical state over the declared time samples. The direct structural path uses Newmark-family
 effective equilibrium; accepted steps retain balance and reaction evidence.
 
 ```fea
@@ -285,7 +285,7 @@ analysis buckling after analysis.preload {
 A preload publishes several states, so it has no single state to rename with `retain`; the
 consumer names the one it needs, here `geometric_stiffness`.
 
-The geometric stiffness $\mathsf K_g$ is derived from the retained equilibrium state. RunMat rejects
+The geometric stiffness $\mathsf K_g$ is derived from the retained equilibrium state. The solver rejects
 topology/operator mismatches rather than applying prestress from a different model. Linear buckling
 factors are bifurcation indicators for the linearized problem; they do not include imperfections,
 post-buckling response, plasticity, or contact changes unless a separately qualified nonlinear
@@ -361,7 +361,7 @@ study bracket_check {
 }
 ```
 
-The corresponding RunMat selectors are typed:
+The corresponding `.m` selectors are typed:
 
 ```matlab
 pointStress = stepResult.field(fea.StructuralField.integrationPointStress());

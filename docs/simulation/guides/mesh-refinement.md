@@ -1,11 +1,11 @@
 ---
-description: A worked example of a mesh convergence study. The steel cantilever is solved in RunMat on Tet10 meshes from 150 mm to 25 mm and on Tet4 meshes, with the theory of discretization error, element order and stress singularities, to decide when a mesh is fine enough.
+description: A worked example of a mesh convergence study. The steel cantilever is solved on Tet10 meshes from 150 mm to 25 mm and on Tet4 meshes, with the theory of discretization error, element order and stress singularities, to decide when a mesh is fine enough.
 keywords: [mesh refinement, mesh convergence, convergence study, discretization error, energy norm, a priori error estimate, Tet10, Tet4, element order, stress singularity, target size]
 doc_type: guide
 family: [structural]
 examples: [cantilever-static]
 ---
-A finite-element result depends on the mesh. A convergence study solves the same model on successively finer meshes and checks that the quantity a decision rests on stops changing. This page works one study in full: the theory of discretization error, why some results settle and others never do, and the study itself in RunMat.
+A finite-element result depends on the mesh. A convergence study solves the same model on successively finer meshes and checks that the quantity a decision rests on stops changing. This page works one study in full: the theory of discretization error, why some results settle and others never do, and the study itself.
 
 ## Example 1: Mesh convergence of a steel cantilever
 

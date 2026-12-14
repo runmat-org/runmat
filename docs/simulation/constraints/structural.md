@@ -5,7 +5,7 @@ of freedom, or join nonconforming regions. Use the least restrictive condition j
 physical fixture; an over-constrained model can look numerically stable while reporting false load
 paths and stress.
 
-## How RunMat applies structural constraints
+## How the solver applies structural constraints
 
 The unconstrained algebraic system is $\mathsf K\mathbf u=\mathbf f$ (or its dynamic equivalent).
 Essential values partition the DOFs into free and prescribed sets:
@@ -16,7 +16,7 @@ $$
 
 General relations are written $\mathsf G\mathbf u=\mathbf g$ and enforced by the formulation's
 declared elimination or multiplier path. Reactions are recovered from the full physical balance,
-not from the reduced right-hand side. RunMat proves or rejects nullspace elimination on the actual
+not from the reduced right-hand side. The solver proves or rejects nullspace elimination on the actual
 constraint space; it does not add hidden weak springs.
 
 | Kind | Required fields | Algebraic meaning |
@@ -118,7 +118,7 @@ with the constraint/nullspace report rather than fixing extra DOFs until the mat
 
 Use a minimal physical 3-2-1-style component constraint set, a reference-point coupling, or the
 actual supports. For a 3D free solid, six independent rigid modes must be removed, but six scalar
-rows are sufficient only when they are independent. RunMat reports the remaining nullspace; it does
+rows are sufficient only when they are independent. The solver reports the remaining nullspace; it does
 not add weak springs or silently pin arbitrary nodes.
 
 ## How do I use symmetry in a structural FEA model?
@@ -200,7 +200,7 @@ the same constrained DOF.
 ## How do I apply a time-varying prescribed displacement?
 
 Use a compatible typed prescribed-value signal where the chosen procedure admits it. If the source
-data are acceleration, use `structural.prescribed_motion` so RunMat owns deterministic integration
+data are acceleration, use `structural.prescribed_motion` so the solver owns deterministic integration
 and initial conditions. Do not numerically integrate acceleration in an undocumented preprocessing
 step and then lose its reconstruction evidence.
 
@@ -443,7 +443,7 @@ display; the study graph and checked presentation retain the full typed constrai
 
 Use geometry-based free-body reasoning before adding constraints. For a 3D free solid, six rigid-body
 modes must be removed, but removing more motion than the fixture transmits changes the solution.
-RunMat detects duplicate identities, incompatible target topology, conflicting prescribed values,
+The solver detects duplicate identities, incompatible target topology, conflicting prescribed values,
 invalid pairs/transforms, and a remaining operator nullspace. It cannot decide that a physically
 incorrect fixture is wrong merely because its matrix is nonsingular; review reaction directions and
 run sensitivity studies with plausible fixture compliance.

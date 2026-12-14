@@ -1,6 +1,6 @@
 # Meshing
 
-RunMat turns exact CAD geometry into a deterministic, solver-ready tetrahedral mesh. The resulting
+The mesher turns exact CAD geometry into a deterministic, solver-ready tetrahedral mesh. The resulting
 artifact contains nodes, tetrahedra, boundary topology, persistent regions, interfaces,
 contacts, field mappings, the resolved meshing request, and a canonical identity. A companion
 evidence artifact records each stage's checks and resource usage.
@@ -11,7 +11,7 @@ Meshing has three entry points:
 | --- | --- |
 | Mesh as part of an analysis | Declare `mesh <id> on geometry.<id>` in typed `.fea` source and run `runmat run study.fea` |
 | Generate canonical artifacts directly from a shell | `runmat mesh part.step` |
-| Generate, inspect, and display a mesh in RunMat code | `part = geometry.load(...); solverMesh = meshing.generate(part); mesh(solverMesh)` |
+| Generate, inspect, and display a mesh in `.m` code | `part = geometry.load(...); solverMesh = meshing.generate(part); mesh(solverMesh)` |
 
 All three produce the same artifact for the same geometry and settings.
 
@@ -34,7 +34,7 @@ The view above is the saved quadratic mesh of the 1 m steel cantilever used in t
 target size, coarse on purpose so the guide can compare it with finer meshes.
 
 The direct CLI and `.fea` paths import exact STEP, IGES, or Open CASCADE B-rep geometry. They
-require a RunMat build with the native Open CASCADE (OCCT) capability. Official native CLI and
+require a build with the native Open CASCADE (OCCT) capability. Official native CLI and
 Desktop builds include it.
 
 ## Quick start: mesh a study
@@ -319,7 +319,7 @@ runmat mesh geometry/bracket.step \
 ```
 
 Existing output files are protected. Pass `--force` only when replacing both outputs is intended.
-RunMat stages the pair before publication, rolls back publication errors, decodes both outputs,
+The mesher stages the pair before publication, rolls back publication errors, decodes both outputs,
 validates them, and verifies that the evidence and mesh identities agree before reporting success.
 
 ### Example: mesh a tuning fork
@@ -380,13 +380,13 @@ for curved geometry and higher-order solvers.
 The seed is part of the logical request. Keep it stable for reproducible artifacts. Changing the
 seed is an explicit request change, not a way to bypass a geometry, quality, or budget failure.
 
-`--max-elements` is a hard limit. RunMat does not exceed it and then truncate the mesh. If topology
+`--max-elements` is a hard limit. The mesher does not exceed it and then truncate the mesh. If topology
 and quality cannot both be satisfied within the limit, generation fails without publishing a
 solver-ready result.
 
-## Inspect a mesh from RunMat code
+## Inspect a mesh from `.m` code
 
-RunMat code is useful when you need to inspect topology and quality, display several region or
+`.m` code is useful when you need to inspect topology and quality, display several region or
 section views, or process mesh arrays before constructing an analysis object:
 
 ```matlab
@@ -408,7 +408,7 @@ mesh(solverMesh);
 the source is STEP, IGES, or BREP, persistent topology, and render tessellation. `mesh(part)` is a
 view of that geometry; it does not generate solver elements. `meshing.generate` returns an immutable
 `meshing.Mesh` whose canonical solver artifact and matching evidence have already passed joint
-validation. `mesh(solverMesh)` displays its solver boundary. These overloads use RunMat's object
+validation. `mesh(solverMesh)` displays its solver boundary. These overloads use the runtime's object
 dispatch; ordinary numeric `mesh(X, Y, Z)` behavior is unchanged.
 
 Geometry display options are visual only:
@@ -500,7 +500,7 @@ The study compiles model assignments only after exact meshing has projected pers
 onto canonical elements. Material assignment is therefore by typed geometry region and never an
 option to `meshing.generate` or the `mesh` declaration.
 
-RunMat code does not choose local versus remote placement in the meshing request. The installed
+`.m` code does not choose local versus remote placement in the meshing request. The installed
 native host supplies its existing execution provider, pool, queue, trust, retry, cancellation, and
 artifact-transfer policy. The same code therefore uses local parallel workers on a local host and
 compatible distributed capacity when the product host is configured for it.
@@ -588,7 +588,7 @@ replayable after an ambiguous effect.
 
 ## Parallel and remote meshing
 
-Meshing uses RunMat's general execution system. The mesher owns the geometric DAG, valid partition
+Meshing uses the runtime's general execution system. The mesher owns the geometric DAG, valid partition
 boundaries, and deterministic joins. The execution system owns pools, placement, retries,
 cancellation, fencing, worker lifecycle, encrypted transport, and artifact transfer. There is no
 separate meshing scheduler or meshing-specific cluster configuration.
@@ -613,7 +613,7 @@ shared-edge identity and constrained-volume correctness.
 ### Remote execution
 
 Pass `--cluster` to send the same meshing request through the general remote pool. The source CAD
-must be inside a RunMat project so the submitted run can be bound to an exact project revision:
+must be inside a `runmat.toml` project so the submitted run can be bound to an exact project revision:
 
 ```sh
 runmat mesh geometry/bracket.step \
@@ -690,11 +690,11 @@ Elapsed time and resource measurements live in evidence and do not affect topolo
 
 ## Internals
 
-How RunMat admits geometry, builds the mesh and hands it to the solvers.
+How the mesher admits geometry, builds the mesh and hands it to the solvers.
 
 ### Geometry admission
 
-The exact CAD representation is the authority for meshing. RunMat imports the B-rep topology and
+The exact CAD representation is the authority for meshing. The mesher imports the B-rep topology and
 its curve, surface, pcurve, trim-classifier, and mass-property evaluators. The geometry revision
 binds:
 
@@ -724,7 +724,7 @@ changed, re-exported, imported with different units, or admitted under a differe
 the geometry revision changes, preventing reuse of an incompatible mesh.
 
 Geometry admission fails closed when topology is inconsistent, healing would exceed its bound,
-exact evaluators are missing, or the worker does not provide the required kernel capability. RunMat
+exact evaluators are missing, or the worker does not provide the required kernel capability. Admission
 does not substitute a bounding box or display tessellation for the exact CAD model.
 
 ### What the mesher does
@@ -756,7 +756,7 @@ coordinate welding before constructing the protected boundary complex.
 
 Volume generation uses one general constrained-Delaunay tetrahedralizer. It constructively recovers
 authored segments and facets, blocks carving at those facets, and assigns retained tetrahedra to
-exactly one physical region. A connected constrained volume stays one cohesive work unit; RunMat
+exactly one physical region. A connected constrained volume stays one cohesive work unit; the mesher
 does not split it into overlapping submeshes and weld coordinates afterward. Disconnected bodies or
 other contractually independent components may run separately and join in canonical identity order.
 
@@ -765,7 +765,7 @@ ownership, and source provenance. The final validator rechecks the artifact inde
 generator before publication.
 
 Constraint recovery retains exact constructed-point representations while it proves authored edge
-and facet incidence. Once those facets are protected, RunMat materializes the coordinates stored in
+and facet incidence. Once those facets are protected, the mesher materializes the coordinates stored in
 the solver artifact and re-legalizes only interior topology; protected boundary facets and region
 interfaces cannot be crossed. Refinement then inserts points for metric edge-length and radius-edge
 violations. A separate optimization pass handles scaled-Jacobian slivers through bounded local

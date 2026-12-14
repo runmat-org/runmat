@@ -114,7 +114,7 @@ do not separately prescribe an incompatible complete velocity field on the same 
 
 Create one `mass_flow` load per inlet with an explicit signed share, then include all of them in the
 same load case. The shares should sum to the intended total. Do not apply the full total to every
-inlet and expect RunMat to divide it by area automatically.
+inlet and expect the solver to divide it by area automatically.
 
 ```fea
 load branch_a_flow {
@@ -298,7 +298,7 @@ An inlet-velocity excitation preserves a velocity field; mass flow preserves a r
 motion is distinct from a structural displacement unless an FSI interface transfers the motion.
 Avoid combining incompatible prescribed velocity and pressure data on one boundary.
 
-## How do I convert volumetric flow rate to a RunMat inlet condition?
+## How do I convert volumetric flow rate to an inlet condition?
 
 The closed inlet resultant is `mass_flow`, so convert volumetric rate using density consistent with
 the fluid model: $\dot m=\rho Q$. For a uniform velocity approximation on admitted area $A$,
@@ -400,7 +400,7 @@ both flow resultants. Confirm Reynolds number, entrance length, signed mass bala
 and wall shear. Refine the mesh radially and axially and move the measurement sections away from the
 inlet. If a uniform inlet is used, compare only after the profile has developed.
 
-## What does RunMat preserve when the fluid mesh changes?
+## What is preserved when the fluid mesh changes?
 
 `mass_flow` preserves the signed integrated kilograms per second. `inlet_velocity` and
 `wall_motion` preserve the authored velocity field, so their integrated flow changes with resolved

@@ -1,6 +1,6 @@
 # Fluid flow
 
-RunMat's fluid family describes incompressible velocity–pressure problems with typed inlet velocity,
+The fluid family describes incompressible velocity–pressure problems with typed inlet velocity,
 mass flow, moving/no-slip/slip walls, pressure reference, outlet pressure, symmetry, periodicity, and
 initial state. Geometry regions identify the fluid volume and exact boundary faces; inlet/outlet
 meaning is never inferred from face normals or names.

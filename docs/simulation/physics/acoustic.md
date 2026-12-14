@@ -2,7 +2,7 @@
 
 Acoustic analysis predicts pressure modes and pressure response in a fluid domain. The physical
 model needs density and sound speed, a pressure/velocity source, and boundary behavior such as a
-rigid wall, radiation condition, or impedance. RunMat does not infer those conditions from CAD face
+rigid wall, radiation condition, or impedance. The compiler does not infer those conditions from CAD face
 names or from an enclosed-looking volume.
 
 `runmat check` checks the static, modal, transient, harmonic, and nonlinear acoustic procedure

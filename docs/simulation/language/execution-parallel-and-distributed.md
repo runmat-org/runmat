@@ -47,7 +47,7 @@ than the preference alone.
 
 ## Three distinct kinds of scale
 
-RunMat keeps these execution shapes separate:
+The planner keeps these execution shapes separate:
 
 1. **Local parallelism** runs independent tasks concurrently on one host.
 2. **Cluster fan-out** schedules independent sweep cases, frequencies, modes, samples, or recovery

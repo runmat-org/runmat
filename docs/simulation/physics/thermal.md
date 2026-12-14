@@ -1,7 +1,7 @@
 # Thermal
 
 Thermal FEA predicts temperature, heat flow, and stored thermal energy under prescribed temperature,
-heat flux, convection, and volumetric heat generation. RunMat separates thermal material ownership
+heat flux, convection, and volumetric heat generation. Thermal studies separate thermal material ownership
 from boundary conditions: conductivity, density, and specific heat belong to solid/cell material
 regions; temperatures and fluxes target compatible regions on the same admitted geometry.
 
@@ -72,7 +72,7 @@ than being interpolated or recomputed. Cold runtime reads use persisted objects,
 session. Initial source authentication and persistence still inspect the complete declared closure;
 selective query behavior does not establish bounded admission memory.
 
-## What heat equation does RunMat assemble?
+## What heat equation does the solver assemble?
 
 For temperature $T(\mathbf x,t)$, density $\rho$, specific heat $c_p$, conductivity $k$, and
 volumetric source $Q$,
@@ -82,7 +82,7 @@ $$
 \quad\text{in }\Omega.
 $$
 
-RunMat supports prescribed temperature on $\Gamma_T$, applied inward heat flux $\bar q$ on
+Thermal studies support prescribed temperature on $\Gamma_T$, applied inward heat flux $\bar q$ on
 $\Gamma_q$, and convection on $\Gamma_h$:
 
 $$
@@ -118,7 +118,7 @@ $$
 $$
 
 Prescribed values are eliminated consistently. A steady connected component needs a temperature
-anchor or positive Robin/convection weight; otherwise RunMat reports an underconstrained thermal
+anchor or positive Robin/convection weight; otherwise the solver reports an underconstrained thermal
 nullspace instead of inventing a reference temperature.
 
 ## Which thermal procedures are implemented?
@@ -191,7 +191,7 @@ load die_loss {
 ```
 
 Heat generation targets a volume and carries $\mathrm{W/m^3}$. Heat flux targets a surface and
-carries $\mathrm{W/m^2}$. RunMat projects each source with an integration rule and records scalar
+carries $\mathrm{W/m^2}$. The solver projects each source with an integration rule and records scalar
 conservation evidence; an unmapped source or projection outside tolerance fails.
 
 ## How do I run transient thermal analysis with a power cycle?
@@ -240,7 +240,7 @@ Common causes are:
 - confusing positive inward prescribed flux with the outward component of recovered heat flux;
 - time steps or mesh spacing too coarse for the thermal gradient.
 
-RunMat separately reports missing material coverage, conflicting temperatures, unmapped sources,
+The solver separately reports missing material coverage, conflicting temperatures, unmapped sources,
 complex ordinates unsupported by the thermal path, and failed projection conservation.
 
 ## What thermal outputs and validation checks should I use?

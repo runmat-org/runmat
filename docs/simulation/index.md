@@ -1,14 +1,14 @@
 ---
-description: RunMat finite-element analysis. Structural, thermal, electromagnetic, acoustic, fluid and coupled studies from CAD, written as checked .fea files and run from Desktop, the CLI, the agent or .m code.
+description: Finite-element analysis. Structural, thermal, electromagnetic, acoustic, fluid and coupled studies from CAD, written as checked .fea files and run from Desktop, the CLI, the agent or .m code.
 keywords: [finite element analysis, FEA software, structural analysis, heat transfer, modal analysis, electromagnetic simulation, acoustics, CFD, STEP import, Tet10, .fea]
 doc_type: landing
 examples: [cantilever-static]
 ---
 # Finite-element analysis
 
-RunMat solves finite-element studies from CAD: stress and deflection in a bracket, the temperature of a heat sink, the natural frequencies of a frame, the current density in a bus bar, the sound field in a duct, the flow through a cold plate. A study is a plain-text `.fea` file that names the geometry, mesh, materials, loads, supports, analysis steps and results. RunMat checks the whole file in seconds, then imports the CAD, meshes, solves and publishes the results. RunMat Desktop, the `runmat` command line, the RunMat agent and `.m` code all work on the same files.
+A finite-element study starts from CAD and solves stress and deflection in a bracket, the temperature of a heat sink, the natural frequencies of a frame, the current density in a bus bar, the sound field in a duct, the flow through a cold plate. A study is a plain-text `.fea` file that names the geometry, mesh, materials, loads, supports, analysis steps and results. The compiler checks the whole file in seconds, then the study imports the CAD, meshes, solves and publishes the results. RunMat Desktop, the `runmat` command line, the RunMat agent and `.m` code all work on the same files.
 
-## What RunMat FEA does
+## What a study can solve
 
 **Physics families and analysis procedures.** The full matrix, with the status of each combination, is the [family and procedure matrix](./language/reference/procedures.md#families-and-procedures).
 

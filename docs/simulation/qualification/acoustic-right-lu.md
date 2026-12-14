@@ -19,7 +19,7 @@ Systems, second edition](https://www-users.cse.umn.edu/~saad/IterMethBook_2ndEd.
 sections 9.3.2 and 10.3.2. Right preconditioning preserves the unweighted residual
 criterion; zero-fill factorization retains the selected sparse pattern. The
 specific implementation, resource bound and qualification results below are
-RunMat evidence, not claims made by that reference.
+evidence from the solver under test, not claims made by that reference.
 
 ## Physics and execution boundary
 

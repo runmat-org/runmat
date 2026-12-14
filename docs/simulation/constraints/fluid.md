@@ -102,7 +102,7 @@ is not expressible by the current typed input and must be rejected, not approxim
 
 The directed excitation is uniform. A parabolic, turbulent, measured, or mapped profile must enter
 through a typed topology field or function that preserves coordinates, units, and interpolation.
-RunMat does not infer “fully developed” from a region name. See
+The compiler does not infer “fully developed” from a region name. See
 [fluid loads](../loads/fluid#how-do-i-apply-a-parabolic-or-fully-developed-inlet-profile).
 
 ## How do I model a moving wall in CFD?
@@ -254,7 +254,7 @@ An outlet-pressure natural boundary is documented under [fluid loads](../loads/f
 pressure datum consistent with the formulation and avoid simultaneously prescribing incompatible
 velocity and pressure data on the same boundary.
 
-## How do I combine an inlet, walls, and outlet in one RunMat fluid model?
+## How do I combine an inlet, walls, and outlet in one fluid model?
 
 Use a directed `inlet_velocity` excitation on the inlet, `fluid.no_slip_wall` on stationary viscous
 walls, one physical pressure reference when required, and `fluid.outlet_pressure` as the outlet

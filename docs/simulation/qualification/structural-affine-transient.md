@@ -23,7 +23,7 @@ applied_resultant(t) = tip_traction(t) + body_force(1,t)/2
 ```
 
 These expressions follow directly from one-dimensional momentum balance embedded
-in the three-dimensional solid. They do not use RunMat matrices or an eigensolve.
+in the three-dimensional solid. They do not use the solver's matrices or an eigensolve.
 Stiffness-proportional damping enters the tip/support traction, while the global
 internal force resultant cancels. Cases are undamped and Rayleigh damping
 `alpha=0.8 s^-1`, `beta=0.002 s`. The affine spatial field is representable by both

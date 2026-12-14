@@ -60,7 +60,7 @@ Geometry/mesh display options affect rendering only; they do not alter exact geo
 | `fea.results(runOrRunId, Name, Value, ...)` | load typed result metadata and selected descriptors from a result object or persisted run id |
 | `fea.field(resultsOrRun, selector, sample)` | select one typed field or authored output at an optional typed independent-domain sample |
 | `fea.fieldPage(field, start, count)` | load a bounded one-based page, at most 4096 logical values |
-| `plot(field, Name, Value, ...)` | render a selected field using ordinary RunMat plotting dispatch |
+| `plot(field, Name, Value, ...)` | render a selected field using the runtime's ordinary plotting dispatch |
 | `mesh(runOrResultsOrField, Name, Value, ...)` | display the exact solver mesh carried by FEA result context |
 | `fea.compare(baselineRunId, candidateRunId)` | compare persisted runs |
 | `fea.trends(Name, Value, ...)` | query bounded result trends |
@@ -69,7 +69,7 @@ Selectors are typed objects such as `fea.OutputField.named("von_mises")`, struct
 
 ## Programmatic Typed Objects
 
-RunMat also exposes typed constructors for materials, assignments, constraints, signals, excitations, sequences, accuracy policies, sampling/storage policies, and result selectors. They are useful when `.m` code creates an in-memory study object. `fea.validate` and `fea.plan` accept typed `fea.Study` or `fea.Sweep` values. `fea.run` accepts those values and also a `.fea` path: on a host with a native study runner, such as the CLI, `fea.run("study.fea")` runs the file the way `runmat run study.fea` does and returns its result. The file must have one runnable study or sweep, and `fea.run` does not override its inputs. Use the CLI/source compiler to execute a `.fea` module graph.
+The `fea` namespace also exposes typed constructors for materials, assignments, constraints, signals, excitations, sequences, accuracy policies, sampling/storage policies, and result selectors. They are useful when `.m` code creates an in-memory study object. `fea.validate` and `fea.plan` accept typed `fea.Study` or `fea.Sweep` values. `fea.run` accepts those values and also a `.fea` path: on a host with a native study runner, such as the CLI, `fea.run("study.fea")` runs the file the way `runmat run study.fea` does and returns its result. The file must have one runnable study or sweep, and `fea.run` does not override its inputs. Use the CLI/source compiler to execute a `.fea` module graph.
 
 Introspection and completion are generated from builtin descriptors, so the active runtime remains the signature authority for the full constructor inventory.
 

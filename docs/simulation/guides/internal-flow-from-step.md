@@ -11,7 +11,7 @@ have as a STEP file, such as a cooler, a manifold or a cold plate. The study giv
 drop between the ports and the velocity field in the passages.
 
 A STEP assembly holds the solids. The coolant fills the cavity between them, and the file has no
-body for it. You build that body in a RunMat part, name its faces, and run the study on the part:
+body for it. You build that body in a `.part` file, name its faces, and run the study on the part:
 
 1. Import the STEP file into a part.
 2. Cap each opening of the passages.
@@ -56,7 +56,7 @@ should include the pipe.
 ## Extract the fluid volume
 
 The `fluid_volume` feature [not yet in the current release](pending:geometry.fluid-volume) takes
-the solids and the caps and extracts the cavity that they enclose as a solid body. RunMat splits the solids' faces and the caps into closed cells and keeps the cell
+the solids and the caps and extracts the cavity that they enclose as a solid body. The feature splits the solids' faces and the caps into closed cells and keeps the cell
 that lies outside every solid and inside the caps. The solids stay as they are and the caps are used
 up. Each cap's face on the body is a port, named in cap order, and the body's other faces are its
 wetted walls:
@@ -94,7 +94,7 @@ pick. A face of the imported body that no feature names is named the same way, b
 
 ## Write the coolant into a module
 
-RunMat ships no material data. You write each material into a `.module` in your project, take its
+The install includes no material data. You write each material into a `.module` in your project, take its
 values from a source you trust, and state that source in a comment beside the values. The study
 imports the material like any other declaration.
 

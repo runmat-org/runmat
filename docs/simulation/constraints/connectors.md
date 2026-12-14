@@ -1,7 +1,7 @@
 # Connectors
 
 Connectors add a localized stiffness or damping law to a structural model. They are distinct from
-mesh elements, kinematic constraints, and contact. RunMat exposes four connector kinds whose names
+mesh elements, kinematic constraints, and contact. The `.fea` language has four connector kinds whose names
 state both the supported topology and the constitutive law.
 
 | Kind | Target topology | Coefficient | Contribution |
@@ -17,7 +17,7 @@ target is an error; a connector is never silently omitted.
 
 ## Axial spring equation and `.fea` syntax
 
-For endpoint positions $\mathbf x_1,\mathbf x_2$, RunMat forms the undeformed unit axis
+For endpoint positions $\mathbf x_1,\mathbf x_2$, the solver forms the undeformed unit axis
 
 $$
 \mathbf a=\frac{\mathbf x_2-\mathbf x_1}{\|\mathbf x_2-\mathbf x_1\|}.
@@ -67,7 +67,7 @@ $$
 $$
 
 It contributes to the damping operator. It adds no static stiffness and stores no elastic energy.
-During a transient solve, RunMat recovers the signed relative axial velocity, signed axial force,
+During a transient solve, the solver recovers the signed relative axial velocity, signed axial force,
 global resultant-force vector, and nonnegative instantaneous dissipated power
 $P=c\dot\delta^2$ at every accepted state. The final connector force and stored-energy fields are
 published with the run, and connector-target force histories use those same recovered states.
@@ -119,7 +119,7 @@ $$
 u_n=\mathbf n^T\mathbf u,\qquad \mathbf t=-k_w u_n\mathbf n,
 $$
 
-where $k_w$ has units `N/m^3`. RunMat assembles
+where $k_w$ has units `N/m^3`. The solver assembles
 
 $$
 \mathbf K_f=\int_A k_w\mathbf N^T\mathbf n\mathbf n^T\mathbf N\,dA.
@@ -223,7 +223,7 @@ individual results and is preferable when geometry matters.
 ## How do I choose a connector coefficient from test data?
 
 Use the slope of the measured force-displacement or force-velocity curve over the stated operating
-range, convert it to `N/m` or `N*s/m`, and record the test conditions. Compare a RunMat single-
+range, convert it to `N/m` or `N*s/m`, and record the test conditions. Compare a single-
 connector calculation with the measured slope before placing the connector in a larger assembly.
 Do not infer a Winkler modulus from a point test without an explicit effective-area model.
 
@@ -268,7 +268,7 @@ connect that point. This keeps face-to-point kinematics separate from connector 
 
 ## What happens when both endpoints resolve to the same node?
 
-RunMat rejects the connector. Its axis would have zero length and no physical direction. This often
+The connector is rejected. Its axis would have zero length and no physical direction. This often
 indicates that two CAD aliases collapsed onto one persistent vertex or that a conformal interface
 merged endpoints that were intended to remain distinct.
 
@@ -300,7 +300,7 @@ dissipated power in the typed connector-response history. Pair those with suppor
 whole-model energy balance. A displacement contour alone cannot prove that a connector used the
 intended coefficient or target.
 
-For a harmonic solve using the peak-amplitude convention, RunMat publishes the connector resultant
+For a harmonic solve using the peak-amplitude convention, the solver publishes the connector resultant
 as a complex force phasor. Springs and foundations use the complex displacement directly. For a
 dashpot, the velocity phasor is $\hat{\mathbf v}=i\omega\hat{\mathbf u}$, so its force is
 $\hat F=i\omega c\,\mathbf a^T(\hat{\mathbf u}_2-\hat{\mathbf u}_1)$. Stored energy and

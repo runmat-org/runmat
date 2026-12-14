@@ -64,7 +64,7 @@ The signed/gauged pair checks potential gauge change, field/flux sign reversal,
 and invariant quadratic energy/power on identical canonical mesh identities.
 This is an affine patch/sign/gauge test, not a mesh-convergence rate claim.
 
-The reference uses literal continuum expressions, not RunMat assembly/recovery.
+The reference uses literal continuum expressions, not the solver's assembly/recovery.
 Its weak-form and SI constant references are the independently documented
 [FEniCS Poisson form](https://docs.fenicsproject.org/dolfinx/main/python/demos/demo_poisson.html)
 and [NIST 2022 CODATA vacuum permittivity](https://www.physics.nist.gov/cgi-bin/cuu/Value?eqep0=).

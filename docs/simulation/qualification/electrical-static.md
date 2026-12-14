@@ -39,7 +39,7 @@ The scalar weak form is `Kij=integral a grad(Ni).grad(Nj) dV`, with
 [FEniCS Poisson documentation](https://docs.fenicsproject.org/dolfinx/main/python/demos/demo_poisson.html)
 documents the corresponding gradient weak form. Vacuum permittivity uses the
 [NIST 2022 CODATA value](https://www.physics.nist.gov/cgi-bin/cuu/Value?eqep0=).
-The physical references below are derived analytically, not from another RunMat solve.
+The physical references below are derived analytically, not from another solve by the solver under test.
 
 For a unit slab with potentials 0 and V, `phi=V*x`, `E=(-V,0,0)`,
 capacitance `C=epsilon*A/L`, conductance `G=sigma*A/L`, energy `C*V^2/2`,

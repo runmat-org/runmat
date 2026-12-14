@@ -18,7 +18,7 @@ Before writing selectors, inspect the CAD file:
 runmat run inspect_geometry.m
 ```
 
-In RunMat code, `geometry.inspect(path)` reports units, topology roles, persistent ids, imported
+In `.m` code, `geometry.inspect(path)` reports units, topology roles, persistent ids, imported
 names and tags, assemblies, and AP242 capabilities. Choose selectors from that inventory. Do not
 guess a face ordinal from a viewport.
 
@@ -133,7 +133,7 @@ the displacement or stress field.
 
 ## Plot an output
 
-From RunMat code, select a typed result field and pass it to ordinary `plot`:
+From `.m` code, select a typed result field and pass it to ordinary `plot`:
 
 ```matlab
 run = fea.run(study);

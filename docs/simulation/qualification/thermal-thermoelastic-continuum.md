@@ -29,7 +29,7 @@ Direct integration of -k T''=q gives
     heat_flux_x(x) = -q(1-2x)/2
 
 The total applied power and prescribed-boundary removal are each q W. No discrete thermal
-matrix or RunMat-generated solution is used to derive these references.
+matrix or solver-generated solution is used to derive these references.
 
 For an isotropic solid with E=100 Pa, nu=0 and alpha=1e-5 /K, impose uy=uz=0 throughout,
 ux=0 at x=0 and a traction-free axial end at x=1. The lateral restrictions are essential:

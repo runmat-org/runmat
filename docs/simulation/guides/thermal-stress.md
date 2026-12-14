@@ -1,11 +1,11 @@
 ---
-description: A worked example of thermal stress. A steel bar clamped at both ends and heated by 80 K is solved by the restrained-bar formula and by a thermomechanical finite-element analysis in RunMat, from thermal strain and the thermal load vector to stress, support force and a design check.
+description: A worked example of thermal stress. A steel bar clamped at both ends and heated by 80 K is solved by the restrained-bar formula and by a thermomechanical finite-element analysis, from thermal strain and the thermal load vector to stress, support force and a design check.
 keywords: [thermal stress, thermal expansion, thermal strain, thermomechanical analysis, restrained bar, coefficient of thermal expansion, thermal load vector, clamp reaction, Tet10, expansion joint, thermal buckling]
 doc_type: guide
 family: [thermomechanical]
 examples: [heated-bar-thermal-stress]
 ---
-A part that cannot expand freely when its temperature changes develops thermal stress. Pipes between anchors, rails, bolted flanges and electronics on a stiff board all carry it. This page works one example in full: the thermal strain and restrained-bar theory of a strength-of-materials course, the finite-element formulation that carries a temperature field into a structural solve, and the solution in RunMat.
+A part that cannot expand freely when its temperature changes develops thermal stress. Pipes between anchors, rails, bolted flanges and electronics on a stiff board all carry it. This page works one example in full: the thermal strain and restrained-bar theory of a strength-of-materials course, the finite-element formulation that carries a temperature field into a structural solve, and the solution as a `.fea` study.
 
 ## Example 1: A clamped steel bar heated by 80 K
 
