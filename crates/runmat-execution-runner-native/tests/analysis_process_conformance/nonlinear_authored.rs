@@ -94,7 +94,7 @@ pub(super) async fn run() {
         let expected = result
             .completion
             .terminal_block
-            .result
+            .result()
             .accepted_state
             .clone();
         let mut maximum_alpha_error = 0.0_f64;
@@ -110,8 +110,8 @@ pub(super) async fn run() {
             }
         }
         println!("original authored J2 history quadratic={quadratic}, alpha_error={maximum_alpha_error:e}, plastic_errors={maximum_plastic_errors:?}, residual_max={:e}, increment_max={:e}",
-            result.completion.terminal_block.checkpoint.maximum_relative_residual(),
-            result.completion.terminal_block.checkpoint.maximum_relative_increment());
+            result.completion.terminal_block.checkpoint().maximum_relative_residual(),
+            result.completion.terminal_block.checkpoint().maximum_relative_increment());
         if maximum_alpha_error >= 2e-9 || maximum_plastic_errors.iter().any(|e| *e >= 2e-9) {
             original_history_failures.push(format!("quadratic={quadratic}, alpha_error={maximum_alpha_error:e}, plastic_errors={maximum_plastic_errors:?}"));
         }
@@ -156,7 +156,7 @@ pub(super) async fn run() {
         )
         .unwrap();
         source.authenticate(&cold, memory).unwrap();
-        assert_eq!(cold.terminal_block.result.accepted_state, expected);
+        assert_eq!(cold.terminal_block.result().accepted_state, expected);
         let final_block = source
             .materialize_block(&cold, cold.block_count - 1, 0, memory)
             .unwrap();
@@ -194,7 +194,10 @@ pub(super) async fn run() {
         assert_eq!(history.load_factors.last(), Some(&1.0));
         assert_eq!(
             history.load_factors.len(),
-            cold.terminal_block.checkpoint.work().accepted_increments()
+            cold.terminal_block
+                .checkpoint()
+                .work()
+                .accepted_increments()
         );
         println!("authored CAD/native/cold J2 transport checks passed quadratic={quadratic}, nodes={}, elements={}, accepted={}",
             mesh.topology.nodes.len(), mesh.topology.volume_elements.len(), history.load_factors.len());
