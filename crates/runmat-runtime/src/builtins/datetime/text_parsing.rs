@@ -1,4 +1,4 @@
-use super::capabilities::{DEFAULT_DATETIME_FORMAT, DEFAULT_DATE_FORMAT};
+use super::capabilities::{DEFAULT_DATETIME_FORMAT, DEFAULT_DATE_FORMAT, SECONDS_PER_DAY};
 use super::*;
 use runmat_value::CellArray;
 use std::borrow::Cow;
@@ -92,9 +92,22 @@ pub(super) fn write_serial_display(
         // A present-day serial resolves about 10 microseconds, so the clock
         // snaps to the whole second it lies within 50 microseconds of;
         // otherwise 14:05:09 stored as 14:05:08.99999 would show second 8.
-        clock_from_serial(serial)?
-            .format(chrono_format)
-            .write_to(out)
+        let mut clock = clock_from_serial(serial)?;
+        if chrono_format.contains("%3f") {
+            // Snap only within one representable day-number step of a
+            // millisecond. Preserve genuine sub-millisecond fractions.
+            let nanos = i64::from(clock.nanosecond());
+            let delta = ((nanos + 500_000) / 1_000_000) * 1_000_000 - nanos;
+            let step = (serial.next_up() - serial) * SECONDS_PER_DAY * 1e9;
+            if (delta.abs() as f64) <= step.ceil() {
+                clock = clock
+                    .checked_add_signed(chrono::Duration::nanoseconds(delta))
+                    .ok_or_else(|| {
+                        datetime_error("datetime: display time outside supported range")
+                    })?;
+            }
+        }
+        clock.format(chrono_format).write_to(out)
     };
     written.map_err(|_| datetime_error("datetime: unable to write display text"))
 }
@@ -142,6 +155,7 @@ fn zoned_display_parts(
             output(Offset { colon: false })?;
             remaining = &remaining[1..];
         } else if let Some((source, target)) = [
+            ("eeee", "%A"),
             ("MMM", "%b"),
             ("MM", "%m"),
             ("HH", "%H"),

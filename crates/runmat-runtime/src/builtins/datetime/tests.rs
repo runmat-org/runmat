@@ -224,8 +224,8 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
     };
     let format = "d-MMM-y HH:mm:ss Z";
     assert!(construct(Value::from("now"), "America/Unknown_City", format).is_err());
-    // 01:30 occurs twice on 2024-11-03 in New York; the earlier (EDT) instant
-    // is 05:30 UTC.
+    // 01:30 occurs twice on 2024-11-03 in New York; the later (EST) instant
+    // is 06:30 UTC.
     let Value::Object(fold) = construct(
         Value::from("2024-11-03 01:30:00"),
         "America/New_York",
@@ -239,7 +239,7 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
         .unwrap();
     assert_eq!(
         fold.at(0).unwrap().map(|instant| instant.parts()),
-        Some((1_730_611_800, 0))
+        Some((1_730_615_400, 0))
     );
     let zoned = construct(
         Value::CharArray(CharArray::new_row("now")),
@@ -1312,6 +1312,23 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
 
 #[test]
 fn datetime_parses_text_with_input_format() {
+    for (hour, minute, second, expected) in [
+        (3., 4., 5.678, "Thursday 03:04:05.678"),
+        (23., 59., 59.999999, "Friday 00:00:00.000"),
+    ] {
+        let value = run_datetime(vec![
+            Value::Num(2020.),
+            Value::Num(1.),
+            Value::Num(2.),
+            Value::Num(hour),
+            Value::Num(minute),
+            Value::Num(second),
+            Value::from("Format"),
+            Value::from("eeee HH:mm:ss.SSS"),
+        ]);
+        let strings = datetime_string_array(&value).unwrap().unwrap();
+        assert_eq!(strings.data()[0].as_str(), Some(expected));
+    }
     let input = Value::StringArray(
         StringArray::new(
             vec!["2024/03/14".to_string(), "2024/03/15".to_string()],

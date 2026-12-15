@@ -7,7 +7,7 @@
 //! - A calendarDuration moves the wall clock in the array's TimeZone, so
 //!   `t + caldays(1)` keeps the clock time across a transition. A clock time
 //!   that lands in a gap moves forward by the gap length; one in a fold takes
-//!   the earlier instant.
+//!   the later instant.
 //! - The difference of two zoned arrays is their elapsed time as a duration.
 //! - Zoned and unzoned datetimes do not combine.
 use super::super::*;

@@ -433,7 +433,26 @@ fn duration_unit_helpers_create_and_convert_values() {
     let rendered = duration_display_text(&two_hours)
         .expect("display")
         .expect("duration text");
-    assert_eq!(rendered, "02:00:00");
+    assert_eq!(rendered, "2 hr");
+    for (unit, expected) in [
+        (
+            futures::executor::block_on(hours_builtin(Value::Num(25.))),
+            "25 hr",
+        ),
+        (
+            futures::executor::block_on(seconds_builtin(Value::Num(1.5))),
+            "1.5 sec",
+        ),
+        (
+            futures::executor::block_on(years_builtin(Value::Num(1.5))),
+            "1.5 yrs",
+        ),
+    ] {
+        assert_eq!(
+            duration_display_text(&unit.unwrap()).unwrap().as_deref(),
+            Some(expected)
+        );
+    }
 
     let year = futures::executor::block_on(years_builtin(Value::Num(1.0))).expect("years");
     let year_days = duration_tensor_from_duration_value(&year).expect("duration tensor");

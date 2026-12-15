@@ -240,7 +240,10 @@ pub(super) fn scalar_text(value: &Value, context: &str) -> BuiltinResult<String>
 }
 
 pub(super) fn validate_duration_format(format: &str) -> BuiltinResult<()> {
-    if matches!(format, "hh:mm:ss" | "hh:mm" | "mm:ss" | "s" | "ss") {
+    if matches!(
+        format,
+        "hh:mm:ss" | "hh:mm" | "mm:ss" | "s" | "ss" | "y" | "d" | "h" | "m" | "ms"
+    ) {
         Ok(())
     } else {
         Err(duration_error(
@@ -461,7 +464,16 @@ pub(super) async fn duration_unit_value(
             }
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
-    duration_object_from_days(None, days, shape, DEFAULT_DURATION_FORMAT)
+    let format = match unit_name {
+        "years" => "y",
+        "days" => "d",
+        "hours" => "h",
+        "minutes" => "m",
+        "seconds" => "s",
+        "milliseconds" => "ms",
+        _ => DEFAULT_DURATION_FORMAT,
+    };
+    duration_object_from_days(None, days, shape, format)
 }
 
 pub(super) fn broadcast_component_data(
