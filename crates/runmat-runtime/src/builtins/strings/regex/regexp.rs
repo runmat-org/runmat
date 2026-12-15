@@ -2,7 +2,7 @@
 
 use std::{borrow::Cow, collections::HashMap};
 
-use regex::RegexBuilder;
+use fancy_regex::RegexBuilder;
 #[cfg(test)]
 use runmat_builtins::REGEXP_DESCRIPTOR;
 use runmat_builtins::{
@@ -410,8 +410,6 @@ struct MatchComponents {
     matched: String,
     tokens: Vec<TokenComponent>,
     named: HashMap<String, String>,
-    byte_start: usize,
-    byte_end: usize,
 }
 
 #[derive(Clone)]
@@ -472,6 +470,7 @@ impl RegexpEvaluation {
             let subject_data = match text.as_str() {
                 Some(text) => {
                     evaluate_subject(text, &regex, &named_groups, &options, compute_splits)
+                        .map_err(|err| runtime_error_for(builtin, format!("{builtin}: {err}")))?
                 }
                 None => SubjectMatchData {
                     matches: Vec::new(),
@@ -763,11 +762,11 @@ impl RegexpEvaluation {
 
 fn evaluate_subject(
     text: &str,
-    regex: &regex::Regex,
+    regex: &fancy_regex::Regex,
     named_groups: &[String],
     options: &RegexpOptions,
     compute_splits: bool,
-) -> SubjectMatchData {
+) -> Result<SubjectMatchData, fancy_regex::Error> {
     let mut matches = Vec::new();
     let mut splits = if compute_splits {
         Some(Vec::new())
@@ -775,11 +774,18 @@ fn evaluate_subject(
         None
     };
     let mut last_split = 0usize;
-    for caps in regex.captures_iter(text) {
-        let mat = match caps.get(0) {
-            Some(m) => m,
-            None => continue,
+    // A zero-width match can follow a nonempty match at the same end
+    // position. Ask the pattern, then advance one scalar only for empty hits.
+    let mut pos = 0;
+    while pos <= text.len() {
+        let Some(caps) = regex.captures_from_pos(text, pos)? else {
+            break;
         };
+        let mat = caps.get(0).expect("whole match");
+        pos = mat.end();
+        if mat.start() == pos {
+            pos += text[pos..].chars().next().map_or(1, char::len_utf8);
+        }
         if options.emptymatch == EmptyMatchPolicy::Remove && mat.start() == mat.end() {
             continue;
         }
@@ -825,40 +831,7 @@ fn evaluate_subject(
             matched,
             tokens,
             named,
-            byte_start: mat.start(),
-            byte_end: mat.end(),
         });
-        if options.emptymatch == EmptyMatchPolicy::Allow && mat.end() > mat.start() && !options.once
-        {
-            let zero_byte = mat.end();
-            let already_present = matches
-                .iter()
-                .any(|m| m.byte_start == zero_byte && m.byte_end == zero_byte);
-            if !already_present {
-                let zero_char = byte_to_char_index(text, zero_byte);
-                let mut zero_tokens = Vec::with_capacity(caps.len().saturating_sub(1));
-                for _ in 1..caps.len() {
-                    zero_tokens.push(TokenComponent {
-                        text: None,
-                        start: Some(zero_char as f64 + 1.0),
-                        end: Some(zero_char as f64),
-                    });
-                }
-                let mut zero_named = HashMap::new();
-                for name in named_groups {
-                    zero_named.insert(name.clone(), String::new());
-                }
-                matches.push(MatchComponents {
-                    start: zero_char as f64 + 1.0,
-                    end: zero_char as f64,
-                    matched: String::new(),
-                    tokens: zero_tokens,
-                    named: zero_named,
-                    byte_start: zero_byte,
-                    byte_end: zero_byte,
-                });
-            }
-        }
         if options.once {
             break;
         }
@@ -867,7 +840,7 @@ fn evaluate_subject(
         let remainder = &text[last_split..];
         split_segments.push(remainder.to_string());
     }
-    SubjectMatchData { matches, splits }
+    Ok(SubjectMatchData { matches, splits })
 }
 
 fn byte_to_char_index(text: &str, byte_index: usize) -> usize {
@@ -926,6 +899,21 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn regexp_basic_positions() {
+        for (pattern, expected) in [
+            (r"(?<=\$)\d+", vec![2., 6.]),
+            (r"\d(?=,)", vec![3.]),
+            (r"(?<!\$)\d", vec![3.]),
+        ] {
+            let result = evaluate(Value::string("$23,$4"), Value::string(pattern), &[]).unwrap();
+            assert_eq!(
+                result.data[0]
+                    .matches
+                    .iter()
+                    .map(|m| m.start)
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
         let eval = evaluate(
             Value::String("abracadabra".into()),
             Value::String("a".into()),
