@@ -46,7 +46,7 @@ pub(super) fn evaluate_tensor(tensor: ComplexTensor) -> BuiltinResult<Value> {
 pub(super) fn parts_f64(real: f64, imag: f64) -> (f64, f64) {
     if imag == 0.0 {
         return if real < 0.0 {
-            (0.0, (-real).sqrt())
+            (0.0, (-real).sqrt().copysign(imag))
         } else {
             (real.sqrt(), 0.0)
         };

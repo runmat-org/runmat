@@ -484,8 +484,15 @@ fn empty_integer_method_input_uses_finite_default_edges() {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
-fn histcounts_binmethod_conflict_errors() {
+fn histcounts_automatic_bins_and_method_conflicts() {
     let tensor = Tensor::new(vec![1.0, 2.0, 3.0], vec![3, 1]).unwrap();
+    for opts in [vec![], vec![Value::from("BinMethod"), Value::from("auto")]] {
+        let (counts, edges) = block_on(evaluate(Value::Tensor(tensor.clone()), &opts))
+            .unwrap()
+            .into_pair();
+        assert_eq!(values_from_tensor(counts), vec![1.0; 3]);
+        assert_eq!(values_from_tensor(edges), vec![0.5, 1.5, 2.5, 3.5]);
+    }
     let err = block_on(evaluate(
         Value::Tensor(tensor),
         &[

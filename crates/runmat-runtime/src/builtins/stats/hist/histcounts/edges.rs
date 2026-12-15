@@ -17,7 +17,8 @@ pub(super) fn compute_edges(
         return Ok(edges.clone());
     }
 
-    if let Some(method) = options.bin_method {
+    if options.num_bins.is_none() && options.bin_width.is_none() {
+        let method = options.bin_method.unwrap_or(BinMethod::Auto);
         return compute_edges_with_method(
             values,
             min_val,
@@ -164,6 +165,20 @@ fn compute_edges_with_method(
         return compute_edges_standard(min_val, max_val, true, options);
     }
 
+    // Unit bins distinguish compact integer samples without creating a
+    // huge mostly-empty histogram or rounding half-integer boundaries.
+    if matches!(method, BinMethod::Auto)
+        && options.bin_limits.is_none()
+        && lower.abs().max(upper.abs()) < (1_u64 << 52) as f64
+        && range < 65_536.0
+        && range <= finite_values.len() as f64 * 2.0
+        && finite_values.iter().all(|x| x.fract() == 0.0)
+    {
+        let bins = range as usize + 1;
+        let mut edges = reserve_double_edges(bins + 1).ok_or_else(edge_resource_error)?;
+        edges.extend((0..=bins).map(|i| lower - 0.5 + i as f64));
+        return finalize_generated_edges(edges, true);
+    }
     let mut sorted = finite_values.clone();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
 

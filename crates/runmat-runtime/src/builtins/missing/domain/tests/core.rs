@@ -316,8 +316,12 @@ fn public_containers_do_not_reuse_recursive_cleanup_masks() {
 fn standard_class_missing_masks_preserve_shape_and_shared_classification() {
     for (input, shape, expected) in standard_class_missing_fixtures() {
         let result = block_on(ismissing_builtin(input.clone())).unwrap();
-        let Value::LogicalArray(mask) = result else {
-            panic!("logical mask")
+        let mask = match result {
+            Value::SparseTensor(sparse) if matches!(&input, Value::SparseTensor(_)) => {
+                sparse.to_dense_logical().unwrap()
+            }
+            Value::LogicalArray(mask) if !matches!(&input, Value::SparseTensor(_)) => mask,
+            _ => panic!("mask storage mismatch"),
         };
         assert_eq!(mask.shape.as_slice(), shape);
         assert_eq!(mask.data.as_slice(), expected);
@@ -395,12 +399,35 @@ fn managed_standard_class_masks_retain_only_exact_output_and_refund_rejection() 
             input,
         ))
         .unwrap();
-        let Value::LogicalArray(mask) = &result else {
-            panic!("logical mask")
+        let (mask, bytes) = match &result {
+            Value::SparseTensor(sparse) => {
+                let class = runmat_value::ExactHostSparseClass::Logical;
+                let raw =
+                    runmat_value::ExactHostSparseTensorAllocation::requested_bytes_for_dimensions(
+                        class,
+                        sparse.rows,
+                        sparse.cols,
+                        sparse.nnz(),
+                    )
+                    .unwrap();
+                (
+                    sparse.to_dense_logical().unwrap(),
+                    HostAllocationPlan::retained_exact_output_bytes(
+                        raw as u64,
+                        class.retained_claim_count(),
+                    )
+                    .unwrap(),
+                )
+            }
+            Value::LogicalArray(mask) => (
+                mask.clone(),
+                HostAllocationPlan::retained_logical_tensor_bytes(&shape).unwrap(),
+            ),
+            _ => panic!("logical mask"),
         };
         assert_eq!(mask.shape.as_slice(), shape);
         assert_eq!(mask.data.as_slice(), expected);
-        let bytes = HostAllocationPlan::retained_logical_tensor_bytes(&shape).unwrap();
+        drop(mask);
         assert_eq!(ledger.snapshot().live_reserved_bytes, bytes);
         let alias = result.clone();
         drop(result);

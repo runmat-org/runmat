@@ -107,14 +107,18 @@ fn integer_extensions_are_exact_and_compatibility_gated() {
 }
 
 #[test]
-fn sparse_input_densifies_implicit_zeros_without_losing_single_class() {
+fn sparse_input_expands_implicit_zeros_without_losing_single_class() {
     let input = SparseTensor::new_f32(2, 2, vec![0, 1, 2], vec![0, 1], vec![1.0, 2.0])
         .expect("sparse single");
-    let Value::Tensor(output) = call(Value::SparseTensor(input)).expect("sparse exp") else {
-        panic!("exp of sparse input must be dense");
+    let Value::SparseTensor(output) = call(Value::SparseTensor(input)).expect("sparse exp") else {
+        panic!("expected sparse exp");
     };
     assert_eq!(
-        output.into_numeric_storage().expect("storage"),
+        output
+            .to_dense()
+            .unwrap()
+            .into_numeric_storage()
+            .expect("storage"),
         NumericStorage::F32(vec![1.0_f32.exp(), 1.0, 1.0, 2.0_f32.exp()])
     );
 }

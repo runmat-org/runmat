@@ -42,6 +42,12 @@ fn sqrt_canonicalizes_negative_zero() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn sqrt_scalar_negative() {
+    for sign in [0.0_f64, -0.0] {
+        assert_eq!(
+            sqrt_builtin(Value::Complex(-4.0, sign)).unwrap(),
+            Value::Complex(0.0, 2.0_f64.copysign(sign))
+        );
+    }
     let result = sqrt_builtin(Value::Num(-4.0)).expect("sqrt");
     match result {
         Value::Complex(re, im) => {
