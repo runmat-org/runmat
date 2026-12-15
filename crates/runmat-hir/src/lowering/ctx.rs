@@ -2557,13 +2557,13 @@ impl LoweringCtx {
                 else_body,
                 ..
             } => HirStmtKind::If {
-                cond: self.lower_condition(cond)?,
+                cond: self.lower_expr_semantic(cond)?,
                 then_body: self.lower_stmts_semantic(then_body)?,
                 elseif_blocks: elseif_blocks
                     .iter()
                     .map(|(cond, body)| {
                         Ok((
-                            self.lower_condition(cond)?,
+                            self.lower_expr_semantic(cond)?,
                             self.lower_stmts_semantic(body)?,
                         ))
                     })
@@ -2574,7 +2574,7 @@ impl LoweringCtx {
                     .transpose()?,
             },
             AstStmt::While { cond, body, .. } => HirStmtKind::While {
-                cond: self.lower_condition(cond)?,
+                cond: self.lower_expr_semantic(cond)?,
                 body: self.lower_stmts_semantic(body)?,
             },
             AstStmt::For {
@@ -2858,29 +2858,6 @@ impl LoweringCtx {
             creation_policy,
             shape_policy,
         });
-    }
-
-    fn lower_condition(&mut self, expr: &AstExpr) -> Result<HirExpr, HirError> {
-        // Only the logical chain controlling a branch is lazy. Calls and other
-        // value-producing expressions still evaluate their operands normally.
-        fn conditional(expr: &mut HirExpr) {
-            if let HirExprKind::Binary(left, op, right) = &mut expr.kind {
-                *op = match op {
-                    OperatorKind::ElementwiseAnd | OperatorKind::ShortCircuitAnd => {
-                        OperatorKind::ShortCircuitAnd
-                    }
-                    OperatorKind::ElementwiseOr | OperatorKind::ShortCircuitOr => {
-                        OperatorKind::ShortCircuitOr
-                    }
-                    _ => return,
-                };
-                conditional(left);
-                conditional(right);
-            }
-        }
-        let mut lowered = self.lower_expr_semantic(expr)?;
-        conditional(&mut lowered);
-        Ok(lowered)
     }
 
     fn lower_expr_semantic(&mut self, expr: &AstExpr) -> Result<HirExpr, HirError> {
