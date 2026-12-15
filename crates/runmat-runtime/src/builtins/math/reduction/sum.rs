@@ -167,6 +167,13 @@ pub(crate) async fn sum_for_invocation_observed(
 ) -> crate::BuiltinResult<RootedValue> {
     let _inputs = RootedValueLease::for_values(std::iter::once(&value).chain(rest.iter()))
         .map_err(|cause| cause.into_runtime_error())?;
+    let value = match value {
+        Value::CharArray(chars) => Value::Tensor(
+            tensor::character_numeric::to_double(runtime, &chars)
+                .map_err(|err| err.into_runtime_error(sum_invalid_input))?,
+        ),
+        value => value,
+    };
     let input_count = rest.len() + 1;
     if crate::builtins::common::validation::is_typed_complex_integer(&value) {
         return Err(sum_invalid_input(
@@ -1323,6 +1330,8 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn sum_scalar_num() {
+        let chars = Value::CharArray(runmat_value::CharArray::new_row("ab"));
+        assert_eq!(sum_builtin(chars, Vec::new()).unwrap(), Value::Num(195.0));
         assert_eq!(
             sum_builtin(Value::Bool(true), vec![Value::from("native")]).unwrap(),
             Value::Bool(true)
