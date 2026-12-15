@@ -57,7 +57,7 @@ fn lexical_plan<'a>(controls: &FusionReductionControls<'a>) -> Option<Plan<'a>> 
     }
     let mut plan = Plan {
         axes: ReductionAxisPlan::Auto,
-        nan_mode: ReductionNaN::Include,
+        nan_mode: ReductionNaN::Omit,
         comparison: ComparisonMethod::Auto,
     };
     let mut index = 0;

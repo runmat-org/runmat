@@ -705,13 +705,22 @@ fn elementwise_extrema_propagate_execution_failure_and_keep_capability_fallback(
 // owners directly; provider_execution_sources separately checks public dispatch
 // in a standalone executable with a single runtime inventory.
 async fn call_extrema_owner(name: &str, args: &[Value]) -> crate::BuiltinResult<Value> {
-    let (value, rest) = args.split_first().expect("extrema data operand");
+    let (value, operands) = args.split_first().expect("extrema data operand");
+    // Exercise the provider's include-missing hooks, including failure and
+    // fallback ownership, independently of the default omit-missing policy.
+    let mut rest = operands.to_vec();
+    if rest.is_empty() {
+        rest.push(Value::Tensor(
+            runmat_value::Tensor::new(vec![], vec![0, 0]).unwrap(),
+        ));
+    }
+    rest.push(Value::from("includenan"));
     match name {
         "min" => {
             crate::builtins::math::reduction::min::min_builtin(
                 None,
                 value.clone(),
-                crate::builtins::common::test_support::builtin_arguments(rest.to_vec()),
+                crate::builtins::common::test_support::builtin_arguments(rest),
             )
             .await
         }
@@ -719,7 +728,7 @@ async fn call_extrema_owner(name: &str, args: &[Value]) -> crate::BuiltinResult<
             crate::builtins::math::reduction::max::max_builtin(
                 None,
                 value.clone(),
-                crate::builtins::common::test_support::builtin_arguments(rest.to_vec()),
+                crate::builtins::common::test_support::builtin_arguments(rest),
             )
             .await
         }

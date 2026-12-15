@@ -387,11 +387,7 @@ fn prod_empty_integer_identities_preserve_shape_and_output_class() {
             crate::builtins::common::test_support::builtin_arguments(vec![Value::from("native")]),
         )
         .expect("zero-by-zero prod");
-        let Value::Tensor(zero_by_zero) = zero_by_zero else {
-            panic!("expected zero-by-zero tensor output");
-        };
-        assert_eq!(zero_by_zero.shape(), [1, 0]);
-        assert_eq!(zero_by_zero.integer_storage(), Some(&storage));
+        assert_eq!(zero_by_zero, native_all);
     }
 }
 

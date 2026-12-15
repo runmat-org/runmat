@@ -82,8 +82,8 @@ async fn integer_empty_shape_and_logical_output_class_are_explicit() {
         assert_eq!(value.integer_storage(), Some(&IntegerStorage::U64(vec![])));
     }
     let result = evaluate_bounds(Value::Bool(true), &[]).await.unwrap();
-    assert_eq!(result.smallest, Value::Num(1.));
-    assert_eq!(result.largest, Value::Num(1.));
+    assert_eq!(result.smallest, Value::Bool(true));
+    assert_eq!(result.largest, Value::Bool(true));
 }
 
 #[tokio::test]

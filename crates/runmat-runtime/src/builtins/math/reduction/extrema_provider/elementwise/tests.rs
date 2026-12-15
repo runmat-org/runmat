@@ -1,3 +1,4 @@
+//! These provider hooks propagate NaNs. Request that policy explicitly.
 use super::*;
 use runmat_accelerate_api::{GpuHandleProvenance, ThreadProviderGuard};
 use std::{
@@ -31,9 +32,9 @@ fn unsupported_fill_before_allocation_keeps_supported_scalar_max_route() {
         let input = provider.allocate(vec![1.0, 4.0], vec![2, 1]);
         let resident = Value::GpuTensor(input.handle.clone());
         let args = if scalar_left {
-            [Value::Num(3.0), resident]
+            [Value::Num(3.0), resident, Value::from("includenan")]
         } else {
-            [resident, Value::Num(3.0)]
+            [resident, Value::Num(3.0), Value::from("includenan")]
         };
         let output = futures::executor::block_on(crate::call_builtin_async("max", &args)).unwrap();
         let Value::GpuTensor(handle) = output.value() else {
@@ -60,9 +61,9 @@ fn successful_fill_then_unsupported_pair_is_terminal_without_scalar_replay() {
         let original = input.handle.wire_descriptor();
         let resident = Value::GpuTensor(input.handle.clone());
         let args = if scalar_left {
-            [Value::Num(3.0), resident]
+            [Value::Num(3.0), resident, Value::from("includenan")]
         } else {
-            [resident, Value::Num(3.0)]
+            [resident, Value::Num(3.0), Value::from("includenan")]
         };
         let error = futures::executor::block_on(crate::call_builtin_async("max", &args))
             .expect_err("unsupported pair after fill cannot replay scalar_max");
@@ -90,13 +91,13 @@ async fn full(name: &str, input: Value, other: Value) -> BuiltinResult<(Value, V
     match name {
         "min" => crate::builtins::math::reduction::min::evaluate(
             input,
-            crate::call::FunctionArgumentView::from_slice(&[other]),
+            crate::call::FunctionArgumentView::from_slice(&[other, Value::from("includenan")]),
         )
         .await
         .map(|result| result.into_pair()),
         _ => crate::builtins::math::reduction::max::evaluate(
             input,
-            crate::call::FunctionArgumentView::from_slice(&[other]),
+            crate::call::FunctionArgumentView::from_slice(&[other, Value::from("includenan")]),
         )
         .await
         .map(|result| result.into_pair()),
@@ -117,6 +118,7 @@ fn builtin_values_only_skips_origin_work_but_public_evaluate_preserves_exact_ori
         let args = [
             Value::GpuTensor(source.clone()),
             Value::GpuTensor(right.handle.clone()),
+            Value::from("includenan"),
         ];
         let output = futures::executor::block_on(crate::call_builtin_async(name, &args)).unwrap();
         assert_eq!(provider.values.load(Ordering::SeqCst), 1);
@@ -256,6 +258,7 @@ fn valid_immutable_result_alias_is_adopted_without_retiring_caller() {
         &[
             Value::GpuTensor(left.handle.clone()),
             Value::GpuTensor(right.handle.clone()),
+            Value::from("includenan"),
         ],
     ))
     .unwrap();

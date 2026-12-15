@@ -464,7 +464,11 @@ fn builtin_dimensional_demand_skips_only_unrequested_index_adaptation() {
         for count in [0, 1, 2] {
             let output = futures::executor::block_on(crate::call_builtin_async_with_outputs(
                 name,
-                &[Value::GpuTensor(source.clone())],
+                &[
+                    Value::GpuTensor(source.clone()),
+                    Value::Tensor(runmat_value::Tensor::new(vec![], vec![0, 0]).unwrap()),
+                    Value::from("includenan"),
+                ],
                 count,
             ))
             .unwrap();
