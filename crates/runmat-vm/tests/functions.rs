@@ -2868,6 +2868,12 @@ fn nested_function_shared_lexical_scope_read_and_write() {
 #[test]
 fn direct_recursive_function_executes() {
     let program = r#"
+        try
+            fact(50000);
+            error('expected recursion limit');
+        catch e
+            assert(strcmp(e.identifier, 'MATLAB:recursionLimit'));
+        end
         result = fact(5);
         function y = fact(n)
             if n <= 1

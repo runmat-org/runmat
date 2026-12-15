@@ -1113,10 +1113,22 @@ impl<F: Future> DrivenInvocation<F> {
         loop {
             let descendant = {
                 let state = self.state.borrow();
+                // A sequential call chain leaves only this frame's ancestors.
+                // Neither those nor siblings can be descendants.
+                if matches!(&state.tasks, TaskStorage::Unbounded(tasks) if tasks.len() < task.depth as usize)
+                {
+                    break;
+                }
                 state
                     .tasks
                     .ids()
-                    .filter(|candidate| task_descends_from(&state.tasks, *candidate, id))
+                    .filter(|candidate| {
+                        state
+                            .tasks
+                            .get(candidate)
+                            .is_some_and(|child| child.depth > task.depth)
+                            && task_descends_from(&state.tasks, *candidate, id)
+                    })
                     .max_by_key(|candidate| state.tasks.get(candidate).map_or(0, |task| task.depth))
             };
             let Some(descendant) = descendant else {
