@@ -32,6 +32,9 @@ pub(super) async fn nanmax_builtin(
     // nanmax deliberately publishes a host result; this is not a provider-failure
     // fallback or permission for other resident-result APIs to gather explicitly.
     call.host()?;
+    let value = extrema_provider::ExtremaKind::Max
+        .gather_input(value)
+        .await?;
     let evaluated = evaluate_for_missing(
         runtime.as_ref(),
         value,
