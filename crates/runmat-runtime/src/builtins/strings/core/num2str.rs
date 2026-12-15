@@ -1109,7 +1109,7 @@ fn format_integer(value: String, spec: &FormatSpec, decimal: char) -> String {
         .strip_prefix('-')
         .map_or((false, value.as_str()), |digits| (true, digits));
     let text = match spec {
-        FormatSpec::Auto => format_integer_general(negative, digits, DEFAULT_PRECISION, false),
+        FormatSpec::Auto => return value,
         FormatSpec::General { digits: precision } => {
             format_integer_general(negative, digits, *precision, false)
         }
@@ -1777,7 +1777,7 @@ pub(crate) mod tests {
             Value::CharArray(ca) => {
                 let text: String =
                     runmat_value::decode_utf16_code_units(ca.data()).expect("valid text fixture");
-                assert_eq!(text, "1.84467440737096e+19");
+                assert_eq!(text, "18446744073709551615");
             }
             other => panic!("expected char array, got {other:?}"),
         }
@@ -1898,7 +1898,7 @@ pub(crate) mod tests {
             Value::CharArray(ca) => {
                 let text: String =
                     runmat_value::decode_utf16_code_units(ca.data()).expect("valid text fixture");
-                assert_eq!(text, "1.84467440737096e+19 + 7i  9.00719925474099e+15");
+                assert_eq!(text, "18446744073709551615 + 7i  9007199254740993");
             }
             other => panic!("expected char array, got {other:?}"),
         }
