@@ -85,11 +85,13 @@ pub fn dump_provider_telemetry_if_requested() {}
 pub async fn show_accel_info(json: bool, reset: bool) -> Result<()> {
     if let Some(p) = runmat_accelerate_api::provider() {
         let info = p.device_info_struct();
+        let software = runmat_accelerate_api::selected_adapter_is_software();
         let telemetry = p.telemetry_snapshot();
 
         if json {
             let mut payload = serde_json::Map::new();
             payload.insert("device".to_string(), serde_json::to_value(&info)?);
+            payload.insert("software_adapter".to_string(), software.into());
             payload.insert("telemetry".to_string(), serde_json::to_value(&telemetry)?);
             if let Some(report) = runmat_accelerate::auto_offload_report() {
                 payload.insert("auto_offload".to_string(), serde_json::to_value(&report)?);
@@ -108,6 +110,9 @@ pub async fn show_accel_info(json: bool, reset: bool) -> Result<()> {
                 styles.identifier(&info.name),
                 info.backend.clone().unwrap_or_default()
             );
+            if software {
+                println!("Software adapter. Automatic GPU offload is disabled.");
+            }
             println!(
                 "Fused pipeline cache: hits={}, misses={}",
                 telemetry.fusion_cache_hits, telemetry.fusion_cache_misses

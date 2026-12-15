@@ -2210,6 +2210,9 @@ fn builtin_policy(name: &str) -> Option<BuiltinPolicy> {
 }
 
 pub(crate) fn auto_enabled() -> bool {
+    if runmat_accelerate_api::selected_adapter_is_software() {
+        return false;
+    }
     if let Some(policy) = runmat_runtime::context::current_acceleration_policy() {
         return policy.automatic_offload_enabled();
     }
