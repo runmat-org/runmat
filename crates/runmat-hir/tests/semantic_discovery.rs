@@ -90,7 +90,7 @@ fn discovers_script_sections_and_function_tests_without_scanning_lines() {
 #[test]
 fn discovers_inherited_class_tests_fixtures_tags_and_static_parameters() {
     let base_text = "classdef BaseTest < matlab.unittest.TestCase\n  properties(TestParameter)\n    Mode = {'base-a','base-b'}\n  end\n  methods(TestMethodSetup)\n    function prepare(obj)\n    end\n  end\n  methods(Test)\n    function testInherited(obj)\n    end\n  end\nend";
-    let derived_text = "classdef (TestTags={'fast'}) DerivedTest < BaseTest\n  properties(TestParameter)\n    Mode = {'a','b'}\n  end\n  methods(Test)\n    function testLocal(~,Mode)\n    end\n  end\n  methods(TestMethodSetup)\n    function prepare(obj)\n    end\n  end\n  methods(TestMethodTeardown)\n    function cleanup(obj)\n    end\n  end\nend";
+    let derived_text = "classdef (TestTags={'fast'}) DerivedTest < BaseTest\n%% Documentation only\n  properties(TestParameter)\n    Mode = {'a','b'}\n  end\n  methods(Test)\n    function testLocal(~,Mode)\n    end\n  end\n  methods(TestMethodSetup)\n    function prepare(obj)\n    end\n  end\n  methods(TestMethodTeardown)\n    function cleanup(obj)\n    end\n  end\nend";
     let base_assembly = lower_source(base_text);
     let derived_assembly = lower_source(derived_text);
     let sources = [
@@ -117,6 +117,11 @@ fn discovers_inherited_class_tests_fixtures_tags_and_static_parameters() {
         .find(|suite| suite.display_name == "DerivedTest")
         .unwrap();
 
+    assert!(discovery
+        .suites
+        .iter()
+        .flat_map(|suite| &suite.tests)
+        .all(|test| !test.display_name.contains("Documentation only")));
     assert_eq!(derived.tests.len(), 3);
     assert_eq!(derived.fixtures.len(), 2);
     assert!(derived.tests.iter().all(|test| test.tags == ["fast"]

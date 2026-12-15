@@ -49,14 +49,7 @@ version = "0.1.0"
 runmat-version = ">=0.4.0"
 
 [sources]
-roots = ["src"]
-
-[dependencies]
-utils = { path = "../utils", version = "0.1.0" }
-
-[entrypoints.main]
-module = "app"
-function = "main"
+roots = ["."]
 
 [runtime]
 callstack_limit = 200
