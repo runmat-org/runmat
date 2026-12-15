@@ -23,6 +23,17 @@ fn sparse_scalar(value: &Value) -> f64 {
 
 #[test]
 fn logical_operators_and_short_circuit() {
+    execute_source(
+        "v=1; if false & v(2), error('bad'); elseif true | v(2), v=2; end; while false & v(2), error('bad'); end; assert(v==2);",
+    ).unwrap();
+    for source in [
+        "x=false & v(2);",
+        "if true & v(2), end",
+        "while false | v(2), break; end",
+    ] {
+        let error = execute_source(&format!("v=1; {source}")).unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:IndexOutOfBounds"));
+    }
     let vars =
         execute_source("a = 0 && (1/0); b = 1 || (1/0); c = 0 & 5; d = 0 | 5; e = ~0; f = ~5;")
             .unwrap();

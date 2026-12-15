@@ -24,13 +24,20 @@ pub async fn control_flow_truth_from_value(
     };
     match value {
         Value::LogicalArray(array) => {
-            all_nonzero(runtime, array.data.len(), |index| array.data[index] != 0).await
+            all_nonzero(
+                runtime,
+                array.data.len(),
+                |index| Ok(array.data[index] != 0),
+            )
+            .await
         }
         Value::Tensor(tensor) => {
             all_nonzero(runtime, tensor_element_len(tensor), |index| {
-                tensor
-                    .numeric_value_at(index)
-                    .is_some_and(|value| !value.is_zero())
+                match tensor.numeric_value_at(index) {
+                    Some(value) if value.is_nan() => Err(logical_nan_error()),
+                    Some(value) => Ok(!value.is_zero()),
+                    None => Ok(false),
+                }
             })
             .await
         }
@@ -38,7 +45,7 @@ pub async fn control_flow_truth_from_value(
         // elements are all nonzero), so `if ''` is false and `if 'a'` true.
         Value::CharArray(array) => {
             let data = array.data();
-            all_nonzero(runtime, data.len(), |index| data[index].raw() != 0).await
+            all_nonzero(runtime, data.len(), |index| Ok(data[index].raw() != 0)).await
         }
         Value::SparseTensor(tensor) if !tensor.is_complex() => {
             let elements = tensor.rows.checked_mul(tensor.cols).ok_or_else(|| {
@@ -48,9 +55,11 @@ pub async fn control_flow_truth_from_value(
                 return Ok(false);
             }
             all_nonzero(runtime, elements, |index| {
-                tensor
-                    .numeric_value_at(index)
-                    .is_some_and(|value| !value.is_zero())
+                match tensor.numeric_value_at(index) {
+                    Some(value) if value.is_nan() => Err(logical_nan_error()),
+                    Some(value) => Ok(!value.is_zero()),
+                    None => Ok(false),
+                }
             })
             .await
         }
@@ -77,7 +86,7 @@ pub fn control_flow_truth_from_host_scalar(
 async fn all_nonzero(
     runtime: &crate::context::RuntimeContext,
     len: usize,
-    nonzero: impl Fn(usize) -> bool,
+    nonzero: impl Fn(usize) -> Result<bool, RuntimeError>,
 ) -> Result<bool, RuntimeError> {
     let mut cooperation = runtime.cpu_cooperation();
     cooperation
@@ -86,7 +95,13 @@ async fn all_nonzero(
         .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
     for start in (0..len).step_by(4096) {
         let end = start.saturating_add(4096).min(len);
-        let result = (start..end).all(&nonzero);
+        let mut result = true;
+        for index in start..end {
+            if !nonzero(index)? {
+                result = false;
+                break;
+            }
+        }
         cooperation
             .checkpoint((end - start) as u64)
             .await
@@ -117,19 +132,34 @@ fn scalar_truth_from_host_value(value: &Value, label: &str) -> Result<bool, Runt
     match value {
         Value::Bool(flag) => Ok(*flag),
         Value::Int(integer) => Ok(!integer.is_zero()),
-        Value::Num(number) => Ok(*number != 0.0),
+        Value::Num(number) => numeric_truth(*number),
         Value::LogicalArray(array) if array.data.len() == 1 => Ok(array.data[0] != 0),
         Value::LogicalArray(array) => Err(invalid_condition(
             label,
             format!("logical array with {} elements", array.data.len()),
         )),
-        Value::Tensor(tensor) if is_scalar_tensor(tensor) => Ok(tensor_value_f64(tensor, 0) != 0.0),
+        Value::Tensor(tensor) if is_scalar_tensor(tensor) => {
+            numeric_truth(tensor_value_f64(tensor, 0))
+        }
         Value::Tensor(tensor) => Err(invalid_condition(
             label,
             format!("numeric array with {} elements", tensor_element_len(tensor)),
         )),
         other => Err(invalid_condition(label, crate::value_text!(other))),
     }
+}
+
+pub(crate) fn logical_nan_error() -> RuntimeError {
+    crate::build_runtime_error("NaN values cannot be converted to logicals.")
+        .with_identifier("MATLAB:nologicalnan")
+        .build()
+}
+
+fn numeric_truth(value: f64) -> Result<bool, RuntimeError> {
+    if value.is_nan() {
+        return Err(logical_nan_error());
+    }
+    Ok(value != 0.0)
 }
 
 fn invalid_condition(label: &str, actual: String) -> RuntimeError {
@@ -151,6 +181,9 @@ mod tests {
         let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
             crate::execution::RuntimeExecutionService::new(),
         ));
+        let nan = Value::Tensor(Tensor::new_2d(vec![1.0, f64::NAN], 1, 2).unwrap());
+        let error = block_on(control_flow_truth_from_value(&runtime, &nan, "branch")).unwrap_err();
+        assert_eq!(error.identifier(), Some("MATLAB:nologicalnan"));
         for (value, expected) in [
             (Value::Tensor(Tensor::new_2d(vec![], 0, 0).unwrap()), false),
             (
