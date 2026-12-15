@@ -653,6 +653,19 @@ fn readtable_imports_headered_numeric_and_text_columns() {
         }
         other => panic!("expected tensor, got {other:?}"),
     }
+    let Value::Cell(names) = table_member_get(&table, &Value::from("Name")).unwrap() else {
+        panic!("default text must be a cell column")
+    };
+    assert_eq!(names.shape, vec![2, 1]);
+    for (value, expected) in names.data().iter().zip(["item-a", "item-b"]) {
+        assert!(
+            matches!(value,Value::CharArray(row) if row.row_string().as_deref()==Some(expected))
+        );
+    }
+    let table = object(read_table(
+        &path,
+        vec![Value::from("TextType"), Value::from("string")],
+    ));
     match table_member_get(&table, &Value::from("Name")).unwrap() {
         Value::StringArray(array) => {
             assert_eq!(
@@ -1018,7 +1031,10 @@ fn readtable_handles_quoted_delimiters_and_newlines() {
         "Name,Note\nAda,\"hello, world\"\nGrace,\"line one\nline two\"\n",
     )
     .expect("write sample");
-    let table = object(read_table(&path, Vec::new()));
+    let table = object(read_table(
+        &path,
+        vec![Value::from("TextType"), Value::from("string")],
+    ));
     match table_member_get(&table, &Value::from("Note")).unwrap() {
         Value::StringArray(array) => assert_eq!(
             array.data(),
@@ -1452,7 +1468,7 @@ fn detect_import_options_infers_text_delimiter_names_and_types() {
         Value::StringArray(array) => assert_eq!(
             array.data(),
             vec![
-                "string".to_string(),
+                "cellstr".to_string(),
                 "double".to_string(),
                 "logical".to_string(),
                 "datetime".to_string()

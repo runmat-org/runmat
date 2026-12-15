@@ -175,7 +175,6 @@ pub(crate) async fn struct2table_builtin(
             table_from_columns_with_properties(names, columns, options.table.row_names)
         }
         Value::StructArray(array) => {
-            let rows = array.len();
             let field_names = array
                 .field_names()
                 .map(ToOwned::to_owned)

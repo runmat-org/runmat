@@ -371,6 +371,16 @@ pub(in crate::builtins::table) fn logical_from_import_cell(
     Ok(u8::from(flag))
 }
 
+fn import_inferred_text(
+    values: Vec<ImportCell>,
+    options: &ReadTableOptions,
+) -> BuiltinResult<Value> {
+    match options.text_type {
+        Some(kind) => import_text_column(values, options, kind),
+        None => import_cellstr_column(values, options),
+    }
+}
+
 pub(in crate::builtins::table) fn import_text_column(
     values: Vec<ImportCell>,
     options: &ReadTableOptions,
@@ -466,7 +476,7 @@ pub(in crate::builtins::table) fn import_datetime_column(
     options: &ReadTableOptions,
 ) -> BuiltinResult<Value> {
     if matches!(options.datetime_type, DatetimeImportType::Text) {
-        return import_text_column(values, options, options.text_type);
+        return import_inferred_text(values, options);
     }
 
     let mut serials = Vec::with_capacity(values.len());
@@ -663,7 +673,7 @@ pub(in crate::builtins::table) fn infer_import_column(
         }
     }
 
-    import_text_column(values, options, options.text_type)
+    import_inferred_text(values, options)
 }
 
 pub(in crate::builtins::table) fn parse_numeric(token: &str) -> Option<f64> {
