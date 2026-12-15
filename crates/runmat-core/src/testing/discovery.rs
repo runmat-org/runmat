@@ -419,8 +419,8 @@ end"#,
         ));
         let plain = r#"classdef APlainTest < matlab.unittest.TestCase
   methods(Test)
-    function testPlain(testCase)
-      testCase.verifyEqual(1 + 1, 2);
+    function testPlain(~)
+      assert(1 + 1 == 2);
     end
   end
 end"#;

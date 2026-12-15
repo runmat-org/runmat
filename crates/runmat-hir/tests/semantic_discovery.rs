@@ -90,7 +90,7 @@ fn discovers_script_sections_and_function_tests_without_scanning_lines() {
 #[test]
 fn discovers_inherited_class_tests_fixtures_tags_and_static_parameters() {
     let base_text = "classdef BaseTest < matlab.unittest.TestCase\n  properties(TestParameter)\n    Mode = {'base-a','base-b'}\n  end\n  methods(TestMethodSetup)\n    function prepare(obj)\n    end\n  end\n  methods(Test)\n    function testInherited(obj)\n    end\n  end\nend";
-    let derived_text = "classdef (TestTags={'fast'}) DerivedTest < BaseTest\n  properties(TestParameter)\n    Mode = {'a','b'}\n  end\n  methods(Test)\n    function testLocal(obj)\n    end\n  end\n  methods(TestMethodSetup)\n    function prepare(obj)\n    end\n  end\n  methods(TestMethodTeardown)\n    function cleanup(obj)\n    end\n  end\nend";
+    let derived_text = "classdef (TestTags={'fast'}) DerivedTest < BaseTest\n  properties(TestParameter)\n    Mode = {'a','b'}\n  end\n  methods(Test)\n    function testLocal(~,Mode)\n    end\n  end\n  methods(TestMethodSetup)\n    function prepare(obj)\n    end\n  end\n  methods(TestMethodTeardown)\n    function cleanup(obj)\n    end\n  end\nend";
     let base_assembly = lower_source(base_text);
     let derived_assembly = lower_source(derived_text);
     let sources = [
@@ -117,19 +117,17 @@ fn discovers_inherited_class_tests_fixtures_tags_and_static_parameters() {
         .find(|suite| suite.display_name == "DerivedTest")
         .unwrap();
 
-    assert_eq!(derived.tests.len(), 4);
+    assert_eq!(derived.tests.len(), 3);
     assert_eq!(derived.fixtures.len(), 2);
-    assert!(derived
-        .tests
-        .iter()
-        .all(|test| test.tags == ["fast"] && test.parameters.len() == 1));
+    assert!(derived.tests.iter().all(|test| test.tags == ["fast"]
+        && test.parameters.len() == usize::from(test.display_name.contains("testLocal"))));
     assert_eq!(
         derived
             .tests
             .iter()
             .filter(|test| test.display_name.contains("testInherited"))
             .count(),
-        2
+        1
     );
     assert!(derived
         .tests
@@ -235,7 +233,7 @@ fn bounded_materialization_keeps_shared_fixture_declarations_distinct_and_nonexe
 
     let base_text =
         "classdef (SharedTestFixtures={buildFixture}) BaseTest < matlab.unittest.TestCase\nend";
-    let source_text = "classdef (SharedTestFixtures={buildFixture}) DynamicTest < BaseTest\n  properties(TestParameter)\n    Mode = 1 + 2\n  end\n  methods(Test)\n    function testValue(obj)\n    end\n  end\nend";
+    let source_text = "classdef (SharedTestFixtures={buildFixture}) DynamicTest < BaseTest\n  properties(TestParameter)\n    Mode = 1 + 2\n  end\n  methods(Test)\n    function testValue(obj,Mode)\n    end\n  end\nend";
     let base = lower_source(base_text);
     let assembly = lower_source(source_text);
     let sources = [
