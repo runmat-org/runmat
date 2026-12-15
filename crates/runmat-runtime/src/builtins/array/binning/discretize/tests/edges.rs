@@ -38,6 +38,22 @@ fn computed_edges_honor_requested_output_count() {
         tensor(outputs[1].clone()).materialize_f64(),
         vec![0.0, 0.5, 1.0]
     );
+    let Value::OutputList(outputs) = call(
+        Value::Tensor(Tensor::new(vec![-1.99, -0.11, 1.79, 3.55], vec![1, 4]).unwrap()),
+        Value::Num(3.0),
+        Vec::new(),
+    )
+    .unwrap() else {
+        panic!("expected two outputs")
+    };
+    assert_eq!(
+        tensor(outputs[0].clone()).materialize_f64(),
+        vec![1., 1., 2., 3.]
+    );
+    assert_eq!(
+        tensor(outputs[1].clone()).materialize_f64(),
+        vec![-2.0, -0.1, 1.8, 3.7]
+    );
 }
 
 #[test]
