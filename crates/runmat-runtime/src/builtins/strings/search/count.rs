@@ -123,7 +123,7 @@ async fn count_matches(
     work: &mut Work<'_>,
 ) -> BuiltinResult<f64> {
     let Some(subject) = subject else {
-        return Ok(f64::NAN);
+        return Ok(0.0);
     };
     let mut count = 0usize;
     pattern
@@ -161,6 +161,15 @@ mod tests {
 
     #[test]
     fn count_matches_once_and_keeps_insertions_for_an_empty_pattern() {
+        assert_eq!(
+            count(
+                Value::String(runmat_value::StringElement::Missing),
+                Value::from("a"),
+                vec![]
+            )
+            .unwrap(),
+            Value::Num(0.)
+        );
         for (text, pattern, expected) in [
             ("abcab", "a", 2.0),
             ("aaaaa", "aa", 2.0),

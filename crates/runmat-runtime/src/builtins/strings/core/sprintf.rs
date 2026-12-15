@@ -184,6 +184,10 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn sprintf_float_precision() {
+        assert_eq!(
+            sprintf_builtin(Value::from("%s"), vec![Value::Num(1.5)]).unwrap(),
+            Value::from("1.500000e+00")
+        );
         let result = sprintf_builtin(
             Value::String("pi ~= %.3f".to_string().into()),
             vec![Value::Num(std::f64::consts::PI)],

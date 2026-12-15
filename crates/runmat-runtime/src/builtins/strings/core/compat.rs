@@ -827,6 +827,48 @@ pub(crate) fn mat2str_value(
                 decoded_char_row(array, 0, "mat2str")?.replace('\'', "''")
             )
         }
+        Value::CharArray(array) => {
+            let rows = (0..array.rows)
+                .map(|row| {
+                    decoded_char_row(array, row, "mat2str")
+                        .map(|s| format!("'{}'", s.replace('\'', "''")))
+                })
+                .collect::<BuiltinResult<Vec<_>>>()?;
+            format!("[{}]", rows.join(";"))
+        }
+        Value::StringArray(array) => matrix_to_string_with(array.rows(), array.cols(), |index| {
+            array.data()[index].as_str().map_or_else(
+                || "missing".to_owned(),
+                |s| format!("\"{}\"", s.replace('"', "\"\"")),
+            )
+        }),
+        Value::SparseTensor(sparse) if !sparse.is_complex() => {
+            let mut rows = Vec::with_capacity(sparse.nnz());
+            let mut columns = Vec::with_capacity(sparse.nnz());
+            let mut values = Vec::with_capacity(sparse.nnz());
+            for col in 0..sparse.cols {
+                for i in sparse.col_ptrs[col]..sparse.col_ptrs[col + 1] {
+                    rows.push((sparse.row_indices[i] + 1).to_string());
+                    columns.push((col + 1).to_string());
+                    let element = sparse
+                        .numeric_value_at(i)
+                        .ok_or_else(|| compat_error("mat2str", "invalid sparse storage"))?;
+                    values.push(if sparse.is_logical() {
+                        "true".to_owned()
+                    } else {
+                        format_numeric_element(element, precision)
+                    });
+                }
+            }
+            format!(
+                "sparse([{}], [{}], [{}], {}, {})",
+                rows.join(" "),
+                columns.join(" "),
+                values.join(" "),
+                sparse.rows,
+                sparse.cols
+            )
+        }
         Value::Tensor(tensor) => tensor_to_matrix_string(tensor, precision),
         // mat2str.html: logical elements are written `true` and `false`
         // (`mat2str([true false])` is `[true false]`).
@@ -871,20 +913,41 @@ fn matrix_to_string(data: &[f64], rows: usize, cols: usize, precision: Option<us
     matrix_to_string_with(rows, cols, |index| format_number(data[index], precision))
 }
 
+fn format_numeric_element(value: NumericScalar, precision: Option<usize>) -> String {
+    match value {
+        NumericScalar::F64(value) => format_number(value, precision),
+        NumericScalar::F32(value) => format_number(f64::from(value), precision),
+        integer => integer
+            .into_int_value()
+            .expect("non-floating numeric scalar is integer")
+            .decimal_string(),
+    }
+}
+
 fn tensor_to_matrix_string(tensor: &Tensor, precision: Option<usize>) -> String {
-    matrix_to_string_with(tensor.rows(), tensor.cols(), |index| {
-        let value = tensor
-            .numeric_value_at(index)
-            .expect("validated tensor storage index");
-        match value {
-            NumericScalar::F64(value) => format_number(value, precision),
-            NumericScalar::F32(value) => format_number(f64::from(value), precision),
-            integer => integer
-                .into_int_value()
-                .expect("non-floating numeric scalar is integer")
-                .decimal_string(),
-        }
-    })
+    let element = |index| {
+        format_numeric_element(
+            tensor
+                .numeric_value_at(index)
+                .expect("validated tensor storage index"),
+            precision,
+        )
+    };
+    if tensor.len() == 1 {
+        return element(0);
+    }
+    if tensor.is_empty() && tensor.shape() != [0, 0] {
+        return format!(
+            "zeros({})",
+            tensor
+                .shape()
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+    }
+    matrix_to_string_with(tensor.rows(), tensor.cols(), element)
 }
 
 fn matrix_to_string_with(
@@ -1130,6 +1193,38 @@ mod tests {
 
     #[test]
     fn mat2str_preserves_exact_uint64_scalar_text() {
+        let sparse =
+            runmat_value::SparseTensor::new(1, 3, vec![0, 1, 1, 2], vec![0, 0], vec![1., 2.])
+                .unwrap();
+        for (value, expected) in [
+            (
+                Value::SparseTensor(sparse),
+                "sparse([1 1], [1 3], [1 2], 1, 3)",
+            ),
+            (
+                Value::Tensor(Tensor::new(vec![], vec![0, 3]).unwrap()),
+                "zeros(0,3)",
+            ),
+            (
+                Value::CharArray(
+                    runmat_value::CharArray::from_unicode_scalars("abcd".chars().collect(), 2, 2)
+                        .unwrap(),
+                ),
+                "['ab';'cd']",
+            ),
+            (
+                Value::StringArray(
+                    runmat_value::StringArray::new(
+                        vec!["b".to_string(), "a".to_string()],
+                        vec![1, 2],
+                    )
+                    .unwrap(),
+                ),
+                r#"["b" "a"]"#,
+            ),
+        ] {
+            assert_eq!(mat2str_value(&value, None, false).unwrap(), expected);
+        }
         assert_eq!(
             mat2str_value(
                 &Value::Int(runmat_value::IntValue::U64(u64::MAX)),
