@@ -559,6 +559,19 @@ async fn execute_fusion_reduction_vm(
     right: Option<runmat_runtime::context::VmFusionCompletionRight>,
     decline: Option<runmat_runtime::context::VmFusionDeclineRight>,
 ) -> Result<FusionExecutionOutcome<FusionVmResult>, FusionAttemptError> {
+    // A floating reduction cannot consume integer storage. Decline before
+    // provider effects so the runtime retains the input class and options.
+    if request.inputs.iter().any(|input| match input {
+        Value::Int(_) => true,
+        Value::Tensor(tensor) => tensor.integer_storage().is_some(),
+        Value::GpuTensor(handle) => runmat_accelerate_api::handle_integer_type(handle).is_some(),
+        _ => false,
+    }) {
+        return Err(FusionAttemptError::Deopt(mex(
+            "FusionIntegerReduction",
+            "typed integer reduction requires runtime dispatch",
+        )));
+    }
     let geom = match resolve_reduction_geometry(plan, &request) {
         Ok(geom) => geom,
         Err(error) => {
