@@ -70,20 +70,16 @@ impl WgpuProvider {
         let product =
             self.binary_op_exec(crate::backend::wgpu::types::BinaryOpCode::Mul, lhs, rhs)?;
 
-        let reduce = self.reduce_dim_sum_mean_exec(
-            &product,
-            dim_index,
-            crate::backend::wgpu::types::DimReduceOp::Sum,
-        );
-        match reduce {
-            Ok(handle) => {
-                drop(product);
-                Ok(handle)
-            }
-            Err(err) => {
-                drop(product);
-                Err(err)
-            }
+        // A single output can use the staged workgroup tree instead of
+        // serially rounding every product into one floating accumulator.
+        if shape[1 - dim_index] == 1 && shape[dim_index] > 1 {
+            self.reduce_global_exec(&product, crate::backend::wgpu::types::GlobalReduceOp::Sum)
+        } else {
+            self.reduce_dim_sum_mean_exec(
+                &product,
+                dim_index,
+                crate::backend::wgpu::types::DimReduceOp::Sum,
+            )
         }
     }
 

@@ -47,9 +47,16 @@ async fn host_max(
         host_value(left, left_shape, single),
         host_value(right, right_shape, single),
     ];
-    let result = runmat_runtime::call_builtin_async("max", &args)
-        .await
-        .expect("ordinary host Max oracle");
+    let result = runmat_runtime::call_builtin_async(
+        "max",
+        &[
+            args[0].clone(),
+            args[1].clone(),
+            Value::String("includenan".into()),
+        ],
+    )
+    .await
+    .expect("ordinary host Max oracle");
     let Value::Tensor(tensor) = result.value() else {
         panic!("nonscalar host Max result")
     };
@@ -227,9 +234,16 @@ async fn qualify(provider: &'static WgpuProvider, single: bool) {
                 [control.clone(), Value::GpuTensor(lhs.clone())],
             ] {
                 let _selected = ThreadProviderGuard::set(Some(provider));
-                let result = runmat_runtime::call_builtin_async("max", &args)
-                    .await
-                    .expect("public resident Max");
+                let result = runmat_runtime::call_builtin_async(
+                    "max",
+                    &[
+                        args[0].clone(),
+                        args[1].clone(),
+                        Value::String("includenan".into()),
+                    ],
+                )
+                .await
+                .expect("public resident Max");
                 let Value::GpuTensor(output) = result.value() else {
                     panic!("public native-class scalar Max must remain resident")
                 };

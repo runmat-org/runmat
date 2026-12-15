@@ -26,6 +26,8 @@ pub(super) fn admit(
                 | ScalarOpCode::Div
                 | ScalarOpCode::RDiv
                 | ScalarOpCode::Max
+                | ScalarOpCode::MaxOmit
+                | ScalarOpCode::MinOmit
         )
         && !scalar.is_nan()
         && f64::from(scalar as f32).to_bits() != scalar.to_bits()

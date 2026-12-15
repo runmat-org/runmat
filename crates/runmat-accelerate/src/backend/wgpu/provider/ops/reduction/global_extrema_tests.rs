@@ -102,6 +102,20 @@ async fn check_count(provider: &WgpuProvider, values: &[f64], expected: f64) {
 }
 
 async fn qualify(provider: &'static WgpuProvider) {
+    let count = 131_072;
+    let input = upload(provider, &vec![0.1; count]);
+    let squared = provider.dot_exec(&input, &input, None).unwrap();
+    assert_eq!(squared.shape(), &[1, 1]);
+    let data = provider.download_numeric(&squared).await.unwrap().data;
+    let actual = match data {
+        HostNumericDataOwned::F32(v) => f64::from(v[0]),
+        HostNumericDataOwned::F64(v) => v[0],
+        _ => panic!("dot changed its floating class"),
+    };
+    assert!(
+        (actual / (0.01 * count as f64) - 1.).abs() < 1e-6,
+        "{actual}"
+    );
     let workgroup = provider.global_reduce_launch.workgroup() as usize;
     let len = workgroup * 5 + 13;
     assert!(len > workgroup * 4, "exercise more than two workgroups");

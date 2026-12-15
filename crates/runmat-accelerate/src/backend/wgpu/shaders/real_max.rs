@@ -11,13 +11,17 @@ pub(crate) fn scalar_shader(precision: NumericPrecision, policy: RealMaxPolicy) 
         (NumericPrecision::F32, RealMaxPolicy::IncludeNaNPreferPositiveZero) => (
             super::elementwise::SCALAR_SHADER_F32,
             "case 6u: { result = max(a, s); }",
-            "case 6u: { result = runmat_real_max(a, s); }",
+            "case 6u: { result = runmat_real_max(a, s); }
+            case 8u: { result = runmat_real_max_omit(a, s); }
+            case 9u: { result = -runmat_real_max_omit(-a, -s); }",
             F32_HELPER,
         ),
         (NumericPrecision::F64, RealMaxPolicy::IncludeNaNPreferPositiveZero) => (
             super::elementwise::SCALAR_SHADER_F64,
             "case 6u: { result = max(a, scalar); }",
-            "case 6u: { result = runmat_real_max(a, scalar); }",
+            "case 6u: { result = runmat_real_max(a, scalar); }
+            case 8u: { result = runmat_real_max_omit(a, scalar); }
+            case 9u: { result = -runmat_real_max_omit(-a, -scalar); }",
             F64_HELPER,
         ),
     };
@@ -73,6 +77,11 @@ pub(crate) fn binary_shader(
 }
 
 pub(super) const F32_HELPER: &str = r#"
+fn runmat_real_max_omit(a: f32, b: f32) -> f32 {
+    if ((bitcast<u32>(a) & 0x7fffffffu) > 0x7f800000u) { return b; }
+    if ((bitcast<u32>(b) & 0x7fffffffu) > 0x7f800000u) { return a; }
+    return runmat_real_max(a, b);
+}
 fn runmat_real_max(a: f32, b: f32) -> f32 {
     let aw = bitcast<u32>(a);
     let bw = bitcast<u32>(b);
@@ -97,6 +106,13 @@ fn runmat_real_max(a: f32, b: f32) -> f32 {
 "#;
 
 pub(super) const F64_HELPER: &str = r#"
+fn runmat_real_max_omit(a: f64, b: f64) -> f64 {
+    let am = runmat_f64_high(a) & 0x7fffffffu;
+    let bm = runmat_f64_high(b) & 0x7fffffffu;
+    if ((am > 0x7ff00000u) || ((am == 0x7ff00000u) && (runmat_f64_low(a) != 0u))) { return b; }
+    if ((bm > 0x7ff00000u) || ((bm == 0x7ff00000u) && (runmat_f64_low(b) != 0u))) { return a; }
+    return runmat_real_max(a, b);
+}
 fn runmat_real_max(a: f64, b: f64) -> f64 {
     let al = runmat_f64_low(a);
     let ah = runmat_f64_high(a);

@@ -183,8 +183,22 @@ impl ExtremaKind {
         other: &Value,
         scalar: f64,
         scalar_left: bool,
+        omit_missing: bool,
     ) -> BuiltinResult<Option<GpuTensorHandle>> {
         let provider = self.compute_owner(input)?;
+        if omit_missing {
+            if !super::scalar_hook_preserves_class(input, other) {
+                return Ok(None);
+            }
+            let contract = like_contract(input, input.shape().to_vec());
+            return self
+                .optional(
+                    "scalar_extrema_omit_missing",
+                    provider.scalar_extrema_omit_missing(input, scalar, matches!(self, Self::Max)),
+                )?
+                .map(|output| self.admit_output(provider, input, input, &contract, output))
+                .transpose();
+        }
         self.scalar_values_with_owner(provider, input, other, scalar, scalar_left, None)
             .await
     }

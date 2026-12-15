@@ -60,8 +60,8 @@ pub(super) fn scalar_hook_preserves_class(input: &GpuTensorHandle, other: &Value
         _ => return false,
     };
     match input.physical().element_type() {
-        NumericElementType::F32 => scalar_class == NumericDType::F32,
-        NumericElementType::F64 => matches!(scalar_class, NumericDType::F32 | NumericDType::F64),
+        NumericElementType::F32 => matches!(scalar_class, NumericDType::F32 | NumericDType::F64),
+        NumericElementType::F64 => scalar_class == NumericDType::F64,
         _ => false,
     }
 }

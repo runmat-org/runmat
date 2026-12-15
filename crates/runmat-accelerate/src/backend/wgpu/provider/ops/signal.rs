@@ -144,6 +144,17 @@ struct MovingWindowShaderSpec {
     fill_value: f64,
 }
 
+fn moving_window_grid(elements: u32, limit: u32) -> Result<[u32; 2]> {
+    ensure!(limit > 0, "moving_window: no workgroups available");
+    let groups = elements.div_ceil(crate::backend::wgpu::config::WORKGROUP_SIZE);
+    let height = groups.div_ceil(limit).max(1);
+    ensure!(
+        height <= limit,
+        "moving_window: output exceeds two-dimensional dispatch capacity"
+    );
+    Ok([groups.div_ceil(height), height])
+}
+
 fn build_specialized_moving_window_shader(spec: &MovingWindowShaderSpec) -> String {
     let ty = spec.precision.as_str();
     let nan_helpers = match spec.precision {
@@ -185,11 +196,15 @@ struct Tensor {{ data: array<{ty}>, }};
 {fill_helper}
 "#
     );
+    let block_count = spec.output_len.div_ceil(workgroup as usize);
     let main_prefix = format!(
         r#"
 @compute @workgroup_size({workgroup})
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {{
-  let idx = gid.x;
+fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(num_workgroups) grid: vec3<u32>, @builtin(local_invocation_index) lane: u32) {{
+  let block = group.y * grid.x + group.x;
+  // Reject padding before multiplying, even at the u32 element limit.
+  if (block >= {block_count}u) {{ return; }}
+  let idx = block * {workgroup}u + lane;
   if (idx >= {output_len}u) {{ return; }}
   let before_idx = idx % {stride_before}u;
   let tmp = idx / {stride_before}u;
@@ -1731,6 +1746,10 @@ impl WgpuProvider {
             return self.register_existing_buffer(out_buffer, out_shape, 0);
         }
 
+        let workgroups = moving_window_grid(
+            output_len as u32,
+            self.adapter_limits.max_compute_workgroups_per_dimension,
+        )?;
         let op = moving_window_op_code(request.op);
         let (endpoint, fill_value) = moving_window_endpoint_code(request.endpoints);
         let nan_mode = match request.nan_mode {
@@ -1870,11 +1889,7 @@ impl WgpuProvider {
                 }
             };
 
-            let workgroups = crate::backend::wgpu::dispatch::common::dispatch_size(
-                output_len as u32,
-                crate::backend::wgpu::config::WORKGROUP_SIZE,
-            );
-            crate::backend::wgpu::dispatch::diff::run(
+            crate::backend::wgpu::dispatch::diff::run_grid(
                 emission,
                 pending,
                 &pipeline,

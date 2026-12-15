@@ -39,9 +39,16 @@ async fn host_max(values: &[f64], scalar: f64, single: bool, scalar_left: bool) 
     } else {
         [array, control]
     };
-    let expected = runmat_runtime::call_builtin_async("max", &args)
-        .await
-        .unwrap();
+    let expected = runmat_runtime::call_builtin_async(
+        "max",
+        &[
+            args[0].clone(),
+            args[1].clone(),
+            Value::String("includenan".into()),
+        ],
+    )
+    .await
+    .unwrap();
     let Value::Tensor(expected) = expected.value() else {
         panic!("host Max tensor oracle")
     };
@@ -186,6 +193,38 @@ async fn qualify(provider: &'static WgpuProvider, single: bool) {
             drop(output);
             assert!(retired.acquire().is_err());
             input.allocation_lease().validate_live().unwrap();
+        }
+        for maximum in [true, false] {
+            let clipped = provider
+                .scalar_extrema_omit_missing(&input, scalar, maximum)
+                .unwrap();
+            let actual = match provider.download_numeric(&clipped).await.unwrap().data {
+                HostNumericDataOwned::F32(v) => v.into_iter().map(f64::from).collect::<Vec<_>>(),
+                HostNumericDataOwned::F64(v) => v,
+                _ => panic!("scalar extrema changed class"),
+            };
+            let expected: Vec<_> = values
+                .iter()
+                .copied()
+                .map(|a| {
+                    if a.is_nan() {
+                        scalar
+                    } else if scalar.is_nan() {
+                        a
+                    } else if maximum {
+                        if a.total_cmp(&scalar).is_gt() {
+                            a
+                        } else {
+                            scalar
+                        }
+                    } else if a.total_cmp(&scalar).is_lt() {
+                        a
+                    } else {
+                        scalar
+                    }
+                })
+                .collect();
+            assert_values(&actual, &expected, single);
         }
         let direct_handle = provider.scalar_max(&input, scalar).unwrap();
         let direct = provider
