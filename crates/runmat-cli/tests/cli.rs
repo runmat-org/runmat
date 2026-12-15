@@ -578,7 +578,10 @@ fn generated_config_runs_headless_and_refuses_replacement() {
         output.status.success() && String::from_utf8_lossy(&output.stdout).contains("42"),
         "{stderr}"
     );
-    assert!(!stderr.contains("wgpu_hal::gles::egl"), "{stderr}");
+    assert!(
+        !stderr.contains("wgpu_hal::gles::egl") && !stderr.contains("VK_LAYER_KHRONOS_validation"),
+        "{stderr}"
+    );
     fs::write(&config, "# existing settings").unwrap();
     assert!(!generate.output().unwrap().status.success());
     assert_eq!(fs::read_to_string(config).unwrap(), "# existing settings");
