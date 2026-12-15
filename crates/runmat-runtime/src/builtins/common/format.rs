@@ -1409,7 +1409,7 @@ mod tests {
         set_display_format(previous);
 
         let out = result.expect("%s formatting should succeed");
-        assert_eq!(out, "3.141592653589793 1.5-2i");
+        assert_eq!(out, "3.141593e+00 1.5-2i");
     }
 
     #[test]

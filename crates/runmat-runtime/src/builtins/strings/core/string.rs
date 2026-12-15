@@ -1516,6 +1516,7 @@ pub(crate) mod tests {
         assert_eq!(
             labels,
             vec![
+                "S = string()",
                 "S = string(X)",
                 "S = string(X, encoding)",
                 "S = string(formatSpec, A...)",
