@@ -15,12 +15,48 @@ pub(crate) fn value_from_json(value: &JsonValue) -> BuiltinResult<Value> {
     }
 }
 
+// Normalize keys once per schema. Keep distinct source keys separate even
+// when punctuation or an added prefix makes their identifiers collide.
+fn field_names_for<'a>(keys: impl Iterator<Item = &'a String>) -> Vec<String> {
+    let mut used = std::collections::HashSet::new();
+    keys.map(|key| {
+        let mut base = String::new();
+        let mut capitalize = false;
+        for c in key.chars() {
+            if c.is_whitespace() {
+                capitalize = true;
+                continue;
+            }
+            if base.is_empty() && !c.is_ascii_alphabetic() {
+                base.push('x');
+            }
+            base.push(if !c.is_ascii_alphanumeric() {
+                '_'
+            } else if capitalize {
+                c.to_ascii_uppercase()
+            } else {
+                c
+            });
+            capitalize = false;
+        }
+        if base.is_empty() {
+            base.push('x');
+        }
+        let mut name = base.clone();
+        let mut suffix = 1;
+        while !used.insert(name.clone()) {
+            name = format!("{base}_{suffix}");
+            suffix += 1;
+        }
+        name
+    })
+    .collect()
+}
+
 fn decode_json_object(map: &serde_json::Map<String, JsonValue>) -> BuiltinResult<Value> {
     let mut struct_value = runmat_value::UnboundedStructValueBuilder::new();
-    for (key, val) in map {
-        struct_value
-            .fields
-            .insert(key.clone(), value_from_json(val)?);
+    for (key, val) in field_names_for(map.keys()).into_iter().zip(map.values()) {
+        struct_value.fields.insert(key, value_from_json(val)?);
     }
     Ok(Value::Struct(struct_value.finish()))
 }
@@ -61,6 +97,14 @@ fn parse_json_number(number: &serde_json::Number) -> BuiltinResult<f64> {
     }
 }
 
+// Add the column dimension after recursion so nested matrices keep their rank.
+fn decoded_shape(mut shape: Vec<usize>) -> Vec<usize> {
+    if shape.len() == 1 {
+        shape.push(1);
+    }
+    shape
+}
+
 fn decode_json_array(values: &[JsonValue]) -> BuiltinResult<Value> {
     if values.is_empty() {
         let tensor = Tensor::new(Vec::new(), vec![0, 0]).map_err(|e| {
@@ -73,7 +117,7 @@ fn decode_json_array(values: &[JsonValue]) -> BuiltinResult<Value> {
     }
 
     if let Some(numeric) = parse_numeric_array(values)? {
-        let tensor = Tensor::new(numeric.data, numeric.shape).map_err(|e| {
+        let tensor = Tensor::new(numeric.data, decoded_shape(numeric.shape)).map_err(|e| {
             jsondecode_error_with(
                 &JSONDECODE_ERROR_INTERNAL,
                 format!("{} ({e})", JSONDECODE_ERROR_INTERNAL.message),
@@ -83,7 +127,7 @@ fn decode_json_array(values: &[JsonValue]) -> BuiltinResult<Value> {
     }
 
     if let Some(logical) = parse_logical_array(values) {
-        let array = LogicalArray::new(logical.data, logical.shape).map_err(|e| {
+        let array = LogicalArray::new(logical.data, decoded_shape(logical.shape)).map_err(|e| {
             jsondecode_error_with(
                 &JSONDECODE_ERROR_INTERNAL,
                 format!("{} ({e})", JSONDECODE_ERROR_INTERNAL.message),
@@ -93,7 +137,7 @@ fn decode_json_array(values: &[JsonValue]) -> BuiltinResult<Value> {
     }
 
     if let Some(strings) = parse_string_array(values) {
-        let array = StringArray::new(strings.data, strings.shape).map_err(|e| {
+        let array = StringArray::new(strings.data, decoded_shape(strings.shape)).map_err(|e| {
             jsondecode_error_with(
                 &JSONDECODE_ERROR_INTERNAL,
                 format!("{} ({e})", JSONDECODE_ERROR_INTERNAL.message),
@@ -114,11 +158,7 @@ fn decode_json_array(values: &[JsonValue]) -> BuiltinResult<Value> {
     for element in values {
         elements.push(value_from_json(element)?);
     }
-    if values.iter().all(JsonValue::is_object) {
-        cell_matrix(elements, values.len(), 1)
-    } else {
-        cell_row(elements)
-    }
+    cell_matrix(elements, values.len(), 1)
 }
 
 fn parse_struct_array(values: &[JsonValue]) -> BuiltinResult<Option<Value>> {
@@ -129,6 +169,7 @@ fn parse_struct_array(values: &[JsonValue]) -> BuiltinResult<Option<Value>> {
         return Ok(None);
     };
     let field_names = first.keys().map(ToOwned::to_owned).collect::<Vec<_>>();
+    let normalized = field_names_for(field_names.iter());
     let expected = field_names.iter().collect::<std::collections::HashSet<_>>();
     let mut row_major = Vec::with_capacity(leaves.len());
     for leaf in leaves {
@@ -141,8 +182,8 @@ fn parse_struct_array(values: &[JsonValue]) -> BuiltinResult<Option<Value>> {
             return Ok(None);
         }
         let mut structure = runmat_value::UnboundedStructValueBuilder::new();
-        for name in &field_names {
-            structure.insert(name.clone(), value_from_json(&object[name])?);
+        for (name, normalized_name) in field_names.iter().zip(&normalized) {
+            structure.insert(normalized_name.clone(), value_from_json(&object[name])?);
         }
         let structure = structure.finish();
         row_major.push(structure);
@@ -154,7 +195,7 @@ fn parse_struct_array(values: &[JsonValue]) -> BuiltinResult<Option<Value>> {
     };
     let column_major = layout::row_to_column_major(row_major, &shape)
         .map_err(|error| jsondecode_error_with(&JSONDECODE_ERROR_INTERNAL, error))?;
-    runmat_value::StructArray::normalize(field_names, column_major, shape)
+    runmat_value::StructArray::normalize(normalized, column_major, shape)
         .map(Some)
         .map_err(|error| jsondecode_error_with(&JSONDECODE_ERROR_INTERNAL, error))
 }
@@ -180,11 +221,6 @@ fn cell_matrix(elements: Vec<Value>, rows: usize, cols: usize) -> BuiltinResult<
     Ok(Value::Cell(cell))
 }
 
-fn cell_row(elements: Vec<Value>) -> BuiltinResult<Value> {
-    let cols = elements.len();
-    cell_matrix(elements, 1, cols)
-}
-
 struct NumericTensor {
     data: Vec<f64>,
     shape: Vec<usize>,
@@ -195,11 +231,13 @@ fn parse_numeric_array(values: &[JsonValue]) -> BuiltinResult<Option<NumericTens
         return Ok(None);
     }
 
-    if values.iter().all(|v| v.is_number()) {
+    if values.iter().all(|v| v.is_number() || v.is_null()) {
         let mut data = Vec::with_capacity(values.len());
         for value in values {
             if let JsonValue::Number(number) = value {
                 data.push(parse_json_number(number)?);
+            } else {
+                data.push(f64::NAN);
             }
         }
         return Ok(Some(NumericTensor {
