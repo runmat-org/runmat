@@ -282,6 +282,7 @@ fn read_runtime(path: &Path) -> Result<Value> {
     let source = std::fs::read_to_string(path)
         .with_context(|| format!("reading configuration {}", path.display()))?;
     runtime_value(&source, RunmatConfigFormat::from_path(path)?)
+        .with_context(|| format!("invalid runtime configuration in {}", path.display()))
 }
 
 pub(super) fn parse_value(source: &str, format: RunmatConfigFormat) -> Result<Value> {
@@ -299,10 +300,62 @@ pub(super) fn runtime_value(source: &str, format: RunmatConfigFormat) -> Result<
     let migrated = migrate_legacy_desktop_config(source, format)?;
     // Preserve canonical strict validation for project and explicit files.
     RunmatConfigDocument::parse(migrated.source.clone(), format)?;
-    Ok(parse_value(&migrated.source, format)?
+    let value = parse_value(&migrated.source, format)?;
+    validate_root(&value)?;
+    Ok(value
         .get("runtime")
         .cloned()
         .unwrap_or_else(|| Value::Object(Map::new())))
+}
+
+/// Check execution inputs without restricting round-trip document editing
+/// or forward-compatible user settings.
+pub(super) fn validate_root(document: &Value) -> Result<()> {
+    let Some(root) = document.as_object() else {
+        bail!("configuration must be an object")
+    };
+    let runtime = canonical_value(&RunMatRuntimeConfig::default())?;
+    let mut errors = Vec::new();
+    for (key, value) in root {
+        if matches!(
+            key.as_str(),
+            "runtime"
+                | "desktop"
+                | "package"
+                | "sources"
+                | "dependencies"
+                | "dev-dependencies"
+                | "test-dependencies"
+                | "features"
+                | "capabilities"
+                | "target"
+                | "registries"
+                | "source-replacements"
+                | "publish"
+                | "entrypoints"
+                | "execution-profiles"
+                | "native-interfaces"
+                | "mex-artifacts"
+                | "java-artifacts"
+                | "python-artifacts"
+                | "test"
+        ) {
+            continue;
+        }
+        if runtime.get(key).is_some() {
+            errors.push(format!(
+                "misplaced top-level key '{key}', use 'runtime.{key}'"
+            ));
+        } else if value.is_object() && root.contains_key("package") {
+            log::warn!("unknown top-level project section '{key}'");
+        } else {
+            errors.push(format!("unknown top-level configuration key '{key}'"));
+        }
+    }
+    if !errors.is_empty() {
+        bail!("{}", errors.join(", "));
+    }
+    Ok(())
 }
 
 /// User files are forward compatible. Unknown values stay in the source document
