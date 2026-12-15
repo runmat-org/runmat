@@ -25,6 +25,23 @@ impl ExplicitHostSingleInput<'_> {
 }
 
 impl ResolvedProgram {
+    /// Shader inputs and reduction buffers must use the same representation.
+    /// Keep the source fact unchanged for all other consumers.
+    pub(crate) fn bound_input_class(
+        &self,
+        plan: &FusionGroupPlan,
+        id: ValueId,
+        precision: ProviderPrecision,
+    ) -> Result<NumericClass> {
+        let class = self.floating_class(id)?;
+        if class == NumericClass::Double && precision == ProviderPrecision::F32 {
+            if let Some(proof) = self.explicit_host_single_input(plan, id) {
+                return proof.represented_class_for(self, id);
+            }
+        }
+        Ok(class)
+    }
+
     /// Every source use must be a captured canonical unary Cast(Single).
     /// Double arithmetic, publication, scalar controls and resident ownership
     /// are never erased by this physical input representation.
