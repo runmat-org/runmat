@@ -66,7 +66,7 @@ fn undefined_scalar_is_an_empty_character_row() {
     crate::builtins::common::env::remove_var("RUNMAT_GETENV_TEST_MISSING");
     assert_eq!(
         run(vec![Value::String("RUNMAT_GETENV_TEST_MISSING".into())]).unwrap(),
-        Value::CharArray(CharArray::new_row(""))
+        Value::CharArray(CharArray::from_code_units(Vec::new(), 0, 0).unwrap())
     );
 }
 

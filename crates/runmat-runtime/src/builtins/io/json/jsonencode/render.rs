@@ -59,15 +59,16 @@ impl JsonWriter {
                 } else if *f == f64::NEG_INFINITY {
                     self.output.push_str("-Infinity");
                 } else {
-                    if f.abs() >= 1e21 {
+                    if !self.whole_float_point && *f != 0.0 && !(1e-4..1e6).contains(&f.abs()) {
                         let text = format!("{f:E}");
                         let (mantissa, exponent) =
                             text.split_once('E').expect("finite scientific notation");
                         self.output.push_str(mantissa);
-                        if !mantissa.contains('.') {
+                        if !mantissa.contains('.') && !exponent.starts_with('-') {
                             self.output.push_str(".0");
                         }
-                        self.output.push_str("E+");
+                        self.output
+                            .push_str(if exponent.starts_with('-') { "E" } else { "E+" });
                         self.output.push_str(exponent);
                         return;
                     }

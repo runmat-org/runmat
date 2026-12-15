@@ -101,6 +101,23 @@ pub(super) fn value_to_json(
         }
         Value::Object(obj) => object_to_json(obj, options),
         Value::GpuTensor(_) => Err(jsonencode_error(&JSONENCODE_ERROR_UNEXPECTED_GPU)),
+        Value::HandleObject(handle)
+            if crate::builtins::containers::map::map_length(value).is_some() =>
+        {
+            if options.active_maps.contains(handle) {
+                return Err(jsonencode_error_with(
+                    &JSONENCODE_ERROR_UNSUPPORTED_TYPE,
+                    "jsonencode: recursive map reference",
+                ));
+            }
+            let mut nested = options.clone();
+            nested.active_maps.push(handle.clone());
+            let entries = crate::builtins::containers::map::text_entries(value, "jsonencode")?;
+            struct_fields_to_json(
+                entries.iter().map(|(key, field)| (key.as_str(), field)),
+                &nested,
+            )
+        }
         Value::HandleObject(_)
         | Value::Listener(_)
         | Value::ScopedFunctionHandle(_)

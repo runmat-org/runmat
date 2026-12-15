@@ -22,9 +22,12 @@ impl EnvironmentNames {
 
     pub(super) fn text_output(&self, values: Vec<String>) -> Result<Value, String> {
         match self {
-            Self::CharacterRow(_) | Self::StringScalar(_) => Ok(Value::CharArray(
-                CharArray::new_row(values.first().map_or("", String::as_str)),
-            )),
+            Self::CharacterRow(_) | Self::StringScalar(_) => match values.first() {
+                Some(s) if !s.is_empty() => Ok(Value::CharArray(CharArray::new_row(s))),
+                _ => CharArray::from_code_units(Vec::new(), 0, 0)
+                    .map(Value::CharArray)
+                    .map_err(|e| e.to_string()),
+            },
             Self::Strings { shape, .. } => {
                 StringArray::new(values, shape.clone()).map(Value::StringArray)
             }
