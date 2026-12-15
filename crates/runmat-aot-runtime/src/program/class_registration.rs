@@ -198,6 +198,7 @@ fn registration(
         name: class.class.clone(),
         parent: DirectSuperclasses {
             names: class.direct_superclasses.clone(),
+            inferior_classes: class.inferior_classes.clone(),
             handle_compatible: class.handle_compatible,
         },
         properties,
@@ -227,6 +228,7 @@ mod tests {
             display: None,
             class: runmat_types::ClassIdentity::new("DefaultClass").expect("class"),
             direct_superclasses: Vec::new(),
+            inferior_classes: Vec::new(),
             handle_compatible: None,
             is_sealed: false,
             is_abstract: false,

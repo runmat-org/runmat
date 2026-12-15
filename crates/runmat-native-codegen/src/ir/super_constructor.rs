@@ -27,6 +27,8 @@ pub struct NativeClassDeclaration {
     pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub class: ClassIdentity,
     pub direct_superclasses: Vec<ClassIdentity>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inferior_classes: Vec<ClassIdentity>,
     #[serde(
         default,
         deserialize_with = "deserialize_present_display_bool",
