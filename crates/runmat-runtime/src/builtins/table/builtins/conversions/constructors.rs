@@ -67,6 +67,34 @@ fn apply_array2table_dimension_names(
     Ok(table)
 }
 
+// Both conversions form a table variable from a sequence of row values.
+// Keep heterogeneous or ragged values in their original cells.
+fn column_from_rows(values: Vec<Value>) -> BuiltinResult<Value> {
+    let rows = values.len();
+    if let Some(column) = compatible_integer_column(&values, rows)? {
+        return Ok(column);
+    }
+    let row_kind = |value: &Value| match value {
+        Value::Num(_) => Some((0, 1)),
+        Value::Tensor(t)
+            if t.integer_storage().is_none() && t.shape().len() <= 2 && t.rows() == 1 =>
+        {
+            Some((0, t.cols()))
+        }
+        Value::Bool(_) => Some((1, 1)),
+        Value::String(_) => Some((2, 1)),
+        _ => None,
+    };
+    if let Some(kind) = values.first().and_then(row_kind) {
+        if values.iter().all(|v| row_kind(v) == Some(kind)) {
+            return crate::builtins::array::shape::vertcat::concatenate_host_values(values);
+        }
+    }
+    CellArray::new(values, rows, 1)
+        .map(Value::Cell)
+        .map_err(invalid_variable)
+}
+
 #[runtime_builtin(
     name = "cell2table",
     context = true,
@@ -101,14 +129,7 @@ pub(crate) async fn cell2table_builtin(
         for row in 0..cell.rows {
             data.push(cell.get(row, col).map_err(invalid_index)?);
         }
-        if let Some(integer_column) = compatible_integer_column(&data, cell.rows)? {
-            columns.push(integer_column);
-        } else {
-            columns
-                .push(Value::Cell(CellArray::new(data, cell.rows, 1).map_err(
-                    |err| invalid_variable(format!("cell2table: {err}")),
-                )?));
-        }
+        columns.push(column_from_rows(data)?);
     }
     let names = options
         .variable_names
@@ -165,13 +186,7 @@ pub(crate) async fn struct2table_builtin(
                     .field_values(name)
                     .ok_or_else(|| invalid_variable("structure array field is missing"))?
                     .to_vec();
-                if let Some(integer_column) = compatible_integer_column(&values, rows)? {
-                    columns.push(integer_column);
-                } else {
-                    columns.push(Value::Cell(
-                        CellArray::new(values, rows, 1).map_err(invalid_variable)?,
-                    ));
-                }
+                columns.push(column_from_rows(values)?);
             }
             let names = options.table.variable_names.unwrap_or(field_names);
             table_from_columns_with_properties(names, columns, options.table.row_names)

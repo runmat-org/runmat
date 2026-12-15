@@ -258,10 +258,12 @@ mod cell2table_tests {
         first.insert("id", Value::Int(IntValue::U64(u64::MAX)));
         let mut second = runmat_value::UnboundedStructValueBuilder::new();
         second.insert("id", Value::Int(IntValue::U64(1_u64 << 63)));
+        first.insert("score", Value::Num(1.25));
+        second.insert("score", Value::Num(2.5));
         let second = second.finish();
         let first = first.finish();
         let structs = runmat_value::StructArray::with_fields(
-            vec!["id".into()],
+            vec!["id".into(), "score".into()],
             vec![first.clone(), second.clone()],
             vec![2, 1],
         )
@@ -273,6 +275,11 @@ mod cell2table_tests {
         ))
         .expect("struct2table");
         let variables = table_variables(&into_table_object(table, "test").unwrap()).unwrap();
+        let Value::Tensor(scores) = &variables.fields["score"] else {
+            panic!("expected double column")
+        };
+        assert_eq!(scores.shape(), &[2, 1]);
+        assert_eq!(scores.materialize_f64(), vec![1.25, 2.5]);
         let Value::Tensor(ids) = variables.fields.get("id").expect("id variable") else {
             panic!("expected homogeneous integer variable");
         };

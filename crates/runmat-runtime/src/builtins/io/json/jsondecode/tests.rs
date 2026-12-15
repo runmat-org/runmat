@@ -37,7 +37,7 @@ fn jsondecode_boolean_array() {
     let result = block_on(jsondecode_builtin(char_row("[true,false,true]"))).expect("jsondecode");
     match result {
         Value::LogicalArray(array) => {
-            assert_eq!(array.shape, vec![3]);
+            assert_eq!(array.shape, vec![3, 1]);
             assert_eq!(array.data, vec![1, 0, 1]);
         }
         other => panic!("expected logical array, got {:?}", other),
@@ -82,7 +82,7 @@ fn jsondecode_numeric_singleton_array_retains_tensor() {
         block_on(jsondecode_builtin(char_row("[42]"))).expect("jsondecode singleton numeric array");
     match result {
         Value::Tensor(tensor) => {
-            assert_eq!(tensor.shape(), &[1]);
+            assert_eq!(tensor.shape(), &[1, 1]);
             assert_eq!(tensor.rows(), 1);
             assert_eq!(tensor.cols(), 1);
             assert_eq!(tensor.materialize_f64(), vec![42.0]);
@@ -95,7 +95,7 @@ fn jsondecode_numeric_singleton_array_retains_tensor() {
 #[test]
 fn jsondecode_object_to_struct() {
     let result = block_on(jsondecode_builtin(char_row(
-        "{\"name\":\"RunMat\",\"year\":2025}",
+        "{\"name\":\"RunMat\",\"year\":2025,\"1a\":[null,1]}",
     )))
     .expect("jsondecode struct");
     match result {
@@ -104,6 +104,13 @@ fn jsondecode_object_to_struct() {
                 struct_value.fields.get("name"),
                 Some(&Value::CharArray(CharArray::new_row("RunMat")))
             );
+            let Value::Tensor(numbers) = &struct_value.fields["x1a"] else {
+                panic!("expected numeric column")
+            };
+            assert_eq!(numbers.shape(), &[2, 1]);
+            let data = numbers.materialize_f64();
+            assert!(data[0].is_nan());
+            assert_eq!(data[1], 1.);
             match struct_value.fields.get("year") {
                 Some(Value::Num(year)) => assert_eq!(*year, 2025.0),
                 Some(Value::Int(IntValue::I32(year))) => assert_eq!(*year, 2025),
@@ -123,9 +130,9 @@ fn jsondecode_string_array() {
     .expect("jsondecode string array");
     match result {
         Value::StringArray(array) => {
-            assert_eq!(array.shape, vec![3]);
-            assert_eq!(array.rows, 1);
-            assert_eq!(array.cols, 3);
+            assert_eq!(array.shape, vec![3, 1]);
+            assert_eq!(array.rows, 3);
+            assert_eq!(array.cols, 1);
             assert_eq!(
                 array.data(),
                 vec![
@@ -146,13 +153,13 @@ fn jsondecode_mixed_array_returns_cell() {
         block_on(jsondecode_builtin(char_row("[\"RunMat\",42,true]"))).expect("jsondecode mixed");
     match result {
         Value::Cell(cell) => {
-            assert_eq!(cell.rows, 1);
-            assert_eq!(cell.cols, 3);
+            assert_eq!(cell.rows, 3);
+            assert_eq!(cell.cols, 1);
             let first = cell.get(0, 0).expect("cell");
             assert_eq!(first, Value::CharArray(CharArray::new_row("RunMat")));
-            let second = cell.get(0, 1).expect("cell");
+            let second = cell.get(1, 0).expect("cell");
             assert_eq!(second, Value::Num(42.0));
-            let third = cell.get(0, 2).expect("cell");
+            let third = cell.get(2, 0).expect("cell");
             assert_eq!(third, Value::Bool(true));
         }
         other => panic!("expected cell array, got {:?}", other),
@@ -342,7 +349,7 @@ fn jsondecode_accepts_string_input() {
     .expect("jsondecode");
     match result {
         Value::Tensor(tensor) => {
-            assert_eq!(tensor.shape(), &[2]);
+            assert_eq!(tensor.shape(), &[2, 1]);
             assert_eq!(tensor.materialize_f64(), vec![1.0, 2.0]);
         }
         other => panic!("expected tensor, got {:?}", other),
@@ -356,7 +363,7 @@ fn jsondecode_accepts_string_array_scalar_input() {
     let result = block_on(jsondecode_builtin(Value::StringArray(array))).expect("jsondecode");
     match result {
         Value::Tensor(tensor) => {
-            assert_eq!(tensor.shape(), &[2]);
+            assert_eq!(tensor.shape(), &[2, 1]);
             assert_eq!(tensor.materialize_f64(), vec![1.0, 2.0]);
         }
         other => panic!("expected tensor, got {:?}", other),
