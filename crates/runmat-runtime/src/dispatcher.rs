@@ -483,14 +483,21 @@ pub use sequence_api::{
     call_builtin_sequence_async_with_outputs, call_builtin_sequence_async_with_outputs_in_context,
 };
 
+/// A case-folded registry hit must not capture an exact source constructor.
+/// Explicit builtin requests reach registration with their canonical spelling.
+pub(crate) fn shadows_folded_builtin(name: &str) -> bool {
+    runmat_builtins::canonical_builtin_name(name).is_some_and(|canonical| {
+        name != canonical
+            && name.eq_ignore_ascii_case(canonical)
+            && crate::class_registry::registered_constructor_identity(name).is_some()
+    })
+}
+
 impl<'a> ResolvedBuiltinName<'a> {
     // A dynamic call can name an exact source class even when the builtin
     // catalog folds that spelling. Explicit builtin requests bypass this path.
     fn dispatch_name(&self) -> &'a str {
-        if self.requested != self.canonical
-            && self.requested.eq_ignore_ascii_case(self.canonical)
-            && crate::class_registry::registered_constructor_identity(self.requested).is_some()
-        {
+        if self.requested != self.canonical && shadows_folded_builtin(self.requested) {
             self.requested
         } else {
             self.canonical
@@ -1186,7 +1193,10 @@ pub enum RegisteredStaticMethodTarget {
 /// dynamic fallback over a registered class constructor.
 pub fn observed_dispatch_builtin_name(name: &str) -> Option<runmat_types::BuiltinId> {
     let resolved = ResolvedBuiltinName::resolve(name);
-    let name = resolved.dispatch_name();
+    if shadows_folded_builtin(name) {
+        return None;
+    }
+    let name = resolved.canonical;
     let scoped = crate::context::legacy::active()
         .and_then(|context| context.service_ports().builtin().cloned());
     let selected_name = scoped.map_or_else(

@@ -551,6 +551,12 @@ fn append_builtin(
             RuntimeNameRoute::DynamicCall => {
                 crate::dispatcher::observed_dispatch_builtin_name(name)
             }
+            RuntimeNameRoute::NamedFeval
+                if filter != RuntimeNameFilter::Builtin
+                    && crate::dispatcher::shadows_folded_builtin(name) =>
+            {
+                None
+            }
             RuntimeNameRoute::NamedFeval => builtin_id_by_name(name),
         };
         if let Some(identity) = identity {

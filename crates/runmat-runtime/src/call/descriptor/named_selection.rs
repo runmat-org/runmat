@@ -24,7 +24,9 @@ pub(super) fn select(name: &str, resolver: &impl FunctionNameResolver) -> Select
 pub(super) fn resolve(name: &str, resolver: &impl FunctionNameResolver) -> Resolved {
     if let Some(function) = resolver.resolve_function(name) {
         Resolved::Function(function)
-    } else if runmat_builtins::builtin_name_is_known(name) {
+    } else if runmat_builtins::builtin_name_is_known(name)
+        && !crate::dispatcher::shadows_folded_builtin(name)
+    {
         Resolved::Builtin
     } else if CallableDescriptor::is_well_formed_qualified_name(name) {
         Resolved::Qualified
