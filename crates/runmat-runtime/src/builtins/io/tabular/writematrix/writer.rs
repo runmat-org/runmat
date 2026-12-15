@@ -10,6 +10,43 @@ pub(super) async fn write_matrix(
     options: &WriteMatrixOptions,
 ) -> BuiltinResult<usize> {
     let path = selected.path();
+    use super::super::{table_write, writecell::CellValue};
+    if table_write::is_xlsx(path) || options.file_type == FileType::Spreadsheet {
+        if !table_write::is_xlsx(path)
+            || options.write_mode == WriteMode::Append
+            || options.delimiter.is_some()
+            || options.file_type == FileType::Text
+        {
+            return Err(writematrix_error_with(&WRITEMATRIX_ERROR_OPTION,"writematrix: spreadsheet output requires an .xlsx file in overwrite mode without text options"));
+        }
+        let mut cells = Vec::new();
+        for row in 0..matrix.rows() {
+            for col in 0..matrix.cols() {
+                let index = row + col * matrix.rows();
+                cells.push(match matrix {
+                    MatrixData::Numeric(tensor) => table_write::numeric_cell(
+                        tensor
+                            .numeric_value_at(index)
+                            .expect("validated matrix index"),
+                    ),
+                    MatrixData::Text { data, .. } => CellValue::Text(data[index].clone()),
+                });
+            }
+            cooperation.completed(matrix.cols()).await?;
+        }
+        let bytes = table_write::workbook(matrix.rows(), matrix.cols(), cells)?;
+        table_write::publish(
+            runtime,
+            table_write::WriterIdentity {
+                name: BUILTIN_NAME,
+                io_error: &WRITEMATRIX_ERROR_IO,
+            },
+            selected,
+            &bytes,
+        )
+        .await?;
+        return Ok(bytes.len());
+    }
     let delimiter = options.resolve_delimiter(path);
     let line_ending = options.line_ending.as_str();
 

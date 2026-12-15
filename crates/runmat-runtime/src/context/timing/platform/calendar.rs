@@ -79,7 +79,7 @@ impl ZonedCivilCalendar {
 
     /// The instant of a wall-clock time in this zone. A clock time inside a
     /// gap moves forward by the gap length (2:30 becomes 3:30 when clocks
-    /// spring forward at 2:00); one inside a fold takes the earlier instant.
+    /// spring forward at 2:00); one inside a fold takes the later instant.
     pub(crate) fn resolve_local(&self, local: NaiveDateTime) -> Option<PosixInstant> {
         let nanos = local.nanosecond();
         if nanos >= 1_000_000_000 {
@@ -104,7 +104,7 @@ impl ZonedCivilCalendar {
                     i32::try_from(nanos).ok()?,
                 )
                 .ok()?;
-                let timestamp = rules.zone.to_ambiguous_timestamp(civil).compatible().ok()?;
+                let timestamp = rules.zone.to_ambiguous_timestamp(civil).later().ok()?;
                 let total = timestamp.as_nanosecond();
                 PosixInstant::new(
                     i64::try_from(total.div_euclid(1_000_000_000)).ok()?,

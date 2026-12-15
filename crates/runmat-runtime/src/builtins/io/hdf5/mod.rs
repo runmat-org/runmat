@@ -506,9 +506,34 @@ pub(in crate::builtins) mod mat_v73 {
                 .format("%a %b %e %H:%M:%S %Y")
                 .to_string();
             let header = super::native::mat73::header(platform, &created);
-            super::native::mat73::write(lease.path(), vars, &header)
+            // HDF5 truncates on create. Publish only after every dataset and
+            // the MATLAB user block have been flushed on the same filesystem.
+            let destination = lease.path();
+            let parent = destination
+                .parent()
+                .ok_or_else(|| failed(builtin, "invalid destination".into()))?;
+            let io_error = |error: std::io::Error| failed(builtin, error.to_string());
+            let permissions = match std::fs::symlink_metadata(destination) {
+                Ok(metadata) if metadata.is_file() && !metadata.permissions().readonly() => {
+                    Some(metadata.permissions())
+                }
+                Ok(_) => return Err(failed(builtin, "expected a writable regular file".into())),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => return Err(io_error(error)),
+            };
+            let staged = tempfile::NamedTempFile::new_in(parent)
+                .map_err(io_error)?
+                .into_temp_path();
+            super::native::mat73::write(&staged, vars, &header)
                 .map_err(|detail| failed(builtin, detail))?;
-            super::path::check(&lease, builtin)
+            if let Some(permissions) = permissions {
+                std::fs::set_permissions(&staged, permissions).map_err(io_error)?;
+            }
+            super::path::check(&lease, builtin)?;
+            staged
+                .persist(destination)
+                .map_err(|error| io_error(error.error))?;
+            super::path::finish(lease, builtin)
         }
         #[cfg(target_arch = "wasm32")]
         {

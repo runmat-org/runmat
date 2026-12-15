@@ -91,6 +91,9 @@ fn otel_endpoint_activation_and_explicit_disable_have_exact_sources() {
         "RUNMAT_OTEL_ENDPOINT",
         "RUNMAT_OTEL_ENABLED",
         "RUNMAT_RUNTIME__LOGGING__OTEL__ENABLED",
+        "RUNMAT_RUNTIME__TELEMETRY__ENABLED",
+        "RUNMAT_TELEMETRY",
+        "DO_NOT_TRACK",
     ];
     support::clear_env(&variables);
     let options = ConfigLoadOptions {
@@ -135,6 +138,17 @@ fn otel_endpoint_activation_and_explicit_disable_have_exact_sources() {
             variable: "RUNMAT_RUNTIME__LOGGING__OTEL__ENABLED".into()
         })
     );
+    for (name, value) in [
+        ("RUNMAT_RUNTIME__TELEMETRY__ENABLED", "false"),
+        ("RUNMAT_TELEMETRY", "off"),
+        ("DO_NOT_TRACK", "1"),
+    ] {
+        std::env::set_var(name, value);
+        let resolved = ConfigLoader::load_with_options(&options).unwrap();
+        assert!(!resolved.config.telemetry.enabled, "{name}");
+        assert!(resolved.config.logging.otel.enabled, "{name}");
+        std::env::remove_var(name);
+    }
     support::clear_env(&variables);
 }
 

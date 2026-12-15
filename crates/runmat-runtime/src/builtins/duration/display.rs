@@ -14,8 +14,8 @@ fn write_seconds_field(out: &mut dyn Write, seconds: f64) -> fmt::Result {
 
 fn write_decimal_seconds(out: &mut dyn Write, arguments: fmt::Arguments<'_>) -> fmt::Result {
     // Fixed-point f64 text has at most 309 integer digits, plus sign,
-    // decimal point and three fractional digits.
-    const CAPACITY: usize = f64::MAX_10_EXP as usize + 6;
+    // decimal point and up to twelve fractional digits.
+    const CAPACITY: usize = f64::MAX_10_EXP as usize + 15;
     struct SecondsText {
         bytes: [u8; CAPACITY],
         len: usize,
@@ -50,14 +50,32 @@ enum ClockFormat {
     HoursMinutes,
     MinutesSeconds,
     Seconds,
+    Unit(f64, &'static str, &'static str),
 }
 
 impl ClockFormat {
-    const KEYS: [(&'static str, Self); 5] = [
+    const KEYS: [(&'static str, Self); 10] = [
         ("hh:mm:ss", Self::HoursMinutesSeconds),
         ("hh:mm", Self::HoursMinutes),
         ("mm:ss", Self::MinutesSeconds),
-        ("s", Self::Seconds),
+        (
+            "s",
+            Self::Unit(FixedDurationUnit::Second.days(), "sec", "sec"),
+        ),
+        (
+            "ms",
+            Self::Unit(1.0 / (SECONDS_PER_DAY * 1000.), "ms", "ms"),
+        ),
+        (
+            "m",
+            Self::Unit(FixedDurationUnit::Minute.days(), "min", "min"),
+        ),
+        ("h", Self::Unit(FixedDurationUnit::Hour.days(), "hr", "hr")),
+        (
+            "d",
+            Self::Unit(FixedDurationUnit::Day.days(), "day", "days"),
+        ),
+        ("y", Self::Unit(FixedDurationUnit::Year.days(), "yr", "yrs")),
         ("ss", Self::Seconds),
     ];
 
@@ -118,6 +136,11 @@ fn write_duration_value(out: &mut dyn Write, days: f64, format: ClockFormat) -> 
     let total_seconds = days * SECONDS_PER_DAY;
     let sign = if total_seconds < 0.0 { "-" } else { "" };
     let total_seconds = total_seconds.abs();
+    let total_seconds = if total_seconds < 1e12 {
+        (total_seconds * 1000.).round() / 1000.
+    } else {
+        total_seconds
+    };
     let total_hours = (total_seconds / 3600.0).floor();
     let total_minutes = (total_seconds / 60.0).floor();
     let hours = total_hours as i64;
@@ -134,6 +157,15 @@ fn write_duration_value(out: &mut dyn Write, days: f64, format: ClockFormat) -> 
         ClockFormat::MinutesSeconds => {
             write!(out, "{sign}{:02}:", total_minutes as i64)?;
             write_seconds_field(out, total_seconds - total_minutes * 60.0)
+        }
+        ClockFormat::Unit(scale, singular, plural) => {
+            let value = days / scale;
+            write_decimal_seconds(out, format_args!("{value:.12}"))?;
+            write!(
+                out,
+                " {}",
+                if value.abs() == 1. { singular } else { plural }
+            )
         }
         ClockFormat::Seconds => {
             out.write_str(sign)?;

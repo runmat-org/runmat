@@ -92,11 +92,22 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
         ShapeFact::from(dimensions)
     };
-    let mut contract = CallContract::fixed(vec![ValueFact::proven(
-        ValueKindFact::String,
-        shape,
-        StorageFact::Dense,
-    )]);
+    let result = if request.arguments.is_empty() {
+        ValueFact::proven(
+            ValueKindFact::Object(runmat_types::ObjectFact {
+                class: None,
+                runtime_class: Some(runmat_types::standard::MISSING.owned()),
+                properties: Default::default(),
+                properties_complete: true,
+                handle_semantics: Some(false),
+            }),
+            shape,
+            StorageFact::Opaque,
+        )
+    } else {
+        ValueFact::proven(ValueKindFact::String, shape, StorageFact::Dense)
+    };
+    let mut contract = CallContract::fixed(vec![result]);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

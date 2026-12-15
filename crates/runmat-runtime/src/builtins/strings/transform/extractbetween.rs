@@ -1,7 +1,6 @@
 //! MATLAB-compatible `extractBetween` builtin with GPU-aware semantics for RunMat.
 
 use runmat_value::StringElement;
-use std::cmp::min;
 
 use crate::builtins::common::broadcast::{broadcast_index, broadcast_shapes, compute_strides};
 use crate::builtins::common::map_control_flow_with_builtin;
@@ -225,7 +224,21 @@ async fn extract_between_builtin(
                 let text_value = normalized_text.data(text_idx);
                 let start_value = start_boundary.text(start_idx);
                 let stop_value = stop_boundary.text(stop_idx);
-                extract_with_text_boundaries(text_value, start_value, stop_value, effective_mode)
+                extract_with_text_boundaries(
+                    text_value,
+                    start_value,
+                    stop_value,
+                    effective_mode,
+                    &mut results,
+                    total == 1
+                        && matches!(
+                            &normalized_text.kind,
+                            TextKind::StringScalar
+                                | TextKind::StringArray
+                                | TextKind::CharArray { rows: 1 }
+                        ),
+                );
+                continue;
             }
             BoundaryKind::Position => {
                 let text_value = normalized_text.data(text_idx);
@@ -237,7 +250,12 @@ async fn extract_between_builtin(
         results.push(result);
     }
 
-    normalized_text.into_value(results, output_shape)
+    let shape = if results.len() > total {
+        vec![results.len(), 1]
+    } else {
+        output_shape
+    };
+    normalized_text.into_value(results, shape)
 }
 
 fn valid_extract_between_text_input(value: &Value) -> bool {
@@ -425,39 +443,34 @@ fn extract_with_text_boundaries(
     start: &StringElement,
     stop: &StringElement,
     mode: BoundariesMode,
-) -> ExtractResult {
-    let (Some(text), Some(start), Some(stop)) = (text.as_str(), start.as_str(), stop.as_str())
+    results: &mut Vec<ExtractResult>,
+    multiple: bool,
+) {
+    let (Some(mut text), Some(start), Some(stop)) = (text.as_str(), start.as_str(), stop.as_str())
     else {
-        return ExtractResult::missing();
+        results.push(ExtractResult::missing());
+        return;
     };
-
-    if let Some(start_idx) = text.find(start) {
-        let search_start = start_idx + start.len();
-        if search_start > text.len() {
-            return ExtractResult::text(String::new());
+    let previous = results.len();
+    while let Some(left) = text.find(start) {
+        let from = left + start.len();
+        let Some(relative) = text[from..].find(stop) else {
+            break;
+        };
+        let right = from + relative;
+        let end = right + stop.len();
+        let slice = match mode {
+            BoundariesMode::Inclusive => &text[left..end],
+            BoundariesMode::Exclusive => &text[from..right],
+        };
+        results.push(ExtractResult::text(slice.to_string()));
+        if !multiple || end == 0 || start.is_empty() || stop.is_empty() {
+            break;
         }
-        if let Some(relative_end) = text[search_start..].find(stop) {
-            let end_idx = search_start + relative_end;
-            match mode {
-                BoundariesMode::Inclusive => {
-                    let end_capture = min(text.len(), end_idx + stop.len());
-                    let slice = &text[start_idx..end_capture];
-                    ExtractResult::text(slice.to_string())
-                }
-                BoundariesMode::Exclusive => {
-                    if end_idx < search_start {
-                        ExtractResult::text(String::new())
-                    } else {
-                        let slice = &text[search_start..end_idx];
-                        ExtractResult::text(slice.to_string())
-                    }
-                }
-            }
-        } else {
-            ExtractResult::text(String::new())
-        }
-    } else {
-        ExtractResult::text(String::new())
+        text = &text[end..];
+    }
+    if results.len() == previous {
+        results.push(ExtractResult::text(String::new()));
     }
 }
 
@@ -662,6 +675,18 @@ impl NormalizedText {
                 Ok(Value::StringArray(array))
             }
             TextKind::CharArray { rows } => {
+                if rows == 1 && results.len() > 1 {
+                    let values = results
+                        .into_iter()
+                        .map(|result| {
+                            Value::CharArray(CharArray::new_row(
+                                result.text.as_str().unwrap_or_default(),
+                            ))
+                        })
+                        .collect();
+                    return make_cell_with_shape(values, output_shape)
+                        .map_err(|_| extract_between_error(&EXTRACT_BETWEEN_ERROR_INTERNAL));
+                }
                 if results.len() != rows {
                     return Err(extract_between_error(&EXTRACT_BETWEEN_ERROR_SIZE_MISMATCH));
                 }

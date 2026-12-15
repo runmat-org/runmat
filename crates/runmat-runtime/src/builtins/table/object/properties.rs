@@ -70,7 +70,9 @@ pub(in crate::builtins::table) fn default_properties_for_class(
     props.insert(VARIABLE_DESCRIPTIONS, list([0, 0], &[]));
     props.insert(
         DESCRIPTION,
-        Value::CharArray(runmat_value::CharArray::new_row("")),
+        Value::CharArray(
+            runmat_value::CharArray::from_code_units(Vec::new(), 0, 0).expect("empty description"),
+        ),
     );
     props.insert(USER_DATA, Value::Tensor(Tensor::zeros(vec![0, 0])));
     props.finish()

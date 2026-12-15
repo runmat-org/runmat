@@ -30,6 +30,17 @@ fn normalize_negative_zero(output: &mut FormatBuffer<'_>) -> Result<()> {
     Ok(())
 }
 
+fn normalize_exponent(output: &mut FormatBuffer<'_>) -> Result<()> {
+    let Some(index) = output.as_str().find(['e', 'E']) else {
+        return Ok(());
+    };
+    let exponent = output.as_str()[index + 1..]
+        .parse::<i32>()
+        .expect("formatted finite exponent");
+    output.truncate(index + 1);
+    output.checked_format(format_args!("{exponent:+03}"))
+}
+
 fn general(
     value: f64,
     digits: usize,
@@ -68,6 +79,7 @@ fn general(
                 end -= 1;
             }
             output.remove_range(end, index);
+            normalize_exponent(output)?;
             // The ordinary implementation normalizes the mantissa before
             // appending the exponent. A zero mantissa is relevant only after
             // decimal rounding; preserve the same policy here.
@@ -150,9 +162,8 @@ fn custom(value: f64, format: &CustomFormat, output: &mut FormatBuffer<'_>) -> R
         }
         CustomKind::General => general(value, precision.max(1), format.uppercase, output)?,
     }
-    if format.kind != CustomKind::Fixed {
-        trim_trailing_zeros(output);
-        normalize_negative_zero(output)?;
+    if format.kind == CustomKind::Exponent {
+        normalize_exponent(output)?;
     }
     flags(output, format)
 }
@@ -164,6 +175,7 @@ pub(super) fn real(
 ) -> Result<()> {
     output.clear();
     match &options.spec {
+        FormatSpec::Auto => general(value, super::default_digits(value), false, output),
         FormatSpec::General { digits } => general(value, *digits, false, output),
         FormatSpec::Custom(format) => custom(value, format, output),
     }
@@ -209,7 +221,7 @@ fn integer_exponent(
     }
     output.ascii(if uppercase { b'E' } else { b'e' })?;
     output.ascii(b'+')?;
-    write!(output, "{exponent}").map_err(|_| FormatCapacityExceeded)
+    write!(output, "{exponent:02}").map_err(|_| FormatCapacityExceeded)
 }
 
 pub(super) fn integer(
@@ -222,6 +234,7 @@ pub(super) fn integer(
         .strip_prefix('-')
         .map_or((false, raw), |digits| (true, digits));
     match &options.spec {
+        FormatSpec::Auto => output.append(raw)?,
         FormatSpec::General { digits: precision } => {
             if digits.len() <= (*precision).max(1) {
                 if negative {

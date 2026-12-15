@@ -109,6 +109,10 @@ pub(in crate::builtins::array::shape::cat) fn strings(
 
 fn string_items(value: &Value) -> BuiltinResult<&[StringElement]> {
     match value {
+        Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING) => {
+            const MISSING: &[StringElement] = &[StringElement::Missing];
+            Ok(MISSING)
+        }
         Value::String(element) => Ok(std::slice::from_ref(element)),
         Value::StringArray(array) => Ok(array.data()),
         _ => Err(cat_err("cat: measured string columns must be homogeneous")),

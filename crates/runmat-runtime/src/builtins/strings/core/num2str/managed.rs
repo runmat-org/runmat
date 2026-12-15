@@ -219,6 +219,7 @@ pub(super) async fn format_managed(
         .temporary_typed::<u8>(runtime, CELL_TEXT_CAPACITY * 2)
         .map_err(|cause| num2str_allocation_error(runtime, cause))?;
     let mut budget = runtime.cpu_cooperation();
+    let mut fractional = false;
     for col in 0..cols {
         let mut width = 0usize;
         for row in 0..rows {
@@ -230,6 +231,8 @@ pub(super) async fn format_managed(
             let mut secondary = FormatBuffer::new(second);
             write_managed_cell(real, imag, options, &mut output, &mut secondary)
                 .map_err(|_| num2str_error(&NUM2STR_ERROR_INTERNAL))?;
+            fractional |= imag.is_none()
+                && scalar_as_real(real).is_some_and(|x| x.is_finite() && x.fract() != 0.);
             width = width.max(formatted_width(output.as_str(), options.decimal));
             budget.checkpoint(1).await.map_err(cpu_error)?;
             receipt
@@ -237,6 +240,11 @@ pub(super) async fn format_managed(
                 .map_err(|cause| num2str_allocation_error(runtime, cause))?;
         }
         widths.as_mut_slice()[col] = width;
+    }
+    if fractional && matches!(options.spec, super::FormatSpec::Auto) {
+        for width in widths.as_mut_slice().iter_mut().skip(1) {
+            *width = (*width).max(11);
+        }
     }
     let row_width = widths
         .as_slice()

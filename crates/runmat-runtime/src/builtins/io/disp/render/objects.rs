@@ -129,6 +129,9 @@ pub(crate) async fn default_object_display_lines(
 /// registration. Values are the stored fields: built-in registrations have no
 /// authored getters. `None` when any fact is missing.
 fn registered_builtin_display_lines(value: &Value) -> Option<Vec<String>> {
+    if matches!(value,Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING)) {
+        return Some(vec!["<missing>".to_string()]);
+    }
     if let Value::ObjectArray(array) = value {
         return registered_builtin_array_display_lines(array);
     }

@@ -30,7 +30,9 @@ pub(crate) fn write_number_text(output: &mut impl Write, value: f64) -> fmt::Res
     } else if value == 0.0 {
         output.write_str("0")
     } else {
-        write!(output, "{value}")
+        output.write_str(&crate::builtins::strings::core::num2str::format_general(
+            value, 5, false,
+        ))
     }
 }
 

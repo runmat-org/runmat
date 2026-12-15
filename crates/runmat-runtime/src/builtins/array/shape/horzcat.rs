@@ -227,6 +227,15 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn string_arrays_concatenate() {
+        let missing = Value::Object(runmat_value::ObjectInstance::new(
+            runmat_types::standard::MISSING,
+        ));
+        let mixed = horzcat_builtin(vec![Value::String("a".into()), missing]).unwrap();
+        let Value::StringArray(text) = mixed.value() else {
+            panic!("expected string array")
+        };
+        assert_eq!(text.shape, vec![1, 2]);
+        assert!(text.data()[1].is_missing());
         let left = StringArray::new(vec!["left".into(), "right".into()], vec![1, 2]).unwrap();
         let right = StringArray::new(vec!["top".into(), "bottom".into()], vec![1, 2]).unwrap();
         let result = horzcat_builtin(vec![Value::StringArray(left), Value::StringArray(right)])

@@ -117,7 +117,11 @@ async fn sprintf_builtin(
         }
     }
 
-    char_row_value(&output)
+    if matches!(gathered_spec, Value::String(_) | Value::StringArray(_)) {
+        Ok(Value::String(output.into()))
+    } else {
+        char_row_value(&output)
+    }
 }
 
 fn char_row_value(text: &str) -> BuiltinResult<Value> {
@@ -152,10 +156,11 @@ pub(crate) mod tests {
         err.message().to_string()
     }
 
-    fn char_value_to_string(value: Value) -> String {
+    fn text_output(value: Value) -> String {
         match value {
             Value::CharArray(ca) => runmat_value::decode_utf16_code_units(ca.data()).unwrap(),
-            other => panic!("expected char output, got {other:?}"),
+            Value::String(s) => s.as_str().unwrap().to_owned(),
+            other => panic!("expected text output, got {other:?}"),
         }
     }
 
@@ -167,18 +172,28 @@ pub(crate) mod tests {
             vec![Value::Int(IntValue::I32(42))],
         )
         .expect("sprintf");
-        assert_eq!(char_value_to_string(result), "Value: 42");
+        assert_eq!(result, Value::String("Value: 42".into()));
+        let padded = sprintf_builtin(
+            Value::CharArray(CharArray::new_row("%5s")),
+            vec![Value::from("é")],
+        )
+        .unwrap();
+        assert_eq!(padded, Value::CharArray(CharArray::new_row("    é")));
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn sprintf_float_precision() {
+        assert_eq!(
+            sprintf_builtin(Value::from("%s"), vec![Value::Num(1.5)]).unwrap(),
+            Value::from("1.500000e+00")
+        );
         let result = sprintf_builtin(
             Value::String("pi ~= %.3f".to_string().into()),
             vec![Value::Num(std::f64::consts::PI)],
         )
         .expect("sprintf");
-        assert_eq!(char_value_to_string(result), "pi ~= 3.142");
+        assert_eq!(text_output(result), "pi ~= 3.142");
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -189,10 +204,7 @@ pub(crate) mod tests {
             vec![Value::Num(8.8e8), Value::Num(0.000123456), Value::Num(2.5)],
         )
         .expect("sprintf");
-        assert_eq!(
-            char_value_to_string(result),
-            "8.8e+08|0.000123|2.500000e+00"
-        );
+        assert_eq!(text_output(result), "8.8e+08|0.000123|2.500000e+00");
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -204,7 +216,7 @@ pub(crate) mod tests {
             vec![Value::Tensor(tensor)],
         )
         .expect("sprintf");
-        assert_eq!(char_value_to_string(result), "1 2 3 ");
+        assert_eq!(text_output(result), "1 2 3 ");
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -217,7 +229,7 @@ pub(crate) mod tests {
         ];
         let result =
             sprintf_builtin(Value::String("%*.*f".to_string().into()), args).expect("sprintf");
-        assert_eq!(char_value_to_string(result), " 12.35");
+        assert_eq!(text_output(result), " 12.35");
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -225,7 +237,7 @@ pub(crate) mod tests {
     fn sprintf_literal_percent() {
         let result = sprintf_builtin(Value::String("%% complete".to_string().into()), Vec::new())
             .expect("sprintf");
-        assert_eq!(char_value_to_string(result), "% complete");
+        assert_eq!(text_output(result), "% complete");
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -241,7 +253,7 @@ pub(crate) mod tests {
             let value = Value::GpuTensor(handle);
             let result = sprintf_builtin(Value::String("%0.1f,".to_string().into()), vec![value])
                 .expect("sprintf");
-            assert_eq!(char_value_to_string(result), "1.0,2.0,");
+            assert_eq!(text_output(result), "1.0,2.0,");
         });
     }
 
@@ -254,7 +266,7 @@ pub(crate) mod tests {
             vec![Value::Tensor(tensor)],
         )
         .expect("sprintf");
-        assert_eq!(char_value_to_string(result), "1 3 2 4 ");
+        assert_eq!(text_output(result), "1 3 2 4 ");
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -325,7 +337,7 @@ pub(crate) mod tests {
             vec![Value::Int(IntValue::I32(65))],
         )
         .expect("sprintf");
-        assert_eq!(char_value_to_string(result), "A");
+        assert_eq!(text_output(result), "A");
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -346,7 +358,7 @@ pub(crate) mod tests {
             vec![cell],
         )
         .expect("sprintf");
-        assert_eq!(char_value_to_string(result), "1 two 3");
+        assert_eq!(text_output(result), "1 two 3");
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -360,7 +372,7 @@ pub(crate) mod tests {
             vec![Value::StringArray(array)],
         )
         .expect("sprintf");
-        assert_eq!(char_value_to_string(result), "alpha beta gamma ");
+        assert_eq!(text_output(result), "alpha beta gamma ");
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -371,7 +383,7 @@ pub(crate) mod tests {
             vec![Value::Complex(1.5, -2.0)],
         )
         .expect("sprintf");
-        assert_eq!(char_value_to_string(result), "1.5-2i");
+        assert_eq!(text_output(result), "1.5-2i");
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -390,7 +402,7 @@ pub(crate) mod tests {
         )
         .expect("sprintf");
         assert_eq!(
-            char_value_to_string(result),
+            text_output(result),
             format!("{}+7i {} ", u64::MAX, 1_u64 << 63)
         );
     }
@@ -403,7 +415,7 @@ pub(crate) mod tests {
             Vec::new(),
         )
         .expect("sprintf");
-        assert_eq!(char_value_to_string(result), "Line 1\nLine 2\t(tab)");
+        assert_eq!(text_output(result), "Line 1\nLine 2\t(tab)");
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -411,7 +423,7 @@ pub(crate) mod tests {
     fn sprintf_hex_and_octal_escapes() {
         let result = sprintf_builtin(Value::String("\\x41\\101".to_string().into()), Vec::new())
             .expect("sprintf");
-        assert_eq!(char_value_to_string(result), "AA");
+        assert_eq!(text_output(result), "AA");
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -419,16 +431,19 @@ pub(crate) mod tests {
     fn sprintf_unknown_escape_preserved() {
         let result = sprintf_builtin(Value::String("Value\\q".to_string().into()), Vec::new())
             .expect("sprintf");
-        assert_eq!(char_value_to_string(result), "Value\\q");
+        assert_eq!(text_output(result), "Value\\q");
     }
 
     #[test]
-    fn sprintf_catalog_infers_character_row_for_text() {
-        let request = CallRequest {
+    fn sprintf_catalog_tracks_format_class() {
+        let mut request = CallRequest {
             arguments: vec![ValueFact::scalar(ValueKindFact::String)],
             literals: LiteralContext::new(Vec::new()),
             outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
         };
+        let inferred = infer_catalog_call(&SPRINTF_CATALOG_ENTRY, &request);
+        assert_eq!(inferred.outputs[0].kind, ValueKindFact::String);
+        request.arguments[0] = ValueFact::scalar(ValueKindFact::Character);
         let inferred = infer_catalog_call(&SPRINTF_CATALOG_ENTRY, &request);
         assert!(
             inferred.diagnostics.is_empty(),

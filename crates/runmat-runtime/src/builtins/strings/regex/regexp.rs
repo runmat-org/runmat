@@ -2,7 +2,7 @@
 
 use std::{borrow::Cow, collections::HashMap};
 
-use regex::RegexBuilder;
+use fancy_regex::RegexBuilder;
 #[cfg(test)]
 use runmat_builtins::REGEXP_DESCRIPTOR;
 use runmat_builtins::{
@@ -229,7 +229,7 @@ async fn collect_subjects(
             rows: 1,
             cols: 1,
             shape: None,
-            kind: InputKind::CharScalar,
+            kind: InputKind::StringScalar,
             force_cell_output,
         }),
         Value::CharArray(array) => collect_char_array(builtin, array, force_cell_output),
@@ -410,8 +410,6 @@ struct MatchComponents {
     matched: String,
     tokens: Vec<TokenComponent>,
     named: HashMap<String, String>,
-    byte_start: usize,
-    byte_end: usize,
 }
 
 #[derive(Clone)]
@@ -472,6 +470,7 @@ impl RegexpEvaluation {
             let subject_data = match text.as_str() {
                 Some(text) => {
                     evaluate_subject(text, &regex, &named_groups, &options, compute_splits)
+                        .map_err(|err| runtime_error_for(builtin, format!("{builtin}: {err}")))?
                 }
                 None => SubjectMatchData {
                     matches: Vec::new(),
@@ -563,77 +562,87 @@ impl RegexpEvaluation {
         }
     }
 
-    fn match_value(&self) -> BuiltinResult<Value> {
+    fn per_subject(
+        &self,
+        build: impl FnMut(&SubjectMatchData) -> BuiltinResult<Value>,
+    ) -> BuiltinResult<Value> {
+        let mut build = build;
         if self.subjects.is_scalar_text() {
-            let data = &self.data[0];
-            if self.options.once {
-                let value = data
-                    .matches
-                    .first()
-                    .map(|m| Value::string(m.matched.clone()))
-                    .unwrap_or_else(|| Value::string(String::new()));
-                return Ok(value);
-            }
-            let mut elements = Vec::with_capacity(data.matches.len());
-            for m in &data.matches {
-                elements.push(Value::string(m.matched.clone()));
-            }
-            return self.make_cell_value(elements, 1, data.matches.len());
+            build(&self.data[0])
+        } else {
+            self.collect_cells(build)
         }
-        let once = self.options.once;
-        self.collect_cells(|data| {
-            if once {
-                let value = data
+    }
+
+    fn string_subject(&self) -> bool {
+        matches!(
+            self.subjects.kind,
+            InputKind::StringScalar | InputKind::StringArray { .. }
+        )
+    }
+
+    fn text_row(&self, parts: Vec<String>) -> BuiltinResult<Value> {
+        let count = parts.len();
+        if self.string_subject() {
+            StringArray::new(parts, vec![1, count])
+                .map(Value::StringArray)
+                .map_err(|e| runtime_error_for(self.builtin, e))
+        } else {
+            self.make_cell_value(
+                parts
+                    .into_iter()
+                    .map(|part| Value::CharArray(CharArray::new_row(&part)))
+                    .collect(),
+                1,
+                count,
+            )
+        }
+    }
+
+    fn match_value(&self) -> BuiltinResult<Value> {
+        self.per_subject(|data| {
+            if self.options.once {
+                let text = data
                     .matches
                     .first()
-                    .map(|m| Value::string(m.matched.clone()))
-                    .unwrap_or_else(|| Value::string(String::new()));
-                return Ok(value);
+                    .map(|m| m.matched.as_str())
+                    .unwrap_or_default();
+                if self.string_subject() {
+                    return Ok(Value::string(text));
+                }
+                if text.is_empty() {
+                    return CharArray::from_code_units(Vec::new(), 0, 0)
+                        .map(Value::CharArray)
+                        .map_err(|e| runtime_error_for(self.builtin, e));
+                }
+                return Ok(Value::CharArray(CharArray::new_row(text)));
             }
-            let mut elements = Vec::with_capacity(data.matches.len());
-            for m in &data.matches {
-                elements.push(Value::string(m.matched.clone()));
-            }
-            self.make_cell_value(elements, 1, data.matches.len())
+            self.text_row(data.matches.iter().map(|m| m.matched.clone()).collect())
         })
     }
 
     fn tokens_value(&self) -> BuiltinResult<Value> {
-        if self.subjects.is_scalar_text() {
-            let data = &self.data[0];
+        self.per_subject(|data| {
+            let tokens = |m: &MatchComponents| {
+                self.text_row(
+                    m.tokens
+                        .iter()
+                        .map(|t| t.text.clone().unwrap_or_default())
+                        .collect(),
+                )
+            };
             if self.options.once {
-                if let Some(first) = data.matches.first() {
-                    return tokens_to_cell(self.builtin, &first.tokens);
-                }
-                return self.make_cell_value(Vec::new(), 1, 0);
+                return match data.matches.first() {
+                    Some(m) => tokens(m),
+                    None => self.text_row(Vec::new()),
+                };
             }
-            let mut per_match = Vec::with_capacity(data.matches.len());
-            for m in &data.matches {
-                let mut tokens = Vec::with_capacity(m.tokens.len());
-                for token in &m.tokens {
-                    tokens.push(Value::string(token.text.clone().unwrap_or_default()));
-                }
-                per_match.push(self.make_cell_value(tokens, 1, m.tokens.len())?);
-            }
-            return self.make_cell_value(per_match, 1, data.matches.len());
-        }
-        let once = self.options.once;
-        self.collect_cells(|data| {
-            if once {
-                if let Some(first) = data.matches.first() {
-                    return tokens_to_cell(self.builtin, &first.tokens);
-                }
-                return self.make_cell_value(Vec::new(), 1, 0);
-            }
-            let mut per_match = Vec::with_capacity(data.matches.len());
-            for m in &data.matches {
-                let mut tokens = Vec::with_capacity(m.tokens.len());
-                for token in &m.tokens {
-                    tokens.push(Value::string(token.text.clone().unwrap_or_default()));
-                }
-                per_match.push(self.make_cell_value(tokens, 1, m.tokens.len())?);
-            }
-            self.make_cell_value(per_match, 1, data.matches.len())
+            let rows = data
+                .matches
+                .iter()
+                .map(tokens)
+                .collect::<BuiltinResult<Vec<_>>>()?;
+            self.make_cell_value(rows, 1, data.matches.len())
         })
     }
 
@@ -669,64 +678,32 @@ impl RegexpEvaluation {
     }
 
     fn names_value(&self) -> BuiltinResult<Value> {
-        let names = self.named_groups.clone();
-        if self.subjects.is_scalar_text() {
-            let data = &self.data[0];
-            if self.options.once {
-                let value = data
-                    .matches
-                    .first()
-                    .map(|m| names_struct(&names, Some(m)))
-                    .unwrap_or_else(|| names_struct(&names, None));
-                return Ok(value);
-            }
-            let mut per_match = Vec::with_capacity(data.matches.len());
+        self.per_subject(|data| {
+            let mut rows = Vec::with_capacity(data.matches.len());
             for m in &data.matches {
-                per_match.push(names_struct(&names, Some(m)));
+                let mut st = runmat_value::UnboundedStructValueBuilder::new();
+                for name in &self.named_groups {
+                    let text = m.named.get(name).map(String::as_str).unwrap_or_default();
+                    let value = if self.string_subject() {
+                        Value::string(text)
+                    } else {
+                        Value::CharArray(CharArray::new_row(text))
+                    };
+                    st.insert(name.clone(), value);
+                }
+                rows.push(st.finish());
             }
-            return self.make_cell_value(per_match, 1, data.matches.len());
-        }
-        let once = self.options.once;
-        self.collect_cells(|data| {
-            if once {
-                let value = data
-                    .matches
-                    .first()
-                    .map(|m| names_struct(&names, Some(m)))
-                    .unwrap_or_else(|| names_struct(&names, None));
-                return Ok(value);
-            }
-            let mut per_match = Vec::with_capacity(data.matches.len());
-            for m in &data.matches {
-                per_match.push(names_struct(&names, Some(m)));
-            }
-            self.make_cell_value(per_match, 1, data.matches.len())
+            runmat_value::StructArray::normalize(
+                self.named_groups.clone(),
+                rows,
+                vec![1, data.matches.len()],
+            )
+            .map_err(|e| runtime_error_for(self.builtin, e))
         })
     }
 
     fn split_value(&self) -> BuiltinResult<Value> {
-        if self.subjects.is_scalar_text() {
-            let splits = self.data[0]
-                .splits
-                .as_ref()
-                .cloned()
-                .unwrap_or_else(Vec::new);
-            let mut values = Vec::with_capacity(splits.len());
-            for part in &splits {
-                values.push(Value::string(part.clone()));
-            }
-            let len = splits.len();
-            return self.make_cell_value(values, 1, len);
-        }
-        self.collect_cells(|data| {
-            let splits = data.splits.as_ref().cloned().unwrap_or_else(Vec::new);
-            let mut values = Vec::with_capacity(splits.len());
-            for part in &splits {
-                values.push(Value::string(part.clone()));
-            }
-            let len = splits.len();
-            self.make_cell_value(values, 1, len)
-        })
+        self.per_subject(|data| self.text_row(data.splits.clone().unwrap_or_default()))
     }
 
     fn collect_cells<F>(&self, mut build: F) -> BuiltinResult<Value>
@@ -785,11 +762,11 @@ impl RegexpEvaluation {
 
 fn evaluate_subject(
     text: &str,
-    regex: &regex::Regex,
+    regex: &fancy_regex::Regex,
     named_groups: &[String],
     options: &RegexpOptions,
     compute_splits: bool,
-) -> SubjectMatchData {
+) -> Result<SubjectMatchData, fancy_regex::Error> {
     let mut matches = Vec::new();
     let mut splits = if compute_splits {
         Some(Vec::new())
@@ -797,11 +774,18 @@ fn evaluate_subject(
         None
     };
     let mut last_split = 0usize;
-    for caps in regex.captures_iter(text) {
-        let mat = match caps.get(0) {
-            Some(m) => m,
-            None => continue,
+    // A zero-width match can follow a nonempty match at the same end
+    // position. Ask the pattern, then advance one scalar only for empty hits.
+    let mut pos = 0;
+    while pos <= text.len() {
+        let Some(caps) = regex.captures_from_pos(text, pos)? else {
+            break;
         };
+        let mat = caps.get(0).expect("whole match");
+        pos = mat.end();
+        if mat.start() == pos {
+            pos += text[pos..].chars().next().map_or(1, char::len_utf8);
+        }
         if options.emptymatch == EmptyMatchPolicy::Remove && mat.start() == mat.end() {
             continue;
         }
@@ -847,40 +831,7 @@ fn evaluate_subject(
             matched,
             tokens,
             named,
-            byte_start: mat.start(),
-            byte_end: mat.end(),
         });
-        if options.emptymatch == EmptyMatchPolicy::Allow && mat.end() > mat.start() && !options.once
-        {
-            let zero_byte = mat.end();
-            let already_present = matches
-                .iter()
-                .any(|m| m.byte_start == zero_byte && m.byte_end == zero_byte);
-            if !already_present {
-                let zero_char = byte_to_char_index(text, zero_byte);
-                let mut zero_tokens = Vec::with_capacity(caps.len().saturating_sub(1));
-                for _ in 1..caps.len() {
-                    zero_tokens.push(TokenComponent {
-                        text: None,
-                        start: Some(zero_char as f64 + 1.0),
-                        end: Some(zero_char as f64),
-                    });
-                }
-                let mut zero_named = HashMap::new();
-                for name in named_groups {
-                    zero_named.insert(name.clone(), String::new());
-                }
-                matches.push(MatchComponents {
-                    start: zero_char as f64 + 1.0,
-                    end: zero_char as f64,
-                    matched: String::new(),
-                    tokens: zero_tokens,
-                    named: zero_named,
-                    byte_start: zero_byte,
-                    byte_end: zero_byte,
-                });
-            }
-        }
         if options.once {
             break;
         }
@@ -889,11 +840,11 @@ fn evaluate_subject(
         let remainder = &text[last_split..];
         split_segments.push(remainder.to_string());
     }
-    SubjectMatchData { matches, splits }
+    Ok(SubjectMatchData { matches, splits })
 }
 
 fn byte_to_char_index(text: &str, byte_index: usize) -> usize {
-    text[..byte_index].chars().count()
+    text[..byte_index].encode_utf16().count()
 }
 
 fn vector_to_value(builtin: &'static str, values: &[f64]) -> BuiltinResult<Value> {
@@ -902,15 +853,6 @@ fn vector_to_value(builtin: &'static str, values: &[f64]) -> BuiltinResult<Value
     let tensor = Tensor::new(values.to_vec(), shape)
         .map_err(|e| runtime_error_for(builtin, format!("{builtin}: {e}")))?;
     Ok(tensor::tensor_into_value(tensor))
-}
-
-fn tokens_to_cell(builtin: &'static str, tokens: &[TokenComponent]) -> BuiltinResult<Value> {
-    let mut values = Vec::with_capacity(tokens.len());
-    for token in tokens {
-        values.push(Value::string(token.text.clone().unwrap_or_default()));
-    }
-    make_cell(values, 1, tokens.len())
-        .map_err(|err| runtime_error_for(builtin, format!("{builtin}: {err}")))
 }
 
 fn token_extents_matrix(builtin: &'static str, tokens: &[TokenComponent]) -> BuiltinResult<Value> {
@@ -929,18 +871,6 @@ fn empty_token_extents(builtin: &'static str) -> BuiltinResult<Value> {
     let tensor = Tensor::new(Vec::new(), vec![0, 2])
         .map_err(|e| runtime_error_for(builtin, format!("{builtin}: {e}")))?;
     Ok(tensor::tensor_into_value(tensor))
-}
-
-fn names_struct(names: &[String], match_data: Option<&MatchComponents>) -> Value {
-    let mut st = runmat_value::UnboundedStructValueBuilder::new();
-    for name in names {
-        let value = match match_data {
-            Some(m) => m.named.get(name).cloned().unwrap_or_default(),
-            None => String::new(),
-        };
-        st.fields.insert(name.clone(), Value::string(value));
-    }
-    Value::Struct(st.finish())
 }
 
 #[cfg(test)]
@@ -969,6 +899,21 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn regexp_basic_positions() {
+        for (pattern, expected) in [
+            (r"(?<=\$)\d+", vec![2., 6.]),
+            (r"\d(?=,)", vec![3.]),
+            (r"(?<!\$)\d", vec![3.]),
+        ] {
+            let result = evaluate(Value::string("$23,$4"), Value::string(pattern), &[]).unwrap();
+            assert_eq!(
+                result.data[0]
+                    .matches
+                    .iter()
+                    .map(|m| m.start)
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
         let eval = evaluate(
             Value::String("abracadabra".into()),
             Value::String("a".into()),
@@ -997,13 +942,10 @@ pub(crate) mod tests {
         .unwrap();
         let outputs = eval.outputs_for_single().unwrap();
         assert_eq!(outputs.len(), 1);
-        match &outputs[0] {
-            Value::Cell(ca) => {
-                assert_eq!(ca.data().len(), 1);
-                assert_eq!(&ca.data()[0], &Value::String("123".into()));
-            }
-            other => panic!("unexpected output {other:?}"),
-        }
+        assert_eq!(
+            outputs[0],
+            Value::StringArray(StringArray::new(vec!["123".into()], vec![1, 1]).unwrap())
+        );
 
         // Each page is column-major in the StringArray, but row-major in the
         // result Cell. The second page must not be truncated or interleaved.
@@ -1030,7 +972,7 @@ pub(crate) mod tests {
             .data()
             .iter()
             .map(|value| match value {
-                Value::Cell(matches) => matches.data().len(),
+                Value::StringArray(matches) => matches.data().len(),
                 other => panic!("expected match Cell, got {other:?}"),
             })
             .collect();
@@ -1047,11 +989,10 @@ pub(crate) mod tests {
             )
             .unwrap();
             let outputs = eval.outputs_for_single().unwrap();
-            let Value::Cell(matches) = &outputs[0] else {
-                panic!("expected scalar match Cell");
-            };
-            assert_eq!(matches.shape(), &[1, 1]);
-            assert_eq!(matches.data(), &[Value::String("hit".into())]);
+            assert_eq!(
+                outputs[0],
+                Value::StringArray(StringArray::new(vec!["hit".into()], vec![1, 1]).unwrap())
+            );
         }
     }
 
@@ -1066,25 +1007,17 @@ pub(crate) mod tests {
         .unwrap();
         let outputs = eval.outputs_for_single().unwrap();
         assert_eq!(outputs.len(), 1);
-        match &outputs[0] {
-            Value::Cell(ca) => {
-                assert_eq!(ca.data().len(), 1);
-                let token_cell = &ca.data()[0];
-                match token_cell {
-                    Value::Cell(inner) => {
-                        assert_eq!(inner.data().len(), 3);
-                        let year = &inner.data()[0];
-                        assert_eq!(year, &Value::String("2024".into()));
-                        let month = &inner.data()[1];
-                        assert_eq!(month, &Value::String("03".into()));
-                        let day = &inner.data()[2];
-                        assert_eq!(day, &Value::String("14".into()));
-                    }
-                    other => panic!("unexpected nested value {other:?}"),
-                }
-            }
-            other => panic!("unexpected output {other:?}"),
-        }
+        let Value::Cell(parts) = &outputs[0] else {
+            panic!("expected tokens per match")
+        };
+        assert_eq!(parts.shape(), &[1, 1]);
+        assert_eq!(
+            parts.data()[0],
+            Value::StringArray(
+                StringArray::new(vec!["2024".into(), "03".into(), "14".into()], vec![1, 3])
+                    .unwrap()
+            )
+        );
 
         let pages = runmat_value::CellArray::new_with_shape(
             ["hit", "hit", "miss", "miss", "miss", "miss", "hit", "hit"]
@@ -1131,6 +1064,26 @@ pub(crate) mod tests {
             Value::String(s) => assert_eq!(s, "123"),
             other => panic!("expected string output, got {other:?}"),
         }
+        for (pattern, expected) in [(r"\d+", "123"), ("z", "")] {
+            let eval = evaluate(
+                Value::CharArray(CharArray::new_row("abc123")),
+                Value::string(pattern),
+                &[Value::string("match"), Value::string("once")],
+            )
+            .unwrap();
+            let result = eval.outputs_for_single().unwrap();
+            let Value::CharArray(row) = &result[0] else {
+                panic!("expected character vector")
+            };
+            assert_eq!(
+                (row.rows, row.cols),
+                (usize::from(!expected.is_empty()), expected.len())
+            );
+            assert_eq!(
+                runmat_value::decode_utf16_code_units(row.data()).unwrap(),
+                expected
+            );
+        }
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1144,20 +1097,13 @@ pub(crate) mod tests {
         .unwrap();
         let outputs = eval.outputs_for_single().unwrap();
         assert_eq!(outputs.len(), 1);
-        match &outputs[0] {
-            Value::Cell(ca) => {
-                assert_eq!(ca.rows, 1);
-                assert_eq!(ca.cols, 3);
-                assert_eq!(ca.data().len(), 3);
-                let year = &ca.data()[0];
-                assert_eq!(year, &Value::String("2024".into()));
-                let month = &ca.data()[1];
-                assert_eq!(month, &Value::String("03".into()));
-                let day = &ca.data()[2];
-                assert_eq!(day, &Value::String("14".into()));
-            }
-            other => panic!("expected cell row of tokens, got {other:?}"),
-        }
+        assert_eq!(
+            outputs[0],
+            Value::StringArray(
+                StringArray::new(vec!["2024".into(), "03".into(), "14".into()], vec![1, 3])
+                    .unwrap()
+            )
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1226,7 +1172,7 @@ pub(crate) mod tests {
                 assert_eq!(ca.data().len(), 2);
                 for ptr in ca.data() {
                     match ptr {
-                        Value::Cell(split) => assert_eq!(split.data().len(), 3),
+                        Value::StringArray(split) => assert_eq!(split.data().len(), 3),
                         other => panic!("unexpected nested value {other:?}"),
                     }
                 }
@@ -1285,8 +1231,8 @@ pub(crate) mod tests {
             other => panic!("unexpected output {other:?}"),
         }
         match &outputs[3] {
-            Value::Cell(ca) => assert_eq!(ca.data().len(), 2),
-            other => panic!("expected match cells, got {other:?}"),
+            Value::StringArray(ca) => assert_eq!(ca.data().len(), 2),
+            other => panic!("expected string matches, got {other:?}"),
         }
     }
 
@@ -1374,39 +1320,14 @@ pub(crate) mod tests {
         .unwrap();
         let outputs = eval.outputs_for_single().unwrap();
         assert_eq!(outputs.len(), 1);
-        match &outputs[0] {
-            Value::Cell(ca) => {
-                assert_eq!(ca.data().len(), 2);
-                let first = &ca.data()[0];
-                match first {
-                    Value::Struct(st) => {
-                        match st.fields.get("name") {
-                            Some(Value::String(s)) => assert_eq!(s, "X"),
-                            other => panic!("unexpected name field {other:?}"),
-                        }
-                        match st.fields.get("value") {
-                            Some(Value::String(s)) => assert_eq!(s, "42"),
-                            other => panic!("unexpected value field {other:?}"),
-                        }
-                    }
-                    other => panic!("unexpected struct {other:?}"),
-                }
-                let second = &ca.data()[1];
-                match second {
-                    Value::Struct(st) => {
-                        match st.fields.get("name") {
-                            Some(Value::String(s)) => assert_eq!(s, "Y"),
-                            other => panic!("unexpected name field {other:?}"),
-                        }
-                        match st.fields.get("value") {
-                            Some(Value::String(s)) => assert_eq!(s, "7"),
-                            other => panic!("unexpected value field {other:?}"),
-                        }
-                    }
-                    other => panic!("unexpected struct {other:?}"),
-                }
-            }
-            other => panic!("unexpected output {other:?}"),
+        let Value::StructArray(names) = &outputs[0] else {
+            panic!("expected struct array")
+        };
+        assert_eq!(names.shape(), &[1, 2]);
+        for (idx, (name, value)) in [("X", "42"), ("Y", "7")].into_iter().enumerate() {
+            let st = names.get_linear(idx).unwrap();
+            assert_eq!(st.fields.get("name"), Some(&Value::string(name)));
+            assert_eq!(st.fields.get("value"), Some(&Value::string(value)));
         }
     }
 
@@ -1492,22 +1413,22 @@ pub(crate) mod tests {
                 assert_eq!(ca.data().len(), 4);
                 // Row 0, Col 0
                 match &ca.data()[0] {
-                    Value::Cell(inner) => assert_eq!(inner.data().len(), 1),
+                    Value::StringArray(inner) => assert_eq!(inner.data().len(), 1),
                     other => panic!("unexpected inner cell {other:?}"),
                 }
                 // Row 0, Col 1 (row-major cell storage).
                 match &ca.data()[1] {
-                    Value::Cell(inner) => assert_eq!(inner.data().len(), 1),
+                    Value::StringArray(inner) => assert_eq!(inner.data().len(), 1),
                     other => panic!("unexpected inner cell {other:?}"),
                 }
                 // Row 1, Col 0.
                 match &ca.data()[2] {
-                    Value::Cell(inner) => assert_eq!(inner.data().len(), 0),
+                    Value::StringArray(inner) => assert_eq!(inner.data().len(), 0),
                     other => panic!("unexpected inner cell {other:?}"),
                 }
                 // Row 1, Col 1
                 match &ca.data()[3] {
-                    Value::Cell(inner) => assert_eq!(inner.data().len(), 0),
+                    Value::StringArray(inner) => assert_eq!(inner.data().len(), 0),
                     other => panic!("unexpected inner cell {other:?}"),
                 }
             }
@@ -1580,23 +1501,10 @@ pub(crate) mod tests {
         .unwrap();
         let outputs = eval.outputs_for_single().unwrap();
         assert_eq!(outputs.len(), 1);
-        match &outputs[0] {
-            Value::Cell(ca) => {
-                assert_eq!(ca.data().len(), 1);
-                match &ca.data()[0] {
-                    Value::String(s) => assert_eq!(s, "AbC"),
-                    Value::Cell(inner) => {
-                        assert_eq!(inner.data().len(), 1);
-                        match &inner.data()[0] {
-                            Value::String(s) => assert_eq!(s, "AbC"),
-                            other => panic!("unexpected match value {other:?}"),
-                        }
-                    }
-                    other => panic!("unexpected inner value {other:?}"),
-                }
-            }
-            other => panic!("unexpected output {other:?}"),
-        }
+        assert_eq!(
+            outputs[0],
+            Value::StringArray(StringArray::new(vec!["AbC".into()], vec![1, 1]).unwrap())
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1632,20 +1540,10 @@ pub(crate) mod tests {
         .unwrap();
         let outputs = eval.outputs_for_single().unwrap();
         assert_eq!(outputs.len(), 1);
-        match &outputs[0] {
-            Value::Cell(ca) => {
-                assert_eq!(ca.data().len(), 1);
-                match &ca.data()[0] {
-                    Value::String(s) => assert_eq!(s, "first\nsecond"),
-                    Value::Cell(inner) => {
-                        // When forceCellOutput influences outer container, the inner should still be the match
-                        assert_eq!(inner.data().len(), 1);
-                    }
-                    other => panic!("unexpected dotall output {other:?}"),
-                }
-            }
-            other => panic!("unexpected output {other:?}"),
-        }
+        assert_eq!(
+            outputs[0],
+            Value::StringArray(StringArray::new(vec!["first\nsecond".into()], vec![1, 1]).unwrap())
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1678,7 +1576,7 @@ pub(crate) mod tests {
                 crate::output_count::push_output_count(Some(1)).expect("output-count scope");
             match call(vec![Value::String("match".into())]) {
                 Value::OutputList(values) => match &values[0] {
-                    Value::Cell(cell) => assert_eq!((cell.rows, cell.cols), (1, 2)),
+                    Value::StringArray(cell) => assert_eq!((cell.rows(), cell.cols()), (1, 2)),
                     other => panic!("expected match cell, got {other:?}"),
                 },
                 other => panic!("expected output list, got {other:?}"),
@@ -1693,7 +1591,9 @@ pub(crate) mod tests {
                     .map(|flag| Value::String(flag.into()))
                     .collect();
                 match call(rest) {
-                    Value::OutputList(values) => assert!(matches!(values[0], Value::Cell(_))),
+                    Value::OutputList(values) => {
+                        assert!(matches!(values[0], Value::StringArray(_)))
+                    }
                     other => panic!("expected selected match output, got {other:?}"),
                 }
             }
@@ -1712,7 +1612,7 @@ pub(crate) mod tests {
             match call(vec![]) {
                 Value::OutputList(values) => {
                     assert_eq!(values.len(), count);
-                    assert!(matches!(values[6], Value::Cell(_)));
+                    assert!(matches!(values[6], Value::StringArray(_)));
                     if count == 8 {
                         assert_eq!(values[7], Value::Num(0.0));
                     }
@@ -1743,7 +1643,7 @@ pub(crate) mod tests {
         .expect("ignored warning operand is not decoded");
         assert!(matches!(
             evaluation.outputs_for_single().unwrap()[0],
-            Value::Cell(_)
+            Value::StringArray(_)
         ));
 
         let error = evaluate(

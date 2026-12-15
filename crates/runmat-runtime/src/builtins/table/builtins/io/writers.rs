@@ -162,34 +162,32 @@ async fn write(
     if path.as_os_str().is_empty() {
         return Err(invalid(kind, "filename must be nonempty scalar text"));
     }
+    let spreadsheet = crate::builtins::io::tabular::table_write::is_xlsx(&path);
     let selected = crate::builtins::io::tabular::table_write::resolve(kind, owner, path)?;
     let Value::Object(object) = gathered.value() else {
         return Err(invalid(kind, "gathered input is not tabular"));
     };
-    let text = table_delimited_text(
+    let bytes = table_file_bytes(
         object,
         &options.delimiter,
         options.write_variable_names,
         kind == TabularWriteKind::Timetable,
+        spreadsheet,
     )
     .map_err(|e| semantic(kind, e))?;
     // The numeric extension must be exact before any filesystem publication.
-    if text.len() as u128 > (1u128 << 53) {
+    if bytes.len() as u128 > (1u128 << 53) {
         return Err(invalid(
             kind,
             "bytes-written output exceeds exact double range",
         ));
     }
     work.check()?;
-    let publish = crate::builtins::io::tabular::table_write::publish(
-        runtime,
-        kind,
-        &selected,
-        text.as_bytes(),
-    );
+    let publish =
+        crate::builtins::io::tabular::table_write::publish(runtime, kind, &selected, &bytes);
     match runtime {
         Some(runtime) => runtime.scope(publish).await,
         None => publish.await,
     }?;
-    work.finish(Ok(Value::Num(text.len() as f64)))
+    work.finish(Ok(Value::Num(bytes.len() as f64)))
 }

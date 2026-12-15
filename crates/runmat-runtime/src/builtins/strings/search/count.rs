@@ -29,6 +29,11 @@ async fn count_builtin(
     let mut work = Work::new(NAME, runtime)?;
     let ignore_case = ignore_case(&rest, &work)?;
     if let Value::Object(object) = &text {
+        if object.is_class(runmat_types::standard::MISSING) {
+            Matcher::new(&pattern, ignore_case, &mut work).await?;
+            work.check()?;
+            return Ok(Value::Num(0.0));
+        }
         if object.is_class(runmat_types::standard::TALL) {
             // Validate the pattern now; the tall plan retains it for gather.
             Matcher::new(&pattern, ignore_case, &mut work).await?;
@@ -123,7 +128,7 @@ async fn count_matches(
     work: &mut Work<'_>,
 ) -> BuiltinResult<f64> {
     let Some(subject) = subject else {
-        return Ok(f64::NAN);
+        return Ok(0.0);
     };
     let mut count = 0usize;
     pattern
@@ -161,6 +166,15 @@ mod tests {
 
     #[test]
     fn count_matches_once_and_keeps_insertions_for_an_empty_pattern() {
+        assert_eq!(
+            count(
+                Value::String(runmat_value::StringElement::Missing),
+                Value::from("a"),
+                vec![]
+            )
+            .unwrap(),
+            Value::Num(0.)
+        );
         for (text, pattern, expected) in [
             ("abcab", "a", 2.0),
             ("aaaaa", "aa", 2.0),

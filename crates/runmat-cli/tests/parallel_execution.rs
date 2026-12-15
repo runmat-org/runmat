@@ -1189,6 +1189,18 @@ fn batch_rejects_unsupported_forms_before_submitting_work() {
             "RunMat:UndefinedFunction",
         ),
         (
+            "parcluster('UnsavedProfile');",
+            "RunMat:parcluster:UnsupportedProfile",
+        ),
+        (
+            "batch(@plus,1,{2,3},'Profile','UnsavedProfile');",
+            "RunMat:parcluster:UnsupportedProfile",
+        ),
+        (
+            "parcluster('remote:');",
+            "RunMat:parcluster:UnsupportedProfile",
+        ),
+        (
             "parcluster('Processes',2);",
             "RunMat:parcluster:InvalidInput",
         ),
@@ -1227,7 +1239,7 @@ fn batch_uses_the_normal_authenticated_remote_scheduler_and_result_authority() {
         &script,
         format!(
             r#"
-c = parcluster('{cluster}');
+c = parcluster('remote:{cluster}');
 offset = 4;
 j = batch(c,@(x) x + offset,1,{{3}});
 wait(j); data = fetchOutputs(j);
@@ -1236,7 +1248,7 @@ assert(strlength(j.RunID) > 0); assert(strcmp(j.State,'finished'));
 j = batch(c,@size,2,{{[1 2 3]}});
 wait(j); data = fetchOutputs(j); assert(isequal(size(data),[1 2]));
 assert(data{{1}} == 1); assert(data{{2}} == 3);
-j = batch('plus',1,{{8,9}},'Profile','{cluster}');
+j = batch('plus',1,{{8,9}},'Profile','remote:{cluster}');
 wait(j); data = fetchOutputs(j); assert(data{{1}} == 17);
 j = batch(c,@error,0,{{'Cluster:RemoteWitness','original remote failure'}});
 wait(j); caught = false;

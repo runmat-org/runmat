@@ -20,7 +20,19 @@ pub(super) fn build(input: &FindGroupsInput, index: &GroupIndex) -> BuiltinResul
         .map_err(|source| source.attach(error::internal("group label publication failed")))?;
     let mut outputs = vec![g];
     match input {
-        FindGroupsInput::Vectors { .. } => outputs.extend(labels),
+        FindGroupsInput::Vectors { output_shape, .. } => {
+            for label in labels {
+                let label = if output_shape[0] == 1 && !matches!(label, Value::Object(_)) {
+                    crate::builtins::array::shape::reshape::reshape_value(
+                        label,
+                        &[1, index.keys.len()],
+                    )?
+                } else {
+                    label
+                };
+                outputs.push(label);
+            }
+        }
         FindGroupsInput::Table { columns, .. } => {
             let names = columns.iter().map(|column| column.name.clone()).collect();
             outputs.push(table_from_columns(names, labels)?);

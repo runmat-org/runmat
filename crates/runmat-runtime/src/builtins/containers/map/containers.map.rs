@@ -760,6 +760,24 @@ async fn collect_key_spec(
     }
 }
 
+/// Snapshot entries before encoding nested values, which can reference other handles.
+pub(crate) fn text_entries(
+    value: &Value,
+    builtin: &'static str,
+) -> BuiltinResult<Vec<(String, Value)>> {
+    with_store(value, builtin, |store| {
+        store
+            .sorted_entries()
+            .into_iter()
+            .map(|entry| {
+                let key =
+                    string_from_value(&entry.key_value, "Expected a map with text keys", builtin)?;
+                Ok((key, entry.value.clone()))
+            })
+            .collect()
+    })
+}
+
 pub fn map_length(value: &Value) -> Option<usize> {
     if let Value::HandleObject(handle) = value {
         if crate::is_handle_valid(handle) && handle.class_name.is(CLASS_IDENTITY) {

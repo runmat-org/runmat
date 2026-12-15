@@ -23,7 +23,8 @@ pub(super) fn discover(
         let Some(module) = source.assembly.modules.first() else {
             continue;
         };
-        if !module.script_sections.is_empty() || module.synthetic_entry_function.is_some() {
+        // A section title inside a class or function has no executable script body.
+        if module.synthetic_entry_function.is_some() {
             let semantic_suite = format!(
                 "{}/{}#script",
                 source.owner_identity,

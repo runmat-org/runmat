@@ -38,6 +38,15 @@ fn jsonencode_scalar_double() {
     let encoded =
         block_on(jsonencode_builtin(None, Value::Num(5.0), Vec::new())).expect("jsonencode");
     assert_eq!(as_string(encoded), "5");
+    for (number, expected) in [
+        (1e-6, "1E-6"),
+        (1e6, "1.0E+6"),
+        (-1e16, "-1.0E+16"),
+        (1e308, "1.0E+308"),
+    ] {
+        let encoded = block_on(jsonencode_builtin(None, Value::Num(number), Vec::new())).unwrap();
+        assert_eq!(as_string(encoded), expected);
+    }
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -87,7 +96,7 @@ fn jsonencode_matrix_pretty_print() {
     let args = vec![Value::from("PrettyPrint"), Value::Bool(true)];
     let encoded =
         block_on(jsonencode_builtin(None, Value::Tensor(tensor), args)).expect("jsonencode");
-    let expected = "[\n    [1,2,3],\n    [4,5,6]\n]";
+    let expected = "[\n  [1,2,3],\n  [4,5,6]\n]";
     assert_eq!(as_string(encoded), expected);
 }
 
@@ -217,7 +226,7 @@ fn jsonencode_struct_options_enable_pretty_print() {
         vec![Value::Struct(opts.finish())],
     ))
     .expect("jsonencode");
-    let expected = "[\n    [1,2],\n    [4,5]\n]";
+    let expected = "[\n  [1,2],\n  [4,5]\n]";
     assert_eq!(as_string(encoded), expected);
 }
 
@@ -253,7 +262,7 @@ fn jsonencode_options_read_wide_uint64_storage_exactly() {
         vec![Value::from("PrettyPrint"), Value::Tensor(true_option)],
     ))
     .expect("jsonencode");
-    assert_eq!(as_string(pretty), "[\n    [1,2],\n    [3,4]\n]");
+    assert_eq!(as_string(pretty), "[\n  [1,2],\n  [3,4]\n]");
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
