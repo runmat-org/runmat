@@ -253,10 +253,7 @@ fn operator_receiver<'a>(
             .and_then(|facts| facts.declarations().class_declarations().get(right))
             .is_some_and(|class| class.inferior_classes.contains(left)),
         _ => match runtime.and_then(|runtime| runtime.selected_class_projection()) {
-            Some(projection) => projection
-                .classes
-                .get(right)
-                .is_some_and(|class| class.parent.inferior_classes.contains(left)),
+            Some(projection) => projection.declares_inferior_class(right, left),
             None => crate::class_registry::get_class(right)
                 .is_some_and(|class| class.parent.inferior_classes.contains(left)),
         },
