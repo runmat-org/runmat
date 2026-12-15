@@ -285,8 +285,15 @@ enum VarianceNormalization {
 
 #[derive(Clone, Copy, Debug)]
 enum WindowSpec {
-    Counts { before: usize, after: usize },
-    Span { before: f64, after: f64 },
+    Counts {
+        before: usize,
+        after: usize,
+    },
+    Span {
+        before: f64,
+        after: f64,
+        include_upper: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -972,7 +979,12 @@ fn sample_window_positions(
             format!("{name}: sample point center is outside the selected dimension"),
         ));
     }
-    let WindowSpec::Span { before, after } = parsed.window else {
+    let WindowSpec::Span {
+        before,
+        after,
+        include_upper,
+    } = parsed.window
+    else {
         return Err(invalid_argument(
             name,
             format!("{name}: SamplePoints requires a distance window"),
@@ -986,7 +998,7 @@ fn sample_window_positions(
             .iter()
             .enumerate()
             .filter_map(|(idx, point)| {
-                if *point >= lower && *point <= upper {
+                if *point >= lower && (*point < upper || (include_upper && *point == upper)) {
                     Some(idx)
                 } else {
                     None
@@ -1972,6 +1984,26 @@ mod tests {
 
     #[test]
     fn samplepoints_support_irregular_numeric_windows() {
+        for (window, first) in [
+            (Value::Num(2.), 1.),
+            (tensor(vec![1., 1.], vec![1, 2]), 1.5),
+        ] {
+            let result = call(
+                "movmean",
+                MovingOp::Mean,
+                vec![
+                    tensor(vec![1., 2., 3., 4.], vec![1, 4]),
+                    window,
+                    Value::from("SamplePoints"),
+                    tensor(vec![1., 2., 4., 8.], vec![1, 4]),
+                ],
+            )
+            .unwrap();
+            assert_eq!(
+                expect_tensor(result).materialize_f64(),
+                vec![first, 1.5, 3., 4.]
+            );
+        }
         for shape in [vec![2, 2], vec![1, 1, 4]] {
             let error = call(
                 "movsum",

@@ -460,7 +460,7 @@ fn std_scalar_tensor(tensor: &Tensor, nan_mode: ReductionNaN) -> BuiltinResult<T
         .into_iter()
         .next()
         .unwrap_or(f64::NAN);
-    let result = if value.is_nan() {
+    let result = if !value.is_finite() {
         f64::NAN
     } else {
         match nan_mode {
@@ -531,23 +531,25 @@ fn std_tensor_reduce(
 
     let mut output = vec![0.0f64; out_len];
     for idx in 0..out_len {
-        output[idx] =
-            if (saw_nan[idx] && matches!(nan_mode, ReductionNaN::Include)) || counts[idx] == 0 {
-                f64::NAN
-            } else {
-                let count = counts[idx];
-                let variance = match normalization {
-                    StdNormalization::Sample => {
-                        if count > 1 {
-                            (m2[idx] / (count - 1) as f64).max(0.0)
-                        } else {
-                            0.0
-                        }
+        output[idx] = if (saw_nan[idx] && matches!(nan_mode, ReductionNaN::Include))
+            || counts[idx] == 0
+            || m2[idx].is_nan()
+        {
+            f64::NAN
+        } else {
+            let count = counts[idx];
+            let variance = match normalization {
+                StdNormalization::Sample => {
+                    if count > 1 {
+                        (m2[idx] / (count - 1) as f64).max(0.0)
+                    } else {
+                        0.0
                     }
-                    StdNormalization::Population => (m2[idx] / (count as f64)).max(0.0),
-                };
-                variance.sqrt()
+                }
+                StdNormalization::Population => (m2[idx] / (count as f64)).max(0.0),
             };
+            variance.sqrt()
+        };
     }
 
     Tensor::new_with_dtype(output, output_shape, tensor.numeric_dtype())
@@ -935,6 +937,12 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn std_vector_sample_default() {
+        for value in [
+            Value::Num(f64::INFINITY),
+            Value::Tensor(Tensor::new(vec![1., f64::NEG_INFINITY], vec![1, 2]).unwrap()),
+        ] {
+            assert!(matches!(std_builtin(value, Vec::new()).unwrap(), Value::Num(n) if n.is_nan()));
+        }
         let tensor = Tensor::new(vec![1.0, 2.0, 3.0, 4.0, 5.0], vec![5, 1]).unwrap();
         let result = std_builtin(Value::Tensor(tensor), Vec::new()).expect("std");
         match result {

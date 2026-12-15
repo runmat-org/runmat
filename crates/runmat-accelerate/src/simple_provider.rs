@@ -2720,7 +2720,7 @@ fn interp1_value(
                 Err(index) => {
                     let left = index.saturating_sub(1);
                     let right = index.min(x.len() - 1);
-                    if (xq - x[left]).abs() <= (x[right] - xq).abs() {
+                    if (xq - x[left]).abs() < (x[right] - xq).abs() {
                         y[left]
                     } else {
                         y[right]

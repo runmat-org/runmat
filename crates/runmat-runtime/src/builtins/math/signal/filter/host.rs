@@ -197,7 +197,13 @@ pub(super) async fn filter_host(
                         } else {
                             Complex::new(0.0, 0.0)
                         };
-                        let new_state = b_norm[i] * x_n + next_state - a_norm[i] * y;
+                        // Padded FIR denominator taps carry no feedback, even for NaN output.
+                        let feedforward = b_norm[i] * x_n + next_state;
+                        let new_state = if a_norm[i] == Complex::new(0., 0.) {
+                            feedforward
+                        } else {
+                            feedforward - a_norm[i] * y
+                        };
                         states[state_base + i - 1] = new_state;
                     }
                     pending_work = pending_work

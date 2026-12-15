@@ -4,6 +4,15 @@ use runmat_value::{ComplexTensor, IntValue};
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filter_fir_basic() {
+    let b = Tensor::new(vec![1., 1.], vec![1, 2]).unwrap();
+    let x = Tensor::new(vec![1., f64::NAN, 3., 4.], vec![1, 4]).unwrap();
+    let (y, _) = evaluate(Value::Tensor(b), Value::Num(1.), Value::Tensor(x), &[])
+        .unwrap()
+        .into_pair();
+    let (values, _) = real_tensor_parts(y, "output");
+    assert_eq!(values[0], 1.);
+    assert!(values[1].is_nan() && values[2].is_nan());
+    assert_eq!(values[3], 7.);
     let b = Tensor::new(vec![1.0 / 3.0; 3], vec![1, 3]).unwrap();
     let a = Tensor::new(vec![1.0], vec![1, 1]).unwrap();
     let x = Tensor::new(vec![1.0, 5.0, 2.0, 0.0, 3.0], vec![1, 5]).unwrap();

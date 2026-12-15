@@ -459,7 +459,7 @@ async fn try_interp1_gpu(
     }
 
     let output_shape =
-        interp1_gpu_output_shape(&query.shape, series.series_count, &series.trailing_shape);
+        super::pp::output_shape(&query.shape, series.series_count, &series.trailing_shape);
     let request = ProviderInterp1Request {
         x: &x_handle,
         y: series.y,
@@ -724,23 +724,6 @@ async fn gpu_query_points(
     }
 }
 
-fn interp1_gpu_output_shape(
-    query_shape: &[usize],
-    series_count: usize,
-    trailing_shape: &[usize],
-) -> Vec<usize> {
-    if series_count == 1 {
-        return query_shape.to_vec();
-    }
-    let mut shape = query_shape.to_vec();
-    if trailing_shape.is_empty() {
-        shape.push(series_count);
-    } else {
-        shape.extend(trailing_shape.iter().copied());
-    }
-    shape
-}
-
 fn provider_interp1_method(method: InterpMethod) -> ProviderInterp1Method {
     match method {
         InterpMethod::Linear => ProviderInterp1Method::Linear,
@@ -893,7 +876,7 @@ mod tests {
         let Value::Tensor(tensor) = result else {
             panic!("expected query-by-channel output");
         };
-        assert_eq!(tensor.shape(), &[1, 3, 2]);
+        assert_eq!(tensor.shape(), &[3, 2]);
         assert_eq!(
             tensor.materialize_f64(),
             vec![0.0, 15.0, 35.0, 0.0, 150.0, 350.0]
@@ -1010,7 +993,7 @@ mod tests {
         let result = run(vec![
             row(&[1.0, 2.0, 3.0]),
             row(&[10.0, 20.0, 40.0]),
-            row(&[1.2, 2.8]),
+            row(&[1.2, 2.5]),
             Value::String("nearest".to_string().into()),
         ])
         .expect("interp1");
@@ -1159,7 +1142,7 @@ mod tests {
             let Value::GpuTensor(handle) = result else {
                 panic!("expected resident gpu output");
             };
-            assert_eq!(handle.shape(), vec![1, 2, 2]);
+            assert_eq!(handle.shape(), vec![2, 2]);
             let gathered = test_support::gather(Value::GpuTensor(handle)).expect("gather");
             assert_eq!(gathered.materialize_f64(), vec![15.0, 30.0, 150.0, 300.0]);
             y.release().expect("release borrowed y");
