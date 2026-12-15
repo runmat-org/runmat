@@ -31,6 +31,12 @@ pub(crate) async fn isspace_builtin(text: Value) -> BuiltinResult<Value> {
         "isspace",
     )?;
     let text = match text {
+        Value::String(ref s) if s.as_str() == Some("") => {
+            return super::compat::logical_value(Vec::new(), vec![0, 0], "isspace")
+        }
+        Value::StringArray(ref a) if a.data().len() == 1 && a.data()[0].as_str() == Some("") => {
+            return super::compat::logical_value(Vec::new(), vec![0, 0], "isspace")
+        }
         Value::StringArray(array) if array.data().len() == 1 => {
             return crate::builtins::strings::core::classification::classify_string_element(
                 &array.data()[0],

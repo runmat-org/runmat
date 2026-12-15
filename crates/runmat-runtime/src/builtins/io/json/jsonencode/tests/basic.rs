@@ -38,6 +38,15 @@ fn jsonencode_scalar_double() {
     let encoded =
         block_on(jsonencode_builtin(None, Value::Num(5.0), Vec::new())).expect("jsonencode");
     assert_eq!(as_string(encoded), "5");
+    for (number, expected) in [
+        (1e-6, "1E-6"),
+        (1e6, "1.0E+6"),
+        (-1e16, "-1.0E+16"),
+        (1e308, "1.0E+308"),
+    ] {
+        let encoded = block_on(jsonencode_builtin(None, Value::Num(number), Vec::new())).unwrap();
+        assert_eq!(as_string(encoded), expected);
+    }
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
