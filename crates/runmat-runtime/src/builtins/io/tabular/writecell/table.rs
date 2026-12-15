@@ -1,7 +1,7 @@
 use super::*;
 
 #[derive(Debug, Clone, PartialEq)]
-pub(in crate::builtins::io::tabular) enum CellValue {
+pub(in crate::builtins) enum CellValue {
     Empty,
     Number(f64),
     Single(f32),

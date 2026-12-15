@@ -286,6 +286,11 @@ fn checked_plan_matches_encoded_bytes_across_nested_mat_classes() {
     ))
     .expect("checked MAT layout");
     let bytes = write_mat_bytes(&vars).expect("same values encode");
+    // Check the wire flags independently of the decoder. The first matrix
+    // starts with the miMATRIX and array-flags tags, each eight bytes.
+    let offset = MAT_HEADER_LEN + 16;
+    let flags = u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+    assert_eq!(flags, (1 << 11) | 7, "complex mxSINGLE_CLASS, not global");
     assert_eq!(planned.total_bytes, bytes.len());
     assert_eq!(planned.matrices.len(), vars.len());
     assert_eq!(planned.matrices[3].children[0].children.len(), 1);
