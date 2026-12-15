@@ -5812,6 +5812,16 @@ pub fn provider_without_registry_allocation() -> Option<&'static dyn AccelProvid
     audit_vm_region_provider_selection(authorized_provider_without_registry_allocation())
 }
 
+/// A CPU rasterizer may serve rendering and explicit operations. Do not
+/// calibrate or offload ordinary host work to it. Inspect the selected owner
+/// without recording a provider dispatch in the execution audit.
+pub fn selected_adapter_is_software() -> bool {
+    authorized_provider_without_registry_allocation()
+        .and_then(|provider| provider.gpu_device_control())
+        .and_then(|control| control.gpu_device_facts().adapter)
+        .is_some_and(|adapter| adapter.cpu)
+}
+
 /// Check the currently authorized owner without acquiring a compute facade or
 /// attributing a provider route to the active execution audit. The selected
 /// backend supplies its own read-only health and compute capability.

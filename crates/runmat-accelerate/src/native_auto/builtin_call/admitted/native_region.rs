@@ -38,9 +38,10 @@ pub(super) async fn execute(
     runtime: RuntimeContext,
     request: NativeNumericRegionRequest,
 ) -> Result<NativeNumericRegionOutcome, RuntimeError> {
-    if runtime
-        .acceleration_policy()
-        .is_some_and(|policy| !policy.automatic_offload_enabled())
+    if runmat_accelerate_api::selected_adapter_is_software()
+        || runtime
+            .acceleration_policy()
+            .is_some_and(|policy| !policy.automatic_offload_enabled())
     {
         return Ok(NativeNumericRegionOutcome::Ineligible);
     }
