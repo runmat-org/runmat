@@ -5698,6 +5698,24 @@ fn writetable_and_readcell_cover_delimited_interop() {
         ],
     )
     .unwrap();
+    use calamine::{open_workbook_auto, Data, Reader};
+    let sheet = path.with_extension("xlsx");
+    block_on(writetable_builtin(
+        None,
+        table.clone(),
+        crate::builtins::common::test_support::builtin_arguments(vec![Value::from(
+            sheet.to_string_lossy().into_owned(),
+        )]),
+    ))
+    .unwrap();
+    let range = open_workbook_auto(&sheet)
+        .unwrap()
+        .worksheet_range("Sheet1")
+        .unwrap();
+    assert_eq!(range.get((0, 1)), Some(&Data::String("Name".into())));
+    assert_eq!(range.get((1, 0)), Some(&Data::Float(1.)));
+    assert_eq!(range.get((2, 1)), Some(&Data::String("item-b".into())));
+    let _ = std::fs::remove_file(sheet);
     let bytes = block_on(writetable_builtin(
         None,
         table,

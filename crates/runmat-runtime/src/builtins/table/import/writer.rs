@@ -3,12 +3,14 @@ use crate::builtins::common::tensor;
 use crate::RuntimeError;
 use runmat_value::decode_utf16_code_units;
 
-pub(in crate::builtins::table) fn table_delimited_text(
+pub(in crate::builtins::table) fn table_file_bytes(
     object: &ObjectInstance,
     delimiter: &str,
     write_variable_names: bool,
     convert_row_times: bool,
-) -> BuiltinResult<String> {
+    spreadsheet: bool,
+) -> BuiltinResult<Vec<u8>> {
+    use crate::builtins::io::tabular::{table_write, writecell::CellValue};
     let names = table_variable_names_from_object(object)?;
     let variables = table_variables_ref(object)?
         .ok_or_else(|| invalid_variable("table writer: variable storage is missing"))?;
@@ -43,6 +45,40 @@ pub(in crate::builtins::table) fn table_delimited_text(
             ));
         }
     }
+    if spreadsheet {
+        let cols = names.len() + usize::from(row_times.is_some());
+        let mut cells = Vec::new();
+        if write_variable_names {
+            if row_times.is_some() {
+                cells.push(CellValue::Text("Time".into()));
+            }
+            cells.extend(names.iter().cloned().map(CellValue::Text));
+        }
+        for row in 0..height {
+            for column in row_times
+                .into_iter()
+                .chain(names.iter().map(|name| &variables.fields[name]))
+            {
+                let cell = match column {
+                    Value::Tensor(t) if t.cols() == 1 => {
+                        table_write::numeric_cell(t.numeric_value_at(row).ok_or_else(|| {
+                            invalid_index("table writer: numeric row out of bounds")
+                        })?)
+                    }
+                    _ => match row_value(column, row)? {
+                        Value::Num(v) => {
+                            table_write::numeric_cell(runmat_value::NumericScalar::F64(v))
+                        }
+                        Value::Int(v) => CellValue::Integer(v),
+                        Value::Bool(v) => CellValue::Boolean(v),
+                        value => CellValue::Text(delimited_cell_text(&value)?),
+                    },
+                };
+                cells.push(cell);
+            }
+        }
+        return table_write::workbook(height + usize::from(write_variable_names), cols, cells);
+    }
     let mut lines = Vec::new();
     if write_variable_names {
         let header = row_times
@@ -69,7 +105,7 @@ pub(in crate::builtins::table) fn table_delimited_text(
         );
     }
     lines.push(String::new());
-    Ok(lines.join("\n"))
+    Ok(lines.join("\n").into_bytes())
 }
 
 pub(in crate::builtins::table) fn cell_to_text(value: &Value) -> BuiltinResult<String> {
@@ -160,6 +196,17 @@ fn delimited_cell_text(value: &Value) -> BuiltinResult<String> {
                 .numeric_value_at(0)
                 .expect("one-element numeric storage"),
         ),
+        Value::Object(object) if object.is_class(runmat_types::standard::CATEGORICAL) => {
+            categorical_label_view(object)?
+                .observation_label_at(0)?
+                .unwrap_or("")
+                .to_owned()
+        }
+        Value::Object(object) if object.is_class(runmat_types::standard::DATETIME) => {
+            crate::builtins::datetime::datetime_string_array(value)?
+                .and_then(|array| array.data().first()?.as_str().map(str::to_owned))
+                .unwrap_or_default()
+        }
         _ => return cell_to_text(value),
     })
 }
