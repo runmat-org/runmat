@@ -36,6 +36,9 @@ fn compiled_squareform_and_sscanf_preserve_native_integer_storage() {
 fn compiled_documented_structural_forms_keep_integer_values_out_of_double() {
     execute_source(
         r#"
+        a = int8([1 0 1]);
+        y = sum(a);
+        assert(isa(y,'double') && y == 2);
         x = int64(9007199254740993);
         assert(x-int64(9007199254740992) == int64(1));
         assert(strcmp(sprintf('%d',x),'9007199254740993'));

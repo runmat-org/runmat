@@ -111,7 +111,7 @@ fn pair_class_resolution_matches_native_floating_and_integer_rules() {
             NumericElementType::F32,
             NumericElementType::F64,
             vec![2, 1],
-            Some(NumericElementType::F64),
+            Some(NumericElementType::F32),
         ),
         (
             NumericElementType::U64,
