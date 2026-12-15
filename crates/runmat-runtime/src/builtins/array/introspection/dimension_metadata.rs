@@ -25,7 +25,11 @@ impl VisibleDimensions {
     }
 
     pub(super) fn largest_extent(&self) -> u64 {
-        self.0.iter().copied().max().unwrap_or(0)
+        if self.0.contains(&0) {
+            0
+        } else {
+            self.0.iter().copied().max().unwrap_or(0)
+        }
     }
 
     pub(super) fn rank(&self) -> usize {

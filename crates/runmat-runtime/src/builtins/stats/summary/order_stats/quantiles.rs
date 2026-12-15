@@ -4,7 +4,7 @@ use runmat_builtins::OrderStatisticOption;
 fn first_non_singleton(shape: &[usize]) -> usize {
     shape
         .iter()
-        .position(|dim| *dim > 1)
+        .position(|dim| *dim != 1)
         .map(|idx| idx + 1)
         .unwrap_or(1)
 }
@@ -128,12 +128,12 @@ fn planned_output_shape(
     Ok((output_shape, elements))
 }
 
-fn allocate_output(name: &str, count: usize) -> BuiltinResult<Vec<f64>> {
+fn allocate_output(name: &str, count: usize) -> BuiltinResult<Vec<OrderedValue>> {
     let mut output = Vec::new();
     output
         .try_reserve_exact(count)
         .map_err(|_| order_error(name, format!("{name}: output exceeds host resources")))?;
-    output.resize(count, 0.0);
+    output.resize(count, OrderedValue::Float(0.0));
     Ok(output)
 }
 
@@ -289,7 +289,7 @@ pub(super) struct QuantileArgs {
     nanflag: NanFlag,
     method: QuantileMethod,
     output_shape: Vec<usize>,
-    output: Vec<f64>,
+    output: Vec<OrderedValue>,
     multi_axis: Option<MultiAxisWorkspace>,
 }
 
@@ -381,8 +381,13 @@ pub(super) async fn parse_quantile_args(
         idx += 1;
     }
     let shape = input_shape_before_gather(name, &input)?;
-    let axes =
-        axes.unwrap_or_else(|| ReductionAxes::Dimensions(vec![first_non_singleton(&shape) - 1]));
+    let axes = axes.unwrap_or_else(|| {
+        if shape == [0, 0] {
+            ReductionAxes::All
+        } else {
+            ReductionAxes::Dimensions(vec![first_non_singleton(&shape) - 1])
+        }
+    });
     // Validate structural controls before fetching a resident probability
     // vector or input. A scalar count is not yet known at this stage.
     planned_output_shape(name, &shape, &axes, 1)?;
@@ -427,12 +432,12 @@ fn sorted_slice(mut values: Vec<OrderedValue>, nanflag: NanFlag) -> Vec<OrderedV
     values
 }
 
-fn quantile_from_sorted(values: &[OrderedValue], p: f64, method: QuantileMethod) -> f64 {
+fn quantile_from_sorted(values: &[OrderedValue], p: f64, method: QuantileMethod) -> OrderedValue {
     if values.is_empty() || values.iter().any(OrderedValue::is_nan) {
-        return f64::NAN;
+        return OrderedValue::Float(f64::NAN);
     }
     if values.len() == 1 {
-        return values[0].as_f64();
+        return values[0].clone();
     }
     let n = values.len() as f64;
     let position = match method {
@@ -444,10 +449,62 @@ fn quantile_from_sorted(values: &[OrderedValue], p: f64, method: QuantileMethod)
     let lo = position.floor() as usize;
     let hi = position.ceil() as usize;
     if lo == hi {
-        values[lo].as_f64()
+        values[lo].clone()
     } else {
         let weight = position - lo as f64;
-        values[lo].as_f64() * (1.0 - weight) + values[hi].as_f64() * weight
+        match (&values[lo], &values[hi]) {
+            (OrderedValue::Integer(a), OrderedValue::Integer(b)) => {
+                // The span fits 64 bits. Multiply by the exact significand
+                // before rounding, even when both endpoints exceed 2^53.
+                let span = (b.to_i128() - a.to_i128()) as u128;
+                let bits = weight.to_bits();
+                let shift = 1075 - (bits >> 52);
+                if shift >= 128 {
+                    return values[lo].clone();
+                }
+                let product = span * u128::from((bits & ((1 << 52) - 1)) | (1 << 52));
+                let floor = a.to_i128() + (product >> shift) as i128;
+                let fraction = product & ((1u128 << shift) - 1);
+                let half = 1u128 << (shift - 1);
+                let result =
+                    floor + i128::from(fraction > half || (fraction == half && floor >= 0));
+                OrderedValue::Integer(if result < 0 {
+                    IntValue::I64(result as i64)
+                } else {
+                    IntValue::U64(result as u64)
+                })
+            }
+            _ => OrderedValue::Float(
+                values[lo].as_f64() * (1.0 - weight) + values[hi].as_f64() * weight,
+            ),
+        }
+    }
+}
+
+impl QuantileArgs {
+    fn finish(self, name: &str) -> BuiltinResult<Value> {
+        let tensor = if let Some(storage) = self.input.integer_storage() {
+            let values = self
+                .output
+                .into_iter()
+                .map(|value| match value {
+                    OrderedValue::Integer(x) => storage.cast_exact_assignment(&x),
+                    OrderedValue::Float(x) => storage.cast_f64_assignment(x),
+                })
+                .collect();
+            storage
+                .from_same_class_values(values)
+                .and_then(|storage| Tensor::new_integer(storage, self.output_shape))
+        } else {
+            Tensor::new_with_dtype(
+                self.output.iter().map(OrderedValue::as_f64).collect(),
+                self.output_shape,
+                self.input.numeric_dtype(),
+            )
+        };
+        tensor
+            .map(tensor::tensor_into_value)
+            .map_err(|err| order_error(name, format!("{name}: {err}")))
     }
 }
 
@@ -459,9 +516,7 @@ pub(super) fn quantile_tensor(mut args: QuantileArgs, name: &str) -> BuiltinResu
         for (result, probability) in args.output.iter_mut().zip(&args.probabilities) {
             *result = quantile_from_sorted(&values, *probability, args.method);
         }
-        return Tensor::new(args.output, args.output_shape)
-            .map(tensor::tensor_into_value)
-            .map_err(|err| order_error(name, format!("{name}: {err}")));
+        return args.finish(name);
     }
     let ReductionAxes::Dimensions(axes) = &args.axes else {
         unreachable!("all handled above")
@@ -491,9 +546,7 @@ pub(super) fn quantile_tensor(mut args: QuantileArgs, name: &str) -> BuiltinResu
             }
         }
     }
-    Tensor::new(args.output, args.output_shape)
-        .map(tensor::tensor_into_value)
-        .map_err(|err| order_error(name, format!("{name}: {err}")))
+    args.finish(name)
 }
 
 fn quantile_multi_axes(
@@ -502,9 +555,7 @@ fn quantile_multi_axes(
     name: &str,
 ) -> BuiltinResult<Value> {
     if args.output.is_empty() {
-        return Tensor::new(args.output, args.output_shape)
-            .map(tensor::tensor_into_value)
-            .map_err(|err| order_error(name, format!("{name}: {err}")));
+        return args.finish(name);
     }
     let ReductionAxes::Dimensions(axes) = &args.axes else {
         unreachable!("multi-axis call requires dimensions")
@@ -553,9 +604,7 @@ fn quantile_multi_axes(
                 quantile_from_sorted(&sorted, *probability, args.method);
         }
     }
-    Tensor::new(args.output, args.output_shape)
-        .map(tensor::tensor_into_value)
-        .map_err(|err| order_error(name, format!("{name}: {err}")))
+    args.finish(name)
 }
 
 #[cfg(test)]

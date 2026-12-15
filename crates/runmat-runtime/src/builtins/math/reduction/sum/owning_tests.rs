@@ -288,7 +288,7 @@ fn malformed_nan_map_fails_before_reduction_and_retires_result() {
 }
 
 #[test]
-fn logical_f32_resident_default_native_and_noop_adapt_to_double() {
+fn logical_f32_resident_default_and_noop_adapt_to_double() {
     let provider = Box::leak(Box::new(OutputProvider::new(false, false)));
     let _selected = ThreadProviderGuard::set(Some(provider));
     let input = provider
@@ -301,7 +301,7 @@ fn logical_f32_resident_default_native_and_noop_adapt_to_double() {
         .unwrap();
     for options in [
         vec![],
-        vec![Value::from("native")],
+        vec![Value::from("double")],
         vec![Value::Int(IntValue::I32(5))],
         vec![Value::from("omitnan")],
     ] {

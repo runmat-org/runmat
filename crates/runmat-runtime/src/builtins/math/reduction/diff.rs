@@ -205,7 +205,7 @@ async fn diff_builtin(
 fn default_dimension(shape: &[usize]) -> usize {
     shape
         .iter()
-        .position(|&dim| dim > 1)
+        .position(|&dim| dim != 1)
         .map(|idx| idx + 1)
         .unwrap_or(1)
 }

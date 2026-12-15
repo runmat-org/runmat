@@ -228,8 +228,7 @@ fn numeric_dtype_from_value(value: &Value) -> Option<NumericDType> {
         Value::ComplexTensor(t) => Some(t.numeric_dtype()),
         Value::GpuTensor(handle) => {
             if runmat_accelerate_api::handle_is_logical(handle) {
-                // Logical storage may be U8 or floating, but sum's numerical
-                // class is double in both default and native modes.
+                // Accumulate in double before applying the requested output class.
                 Some(NumericDType::F64)
             } else {
                 runmat_accelerate_api::handle_precision(handle).map(precision_to_dtype)
@@ -1125,7 +1124,12 @@ async fn apply_output_template(
             apply_double_template(value, meta).await
         }
         OutputTemplate::Native if matches!(meta.class, InputClass::Logical | InputClass::Bool) => {
-            apply_double_template(value, meta).await
+            let host = if matches!(value, Value::GpuTensor(_)) {
+                gpu_helpers::gather_value_async(&value).await?
+            } else {
+                value
+            };
+            ensure_device(super::extrema_provider::logical_values(host)?, meta).await
         }
         OutputTemplate::Native => {
             let value = apply_native_template(value, meta).await?;
@@ -1319,6 +1323,10 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn sum_scalar_num() {
+        assert_eq!(
+            sum_builtin(Value::Bool(true), vec![Value::from("native")]).unwrap(),
+            Value::Bool(true)
+        );
         let result = sum_builtin(Value::Num(5.0), Vec::new()).expect("sum");
         assert_eq!(result, Value::Num(5.0));
     }
@@ -2035,7 +2043,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn native_sum_of_resident_logical_u8_is_numeric_double_not_integer() {
+    fn native_sum_of_resident_logical_u8_keeps_logical_class() {
         test_support::with_test_provider(|provider| {
             let input = provider
                 .upload_logical(&HostLogicalTensorView {
@@ -2049,11 +2057,13 @@ pub(crate) mod tests {
             let Value::GpuTensor(output) = &result else {
                 panic!("logical sum should remain resident on the F64 owner");
             };
-            assert!(!runmat_accelerate_api::handle_is_logical(output));
+            assert!(runmat_accelerate_api::handle_is_logical(output));
             assert_eq!(runmat_accelerate_api::handle_integer_type(output), None);
-            let gathered = test_support::gather(result).expect("gather logical sum");
-            assert_eq!(gathered.numeric_dtype(), NumericDType::F64);
-            assert_eq!(values(&gathered), vec![2.0, 1.0]);
+            let gathered = block_on(gpu_helpers::gather_value_async(&result)).unwrap();
+            let Value::LogicalArray(values) = gathered else {
+                panic!("logical array expected")
+            };
+            assert_eq!(&values.data[..], &[1, 1]);
         });
     }
 

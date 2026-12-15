@@ -12,12 +12,14 @@ pub(super) fn resolve_output_shape(
     let mut output = shape.to_vec();
     match selection {
         DimSelection::All => {
-            output.fill(1);
+            for extent in &mut output {
+                *extent = (*extent).min(1);
+            }
         }
         _ => {
             for &dim in reduced_dims {
                 if dim < output.len() {
-                    output[dim] = 1;
+                    output[dim] = output[dim].min(1);
                 }
             }
         }
@@ -51,7 +53,7 @@ pub(in crate::builtins::math::reduction::max) fn resolve_reduction_dims(
         DimSelection::Auto => {
             let mut dim = None;
             for (index, &len) in shape.iter().enumerate() {
-                if len > 1 {
+                if len != 1 {
                     dim = Some(index);
                     break;
                 }
@@ -212,7 +214,7 @@ pub(super) fn default_dimension_from_shape(shape: &[usize]) -> usize {
         return 1;
     }
     for (i, &len) in shape.iter().enumerate() {
-        if len > 1 {
+        if len != 1 {
             return i + 1;
         }
     }

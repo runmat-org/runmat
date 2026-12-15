@@ -181,6 +181,19 @@ fn nonleading_axis_differences_emit_column_major_lanes_in_native_classes() {
 }
 #[test]
 fn empty_payload_still_consumes_the_entire_selected_difference_order() {
+    for (shape, order, dim, expected) in [
+        (vec![1, 1], 1, None, vec![0, 0]),
+        (vec![1, 0], 1, None, vec![1, 0]),
+        (vec![2, 4], 2, None, vec![0, 4]),
+        (vec![2, 4], 2, Some(1), vec![0, 4]),
+        (vec![4, 2], 2, None, vec![2, 2]),
+    ] {
+        let input = Tensor::new(vec![1.; shape.iter().product()], shape).unwrap();
+        assert_eq!(
+            diff_tensor_host(input, order, dim).unwrap().shape(),
+            expected
+        );
+    }
     let input = Tensor::from_f32(vec![], vec![0, 5, 2]).unwrap();
     let result = diff_tensor_host(input, 2, Some(2)).unwrap();
     assert_eq!(result.shape(), &[0, 3, 2]);

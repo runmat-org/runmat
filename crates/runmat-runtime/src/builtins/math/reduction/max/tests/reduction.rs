@@ -82,6 +82,20 @@ fn max_logical_reduction_returns_double_values_and_indices() {
 
 #[test]
 fn max_empty_single_reduction_preserves_source_shape_and_value_class() {
+    for (shape, options, expected) in [
+        (vec![3, 0], vec![], vec![1, 0]),
+        (vec![0, 3], vec![placeholder(), Value::Num(2.)], vec![0, 1]),
+    ] {
+        let input = Tensor::from_f32(Vec::new(), shape).unwrap();
+        let Value::Tensor(values) = evaluate(Value::Tensor(input), &options)
+            .unwrap()
+            .into_value()
+        else {
+            panic!("expected empty tensor")
+        };
+        assert_eq!(values.shape(), expected);
+        assert!(values.as_f32_slice().is_some());
+    }
     let input = Tensor::from_f32(Vec::new(), vec![0, 2]).expect("single empty");
     let (values, indices) = evaluate(Value::Tensor(input), &[])
         .expect("empty default")
