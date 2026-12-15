@@ -121,14 +121,41 @@ pub(super) fn complex(
     context: Option<&RuntimeContext>,
 ) -> Result<Value, RuntimeError> {
     let owner = Owner::new(context)?;
-    if tensor.integer_storage().is_none() && indices.len() == 1 {
-        let (real, imag) = tensor
-            .numeric_value_at(indices[0] as usize)
-            .ok_or_else(out_of_bounds)?;
-        return Ok(Value::Complex(
-            real.materialize_f64(),
-            imag.materialize_f64(),
-        ));
+    // Decide storage before reserving the final allocation. An indexed
+    // floating result with no imaginary components compares in real order.
+    if tensor.integer_storage().is_none() && !indices.is_empty() {
+        let mut real_only = true;
+        for &index in indices {
+            owner.check()?;
+            let (real, imag) = tensor
+                .numeric_value_at(index as usize)
+                .ok_or_else(out_of_bounds)?;
+            if indices.len() == 1 && matches!(real, NumericScalar::F64(_)) {
+                return Ok(if imag.materialize_f64() == 0.0 {
+                    Value::Num(real.materialize_f64())
+                } else {
+                    Value::Complex(real.materialize_f64(), imag.materialize_f64())
+                });
+            }
+            if imag.materialize_f64() != 0.0 {
+                real_only = false;
+                break;
+            }
+        }
+        if real_only {
+            validate_shape(&shape, indices.len())?;
+            return output::real(context, tensor.numeric_dtype(), shape, |output| {
+                for (position, &index) in indices.iter().enumerate() {
+                    owner.check()?;
+                    let (real, _) = tensor
+                        .numeric_value_at(index as usize)
+                        .ok_or_else(out_of_bounds)?;
+                    output.set(position, real)?;
+                }
+                owner.check()
+            })
+            .map(Value::Tensor);
+        }
     }
     let output = complex_tensor(
         tensor,
