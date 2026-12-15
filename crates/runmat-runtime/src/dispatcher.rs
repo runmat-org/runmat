@@ -484,6 +484,19 @@ pub use sequence_api::{
 };
 
 impl<'a> ResolvedBuiltinName<'a> {
+    // A dynamic call can name an exact source class even when the builtin
+    // catalog folds that spelling. Explicit builtin requests bypass this path.
+    fn dispatch_name(&self) -> &'a str {
+        if self.requested != self.canonical
+            && self.requested.eq_ignore_ascii_case(self.canonical)
+            && crate::class_registry::registered_constructor_identity(self.requested).is_some()
+        {
+            self.requested
+        } else {
+            self.canonical
+        }
+    }
+
     fn resolve(requested: &'a str) -> Self {
         Self {
             requested,
@@ -1173,7 +1186,7 @@ pub enum RegisteredStaticMethodTarget {
 /// dynamic fallback over a registered class constructor.
 pub fn observed_dispatch_builtin_name(name: &str) -> Option<runmat_types::BuiltinId> {
     let resolved = ResolvedBuiltinName::resolve(name);
-    let name = resolved.canonical;
+    let name = resolved.dispatch_name();
     let scoped = crate::context::legacy::active()
         .and_then(|context| context.service_ports().builtin().cloned());
     let selected_name = scoped.map_or_else(

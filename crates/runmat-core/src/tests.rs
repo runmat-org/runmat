@@ -3169,6 +3169,57 @@ end
 }
 
 #[test]
+fn execute_path_request_reloads_static_hook_in_fresh_session() {
+    let _guard = cwd_lock();
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("StoredPoint.m"),
+        r#"
+classdef StoredPoint
+    properties
+        x = 0
+    end
+    properties (Transient)
+        cache = 1
+    end
+    methods
+        function s = saveobj(p)
+            s = struct('value',p.x + 1);
+        end
+    end
+    methods (Static)
+        function p = loadobj(s)
+            p = StoredPoint();
+            p.x = s.value * 2;
+        end
+    end
+end
+"#,
+    )
+    .unwrap();
+    let file = tmp
+        .path()
+        .join("point.mat")
+        .to_string_lossy()
+        .replace('\'', "''");
+    for (name, text) in [
+        (
+            "write_point.m",
+            format!("p=StoredPoint(); p.x=5; p.cache=9; save('{file}','p');"),
+        ),
+        (
+            "read_point.m",
+            format!("load('{file}'); assert(p.x==12 && p.cache==1);"),
+        ),
+    ] {
+        let path = tmp.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        let mut session = RunMatSession::with_options(false, false).unwrap();
+        execute_path_request(&mut session, &path.to_string_lossy()).unwrap();
+    }
+}
+
+#[test]
 fn execute_path_request_loads_package_classdef_sources_without_manifest() {
     let _guard = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
