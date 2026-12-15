@@ -4103,6 +4103,26 @@ impl AccelProvider for WgpuProvider {
         })
     }
 
+    fn reduce_extrema_dim_omit_nan<'a>(
+        &'a self,
+        a: &'a GpuTensorHandle,
+        dim: usize,
+        kind: runmat_accelerate_api::ProviderExtremaKind,
+    ) -> runmat_accelerate_api::ProviderExecutionFuture<'a, ReduceDimResult> {
+        use crate::backend::wgpu::types::DimReduceExtrema;
+        use runmat_accelerate_api::ProviderExtremaKind;
+        Box::pin(async move {
+            let checkpoint = extrema_submission_checkpoint(kind);
+            let op = match kind {
+                ProviderExtremaKind::Minimum => DimReduceExtrema::MinOmitNan,
+                ProviderExtremaKind::Maximum => DimReduceExtrema::MaxOmitNan,
+            };
+            let result = self.typed_dimensional_extrema_exec(a, dim, op).await;
+            confirm_extrema_kernel_submission(self, checkpoint);
+            result
+        })
+    }
+
     fn supports_find(
         &self,
         a: &GpuTensorHandle,

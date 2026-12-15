@@ -188,7 +188,7 @@ fn actual_wgpu_min_max_keep_wide_u64_values_exact() {
 
 #[test]
 #[ignore = "requires a live WGPU adapter; run explicitly as required hardware qualification"]
-fn actual_wgpu_logical_extrema_keep_double_values_and_origins() {
+fn actual_wgpu_logical_extrema_keep_logical_values_and_double_origins() {
     let _serial = test_support::accel_test_lock();
     let provider = selected_wgpu();
     let _selected = ThreadProviderGuard::set(Some(provider));
@@ -199,16 +199,17 @@ fn actual_wgpu_logical_extrema_keep_double_values_and_origins() {
         })
         .expect("actual WGPU logical upload");
     for (kind, expected_values, expected_indices) in [
-        (ExtremaKind::Min, vec![0.0, 0.0], vec![2.0, 1.0]),
-        (ExtremaKind::Max, vec![1.0, 1.0], vec![1.0, 2.0]),
+        (ExtremaKind::Min, vec![0, 0], vec![2.0, 1.0]),
+        (ExtremaKind::Max, vec![1, 1], vec![1.0, 2.0]),
     ] {
         let output = evaluate_pair(kind, Value::GpuTensor(input.clone()), &[]);
         let (values, indices) = output_pair(&output);
-        let values = host_tensor(values);
+        let Value::LogicalArray(values) = values else {
+            panic!("logical extrema must preserve class")
+        };
         let indices = host_tensor(indices);
-        assert_eq!(values.shape(), &[1, 2]);
-        assert_eq!(values.numeric_dtype(), runmat_value::NumericDType::F64);
-        assert_eq!(values.materialize_f64(), expected_values);
+        assert_eq!(values.shape, [1, 2]);
+        assert_eq!(values.data, expected_values);
         assert_eq!(indices.shape(), &[1, 2]);
         assert_eq!(indices.numeric_dtype(), runmat_value::NumericDType::F64);
         assert_eq!(indices.materialize_f64(), expected_indices);
@@ -222,19 +223,19 @@ fn actual_wgpu_nan_and_signed_zero_preserve_extrema_origins() {
     let _serial = test_support::accel_test_lock();
     let provider = selected_wgpu();
     let _selected = ThreadProviderGuard::set(Some(provider));
-    let data = [-0.0, 0.0, f64::NAN, f64::NAN];
+    let data = [-0.0, 0.0, f64::NAN, f64::NAN, f64::NAN, 7.0, 3.0, f64::NAN];
     let input = match provider.precision() {
         ProviderPrecision::F32 => {
             let represented = data.map(|value| value as f32);
             provider.upload_numeric(&HostNumericTensorView {
                 data: HostNumericDataView::F32(&represented),
-                shape: &[2, 2],
+                shape: &[2, 4],
                 storage: GpuTensorStorage::Real,
             })
         }
         ProviderPrecision::F64 => provider.upload_numeric(&HostNumericTensorView {
             data: HostNumericDataView::F64(&data),
-            shape: &[2, 2],
+            shape: &[2, 4],
             storage: GpuTensorStorage::Real,
         }),
     }
@@ -251,9 +252,25 @@ fn actual_wgpu_nan_and_signed_zero_preserve_extrema_origins() {
         assert!(values[1].is_nan(), "{} NaN propagation", kind.name());
         assert_eq!(
             host_tensor(indices).materialize_f64(),
-            vec![first_origin, 1.0],
+            vec![first_origin, 1.0, 2.0, 1.0],
             "{} one-based origins",
             kind.name()
+        );
+        assert_eq!(values[2..], [7.0, 3.0]);
+        let empty = Value::Tensor(Tensor::new(Vec::<f64>::new(), vec![0, 0]).unwrap());
+        let included = evaluate_pair(
+            kind,
+            Value::GpuTensor(input.clone()),
+            &[empty, Value::from("includenan")],
+        );
+        let (values, indices) = output_pair(&included);
+        assert!(matches!(values, Value::GpuTensor(_)));
+        assert!(host_tensor(values).materialize_f64()[1..]
+            .iter()
+            .all(|v| v.is_nan()));
+        assert_eq!(
+            host_tensor(indices).materialize_f64(),
+            [first_origin, 1.0, 1.0, 2.0]
         );
         input.allocation_lease().validate_live().unwrap();
     }

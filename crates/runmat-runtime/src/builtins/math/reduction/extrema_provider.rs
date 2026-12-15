@@ -73,6 +73,13 @@ pub(super) enum ExtremaKind {
 }
 
 impl ExtremaKind {
+    fn provider_kind(self) -> runmat_accelerate_api::ProviderExtremaKind {
+        match self {
+            Self::Min => runmat_accelerate_api::ProviderExtremaKind::Minimum,
+            Self::Max => runmat_accelerate_api::ProviderExtremaKind::Maximum,
+        }
+    }
+
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Min => "min",
@@ -158,8 +165,14 @@ impl ExtremaKind {
         input: &GpuTensorHandle,
         dimension: usize,
         demand: ExtremaDemand,
+        nan_mode: runmat_builtins::ReductionNaN,
     ) -> BuiltinResult<Option<ExtremaResult>> {
         let provider = self.compute_owner(input)?;
+        if input.view().is_logical() {
+            return Ok(None);
+        }
+        let omit = nan_mode == runmat_builtins::ReductionNaN::Omit
+            && runmat_accelerate_api::handle_integer_type(input).is_none();
         // The dimensional provider hooks implement real extrema only. Complex
         // magnitude/phase selection belongs to the owning host comparator.
         if input.physical().storage() == GpuTensorStorage::ComplexInterleaved {
@@ -181,6 +194,11 @@ impl ExtremaKind {
             .map(|recorder| recorder.submission_checkpoint());
         let result =
             runmat_accelerate_api::observation::observe_provider_future(recorder.clone(), async {
+                if omit {
+                    return provider
+                        .reduce_extrema_dim_omit_nan(input, dimension, self.provider_kind())
+                        .await;
+                }
                 match self {
                     Self::Min => provider.reduce_min_dim(input, dimension).await,
                     Self::Max => provider.reduce_max_dim(input, dimension).await,
