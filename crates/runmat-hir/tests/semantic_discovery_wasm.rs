@@ -78,11 +78,20 @@ fn frozen_semantic_discovery_has_a_native_wasm_golden() {
         sources: &sources,
     });
     assert!(discovery.diagnostics.is_empty());
+    let suite = discovery
+        .suites
+        .iter()
+        .find(|suite| suite.display_name == "BrowserTest")
+        .unwrap();
+    assert_eq!(suite.tests.len(), 1);
+    assert_eq!(suite.tests[0].display_name, "BrowserTest/testValue");
+    assert!(suite.tests[0].parameters.is_empty());
+    assert_eq!(suite.tests[0].tags, ["browser", "fast"]);
     let encoded = serde_json::to_vec(&discovery).unwrap();
     let digest = format!("sha256:{}", hex::encode(Sha256::digest(&encoded)));
     assert_eq!(
         digest,
-        "sha256:4f819a1450b5b24125dc79b3d570502eb7dbedb0ff1763abd6a2b4427514701e",
+        "sha256:444f8805a3a2504b20bb2fcdeca1ea03ed279b89730985d215503f8ee170821e",
         "serialized discovery: {}",
         String::from_utf8(encoded).unwrap()
     );

@@ -20,7 +20,10 @@ pub async fn execute_config_command(
         ConfigCommand::Generate { output, format } => {
             let format = format.unwrap_or_else(|| infer_format_from_path(&output));
             let sample = render_sample_config(format)?;
-            std::fs::write(&output, sample)
+            use std::io::Write;
+            std::fs::File::create_new(&output)
+                .with_context(|| format!("Cannot create configuration at {}", output.display()))?
+                .write_all(sample.as_bytes())
                 .with_context(|| format!("Failed to write config to {}", output.display()))?;
 
             let styles = presentation::stdout();

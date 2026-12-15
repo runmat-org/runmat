@@ -49,5 +49,6 @@ pub fn capture_provider_snapshot() -> Option<ProviderSnapshot> {
 
 /// Surface the stable client id used for analytics so other components can reuse it.
 pub fn telemetry_client_id() -> Option<String> {
+    CLIENT.get()?;
     transport::stable_client_id()
 }

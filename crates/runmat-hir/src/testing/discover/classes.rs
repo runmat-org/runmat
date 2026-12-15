@@ -123,19 +123,7 @@ pub(super) fn discover(
         class_tags.sort();
         class_tags.dedup();
 
-        let mut parameter_sets = vec![Vec::new()];
-        for (parameter_source, properties) in grouped_properties(properties.into_values()) {
-            let (source_sets, pending) = class_parameter_sets(
-                parameter_source,
-                &record.name,
-                &properties,
-                &input.program_revision,
-                materialized,
-            );
-            parameter_sets = cross_product_parameters(parameter_sets, source_sets);
-            discovery.pending_materialization.extend(pending);
-        }
-
+        let mut parameter_cache = BTreeMap::new();
         let mut fixtures = fixture_methods
             .into_values()
             .filter_map(|(method_source, declaring_class, method, function)| {
@@ -155,6 +143,57 @@ pub(super) fn discover(
         for (_, (method_source, method, function)) in methods {
             if !attributes::has(&method.declared_attributes, "Test") {
                 continue;
+            }
+            let ordered = match function.abi.ordered_input_layout(function.id) {
+                Ok(layout) => layout,
+                Err(message) => {
+                    discovery.diagnostics.push(DiscoveryDiagnostic {
+                        code: "runmat:test:InvalidInputs".into(),
+                        message,
+                        severity: DiscoveryDiagnosticSeverity::Error,
+                        source: Some(source_descriptor(
+                            method_source,
+                            method.name.0.clone(),
+                            function.span,
+                        )),
+                    });
+                    continue;
+                }
+            };
+            let skip_receiver = usize::from(!ordered.as_ref().is_some_and(|layout| {
+                matches!(
+                    layout.fixed().first(),
+                    Some(runmat_types::FunctionInputTarget::Ignore)
+                )
+            }));
+            let inputs = &function.abi.fixed_inputs;
+            let parameters = method_source
+                .assembly
+                .bindings
+                .iter()
+                .filter(|b| inputs.iter().skip(skip_receiver).any(|id| *id == b.id))
+                .map(|b| b.name.0.as_str())
+                .collect::<std::collections::BTreeSet<_>>();
+            let mut parameter_sets = vec![Vec::new()];
+            for (key, (parameter_source, property)) in &properties {
+                let declaration = &property.declaration;
+                if attributes::has(&declaration.declared_attributes, "TestParameter")
+                    && !parameters.contains(declaration.name.0.as_str())
+                {
+                    continue;
+                }
+                let sets = parameter_cache.entry(key).or_insert_with(|| {
+                    let (sets, pending) = class_parameter_sets(
+                        parameter_source,
+                        &record.name,
+                        std::slice::from_ref(property),
+                        &input.program_revision,
+                        materialized,
+                    );
+                    discovery.pending_materialization.extend(pending);
+                    sets
+                });
+                parameter_sets = cross_product_parameters(parameter_sets, sets.clone());
             }
             let mut tags = class_tags.clone();
             tags.extend(attributes::tags(&method.declared_attributes));
@@ -197,7 +236,11 @@ pub(super) fn discover(
                 ));
             }
         }
-        tests.sort_by(|left, right| left.id.cmp(&right.id));
+        tests.sort_by(|a, b| {
+            let a = &a.procedure.source;
+            let b = &b.procedure.source;
+            (&a.relative_path, a.span.start_byte).cmp(&(&b.relative_path, b.span.start_byte))
+        });
         let has_pending = discovery.pending_materialization.len() > pending_before;
         if tests.is_empty() && !has_pending {
             continue;
@@ -211,23 +254,6 @@ pub(super) fn discover(
             tests,
         });
     }
-}
-
-fn grouped_properties<'a>(
-    properties: impl Iterator<Item = (&'a SemanticTestSource<'a>, ClassPropertyInput)>,
-) -> Vec<(&'a SemanticTestSource<'a>, Vec<ClassPropertyInput>)> {
-    let mut grouped: Vec<(&SemanticTestSource<'_>, Vec<ClassPropertyInput>)> = Vec::new();
-    for (source, property) in properties {
-        if let Some((_, values)) = grouped
-            .iter_mut()
-            .find(|(candidate, _)| std::ptr::eq(*candidate, source))
-        {
-            values.push(property);
-        } else {
-            grouped.push((source, vec![property]));
-        }
-    }
-    grouped
 }
 
 fn function_by_id<'a>(

@@ -109,7 +109,22 @@ async fn run_cli_inner(
     if std::env::var_os("RUST_LOG").is_none() || config.logging.debug || cli.debug {
         terminal_builder.filter_level(log_level);
     }
-    let terminal_logger = terminal_builder.format(format_log_record).build();
+    // Debug builds of WGPU request validation even on systems without
+    // the optional Vulkan SDK. Keep other driver diagnostics and overrides.
+    let quiet_probe = cfg!(target_os = "linux")
+        && log_level == log::LevelFilter::Warn
+        && std::env::var_os("RUST_LOG").is_none()
+        && std::env::var_os("WGPU_BACKEND").is_none()
+        && std::env::var_os("DISPLAY").is_none()
+        && std::env::var_os("WAYLAND_DISPLAY").is_none()
+        && std::env::var_os("WAYLAND_SOCKET").is_none();
+    let terminal_logger = terminal_builder.format(move |buf,record| {
+        if quiet_probe && record.target()=="wgpu_hal::vulkan::instance" && record.level()==log::Level::Warn
+            && record.args().to_string()=="InstanceFlags::VALIDATION requested, but unable to find layer: VK_LAYER_KHRONOS_validation" {
+            return Ok(());
+        }
+        format_log_record(buf,record)
+    }).build();
     let logging = crate::observability::init_with_terminal(&config.logging, terminal_logger)
         .map_err(|error| anyhow::anyhow!("failed to initialize CLI logging: {error}"))?;
 
