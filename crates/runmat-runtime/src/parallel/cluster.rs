@@ -29,8 +29,8 @@ pub enum BatchJobTarget {
 /// `parcluster` and `parcluster(profile)` (MATLAB R2026a parcluster): no
 /// argument selects the default profile (`parallel.defaultProfile`).
 /// `Processes` (or `local`) and saved profiles select the local supervisor
-/// with the profile's saved settings; any other name selects a remote
-/// cluster of that name in the authenticated project.
+/// with the profile's saved settings. Only an explicit remote:name
+/// selector may contact the authenticated project's cluster service.
 pub async fn select(
     context: &RuntimeContext,
     arguments: crate::call::FunctionArgumentView<'_>,
@@ -54,15 +54,22 @@ pub async fn select(
         require_local_jobs(context)?;
         return class::create(context, &name, &settings);
     }
+    let Some(remote) = profile
+        .strip_prefix("remote:")
+        .filter(|name| !name.trim().is_empty())
+    else {
+        return Err(error("RunMat:parcluster:UnsupportedProfile",
+             format!("profile '{profile}' is not Processes or a saved profile. Use remote:<name> to select a remote cluster.")));
+    };
     if !context.execution().supports_remote_jobs() {
         return Err(error(
             "RunMat:parcluster:UnsupportedProfile",
-            format!("profile '{profile}' is not Processes or a saved profile, and this host has no remote cluster transport"),
+            "This host has no remote cluster transport",
         ));
     }
     let selected = context
         .execution()
-        .resolve_remote_cluster_in_context(&profile, context)
+        .resolve_remote_cluster_in_context(remote, context)
         .map_err(|error| error.into_runtime_error())?
         .await
         .map_err(|error| error.into_runtime_error())?;

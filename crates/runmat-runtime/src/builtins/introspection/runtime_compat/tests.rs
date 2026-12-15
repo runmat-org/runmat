@@ -504,6 +504,12 @@ fn release_comparison_rejects_malformed_controls_with_its_own_error() {
 
 #[test]
 fn version_options_return_text() {
+    assert_eq!(
+        version_builtin(builtin_arguments(vec![Value::from("-description")])).unwrap(),
+        Value::from(format!(
+            "RunMat {RUNMAT_VERSION} (MATLAB compatibility target R2026a)"
+        ))
+    );
     assert!(matches!(
         version_builtin(crate::builtins::common::test_support::builtin_arguments(
             Vec::new()

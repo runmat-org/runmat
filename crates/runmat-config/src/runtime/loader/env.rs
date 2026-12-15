@@ -112,6 +112,23 @@ pub(super) fn environment_layers() -> Result<Vec<(String, Value)>> {
         let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
         layers.push((variable, at_path(&path, value)));
     }
+    // Explicit opt-outs take precedence over other environment settings.
+    // Other values never enable telemetry disabled by a configuration file.
+    for (variable, disabled) in [
+        ("DO_NOT_TRACK", ["1", "true", "yes", "on"]),
+        ("RUNMAT_TELEMETRY", ["0", "false", "no", "off"]),
+    ] {
+        if std::env::var(variable).is_ok_and(|text| {
+            disabled
+                .iter()
+                .any(|flag| text.trim().eq_ignore_ascii_case(flag))
+        }) {
+            layers.push((
+                variable.into(),
+                at_path("telemetry.enabled", Value::Bool(false)),
+            ));
+        }
+    }
     Ok(layers)
 }
 
