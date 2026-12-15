@@ -20,7 +20,7 @@ fn native_storage(len: usize) -> crate::BuiltinResult<Vec<f64>> {
     })
 }
 
-fn native_offsets(len: usize) -> crate::BuiltinResult<Vec<u64>> {
+pub(super) fn native_offsets(len: usize) -> crate::BuiltinResult<Vec<u64>> {
     exact_capacity_vec_with(len, |_| 0_u64).map_err(|source| {
         build_runtime_error("randperm: cannot reserve native offsets")
             .with_builtin("randperm")
@@ -54,6 +54,7 @@ pub(super) fn double(
     turn: &mut random::RandomTurn,
     n: usize,
     k: usize,
+    full: bool,
     mode: ExactHostRandomMode,
 ) -> BuiltinResult<Value> {
     if mode == ExactHostRandomMode::Unbounded {
@@ -69,8 +70,10 @@ pub(super) fn double(
         for (index, value) in values.iter_mut().enumerate() {
             *value = (index + 1) as f64;
         }
-        random::fill_permutation_offsets(turn, n, &mut offsets)?;
-        apply_offsets(&mut values, &offsets)?;
+        if !full || !random::ranked_permutation(turn, &mut values, &mut offsets)? {
+            random::fill_permutation_offsets(turn, n, &mut offsets)?;
+            apply_offsets(&mut values, &offsets)?;
+        }
         output.copy_from_slice(&values[..k]);
         return Tensor::new(output, output_shape)
             .map(tensor::tensor_into_value)
@@ -114,21 +117,17 @@ pub(super) fn double(
     {
         *value = (index + 1) as f64;
     }
-    random::fill_permutation_offsets(
-        turn,
-        n,
-        offsets
-            .as_u64_slice_mut()
-            .expect("admitted offsets workspace"),
-    )?;
-    receipt.checkpoint(&runtime).map_err(allocation_error)?;
     let values_view = values
         .as_f64_slice_mut()
         .expect("admitted values workspace");
-    apply_offsets(
-        values_view,
-        offsets.as_u64_slice().expect("admitted offsets workspace"),
-    )?;
+    let offsets_view = offsets
+        .as_u64_slice_mut()
+        .expect("admitted offsets workspace");
+    if !full || !random::ranked_permutation(turn, values_view, offsets_view)? {
+        random::fill_permutation_offsets(turn, n, offsets_view)?;
+        apply_offsets(values_view, offsets_view)?;
+    }
+    receipt.checkpoint(&runtime).map_err(allocation_error)?;
     output
         .as_f64_slice_mut()
         .expect("admitted double output")

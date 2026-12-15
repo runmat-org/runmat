@@ -657,6 +657,18 @@ fn zero_point_limit_has_no_callbacks_no_fabricated_derivatives_and_preserves_ori
         })))
         .unwrap();
     let _count = crate::output_count::push_output_count(Some(7)).unwrap();
+    let impossible = block_on(execute(
+        Some(&runtime),
+        args(vec![
+            Value::FunctionHandle("sqp_limit".into()),
+            Value::Num(0.),
+            array(vec![1., -1.], vec![2, 1]),
+            array(vec![0., -1.], vec![2, 1]),
+        ]),
+    ))
+    .unwrap();
+    assert_eq!(numbers(&impossible.as_slice()[2]), vec![-2.]);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
     let input = |options| {
         args(vec![
             Value::FunctionHandle("sqp_limit".into()),

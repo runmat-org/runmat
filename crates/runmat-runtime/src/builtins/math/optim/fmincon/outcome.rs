@@ -51,7 +51,7 @@ impl Termination {
         Self::Limit=>"An iteration or evaluated-point limit was reached.",
         Self::Time=>"The selected internal feasibility deadline was reached.",
         Self::Observer=>"The output function requested termination.",
-        Self::NoFeasiblePoint=>"Local feasibility restoration found no improving feasible point; this is not a global nonlinear infeasibility certificate.",
+        Self::NoFeasiblePoint=>"No feasible point was found.",
         Self::Numerical=>"A reliable numerical constrained step could not be obtained; no local minimum is claimed.",
     }
     }

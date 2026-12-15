@@ -138,6 +138,35 @@ pub(crate) fn dictionary_entries(value: &Value) -> Option<(Vec<Value>, Vec<Value
     Some((keys, values))
 }
 
+pub(crate) fn dictionaries_equal(
+    a: &ObjectInstance,
+    b: &ObjectInstance,
+    equal: impl Fn(&Value, &Value) -> bool,
+) -> bool {
+    let (Ok(ak), Ok(av), Ok(bk), Ok(bv)) = (
+        dictionary_cells(a, "Keys"),
+        dictionary_cells(a, "Values"),
+        dictionary_cells(b, "Keys"),
+        dictionary_cells(b, "Values"),
+    ) else {
+        return false;
+    };
+    let count = ak.data().len();
+    count == av.data().len()
+        && count == bk.data().len()
+        && count == bv.data().len()
+        && ak.data().iter().zip(av.data()).all(|(key, value)| {
+            bk.data()
+                .iter()
+                .position(|other| {
+                    Element::Borrowed(key)
+                        .equal(Element::Borrowed(other))
+                        .unwrap_or(false)
+                })
+                .is_some_and(|index| equal(value, &bv.data()[index]))
+        })
+}
+
 pub(in crate::builtins::table) fn into_dictionary_object(
     value: Value,
     context: &str,

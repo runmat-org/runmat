@@ -135,6 +135,28 @@ async fn execute(
         budget: evaluation::Budget::new(limit),
         constraint_extents: None,
     };
+    if model::contradictory_intervals(&geometry, parameters.feasibility, evaluator.cooperation)
+        .await?
+    {
+        let outcome = outcome::Outcome {
+            algorithm: controls.algorithm,
+            x,
+            point: None,
+            constraints: None,
+            multipliers: Vec::new(),
+            multipliers_available: false,
+            hessian: None,
+            iterations: 0,
+            counts: evaluator.budget.counts(),
+            termination: outcome::Termination::NoFeasiblePoint,
+            violation: None,
+            optimality: None,
+            step: 0.0,
+            alpha: None,
+        };
+        return publication::finalize(outcome, &geometry, &shape, scalar, timing, &mut cooperation)
+            .await;
+    }
     let outcome = match controls.algorithm {
         runmat_builtins::OptimAlgorithm::Sqp => {
             sqp::minimize(x, &geometry, &parameters, &mut evaluator).await?

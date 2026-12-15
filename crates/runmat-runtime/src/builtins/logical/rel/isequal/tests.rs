@@ -1,6 +1,20 @@
 use super::*;
 
 #[test]
+fn dictionary_equality_matches_values_by_key() {
+    let make = |a: &str, b: &str| {
+        crate::builtins::table::string_cell_dictionary(
+            vec![a.into(), b.into()],
+            vec![Value::Num(1.), Value::Num(2.)],
+        )
+        .unwrap()
+    };
+    let original = make("a", "b");
+    assert!(values_equal(&original, &make("a", "b"), false));
+    assert!(!values_equal(&original, &make("b", "a"), false));
+}
+
+#[test]
 fn datetime_equality_uses_shape_and_stored_times_instead_of_display_format() {
     use crate::builtins::datetime::datetime_object_from_serial_tensor;
 
@@ -411,6 +425,20 @@ fn isequal_and_isequaln_compare_single_storage_without_widening_class() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn isequal_strings() {
+    let text = Value::String("a🎵".into());
+    let chars = Value::CharArray(runmat_value::CharArray::literal("a🎵"));
+    assert!(values_equal(&text, &chars, false) && values_equal(&chars, &text, false));
+    let sin = Value::function_handle("sin".into());
+    assert!(values_equal(
+        &sin,
+        &Value::function_handle("sin".into()),
+        false
+    ));
+    assert!(!values_equal(
+        &sin,
+        &Value::function_handle("cos".into()),
+        false
+    ));
     let result = run_isequal(vec![
         Value::String("hello".into()),
         Value::String("hello".into()),

@@ -232,11 +232,8 @@ pub(crate) fn default_snapshot() -> RngSnapshot {
     )
 }
 
-/// Generate unbiased offsets in `0..span` from the authoritative 64-bit RNG stream.
-///
-/// A span of `2^64` denotes the complete `u64` domain. Smaller spans use
-/// rejection before the modulo operation, so no destination value receives an
-/// extra source word when the span does not divide `2^64`.
+/// Generate offsets in 0..span. Twister uses scaled uniforms through
+/// flintmax. Native wide ranges use rejection sampling or full-width words.
 pub(crate) fn generate_integer_offsets(
     turn: &mut RandomTurn,
     span: u128,
@@ -278,19 +275,7 @@ pub(crate) fn fill_integer_offsets(
     }
     with_rng_state_mut(turn, label, !offsets.is_empty() && span != 1, |state| {
         for slot in offsets {
-            *slot = if span == 1 {
-                0
-            } else if span == (1_u128 << 64) {
-                next_u64_state(&mut state.state)
-            } else {
-                let span = span as u64;
-                loop {
-                    let word = next_u64_state(&mut state.state);
-                    if let Some(offset) = unbiased_offset_from_word(word, span) {
-                        break offset;
-                    }
-                }
-            };
+            *slot = integer_offset(&mut state.state, span);
         }
     })?;
     Ok(())
@@ -364,24 +349,54 @@ fn generate_integer_offsets_from_state(
     len: usize,
     out: &mut Vec<u64>,
 ) {
-    if span == 1 {
-        out.resize(len, 0);
-        return;
-    }
-    if span == (1_u128 << 64) {
-        for _ in 0..len {
-            out.push(next_u64_state(state));
-        }
-        return;
-    }
+    out.extend((0..len).map(|_| integer_offset(state, span)));
+}
 
-    let span = span as u64;
-    while out.len() < len {
-        let word = next_u64_state(state);
-        if let Some(offset) = unbiased_offset_from_word(word, span) {
-            out.push(offset);
+fn integer_offset(state: &mut RandomState, span: u128) -> u64 {
+    if span == 1 {
+        return 0;
+    }
+    // A Twister integer within flintmax consumes the same pair as rand.
+    // Wider native ranges require all source bits to reach every integer.
+    if span <= (1_u128 << 53) && matches!(state, RandomState::Mt(_)) {
+        return (next_uniform_state(state) * span as f64) as u64;
+    }
+    if span == 1_u128 << 64 {
+        return next_u64_state(state);
+    }
+    loop {
+        if let Some(offset) = unbiased_offset_from_word(next_u64_state(state), span as u64) {
+            return offset;
         }
     }
+}
+
+/// The one-argument Twister permutation ranks n uniforms. The separate
+/// two-argument form keeps the shrinking shuffle, including when k equals n.
+pub(crate) fn ranked_permutation(
+    turn: &mut RandomTurn,
+    values: &mut [f64],
+    indices: &mut [u64],
+) -> BuiltinResult<bool> {
+    debug_assert_eq!(values.len(), indices.len());
+    with_rng_state_mut(turn, "randperm", !values.is_empty(), |state| {
+        if !matches!(state.state, RandomState::Mt(_)) {
+            return false;
+        }
+        for (i, value) in values.iter_mut().enumerate() {
+            *value = next_uniform_state(&mut state.state);
+            indices[i] = i as u64;
+        }
+        indices.sort_unstable_by(|&a, &b| {
+            values[a as usize]
+                .total_cmp(&values[b as usize])
+                .then(a.cmp(&b))
+        });
+        for (value, &index) in values.iter_mut().zip(indices.iter()) {
+            *value = (index + 1) as f64;
+        }
+        true
+    })
 }
 
 fn unbiased_offset_from_word(word: u64, span: u64) -> Option<u64> {

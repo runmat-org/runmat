@@ -158,7 +158,10 @@ pub(crate) fn lower_expr_with_replacements(
                 .is_some_and(|callee| is_bound_operand(ctx, callee));
             for arg in &call.args {
                 let mut preparation = Vec::new();
-                let lowered = lower_call_arg(ctx, arg, &mut preparation, await_replacements)?;
+                let lowered = match exact_integer_argument(call) {
+                    Some(exact) => exact,
+                    None => lower_call_arg(ctx, arg, &mut preparation, await_replacements)?,
+                };
                 if !preparation.is_empty() {
                     if pending_callee {
                         let (Some(callee), HirCallableRef::DynamicExpr(source)) =
@@ -754,6 +757,48 @@ fn lower_parallel_intrinsic(
         }
     };
     Ok(value)
+}
+
+/// Decimal scalar arguments to the 64-bit constructors retain their digits.
+/// Ordinary numeric expressions and matrix literals still evaluate as double.
+fn exact_integer_argument(call: &runmat_hir::HirCall) -> Option<MirCallArg> {
+    let HirCallableRef::Builtin(id) = &call.callee else {
+        return None;
+    };
+    let [arg] = call.args.as_slice() else {
+        return None;
+    };
+    let (class, suffix) = match id.0.as_str() {
+        "int64" => (runmat_types::IntegerClass::Int64, "s64"),
+        "uint64" => (runmat_types::IntegerClass::UInt64, "u64"),
+        _ => return None,
+    };
+    let (literal, negative) = match &arg.kind {
+        HirExprKind::Unary(runmat_hir::OperatorKind::UnaryMinus, inner) => (&inner.kind, true),
+        HirExprKind::Unary(runmat_hir::OperatorKind::UnaryPlus, inner) => (&inner.kind, false),
+        other => (other, false),
+    };
+    let HirExprKind::Number(text) = literal else {
+        return None;
+    };
+    if text.len() < 16 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let magnitude = text.parse::<u64>().ok()?;
+    if runmat_types::integer_magnitude_is_exact_binary64(magnitude) {
+        return None;
+    }
+    let (lo, hi) = class.range();
+    let signed = if negative {
+        -i128::from(magnitude)
+    } else {
+        i128::from(magnitude)
+    };
+    let bits = signed.clamp(lo, hi) as u64;
+    let value = runmat_types::IntegerLiteral::parse(&format!("0x{bits:x}{suffix}")).ok()?;
+    Some(MirCallArg::Single(MirOperand::Constant(
+        MirConstant::IntegerLiteral(value),
+    )))
 }
 
 pub(super) fn lower_call_arg(
