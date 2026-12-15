@@ -567,6 +567,7 @@ impl SelectedClassProjection {
             classes.insert(
                 name.clone(),
                 runmat_value::SelectedReceiverClassDeclaration {
+                    inferior_classes: selected.parent.inferior_classes.clone(),
                     display: selected.display,
                     is_sealed: self.sealed.contains(name),
                     constructor,
@@ -592,6 +593,7 @@ impl SelectedClassProjection {
                             (
                                 name.clone(),
                                 runmat_value::SelectedReceiverPropertyDeclaration {
+transient_default: if property.display.is_some_and(|d| d.is_transient) { property.default_value.as_ref().and_then(runmat_value::SelectedReceiverConstant::from_initializer) } else { None },
                                     display: property.display,
                                     is_static: property.is_static,
                                     is_constant: property.is_constant,

@@ -39,13 +39,28 @@ fn admit_supported_defaults(
     Ok(())
 }
 
-fn native_default_value(literal: &runmat_native_codegen::NativeClassDefaultLiteral) -> Value {
+fn native_default_value(
+    literal: &runmat_native_codegen::NativeClassDefaultLiteral,
+) -> Result<Value, runmat_runtime::RuntimeError> {
     use runmat_native_codegen::NativeClassDefaultLiteral as Literal;
     use runmat_runtime::class_registry::default_literal::{
         default_cell_value, default_matrix_value,
     };
-    let elements = |elements: &[Literal]| elements.iter().map(native_default_value).collect();
-    match literal {
+    let elements = |elements: &[Literal]| {
+        elements
+            .iter()
+            .map(native_default_value)
+            .collect::<Result<Vec<_>, _>>()
+    };
+    Ok(match literal {
+        Literal::EmptyMap => runmat_runtime::builtins::containers::map::empty_map_default()?,
+        Literal::Struct(fields) => {
+            let fields = fields
+                .iter()
+                .map(|(k, v)| native_default_value(v).map(|v| (k.clone(), v)))
+                .collect::<Result<Vec<_>, _>>()?;
+            Value::Struct(runmat_value::StructValue::from_fields_unbounded(fields))
+        }
         Literal::Num(value) => Value::Num(*value),
         Literal::Int(value) => Value::Int(IntValue::from(value)),
         Literal::Bool(value) => Value::Bool(*value),
@@ -55,15 +70,15 @@ fn native_default_value(literal: &runmat_native_codegen::NativeClassDefaultLiter
             rows,
             cols,
             elements: items,
-        } => default_matrix_value(*rows, *cols, elements(items))
-            .expect("compiler folds class default arrays with a consistent shape"),
+        } => default_matrix_value(*rows, *cols, elements(items)?)
+            .map_err(|message| runmat_runtime::build_runtime_error(message).build())?,
         Literal::Cell {
             rows,
             cols,
             elements: items,
-        } => default_cell_value(*rows, *cols, elements(items))
-            .expect("compiler folds class default cells with a consistent shape"),
-    }
+        } => default_cell_value(*rows, *cols, elements(items)?)
+            .map_err(|message| runmat_runtime::build_runtime_error(message).build())?,
+    })
 }
 
 fn registration(
@@ -72,13 +87,18 @@ fn registration(
 ) -> Result<CheckedClassRegistration<DirectSuperclasses>, Box<runmat_runtime::RuntimeError>> {
     let mut properties = HashMap::new();
     for (declaration_index, property) in class.properties.iter().enumerate() {
-        let default_value = property.default_literal.as_ref().map(native_default_value);
+        let default_value = property
+            .default_literal
+            .as_ref()
+            .map(native_default_value)
+            .transpose()?;
         let attributes = &property.attributes;
         if properties
             .insert(
                 property.name.clone(),
                 RuntimeProperty {
                     display: Some(runmat_types::PropertyDisplayFacts {
+                        is_transient: attributes.is_transient,
                         declaration_index,
                         is_hidden: Some(attributes.is_hidden),
                         is_abstract: property.is_abstract,

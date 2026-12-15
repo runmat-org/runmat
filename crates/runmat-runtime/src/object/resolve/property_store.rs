@@ -7,7 +7,7 @@ use runmat_value::{HandleRef, ObjectInstance};
 
 enum Store {
     Stored,
-    Dependent,
+    Setter,
 }
 
 fn admit(
@@ -75,19 +75,25 @@ fn admit(
                 &format!("Property '{field}' is private"),
             ));
         }
-        if property.is_dependent {
-            let setter = crate::object_property_setter_name(field);
-            if selected.as_ref().map_or_else(
-                || {
-                    crate::class_registry::lookup_method(obj.class_name(), &setter.as_str().into())
-                        .is_some()
-                },
-                |projection| {
-                    projection.receiver_declares_method(obj.class_name(), &setter.as_str().into())
-                },
-            ) {
-                return Ok(Store::Dependent);
+        let setter =
+            runmat_types::MethodName::from(crate::object_property_setter_name(field).as_str());
+        let has_setter = match &selected {
+            Some(projection) => projection.receiver_declares_method(obj.class_name(), &setter),
+            None => crate::class_registry::lookup_method(obj.class_name(), &setter).is_some(),
+        };
+        if has_setter {
+            // The declaring setter writes its own backing slot directly. Other
+            // methods, including setters of different properties, still dispatch.
+            let access = caller.protocol_access();
+            if !property.is_dependent
+                && access.caller_class.as_ref() == Some(&owner)
+                && access.caller_method.as_ref() == Some(&setter)
+            {
+                return Ok(Store::Stored);
             }
+            return Ok(Store::Setter);
+        }
+        if property.is_dependent {
             return Err(mex(
                 IDENT_PROPERTY_READ_ONLY,
                 &format!("Dependent property '{field}' has no set method"),
@@ -135,7 +141,7 @@ pub(super) async fn store_value(
     on_write: &mut impl FnMut(&Value, &Value),
 ) -> Result<RootedValue, RuntimeError> {
     match admit(context, &obj, &field, caller)? {
-        Store::Dependent => {
+        Store::Setter => {
             let outputs = match context {
                 Some(context) => {
                     crate::object::dispatch::call_object_property_setter_with_outputs_in_context(
@@ -277,7 +283,7 @@ pub(super) async fn store_handle(
     })
     .map_err(|_| invalid_handle())??;
     match action {
-        Store::Dependent => {
+        Store::Setter => {
             // Existing rooted-sequence owner keeps receiver and RHS managed
             // references live through callback suspension and reentrant GC.
             let roots = crate::execution::RootedValueSequence::new(

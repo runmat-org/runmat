@@ -32,6 +32,7 @@ pub struct ClassRegistration {
     display: Option<runmat_types::DisplayAttributeFacts>,
     name: runmat_types::ClassIdentity,
     super_class: Option<runmat_types::ClassIdentity>,
+    inferior_classes: Vec<runmat_types::ClassIdentity>,
     direct_superclasses: Option<crate::bytecode::instr::BytecodeDirectSuperclasses>,
     is_sealed: bool,
     is_abstract: bool,
@@ -47,6 +48,7 @@ impl ClassRegistration {
             display: self.display,
             name: self.name,
             super_class: self.super_class,
+            inferior_classes: self.inferior_classes,
             direct_superclasses: self.direct_superclasses,
             is_sealed: self.is_sealed,
             is_abstract: self.is_abstract,
@@ -275,6 +277,7 @@ fn hir_class_registrations_for_source(
                         })
                         .map(|candidate| property_default_literal(&candidate.literal));
                     BytecodeClassProperty {
+                        is_transient: attributes.is_transient,
                         name: name.clone(),
                         is_hidden: property.declared_hidden(),
                         is_abstract: property.declared_abstract(),
@@ -321,6 +324,16 @@ fn hir_class_registrations_for_source(
                 display: Some(class.declaration.display_declaration().attributes()),
                 name,
                 super_class,
+                inferior_classes: class
+                    .declaration
+                    .declared_attributes
+                    .iter()
+                    .filter(|attr| attr.name.eq_ignore_ascii_case("InferiorClasses"))
+                    .filter_map(|attr| attr.value.as_deref())
+                    .flat_map(|value| value.split([',', ';', '{', '}']))
+                    .filter_map(|item| item.trim().strip_prefix('?'))
+                    .filter_map(|item| runmat_types::ClassIdentity::new(item.trim()).ok())
+                    .collect(),
                 direct_superclasses: class
                     .declaration
                     .inheritance
@@ -349,6 +362,13 @@ fn property_default_literal(
     use runmat_mir::MirClassDefaultLiteral as Mir;
     let elements = |elements: &[Mir]| elements.iter().map(property_default_literal).collect();
     match literal {
+        Mir::Struct(fields) => PropertyDefaultLiteral::Struct(
+            fields
+                .iter()
+                .map(|(key, v)| (key.clone(), property_default_literal(v)))
+                .collect(),
+        ),
+        Mir::EmptyMap => PropertyDefaultLiteral::EmptyMap,
         Mir::Num(value) => PropertyDefaultLiteral::Num(*value),
         Mir::Int(value) => PropertyDefaultLiteral::Int(runmat_value::IntValue::from(value)),
         Mir::Bool(value) => PropertyDefaultLiteral::Bool(*value),
@@ -5615,6 +5635,7 @@ end
                     .unwrap()
                     .unwrap(),
             )
+            .unwrap()
         };
         let runtime = runmat_runtime::context::RuntimeContext::new(std::rc::Rc::new(
             runmat_runtime::execution::RuntimeExecutionService::new(),
@@ -5695,6 +5716,7 @@ end
                     .expect("checked class instruction")
                     .expect("class instruction"),
             )
+            .unwrap()
         };
         let (_, constant_instruction) = project(concat!(
             "classdef ConstantDisplaySource\n properties (Constant)\n",
@@ -5876,6 +5898,7 @@ end
                     .unwrap()
                     .display,
                 Some(runmat_types::PropertyDisplayFacts {
+                    is_transient: false,
                     declaration_index,
                     is_hidden: Some(false),
                     is_abstract: Some(false),
@@ -5941,6 +5964,7 @@ end
                 .unwrap()
                 .display,
             Some(runmat_types::PropertyDisplayFacts {
+                is_transient: false,
                 declaration_index: 0,
                 is_hidden: Some(false),
                 is_abstract: Some(false),

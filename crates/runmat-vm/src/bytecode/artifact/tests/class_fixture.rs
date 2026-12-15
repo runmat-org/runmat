@@ -8,10 +8,12 @@ pub(super) fn class_script(hidden: Option<bool>) -> Bytecode {
                 display: None,
                 name: "ClassDisplayWireFixture".into(),
                 super_class: None,
+                inferior_classes: Vec::new(),
                 direct_superclasses: None,
                 is_sealed: false,
                 is_abstract: false,
                 properties: vec![crate::bytecode::instr::BytecodeClassProperty {
+                    is_transient: false,
                     name: "Value".into(),
                     is_hidden: hidden,
                     is_abstract: None,
