@@ -495,7 +495,7 @@ pub(in crate::builtins::table) fn detected_options_from_rows(
     };
 
     let column_count = import_column_count(&data_rows, &data_variable_names, options)?;
-    let data_names = import_variable_names(data_variable_names, column_count, options);
+    let data_names = import_variable_names(data_variable_names, column_count, options)?;
     let names = if let Some(row_name_header) = row_name_header {
         let mut names = Vec::with_capacity(data_names.len() + 1);
         names.push(row_name_header);

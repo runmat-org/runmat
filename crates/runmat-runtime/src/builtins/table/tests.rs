@@ -1090,6 +1090,12 @@ fn readtable_preserves_variable_names_when_requested() {
         Value::Tensor(tensor) => assert_eq!(tensor.materialize_f64(), vec![100.0]),
         other => panic!("expected numeric column, got {other:?}"),
     }
+    fs::write(&path, "id,città\n1,2\n").unwrap();
+    let normalized = object(read_table(&path, vec![]));
+    assert_eq!(
+        table_variable_names_from_object(&normalized).unwrap(),
+        vec!["id", "citt_"]
+    );
     let _ = fs::remove_file(&path);
 }
 
