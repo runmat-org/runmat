@@ -19,7 +19,7 @@ fn into_required_regex_text(
 use runmat_value::{IntValue, IntegerStorage, Tensor};
 use std::sync::Arc;
 
-use regex::{Captures, Regex, RegexBuilder};
+use fancy_regex::{Captures, Regex, RegexBuilder};
 #[cfg(test)]
 use runmat_builtins::REGEXPREP_DESCRIPTOR;
 use runmat_builtins::REGEXPREP_EXPLICIT_GPU_EXTENSION;
@@ -126,7 +126,7 @@ async fn regexprep_builtin(
         let mut current = original.to_owned();
         if let Some(sequence) = plan.get(idx) {
             for compiled in sequence {
-                current = compiled.apply(&current, &options);
+                current = compiled.apply(&current, &options)?;
             }
         }
         results.push(StringElement::text(current));
@@ -658,7 +658,7 @@ impl CompiledReplacement {
         Ok(Self { regex, template })
     }
 
-    fn apply(&self, text: &str, options: &RegexprepOptions) -> String {
+    fn apply(&self, text: &str, options: &RegexprepOptions) -> BuiltinResult<String> {
         replace_with_policy(text, &self.regex, &self.template, options)
     }
 }
@@ -796,12 +796,13 @@ fn replace_with_policy(
     regex: &Regex,
     template: &ReplacementTemplate,
     options: &RegexprepOptions,
-) -> String {
+) -> BuiltinResult<String> {
     let mut output = String::new();
     let mut last = 0usize;
     let mut replaced = 0usize;
     let mut occurrence = 0usize;
     for caps in regex.captures_iter(text) {
+        let caps = caps.map_err(|e| runtime_error_for(format!("regexprep: {e}")))?;
         let mat = match caps.get(0) {
             Some(m) => m,
             None => continue,
@@ -823,10 +824,10 @@ fn replace_with_policy(
         }
     }
     if replaced == 0 {
-        return text.to_string();
+        return Ok(text.to_string());
     }
     output.push_str(&text[last..]);
-    output
+    Ok(output)
 }
 
 fn reconstruct_output(
@@ -1112,6 +1113,16 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn regexprep_basic_replacement() {
+        assert_eq!(
+            run_regexprep(
+                Value::string("a1 b2"),
+                Value::string(r"(?<=a)\d"),
+                Value::string("X"),
+                vec![]
+            )
+            .unwrap(),
+            Value::string("aX b2")
+        );
         assert_eq!(
             run_regexprep(
                 Value::string("abc"),
