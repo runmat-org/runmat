@@ -102,6 +102,18 @@ fn selected(
     Ok(Value::SparseTensor(result))
 }
 
+/// Select a column-major block for an array builtin without turning a
+/// singleton sparse slice into a dense scalar.
+pub(crate) fn sparse_block(
+    context: Option<&RuntimeContext>,
+    source: &SparseTensor,
+    rows: usize,
+    cols: usize,
+    indices: impl ExactSizeIterator<Item = usize> + Clone,
+) -> Result<Value, RuntimeError> {
+    selected(context, source, rows, cols, indices, Zeros::ExactComponents)
+}
+
 pub(super) fn from_plan(
     context: Option<&RuntimeContext>,
     source: &SparseTensor,
@@ -115,13 +127,12 @@ pub(super) fn from_plan(
     } else {
         sparse_output_shape(plan)?
     };
-    selected(
+    sparse_block(
         context,
         source,
         rows,
         cols,
         plan.indices.iter().map(|&index| index as usize),
-        Zeros::ExactComponents,
     )
 }
 

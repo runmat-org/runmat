@@ -24,7 +24,7 @@ pub(super) fn convert(
 ) -> crate::BuiltinResult<Value> {
     match input::classify(value) {
         input::Input::Numeric(array) => numeric::convert(array, dimensions),
-        input::Input::Sparse(array) => sparse::convert(array, dimensions),
+        input::Input::Sparse(array) => sparse::convert(array, dimensions, runtime),
         input::Input::Complex(array) => complex::convert(array, dimensions),
         input::Input::Logical(array) => values::logical(array, dimensions),
         input::Input::String(array) => values::strings(array, dimensions, runtime),
