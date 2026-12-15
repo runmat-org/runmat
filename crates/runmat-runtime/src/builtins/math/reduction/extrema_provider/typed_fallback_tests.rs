@@ -443,7 +443,10 @@ fn resident_single_with_double_scalar_retains_single_class() {
                 futures::executor::block_on(crate::call_builtin_async(name, &args)).unwrap();
             assert_eq!(
                 output,
-                Value::Tensor(runmat_value::Tensor::from_f32(vec![expected], vec![1, 1]).unwrap())
+                Value::Tensor(
+                    runmat_value::Tensor::from_f32(vec![expected], input.handle.shape().to_vec())
+                        .unwrap()
+                )
             );
         }
         input.handle.allocation_lease().validate_live().unwrap();

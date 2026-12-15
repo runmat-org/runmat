@@ -46,7 +46,9 @@ pub(super) fn pair_contract(
             scalar_double(right),
         )?;
         NumericElementType::from(runmat_accelerate_api::IntegerElementType::from(class))
-    } else if a == NumericElementType::F32 && b == NumericElementType::F32 {
+    } else if (a == NumericElementType::F32 && b == NumericElementType::F32)
+        || (!complex && (a == NumericElementType::F32 || b == NumericElementType::F32))
+    {
         NumericElementType::F32
     } else {
         NumericElementType::F64

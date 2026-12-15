@@ -972,7 +972,7 @@ fn reduce_tensor_median_dim(
             nan_mode,
             f64::NAN,
             f64::is_nan,
-            2.0,
+            f64::midpoint,
             runmat_value::NumericStorage::F64,
         ),
         runmat_value::NumericStorage::F32(values) => reduce_floating_tensor_median_dim(
@@ -984,7 +984,7 @@ fn reduce_tensor_median_dim(
             nan_mode,
             f32::NAN,
             f32::is_nan,
-            2.0,
+            f32::midpoint,
             runmat_value::NumericStorage::F32,
         ),
         _ => unreachable!("integer storage handled before floating median"),
@@ -1001,11 +1001,11 @@ fn reduce_floating_tensor_median_dim<T>(
     nan_mode: ReductionNaN,
     nan: T,
     is_nan: fn(T) -> bool,
-    two: T,
+    midpoint: fn(T, T) -> T,
     wrap: fn(Vec<T>) -> runmat_value::NumericStorage,
 ) -> BuiltinResult<Tensor>
 where
-    T: Copy + PartialOrd + std::ops::Add<Output = T> + std::ops::Div<Output = T>,
+    T: Copy + PartialOrd,
 {
     let dim_index = dim - 1;
     let stride_before = dim_product(&input_shape[..dim_index]);
@@ -1045,7 +1045,7 @@ where
             output[out_idx] = if slice.len() % 2 == 1 {
                 slice[middle]
             } else {
-                (slice[middle - 1] + slice[middle]) / two
+                midpoint(slice[middle - 1], slice[middle])
             };
         }
     }
