@@ -645,6 +645,18 @@ fn format_string(
     width: Option<isize>,
     precision: Option<isize>,
 ) -> BuiltinResult<String> {
+    if let Value::Num(n) = &value {
+        if n.is_finite() && n.fract() != 0. {
+            return format_float(
+                *n,
+                FloatStyle::ExponentLower,
+                flags,
+                width,
+                precision,
+                flags.alternate,
+            );
+        }
+    }
     let mut text = value_to_string(&value)?;
     if let Some(p) = precision {
         if p >= 0 {

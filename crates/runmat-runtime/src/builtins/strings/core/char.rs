@@ -97,6 +97,12 @@ async fn char_builtin(rest: crate::call::BuiltinArguments) -> crate::BuiltinResu
             return Ok(Value::CharArray(array));
         }
     }
+    // Preserve each string column as a page. Rows within each page
+    // use the existing padded UTF-16 row layout.
+    let pages = match rest.first() {
+        Some(Value::StringArray(sa)) if rest.len() == 1 => sa.cols(),
+        _ => 1,
+    };
     let mut rows: Vec<Vec<Utf16CodeUnit>> = Vec::new();
     let mut max_width = 0usize;
 
@@ -144,7 +150,12 @@ async fn char_builtin(rest: crate::call::BuiltinArguments) -> crate::BuiltinResu
         }
     }
 
-    let array = CharArray::from_code_units(data, total_rows, cols)
+    let shape = if pages > 1 {
+        vec![total_rows / pages, cols, pages]
+    } else {
+        vec![total_rows, cols]
+    };
+    let array = CharArray::from_code_units_with_shape(data, shape)
         .map_err(|_| char_error(&CHAR_ERROR_INTERNAL))?;
     Ok(Value::CharArray(array))
 }
@@ -860,6 +871,17 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn char_string_array_column_major_order() {
+        let strings =
+            StringArray::new(vec!["aa".to_owned(), "abc".to_owned()], vec![1, 2]).unwrap();
+        let Value::CharArray(chars) = char_builtin(vec![Value::StringArray(strings)]).unwrap()
+        else {
+            panic!("expected characters")
+        };
+        assert_eq!(chars.shape(), &[1, 3, 2]);
+        assert_eq!(
+            chars.data(),
+            runmat_value::encode_utf16_code_units("aa abc")
+        );
         let data = vec![
             "c0r0".to_string(),
             "c0r1".to_string(),
@@ -870,8 +892,7 @@ pub(crate) mod tests {
         let result = char_builtin(vec![Value::StringArray(sa)]).expect("char");
         match result {
             Value::CharArray(ca) => {
-                assert_eq!(ca.rows, 4);
-                assert_eq!(ca.cols, 4);
+                assert_eq!(ca.shape(), &[2, 4, 2]);
                 assert_eq!(
                     ca.data(),
                     runmat_value::encode_utf16_code_units("c0r0c0r1c1r0c1r1")

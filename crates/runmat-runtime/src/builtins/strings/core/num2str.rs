@@ -142,7 +142,7 @@ async fn num2str_builtin(
     };
     let early_owner = if resident_control { capture()? } else { None };
     // Parse and validate controls before downloading a resident data operand.
-    let options = parse_options_validated(rest).await.map_err(|mut error| {
+    let mut options = parse_options_validated(rest).await.map_err(|mut error| {
         if resident_control {
             error.gpu_gather_retry = GpuGatherRetry::Never;
         }
@@ -182,6 +182,16 @@ async fn num2str_builtin(
     } else {
         gathered
     };
+    if let FormatSpec::Custom(custom) = &mut options.spec {
+        let scalar = match &gathered {
+            Value::Tensor(t) => t.len() == 1,
+            Value::Num(_) | Value::Int(_) | Value::Bool(_) => true,
+            _ => false,
+        };
+        if scalar && !custom.zero_pad && !custom.left_align {
+            custom.width = None;
+        }
+    }
     if let Some(owner) = original_owner {
         let runtime = runtime.as_ref().expect("managed owner has runtime");
         owner
@@ -219,8 +229,17 @@ struct FormatOptions {
     decimal: char,
 }
 
+fn default_digits(value: f64) -> usize {
+    if !value.is_finite() || value.fract() == 0.0 {
+        DEFAULT_PRECISION
+    } else {
+        (5 + value.abs().log10().floor().max(0.) as usize).min(DEFAULT_PRECISION)
+    }
+}
+
 #[derive(Clone)]
 enum FormatSpec {
+    Auto,
     General { digits: usize },
     Custom(CustomFormat),
 }
@@ -310,17 +329,13 @@ async fn parse_options_validated(
 ) -> BuiltinResult<FormatOptions> {
     if args.is_empty() {
         return Ok(FormatOptions {
-            spec: FormatSpec::General {
-                digits: DEFAULT_PRECISION,
-            },
+            spec: FormatSpec::Auto,
             decimal: '.',
         });
     }
 
     let mut iter = args.into_iter();
-    let mut spec = FormatSpec::General {
-        digits: DEFAULT_PRECISION,
-    };
+    let mut spec = FormatSpec::Auto;
     let mut decimal = '.';
 
     if let Some(first) = iter.next() {
@@ -811,6 +826,13 @@ fn format_real_matrix(
         }
     }
 
+    if matches!(options.spec, FormatSpec::Auto)
+        && data.iter().any(|x| x.is_finite() && x.fract() != 0.)
+    {
+        for width in col_widths.iter_mut().skip(1) {
+            *width = (*width).max(11);
+        }
+    }
     let rows_str = assemble_rows(entries, col_widths);
     rows_to_char_array(rows_str)
 }
@@ -1075,6 +1097,7 @@ fn rows_to_char_array(rows: Vec<String>) -> BuiltinResult<CharArray> {
 
 fn format_real(value: f64, spec: &FormatSpec, decimal: char) -> String {
     let text = match spec {
+        FormatSpec::Auto => format_general(value, default_digits(value), false),
         FormatSpec::General { digits } => format_general(value, *digits, false),
         FormatSpec::Custom(custom) => format_custom(value, custom),
     };
@@ -1086,6 +1109,7 @@ fn format_integer(value: String, spec: &FormatSpec, decimal: char) -> String {
         .strip_prefix('-')
         .map_or((false, value.as_str()), |digits| (true, digits));
     let text = match spec {
+        FormatSpec::Auto => format_integer_general(negative, digits, DEFAULT_PRECISION, false),
         FormatSpec::General { digits: precision } => {
             format_integer_general(negative, digits, *precision, false)
         }
@@ -1634,6 +1658,28 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn num2str_scalar_default_precision() {
+        for (input, options, expected) in [
+            (
+                Value::Tensor(Tensor::from_f32(vec![0.1], vec![1, 1]).unwrap()),
+                vec![],
+                "0.1",
+            ),
+            (
+                Value::Num(std::f64::consts::PI),
+                vec![Value::from("%10.4f")],
+                "3.1416",
+            ),
+            (
+                Value::Tensor(Tensor::new(vec![1.5, 2.], vec![1, 2]).unwrap()),
+                vec![],
+                "1.5           2",
+            ),
+        ] {
+            assert_eq!(
+                num2str_builtin(input, options).unwrap(),
+                Value::CharArray(CharArray::new_row(expected))
+            );
+        }
         let value = Value::Num(std::f64::consts::PI);
         let out = num2str_builtin(value, Vec::new()).expect("num2str");
         match out {
@@ -1641,7 +1687,7 @@ pub(crate) mod tests {
                 let text: String =
                     runmat_value::decode_utf16_code_units(ca.data()).expect("valid text fixture");
                 assert_eq!(ca.rows, 1);
-                assert!(text.starts_with("3.1415926535897"));
+                assert_eq!(text, "3.1416");
             }
             other => panic!("expected char array, got {other:?}"),
         }

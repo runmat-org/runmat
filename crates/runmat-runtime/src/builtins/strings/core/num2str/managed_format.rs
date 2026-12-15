@@ -164,6 +164,7 @@ pub(super) fn real(
 ) -> Result<()> {
     output.clear();
     match &options.spec {
+        FormatSpec::Auto => general(value, super::default_digits(value), false, output),
         FormatSpec::General { digits } => general(value, *digits, false, output),
         FormatSpec::Custom(format) => custom(value, format, output),
     }
@@ -222,6 +223,8 @@ pub(super) fn integer(
         .strip_prefix('-')
         .map_or((false, raw), |digits| (true, digits));
     match &options.spec {
+        FormatSpec::Auto if digits.len() <= DEFAULT_PRECISION => output.append(raw)?,
+        FormatSpec::Auto => integer_exponent(negative, digits, DEFAULT_PRECISION, false, output)?,
         FormatSpec::General { digits: precision } => {
             if digits.len() <= (*precision).max(1) {
                 if negative {
