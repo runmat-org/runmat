@@ -369,6 +369,13 @@ fn logical_selector_shape(base: &ShapeFact, selector: &ShapeFact) -> ShapeFact {
     let (Some(source), Some(mask)) = (exact(base), exact(selector)) else {
         return ShapeFact::Unknown;
     };
+    if source == [0, 0] && mask == [0, 0] {
+        return base.clone();
+    }
+    if source.iter().all(|&n| n == 1) && mask.iter().all(|&n| n == 1) {
+        // Scalar false and true select 0x0 and 1x1 respectively.
+        return ShapeFact::Ranked { rank: 2 };
+    }
     ShapeFact::from(
         if crate::geometry::logical_linear_source_is_row(&source, &mask) {
             vec![Some(1), None]

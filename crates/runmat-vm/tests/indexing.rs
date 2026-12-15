@@ -81,8 +81,8 @@ fn logical_mask_indexing() {
     let vars = execute_source("A=[1,2;3,4]; idx=logical([1,0,1,0]); v=A(idx);").unwrap();
     // MATLAB uses column-major linearization: A(:) = [1;3;2;4], mask [1 0 1 0] selects [1,2]
     if let Value::Tensor(v) = &vars[2] {
-        // MATLAB logical linear indexing returns a column vector.
-        assert_eq!(v.shape(), vec![2, 1]);
+        // The logical row supplies the orientation on a matrix.
+        assert_eq!(v.shape(), vec![1, 2]);
         assert_eq!(v.materialize_f64(), vec![1.0, 2.0]);
     } else {
         panic!("v");
@@ -130,10 +130,10 @@ fn logical_mask_linear_indexing_matrix_mask_returns_column() {
 }
 
 #[test]
-fn logical_mask_linear_indexing_all_false_returns_empty_column() {
+fn logical_mask_linear_indexing_all_false_returns_empty_row() {
     let vars = execute_source("A=[1,2;3,4]; idx=logical([0,0,0,0]); v=A(idx);").unwrap();
     if let Value::Tensor(v) = &vars[2] {
-        assert_eq!(v.shape(), vec![0, 1]);
+        assert_eq!(v.shape(), vec![1, 0]);
         assert!(v.materialize_f64().is_empty());
     } else {
         panic!("v");

@@ -188,9 +188,18 @@ pub async fn evaluate_in_context(
                             &value,
                         )?;
                         route.confirm_intrinsic_host(context, operator);
+                        let result = match (&value, result) {
+                            (Value::Num(x), Value::Num(_)) => Value::Num(-*x),
+                            (_, result) => result,
+                        };
                         return RootedValue::in_optional_context(result, Some(context));
                     }
                 }
+            }
+            // IEEE negation toggles even a NaN's sign bit. Multiplication
+            // by -1 may propagate the original NaN unchanged.
+            if let Value::Num(x) = value {
+                return RootedValue::in_optional_context(Value::Num(-x), context);
             }
             multiply_by_scalar(context, value, -1.0).await
         }

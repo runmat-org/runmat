@@ -325,7 +325,12 @@ enum ModeTies {
 impl ModeEvaluation {
     fn empty(output_shape: Vec<usize>, output_class: OutputClass) -> BuiltinResult<Self> {
         let len = tensor::element_count(&output_shape);
-        let values = Tensor::new(vec![f64::NAN; len], output_shape.clone())
+        let fill = if matches!(output_class, OutputClass::Logical) {
+            0.0
+        } else {
+            f64::NAN
+        };
+        let values = Tensor::new(vec![fill; len], output_shape.clone())
             .map_err(|e| mode_internal_error(format!("mode: {e}")))?;
         let freq = Tensor::new(vec![0.0; len], output_shape.clone())
             .map_err(|e| mode_internal_error(format!("mode: {e}")))?;
@@ -1915,7 +1920,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn mode_empty_input_returns_nan_frequency_zero() {
+    fn mode_empty_input_preserves_logical_and_has_zero_frequency() {
+        let logical = LogicalArray::new(Vec::new(), vec![0, 0]).unwrap();
+        let values = mode_outputs(Value::LogicalArray(logical), Vec::new(), 2).unwrap();
+        assert_eq!(values[0], Value::Bool(false));
+        assert_eq!(values[1], Value::Num(0.0));
         let tensor = Tensor::new(Vec::new(), vec![0, 1]).unwrap();
         let outputs = mode_outputs(Value::Tensor(tensor), Vec::new(), 2).expect("mode");
         match &outputs[0] {
