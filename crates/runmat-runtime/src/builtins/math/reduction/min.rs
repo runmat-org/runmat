@@ -596,7 +596,11 @@ async fn reduction_min_gpu(
     args: &ReductionArgs,
     demand: super::extrema_provider::ExtremaDemand,
 ) -> BuiltinResult<Option<super::extrema_provider::ExtremaResult>> {
-    if args.nan_mode == ReductionNaN::Omit {
+    // The provider propagates NaNs. Integer reductions have identical
+    // semantics in both modes and can retain their resident storage.
+    if args.nan_mode == ReductionNaN::Omit
+        && runmat_accelerate_api::handle_integer_type(&handle).is_none()
+    {
         log::trace!("min: gpu path disabled (nan_mode=omit)");
         return Ok(None);
     }
@@ -2624,7 +2628,8 @@ pub(crate) mod tests {
                 shape: tensor.shape(),
             };
             let handle = provider.upload(&view).expect("upload");
-            let eval_gpu = evaluate(Value::GpuTensor(handle), &[]).expect("gpu");
+            let eval_gpu =
+                evaluate(Value::GpuTensor(handle), &[Value::from("includenan")]).expect("gpu");
             let (values_gpu, indices_gpu) = eval_gpu.into_pair();
             match (&values_gpu, &indices_gpu) {
                 (Value::GpuTensor(_), Value::GpuTensor(_)) => {}

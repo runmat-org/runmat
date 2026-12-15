@@ -8,7 +8,11 @@ pub(super) async fn reduction_max_gpu(
     args: &ReductionArgs,
     demand: super::extrema_provider::ExtremaDemand,
 ) -> BuiltinResult<Option<super::extrema_provider::ExtremaResult>> {
-    if args.nan_mode == ReductionNaN::Omit {
+    // The provider propagates NaNs. Integer reductions have identical
+    // semantics in both modes and can retain their resident storage.
+    if args.nan_mode == ReductionNaN::Omit
+        && runmat_accelerate_api::handle_integer_type(&handle).is_none()
+    {
         log::trace!("max: gpu path disabled (nan_mode=omit)");
         return Ok(None);
     }
