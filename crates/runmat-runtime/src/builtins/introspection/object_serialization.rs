@@ -752,20 +752,26 @@ pub(crate) async fn restore_mat_object_element(
                     format!("selected {class}.loadobj has no admitted body"),
                 )
             })?;
-            let selected = runtime
-                .cloned()
-                .ok_or_else(|| {
-                    serialization_error(
-                        LOADOBJ_METHOD.display_name(),
-                        &SERIALIZATION_ERROR_DISPATCH,
-                        "selected loadobj requires its issuing runtime",
+            let selected = runtime.cloned().ok_or_else(|| {
+                serialization_error(
+                    LOADOBJ_METHOD.display_name(),
+                    &SERIALIZATION_ERROR_DISPATCH,
+                    "selected loadobj requires its issuing runtime",
+                )
+            })?;
+            // A static loadobj consumes the decoded payload without an instance.
+            // Invoke the exact binding from the validated class product without
+            // requesting a receiver frame for an object that does not exist yet.
+            let selected = if method.owner.is_static {
+                selected.without_selected_object_class()
+            } else {
+                selected
+                    .with_selected_object_class(std::rc::Rc::clone(facts))
+                    .with_selected_method_body(
+                        std::rc::Rc::clone(facts),
+                        std::sync::Arc::clone(&method.declaration),
                     )
-                })?
-                .with_selected_object_class(std::rc::Rc::clone(facts))
-                .with_selected_method_body(
-                    std::rc::Rc::clone(facts),
-                    std::sync::Arc::clone(&method.declaration),
-                );
+            };
             return payload
                 .with_owned_async(|value| async move {
                     let descriptor = crate::call::descriptor::CallableDescriptor::bound(
