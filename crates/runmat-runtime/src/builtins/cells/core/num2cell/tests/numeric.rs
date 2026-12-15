@@ -24,6 +24,13 @@ fn grouped_rank_one_and_nd_numeric_arrays_keep_axes_and_column_major_order() {
         Some(&IntegerStorage::U64(vec![u64::MAX, 1_u64 << 63]))
     );
 
+    let values = Tensor::new((1..=24).map(f64::from).collect(), vec![2, 3, 4]).unwrap();
+    let Value::Cell(cells) = run(Value::Tensor(values), vec![]) else {
+        panic!("expected cells")
+    };
+    for (index, value) in cells.iter_column_major().enumerate() {
+        assert_eq!(*value, Value::Num((index + 1) as f64));
+    }
     let cube = Tensor::new((1..=8).map(f64::from).collect(), vec![2, 2, 2]).unwrap();
     let dims = Tensor::new_integer(IntegerStorage::U8(vec![3, 1]), vec![1, 2]).unwrap();
     let Value::Cell(grouped) = run(Value::Tensor(cube), vec![Value::Tensor(dims)]) else {

@@ -50,7 +50,12 @@ const STRING_INPUTS_FORMAT: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-const STRING_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
+const STRING_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
+    BuiltinSignatureDescriptor {
+        label: "S = string()",
+        inputs: &[],
+        outputs: &STRING_OUTPUT_S,
+    },
     BuiltinSignatureDescriptor {
         label: "S = string(X)",
         inputs: &STRING_INPUTS_VALUE,

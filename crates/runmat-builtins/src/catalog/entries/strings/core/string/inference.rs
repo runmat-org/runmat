@@ -9,13 +9,6 @@ use runmat_types::{
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.is_empty() {
-        diagnostics.push(argument_error(
-            "RM-CATALOG-STRING-ARITY",
-            "string requires input data or a format specification",
-            0,
-        ));
-    }
     let first = request.arguments.first();
     let format_call = request.arguments.len() > 1
         && request
@@ -71,11 +64,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
             Some(input) if matches!(input.kind, ValueKindFact::Unknown) => ShapeFact::Unknown,
             Some(input) => input.shape.clone(),
-            None => ShapeFact::Unknown,
+            None => ShapeFact::from(vec![Some(1), Some(1)]),
         }
     };
     let mut output = ValueFact::proven(ValueKindFact::String, shape, StorageFact::Dense);
-    if first.is_none_or(|input| matches!(input.kind, ValueKindFact::Unknown))
+    if first.is_some_and(|input| matches!(input.kind, ValueKindFact::Unknown))
         || (request.arguments.len() > 1 && !encoding_call)
     {
         output.certainty = CertaintyFact::Dynamic(DynamicReason::RuntimeValue);
@@ -108,6 +101,10 @@ mod tests {
     }
     #[test]
     fn numeric_shape_is_preserved_and_character_rows_become_string_column() {
+        assert_eq!(
+            call(vec![], vec![]).outputs[0].shape,
+            ShapeFact::from(vec![Some(1), Some(1)])
+        );
         let numeric = ValueFact::proven(
             ValueKindFact::Logical,
             ShapeFact::from(vec![Some(2), Some(3)]),

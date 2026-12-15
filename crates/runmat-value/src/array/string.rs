@@ -196,7 +196,7 @@ impl StringArray {
         let shape = SharedShape::new_unmanaged(shape);
         while self.data.len() < count {
             self.data
-                .try_push_unbounded(StringElement::default())
+                .try_push_unbounded(StringElement::Missing)
                 .map_err(|_| "StringArray growth requires unique ordinary storage".to_string())?;
         }
         let replacement = Self::from_validated_storage(std::mem::take(&mut self.data), shape);

@@ -5,7 +5,7 @@ const SPRINTF_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Formatted character row vector output.",
+    description: "String scalar for a string format, character row for a character format.",
 }];
 
 const SPRINTF_INPUTS: [BuiltinParamDescriptor; 2] = [

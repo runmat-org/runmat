@@ -31,11 +31,17 @@ pub(crate) async fn isspace_builtin(text: Value) -> BuiltinResult<Value> {
         "isspace",
     )?;
     let text = match text {
+        Value::String(ref s) if s.as_str() == Some("") => {
+            return super::compat::logical_value(Vec::new(), vec![0, 0], "isspace")
+        }
+        Value::StringArray(ref a) if a.data().len() == 1 && a.data()[0].as_str() == Some("") => {
+            return super::compat::logical_value(Vec::new(), vec![0, 0], "isspace")
+        }
         Value::StringArray(array) if array.data().len() == 1 => {
             return crate::builtins::strings::core::classification::classify_string_element(
                 &array.data()[0],
                 "isspace",
-                |ch| ch.is_whitespace(),
+                |ch| ch.is_whitespace() && !matches!(ch, '\u{00a0}' | '\u{2007}' | '\u{202f}'),
             );
         }
         Value::StringArray(_) => return Err(invalid_string_array_error()),
@@ -45,5 +51,7 @@ pub(crate) async fn isspace_builtin(text: Value) -> BuiltinResult<Value> {
     let text = gather_if_needed_async(&text)
         .await
         .map_err(|err| map_control_flow_with_builtin(err, "isspace"))?;
-    classify_text_value(text, "isspace", |ch| ch.is_whitespace())
+    classify_text_value(text, "isspace", |ch| {
+        ch.is_whitespace() && !matches!(ch, '\u{00a0}' | '\u{2007}' | '\u{202f}')
+    })
 }

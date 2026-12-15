@@ -66,6 +66,7 @@ fn jsonencode_flow_with_context(err: RuntimeError) -> RuntimeError {
 
 #[derive(Debug, Clone)]
 struct JsonEncodeOptions {
+    active_maps: Vec<runmat_value::HandleRef>,
     pretty_print: bool,
     convert_inf_and_nan: bool,
     struct_array_layout: StructArrayLayout,
@@ -81,6 +82,7 @@ impl Default for JsonEncodeOptions {
     fn default() -> Self {
         Self {
             pretty_print: false,
+            active_maps: Vec::new(),
             convert_inf_and_nan: true,
             struct_array_layout: StructArrayLayout::DeclaredDimensions,
         }
@@ -154,6 +156,7 @@ fn encode_structure_file(
             pretty_print,
             convert_inf_and_nan,
             struct_array_layout: StructArrayLayout::StructureFile,
+            active_maps: Vec::new(),
         },
     )
 }

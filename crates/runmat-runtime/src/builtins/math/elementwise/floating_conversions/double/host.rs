@@ -109,7 +109,17 @@ use runmat_value::{
 
 pub(super) fn parse_string_double(text: &runmat_value::StringElement) -> f64 {
     text.as_str()
-        .and_then(|text| text.trim().parse::<f64>().ok())
+        .and_then(|text| {
+            let text = text.trim();
+            if let Some(magnitude) = text.strip_prefix('−') {
+                if magnitude.starts_with(['+', '-']) {
+                    return None;
+                }
+                magnitude.parse::<f64>().ok().map(|x| -x)
+            } else {
+                text.parse::<f64>().ok()
+            }
+        })
         .unwrap_or(f64::NAN)
 }
 

@@ -158,7 +158,7 @@ fn character_and_logical_scalar_assignment_grow_through_shared_plan() {
         matches!(block_on(assign_with_plan(Value::CharArray(CharArray::new_row("a")), &plan, Value::CharArray(CharArray::new_row("z")))).unwrap(), Value::CharArray(v) if v.row_string().as_deref() == Some("a\0z"))
     );
     assert!(
-        matches!(block_on(assign_with_plan(Value::String("a".into()),&plan,Value::String("z".into()))).unwrap(),Value::StringArray(value) if value.data()==["a","","z"])
+        matches!(block_on(assign_with_plan(Value::String("a".into()),&plan,Value::String("z".into()))).unwrap(),Value::StringArray(value) if value.data()[0]=="a" && value.data()[1].is_missing() && value.data()[2]=="z")
     );
     let raw = CharArray::from_code_units_with_shape(
         vec![runmat_value::Utf16CodeUnit::from_raw(0xd800)],

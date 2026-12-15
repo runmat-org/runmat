@@ -24,8 +24,8 @@ pub const MAT_HEADER_LEN: usize = 128;
 
 /// Logical flag bit in the array flags word.
 pub const FLAG_LOGICAL: u32 = 1 << 9;
-/// Complex flag bit in the array flags word.
-pub const FLAG_COMPLEX: u32 = 1 << 10;
+/// Level 5 reserves bit 10 for global variables and bit 11 for complex data.
+pub const FLAG_COMPLEX: u32 = 1 << 11;
 
 /// Representation of a MAT-file array.
 #[derive(Clone, Debug)]

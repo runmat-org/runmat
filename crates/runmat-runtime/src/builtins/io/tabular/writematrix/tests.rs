@@ -69,7 +69,7 @@ fn writematrix_writes_space_delimited_txt() {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
-fn writematrix_defaults_to_comma_for_csv() {
+fn writematrix_selects_csv_or_xlsx_by_extension() {
     let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = temp_path("csv");
     let tensor = Tensor::new(vec![1.0, 2.0, 3.0], vec![1, 3]).unwrap();
@@ -83,6 +83,21 @@ fn writematrix_defaults_to_comma_for_csv() {
 
     let contents = fs::read_to_string(&path).expect("read contents");
     assert_eq!(contents, "1,2,3\n");
+    let _ = fs::remove_file(path);
+    use calamine::{open_workbook_auto, Data, Reader};
+    let path = temp_path("xlsx");
+    let filename = Value::from(path.to_string_lossy().into_owned());
+    let data = Value::Tensor(Tensor::new(vec![1., 2., 3., 4.], vec![2, 2]).unwrap());
+    block_on(writematrix_builtin(data.clone(), vec![filename.clone()])).unwrap();
+    let original = fs::read(&path).unwrap();
+    assert!(block_on(writematrix_builtin(data, vec![filename])).is_err());
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let range = open_workbook_auto(&path)
+        .unwrap()
+        .worksheet_range("Sheet1")
+        .unwrap();
+    assert_eq!(range.get((0, 1)), Some(&Data::Float(3.)));
+    assert_eq!(range.get((1, 0)), Some(&Data::Float(2.)));
     let _ = fs::remove_file(path);
 }
 

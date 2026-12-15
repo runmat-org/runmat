@@ -224,8 +224,8 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
     };
     let format = "d-MMM-y HH:mm:ss Z";
     assert!(construct(Value::from("now"), "America/Unknown_City", format).is_err());
-    // 01:30 occurs twice on 2024-11-03 in New York; the earlier (EDT) instant
-    // is 05:30 UTC.
+    // 01:30 occurs twice on 2024-11-03 in New York; the later (EST) instant
+    // is 06:30 UTC.
     let Value::Object(fold) = construct(
         Value::from("2024-11-03 01:30:00"),
         "America/New_York",
@@ -239,7 +239,7 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
         .unwrap();
     assert_eq!(
         fold.at(0).unwrap().map(|instant| instant.parts()),
-        Some((1_730_611_800, 0))
+        Some((1_730_615_400, 0))
     );
     let zoned = construct(
         Value::CharArray(CharArray::new_row("now")),
@@ -265,6 +265,16 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
         expected + Duration::seconds(11),
         "zoned now reads the selected clock once, and invalid zone/input forms read none"
     );
+    for (text, year, month) in [
+        ("1-Jan-21", 2021, 1),
+        ("0001-01-01", 2001, 1),
+        ("0012-01-01", 2001, 12),
+        ("2020-01-01", 2020, 1),
+        ("1 Jan 2000", 2000, 1),
+    ] {
+        let serial = parse_datenum_text_borrowed(text, Some(&runtime)).unwrap();
+        assert_eq!(serial, serial_for_date(year, month, 1));
+    }
     assert!(
         current_naive_local(None).is_err(),
         "context-free embedding must not read ambient time"
@@ -1002,7 +1012,7 @@ fn datetime_missing_serial_renders_as_nat() {
     let rendered = datetime_string_array(&value)
         .expect("string array")
         .expect("datetime strings");
-    assert_eq!(rendered.data(), vec!["NaT".to_string()]);
+    assert!(rendered.data()[0].is_missing());
     let selected = DatetimeTextView::new(&value, None)
         .expect("valid display storage")
         .expect("datetime display");
@@ -1305,13 +1315,30 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
         );
         if name == "series" {
             assert!(dates.at(1).unwrap().is_none());
-            assert_eq!(text.data()[1].as_str(), Some("NaT"));
+            assert!(text.data()[1].is_missing());
         }
     }
 }
 
 #[test]
 fn datetime_parses_text_with_input_format() {
+    for (hour, minute, second, expected) in [
+        (3., 4., 5.678, "Thursday 03:04:05.678"),
+        (23., 59., 59.999999, "Friday 00:00:00.000"),
+    ] {
+        let value = run_datetime(vec![
+            Value::Num(2020.),
+            Value::Num(1.),
+            Value::Num(2.),
+            Value::Num(hour),
+            Value::Num(minute),
+            Value::Num(second),
+            Value::from("Format"),
+            Value::from("eeee HH:mm:ss.SSS"),
+        ]);
+        let strings = datetime_string_array(&value).unwrap().unwrap();
+        assert_eq!(strings.data()[0].as_str(), Some(expected));
+    }
     let input = Value::StringArray(
         StringArray::new(
             vec!["2024/03/14".to_string(), "2024/03/15".to_string()],
@@ -1468,6 +1495,14 @@ fn dateshift_day_occurrences_use_bounded_calendar_arithmetic() {
         NaiveDate::from_ymd_opt(2024, 3, 21).unwrap()
     );
 
+    assert_eq!(sixth_weekday.time(), origin.time());
+    let monday = shift_day_target(
+        origin,
+        DayTarget::Exact(Weekday::Mon),
+        DateShiftRule::Current,
+    )
+    .unwrap();
+    assert_eq!(monday.time(), origin.time());
     let third_prior_weekend =
         shift_day_target(origin, DayTarget::Weekend, DateShiftRule::Occurrence(-3))
             .expect("third prior weekend day");

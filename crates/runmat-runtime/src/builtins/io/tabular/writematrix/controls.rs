@@ -202,10 +202,7 @@ fn parse_file_type(value: &Value) -> BuiltinResult<FileType> {
                 Ok(FileType::DelimitedText)
             }
         }
-        "spreadsheet" => Err(writematrix_error_with(
-            &WRITEMATRIX_ERROR_OPTION,
-            "writematrix: FileType 'spreadsheet' is not supported; export delimited text instead",
-        )),
+        "spreadsheet" => Ok(FileType::Spreadsheet),
         _ => Err(writematrix_error_with(
             &WRITEMATRIX_ERROR_OPTION,
             "writematrix: unsupported FileType",

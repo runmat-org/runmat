@@ -85,6 +85,9 @@ async fn join_builtin(
         "join",
     )?;
     preflight_join_extensions(&text, rest.view())?;
+    if rest.is_empty() && matches!(&text,Value::CharArray(chars) if chars.rows==1) {
+        return Ok(text);
+    }
     let text = gather_if_needed_async(&text).await.map_err(map_flow)?;
     let args = rest
         .try_map_preserving_roots_async(rest.len(), runtime.as_ref(), async |index| {
@@ -1185,6 +1188,8 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn join_char_array_input_produces_string_array() {
+        let row = Value::CharArray(CharArray::new_row("abc"));
+        assert_eq!(join_builtin(row.clone(), vec![]).unwrap(), row);
         let data: Vec<char> = "RunMatGPUDev".chars().collect();
         let char_array = CharArray::from_unicode_scalars(data, 3, 4).unwrap();
         let result = join_builtin(Value::CharArray(char_array), Vec::new()).expect("join");

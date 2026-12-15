@@ -67,6 +67,18 @@ fn datetime_with_display_format(
         return Ok(None);
     }
     let format = scalar_text(format, "format")?;
+    if format
+        .split('\'')
+        .step_by(2)
+        .any(|field| field.contains(['Y', 'F']))
+    {
+        return Err(build_runtime_error(
+            "datetime: use y for calendar years and S for fractional seconds",
+        )
+        .with_builtin("datetime")
+        .with_identifier("MATLAB:datetime:UnsupportedSymbol")
+        .build());
+    }
     if let Some(locale) = locale {
         let locale = scalar_text(locale, "locale")?;
         let lower = locale.to_ascii_lowercase();

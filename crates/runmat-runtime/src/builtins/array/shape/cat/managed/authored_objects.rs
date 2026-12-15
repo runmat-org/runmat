@@ -10,7 +10,9 @@ use runmat_types::ClassIdentity;
 
 fn object_class(value: &Value) -> Option<&ClassIdentity> {
     match value {
-        Value::Object(object) => Some(object.class_name()),
+        Value::Object(object) if !object.is_class(runmat_types::standard::MISSING) => {
+            Some(object.class_name())
+        }
         Value::HandleObject(handle) => Some(handle.class_name.as_identity()),
         Value::ObjectArray(array) if array.builtin_family_for_projection().is_none() => {
             Some(array.class_name())

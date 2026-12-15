@@ -59,6 +59,19 @@ impl JsonWriter {
                 } else if *f == f64::NEG_INFINITY {
                     self.output.push_str("-Infinity");
                 } else {
+                    if !self.whole_float_point && *f != 0.0 && !(1e-4..1e6).contains(&f.abs()) {
+                        let text = format!("{f:E}");
+                        let (mantissa, exponent) =
+                            text.split_once('E').expect("finite scientific notation");
+                        self.output.push_str(mantissa);
+                        if !mantissa.contains('.') && !exponent.starts_with('-') {
+                            self.output.push_str(".0");
+                        }
+                        self.output
+                            .push_str(if exponent.starts_with('-') { "E" } else { "E+" });
+                        self.output.push_str(exponent);
+                        return;
+                    }
                     self.output.push_str(&format_number(*f));
                     if self.whole_float_point && f.fract() == 0.0 {
                         self.output.push_str(".0");
@@ -175,7 +188,8 @@ impl JsonWriter {
     pub(super) fn write_indent(&mut self) {
         if self.pretty {
             for _ in 0..self.indent {
-                self.output.push_str("    ");
+                self.output
+                    .push_str(if self.whole_float_point { "    " } else { "  " });
             }
         }
     }

@@ -120,6 +120,28 @@ fn contains_mat_object(array: &MatArray) -> bool {
     }
 }
 
+// MAT character cells are normally promoted to string arrays. A built-in
+// dictionary stores each key and value in its own cell, even for pure text.
+fn restore_dictionary_storage(
+    mut payload: Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<RootedValue> {
+    if let Value::Struct(fields) = &mut payload {
+        for field in ["Keys", "Values"] {
+            let Some(Value::StringArray(strings)) = fields.fields.get(field) else {
+                continue;
+            };
+            let values = strings.data().iter().cloned().map(Value::String).collect();
+            let cells = runmat_value::CellArray::from_column_major(values, strings.shape.clone())
+                .map_err(load_error)?;
+            fields
+                .try_replace_unique(field, Value::Cell(cells))
+                .map_err(|_| load_error("load: dictionary storage is shared during restoration"))?;
+        }
+    }
+    RootedValue::in_optional_context(payload, runtime)
+}
+
 fn restore_mat_array<'a>(
     array: MatArray,
     runtime: Option<&'a crate::context::RuntimeContext>,
@@ -155,6 +177,10 @@ fn restore_mat_array<'a>(
                 let before_resolution = class_name
                     .eq_ignore_ascii_case("datetime")
                     .then(|| datetime_authority.check());
+                if class_name == "dictionary" || class_name == "timetable" {
+                    let _entry = runtime.map(crate::context::RuntimeContext::enter);
+                    crate::builtins::table::ensure_table_class_registered();
+                }
                 let (class, product) =
                     object_serialization::resolve_mat_object_class(&class_name, runtime).await?;
                 let builtin_datetime = object_serialization::builtin_mat_datetime(&class, &product);
@@ -206,6 +232,15 @@ fn restore_mat_array<'a>(
                     crate::builtins::introspection::object_serialization::validate_mat_object_product_current(
                         &product, runtime,
                     )?;
+                    let payload = if class.is(runmat_types::standard::DICTIONARY)
+                        && matches!(
+                            &product,
+                            crate::context::CurrentClassProductResolution::RegisteredBuiltin(_)
+                        ) {
+                        payload.with_owned(|value| restore_dictionary_storage(value, runtime))?
+                    } else {
+                        payload
+                    };
                     let object = payload
                         .with_owned_async(|value| {
                             crate::builtins::introspection::object_serialization::restore_mat_object_element(

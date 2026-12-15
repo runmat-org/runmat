@@ -361,7 +361,9 @@ pub(super) fn current_week_target(
     origin: NaiveDateTime,
     target: DayTarget,
 ) -> BuiltinResult<NaiveDateTime> {
-    let sunday = start_of_week(origin, Weekday::Sun)?;
+    let sunday = start_of_week(origin, Weekday::Sun)?
+        .date()
+        .and_time(origin.time());
     let add_days = |days| {
         sunday
             .checked_add_signed(Duration::days(days))
@@ -389,7 +391,7 @@ pub(super) fn shift_day_target(
     target: DayTarget,
     rule: DateShiftRule,
 ) -> BuiltinResult<NaiveDateTime> {
-    let origin = midnight(value.date());
+    let origin = value;
     let seek = |direction: i64, occurrence: u64| -> BuiltinResult<NaiveDateTime> {
         if occurrence == 0 || occurrence > MAX_DATESHIFT_DAY_OCCURRENCE {
             return Err(datetime_error(

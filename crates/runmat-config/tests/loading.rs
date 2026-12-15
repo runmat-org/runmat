@@ -38,6 +38,27 @@ verbosee = true
     let err = ConfigLoader::load_from_file(&config_path)
         .expect_err("unknown runtime keys should fail validation");
     assert!(format!("{err:#}").contains("verbosee"));
+    for (source, diagnostic) in [
+        ("telemetry = {enabled = false}", "runtime.telemetry"),
+        ("bogus_key = 1", "bogus_key"),
+    ] {
+        std::fs::write(&config_path, source).unwrap();
+        let error = ConfigLoader::load_from_file(&config_path).unwrap_err();
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("runmat.toml")
+                && message.contains("top-level")
+                && message.contains(diagnostic),
+            "{message}"
+        );
+    }
+    std::fs::write(&config_path, "[runtime.telemetry]\nenabled=false").unwrap();
+    assert!(
+        !ConfigLoader::load_from_file(&config_path)
+            .unwrap()
+            .telemetry
+            .enabled
+    );
 }
 
 #[test]

@@ -245,7 +245,7 @@ pub(super) fn numeric_or_datetime_serial_tensor(
     match &value {
         Value::Object(obj) if obj.is_class(DATETIME_CLASS) => local_serial_tensor_for_object(obj),
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
-            let (serials, shape, _) = parse_text_input_with_runtime(&value, None, runtime)?;
+            let (serials, shape, _) = parse_legacy_text_input(&value, runtime)?;
             Tensor::new(serials, shape).map_err(|err| datetime_error(format!("{context}: {err}")))
         }
         _ => serial_tensor_from_value(value, context),

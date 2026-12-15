@@ -1,4 +1,4 @@
-//! MATLAB-compatible `writematrix` builtin for emitting delimited text files.
+//! MATLAB-compatible `writematrix` builtin for emitting delimited text and XLSX files.
 
 use std::path::Path;
 
@@ -227,6 +227,7 @@ impl LineEnding {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FileType {
+    Spreadsheet,
     DelimitedText,
     Text,
 }
@@ -391,7 +392,7 @@ impl WriteMatrixOptions {
         }
         match self.file_type {
             FileType::Text => " ".to_string(),
-            FileType::DelimitedText => default_delimiter_for_path(path),
+            FileType::DelimitedText | FileType::Spreadsheet => default_delimiter_for_path(path),
         }
     }
 }
