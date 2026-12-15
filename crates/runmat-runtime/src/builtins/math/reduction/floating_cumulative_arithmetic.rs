@@ -43,7 +43,11 @@ pub fn cumulative(
             direction,
             nan_mode,
             operation,
-            0.0f64,
+            if matches!(nan_mode, CumulativeNanMode::Include) {
+                -0.0f64
+            } else {
+                0.0f64
+            },
             1.0f64,
             f64::NAN,
             f64::is_nan,
@@ -56,7 +60,11 @@ pub fn cumulative(
             direction,
             nan_mode,
             operation,
-            0.0f32,
+            if matches!(nan_mode, CumulativeNanMode::Include) {
+                -0.0f32
+            } else {
+                0.0f32
+            },
             1.0f32,
             f32::NAN,
             f32::is_nan,

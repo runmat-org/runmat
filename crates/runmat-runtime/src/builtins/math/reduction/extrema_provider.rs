@@ -6,6 +6,24 @@ use crate::{build_runtime_error, BuiltinResult, GpuGatherRetry, RuntimeError};
 use runmat_accelerate_api::{AccelProvider, GpuTensorHandle, GpuTensorStorage};
 use runmat_value::{Tensor, Value};
 
+/// Logical extrema select an input element. Only the index is double.
+pub(super) fn logical_values(value: Value) -> BuiltinResult<Value> {
+    match value {
+        Value::Num(x) => Ok(Value::Bool(x != 0.)),
+        Value::Tensor(t) => {
+            let data = t
+                .materialize_f64()
+                .iter()
+                .map(|v| u8::from(*v != 0.))
+                .collect();
+            runmat_value::LogicalArray::new(data, t.shape().to_vec())
+                .map(Value::LogicalArray)
+                .map_err(|e| build_runtime_error(e).build())
+        }
+        other => Ok(other),
+    }
+}
+
 mod demand;
 mod elementwise;
 mod output;

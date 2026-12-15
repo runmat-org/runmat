@@ -44,7 +44,7 @@ pub const GPU_SPEC: BuiltinGpuSpec = BuiltinGpuSpec {
     ],
     constant_strategy: ConstantStrategy::InlineLiteral,
     residency: ResidencyPolicy::NewHandle,
-    nan_mode: ReductionNaN::Include,
+    nan_mode: ReductionNaN::Omit,
     two_pass_threshold: Some(256),
     workgroup_size: Some(256),
     accepts_nan_mode: false,
@@ -272,7 +272,7 @@ impl Default for ReductionArgs {
     fn default() -> Self {
         Self {
             selection: DimSelection::Auto,
-            nan_mode: ReductionNaN::Include,
+            nan_mode: ReductionNaN::Omit,
             comparison: ComparisonMethod::Auto,
             linear_index: false,
         }
@@ -289,6 +289,7 @@ enum DimSelection {
 
 #[derive(Debug, Clone)]
 struct ElementwiseArgs {
+    nan_mode: ReductionNaN,
     other: Value,
     comparison: ComparisonMethod,
 }
@@ -300,9 +301,10 @@ async fn parse_call(rest: crate::call::FunctionArgumentView<'_>) -> BuiltinResul
 
     let first = &rest[0];
     if !is_empty_placeholder(first) {
-        let comparison = parse_elementwise_options(rest.range(1..)?)?;
+        let (comparison, nan_mode) = parse_elementwise_options(rest.range(1..)?)?;
         return Ok(ParsedCall::Elementwise(ElementwiseArgs {
             other: first.clone(),
+            nan_mode,
             comparison,
         }));
     }
@@ -405,7 +407,8 @@ async fn parse_reduction_options(
 
 fn parse_elementwise_options(
     rest: crate::call::FunctionArgumentView<'_>,
-) -> BuiltinResult<ComparisonMethod> {
+) -> BuiltinResult<(ComparisonMethod, ReductionNaN)> {
+    let mut nan_mode = ReductionNaN::Omit;
     let mut comparison = ComparisonMethod::Auto;
     let mut comparison_set = false;
     let mut idx = 0usize;
@@ -423,7 +426,12 @@ fn parse_elementwise_options(
                     idx += 2;
                     continue;
                 }
-                Some(MinControl::Missing(_) | MinControl::All | MinControl::Linear) => {
+                Some(MinControl::Missing(mode)) => {
+                    nan_mode = mode;
+                    idx += 1;
+                    continue;
+                }
+                Some(MinControl::All | MinControl::Linear) => {
                     return Err(min_invalid_argument(format!(
                         "min: '{}' is only supported for reduction calls",
                         keyword
@@ -440,7 +448,7 @@ fn parse_elementwise_options(
     if !comparison_set {
         comparison = ComparisonMethod::Auto;
     }
-    Ok(comparison)
+    Ok((comparison, nan_mode))
 }
 
 fn parse_comparison_method(value: &Value) -> BuiltinResult<ComparisonMethod> {
@@ -641,10 +649,16 @@ fn reduction_min_host(value: Value, args: &ReductionArgs) -> BuiltinResult<MinEv
     if let Some((storage, shape)) = native_integer_input(&value) {
         return reduce_integer_min(storage, shape, args);
     }
-    match materialize_for_min("min", value)? {
+    let logical = matches!(value, Value::Bool(_) | Value::LogicalArray(_));
+    let mut result = match materialize_for_min("min", value)? {
         InputData::Real(tensor) => reduce_real_tensor(tensor, args),
         InputData::Complex(tensor) => reduce_complex_tensor(tensor, args),
+    }?;
+    if logical {
+        result.values =
+            crate::builtins::math::reduction::extrema_provider::logical_values(result.values)?;
     }
+    Ok(result)
 }
 
 fn native_integer_input(value: &Value) -> Option<(&runmat_value::IntegerStorage, Vec<usize>)> {
@@ -873,7 +887,11 @@ fn reduce_real_tensor(tensor: Tensor, args: &ReductionArgs) -> BuiltinResult<Min
         }
         if !entry.has_value {
             values[i] = f64::NAN;
-            indices[i] = f64::NAN;
+            indices[i] = if args.linear_index {
+                (entry.full_index + 1) as f64
+            } else {
+                1.0
+            };
             continue;
         }
         values[i] = entry.value;
@@ -978,7 +996,11 @@ fn reduce_complex_tensor(
         }
         if !entry.has_value {
             values[i] = (f64::NAN, f64::NAN);
-            indices[i] = f64::NAN;
+            indices[i] = if args.linear_index {
+                (entry.full_index + 1) as f64
+            } else {
+                1.0
+            };
             continue;
         }
         values[i] = entry.value;
@@ -1299,7 +1321,12 @@ fn update_best_real(
                     best.nan_fixed = true;
                 }
             }
-            ReductionNaN::Omit => {}
+            ReductionNaN::Omit => {
+                // The first element owns the index if the entire slice is missing.
+                if reduce_index == 0 {
+                    best.full_index = full_index;
+                }
+            }
         }
         return;
     }
@@ -1341,7 +1368,12 @@ fn update_best_complex(
                     best.nan_fixed = true;
                 }
             }
-            ReductionNaN::Omit => {}
+            ReductionNaN::Omit => {
+                // The first element owns the index if the entire slice is missing.
+                if reduce_index == 0 {
+                    best.full_index = full_index;
+                }
+            }
         }
         return;
     }
@@ -1468,9 +1500,13 @@ async fn elementwise_min(
     demand: super::extrema_provider::ExtremaDemand,
 ) -> BuiltinResult<super::extrema_provider::ExtremaResult> {
     use super::extrema_provider::{ExtremaDemand, ExtremaKind, ExtremaResult};
-    let ElementwiseArgs { other, comparison } = args;
+    let ElementwiseArgs {
+        other,
+        comparison,
+        nan_mode,
+    } = args;
     let kind = ExtremaKind::Min;
-    let resident = if comparison == ComparisonMethod::Auto {
+    let resident = if comparison == ComparisonMethod::Auto && nan_mode == ReductionNaN::Include {
         match (&value, &other) {
             (Value::GpuTensor(left), Value::GpuTensor(right)) => {
                 kind.pair_values(left, right).await?
@@ -1496,7 +1532,7 @@ async fn elementwise_min(
         // The existing typed host selector is the sole origin authority.
         let left = kind.gather_input(value).await?;
         let right = kind.gather_input(other).await?;
-        let evaluated = elementwise_real_or_complex(left, right, comparison)?;
+        let evaluated = elementwise_real_or_complex(left, right, comparison, nan_mode)?;
         return Ok(ExtremaResult::Pair {
             values: Value::GpuTensor(values),
             indices: evaluated.indices,
@@ -1504,7 +1540,7 @@ async fn elementwise_min(
     }
     let left = kind.gather_input(value).await?;
     let right = kind.gather_input(other).await?;
-    let evaluated = elementwise_real_or_complex(left, right, comparison)?;
+    let evaluated = elementwise_real_or_complex(left, right, comparison, nan_mode)?;
     Ok(ExtremaResult::from_pair(
         demand,
         evaluated.values,
@@ -1528,6 +1564,7 @@ fn elementwise_real_or_complex(
     lhs: Value,
     rhs: Value,
     comparison: ComparisonMethod,
+    nan_mode: ReductionNaN,
 ) -> BuiltinResult<MinEvaluation> {
     let integer_comparison = match comparison {
         ComparisonMethod::Auto | ComparisonMethod::Real => {
@@ -1542,7 +1579,7 @@ fn elementwise_real_or_complex(
         &rhs,
         crate::builtins::math::reduction::integer_native::ExtremaDirection::Min,
         integer_comparison,
-        false,
+        nan_mode == ReductionNaN::Omit,
     )
     .map_err(|error| min_size_mismatch(format!("min: {error}")))?
     {
@@ -1558,23 +1595,27 @@ fn elementwise_real_or_complex(
             "min: integer pairwise inputs require the same integer class or a scalar double",
         ));
     }
-    if let Some(eval) = scalar_elementwise_min(&lhs, &rhs, comparison) {
+    if let Some(eval) = scalar_elementwise_min(&lhs, &rhs, comparison, nan_mode) {
         return Ok(eval);
     }
     match (
         materialize_for_min("min", lhs)?,
         materialize_for_min("min", rhs)?,
     ) {
-        (InputData::Complex(a), InputData::Complex(b)) => elementwise_complex_min(a, b, comparison),
+        (InputData::Complex(a), InputData::Complex(b)) => {
+            elementwise_complex_min(a, b, comparison, nan_mode)
+        }
         (InputData::Complex(a), InputData::Real(b)) => {
             let converted = promote_real_tensor_to_complex(b);
-            elementwise_complex_min(a, converted, comparison)
+            elementwise_complex_min(a, converted, comparison, nan_mode)
         }
         (InputData::Real(a), InputData::Complex(b)) => {
             let converted = promote_real_tensor_to_complex(a);
-            elementwise_complex_min(converted, b, comparison)
+            elementwise_complex_min(converted, b, comparison, nan_mode)
         }
-        (InputData::Real(a), InputData::Real(b)) => elementwise_real_min(a, b, comparison),
+        (InputData::Real(a), InputData::Real(b)) => {
+            elementwise_real_min(a, b, comparison, nan_mode)
+        }
     }
 }
 
@@ -1593,6 +1634,7 @@ fn scalar_elementwise_min(
     lhs: &Value,
     rhs: &Value,
     comparison: ComparisonMethod,
+    nan_mode: ReductionNaN,
 ) -> Option<MinEvaluation> {
     if super::extrema_provider::needs_typed_scalar_selection(lhs)
         || super::extrema_provider::needs_typed_scalar_selection(rhs)
@@ -1604,13 +1646,13 @@ fn scalar_elementwise_min(
     let (ar, ai) = left;
     let (br, bi) = right;
     if ai != 0.0 || bi != 0.0 {
-        let (value, origin) = choose_complex_elementwise((ar, ai), (br, bi), comparison);
+        let (value, origin) = choose_complex_elementwise((ar, ai), (br, bi), comparison, nan_mode);
         return Some(MinEvaluation {
             values: Value::Complex(value.0, value.1),
             indices: Value::Num(origin),
         });
     }
-    let (value, origin) = choose_real_elementwise(ar, br, comparison);
+    let (value, origin) = choose_real_elementwise(ar, br, comparison, nan_mode);
     Some(MinEvaluation {
         values: Value::Num(value),
         indices: Value::Num(origin),
@@ -1621,6 +1663,7 @@ fn elementwise_real_min(
     lhs: Tensor,
     rhs: Tensor,
     comparison: ComparisonMethod,
+    nan_mode: ReductionNaN,
 ) -> BuiltinResult<MinEvaluation> {
     let plan = BroadcastPlan::new(lhs.shape(), rhs.shape())
         .map_err(|err| min_size_mismatch(format!("min: {err}")))?;
@@ -1638,7 +1681,7 @@ fn elementwise_real_min(
             for (offset, index_a, index_b) in plan.iter() {
                 let a = $left[index_a];
                 let b = $right[index_b];
-                let (_, origin) = choose_real_elementwise(a as f64, b as f64, comparison);
+                let (_, origin) = choose_real_elementwise(a as f64, b as f64, comparison, nan_mode);
                 values.push(if origin == 1.0 { a } else { b });
                 indices[offset] = origin;
             }
@@ -1683,7 +1726,7 @@ fn elementwise_real_min(
             let mut values = Vec::with_capacity(plan.len());
             for (offset, index_a, index_b) in plan.iter() {
                 let (value, origin) =
-                    choose_real_elementwise(left[index_a], right[index_b], comparison);
+                    choose_real_elementwise(left[index_a], right[index_b], comparison, nan_mode);
                 values.push(value);
                 indices[offset] = origin;
             }
@@ -1706,6 +1749,7 @@ fn elementwise_complex_min(
     lhs: ComplexTensor,
     rhs: ComplexTensor,
     comparison: ComparisonMethod,
+    nan_mode: ReductionNaN,
 ) -> BuiltinResult<MinEvaluation> {
     let plan = BroadcastPlan::new(lhs.shape(), rhs.shape())
         .map_err(|err| min_size_mismatch(format!("min: {err}")))?;
@@ -1723,6 +1767,7 @@ fn elementwise_complex_min(
                     (f64::from(a.0), f64::from(a.1)),
                     (f64::from(b.0), f64::from(b.1)),
                     comparison,
+                    nan_mode,
                 );
                 values.push(if origin == 1.0 { a } else { b });
                 indices[offset] = origin;
@@ -1744,7 +1789,7 @@ fn elementwise_complex_min(
             let mut values = Vec::with_capacity(plan.len());
             for (offset, index_a, index_b) in plan.iter() {
                 let (value, origin) =
-                    choose_complex_elementwise(left[index_a], right[index_b], comparison);
+                    choose_complex_elementwise(left[index_a], right[index_b], comparison, nan_mode);
                 values.push(value);
                 indices[offset] = origin;
             }
@@ -1784,8 +1829,15 @@ fn promote_real_tensor_to_complex(tensor: Tensor) -> ComplexTensor {
         .expect("real tensor shape remains valid after promotion")
 }
 
-fn choose_real_elementwise(a: f64, b: f64, comparison: ComparisonMethod) -> (f64, f64) {
+fn choose_real_elementwise(
+    a: f64,
+    b: f64,
+    comparison: ComparisonMethod,
+    nan_mode: ReductionNaN,
+) -> (f64, f64) {
     match (a.is_nan(), b.is_nan()) {
+        (true, false) if nan_mode == ReductionNaN::Omit => (b, 2.),
+        (false, true) if nan_mode == ReductionNaN::Omit => (a, 1.),
         (true, true) => (f64::NAN, 1.0),
         (true, false) => (f64::NAN, 1.0),
         (false, true) => (f64::NAN, 2.0),
@@ -1803,10 +1855,13 @@ fn choose_complex_elementwise(
     a: (f64, f64),
     b: (f64, f64),
     comparison: ComparisonMethod,
+    nan_mode: ReductionNaN,
 ) -> ((f64, f64), f64) {
     let a_nan = a.0.is_nan() || a.1.is_nan();
     let b_nan = b.0.is_nan() || b.1.is_nan();
     match (a_nan, b_nan) {
+        (true, false) if nan_mode == ReductionNaN::Omit => (b, 2.),
+        (false, true) if nan_mode == ReductionNaN::Omit => (a, 1.),
         (true, true) => ((f64::NAN, f64::NAN), 1.0),
         (true, false) => ((f64::NAN, f64::NAN), 1.0),
         (false, true) => ((f64::NAN, f64::NAN), 2.0),
@@ -1853,13 +1908,21 @@ pub(crate) mod tests {
         .expect("comparison method alias");
         assert_eq!(pairwise, Value::Num(2.0));
 
-        let invalid = min_builtin(
-            Value::Num(3.0),
-            vec![Value::Num(2.0), Value::from("omitnan")],
+        for options in [
+            vec![Value::Num(2.)],
+            vec![Value::Num(2.), Value::from("omitmissing")],
+        ] {
+            assert_eq!(
+                min_builtin(Value::Num(f64::NAN), options).unwrap(),
+                Value::Num(2.)
+            );
+        }
+        let included = min_builtin(
+            Value::Num(f64::NAN),
+            vec![Value::Num(2.), Value::from("includenan")],
         )
-        .expect_err("missing policy is reduction-only");
-        assert_eq!(invalid.identifier(), MIN_ERROR_INVALID_ARGUMENT.identifier);
-        assert!(invalid.message().contains("only supported for reduction"));
+        .unwrap();
+        assert!(matches!(included,Value::Num(x) if x.is_nan()));
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -2103,6 +2166,21 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn min_with_omitnan() {
+        let x = Value::Tensor(Tensor::new(vec![f64::NAN, 4., f64::NAN, 4.], vec![1, 4]).unwrap());
+        for args in [vec![], vec![placeholder(), Value::from("omitmissing")]] {
+            let (value, index) = evaluate(x.clone(), &args).unwrap().into_pair();
+            assert_eq!((value, index), (Value::Num(4.), Value::Num(2.)));
+        }
+        let (value, index) = evaluate(x, &[placeholder(), Value::from("includemissing")])
+            .unwrap()
+            .into_pair();
+        assert!(matches!(value,Value::Num(v) if v.is_nan()));
+        assert_eq!(index, Value::Num(1.));
+        assert_eq!(
+            evaluate(Value::Bool(true), &[]).unwrap().into_value(),
+            Value::Bool(true)
+        );
+
         let tensor = Tensor::new(vec![f64::NAN, 4.0, 2.0], vec![3, 1]).unwrap();
         let args = vec![placeholder(), Value::from("omitnan")];
         let eval = evaluate(Value::Tensor(tensor), &args).expect("evaluate");
@@ -2122,10 +2200,7 @@ pub(crate) mod tests {
             Value::Num(v) => assert!(v.is_nan()),
             other => panic!("expected scalar NaN, got {other:?}"),
         }
-        match indices {
-            Value::Num(v) => assert!(v.is_nan()),
-            other => panic!("expected scalar NaN index, got {other:?}"),
-        }
+        assert_eq!(indices, Value::Num(1.0));
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -2424,7 +2499,7 @@ pub(crate) mod tests {
         let rhs = Tensor::new(vec![3.0, 4.0], vec![2, 1]).unwrap();
         let err = evaluate(
             Value::Tensor(lhs),
-            &[Value::Tensor(rhs), Value::from("omitnan")],
+            &[Value::Tensor(rhs), Value::from("all")],
         )
         .expect_err("expected error");
         assert_eq!(err.identifier(), MIN_ERROR_INVALID_ARGUMENT.identifier);

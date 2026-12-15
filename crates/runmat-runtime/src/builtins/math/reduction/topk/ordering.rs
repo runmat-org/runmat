@@ -20,6 +20,10 @@ pub(super) fn compare_real_entries(
     a: &RealEntry,
     b: &RealEntry,
 ) -> Ordering {
+    let missing = (a.value.is_nan()).cmp(&(b.value.is_nan()));
+    if !missing.is_eq() {
+        return missing;
+    }
     let ordering = compare_numeric_scalars(method, a.value, b.value);
     let ordering = match kind {
         TopKKind::Max => ordering.reverse(),
@@ -115,6 +119,11 @@ pub(super) fn compare_complex_entries(
     a: &ComplexEntry,
     b: &ComplexEntry,
 ) -> Ordering {
+    let missing =
+        (a.value.0.is_nan() || a.value.1.is_nan()).cmp(&(b.value.0.is_nan() || b.value.1.is_nan()));
+    if !missing.is_eq() {
+        return missing;
+    }
     let ordering = compare_complex_values(method, a.value, b.value);
     let ordering = match kind {
         TopKKind::Max => ordering.reverse(),

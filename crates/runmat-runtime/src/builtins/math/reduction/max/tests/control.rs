@@ -42,6 +42,21 @@ fn empty_selector_then_all_rejects_but_placeholder_then_all_is_valid() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn max_with_omitnan() {
+    let x = Value::Tensor(Tensor::new(vec![f64::NAN, 4., f64::NAN, 4.], vec![1, 4]).unwrap());
+    for args in [vec![], vec![placeholder(), Value::from("omitmissing")]] {
+        let (value, index) = evaluate(x.clone(), &args).unwrap().into_pair();
+        assert_eq!((value, index), (Value::Num(4.), Value::Num(2.)));
+    }
+    let (value, index) = evaluate(x, &[placeholder(), Value::from("includemissing")])
+        .unwrap()
+        .into_pair();
+    assert!(matches!(value,Value::Num(v) if v.is_nan()));
+    assert_eq!(index, Value::Num(1.));
+    assert_eq!(
+        evaluate(Value::Bool(true), &[]).unwrap().into_value(),
+        Value::Bool(true)
+    );
+
     let tensor = Tensor::new(vec![f64::NAN, 4.0, 2.0], vec![3, 1]).unwrap();
     let args = vec![placeholder(), Value::from("omitnan")];
     let eval = evaluate(Value::Tensor(tensor), &args).expect("evaluate");
@@ -61,10 +76,7 @@ fn max_omitnan_all_nan_slice() {
         Value::Num(v) => assert!(v.is_nan()),
         other => panic!("expected scalar NaN, got {other:?}"),
     }
-    match indices {
-        Value::Num(v) => assert!(v.is_nan()),
-        other => panic!("expected scalar NaN index, got {other:?}"),
-    }
+    assert_eq!(indices, Value::Num(1.0));
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

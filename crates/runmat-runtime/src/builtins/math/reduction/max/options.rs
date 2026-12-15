@@ -22,7 +22,7 @@ impl Default for ReductionArgs {
     fn default() -> Self {
         Self {
             selection: DimSelection::Auto,
-            nan_mode: ReductionNaN::Include,
+            nan_mode: ReductionNaN::Omit,
             comparison: ComparisonMethod::Auto,
             linear_index: false,
         }
@@ -180,7 +180,7 @@ async fn parse_reduction_options(
 fn parse_elementwise_options(
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<(ReductionNaN, ComparisonMethod)> {
-    let mut nan_mode = ReductionNaN::Include;
+    let mut nan_mode = ReductionNaN::Omit;
     let mut comparison = ComparisonMethod::Auto;
     let mut idx = 0usize;
     while idx < rest.len() {

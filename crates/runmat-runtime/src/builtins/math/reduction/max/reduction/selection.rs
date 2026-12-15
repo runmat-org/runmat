@@ -62,7 +62,12 @@ pub(super) fn update_best_real(
                     best.nan_fixed = true;
                 }
             }
-            ReductionNaN::Omit => {}
+            ReductionNaN::Omit => {
+                // The first element owns the index if the entire slice is missing.
+                if reduce_index == 0 {
+                    best.full_index = full_index;
+                }
+            }
         }
         return;
     }
@@ -104,7 +109,12 @@ pub(super) fn update_best_complex(
                     best.nan_fixed = true;
                 }
             }
-            ReductionNaN::Omit => {}
+            ReductionNaN::Omit => {
+                // The first element owns the index if the entire slice is missing.
+                if reduce_index == 0 {
+                    best.full_index = full_index;
+                }
+            }
         }
         return;
     }

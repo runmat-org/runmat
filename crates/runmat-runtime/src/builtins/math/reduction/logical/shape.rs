@@ -4,6 +4,7 @@ use super::arguments::ReductionSpec;
 
 pub(super) fn dimensions(spec: &ReductionSpec, shape: &[usize]) -> Vec<usize> {
     match spec {
+        ReductionSpec::Default if shape == [0, 0] => vec![1, 2],
         ReductionSpec::Default => vec![default_dimension(shape)],
         ReductionSpec::Dimension(dimension) => vec![*dimension],
         ReductionSpec::Dimensions(dimensions) => {

@@ -499,6 +499,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn cumsum_matrix_default_dimension() {
+        assert!(
+            matches!(cumsum_builtin(Value::Num(-0.0), Vec::new()).unwrap(),Value::Num(x) if x.recip()==f64::NEG_INFINITY)
+        );
         let tensor = BuiltinsTensor::new(vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0], vec![2, 3]).unwrap();
         let result = cumsum_builtin(Value::Tensor(tensor), Vec::new()).expect("cumsum");
         match result {

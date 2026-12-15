@@ -230,9 +230,12 @@ fn max_scalar_double_and_integer_compare_exactly_in_either_order() {
 fn max_integer_scalar_nan_obeys_include_and_omit_modes() {
     let integer =
         Tensor::new_integer(IntegerStorage::I16(vec![7, -3]), vec![1, 2]).expect("integer");
-    let included = evaluate(Value::Tensor(integer.clone()), &[Value::Num(f64::NAN)])
-        .expect("include")
-        .into_value();
+    let included = evaluate(
+        Value::Tensor(integer.clone()),
+        &[Value::Num(f64::NAN), Value::from("includenan")],
+    )
+    .expect("include")
+    .into_value();
     assert_eq!(
         included,
         Value::Tensor(
