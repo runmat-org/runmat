@@ -69,6 +69,7 @@ pub(crate) fn receiver_property_declaration(
     property: RuntimeProperty,
 ) -> runmat_value::SelectedReceiverPropertyDeclaration {
     runmat_value::SelectedReceiverPropertyDeclaration {
+        transient_default: None,
         display: property.display,
         is_static: property.is_static,
         is_constant: property.is_constant,
@@ -141,6 +142,8 @@ pub struct RuntimeClass<P = Option<ClassIdentity>> {
 /// attribute was omitted; explicit false forbids handle ancestry.
 #[derive(Debug, Clone, Default)]
 pub struct DirectSuperclasses {
+    /// Explicit operator precedence only. These classes never enter the inheritance graph.
+    pub inferior_classes: Vec<ClassIdentity>,
     pub names: Vec<ClassIdentity>,
     pub handle_compatible: Option<bool>,
 }
@@ -150,6 +153,7 @@ impl From<Option<ClassIdentity>> for DirectSuperclasses {
         Self {
             names: parent.into_iter().collect(),
             handle_compatible: None,
+            inferior_classes: Vec::new(),
         }
     }
 }
@@ -391,6 +395,7 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RegisteredRuntimeClass> 
             DirectSuperclasses {
                 names: Vec::new(),
                 handle_compatible: Some(true),
+                inferior_classes: Vec::new(),
             },
             &["subset", "partition", "numpartitions", "shuffle"][..],
         ),

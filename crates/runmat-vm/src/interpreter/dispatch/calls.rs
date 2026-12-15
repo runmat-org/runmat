@@ -872,18 +872,34 @@ pub fn handle_load_static_property(
 pub fn handle_register_class(
     registration: obj_class_def::ClassRegistration<crate::bytecode::instr::BytecodeClassProperty>,
 ) -> Result<MethodHandling, RuntimeError> {
-    let checked = checked_class_registration(registration);
+    let checked = checked_class_registration(registration)?;
     runmat_runtime::class_registry::register_open_class_declarations(vec![checked])?;
     Ok(None)
 }
 
-fn property_default_value(literal: PropertyDefaultLiteral) -> Value {
+fn property_default_value(
+    literal: PropertyDefaultLiteral,
+) -> Result<Value, runmat_runtime::RuntimeError> {
     use runmat_runtime::class_registry::default_literal::{
         default_cell_value, default_matrix_value,
     };
-    let elements =
-        |elements: Vec<PropertyDefaultLiteral>| elements.into_iter().map(property_default_value);
-    match literal {
+    let elements = |elements: Vec<PropertyDefaultLiteral>| {
+        elements
+            .into_iter()
+            .map(property_default_value)
+            .collect::<Result<Vec<_>, _>>()
+    };
+    Ok(match literal {
+        PropertyDefaultLiteral::EmptyMap => {
+            runmat_runtime::builtins::containers::map::empty_map_default()?
+        }
+        PropertyDefaultLiteral::Struct(fields) => {
+            let fields = fields
+                .into_iter()
+                .map(|(k, v)| property_default_value(v).map(|v| (k, v)))
+                .collect::<Result<Vec<_>, _>>()?;
+            Value::Struct(runmat_value::StructValue::from_fields_unbounded(fields))
+        }
         PropertyDefaultLiteral::Num(value) => Value::Num(value),
         PropertyDefaultLiteral::Int(value) => Value::Int(value),
         PropertyDefaultLiteral::Bool(value) => Value::Bool(value),
@@ -895,25 +911,32 @@ fn property_default_value(literal: PropertyDefaultLiteral) -> Value {
             rows,
             cols,
             elements: items,
-        } => default_matrix_value(rows, cols, elements(items).collect())
-            .expect("compiler folds class default arrays with a consistent shape"),
+        } => default_matrix_value(rows, cols, elements(items)?)
+            .map_err(|message| runmat_runtime::build_runtime_error(message).build())?,
         PropertyDefaultLiteral::Cell {
             rows,
             cols,
             elements: items,
-        } => default_cell_value(rows, cols, elements(items).collect())
-            .expect("compiler folds class default cells with a consistent shape"),
-    }
+        } => default_cell_value(rows, cols, elements(items)?)
+            .map_err(|message| runmat_runtime::build_runtime_error(message).build())?,
+    })
 }
 
 pub(crate) fn checked_class_registration(
     registration: obj_class_def::ClassRegistration<crate::bytecode::instr::BytecodeClassProperty>,
-) -> runmat_runtime::class_registry::CheckedClassRegistration<
-    runmat_runtime::class_registry::DirectSuperclasses,
+) -> Result<
+    runmat_runtime::class_registry::CheckedClassRegistration<
+        runmat_runtime::class_registry::DirectSuperclasses,
+    >,
+    RuntimeError,
 > {
-    let registration = registration.map_properties(|property| {
-        let default_value = property.default_literal.map(property_default_value);
-        crate::object::class_def::RuntimeClassPropertyRegistration {
+    let registration = registration.try_map_properties(|property| -> Result<_, RuntimeError> {
+        let default_value = property
+            .default_literal
+            .map(property_default_value)
+            .transpose()?;
+        Ok(crate::object::class_def::RuntimeClassPropertyRegistration {
+            is_transient: property.is_transient,
             is_hidden: property.is_hidden,
             is_abstract: property.is_abstract,
             name: property.name,
@@ -923,9 +946,9 @@ pub(crate) fn checked_class_registration(
             default_value,
             get_access: property.get_access,
             set_access: property.set_access,
-        }
-    });
-    obj_class_def::checked_class_registration(registration)
+        })
+    })?;
+    Ok(obj_class_def::checked_class_registration(registration))
 }
 
 #[cfg(test)]

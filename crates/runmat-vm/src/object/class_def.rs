@@ -5,6 +5,7 @@ use runmat_value::Value;
 use crate::bytecode::instr::{BytecodeClassProperty, Instr};
 
 pub struct RuntimeClassPropertyRegistration {
+    pub is_transient: bool,
     pub is_hidden: Option<bool>,
     pub is_abstract: Option<bool>,
     pub name: runmat_types::MemberName,
@@ -29,18 +30,25 @@ pub struct ClassRegistration<P> {
 }
 
 impl<P> ClassRegistration<P> {
-    pub fn map_properties<Q>(self, convert: impl FnMut(P) -> Q) -> ClassRegistration<Q> {
-        ClassRegistration {
+    pub fn try_map_properties<Q, E>(
+        self,
+        convert: impl FnMut(P) -> Result<Q, E>,
+    ) -> Result<ClassRegistration<Q>, E> {
+        Ok(ClassRegistration {
             display: self.display,
             name: self.name,
             parent: self.parent,
             is_sealed: self.is_sealed,
             is_abstract: self.is_abstract,
-            properties: self.properties.into_iter().map(convert).collect(),
+            properties: self
+                .properties
+                .into_iter()
+                .map(convert)
+                .collect::<Result<_, _>>()?,
             methods: self.methods,
             events: self.events,
             enumerations: self.enumerations,
-        }
+        })
     }
 }
 
@@ -49,6 +57,7 @@ impl ClassRegistration<BytecodeClassProperty> {
         instruction: &Instr,
     ) -> Result<Option<Self>, runmat_runtime::RuntimeError> {
         let Instr::RegisterClass {
+            inferior_classes,
             display,
             name,
             is_sealed,
@@ -72,6 +81,7 @@ impl ClassRegistration<BytecodeClassProperty> {
             name: name.clone(),
             parent: DirectSuperclasses {
                 names: parents.to_vec(),
+                inferior_classes: inferior_classes.clone(),
                 handle_compatible,
             },
             is_sealed: *is_sealed,
@@ -104,6 +114,7 @@ pub(crate) fn checked_class_registration(
             property.name.clone(),
             runmat_runtime::class_registry::RuntimeProperty {
                 display: Some(runmat_types::PropertyDisplayFacts {
+                    is_transient: property.is_transient,
                     declaration_index,
                     is_hidden: property.is_hidden,
                     is_abstract: property.is_abstract,

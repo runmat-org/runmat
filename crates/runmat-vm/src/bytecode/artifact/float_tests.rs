@@ -119,6 +119,7 @@ fn registry_capture_preserves_defaults_validation_bounds_and_class_defaults() {
             display: None,
             name: runmat_types::ClassIdentity::new("FloatDefaults").unwrap(),
             super_class: None,
+            inferior_classes: Vec::new(),
             direct_superclasses: None,
             is_sealed: false,
             is_abstract: false,
@@ -129,6 +130,7 @@ fn registry_capture_preserves_defaults_validation_bounds_and_class_defaults() {
                 .iter()
                 .enumerate()
                 .map(|(index, bits)| BytecodeClassProperty {
+                    is_transient: false,
                     name: runmat_types::MemberName(format!("value{index}")),
                     is_hidden: None,
                     is_abstract: None,

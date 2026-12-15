@@ -514,9 +514,30 @@ fn prepare_mat_property_payload(
     }
 }
 
+fn transient_field(
+    declarations: Option<&runmat_value::SelectedReceiverDeclarations>,
+    field: &str,
+) -> bool {
+    let Some(declarations) = declarations else {
+        return false;
+    };
+    let name = runmat_types::MemberName::from(field);
+    declarations
+        .find_inheritance_branch(declarations.class(), |owner| {
+            declarations
+                .class_declarations()
+                .get(owner)?
+                .properties
+                .get(&name)
+                .map(|prop| prop.display.is_some_and(|facts| facts.is_transient))
+        })
+        .unwrap_or(false)
+}
+
 fn into_object_properties_payload(value: Value) -> crate::BuiltinResult<StructValue> {
     match value {
         Value::Object(object) if !object.has_native_payload() => {
+            let selected = object.selected_class().cloned();
             let builder = object.into_unbounded_builder().map_err(|_| {
                 serialization_error(
                     SAVEOBJ_METHOD.display_name(),
@@ -525,7 +546,15 @@ fn into_object_properties_payload(value: Value) -> crate::BuiltinResult<StructVa
                 )
             })?;
             Ok(StructValue::from_fields_unbounded(
-                builder.into_properties_unbounded(),
+                builder
+                    .into_properties_unbounded()
+                    .into_iter()
+                    .filter(|(name, _)| {
+                        !transient_field(
+                            selected.as_ref().map(|facts| facts.declarations().as_ref()),
+                            name,
+                        )
+                    }),
             ))
         }
         other => object_properties_payload(&other),
@@ -906,10 +935,44 @@ pub(crate) async fn restore_mat_object_element(
                 "object without loadobj requires a saved property structure",
             ));
         };
+        let declarations = match product {
+            crate::context::CurrentClassProductResolution::Selected(facts) => {
+                Some(facts.declarations().as_ref())
+            }
+            _ => None,
+        };
+        let mut defaults = Vec::new();
+        if let Some(declarations) = declarations {
+            for owner in declarations.ancestry() {
+                let Some(definition) = declarations.class_declarations().get(owner) else {
+                    continue;
+                };
+                for (name, prop) in &definition.properties {
+                    if prop.is_static
+                        || prop.is_dependent
+                        || !prop.display.is_some_and(|facts| facts.is_transient)
+                    {
+                        continue;
+                    }
+                    let initial = match &prop.transient_default {
+                        Some(literal) => literal.to_value(),
+                        None => Value::Tensor(
+                            runmat_value::Tensor::new(Vec::<f64>::new(), vec![0, 0])
+                                .map_err(|e| crate::build_runtime_error(e).build())?,
+                        ),
+                    };
+                    defaults.push((name.display_name(), initial));
+                }
+            }
+        }
         let object = crate::execution::object::construct_object_from_borrowed_fields(
             runtime,
             class.display_name(),
-            fields.fields.iter(),
+            fields
+                .fields
+                .iter()
+                .filter(|(name, _)| !transient_field(declarations, name))
+                .chain(defaults.iter().map(|(k, v)| (*k, v))),
         )?;
         if let Value::Object(object) = object.value() {
             crate::builtins::table::validate_persisted_tabular_geometry(object)?;
@@ -1111,7 +1174,14 @@ fn object_properties_payload(value: &Value) -> crate::BuiltinResult<StructValue>
             }
             let mut payload = runmat_value::UnboundedStructValueBuilder::new();
             for (name, property) in object.properties().iter() {
-                payload.insert(name.to_owned(), property.clone());
+                if !transient_field(
+                    object
+                        .selected_class()
+                        .map(|facts| facts.declarations().as_ref()),
+                    name,
+                ) {
+                    payload.insert(name.to_owned(), property.clone());
+                }
             }
             Ok(payload.finish())
         }
@@ -1126,7 +1196,14 @@ fn object_properties_payload(value: &Value) -> crate::BuiltinResult<StructValue>
                 }
                 let mut payload = runmat_value::UnboundedStructValueBuilder::new();
                 for (name, property) in object.properties().iter() {
-                    payload.insert(name.to_owned(), property.clone());
+                    if !transient_field(
+                        object
+                            .selected_class()
+                            .map(|facts| facts.declarations().as_ref()),
+                        name,
+                    ) {
+                        payload.insert(name.to_owned(), property.clone());
+                    }
                 }
                 Ok(payload.finish())
             } else {

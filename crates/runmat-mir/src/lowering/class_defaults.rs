@@ -5,11 +5,22 @@ use runmat_hir::{HirAssembly, HirExpr, HirExprKind};
 pub(super) fn project(hir: &HirAssembly) -> Vec<MirClassPropertyDefault> {
     let mut defaults = Vec::new();
     for class in &hir.classes {
+        let mut constants = std::collections::HashMap::new();
+        let identity =
+            runmat_types::ClassIdentity::from_qualified_name(&class.declaration.name).ok();
         for property in &class.declaration.properties {
-            if let Some(literal) = class
-                .property_default(&property.name)
-                .and_then(project_literal)
-            {
+            if let Some(literal) = class.property_default(&property.name).and_then(|expr| {
+                let mut resolved = expr.clone();
+                if let Some(class) = identity.as_ref() {
+                    resolve_constants(&mut resolved, class.display_name(), &constants);
+                }
+                project_literal(&resolved)
+            }) {
+                if property.attributes.is_constant {
+                    if let MirClassDefaultLiteral::Num(number) = &literal {
+                        constants.insert(property.name.0.clone(), *number);
+                    }
+                }
                 defaults.push(MirClassPropertyDefault {
                     class: class.declaration.id,
                     property: property.name.clone(),
@@ -23,9 +34,43 @@ pub(super) fn project(hir: &HirAssembly) -> Vec<MirClassPropertyDefault> {
     defaults
 }
 
+// Only inline references to earlier numeric constants of this class.
+fn resolve_constants(
+    expr: &mut HirExpr,
+    class: &str,
+    constants: &std::collections::HashMap<String, f64>,
+) {
+    match &mut expr.kind {
+        HirExprKind::Member { base, member, .. } => {
+            let HirExprKind::Call(call) = &base.kind else {
+                return;
+            };
+            if matches!(&call.callee,runmat_hir::HirCallableRef::Builtin(id) if id.0=="classref")
+                && matches!(call.args.as_slice(), [name] if matches!(&name.kind,HirExprKind::String(s) if s.0==class))
+            {
+                if let Some(n) = constants.get(&member.0) {
+                    expr.kind = HirExprKind::Number(n.to_string());
+                }
+            }
+        }
+        HirExprKind::Unary(_, inner) => resolve_constants(inner, class, constants),
+        HirExprKind::Binary(a, _, b) => {
+            resolve_constants(a, class, constants);
+            resolve_constants(b, class, constants);
+        }
+        HirExprKind::Call(call) => {
+            for arg in &mut call.args {
+                resolve_constants(arg, class, constants);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn project_literal(expr: &HirExpr) -> Option<MirClassDefaultLiteral> {
     fn eval_numeric(expr: &HirExpr) -> Option<f64> {
         match &expr.kind {
+            HirExprKind::Constant(name) if name.0 == "pi" => Some(std::f64::consts::PI),
             HirExprKind::Number(text) => text.parse::<f64>().ok().filter(|value| value.is_finite()),
             HirExprKind::Unary(runmat_hir::OperatorKind::UnaryPlus, inner) => eval_numeric(inner),
             HirExprKind::Unary(runmat_hir::OperatorKind::UnaryMinus, inner) => {
@@ -69,6 +114,65 @@ fn project_literal(expr: &HirExpr) -> Option<MirClassDefaultLiteral> {
             } else {
                 MirClassDefaultLiteral::String(decoded)
             })
+        }
+        HirExprKind::Call(call) => {
+            use MirClassDefaultLiteral as Literal;
+            let runmat_hir::HirCallableRef::Builtin(id) = &call.callee else {
+                return None;
+            };
+            match id.0.as_str() {
+                "zeros" | "ones" => {
+                    let dim = |arg: &HirExpr| {
+                        let n = eval_numeric(arg)?;
+                        (n.fract() == 0. && (0.0..=65536.).contains(&n)).then_some(n as usize)
+                    };
+                    let (rows, cols) = match call.args.as_slice() {
+                        [a, b] => (dim(a)?, dim(b)?),
+                        [a] => (dim(a)?, dim(a)?),
+                        [] => (1, 1),
+                        _ => return None,
+                    };
+                    let count = rows.checked_mul(cols)?;
+                    if count > 65_536 {
+                        return None;
+                    }
+                    let fill = if id.0 == "ones" { 1. } else { 0. };
+                    Some(Literal::Matrix {
+                        rows,
+                        cols,
+                        elements: vec![Literal::Num(fill); count],
+                    })
+                }
+                "containers.Map" if call.args.is_empty() => Some(Literal::EmptyMap),
+                "struct" if call.args.len() % 2 == 0 => {
+                    let mut fields = Vec::new();
+                    for pair in call.args.chunks_exact(2) {
+                        let (Literal::String(key) | Literal::CharRow(key)) =
+                            project_literal(&pair[0])?
+                        else {
+                            return None;
+                        };
+                        let value = project_literal(&pair[1])?;
+                        if matches!(value, Literal::Cell { .. })
+                            || fields.iter().any(|(k, _)| k == &key)
+                        {
+                            return None;
+                        }
+                        fields.push((key, value));
+                    }
+                    Some(Literal::Struct(fields))
+                }
+                _ => None,
+            }
+        }
+        HirExprKind::StructLiteral(fields) => Some(MirClassDefaultLiteral::Struct(
+            fields
+                .iter()
+                .map(|(k, v)| Some((k.0.clone(), project_literal(v)?)))
+                .collect::<Option<_>>()?,
+        )),
+        HirExprKind::Constant(name) if name.0 == "pi" => {
+            eval_numeric(expr).map(MirClassDefaultLiteral::Num)
         }
         HirExprKind::Constant(name) => {
             runmat_builtins::builtin_constant_catalog_entry_by_name(&name.0)
@@ -231,7 +335,10 @@ fn literal_grid(literal: MirClassDefaultLiteral, any_text: bool) -> Option<Grid>
                 elements: grid_elements,
             }
         }
-        MirClassDefaultLiteral::Int(_) | MirClassDefaultLiteral::Cell { .. } => return None,
+        MirClassDefaultLiteral::Struct(_)
+        | MirClassDefaultLiteral::EmptyMap
+        | MirClassDefaultLiteral::Int(_)
+        | MirClassDefaultLiteral::Cell { .. } => return None,
     })
 }
 

@@ -538,6 +538,14 @@ fn build_store(args: ConstructorArgs, builtin: &'static str) -> BuiltinResult<Ma
     Ok(store)
 }
 
+/// Materialize a zero-argument map initializer when installing a class.
+pub fn empty_map_default() -> BuiltinResult<Value> {
+    allocate_handle(
+        MapStore::new(KeyType::Char, ValueType::Any, false),
+        BUILTIN_CONSTRUCTOR,
+    )
+}
+
 fn allocate_handle(store: MapStore, builtin: &'static str) -> BuiltinResult<Value> {
     ensure_containers_map_class_registered();
 

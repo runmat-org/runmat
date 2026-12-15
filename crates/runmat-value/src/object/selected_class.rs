@@ -52,6 +52,8 @@ impl SelectedReceiverConstructorDisplay {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectedReceiverPropertyDeclaration {
+    /// Restored from the current declaration, never from the MAT file.
+    pub transient_default: Option<SelectedReceiverConstant>,
     pub display: Option<runmat_types::PropertyDisplayFacts>,
     pub is_static: bool,
     pub is_constant: bool,
@@ -96,6 +98,7 @@ impl SelectedReceiverConstant {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectedReceiverClassDeclaration {
+    pub inferior_classes: Vec<ClassIdentity>,
     pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub is_sealed: bool,
     /// The constructor declared by this class, if present in the selected
@@ -480,6 +483,7 @@ mod tests {
                     (
                         derived.clone(),
                         SelectedReceiverClassDeclaration {
+                            inferior_classes: Vec::new(),
                             display: None,
                             is_sealed: false,
                             constructor: Default::default(),
@@ -491,6 +495,7 @@ mod tests {
                     (
                         base.clone(),
                         SelectedReceiverClassDeclaration {
+                            inferior_classes: Vec::new(),
                             display: None,
                             is_sealed: false,
                             constructor: Default::default(),
@@ -556,6 +561,7 @@ mod tests {
         .map(ClassIdentity::from);
         let handle = runmat_types::standard::HANDLE.owned();
         let declaration = |direct_superclasses| SelectedReceiverClassDeclaration {
+            inferior_classes: Vec::new(),
             display: None,
             is_sealed: false,
             constructor: Default::default(),
@@ -713,6 +719,7 @@ mod tests {
                 HashMap::from([(
                     class.clone(),
                     SelectedReceiverClassDeclaration {
+                        inferior_classes: Vec::new(),
                         display: None,
                         is_sealed: false,
                         constructor: Default::default(),
