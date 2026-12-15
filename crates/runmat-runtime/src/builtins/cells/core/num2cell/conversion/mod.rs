@@ -71,12 +71,12 @@ pub(super) async fn standard_elements(
     let shape = crate::builtins::common::shape::value_dimensions(&value).await?;
     let plan = PartitionPlan::new(&shape, &[])?;
     let resolution = dispatch::resolve_object_index_protocol(&value, ObjectIndexOp::Subsref, None)?;
-    use super::plan::PartitionGeometry;
+    let count = super::plan::PartitionGeometry::output_count(&plan);
     let mut cells = Vec::new();
     cells
-        .try_reserve_exact(plan.output_count())
+        .try_reserve_exact(count)
         .map_err(|_| error::internal("cell output exceeds available memory"))?;
-    for slot in 0..plan.output_count() {
+    for slot in 0..count {
         let index = plan.source_index(slot, 0)? + 1;
         let path = ObjectSubscriptPath::single(ObjectSubscript::parentheses(
             ObjectIndexSelector::IndexValues {
