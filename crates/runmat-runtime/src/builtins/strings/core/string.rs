@@ -1664,8 +1664,9 @@ pub(crate) mod tests {
         let _strict = crate::compatibility::push_runmat_extensions_enabled(false);
         let error = futures::executor::block_on(super::string_builtin(
             None,
-            Value::GpuTensor(handle),
-            crate::builtins::common::test_support::builtin_arguments(Vec::new()),
+            crate::builtins::common::test_support::builtin_arguments(vec![Value::GpuTensor(
+                handle,
+            )]),
         ))
         .expect_err("strict mode rejects explicit GPU input before gather");
         assert_eq!(
