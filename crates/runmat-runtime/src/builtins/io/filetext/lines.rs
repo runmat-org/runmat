@@ -96,11 +96,7 @@ fn split_lines_preserving_content(text: &str) -> Vec<String> {
         return Vec::new();
     }
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-    let mut lines: Vec<String> = normalized.split('\n').map(str::to_string).collect();
-    if normalized.ends_with('\n') {
-        lines.pop();
-    }
-    lines
+    normalized.split('\n').map(str::to_string).collect()
 }
 
 #[runtime_builtin(
@@ -213,8 +209,8 @@ mod tests {
         .unwrap();
         match value {
             Value::StringArray(array) => {
-                assert_eq!(array.data(), vec!["a", "b"]);
-                assert_eq!(array.shape, vec![2, 1]);
+                assert_eq!(array.data(), vec!["a", "b", ""]);
+                assert_eq!(array.shape, vec![3, 1]);
             }
             other => panic!("unexpected value {other:?}"),
         }
@@ -329,7 +325,7 @@ mod tests {
         );
         assert_eq!(
             split_lines_preserving_content("a\r\n\r\nb\rc\n"),
-            vec!["a", "", "b", "c"]
+            vec!["a", "", "b", "c", ""]
         );
     }
 
