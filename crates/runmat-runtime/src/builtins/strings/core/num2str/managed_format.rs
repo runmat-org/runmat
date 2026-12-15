@@ -223,8 +223,7 @@ pub(super) fn integer(
         .strip_prefix('-')
         .map_or((false, raw), |digits| (true, digits));
     match &options.spec {
-        FormatSpec::Auto if digits.len() <= DEFAULT_PRECISION => output.append(raw)?,
-        FormatSpec::Auto => integer_exponent(negative, digits, DEFAULT_PRECISION, false, output)?,
+        FormatSpec::Auto => output.append(raw)?,
         FormatSpec::General { digits: precision } => {
             if digits.len() <= (*precision).max(1) {
                 if negative {
