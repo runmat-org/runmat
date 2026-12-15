@@ -521,7 +521,7 @@ enabled = true
 [runtime.gc]
 preset = "low-latency"
 young_size_mb = 128
-threads = 8
+threads = 1
 collect_stats = false
 
 [runtime.accelerate]
