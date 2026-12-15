@@ -248,9 +248,6 @@ pub(super) fn make_valid_variable_name(raw: &str, fallback_index: usize) -> Stri
             out.push('_');
         }
     }
-    while out.ends_with('_') {
-        out.pop();
-    }
     if out.is_empty() || !out.chars().next().unwrap().is_ascii_alphabetic() {
         format!("Var{fallback_index}")
     } else {

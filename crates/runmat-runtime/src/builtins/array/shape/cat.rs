@@ -305,6 +305,13 @@ async fn cat_builtin(
     if inputs.iter().any(|value| matches!(value, Value::Cell(_))) {
         let category = determine_category(inputs.view(), &like)?;
         debug_assert_eq!(category, CatCategory::Cell);
+        if !like.explicit
+            && inputs
+                .iter()
+                .any(|v| matches!(v, Value::String(_) | Value::StringArray(_)))
+        {
+            return cat_string_arrays(dim_zero, inputs);
+        }
         return cat_cell_arrays(dim_zero, inputs);
     }
 
@@ -1072,6 +1079,7 @@ fn cat_cell_arrays(dim_zero: usize, values: BuiltinArguments) -> BuiltinResult<V
                 let data = cell.to_column_major();
                 (cell.shape().to_vec(), data)
             }
+            Value::Tensor(tensor) if tensor.shape() == [0, 0] => continue,
             other => (vec![1, 1], vec![other]),
         };
         shapes.push(shape);
@@ -1481,6 +1489,27 @@ fn value_into_logical(value: Value) -> BuiltinResult<LogicalArray> {
 
 fn value_into_string_array(value: Value) -> BuiltinResult<StringArray> {
     match value {
+        Value::Cell(cell) => {
+            let shape = cell.shape().to_vec();
+            let data = cell
+                .to_column_major()
+                .into_iter()
+                .map(|value| {
+                    if matches!(value, Value::Cell(_)) {
+                        return Err(cat_err(
+                            "cat: nested cells cannot be converted to scalar text",
+                        ));
+                    }
+                    let text = value_into_string_array(value)?;
+                    match text.data() {
+                        [scalar] => Ok(scalar.clone()),
+                        _ => Err(cat_err("cat: each cell must convert to one string")),
+                    }
+                })
+                .collect::<BuiltinResult<Vec<_>>>()?;
+            StringArray::from_elements_unbounded(data, shape)
+                .map_err(|err| cat_err(format!("cat: {err}")))
+        }
         Value::StringArray(array) => Ok(array),
         Value::String(text) => StringArray::from_elements_unbounded(vec![text], vec![1, 1])
             .map_err(|e| cat_err(format!("cat: {e}"))),
@@ -1985,6 +2014,7 @@ pub(crate) mod tests {
                 Value::StringArray(prefix),
                 Value::Tensor(integers),
                 Value::LogicalArray(logical),
+                Value::Cell(CellArray::new(vec![Value::Num(7.)], 1, 1).unwrap()),
             ],
         )
         .expect("mixed string cat");
@@ -1992,7 +2022,7 @@ pub(crate) mod tests {
         let Value::StringArray(output) = result else {
             panic!("expected string array");
         };
-        assert_eq!(output.shape, vec![1, 4]);
+        assert_eq!(output.shape, vec![1, 5]);
         assert_eq!(
             output.data(),
             vec![
@@ -2000,6 +2030,7 @@ pub(crate) mod tests {
                 "9007199254740993".to_string(),
                 u64::MAX.to_string(),
                 "1".to_string(),
+                "7".to_string(),
             ]
         );
     }
@@ -2011,7 +2042,11 @@ pub(crate) mod tests {
             Tensor::new_integer(IntegerStorage::U16(vec![1, 2, 3, 4]), vec![2, 2]).expect("matrix");
         let result = cat_builtin(
             Value::Int(IntValue::I32(2)),
-            vec![Value::Cell(first), Value::Tensor(matrix.clone())],
+            vec![
+                Value::Cell(first),
+                Value::Tensor(matrix.clone()),
+                Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap()),
+            ],
         )
         .expect("mixed cell cat");
 
