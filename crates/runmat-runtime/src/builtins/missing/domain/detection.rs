@@ -132,6 +132,13 @@ fn recursive_missing_mask(value: &Value, purpose: RecursiveMissingPurpose) -> Bu
         }
     }
     if let Some(mask) = standard_class_mask(None, value)? {
+        // Internal cleanup routines consume dense logical row masks.
+        if let Value::SparseTensor(sparse) = mask {
+            return sparse
+                .to_dense_logical()
+                .map(Value::LogicalArray)
+                .map_err(internal_error);
+        }
         return Ok(mask);
     }
     match value {
@@ -365,22 +372,13 @@ fn sparse_mask(
             break;
         }
     }
-    let mut column = usize::MAX;
-    let mut stored = 0;
-    let mask = exact_mask(runtime, &[tensor.rows, tensor.cols], |index| {
-        // A zero-height output never invokes the initializer.
-        let col = index / tensor.rows;
-        let row = index % tensor.rows;
-        if col != column {
-            column = col;
-            stored = tensor.col_ptrs[col];
-        }
-        if stored == tensor.col_ptrs[col + 1] || tensor.row_indices[stored] != row {
-            return Ok(false); // implicit zero is nonmissing
-        }
-        let position = stored;
-        stored += 1;
-        if tensor.is_complex() {
+    use crate::context::host_allocation::{HostAllocationError, HostAllocationPlan};
+    use runmat_value::{ExactHostSparseClass, ExactHostSparseTensorAllocation, SparseTensor};
+    // Implicit zeros and stored logical or integer values are never missing.
+    let missing = |position: usize| {
+        if tensor.is_logical() || tensor.integer_storage().is_some() {
+            Ok(false)
+        } else if tensor.is_complex() {
             tensor
                 .complex_value_at(position)
                 .map(|runmat_value::ComplexElement(re, im)| re.is_nan() || im.is_nan())
@@ -391,9 +389,90 @@ fn sparse_mask(
                 .map(|value| value.materialize_f64().is_nan())
                 .ok_or_else(|| internal_error("ismissing: invalid sparse storage"))
         }
-    })?;
+    };
+    let (rows, cols) = (tensor.rows, tensor.cols);
+    let mut count = 0;
+    for index in 0..tensor.nnz() {
+        if index % 1024 == 0 {
+            check()?;
+        }
+        count += usize::from(missing(index)?);
+    }
+    let class = ExactHostSparseClass::Logical;
+    let raw =
+        ExactHostSparseTensorAllocation::requested_bytes_for_dimensions(class, rows, cols, count)
+            .map_err(|cause| failed(HostAllocationError::Numeric(cause)))?;
+    let retained =
+        HostAllocationPlan::retained_exact_output_bytes(raw as u64, class.retained_claim_count())
+            .map_err(failed)?;
+    let receipt = HostAllocationReceipt::admit(
+        runtime,
+        HostAllocationPlan::new(0, retained).map_err(failed)?,
+    )
+    .map_err(failed)?;
+    let mut output = match &receipt {
+        Some(receipt) => Some(
+            receipt
+                .with_output_allocation(runtime.expect("managed context"), |permit| {
+                    ExactHostSparseTensorAllocation::new(class, rows, cols, count, permit)
+                })
+                .map_err(failed)?,
+        ),
+        None => None,
+    };
+    let mut pointers = Vec::new();
+    let mut indices = Vec::new();
+    if output.is_none() {
+        pointers
+            .try_reserve_exact(cols + 1)
+            .map_err(|_| failed(HostAllocationError::Overflow))?;
+        indices
+            .try_reserve_exact(count)
+            .map_err(|_| failed(HostAllocationError::Overflow))?;
+    }
+    let mut written = 0;
+    for col in 0..=cols {
+        if col % 1024 == 0 {
+            check()?;
+        }
+        if let Some(out) = &mut output {
+            out.set_col_ptr(col, written).map_err(internal_error)?;
+        } else {
+            pointers.push(written);
+        }
+        if col == cols {
+            break;
+        }
+        for index in tensor.col_ptrs[col]..tensor.col_ptrs[col + 1] {
+            if index % 1024 == 0 {
+                check()?;
+            }
+            if missing(index)? {
+                let row = tensor.row_indices[index];
+                if let Some(out) = &mut output {
+                    out.set_row_index(written, row).map_err(internal_error)?;
+                } else {
+                    indices.push(row);
+                }
+                written += 1;
+            }
+        }
+    }
     check()?;
-    Ok(mask)
+    let mask = if let Some(output) = output {
+        let mut valid = output.into_validation().map_err(internal_error)?;
+        while !valid
+            .advance(std::num::NonZeroUsize::new(1024).unwrap())
+            .map_err(internal_error)?
+        {
+            check()?;
+        }
+        valid.into_tensor().map_err(internal_error)?
+    } else {
+        SparseTensor::new_logical(rows, cols, pointers, indices).map_err(internal_error)?
+    };
+    check()?;
+    Ok(Value::SparseTensor(mask))
 }
 
 fn temporal_component<'a>(object: &'a ObjectInstance, field: &str) -> BuiltinResult<&'a Value> {

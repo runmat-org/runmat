@@ -1,4 +1,4 @@
-use runmat_value::{NumericStorage, SparseTensor, Tensor, Value};
+use runmat_value::{SparseTensor, Value};
 
 use crate::BuiltinResult;
 
@@ -11,7 +11,7 @@ pub(super) fn evaluate(
     if operation.preserves_sparse_zeros() {
         preserve_sparse(operation, sparse)
     } else {
-        densify(operation, sparse)
+        expand_pattern(operation, sparse)
     }
 }
 
@@ -74,76 +74,87 @@ fn preserve_sparse(operation: ExponentialOperation, sparse: SparseTensor) -> Bui
         .map_err(|error| super::errors::internal(operation, error))
 }
 
-fn densify(operation: ExponentialOperation, sparse: SparseTensor) -> BuiltinResult<Value> {
-    let shape = vec![sparse.rows, sparse.cols];
-    let output = if let Some(values) = sparse.as_f64_slice() {
-        NumericStorage::F64(fill_dense(operation, &sparse, values, 0.0, |value| {
-            operation.apply_f64(value)
-        })?)
-    } else if let Some(values) = sparse.as_f32_slice() {
-        NumericStorage::F32(fill_dense(operation, &sparse, values, 0.0_f32, |value| {
-            operation.apply_f32(value)
-        })?)
-    } else if sparse.is_logical() {
-        let values = vec![1.0; sparse.nnz()];
-        NumericStorage::F64(fill_dense(operation, &sparse, &values, 0.0, |value| {
-            operation.apply_f64(value)
-        })?)
-    } else if let Some(storage) = sparse.integer_storage() {
-        super::host::ensure_exact_integer(operation, storage)?;
-        let values = storage.to_f64_vec();
-        NumericStorage::F64(fill_dense(operation, &sparse, &values, 0.0, |value| {
-            operation.apply_f64(value)
-        })?)
-    } else {
-        return Err(super::errors::invalid(
+// exp(0) is one. Publish these entries in CSC order, omitting stored
+// values whose exponential underflows to zero.
+fn expand_pattern(operation: ExponentialOperation, sparse: SparseTensor) -> BuiltinResult<Value> {
+    let (rows, cols) = (sparse.rows, sparse.cols);
+    let output = if let Some(values) = sparse.as_f32_slice() {
+        expand(
             operation,
-            "unsupported sparse storage",
-        ));
-    };
-    Tensor::from_numeric_storage(output, shape)
-        .map(Value::Tensor)
-        .map_err(|error| super::errors::internal(operation, error))
+            &sparse,
+            values,
+            |x| operation.apply_f32(x),
+            |p, r, v| SparseTensor::new_f32(rows, cols, p, r, v),
+        )
+    } else {
+        if sparse.is_complex() {
+            return Err(super::errors::invalid(
+                operation,
+                "unsupported sparse storage",
+            ));
+        }
+        if let Some(storage) = sparse.integer_storage() {
+            super::host::ensure_exact_integer(operation, storage)?;
+        }
+        let values;
+        let slice = if let Some(slice) = sparse.as_f64_slice() {
+            slice
+        } else {
+            values = sparse
+                .materialize_real_f64()
+                .map_err(|err| super::errors::internal(operation, err))?;
+            &values
+        };
+        expand(
+            operation,
+            &sparse,
+            slice,
+            |x| operation.apply_f64(x),
+            |p, r, v| SparseTensor::new(rows, cols, p, r, v),
+        )
+    }?;
+    Ok(Value::SparseTensor(output))
 }
 
-fn fill_dense<T, F>(
+fn expand<T: Copy + Default + PartialEq>(
     operation: ExponentialOperation,
     sparse: &SparseTensor,
     values: &[T],
-    zero: T,
-    apply: F,
-) -> BuiltinResult<Vec<T>>
-where
-    T: Copy,
-    F: Fn(T) -> T,
-{
-    if sparse.col_ptrs.len() != sparse.cols + 1 || sparse.row_indices.len() != values.len() {
-        return Err(super::errors::internal(
-            operation,
-            "malformed sparse CSC storage",
-        ));
-    }
-    let len = sparse.rows.checked_mul(sparse.cols).ok_or_else(|| {
-        super::errors::internal(operation, "sparse output element count overflow")
-    })?;
-    let mut dense = vec![apply(zero); len];
+    apply: impl Fn(T) -> T,
+    finish: impl FnOnce(Vec<usize>, Vec<usize>, Vec<T>) -> Result<SparseTensor, String>,
+) -> BuiltinResult<SparseTensor> {
+    let invalid = || super::errors::internal(operation, "invalid sparse input or output too large");
+    let capacity = sparse.rows.checked_mul(sparse.cols).ok_or_else(invalid)?;
+    let mut pointers = Vec::new();
+    let mut indices = Vec::new();
+    let mut output = Vec::new();
+    pointers
+        .try_reserve_exact(sparse.cols.checked_add(1).ok_or_else(invalid)?)
+        .map_err(|_| invalid())?;
+    indices.try_reserve_exact(capacity).map_err(|_| invalid())?;
+    output.try_reserve_exact(capacity).map_err(|_| invalid())?;
+    let implicit = apply(T::default());
+    pointers.push(0);
     for column in 0..sparse.cols {
-        for index in sparse.col_ptrs[column]..sparse.col_ptrs[column + 1] {
-            let row = *sparse
-                .row_indices
-                .get(index)
-                .ok_or_else(|| super::errors::internal(operation, "malformed sparse row index"))?;
-            let value = *values.get(index).ok_or_else(|| {
-                super::errors::internal(operation, "malformed sparse value index")
-            })?;
-            let offset = row
-                .checked_add(column.saturating_mul(sparse.rows))
-                .filter(|offset| row < sparse.rows && *offset < dense.len())
-                .ok_or_else(|| {
-                    super::errors::internal(operation, "sparse row index out of bounds")
-                })?;
-            dense[offset] = apply(value);
+        let mut pos = sparse.col_ptrs[column];
+        let end = sparse.col_ptrs[column + 1];
+        for row in 0..sparse.rows {
+            let value = if pos < end && sparse.row_indices.get(pos) == Some(&row) {
+                let result = apply(*values.get(pos).ok_or_else(invalid)?);
+                pos += 1;
+                result
+            } else {
+                implicit
+            };
+            if value != T::default() {
+                indices.push(row);
+                output.push(value);
+            }
         }
+        if pos != end {
+            return Err(invalid());
+        }
+        pointers.push(output.len());
     }
-    Ok(dense)
+    finish(pointers, indices, output).map_err(|err| super::errors::internal(operation, err))
 }
