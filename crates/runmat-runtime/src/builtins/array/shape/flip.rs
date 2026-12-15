@@ -98,12 +98,7 @@ async fn flip_builtin(
             let dims = resolve_dims(&spec, tensor.shape());
             Ok(flip_tensor(tensor, &dims).map(tensor::tensor_into_value)?)
         }
-        Value::Bool(flag) => {
-            let tensor = tensor::value_into_tensor_for("flip", Value::Bool(flag))
-                .map_err(|e| flip_error_for("flip", e))?;
-            let dims = resolve_dims(&spec, tensor.shape());
-            Ok(flip_tensor(tensor, &dims).map(tensor::tensor_into_value)?)
-        }
+        Value::Bool(flag) => Ok(Value::Bool(flag)),
         Value::GpuTensor(handle) => {
             let dims = resolve_dims(&spec, handle.shape());
             Ok(flip_gpu(handle, &dims).await?)
@@ -950,6 +945,10 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn flip_vector_defaults_to_first_non_singleton_dim() {
+        assert_eq!(
+            flip_builtin(Value::Bool(true), vec![]).unwrap(),
+            Value::Bool(true)
+        );
         let tensor = Tensor::new(vec![1.0, 2.0, 3.0, 4.0], vec![1, 4]).unwrap();
         let value =
             flip_builtin(Value::Tensor(tensor), Vec::new()).expect("flip row vector default");

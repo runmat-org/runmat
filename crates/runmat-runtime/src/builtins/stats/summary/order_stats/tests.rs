@@ -170,6 +170,22 @@ fn typed_integer_request_range_is_checked_before_binary64_conversion() {
 
 #[test]
 fn quantile_vector_uses_midpoint_interpolation() {
+    let q = |x| {
+        block_on(quantile::quantile_builtin(
+            Value::Tensor(x),
+            crate::builtins::common::test_support::builtin_arguments(vec![Value::Num(0.5)]),
+        ))
+        .unwrap()
+    };
+    assert!(matches!(q(Tensor::new(vec![],vec![0,0]).unwrap()),Value::Num(v) if v.is_nan()));
+    assert!(
+        matches!(q(Tensor::from_f32(vec![1.,2.],vec![1,2]).unwrap()),Value::Tensor(t) if t.as_f32_slice()==Some(&[1.5][..]))
+    );
+    let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
+    let high = u64::MAX;
+    let exact =
+        q(Tensor::new_integer(IntegerStorage::U64(vec![high - 2, high]), vec![1, 2]).unwrap());
+    assert_eq!(exact, Value::Int(IntValue::U64(high - 1)));
     let x = Value::Tensor(Tensor::new(vec![1.0, 2.0, 4.0, 8.0], vec![4, 1]).unwrap());
     let out = block_on(quantile::quantile_builtin(
         x,
@@ -253,7 +269,7 @@ fn quantile_and_prctile_integer_extensions_follow_compatibility_mode() {
             crate::builtins::common::test_support::builtin_arguments(vec![Value::Num(0.5)]),
         ))
         .unwrap();
-        assert!(matches!(out, Value::Num(value) if value == 2.0));
+        assert_eq!(out, Value::Int(IntValue::I16(2)));
     }
 }
 
@@ -433,6 +449,7 @@ fn prctile_typed_integer_input_and_percentiles_read_exact_storage() {
     match out {
         Value::Tensor(tensor) => {
             assert_eq!(tensor.shape(), [3, 2]);
+            assert_eq!(tensor.numeric_dtype(), runmat_value::NumericDType::I16);
             let expected = [20.0, 40.0, 60.0, 30.0, 50.0, 70.0];
             for (actual, expect) in tensor.materialize_f64().iter().zip(expected.iter()) {
                 assert!((actual - expect).abs() < 1.0e-12, "{actual} vs {expect}");

@@ -676,10 +676,7 @@ fn reduce_integer_min(
     args: &ReductionArgs,
 ) -> BuiltinResult<MinEvaluation> {
     if storage.is_empty() {
-        // Integer extrema preserve the empty input shape for every reduction
-        // selector. A non-empty reduced shape cannot represent an empty typed
-        // payload, and MATLAB extrema of an empty array stay empty.
-        let output_shape = shape;
+        let output_shape = resolve_reduction_dims(&shape, &args.selection)?.output_shape;
         let values = crate::builtins::math::reduction::integer_native::empty_like(
             storage,
             output_shape.clone(),
@@ -817,7 +814,7 @@ fn reduce_real_tensor(tensor: Tensor, args: &ReductionArgs) -> BuiltinResult<Min
         .map_err(|e| min_internal_error(format!("min: {e}")))?;
     let data = storage.materialize_f64();
     if data.is_empty() {
-        let output_shape = resolve_output_shape(&shape, &args.selection, &[])?;
+        let output_shape = resolve_reduction_dims(&shape, &args.selection)?.output_shape;
         let values = real_tensor_from_f64(Vec::new(), output_shape.clone(), dtype)
             .map_err(|e| min_internal_error(format!("min: {e}")))?;
         let indices = Tensor::new(Vec::new(), output_shape)
@@ -923,7 +920,7 @@ fn reduce_complex_tensor(
     let dtype = tensor.numeric_dtype();
     let data = tensor.materialize_f64();
     if data.is_empty() {
-        let output_shape = resolve_output_shape(&shape, &args.selection, &[])?;
+        let output_shape = resolve_reduction_dims(&shape, &args.selection)?.output_shape;
         let values =
             ComplexTensor::from_f64_values_with_dtype(Vec::new(), output_shape.clone(), dtype)
                 .map_err(|e| min_internal_error(format!("min: {e}")))?;
@@ -1111,12 +1108,14 @@ fn resolve_output_shape(
     let mut output = shape.to_vec();
     match selection {
         DimSelection::All => {
-            output.fill(1);
+            for extent in &mut output {
+                *extent = (*extent).min(1);
+            }
         }
         _ => {
             for &dim in reduced_dims {
                 if dim < output.len() {
-                    output[dim] = 1;
+                    output[dim] = output[dim].min(1);
                 }
             }
         }
@@ -1150,7 +1149,7 @@ fn resolve_reduction_dims(
         DimSelection::Auto => {
             let mut dim = None;
             for (index, &len) in shape.iter().enumerate() {
-                if len > 1 {
+                if len != 1 {
                     dim = Some(index);
                     break;
                 }
@@ -1487,7 +1486,7 @@ fn default_dimension_from_shape(shape: &[usize]) -> usize {
         return 1;
     }
     for (i, &len) in shape.iter().enumerate() {
-        if len > 1 {
+        if len != 1 {
             return i + 1;
         }
     }

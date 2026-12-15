@@ -43,12 +43,16 @@ pub(super) fn diff_logical_array(
 
 pub fn diff_tensor_host(tensor: Tensor, order: usize, dim: Option<usize>) -> BuiltinResult<Tensor> {
     let mut current = tensor;
+    let scalar_default = dim.is_none() && current.shape() == [1, 1];
     let working_dim = dim.unwrap_or_else(|| default_dimension(current.shape()));
     for step in 0..order {
         current = diff_tensor_once(current, working_dim)?;
         if tensor::tensor_element_len(&current) == 0 {
             let mut shape = current.shape().to_vec();
             shape[working_dim - 1] = shape[working_dim - 1].saturating_sub(order - step - 1);
+            if scalar_default {
+                shape.fill(0);
+            }
             current
                 .reshape_in_place(shape)
                 .map_err(diff_internal_error)?;
@@ -64,12 +68,16 @@ pub(super) fn diff_complex_tensor(
     dim: Option<usize>,
 ) -> BuiltinResult<ComplexTensor> {
     let mut current = tensor;
+    let scalar_default = dim.is_none() && current.shape() == [1, 1];
     let working_dim = dim.unwrap_or_else(|| default_dimension(current.shape()));
     for step in 0..order {
         current = diff_complex_tensor_once(current, working_dim)?;
         if current.is_empty() {
             let mut shape = current.shape().to_vec();
             shape[working_dim - 1] = shape[working_dim - 1].saturating_sub(order - step - 1);
+            if scalar_default {
+                shape.fill(0);
+            }
             current
                 .reshape_in_place(shape)
                 .map_err(diff_internal_error)?;

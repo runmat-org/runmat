@@ -33,11 +33,11 @@ fn classifies_scalar_vector_matrix_nd_and_empty_shapes() {
     );
     assert_eq!(
         run(Value::Tensor(Tensor::new(vec![], vec![0, 0, 5]).unwrap())).unwrap(),
-        Value::Num(5.0)
+        Value::Num(0.0)
     );
     assert_eq!(
         run(Value::Tensor(Tensor::new(vec![], vec![0, 7]).unwrap())).unwrap(),
-        Value::Num(7.0)
+        Value::Num(0.0)
     );
     assert_eq!(
         run(Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap())).unwrap(),

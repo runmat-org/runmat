@@ -43,10 +43,7 @@ fn reduce_integer_max(
     args: &ReductionArgs,
 ) -> BuiltinResult<MaxEvaluation> {
     if storage.is_empty() {
-        // Integer extrema preserve the empty input shape for every reduction
-        // selector. A non-empty reduced shape cannot represent an empty typed
-        // payload, and MATLAB extrema of an empty array stay empty.
-        let output_shape = shape;
+        let output_shape = resolve_reduction_dims(&shape, &args.selection)?.output_shape;
         let values = crate::builtins::math::reduction::integer_native::empty_like(
             storage,
             output_shape.clone(),
@@ -187,7 +184,7 @@ fn reduce_real_tensor(tensor: Tensor, args: &ReductionArgs) -> BuiltinResult<Max
         .map_err(|e| max_internal_error(format!("max: {e}")))?;
     let data = storage.materialize_f64();
     if data.is_empty() {
-        let output_shape = resolve_output_shape(&shape, &args.selection, &[])?;
+        let output_shape = resolve_reduction_dims(&shape, &args.selection)?.output_shape;
         let values = real_tensor_from_f64(Vec::new(), output_shape.clone(), dtype)
             .map_err(|e| max_internal_error(format!("max: {e}")))?;
         let indices = Tensor::new(Vec::new(), output_shape)
@@ -293,7 +290,7 @@ fn reduce_complex_tensor(
     let dtype = tensor.numeric_dtype();
     let data = tensor.materialize_f64();
     if data.is_empty() {
-        let output_shape = resolve_output_shape(&shape, &args.selection, &[])?;
+        let output_shape = resolve_reduction_dims(&shape, &args.selection)?.output_shape;
         let values =
             ComplexTensor::from_f64_values_with_dtype(Vec::new(), output_shape.clone(), dtype)
                 .map_err(|e| max_internal_error(format!("max: {e}")))?;
