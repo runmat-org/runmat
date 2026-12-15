@@ -486,6 +486,16 @@ pub struct SelectedReceiverMethodDeclaration {
 }
 
 impl SelectedClassProjection {
+    pub(crate) fn declares_inferior_class(
+        &self,
+        class: &ClassIdentity,
+        other: &ClassIdentity,
+    ) -> bool {
+        self.classes
+            .get(class)
+            .is_some_and(|entry| entry.parent.inferior_classes.contains(other))
+    }
+
     /// Derive the canonical receiver declarations once from this already
     /// checked product. Every issued object shares the same Arc, while this
     /// projection alone retains rooted default/static Values.
