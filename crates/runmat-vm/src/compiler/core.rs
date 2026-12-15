@@ -324,16 +324,7 @@ fn hir_class_registrations_for_source(
                 display: Some(class.declaration.display_declaration().attributes()),
                 name,
                 super_class,
-                inferior_classes: class
-                    .declaration
-                    .declared_attributes
-                    .iter()
-                    .filter(|attr| attr.name.eq_ignore_ascii_case("InferiorClasses"))
-                    .filter_map(|attr| attr.value.as_deref())
-                    .flat_map(|value| value.split([',', ';', '{', '}']))
-                    .filter_map(|item| item.trim().strip_prefix('?'))
-                    .filter_map(|item| runmat_types::ClassIdentity::new(item.trim()).ok())
-                    .collect(),
+                inferior_classes: class.declaration.inferior_classes(),
                 direct_superclasses: class
                     .declaration
                     .inheritance

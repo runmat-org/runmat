@@ -1087,6 +1087,7 @@ fn native_class_declarations_reject_forged_parent_default_and_constructor_owner(
         .push(runmat_native_codegen::NativeClassDeclaration {
             display: None,
             class: identity.clone(),
+            inferior_classes: Vec::new(),
             direct_superclasses: vec![identity.clone()],
             handle_compatible: None,
             is_sealed: false,
@@ -1116,12 +1117,20 @@ fn native_class_declarations_reject_forged_parent_default_and_constructor_owner(
         "native.ir.super_constructor"
     );
     let mut property_evidence = forged.clone();
+    let inferior = runmat_types::ClassIdentity::new("OtherClass").unwrap();
+    property_evidence.class_declarations[0]
+        .inferior_classes
+        .push(inferior.clone());
     property_evidence.class_declarations[0].is_abstract = true;
     property_evidence.class_declarations[0].properties[0].default_literal = None;
     for expected in [None, Some(false), Some(true)] {
         property_evidence.class_declarations[0].properties[0].is_abstract = expected;
         let bytes = property_evidence.canonical_bytes().unwrap();
         let decoded = runmat_native_codegen::NativeAssembly::from_canonical_bytes(&bytes).unwrap();
+        assert_eq!(
+            decoded.class_declarations[0].inferior_classes,
+            std::slice::from_ref(&inferior)
+        );
         assert_eq!(
             decoded.class_declarations[0].properties[0].is_abstract,
             expected
@@ -1198,6 +1207,7 @@ fn native_class_declarations_reject_forged_parent_default_and_constructor_owner(
         .push(runmat_native_codegen::NativeClassDeclaration {
             display: None,
             class: parent,
+            inferior_classes: Vec::new(),
             direct_superclasses: vec![identity],
             handle_compatible: None,
             is_sealed: false,
