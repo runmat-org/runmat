@@ -345,19 +345,22 @@ pub(crate) mod tests {
             Vec::new(),
         )
         .expect("startsWith");
-        assert_eq!(result, Value::Bool(true));
+        assert_eq!(
+            result,
+            Value::LogicalArray(LogicalArray::new(vec![1, 0, 0], vec![3, 1]).unwrap())
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn startswith_elementwise_patterns() {
+    fn startswith_matches_any_pattern_per_subject() {
         let subjects = StringArray::new(
             vec!["hydrogen".into(), "helium".into(), "lithium".into()],
             vec![3, 1],
         )
         .unwrap();
         let patterns =
-            StringArray::new(vec!["hyd".into(), "hel".into(), "lit".into()], vec![3, 1]).unwrap();
+            StringArray::new(vec!["lit".into(), "hyd".into(), "hel".into()], vec![3, 1]).unwrap();
         let result = run_startswith(
             Value::StringArray(subjects),
             Value::StringArray(patterns),

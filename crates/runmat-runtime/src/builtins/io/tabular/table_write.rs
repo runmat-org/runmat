@@ -63,17 +63,17 @@ fn io(
     writer: WriterIdentity,
     source: impl crate::runtime_error::RuntimeErrorSourceBound,
 ) -> RuntimeError {
-    crate::build_runtime_error(format!("{}: selected table file write failed", writer.name))
-        .with_builtin(writer.name)
-        .with_identifier(
-            writer
-                .io_error
-                .identifier
-                .expect("canonical writer IO identity"),
-        )
-        .with_source(source)
-        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
-        .build()
+    let mut error = crate::build_runtime_error(format!(
+        "{}: selected table file write failed: {source}",
+        writer.name
+    ))
+    .with_builtin(writer.name)
+    .with_source(source)
+    .with_gpu_gather_retry(crate::GpuGatherRetry::Never);
+    if let Some(identifier) = writer.io_error.identifier {
+        error = error.with_identifier(identifier);
+    }
+    error.build()
 }
 pub(in crate::builtins) fn capture(
     writer: impl Into<WriterIdentity>,
