@@ -62,7 +62,7 @@ pub(crate) fn write_datetime_format_to_strftime(out: &mut dyn Write, format: &st
             ('D', 1 | 2) => Some("%-j"),
             ('D', _) => Some("%j"),
             ('E', 1..=3) => Some("%a"),
-            ('E', _) => Some("%A"),
+            ('E', _) | ('e', 4) => Some("%A"),
             ('h', 1) => Some("%-I"),
             ('h', _) => Some("%I"),
             ('H', 1) => Some("%-H"),

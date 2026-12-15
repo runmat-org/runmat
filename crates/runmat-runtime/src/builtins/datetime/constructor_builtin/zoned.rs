@@ -316,7 +316,7 @@ pub(super) async fn from_fixed_civil_scalar(
 /// `datetime(..., 'TimeZone', tz)` for every input form without a dedicated
 /// exact path: `civil` is the unzoned datetime the same inputs construct, and
 /// each clock time is read in `tz`. A clock time in a gap moves forward by the
-/// gap length; one in a fold takes the earlier instant.
+/// gap length; one in a fold takes the later instant.
 pub(super) async fn from_civil_datetime(
     work: &mut ZonedWork<'_>,
     civil: &Value,

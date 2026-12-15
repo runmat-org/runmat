@@ -183,7 +183,7 @@ impl LegacyDatestrFormat {
         let mut has_time = false;
         for &serial in serials {
             if serial.is_finite() {
-                let time = naive_from_datenum(serial)?.time();
+                let time = clock_from_serial(serial)?.time();
                 has_time = time.hour() != 0
                     || time.minute() != 0
                     || time.second() != 0
@@ -212,7 +212,7 @@ impl LegacyDatestrFormat {
             }
             .to_string());
         }
-        let naive = naive_from_datenum(serial)?;
+        let naive = clock_from_serial(serial)?;
         let Self::Explicit {
             tokens,
             twelve_hour,
