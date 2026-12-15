@@ -69,6 +69,7 @@ impl ModelClass {
                     member.clone(),
                     RuntimeProperty {
                         display: Some(PropertyDisplayFacts {
+                            is_transient: false,
                             declaration_index: index,
                             is_hidden: Some(hidden),
                             is_abstract: None,

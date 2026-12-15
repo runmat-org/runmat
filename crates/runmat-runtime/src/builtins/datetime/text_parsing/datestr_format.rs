@@ -97,6 +97,14 @@ fn numeric_pattern(code: usize) -> &'static str {
 
 fn parse_pattern(pattern: &str) -> BuiltinResult<LegacyDatestrFormat> {
     let mut tokens = Vec::new();
+    if pattern.contains("SSS") {
+        return Err(
+            build_runtime_error("datestr: use SS for seconds and FFF for milliseconds")
+                .with_builtin("datestr")
+                .with_identifier("MATLAB:formatdate:secondFormat")
+                .build(),
+        );
+    }
     let mut rest = pattern;
     while !rest.is_empty() {
         let field = [
@@ -108,6 +116,7 @@ fn parse_pattern(pattern: &str) -> BuiltinResult<LegacyDatestrFormat> {
             ("ddd", Token::WeekdayShort),
             ("FFF", Token::Millisecond),
             ("HH", Token::Hour),
+            ("hh", Token::Hour),
             ("MM", Token::Minute),
             ("SS", Token::Second),
             ("AM", Token::Meridiem),
@@ -117,6 +126,7 @@ fn parse_pattern(pattern: &str) -> BuiltinResult<LegacyDatestrFormat> {
             ("yy", Token::Year2),
             ("mm", Token::MonthNumber),
             ("dd", Token::DayNumber),
+            ("DD", Token::DayNumber),
             ("m", Token::MonthInitial),
             ("d", Token::WeekdayInitial),
         ]
@@ -183,7 +193,7 @@ impl LegacyDatestrFormat {
         let mut has_time = false;
         for &serial in serials {
             if serial.is_finite() {
-                let time = naive_from_datenum(serial)?.time();
+                let time = clock_from_serial(serial)?.time();
                 has_time = time.hour() != 0
                     || time.minute() != 0
                     || time.second() != 0
@@ -212,7 +222,7 @@ impl LegacyDatestrFormat {
             }
             .to_string());
         }
-        let naive = naive_from_datenum(serial)?;
+        let naive = clock_from_serial(serial)?;
         let Self::Explicit {
             tokens,
             twelve_hour,

@@ -114,6 +114,23 @@ async fn strrep_builtin(
         ))),
         Value::StringArray(array) => strrep_string_array(array, &old_text, &new_text),
         Value::CharArray(array) => strrep_char_array(array, &old_text, &new_text),
+        Value::Cell(cell)
+            if old_kind == PatternKind::String
+                && cell
+                    .data()
+                    .iter()
+                    .all(|v| matches!(v,Value::CharArray(c) if c.rows <= 1)) =>
+        {
+            let (data, shape, _, _) = cell.into_parts();
+            let mut strings = Vec::with_capacity(data.len());
+            for item in data.iter() {
+                let (s, _) = parse_pattern(item.clone())?;
+                strings.push(s.as_str().replace(old_text.as_str(), new_text.as_str()));
+            }
+            StringArray::new(strings, shape.to_vec())
+                .map(Value::StringArray)
+                .map_err(|_| strrep_error(&STRREP_ERROR_INTERNAL))
+        }
         Value::Cell(cell) => strrep_cell_array(cell, &old_text, &new_text),
         _ => Err(strrep_error(&STRREP_ERROR_INVALID_INPUT)),
     }
@@ -386,12 +403,26 @@ pub(crate) mod tests {
             2,
         )
         .unwrap();
-        let result = run_strrep(
-            Value::Cell(cell),
+        let strings = run_strrep(
+            Value::Cell(cell.clone()),
             Value::String(" ".into()),
             Value::String("_".into()),
         )
-        .expect("strrep");
+        .unwrap();
+        let Value::StringArray(array) = strings else {
+            panic!("expected strings")
+        };
+        assert_eq!(array.shape, vec![1, 2]);
+        assert_eq!(
+            array.data(),
+            vec!["Kernel_Fusion".to_string(), "GPU_Planner".to_string()]
+        );
+        let result = run_strrep(
+            Value::Cell(cell),
+            Value::CharArray(CharArray::new_row(" ")),
+            Value::CharArray(CharArray::new_row("_")),
+        )
+        .unwrap();
         match result {
             Value::Cell(out) => {
                 assert_eq!(out.rows, 1);

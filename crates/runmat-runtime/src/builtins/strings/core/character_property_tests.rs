@@ -57,6 +57,10 @@ fn invalid_string_array_has_declared_id_in_both_compatibility_modes() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn text_unicode_numeric_and_empty_shapes_remain_distinct() {
     assert_eq!(
+        evaluate(isspace_builtin(Value::from(""))).unwrap(),
+        Value::LogicalArray(LogicalArray::new(vec![], vec![0, 0]).unwrap())
+    );
+    assert_eq!(
         evaluate(isletter_builtin(Value::String("é".into()))).unwrap(),
         Value::Bool(true)
     );

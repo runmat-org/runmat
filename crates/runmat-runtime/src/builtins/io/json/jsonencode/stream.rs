@@ -33,6 +33,7 @@ pub(in crate::builtins::io) async fn stream_structure_file<S: StructureFileSink>
             pretty_print,
             convert_inf_and_nan,
             struct_array_layout: StructArrayLayout::StructureFile,
+            active_maps: Vec::new(),
         },
         sink,
     };

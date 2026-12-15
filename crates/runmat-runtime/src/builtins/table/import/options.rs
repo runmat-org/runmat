@@ -20,7 +20,7 @@ pub(in crate::builtins::table) struct ReadTableOptions {
     pub(super) preserve_variable_names: bool,
     pub(super) treat_as_missing: HashSet<String>,
     pub(super) empty_line_rule: EmptyLineRule,
-    pub(super) text_type: TextImportType,
+    pub(super) text_type: Option<TextImportType>,
     pub(super) encoding: String,
     pub(super) datetime_type: DatetimeImportType,
 }
@@ -44,7 +44,7 @@ impl Default for ReadTableOptions {
             preserve_variable_names: false,
             treat_as_missing: HashSet::new(),
             empty_line_rule: EmptyLineRule::Skip,
-            text_type: TextImportType::String,
+            text_type: None,
             encoding: "utf-8".to_string(),
             datetime_type: DatetimeImportType::Datetime,
         }
@@ -299,7 +299,7 @@ impl ReadTableOptions {
             validate_encoding_label(&encoding)?;
             self.encoding = encoding;
         } else if name.eq_ignore_ascii_case("TextType") {
-            self.text_type = TextImportType::parse(value, "readtable")?;
+            self.text_type = Some(TextImportType::parse(value, "readtable")?);
         } else if name.eq_ignore_ascii_case("DatetimeType") {
             self.datetime_type = DatetimeImportType::parse(value)?;
         } else {
@@ -495,7 +495,7 @@ pub(in crate::builtins::table) fn detected_options_from_rows(
     };
 
     let column_count = import_column_count(&data_rows, &data_variable_names, options)?;
-    let data_names = import_variable_names(data_variable_names, column_count, options);
+    let data_names = import_variable_names(data_variable_names, column_count, options)?;
     let names = if let Some(row_name_header) = row_name_header {
         let mut names = Vec::with_capacity(data_names.len() + 1);
         names.push(row_name_header);
@@ -563,7 +563,7 @@ pub(in crate::builtins::table) fn detected_options_from_rows(
     out.insert(
         "TextType",
         Value::string(
-            match options.text_type {
+            match options.text_type.unwrap_or(TextImportType::Char) {
                 TextImportType::String => "string",
                 TextImportType::Char => "char",
             }
@@ -636,8 +636,9 @@ pub(in crate::builtins::table) fn infer_import_type_label(
         return "datetime".to_string();
     }
     match options.text_type {
-        TextImportType::String => "string".to_string(),
-        TextImportType::Char => "char".to_string(),
+        None => "cellstr".to_string(),
+        Some(TextImportType::String) => "string".to_string(),
+        Some(TextImportType::Char) => "char".to_string(),
     }
 }
 

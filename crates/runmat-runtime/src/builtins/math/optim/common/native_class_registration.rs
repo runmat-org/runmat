@@ -61,6 +61,7 @@ fn ensure_selected(
                 name.clone(),
                 crate::class_registry::RuntimeProperty {
                     display: Some(runmat_types::PropertyDisplayFacts {
+                        is_transient: false,
                         declaration_index,
                         is_hidden: Some(property.attributes.is_hidden),
                         is_abstract: None,

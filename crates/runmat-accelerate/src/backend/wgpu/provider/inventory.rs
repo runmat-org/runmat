@@ -32,6 +32,20 @@ pub(in crate::backend::wgpu::provider) fn registered_index(
     CATALOG.get()?.entries.iter().position(|entry| matches!(entry.owner.get(), Some(Ok(owner)) if runmat_accelerate_api::same_provider_instance(*owner, provider))).map(|offset| (offset + 1) as u32)
 }
 
+// A headless Linux host with a usable software Vulkan adapter and no
+// graphics devices cannot add a physical adapter via the automatic EGL
+// fallback. Explicit backend requests still go directly to that backend.
+fn secondary_probe_needed(software_primary: bool) -> bool {
+    !cfg!(target_os = "linux")
+        || !software_primary
+        || ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+            .iter()
+            .any(|key| std::env::var_os(key).is_some())
+        || ["/dev/dri", "/dev/nvidiactl", "/dev/dxg"]
+            .iter()
+            .any(|path| std::path::Path::new(path).try_exists().unwrap_or(true))
+}
+
 fn catalog(mut descriptor: wgpu::InstanceDescriptor) -> Result<&'static Catalog> {
     CATALOG.get_or_try_init(move || {
         #[cfg(not(target_os = "windows"))]
@@ -45,13 +59,15 @@ fn catalog(mut descriptor: wgpu::InstanceDescriptor) -> Result<&'static Catalog>
         ));
         let mut adapters = detected(&instance, primary);
         if adapters.is_empty() {
-            if let Some(secondary) = secondary {
+            let primary_has_software = !instance.enumerate_adapters(primary).is_empty();
+            if let Some(secondary) =
+                secondary.filter(|_| secondary_probe_needed(primary_has_software))
+            {
                 // A primary driver with only a software adapter (a Vulkan CPU
                 // rasterizer) stays the instance for the no-hardware fallback
                 // request: plots render there completely, while the secondary
                 // GL driver cannot build their depth-reading pipelines and
                 // drops every GPU-drawn layer ("FBO incomplete").
-                let primary_has_software = !instance.enumerate_adapters(primary).is_empty();
                 let secondary_instance = Arc::new(crate::backend::wgpu::compat::instance_new(
                     wgpu::InstanceDescriptor {
                         backends: secondary,

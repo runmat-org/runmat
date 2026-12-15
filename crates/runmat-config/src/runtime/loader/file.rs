@@ -13,6 +13,8 @@ pub(crate) fn load_from_file(path: &Path) -> Result<RunMatRuntimeConfig> {
     let format = RunmatConfigFormat::from_path(path)?;
     let migrated = migrate_legacy_desktop_config(&content, format)
         .with_context(|| format!("Failed to migrate config: {}", path.display()))?;
+    super::layers::validate_root(&super::layers::parse_value(&migrated.source, format)?)
+        .with_context(|| format!("Invalid configuration in {}", path.display()))?;
     let document = RunmatConfigDocument::parse(migrated.source, format)
         .with_context(|| format!("Failed to parse config: {}", path.display()))?;
     Ok(document.runtime().clone())
@@ -47,14 +49,7 @@ version = "0.1.0"
 runmat-version = ">=0.4.0"
 
 [sources]
-roots = ["src"]
-
-[dependencies]
-utils = { path = "../utils", version = "0.1.0" }
-
-[entrypoints.main]
-module = "app"
-function = "main"
+roots = ["."]
 
 [runtime]
 callstack_limit = 200
@@ -63,10 +58,10 @@ verbose = false
 
 language = { compat = "runmat" }
 foreign = { mex = { unmanifested = "isolate" } }
-logging = { level = "warn", debug = false, file = "" }
+logging = { level = "warn", debug = false }
 telemetry = { enabled = true, show_payloads = false, http_endpoint = "", udp_endpoint = "udp.telemetry.runmat.com:7846", queue_size = 256, sync_mode = false, drain_mode = "all", drain_timeout_ms = 50, require_ingestion_key = true }
 jit = { enabled = true, threshold = 10, optimization_level = "speed" }
-gc = { preset = "low-latency", young_size_mb = 128, threads = 8, collect_stats = false }
+gc = { preset = "low-latency", young_size_mb = 128, threads = 1, collect_stats = false }
 accelerate = { enabled = true, provider = "wgpu", allow_inprocess_fallback = true, wgpu_power_preference = "auto", wgpu_force_fallback_adapter = false, auto_offload = { enabled = true, calibrate = true, log_level = "trace" } }
 plotting = { mode = "auto", force_headless = false, backend = "auto", scatter_target_points = 250000, surface_vertex_budget = 400000 }
 
@@ -99,6 +94,11 @@ mod tests {
 
     #[test]
     fn generated_config_has_no_startup_snapshot_setting() {
-        assert!(!generate_sample_config().contains("snapshot_path"));
+        let sample = generate_sample_config();
+        assert!(!sample.contains("snapshot_path"));
+        let document =
+            super::RunmatConfigDocument::parse(sample, super::RunmatConfigFormat::Toml).unwrap();
+        assert!(document.runtime().logging.file.is_none());
+        assert_eq!(document.runtime().gc.threads, Some(1));
     }
 }

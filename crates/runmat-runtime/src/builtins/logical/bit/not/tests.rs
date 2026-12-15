@@ -76,9 +76,16 @@ fn not_complex_scalar() {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
-fn not_nan_yields_false() {
-    let result = run_not(Value::Num(f64::NAN)).unwrap();
-    assert_eq!(result, Value::Bool(false));
+fn not_rejects_nan() {
+    for value in [
+        Value::Num(f64::NAN),
+        Value::Tensor(Tensor::new_2d(vec![0.0, f64::NAN], 1, 2).unwrap()),
+    ] {
+        assert_eq!(
+            run_not(value).unwrap_err().identifier(),
+            Some("MATLAB:nologicalnan")
+        );
+    }
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

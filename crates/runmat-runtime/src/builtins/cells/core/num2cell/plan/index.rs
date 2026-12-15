@@ -15,13 +15,21 @@ pub(super) fn source_index(
             "partition index exceeds the planned extent",
         ));
     }
-    let mut output_suffix = output_count;
+    // Cell storage is row-major inside each page. Higher axes use
+    // MATLAB page order, so only the first two coordinates swap strides.
+    let columns = output_shape.get(1).copied().unwrap_or(1);
+    let mut output_prefix = 1usize;
     let mut source_stride = 1usize;
     let mut source_linear = 0usize;
     for axis in 0..source_shape.len() {
         let output_extent = output_shape[axis];
-        output_suffix /= output_extent;
-        let output_coord = (output_linear / output_suffix) % output_extent;
+        let stride = match axis {
+            0 => columns,
+            1 => 1,
+            _ => output_prefix,
+        };
+        let output_coord = (output_linear / stride) % output_extent;
+        output_prefix *= output_extent;
         let coordinate = if let Some(destination) = slice_destination(axis) {
             let slice_prefix = slice_shape[..destination]
                 .iter()
@@ -45,17 +53,6 @@ pub(super) fn source_index(
     Ok(source_linear)
 }
 
-pub(super) fn row_major_coords(mut linear: usize, shape: &[usize]) -> Vec<usize> {
-    let mut coords = vec![0; shape.len()];
-    for axis in (0..shape.len()).rev() {
-        if shape[axis] != 0 {
-            coords[axis] = linear % shape[axis];
-            linear /= shape[axis];
-        }
-    }
-    coords
-}
-
 pub(in crate::builtins::cells::core::num2cell) fn column_major_coords(
     mut linear: usize,
     shape: &[usize],
@@ -70,25 +67,4 @@ pub(in crate::builtins::cells::core::num2cell) fn column_major_coords(
             coordinate
         })
         .collect()
-}
-
-pub(super) fn column_major_linear(
-    coords: &[usize],
-    shape: &[usize],
-) -> crate::BuiltinResult<usize> {
-    let mut linear = 0usize;
-    let mut stride = 1usize;
-    for (&coordinate, &extent) in coords.iter().zip(shape) {
-        linear = linear
-            .checked_add(
-                coordinate
-                    .checked_mul(stride)
-                    .ok_or_else(|| error::internal("index overflow"))?,
-            )
-            .ok_or_else(|| error::internal("index overflow"))?;
-        stride = stride
-            .checked_mul(extent)
-            .ok_or_else(|| error::internal("index overflow"))?;
-    }
-    Ok(linear)
 }

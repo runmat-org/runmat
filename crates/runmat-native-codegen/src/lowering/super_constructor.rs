@@ -134,6 +134,7 @@ pub(super) fn lower(
             display: Some(class.display_declaration().attributes()),
             class: identity,
             direct_superclasses,
+            inferior_classes: class.inferior_classes(),
             handle_compatible,
             is_sealed: class.is_sealed,
             is_abstract: class.is_abstract,

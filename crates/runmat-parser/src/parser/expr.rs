@@ -78,20 +78,20 @@ impl Parser {
     }
 
     fn parse_bitwise_and(&mut self) -> Result<Expr, SyntaxError> {
-        let mut node = self.parse_range()?;
+        let mut node = self.parse_comparison()?;
         while self.consume(&Token::And) {
-            let rhs = self.parse_range()?;
+            let rhs = self.parse_comparison()?;
             node = self.make_binary(node, BinOp::BitAnd, rhs);
         }
         Ok(node)
     }
 
     fn parse_range(&mut self) -> Result<Expr, SyntaxError> {
-        let mut node = self.parse_comparison()?;
+        let mut node = self.parse_add_sub()?;
         if self.consume(&Token::Colon) {
-            let mid = self.parse_comparison()?;
+            let mid = self.parse_add_sub()?;
             if self.consume(&Token::Colon) {
-                let end = self.parse_comparison()?;
+                let end = self.parse_add_sub()?;
                 let span = self.span_between(node.span(), end.span());
                 node = Expr::Range(Box::new(node), Some(Box::new(mid)), Box::new(end), span);
             } else {
@@ -103,7 +103,7 @@ impl Parser {
     }
 
     fn parse_comparison(&mut self) -> Result<Expr, SyntaxError> {
-        let mut node = self.parse_add_sub()?;
+        let mut node = self.parse_range()?;
         loop {
             let op = match self.peek_token() {
                 Some(Token::Equal) => BinOp::Equal,
@@ -115,7 +115,7 @@ impl Parser {
                 _ => break,
             };
             self.pos += 1;
-            let rhs = self.parse_add_sub()?;
+            let rhs = self.parse_range()?;
             node = self.make_binary(node, op, rhs);
         }
         Ok(node)

@@ -225,6 +225,10 @@ disp(class(b)); % A
 
 ## Inheritance
 
+A subclass of a builtin numeric type can use an explicit superclass constructor
+in MATLAB. RunMat currently raises `RunMat:UndefinedFunction` at
+`obj@double(x)` in a subclass of `double`.
+
 A subclass lists its base class after `<`. Override a method by redefining it, and call
 the base implementation with `method@Base(obj)`.
 

@@ -6,7 +6,7 @@ RunMat is a high-performance runtime designed for MATLAB-syntax code. It targets
 
 RunMat's current compatibility version pin is **MATLAB R2026a**. Compatibility-sensitive queries use the pin: `version("-release")` returns the release label, and `verLessThan("matlab", requiredVersion)` compares against its product version, `26.1`.
 
-This page is the documentation source of truth for the current pin.
+Use `version('-description')` to identify the installed RunMat version and its MATLAB compatibility target R2026a. The release label identifies the expected semantics. Qualification also requires checking the call forms and execution paths your project uses.
 
 For supported functionality, RunMat follows the documented behavior of the compatibility version pin. It also preserves older documented call forms when they remain accepted by the target or can coexist without changing target-compatible programs. There is no blanket earliest-supported release: historical behavior is retained per feature when it is documented, useful, and nonconflicting.
 
@@ -55,6 +55,23 @@ RunMat implements a robust indexing subsystem that handles N-D numeric and logic
 
 RunMat currently rejects an index list that combines receiver-relative `end` with a variable-width expansion, such as `A(C{:}, end)`. Pass the indices individually, or compute the numeric index explicitly with `size` before indexing. This restriction avoids guessing which dimension `end` refers to when expansion changes the number of indices.
 
+### Loop control and errors
+
+A conditional `continue` skips the rest of the current iteration. This example returns 12.
+
+```matlab
+s = 0;
+for k = 1:5
+    if k == 3
+        continue
+    end
+    s = s + k;
+end
+disp(s)
+```
+
+A handler inside a completed loop cannot catch a later error outside the loop. An uncaught error propagates to the caller.
+
 ### Functions
 
 RunMat implements a MATLAB-compatible function model, from simple named functions to nested functions that share their parent's scope.
@@ -67,7 +84,7 @@ For a complete guide to writing functions, including nested functions, closures,
 
 ### Object-Oriented Programming (classdef)
 
-Unlike Octave, RunMat provides full `classdef` support for the MATLAB language:
+RunMat supports the following `classdef` features. The [inheritance guide](/docs/runtime/classes#inheritance) describes a known issue with builtin superclass constructors.
 
 - Properties & Methods: Supports attributes such as `Constant`, `Dependent`, `Static`, and access levels (`Private`, `Public`).
 - Handle Classes: Implements identity semantics, `isvalid`, and `delete` lifecycle management.
@@ -87,6 +104,12 @@ Language compatibility extends across the project layouts and execution environm
 | Acceleration | Supported operations can use automatic GPU acceleration without requiring separate GPU code. Automatic acceleration preserves the compatibility rules described on this page. |
 
 Use [`runmat.toml`](/docs/runtime/getting-started/config) to define source roots, local dependencies, test directories, compatibility policy, and named entrypoints. See [Projects](/docs/get-started/projects) for the supported project layout.
+
+### MAT files and numerical kernels
+
+Numeric v6 and v7 MAT files preserve both components of complex matrices. RunMat can call `saveobj` and `loadobj` across local sessions. MATLAB object exchange uses a different representation. For example, loading the MATLAB 7.4 object fixture `testobject_7.4_GLNX86.mat` from SciPy raises `load: unsupported object MAT field layout`.
+
+Calling `maxNumCompThreads(2)` and reading back `maxNumCompThreads` reports the configured limit. To determine how many threads a matrix operation actually uses, measure it with the selected linear algebra backend.
 
 ## Check, Run, and Test Existing Code
 

@@ -3,9 +3,9 @@
 use regex::RegexBuilder;
 use runmat_builtins::{
     BuiltinErrorDescriptor, STARTSWITH_ERROR_INTERNAL, STARTSWITH_ERROR_INVALID_INPUT,
-    STARTSWITH_ERROR_INVALID_OPTION, STARTSWITH_ERROR_SHAPE_MISMATCH,
-    STARTSWITH_NUMERIC_IGNORE_CASE_EXTENSION, STARTSWITH_POSITIONAL_IGNORE_CASE_EXTENSION,
-    STARTSWITH_RESIDENT_IGNORE_CASE_EXTENSION, STARTSWITH_TEXT_IGNORE_CASE_EXTENSION,
+    STARTSWITH_ERROR_INVALID_OPTION, STARTSWITH_NUMERIC_IGNORE_CASE_EXTENSION,
+    STARTSWITH_POSITIONAL_IGNORE_CASE_EXTENSION, STARTSWITH_RESIDENT_IGNORE_CASE_EXTENSION,
+    STARTSWITH_TEXT_IGNORE_CASE_EXTENSION,
 };
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
@@ -16,8 +16,6 @@ use crate::builtins::common::spec::{
 };
 use crate::builtins::common::tensor;
 use crate::{build_runtime_error, gather_if_needed_async, BuiltinResult, RuntimeError};
-
-use crate::builtins::common::broadcast::{broadcast_index, broadcast_shapes, compute_strides};
 
 use super::text_utils::{logical_result, parse_ignore_case, TextCollection, TextElement};
 use crate::builtins::strings::core::compat::pattern_regex_with_case;
@@ -251,58 +249,29 @@ fn evaluate_startswith(
     patterns: &TextCollection,
     ignore_case: bool,
 ) -> BuiltinResult<Value> {
-    let output_shape = broadcast_shapes(BUILTIN_NAME, &subject.shape, &patterns.shape)
-        .map_err(|err| startswith_error_with_message(err, &STARTSWITH_ERROR_SHAPE_MISMATCH))?;
-    let total = tensor::element_count(&output_shape);
-    if total == 0 {
-        return logical_result(BUILTIN_NAME, Vec::new(), output_shape).map_err(|err| {
-            startswith_error_with_message(err.message().to_string(), &STARTSWITH_ERROR_INTERNAL)
-        });
-    }
-
-    let subject_strides = compute_strides(&subject.shape);
-    let pattern_strides = compute_strides(&patterns.shape);
-    let subject_lower = if ignore_case {
-        Some(subject.lowercased())
-    } else {
-        None
-    };
-    let pattern_lower = if ignore_case {
-        Some(patterns.lowercased())
-    } else {
-        None
-    };
-
-    let mut data = Vec::with_capacity(total);
-    for linear in 0..total {
-        let subject_idx = broadcast_index(linear, &output_shape, &subject.shape, &subject_strides);
-        let pattern_idx = broadcast_index(linear, &output_shape, &patterns.shape, &pattern_strides);
-        let value = match (
-            &subject.elements[subject_idx],
-            &patterns.elements[pattern_idx],
-        ) {
-            (TextElement::Missing, _) => false,
-            (_, TextElement::Missing) => false,
-            (TextElement::Text(text), TextElement::Text(pattern)) => {
-                if pattern.is_empty() {
-                    true
-                } else if ignore_case {
-                    let lowered_subject = subject_lower
-                        .as_ref()
-                        .and_then(|vec| vec[subject_idx].as_deref())
-                        .expect("lowercase subject available");
-                    let lowered_pattern = pattern_lower
-                        .as_ref()
-                        .and_then(|vec| vec[pattern_idx].as_deref())
-                        .expect("lowercase pattern available");
-                    lowered_subject.starts_with(lowered_pattern)
-                } else {
-                    text.starts_with(pattern.as_str())
-                }
-            }
-        };
-        data.push(if value { 1 } else { 0 });
-    }
+    let output_shape = subject.shape.clone();
+    let lowered = ignore_case.then(|| patterns.lowercased());
+    let data = subject
+        .elements
+        .iter()
+        .map(|element| {
+            let TextElement::Text(text) = element else {
+                return 0;
+            };
+            let found = if let Some(prefixes) = &lowered {
+                let text = text.to_lowercase();
+                prefixes
+                    .iter()
+                    .flatten()
+                    .any(|p| text.starts_with(p.as_str()))
+            } else {
+                patterns.elements.iter().any(
+                    |p| matches!(p,TextElement::Text(prefix) if text.starts_with(prefix.as_str())),
+                )
+            };
+            u8::from(found)
+        })
+        .collect();
     logical_result(BUILTIN_NAME, data, output_shape).map_err(|err| {
         startswith_error_with_message(err.message().to_string(), &STARTSWITH_ERROR_INTERNAL)
     })
@@ -376,20 +345,22 @@ pub(crate) mod tests {
             Vec::new(),
         )
         .expect("startsWith");
-        let expected = LogicalArray::new(vec![1, 0, 0], vec![3, 1]).unwrap();
-        assert_eq!(result, Value::LogicalArray(expected));
+        assert_eq!(
+            result,
+            Value::LogicalArray(LogicalArray::new(vec![1, 0, 0], vec![3, 1]).unwrap())
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn startswith_elementwise_patterns() {
+    fn startswith_matches_any_pattern_per_subject() {
         let subjects = StringArray::new(
             vec!["hydrogen".into(), "helium".into(), "lithium".into()],
             vec![3, 1],
         )
         .unwrap();
         let patterns =
-            StringArray::new(vec!["hyd".into(), "hel".into(), "lit".into()], vec![3, 1]).unwrap();
+            StringArray::new(vec!["lit".into(), "hyd".into(), "hel".into()], vec![3, 1]).unwrap();
         let result = run_startswith(
             Value::StringArray(subjects),
             Value::StringArray(patterns),
@@ -402,7 +373,7 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn startswith_broadcast_pattern_column_vector() {
+    fn startswith_any_pattern_column_vector() {
         let patterns = CharArray::from_unicode_scalars(vec!['s', 'n', 'x'], 3, 1).unwrap();
         let result = run_startswith(
             Value::String("saturn".into()),
@@ -410,8 +381,7 @@ pub(crate) mod tests {
             Vec::new(),
         )
         .expect("startsWith char");
-        let expected = LogicalArray::new(vec![1, 0, 0], vec![3, 1]).unwrap();
-        assert_eq!(result, Value::LogicalArray(expected));
+        assert_eq!(result, Value::Bool(true));
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -705,17 +675,20 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn startswith_mismatched_shapes_error() {
+    fn startswith_uses_subject_shape() {
         let text = StringArray::new(vec!["a".into(), "b".into()], vec![2, 1]).unwrap();
         let pattern =
             StringArray::new(vec!["a".into(), "b".into(), "c".into()], vec![3, 1]).unwrap();
-        let err = run_startswith(
+        let result = run_startswith(
             Value::StringArray(text),
             Value::StringArray(pattern),
             Vec::new(),
         )
-        .unwrap_err();
-        assert!(err.to_string().contains("size mismatch"));
+        .unwrap();
+        assert_eq!(
+            result,
+            Value::LogicalArray(LogicalArray::new(vec![1, 1], vec![2, 1]).unwrap())
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

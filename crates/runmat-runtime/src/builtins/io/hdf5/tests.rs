@@ -524,3 +524,42 @@ fn h5read_rejects_unsupported_compound_dataset() {
     .expect_err("compound unsupported");
     assert_eq!(err.identifier(), Some("RunMat:hdf5:UnsupportedType"));
 }
+
+#[test]
+fn mat73_publishes_only_after_all_variables_are_written() {
+    use crate::builtins::io::mat::format::{MatArray, MatClass, MatData};
+    let _fs_lock = runmat_filesystem::provider_override_lock();
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("output.mat");
+    let good = MatArray {
+        class: MatClass::Double,
+        dims: vec![1, 1],
+        data: MatData::Numeric {
+            real: runmat_value::NumericStorage::F64(vec![42.0]),
+            imag: None,
+        },
+    };
+    let unsupported = MatArray {
+        class: MatClass::Object,
+        dims: vec![1, 1],
+        data: MatData::Object {
+            class_name: "Example".into(),
+            field_names: vec![],
+            field_values: vec![],
+        },
+    };
+    let fail = || {
+        mat_v73::write("save", path.clone(), &[("x", &good), ("obj", &unsupported)]).unwrap_err()
+    };
+    assert!(fail().message().contains("objects"));
+    assert!(!path.exists());
+    std::fs::write(&path, b"original").unwrap();
+    assert!(fail().message().contains("objects"));
+    assert_eq!(std::fs::read(&path).unwrap(), b"original");
+    mat_v73::write("save", path.clone(), &[("x", &good)]).unwrap();
+    let result = mat_v73::read("load", path).unwrap();
+    assert!(
+        matches!(&result[0].1.data,MatData::Numeric{real:runmat_value::NumericStorage::F64(values),imag:None} if values == &[42.0])
+    );
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}

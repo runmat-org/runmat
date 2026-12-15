@@ -206,6 +206,8 @@ pub enum EmitLabel {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum PropertyDefaultLiteral {
+    Struct(Vec<(String, PropertyDefaultLiteral)>),
+    EmptyMap,
     Num(#[serde(with = "runmat_types::serde_f64")] f64),
     Int(IntValue),
     Bool(bool),
@@ -228,6 +230,8 @@ pub enum PropertyDefaultLiteral {
 impl PartialEq for PropertyDefaultLiteral {
     fn eq(&self, other: &Self) -> bool {
         match self {
+            Self::EmptyMap => matches!(other, Self::EmptyMap),
+            Self::Struct(a) => matches!(other, Self::Struct(b) if a == b),
             Self::Matrix {
                 rows,
                 cols,
@@ -259,6 +263,8 @@ impl PartialEq for PropertyDefaultLiteral {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BytecodeClassProperty {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_transient: bool,
     pub name: runmat_types::MemberName,
     /// Exact normalized declaration evidence. Earlier same-version payloads
     /// omit this metadata; absence means Unknown, never visible by default.
@@ -729,6 +735,8 @@ pub enum Instr {
         super_class: Option<ClassIdentity>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         direct_superclasses: Option<BytecodeDirectSuperclasses>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        inferior_classes: Vec<ClassIdentity>,
         is_sealed: bool,
         is_abstract: bool,
         properties: Vec<BytecodeClassProperty>,
@@ -1337,10 +1345,8 @@ impl Instr {
                     effect(pops, 1)
                 }
             }
-            Instr::StoreMember(_)
-            | Instr::StoreMemberOrInit(_)
-            | Instr::StoreMemberDynamic
-            | Instr::StoreMemberDynamicOrInit => effect(2, 1),
+            Instr::StoreMember(_) | Instr::StoreMemberOrInit(_) => effect(2, 1),
+            Instr::StoreMemberDynamic | Instr::StoreMemberDynamicOrInit => effect(3, 1),
             Instr::StoreMemberSequence(_) => effect(1, 1),
             Instr::StoreMemberDynamicSequence => effect(2, 1),
             Instr::LoadMemberDynamic | Instr::LoadMemberDynamicOrInit => effect(2, 1),

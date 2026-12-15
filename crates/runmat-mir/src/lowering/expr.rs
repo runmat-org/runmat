@@ -1583,12 +1583,12 @@ fn map_async_behavior(behavior: BuiltinAsyncBehavior) -> crate::AsyncBehaviorFac
 }
 
 fn command_arg_constant(arg: &CommandArgument) -> MirConstant {
-    match arg {
-        CommandArgument::Word(word) => MirConstant::String(StringLiteral(word.0.clone())),
-        CommandArgument::StringLiteral(value) => {
-            MirConstant::String(StringLiteral(value.0.trim_matches('"').to_string()))
-        }
-    }
+    let text = match arg {
+        CommandArgument::Word(word) => word.0.clone(),
+        CommandArgument::StringLiteral(value) => value.runtime_text(),
+    };
+    // MIR stores the literal spelling. Command arguments are character rows.
+    MirConstant::String(StringLiteral(format!("'{}'", text.replace("'", "''"))))
 }
 
 pub(crate) fn lower_operand(
@@ -1602,6 +1602,104 @@ pub(crate) fn lower_operand(
         temps,
         &crate::lowering::AwaitReplacements::default(),
     )
+}
+
+/// Only the logical chain controlling an if or while is lazy. Operands
+/// nested inside calls or other value expressions retain normal evaluation.
+pub(super) fn lower_condition_operand(
+    ctx: &MirLoweringContext,
+    expr: &HirExpr,
+    temps: &mut Vec<MirStmt>,
+    replacements: &crate::lowering::AwaitReplacements,
+) -> Result<MirOperand, HirError> {
+    lower_condition_part(ctx, expr, temps, replacements, false)
+}
+
+fn lower_condition_part(
+    ctx: &MirLoweringContext,
+    expr: &HirExpr,
+    temps: &mut Vec<MirStmt>,
+    replacements: &crate::lowering::AwaitReplacements,
+    need_mask: bool,
+) -> Result<MirOperand, HirError> {
+    if let Some(operand) = replacements.get(&expr.id) {
+        return Ok(operand.clone());
+    }
+    let HirExprKind::Binary(lhs, operator, rhs) = &expr.kind else {
+        return lower_operand_with_replacements(ctx, expr, temps, replacements);
+    };
+    let op = match operator {
+        OperatorKind::ElementwiseAnd | OperatorKind::ShortCircuitAnd => MirShortCircuitOp::And,
+        OperatorKind::ElementwiseOr | OperatorKind::ShortCircuitOr => MirShortCircuitOp::Or,
+        _ => return lower_operand_with_replacements(ctx, expr, temps, replacements),
+    };
+    // An outer elementwise OR may supply the remaining true positions.
+    // Keep intermediate masks until the controlling branch consumes them.
+    let elementwise = matches!(
+        operator,
+        OperatorKind::ElementwiseOr | OperatorKind::ElementwiseAnd
+    );
+    let preserve = (*operator == OperatorKind::ElementwiseOr) || (need_mask && elementwise);
+    let left = lower_condition_part(ctx, lhs, temps, replacements, preserve)?;
+    let mut right_temps = Vec::new();
+    let right = lower_condition_part(ctx, rhs, &mut right_temps, replacements, preserve)?;
+    if preserve {
+        // Keep the LHS if it already determines every output element. An AND
+        // can skip its RHS only when every element of the LHS is false.
+        let mask = ctx.fresh_temp(lhs.span);
+        temps.push(MirStmt {
+            kind: MirStmtKind::Assign {
+                place: MirPlace::Local(mask),
+                value: MirRvalue::Use(left),
+            },
+            span: lhs.span,
+        });
+        let mask_value = MirOperand::Local(mask);
+        let guard = if *operator == OperatorKind::ElementwiseAnd {
+            let negated = ctx.fresh_temp(lhs.span);
+            temps.push(MirStmt {
+                kind: MirStmtKind::Assign {
+                    place: MirPlace::Local(negated),
+                    value: MirRvalue::Unary(OperatorKind::Not, mask_value.clone()),
+                },
+                span: lhs.span,
+            });
+            MirOperand::Local(negated)
+        } else {
+            mask_value.clone()
+        };
+        right_temps.push(MirStmt {
+            kind: MirStmtKind::Assign {
+                place: MirPlace::Local(mask),
+                value: MirRvalue::Binary(mask_value.clone(), *operator, right),
+            },
+            span: expr.span,
+        });
+        temps.push(MirStmt {
+            kind: MirStmtKind::Expr(MirRvalue::ShortCircuit {
+                left: guard,
+                op: MirShortCircuitOp::Or,
+                right_temps,
+                right: MirOperand::Constant(MirConstant::Bool(true)),
+            }),
+            span: expr.span,
+        });
+        return Ok(mask_value);
+    }
+    let result = ctx.fresh_temp(expr.span);
+    temps.push(MirStmt {
+        kind: MirStmtKind::Assign {
+            place: MirPlace::Local(result),
+            value: MirRvalue::ShortCircuit {
+                left,
+                op,
+                right_temps,
+                right,
+            },
+        },
+        span: expr.span,
+    });
+    Ok(MirOperand::Local(result))
 }
 
 pub(crate) fn lower_operand_with_replacements(

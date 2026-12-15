@@ -55,13 +55,17 @@ pub(super) fn verify(
             .ok()
             .as_ref()
             != Some(&declaration.class)
+            || declaration
+                .inferior_classes
+                .iter()
+                .any(|other| ClassIdentity::new(other.display_name()).ok().as_ref() != Some(other))
             || declaration.direct_superclasses.iter().any(|parent| {
                 parent == &declaration.class
                     || !unique_parents.insert(parent)
                     || ClassIdentity::new(parent.display_name()).ok().as_ref() != Some(parent)
             })
         {
-            return Err(error("class or parent identity is invalid"));
+            return Err(error("class, inferior class or parent identity is invalid"));
         }
         if declaration
             .direct_superclasses

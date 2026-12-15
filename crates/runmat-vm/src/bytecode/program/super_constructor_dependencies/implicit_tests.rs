@@ -21,6 +21,7 @@ fn declaration(class: &ClassIdentity, parent: Option<ClassIdentity>) -> Instr {
         display: None,
         name: class.clone(),
         super_class: parent,
+        inferior_classes: Vec::new(),
         direct_superclasses: None,
         is_sealed: false,
         is_abstract: false,

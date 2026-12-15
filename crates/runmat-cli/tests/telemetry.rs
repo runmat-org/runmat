@@ -67,6 +67,11 @@ fn telemetry_http_events_fire_for_script_execution() {
     let config = write_config(&dir, &endpoint, true);
 
     let output = Command::new(get_binary_path())
+        .env("HOME", dir.path())
+        .env("USERPROFILE", dir.path())
+        .env_remove("DO_NOT_TRACK")
+        .env_remove("RUNMAT_TELEMETRY")
+        .env_remove("RUNMAT_RUNTIME__TELEMETRY__ENABLED")
         .arg(script)
         .env("RUNMAT_CONFIG", &config)
         .env("RUNMAT_TELEMETRY_KEY", "test-key")
@@ -93,27 +98,46 @@ fn telemetry_http_events_fire_for_script_execution() {
 }
 
 #[test]
-fn telemetry_respects_opt_out_env() {
-    let (dir, script) = write_script();
-    let (endpoint, rx) = start_http_probe(1);
-    let config = write_config(&dir, &endpoint, false);
-
-    let output = Command::new(get_binary_path())
-        .arg(script)
-        .env("RUNMAT_CONFIG", &config)
-        .output()
-        .expect("runmat execution");
-    assert!(
-        output.status.success(),
-        "runmat failed: {}\n{}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr)
-    );
-
-    assert!(
-        rx.recv_timeout(Duration::from_secs(2)).is_err(),
-        "expected no telemetry payloads when disabled"
-    );
+fn telemetry_respects_each_opt_out_before_creating_an_identifier() {
+    for flag in [
+        None,
+        Some(("DO_NOT_TRACK", "1")),
+        Some(("RUNMAT_TELEMETRY", "0")),
+        Some(("RUNMAT_RUNTIME__TELEMETRY__ENABLED", "false")),
+    ] {
+        let (dir, script) = write_script();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let endpoint = format!("http://{}/ingest", listener.local_addr().unwrap());
+        let config = write_config(&dir, &endpoint, flag.is_some());
+        let mut command = Command::new(get_binary_path());
+        command
+            .arg(script)
+            .env("RUNMAT_CONFIG", &config)
+            .env("HOME", dir.path())
+            .env("USERPROFILE", dir.path())
+            .env_remove("DO_NOT_TRACK")
+            .env_remove("RUNMAT_TELEMETRY")
+            .env_remove("RUNMAT_RUNTIME__TELEMETRY__ENABLED");
+        if let Some((name, value)) = flag {
+            command.env(name, value);
+        }
+        let output = command.output().expect("runmat execution");
+        assert!(
+            output.status.success(),
+            "{flag:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock,
+            "unexpected telemetry connection with {flag:?}"
+        );
+        assert!(
+            !dir.path().join(".runmat/telemetry_id").exists(),
+            "unexpected telemetry ID with {flag:?}"
+        );
+    }
 }
 
 fn start_http_probe(expected: usize) -> (String, mpsc::Receiver<String>) {

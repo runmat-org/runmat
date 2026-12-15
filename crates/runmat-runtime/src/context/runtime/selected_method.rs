@@ -16,6 +16,19 @@ pub enum SelectedMethodDispatch {
     Superclass,
 }
 
+impl SelectedMethodDispatch {
+    /// The static restoration hook takes a payload instead of a receiver.
+    /// Its class product must still own the declared method and exact body.
+    pub fn admits_method_owner(self, owner: &runmat_types::ClassMethodOwner) -> bool {
+        owner.role == runmat_types::ClassMethodRole::Ordinary
+            && (!owner.is_static
+                || (self == Self::Virtual
+                    && owner.method
+                        == crate::builtins::introspection::object_serialization::LOADOBJ_METHOD
+                            .owned()))
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct AdmittedSelectedMethodFrame {
     declaration: AdmittedFrameDeclaration,
@@ -127,8 +140,7 @@ impl RuntimeContext {
             SelectedMethodDispatch::Virtual => facts.method(&owner.method),
             SelectedMethodDispatch::Superclass => facts.method_by_owner(owner),
         };
-        if owner.role != runmat_types::ClassMethodRole::Ordinary
-            || owner.is_static
+        if !dispatch.admits_method_owner(owner)
             || declaration.is_abstract
             || method.is_none_or(|method| {
                 !Arc::ptr_eq(&method.declaration, &declaration)
@@ -270,6 +282,23 @@ impl RuntimeContext {
                 }
             })
         .then_some(frame)
+    }
+
+    /// A static restoration hook may construct its own class. Keep the
+    /// constructor lease selected for this load instead of reloading by name.
+    pub(crate) fn restoration_constructor(
+        &self,
+        name: &str,
+    ) -> Option<runmat_value::BoundFunctionBinding> {
+        let frame = self.current_selected_method_frame()?;
+        let AdmittedFrameDeclaration::Virtual(method) = &frame.declaration else {
+            return None;
+        };
+        (method.owner.is_static
+            && method.owner.method
+                == crate::builtins::introspection::object_serialization::LOADOBJ_METHOD.owned()
+            && frame.facts.class().display_name() == name)
+            .then(|| frame.facts.constructor().clone())
     }
 
     pub fn has_admitted_selected_method_frame_for(

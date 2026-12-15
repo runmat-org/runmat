@@ -312,7 +312,8 @@ use controls::*;
 
 #[path = "writecell/table.rs"]
 mod table;
-pub(super) use table::{scalar_tensor_cell_value, CellTable, CellValue};
+pub(in crate::builtins) use table::CellValue;
+pub(super) use table::{scalar_tensor_cell_value, CellTable};
 
 #[path = "writecell/writer.rs"]
 mod writer;

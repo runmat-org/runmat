@@ -39,7 +39,21 @@ impl TestPlanBuilder {
             suite.fixture_groups.sort_by(|a, b| a.id.cmp(&b.id));
             for group in &mut suite.fixture_groups {
                 group.fixtures.sort_by(|a, b| a.id.cmp(&b.id));
-                group.tests.sort_by(|a, b| a.id.cmp(&b.id));
+                if group
+                    .tests
+                    .iter()
+                    .all(|test| test.procedure.kind == crate::descriptor::ProcedureKind::Method)
+                {
+                    // Stable ordering preserves the declared parameter order at each method.
+                    group.tests.sort_by(|a, b| {
+                        let a = &a.procedure.source;
+                        let b = &b.procedure.source;
+                        (&a.relative_path, a.span.start_byte)
+                            .cmp(&(&b.relative_path, b.span.start_byte))
+                    });
+                } else {
+                    group.tests.sort_by(|a, b| a.id.cmp(&b.id));
+                }
             }
         }
         let run_id = RunId::derive(

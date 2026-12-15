@@ -708,6 +708,7 @@ mod tests {
             display: None,
             name: ClassIdentity::new(name).expect("class"),
             super_class: parent.map(|parent| ClassIdentity::new(parent).expect("parent")),
+            inferior_classes: Vec::new(),
             direct_superclasses: None,
             is_sealed: false,
             is_abstract: false,

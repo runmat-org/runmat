@@ -5,6 +5,7 @@ use runmat_value::{ComplexTensor, SparseTensor, StringArray, Tensor, Value};
 
 pub(super) mod payload;
 pub(in crate::indexing) mod sparse;
+pub(crate) use sparse::sparse_block;
 pub use sparse::SparseReadZeroPolicy;
 
 fn map_slice_shape_error(err: impl std::fmt::Display) -> RuntimeError {

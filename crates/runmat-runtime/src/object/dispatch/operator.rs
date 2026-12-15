@@ -228,12 +228,49 @@ pub async fn call_object_operator_method_in_context(
     }
 }
 
+// Receiver selection never changes the source order of the two arguments.
+fn operator_receiver<'a>(
+    runtime: Option<&crate::context::RuntimeContext>,
+    lhs: &'a Value,
+    rhs: &'a Value,
+) -> &'a Value {
+    let left = match lhs {
+        Value::Object(obj) => obj.class_name(),
+        Value::HandleObject(handle) => handle.class_name.as_identity(),
+        _ => return lhs,
+    };
+    let right = match rhs {
+        Value::Object(obj) => obj.class_name(),
+        Value::HandleObject(handle) => handle.class_name.as_identity(),
+        _ => return lhs,
+    };
+    if left == right {
+        return lhs;
+    }
+    let superior = match rhs {
+        Value::Object(obj) if obj.selected_class().is_some() => obj
+            .selected_class()
+            .and_then(|facts| facts.declarations().class_declarations().get(right))
+            .is_some_and(|class| class.inferior_classes.contains(left)),
+        _ => match runtime.and_then(|runtime| runtime.selected_class_projection()) {
+            Some(projection) => projection.declares_inferior_class(right, left),
+            None => crate::class_registry::get_class(right)
+                .is_some_and(|class| class.parent.inferior_classes.contains(left)),
+        },
+    };
+    if superior {
+        rhs
+    } else {
+        lhs
+    }
+}
+
 pub async fn try_call_object_operator_method(
     base: Value,
     method: &str,
     arg: Value,
 ) -> Result<OperatorMethodDispatch, RuntimeError> {
-    let receiver = base.clone();
+    let receiver = operator_receiver(None, &base, &arg).clone();
     operator_method_dispatch(
         None,
         &receiver,
@@ -249,7 +286,7 @@ pub async fn try_call_object_operator_method_in_context(
     method: &str,
     arg: Value,
 ) -> Result<OperatorMethodDispatch, RuntimeError> {
-    let receiver = base.clone();
+    let receiver = operator_receiver(Some(runtime), &base, &arg).clone();
     runtime
         .scope(operator_method_dispatch(
             Some(runtime),

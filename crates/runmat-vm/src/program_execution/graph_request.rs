@@ -247,8 +247,7 @@ fn prepare_selected_bound(
             .get(runmat_hir::FunctionId(binding.function))
             .ok_or_else(|| graph_error("selected receiver method body is absent"))?;
         if !Rc::ptr_eq(&facts, issued_facts)
-            || method_owner.role != runmat_types::ClassMethodRole::Ordinary
-            || method_owner.is_static
+            || !dispatch.admits_method_owner(method_owner)
             || body.class_method_owner.as_ref() != Some(method_owner)
             || match dispatch {
                 runmat_runtime::context::SelectedMethodDispatch::Virtual => {

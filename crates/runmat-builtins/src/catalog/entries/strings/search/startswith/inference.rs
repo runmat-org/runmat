@@ -1,7 +1,5 @@
 use crate::{
-    catalog::inference::{
-        argument_error, finish_fixed, invalid_text_comparison_container, text_comparison_result,
-    },
+    catalog::inference::{argument_error, finish_fixed, invalid_text_comparison_container},
     BuiltinCatalogEntry,
 };
 use runmat_types::{
@@ -54,27 +52,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    let output = match (request.arguments.first(), request.arguments.get(1)) {
-        (Some(subject), Some(pattern)) => {
-            if matches!(&pattern.kind, ValueKindFact::Object(_)) {
-                logical_output(subject_shape(subject))
-            } else {
-                let (mut result, shape_error) = text_comparison_result(subject, pattern);
-                if let Some(error) = shape_error {
-                    diagnostics.push(error);
-                }
-                if matches!(
-                    &subject.kind,
-                    ValueKindFact::Numeric(_) | ValueKindFact::Logical | ValueKindFact::Symbolic
-                ) || matches!(
-                    &pattern.kind,
-                    ValueKindFact::Numeric(_) | ValueKindFact::Logical | ValueKindFact::Symbolic
-                ) {
-                    result = dynamic_logical();
-                }
-                result
-            }
-        }
+    let output = match request.arguments.first() {
+        Some(subject) if diagnostics.is_empty() => logical_output(subject_shape(subject)),
         _ => dynamic_logical(),
     };
     finish_fixed(entry, request, output, diagnostics)

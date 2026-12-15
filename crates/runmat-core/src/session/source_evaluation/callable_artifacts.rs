@@ -366,7 +366,22 @@ pub(in crate::session) fn install_bound_invoker(
                 let runtime = if selected_method || super_body {
                     runtime
                 } else {
-                    runtime.without_selected_object_class()
+                    // An exact constructor can re-enter from its static loadobj.
+                    // Drop the caller's frame and retain only the matching facts.
+                    // invocation_runtime_with_binding checks the declaration seal.
+                    let facts = runtime.selected_object_class().filter(|facts| {
+                        owner.is_some_and(|owner| {
+                            owner.role == runmat_types::ClassMethodRole::Constructor
+                                && !owner.is_static
+                                && &owner.declaring_class == facts.class()
+                                && facts.constructor() == &binding
+                        })
+                    }).cloned();
+                    let runtime = runtime.without_selected_object_class();
+                    match facts {
+                        Some(facts) => runtime.with_selected_object_class(facts),
+                        None => runtime,
+                    }
                 };
                 #[cfg(not(target_arch = "wasm32"))]
                 // A dynamic source loader may already have issued this exact

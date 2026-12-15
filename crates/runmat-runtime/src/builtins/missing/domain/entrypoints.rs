@@ -16,12 +16,15 @@ use crate::execution::RootedValue;
     builtin_path = "crate::builtins::missing"
 )]
 pub(super) async fn missing_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
-    if !args.is_empty() {
-        crate::compatibility::ensure_builtin_extension_enabled(
-            &MISSING_SHAPED_ARRAY_EXTENSION,
-            "missing",
-        )?;
+    if args.is_empty() {
+        return Ok(Value::Object(runmat_value::ObjectInstance::new(
+            runmat_types::standard::MISSING,
+        )));
     }
+    crate::compatibility::ensure_builtin_extension_enabled(
+        &MISSING_SHAPED_ARRAY_EXTENSION,
+        "missing",
+    )?;
     let mut gathered = Vec::with_capacity(args.len());
     for argument in &args {
         gathered.push(

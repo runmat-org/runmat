@@ -246,6 +246,7 @@ pub(super) fn standard_class_mask(
 ) -> BuiltinResult<Option<Value>> {
     use runmat_types::standard;
     match value {
+        Value::Object(object) if object.is_class(standard::MISSING) => Ok(Some(Value::Bool(true))),
         Value::SparseTensor(tensor) => sparse_mask(runtime, tensor).map(Some),
         Value::Tensor(tensor) => exact_mask(runtime, tensor.shape(), |index| {
             tensor

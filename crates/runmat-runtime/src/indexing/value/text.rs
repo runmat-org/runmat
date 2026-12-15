@@ -283,7 +283,7 @@ pub fn assign(
         count,
         |index| match value.data().get(index) {
             Some(text) => retain(text, context),
-            None => Ok(StringElement::default()),
+            None => Ok(StringElement::Missing),
         },
         |data| scatter(context, data, plan, &view),
     )
@@ -313,7 +313,7 @@ pub(super) fn assign_scalar(
             if index == 0 {
                 retain(&value, context)
             } else {
-                Ok(StringElement::default())
+                Ok(StringElement::Missing)
             }
         },
         |data| scatter(context, data, plan, &view),

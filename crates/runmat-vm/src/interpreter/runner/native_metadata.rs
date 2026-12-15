@@ -253,8 +253,7 @@ fn checked_class_instruction(
         >,
     >,
 > {
-    Ok(
-        crate::object::class_def::ClassRegistration::from_instruction(instruction)?
-            .map(interp_dispatch::checked_class_registration),
-    )
+    crate::object::class_def::ClassRegistration::from_instruction(instruction)?
+        .map(interp_dispatch::checked_class_registration)
+        .transpose()
 }

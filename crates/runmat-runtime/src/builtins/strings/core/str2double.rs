@@ -170,6 +170,27 @@ fn parse_numeric_scalar(text: &str) -> f64 {
         return f64::NAN;
     }
 
+    // Only remove grouping separators in the integral part.
+    let ungrouped;
+    let trimmed = if trimmed.contains(',') {
+        let (integer, tail) = trimmed.split_at(
+            trimmed
+                .find(['.', 'e', 'E', 'd', 'D'])
+                .unwrap_or(trimmed.len()),
+        );
+        let integer = integer.strip_prefix(['+', '-']).unwrap_or(integer);
+        if tail.contains(',')
+            || integer
+                .split(',')
+                .any(|g| g.is_empty() || !g.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return f64::NAN;
+        }
+        ungrouped = trimmed.replace(',', "");
+        &ungrouped
+    } else {
+        trimmed
+    };
     let lowered = trimmed.to_ascii_lowercase();
     match lowered.as_str() {
         "nan" => return f64::NAN,
@@ -312,6 +333,10 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn str2double_supports_d_exponent() {
+        assert_eq!(parse_numeric_scalar("-1,234,567.5D1"), -12345675.);
+        assert_eq!(parse_numeric_scalar("1,5"), 15.);
+        assert!(parse_numeric_scalar("1,,5").is_nan());
+        assert!(parse_numeric_scalar("1.2,5").is_nan());
         let result = str2double_builtin(Value::String("1.5D3".into())).expect("str2double");
         match result {
             Value::Num(v) => assert_eq!(v, 1500.0),

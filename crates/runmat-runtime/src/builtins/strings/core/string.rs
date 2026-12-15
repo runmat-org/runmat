@@ -60,9 +60,11 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
 )]
 async fn string_builtin(
     runtime: Option<RuntimeContext>,
-    value: Value,
-    rest: crate::call::BuiltinArguments,
+    mut rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    let Some(value) = rest.pop_front() else {
+        return Ok(Value::String("".into()));
+    };
     if crate::builtins::common::validation::value_contains_explicit_gpu(&value)
         || rest
             .iter()
@@ -732,6 +734,9 @@ async fn convert_to_string_array(
         return Ok(array);
     }
     match value {
+        Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING) =>
+            StringArray::from_elements_unbounded(vec![runmat_value::StringElement::Missing],vec![1,1])
+             .map_err(|err| string_flow(format!("string: {err}"))),
         Value::String(s) => StringArray::from_elements_unbounded(vec![s], vec![1, 1])
             .map_err(|e| string_flow(format!("string: {e}"))),
         Value::StringArray(sa) => Ok(sa),
@@ -1102,8 +1107,9 @@ pub(crate) mod tests {
         let _runmat = crate::compatibility::push_runmat_extensions_enabled(true);
         futures::executor::block_on(super::string_builtin(
             None,
-            value,
-            crate::builtins::common::test_support::builtin_arguments(rest),
+            crate::builtins::common::test_support::builtin_arguments(
+                std::iter::once(value).chain(rest).collect(),
+            ),
         ))
     }
 
@@ -1114,6 +1120,12 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn string_from_numeric_scalar() {
+        let empty = futures::executor::block_on(super::string_builtin(
+            None,
+            crate::builtins::common::test_support::builtin_arguments(vec![]),
+        ))
+        .unwrap();
+        assert_eq!(empty, Value::String("".into()));
         let out = string_builtin(Value::Num(42.0), Vec::new()).expect("string");
         match out {
             Value::StringArray(sa) => {
@@ -1504,6 +1516,7 @@ pub(crate) mod tests {
         assert_eq!(
             labels,
             vec![
+                "S = string()",
                 "S = string(X)",
                 "S = string(X, encoding)",
                 "S = string(formatSpec, A...)",
@@ -1652,8 +1665,9 @@ pub(crate) mod tests {
         let _strict = crate::compatibility::push_runmat_extensions_enabled(false);
         let error = futures::executor::block_on(super::string_builtin(
             None,
-            Value::GpuTensor(handle),
-            crate::builtins::common::test_support::builtin_arguments(Vec::new()),
+            crate::builtins::common::test_support::builtin_arguments(vec![Value::GpuTensor(
+                handle,
+            )]),
         ))
         .expect_err("strict mode rejects explicit GPU input before gather");
         assert_eq!(

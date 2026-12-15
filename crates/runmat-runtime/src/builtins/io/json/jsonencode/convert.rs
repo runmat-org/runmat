@@ -45,11 +45,11 @@ pub(super) fn value_to_json(
         Value::StructArray(array) => {
             let shape = array.shape();
             let dimensions: Vec<_> = match options.struct_array_layout {
-                StructArrayLayout::DeclaredDimensions => (0..shape.len()).collect(),
-                StructArrayLayout::StructureFile if array.is_empty() => {
-                    return Ok(JsonValue::Array(Vec::new()))
+                StructArrayLayout::DeclaredDimensions if shape.len() > 2 => {
+                    (0..shape.len()).collect()
                 }
-                StructArrayLayout::StructureFile => {
+                _ if array.is_empty() => return Ok(JsonValue::Array(Vec::new())),
+                _ => {
                     let rank = shape
                         .iter()
                         .rposition(|&extent| extent != 1)
@@ -81,8 +81,43 @@ pub(super) fn value_to_json(
             .map(|value| value_to_json(value, options))
             .collect::<BuiltinResult<Vec<_>>>()
             .map(JsonValue::Array),
+        Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
+            let strings = crate::builtins::datetime::datetime_string_array(value)?
+                .ok_or_else(|| jsonencode_error(&JSONENCODE_ERROR_INTERNAL))?;
+            string_array_to_json(&strings, options)
+        }
+        Value::Object(obj) if obj.is_class(runmat_types::standard::CATEGORICAL) => {
+            let labels = crate::builtins::table::categorical_label_view(obj)?;
+            if labels.shape().contains(&0) {
+                return Ok(JsonValue::Array(Vec::new()));
+            }
+            let dims = compute_keep_dims(labels.shape(), true);
+            build_strided_array(labels.shape(), &dims, |i| {
+                Ok(match labels.observation_label_at(i)? {
+                    Some(name) => JsonValue::String(name.into()),
+                    None => JsonValue::Null,
+                })
+            })
+        }
         Value::Object(obj) => object_to_json(obj, options),
         Value::GpuTensor(_) => Err(jsonencode_error(&JSONENCODE_ERROR_UNEXPECTED_GPU)),
+        Value::HandleObject(handle)
+            if crate::builtins::containers::map::map_length(value).is_some() =>
+        {
+            if options.active_maps.contains(handle) {
+                return Err(jsonencode_error_with(
+                    &JSONENCODE_ERROR_UNSUPPORTED_TYPE,
+                    "jsonencode: recursive map reference",
+                ));
+            }
+            let mut nested = options.clone();
+            nested.active_maps.push(handle.clone());
+            let entries = crate::builtins::containers::map::text_entries(value, "jsonencode")?;
+            struct_fields_to_json(
+                entries.iter().map(|(key, field)| (key.as_str(), field)),
+                &nested,
+            )
+        }
         Value::HandleObject(_)
         | Value::Listener(_)
         | Value::ScopedFunctionHandle(_)
