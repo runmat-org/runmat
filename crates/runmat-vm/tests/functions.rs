@@ -4077,7 +4077,12 @@ fn builtin_function_handle_feval_executes() {
 
 #[test]
 fn anonymous_function_handle_feval_executes() {
-    let bytecode = compile_source("f = @(x) x + 1; y = feval(f, 4);").unwrap();
+    let bytecode = compile_source(
+        "f = @(x) x + 1; y = feval(f, 4); g = f; h = @(x) x + 1;
+         assert(isequal(f,g) && isequal(g,f) && ~isequal(f,h));
+         assert(isequal(@sin,@sin) && ~isequal(@sin,@cos));",
+    )
+    .unwrap();
     let vars = interpret(&bytecode).expect("semantic anonymous handle feval should execute");
 
     assert!(vars
