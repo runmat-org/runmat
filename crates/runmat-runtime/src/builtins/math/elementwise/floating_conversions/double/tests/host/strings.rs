@@ -11,7 +11,7 @@ fn double_converts_string_scalars_and_arrays() {
     assert!(matches!(invalid, Value::Num(value) if value.is_nan()));
 
     let strings = StringArray::new(
-        vec!["1".into(), "-2.25".into(), "missing".into(), "Inf".into()],
+        vec!["1".into(), "−2.25".into(), "missing".into(), "Inf".into()],
         vec![2, 2],
     )
     .unwrap();
