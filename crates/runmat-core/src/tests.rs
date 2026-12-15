@@ -3209,13 +3209,25 @@ end
         ),
         (
             "read_point.m",
-            format!("load('{file}'); assert(p.x==12 && p.cache==1);"),
+            format!("load('{file}'); restored = p.x == 12 && p.cache == 1;"),
         ),
     ] {
         let path = tmp.path().join(name);
         std::fs::write(&path, text).unwrap();
         let mut session = RunMatSession::with_options(false, false).unwrap();
-        execute_path_request(&mut session, &path.to_string_lossy()).unwrap();
+        let outcome = execute_path_request(&mut session, &path.to_string_lossy()).unwrap();
+        assert!(
+            outcome.diagnostics.is_empty(),
+            "{name}: {:?}",
+            outcome.diagnostics
+        );
+        if name == "read_point.m" {
+            assert!(outcome_has_named_upsert(
+                &outcome,
+                "restored",
+                &runmat_value::Value::Bool(true)
+            ));
+        }
     }
 }
 
@@ -4632,7 +4644,7 @@ end
     std::fs::write(
         tmp.path().join("main.m"),
         "s = Sum([1 2]); a = s.x; b = Sum.y; c = Sum.k;
-         assert(isa(s,'Sum') && sum([1 2]) == 3);",
+         assert(isa(s,'Sum') && sum([1 2]) == 3 && isa(feval('Sum',[1 2]),'Sum'));",
     )
     .expect("write script source");
 
@@ -4641,6 +4653,7 @@ end
     let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
         .expect("execute script");
 
+    assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
     assert!(outcome_has_named_upsert(
         &outcome,
         "a",

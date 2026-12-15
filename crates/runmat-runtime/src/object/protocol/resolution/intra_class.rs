@@ -13,6 +13,11 @@ pub(super) fn uses_builtin_indexing(
         return Ok(false);
     }
     if let Some(owner) = &access.selected_active_owner {
+        // A static restoration hook receives a payload. It has no implicit
+        // receiver and cannot bypass indexing on a newly constructed object.
+        if owner.is_static {
+            return Ok(false);
+        }
         if &owner.declaring_class != receiver
             && selected.is_none_or(|facts| !facts.ancestry().contains(&owner.declaring_class))
         {
