@@ -19,8 +19,11 @@ fn max_gpu_dim1_matches_cpu() {
             shape: tensor.shape(),
         };
         let handle = provider.upload(&view).expect("upload");
-        let eval_gpu =
-            evaluate(Value::GpuTensor(handle), &[Value::from("includenan")]).expect("gpu");
+        let eval_gpu = evaluate(
+            Value::GpuTensor(handle),
+            &[placeholder(), Value::from("includenan")],
+        )
+        .expect("gpu");
         let (values_gpu, indices_gpu) = eval_gpu.into_pair();
         match (&values_gpu, &indices_gpu) {
             (Value::GpuTensor(_), Value::GpuTensor(_)) => {}
