@@ -316,6 +316,7 @@ pub struct RuntimeContextFields {
     parallel_random_scope: Option<Rc<crate::builtins::common::random::ParallelRandomScope>>,
     invocation_language_policy: Option<Rc<Cell<RuntimeLanguagePolicy>>>,
     invocation_arity: Option<RuntimeInvocationArity>,
+    pub(super) semantic_depth: usize,
     // Captured at semantic-call admission before a child executor can be
     // polled outside the caller's constructor-receiver selection.
     constructor_receiver: Option<crate::execution::RootedValue>,
@@ -558,6 +559,7 @@ impl RuntimeContext {
             dense_evd_thread_limit: None,
             selected_script_parent: None,
             invocation_arity: None,
+            semantic_depth: 0,
             constructor_receiver: None,
             selected_classes: None,
             selected_object_class: None,
@@ -1599,6 +1601,21 @@ impl RuntimeContext {
 
     pub(crate) fn cancellation_context(&self) -> super::RuntimeCancellationContext {
         super::RuntimeCancellationContext::new(self.cancellation(), self.state.clone())
+    }
+
+    /// Bound live function frames independently of the diagnostic stack limit.
+    /// The caller keeps its own depth when the child returns or is cancelled.
+    pub fn enter_semantic_function(mut self) -> Result<Self, crate::RuntimeError> {
+        const MAX_DEPTH: usize = 1024;
+        if self.semantic_depth >= MAX_DEPTH {
+            return Err(crate::build_runtime_error(format!(
+                "Maximum recursion limit of {MAX_DEPTH} reached."
+            ))
+            .with_identifier("MATLAB:recursionLimit")
+            .build());
+        }
+        self.fields_mut().semantic_depth += 1;
+        Ok(self)
     }
 
     /// Project the selected call's arity without changing sibling futures or
