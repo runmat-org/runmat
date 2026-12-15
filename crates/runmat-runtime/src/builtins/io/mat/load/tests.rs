@@ -666,7 +666,18 @@ fn load_string_array_roundtrip() {
     let _state = crate::builtins::io::mat::tests::state_guard();
     ensure_test_resolver();
     let strings = StringArray::new(vec!["foo".into(), "bar".into()], vec![1, 2]).unwrap();
-    set_workspace(&[("labels", Value::StringArray(strings))]);
+    let dictionary = block_on(crate::call_builtin_async(
+        "dictionary",
+        &[
+            Value::StringArray(strings.clone()),
+            Value::StringArray(strings.clone()),
+        ],
+    ))
+    .expect("text dictionary");
+    set_workspace(&[
+        ("labels", Value::StringArray(strings)),
+        ("entries", dictionary.value().clone()),
+    ]);
     let dir = tempdir().unwrap();
     let path = dir.path().join("strings.mat");
     let save_arg = Value::from(path.to_string_lossy().to_string());
@@ -681,6 +692,18 @@ fn load_string_array_roundtrip() {
     let struct_value = eval.first_output().unwrap();
     match struct_value.value() {
         Value::Struct(sv) => {
+            let Some(Value::Object(entries)) = sv.fields.get("entries") else {
+                panic!("missing dictionary")
+            };
+            for field in ["Keys", "Values"] {
+                let Some(Value::Cell(cells)) = entries.properties().get(field) else {
+                    panic!("expected dictionary cells")
+                };
+                assert_eq!(
+                    cells.data(),
+                    &[Value::String("foo".into()), Value::String("bar".into())]
+                );
+            }
             let value = sv
                 .fields
                 .get("labels")

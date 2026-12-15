@@ -1002,7 +1002,7 @@ fn datetime_missing_serial_renders_as_nat() {
     let rendered = datetime_string_array(&value)
         .expect("string array")
         .expect("datetime strings");
-    assert_eq!(rendered.data(), vec!["NaT".to_string()]);
+    assert!(rendered.data()[0].is_missing());
     let selected = DatetimeTextView::new(&value, None)
         .expect("valid display storage")
         .expect("datetime display");
