@@ -687,16 +687,17 @@ struct Params {
 @group(0) @binding(3) var<uniform> params: Params;
 
 fn better(current: f64, candidate: f64, op: u32) -> bool {
-    // Fixed Include-NaN: first NaN wins; strict ordering retains first ties.
-    if extrema_is_nan(current) { return false; }
-    if extrema_is_nan(candidate) { return true; }
+    // A tie, including two NaNs, retains the first source index.
+    let omit = (op & 2u) != 0u;
+    if extrema_is_nan(current) { return omit && !extrema_is_nan(candidate); }
+    if extrema_is_nan(candidate) { return !omit; }
     let current_zero = extrema_zero_rank(current);
     let candidate_zero = extrema_zero_rank(candidate);
     if current_zero != 0 && candidate_zero != 0 {
-        if op == 0u { return candidate_zero < current_zero; }
+        if (op & 1u) == 0u { return candidate_zero < current_zero; }
         return candidate_zero > current_zero;
     }
-    if op == 0u { return candidate < current; }
+    if (op & 1u) == 0u { return candidate < current; }
     return candidate > current;
 }
 
@@ -728,7 +729,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if params.dim == 1u {
         if idx >= params.cols { return; }
         var best: f64;
-        if params.op == 0u { best = pos_inf_f64(); } else { best = neg_inf_f64(); }
+        if (params.op & 1u) == 0u { best = pos_inf_f64(); } else { best = neg_inf_f64(); }
         var best_idx: u32 = 1u;
         for (var r: u32 = 0u; r < params.rows; r = r + 1u) {
             let linear = r + idx * params.rows;
@@ -740,7 +741,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
         if idx >= params.rows { return; }
         var best: f64;
-        if params.op == 0u { best = pos_inf_f64(); } else { best = neg_inf_f64(); }
+        if (params.op & 1u) == 0u { best = pos_inf_f64(); } else { best = neg_inf_f64(); }
         var best_idx: u32 = 1u;
         for (var c: u32 = 0u; c < params.cols; c = c + 1u) {
             let linear = idx + c * params.rows;
@@ -771,16 +772,17 @@ struct Params {
 @group(0) @binding(3) var<uniform> params: Params;
 
 fn better(current: f32, candidate: f32, op: u32) -> bool {
-    // Fixed Include-NaN: first NaN wins; strict ordering retains first ties.
-    if extrema_is_nan(current) { return false; }
-    if extrema_is_nan(candidate) { return true; }
+    // A tie, including two NaNs, retains the first source index.
+    let omit = (op & 2u) != 0u;
+    if extrema_is_nan(current) { return omit && !extrema_is_nan(candidate); }
+    if extrema_is_nan(candidate) { return !omit; }
     let current_zero = extrema_zero_rank(current);
     let candidate_zero = extrema_zero_rank(candidate);
     if current_zero != 0 && candidate_zero != 0 {
-        if op == 0u { return candidate_zero < current_zero; }
+        if (op & 1u) == 0u { return candidate_zero < current_zero; }
         return candidate_zero > current_zero;
     }
-    if op == 0u { return candidate < current; }
+    if (op & 1u) == 0u { return candidate < current; }
     return candidate > current;
 }
 
@@ -810,7 +812,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if params.dim == 1u {
         if idx >= params.cols { return; }
         var best: f32;
-        if params.op == 0u { best = pos_inf_f32(); } else { best = neg_inf_f32(); }
+        if (params.op & 1u) == 0u { best = pos_inf_f32(); } else { best = neg_inf_f32(); }
         var best_idx: u32 = 1u;
         for (var r: u32 = 0u; r < params.rows; r = r + 1u) {
             let linear = r + idx * params.rows;
@@ -822,7 +824,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
         if idx >= params.rows { return; }
         var best: f32;
-        if params.op == 0u { best = pos_inf_f32(); } else { best = neg_inf_f32(); }
+        if (params.op & 1u) == 0u { best = pos_inf_f32(); } else { best = neg_inf_f32(); }
         var best_idx: u32 = 1u;
         for (var c: u32 = 0u; c < params.cols; c = c + 1u) {
             let linear = idx + c * params.rows;

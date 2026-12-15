@@ -105,6 +105,9 @@ pub enum DimReduceOp {
 
 #[derive(Clone, Copy)]
 pub enum DimReduceExtrema {
+    // Uniform bit zero selects maximum, bit one omits NaNs.
     Min = 0,
     Max = 1,
+    MinOmitNan = 2,
+    MaxOmitNan = 3,
 }

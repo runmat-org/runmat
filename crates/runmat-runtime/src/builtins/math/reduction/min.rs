@@ -596,14 +596,6 @@ async fn reduction_min_gpu(
     args: &ReductionArgs,
     demand: super::extrema_provider::ExtremaDemand,
 ) -> BuiltinResult<Option<super::extrema_provider::ExtremaResult>> {
-    // The provider propagates NaNs. Integer reductions have identical
-    // semantics in both modes and can retain their resident storage.
-    if args.nan_mode == ReductionNaN::Omit
-        && runmat_accelerate_api::handle_integer_type(&handle).is_none()
-    {
-        log::trace!("min: gpu path disabled (nan_mode=omit)");
-        return Ok(None);
-    }
     if args.comparison != ComparisonMethod::Auto {
         log::trace!("min: gpu path disabled (comparison != auto)");
         return Ok(None);
@@ -641,7 +633,7 @@ async fn reduction_min_gpu(
         handle.device_id()
     );
     super::extrema_provider::ExtremaKind::Min
-        .reduce_dim(runtime, &handle, zero_based, demand)
+        .reduce_dim(runtime, &handle, zero_based, demand, args.nan_mode)
         .await
 }
 

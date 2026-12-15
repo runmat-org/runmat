@@ -799,12 +799,15 @@ impl WgpuProvider {
         }
         let a = &contiguous;
         if original.integer_type().is_some() {
+            use crate::backend::wgpu::types::DimReduceExtrema::{Min, MinOmitNan};
+            let minimum = matches!(op, Min | MinOmitNan);
             return self.integer_reduce_extrema_dim_with_selected_pipeline_exec(
-                matches!(op, crate::backend::wgpu::types::DimReduceExtrema::Min),
+                minimum,
                 dim,
-                match op {
-                    crate::backend::wgpu::types::DimReduceExtrema::Min => "reduce_min_dim",
-                    crate::backend::wgpu::types::DimReduceExtrema::Max => "reduce_max_dim",
+                if minimum {
+                    "reduce_min_dim"
+                } else {
+                    "reduce_max_dim"
                 },
                 a,
                 emission,

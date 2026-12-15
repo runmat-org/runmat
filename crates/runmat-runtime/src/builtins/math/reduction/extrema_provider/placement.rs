@@ -110,10 +110,7 @@ pub(super) fn select(
             ProviderExtremaDemand::ValuesAndIndices
         }
     };
-    let kind = match kind {
-        ExtremaKind::Min => ProviderExtremaKind::Minimum,
-        ExtremaKind::Max => ProviderExtremaKind::Maximum,
-    };
+    let kind = kind.provider_kind();
     let query = ProviderFeasibilityQuery {
         operation: ProviderOperationIdentity::new(match kind {
             ProviderExtremaKind::Minimum => runmat_builtins::MIN_CATALOG_ENTRY.identity.name,

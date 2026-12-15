@@ -5285,6 +5285,17 @@ pub trait AccelProvider: AcceleratorThreadBound {
     ) -> ProviderExecutionFuture<'a, ReduceDimResult> {
         unsupported_execution_future("reduce_max_dim not supported by provider")
     }
+    /// Dimensional real extrema ignoring NaNs. All-NaN slices retain
+    /// the first element and its one-based index. Existing include-NaN
+    /// providers must decline before submitting work.
+    fn reduce_extrema_dim_omit_nan<'a>(
+        &'a self,
+        _a: &'a GpuTensorHandle,
+        _dim: usize,
+        _kind: ProviderExtremaKind,
+    ) -> ProviderExecutionFuture<'a, ReduceDimResult> {
+        unsupported_execution_future("omit-NaN dimensional extrema not supported by provider")
+    }
     /// Returns `None` only before staging, allocation, submission, or execution.
     /// An error is terminal and never authorizes a host replay of this scan.
     fn cumsum_scan<'a>(

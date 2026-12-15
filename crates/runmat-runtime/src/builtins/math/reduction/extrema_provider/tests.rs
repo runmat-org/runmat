@@ -470,9 +470,21 @@ fn dimensional_extrema_only_gather_after_typed_unsupported() {
                 .allocate_zeroed(vec![2, 1], NumericElementType::F64, GpuTensorStorage::Real)
                 .unwrap();
             let result = futures::executor::block_on(if name == "min" {
-                ExtremaKind::Min.reduce_dim(None, &input.handle, 0, ExtremaDemand::ValuesOnly)
+                ExtremaKind::Min.reduce_dim(
+                    None,
+                    &input.handle,
+                    0,
+                    ExtremaDemand::ValuesOnly,
+                    runmat_builtins::ReductionNaN::Include,
+                )
             } else {
-                ExtremaKind::Max.reduce_dim(None, &input.handle, 0, ExtremaDemand::ValuesOnly)
+                ExtremaKind::Max.reduce_dim(
+                    None,
+                    &input.handle,
+                    0,
+                    ExtremaDemand::ValuesOnly,
+                    runmat_builtins::ReductionNaN::Include,
+                )
             });
             let error = match result {
                 Err(error) => error,
@@ -497,6 +509,7 @@ fn dimensional_extrema_only_gather_after_typed_unsupported() {
                 &nd.handle,
                 0,
                 ExtremaDemand::ValuesOnly,
+                runmat_builtins::ReductionNaN::Include,
             )) {
                 Err(error) => error,
                 Ok(_) => panic!("missing backing is not resource admission"),
@@ -547,6 +560,7 @@ fn selected_extrema_unsupported_after_submission_retains_cause_without_retry() {
         &input.handle,
         0,
         ExtremaDemand::ValuesOnly,
+        runmat_builtins::ReductionNaN::Include,
     )) {
         Err(error) => error,
         Ok(_) => panic!("submission cannot be retried as an unsupported capability"),
