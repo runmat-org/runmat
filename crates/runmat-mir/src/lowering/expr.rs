@@ -1567,6 +1567,16 @@ pub(super) fn lower_condition_operand(
     temps: &mut Vec<MirStmt>,
     replacements: &crate::lowering::AwaitReplacements,
 ) -> Result<MirOperand, HirError> {
+    lower_condition_part(ctx, expr, temps, replacements, false)
+}
+
+fn lower_condition_part(
+    ctx: &MirLoweringContext,
+    expr: &HirExpr,
+    temps: &mut Vec<MirStmt>,
+    replacements: &crate::lowering::AwaitReplacements,
+    need_mask: bool,
+) -> Result<MirOperand, HirError> {
     if let Some(operand) = replacements.get(&expr.id) {
         return Ok(operand.clone());
     }
@@ -1578,23 +1588,58 @@ pub(super) fn lower_condition_operand(
         OperatorKind::ElementwiseOr | OperatorKind::ShortCircuitOr => MirShortCircuitOp::Or,
         _ => return lower_operand_with_replacements(ctx, expr, temps, replacements),
     };
-    let mut left = lower_condition_operand(ctx, lhs, temps, replacements)?;
+    // An outer elementwise OR may supply the remaining true positions.
+    // Keep intermediate masks until the controlling branch consumes them.
+    let elementwise = matches!(
+        operator,
+        OperatorKind::ElementwiseOr | OperatorKind::ElementwiseAnd
+    );
+    let preserve = (*operator == OperatorKind::ElementwiseOr) || (need_mask && elementwise);
+    let left = lower_condition_part(ctx, lhs, temps, replacements, preserve)?;
     let mut right_temps = Vec::new();
-    let mut right = lower_condition_operand(ctx, rhs, &mut right_temps, replacements)?;
-    if *operator == OperatorKind::ElementwiseOr {
-        // A false branch test can mean a partially true array. Combine
-        // complementary masks before reducing them to one truth value.
-        // Snapshot the LHS so an RHS side effect cannot change its value.
-        capture_binding_before_later_preparation(ctx, &mut left, lhs.span, temps);
-        let combined = ctx.fresh_temp(expr.span);
+    let right = lower_condition_part(ctx, rhs, &mut right_temps, replacements, preserve)?;
+    if preserve {
+        // Keep the LHS if it already determines every output element. An AND
+        // can skip its RHS only when every element of the LHS is false.
+        let mask = ctx.fresh_temp(lhs.span);
+        temps.push(MirStmt {
+            kind: MirStmtKind::Assign {
+                place: MirPlace::Local(mask),
+                value: MirRvalue::Use(left),
+            },
+            span: lhs.span,
+        });
+        let mask_value = MirOperand::Local(mask);
+        let guard = if *operator == OperatorKind::ElementwiseAnd {
+            let negated = ctx.fresh_temp(lhs.span);
+            temps.push(MirStmt {
+                kind: MirStmtKind::Assign {
+                    place: MirPlace::Local(negated),
+                    value: MirRvalue::Unary(OperatorKind::Not, mask_value.clone()),
+                },
+                span: lhs.span,
+            });
+            MirOperand::Local(negated)
+        } else {
+            mask_value.clone()
+        };
         right_temps.push(MirStmt {
             kind: MirStmtKind::Assign {
-                place: MirPlace::Local(combined),
-                value: MirRvalue::Binary(left.clone(), *operator, right),
+                place: MirPlace::Local(mask),
+                value: MirRvalue::Binary(mask_value.clone(), *operator, right),
             },
             span: expr.span,
         });
-        right = MirOperand::Local(combined);
+        temps.push(MirStmt {
+            kind: MirStmtKind::Expr(MirRvalue::ShortCircuit {
+                left: guard,
+                op: MirShortCircuitOp::Or,
+                right_temps,
+                right: MirOperand::Constant(MirConstant::Bool(true)),
+            }),
+            span: expr.span,
+        });
+        return Ok(mask_value);
     }
     let result = ctx.fresh_temp(expr.span);
     temps.push(MirStmt {
