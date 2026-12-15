@@ -538,6 +538,14 @@ fn build_store(args: ConstructorArgs, builtin: &'static str) -> BuiltinResult<Ma
     Ok(store)
 }
 
+/// Materialize a zero-argument map initializer when installing a class.
+pub fn empty_map_default() -> BuiltinResult<Value> {
+    allocate_handle(
+        MapStore::new(KeyType::Char, ValueType::Any, false),
+        BUILTIN_CONSTRUCTOR,
+    )
+}
+
 fn allocate_handle(store: MapStore, builtin: &'static str) -> BuiltinResult<Value> {
     ensure_containers_map_class_registered();
 
@@ -750,6 +758,24 @@ async fn collect_key_spec(
             shape: vec![1, 1],
         }),
     }
+}
+
+/// Snapshot entries before encoding nested values, which can reference other handles.
+pub(crate) fn text_entries(
+    value: &Value,
+    builtin: &'static str,
+) -> BuiltinResult<Vec<(String, Value)>> {
+    with_store(value, builtin, |store| {
+        store
+            .sorted_entries()
+            .into_iter()
+            .map(|entry| {
+                let key =
+                    string_from_value(&entry.key_value, "Expected a map with text keys", builtin)?;
+                Ok((key, entry.value.clone()))
+            })
+            .collect()
+    })
 }
 
 pub fn map_length(value: &Value) -> Option<usize> {

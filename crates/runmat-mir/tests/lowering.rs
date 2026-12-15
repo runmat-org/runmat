@@ -3606,7 +3606,9 @@ fn mir_call_records_explicit_async_behavior() {
 #[test]
 fn command_call_lowers_to_zero_output_with_the_commands_text_carrier() {
     for (statement, literal) in [
-        ("format long", "long"),
+        ("format long", "'long'"),
+        ("showtype rev", "'rev'"),
+        ("showtype 'a b'", "'a b'"),
         ("libfunctionsview filters", "'filters'"),
         ("libfunctionsview 'filters'", "'filters'"),
     ] {

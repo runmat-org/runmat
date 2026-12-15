@@ -324,11 +324,30 @@ pub(crate) fn datetime_string_array_in(
     };
     let mut strings = Vec::with_capacity(view.len());
     for index in 0..view.len() {
-        strings.push(view.text(index)?.ok_or_else(|| {
-            datetime_error("datetime: display index is outside the stored values")
-        })?);
+        let missing = match &view.values {
+            DatetimeDisplayValues::Civil(Value::Num(serial)) => serial.is_nan(),
+            DatetimeDisplayValues::Civil(Value::Tensor(values)) => values
+                .numeric_value_at(index)
+                .ok_or_else(|| datetime_error("datetime: invalid serial storage"))?
+                .materialize_f64()
+                .is_nan(),
+            DatetimeDisplayValues::Civil(_) => unreachable!("validated civil serial storage"),
+            DatetimeDisplayValues::Zoned { values, .. } => {
+                values.at(index).map_err(datetime_error)?.is_none()
+            }
+        };
+        strings.push(if missing {
+            runmat_value::StringElement::Missing
+        } else {
+            view.text(index)?
+                .ok_or_else(|| {
+                    datetime_error("datetime: display index is outside the stored values")
+                })?
+                .into()
+        });
     }
-    let array = StringArray::new(strings, view.shape()).map_err(datetime_error)?;
+    let array =
+        StringArray::from_elements_unbounded(strings, view.shape()).map_err(datetime_error)?;
     view.check()?;
     Ok(Some(array))
 }

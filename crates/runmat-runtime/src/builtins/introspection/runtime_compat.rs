@@ -452,7 +452,7 @@ fn version_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> 
             crate::compatibility::MATLAB_COMPATIBILITY_RELEASE,
         )),
         "-description" => Ok(Value::from(format!(
-            "RunMat {RUNMAT_VERSION} (MATLAB compatibility {})",
+            "RunMat {RUNMAT_VERSION} (MATLAB compatibility target {})",
             crate::compatibility::MATLAB_COMPATIBILITY_RELEASE
         ))),
         "-java" => Ok(Value::from("")),

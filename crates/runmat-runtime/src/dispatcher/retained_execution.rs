@@ -29,7 +29,11 @@ pub(super) fn select<'a>(
     policy: RetainedDispatchPolicy,
 ) -> Result<Execution<'a>, RuntimeError> {
     ensure_wasm_builtins_registered();
-    let name = ResolvedBuiltinName::resolve(name).canonical;
+    let resolved = ResolvedBuiltinName::resolve(name);
+    let name = match policy {
+        RetainedDispatchPolicy::Normal => resolved.dispatch_name(),
+        RetainedDispatchPolicy::RegisteredOnly => resolved.canonical,
+    };
     let request = Request {
         _output_guard: crate::output_count::push_output_count(output_count)?,
         observation,

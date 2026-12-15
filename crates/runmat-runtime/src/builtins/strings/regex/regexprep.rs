@@ -19,7 +19,7 @@ fn into_required_regex_text(
 use runmat_value::{IntValue, IntegerStorage, Tensor};
 use std::sync::Arc;
 
-use regex::{Captures, Regex, RegexBuilder};
+use fancy_regex::{Captures, Regex, RegexBuilder};
 #[cfg(test)]
 use runmat_builtins::REGEXPREP_DESCRIPTOR;
 use runmat_builtins::REGEXPREP_EXPLICIT_GPU_EXTENSION;
@@ -126,7 +126,7 @@ async fn regexprep_builtin(
         let mut current = original.to_owned();
         if let Some(sequence) = plan.get(idx) {
             for compiled in sequence {
-                current = compiled.apply(&current, &options);
+                current = compiled.apply(&current, &options)?;
             }
         }
         results.push(StringElement::text(current));
@@ -300,9 +300,18 @@ fn positive_occurrence_float(value: f64) -> Option<usize> {
 enum InputKind {
     CharScalar,
     StringScalar,
-    CharMatrix { rows: usize },
-    StringArray { rows: usize, cols: usize },
-    CellArray { rows: usize, cols: usize },
+    CharMatrix {
+        rows: usize,
+    },
+    StringArray {
+        rows: usize,
+        cols: usize,
+    },
+    CellArray {
+        rows: usize,
+        cols: usize,
+        chars: bool,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -405,6 +414,10 @@ async fn collect_cell_array(
         rows: cell.rows,
         cols: cell.cols,
         kind: InputKind::CellArray {
+            chars: cell
+                .data()
+                .iter()
+                .all(|value| matches!(value, Value::CharArray(_))),
             rows: cell.rows,
             cols: cell.cols,
         },
@@ -580,18 +593,38 @@ async fn collect_replacement_cell(
 #[derive(Clone)]
 struct ReplacementTemplate {
     template: Arc<String>,
+    case_capture: Option<(bool, usize)>,
 }
 
 impl ReplacementTemplate {
     fn new(raw: &str) -> Self {
         Self {
             template: Arc::new(matlab_template_to_rust(raw)),
+            case_capture: [("${upper($", true), ("${lower($", false)]
+                .into_iter()
+                .find_map(|(prefix, upper)| {
+                    raw.strip_prefix(prefix)?
+                        .strip_suffix(")}")?
+                        .parse()
+                        .ok()
+                        .map(|index| (upper, index))
+                }),
         }
     }
 
     fn expand(&self, caps: &Captures<'_>, preserve_case: bool) -> String {
         let mut out = String::new();
-        caps.expand(self.template.as_str(), &mut out);
+        if let Some((upper, index)) = self.case_capture {
+            if let Some(value) = caps.get(index) {
+                out = if upper {
+                    value.as_str().to_uppercase()
+                } else {
+                    value.as_str().to_lowercase()
+                };
+            }
+        } else {
+            caps.expand(self.template.as_str(), &mut out);
+        }
         if preserve_case {
             if let Some(mat) = caps.get(0) {
                 return apply_preserve_case(mat.as_str(), &out);
@@ -625,7 +658,7 @@ impl CompiledReplacement {
         Ok(Self { regex, template })
     }
 
-    fn apply(&self, text: &str, options: &RegexprepOptions) -> String {
+    fn apply(&self, text: &str, options: &RegexprepOptions) -> BuiltinResult<String> {
         replace_with_policy(text, &self.regex, &self.template, options)
     }
 }
@@ -763,12 +796,13 @@ fn replace_with_policy(
     regex: &Regex,
     template: &ReplacementTemplate,
     options: &RegexprepOptions,
-) -> String {
+) -> BuiltinResult<String> {
     let mut output = String::new();
     let mut last = 0usize;
     let mut replaced = 0usize;
     let mut occurrence = 0usize;
     for caps in regex.captures_iter(text) {
+        let caps = caps.map_err(|e| runtime_error_for(format!("regexprep: {e}")))?;
         let mat = match caps.get(0) {
             Some(m) => m,
             None => continue,
@@ -790,10 +824,10 @@ fn replace_with_policy(
         }
     }
     if replaced == 0 {
-        return text.to_string();
+        return Ok(text.to_string());
     }
     output.push_str(&text[last..]);
-    output
+    Ok(output)
 }
 
 fn reconstruct_output(
@@ -818,8 +852,17 @@ fn reconstruct_output(
                 .map_err(|e| runtime_error_for(format!("{builtin}: {e}")))?;
             Ok(Value::StringArray(array))
         }
-        InputKind::CellArray { rows, cols } => {
-            let values = results.into_iter().map(Value::string).collect();
+        InputKind::CellArray { rows, cols, chars } => {
+            let values = results
+                .into_iter()
+                .map(|s| {
+                    if chars {
+                        Value::CharArray(CharArray::new_row(s.as_str().unwrap_or_default()))
+                    } else {
+                        Value::string(s)
+                    }
+                })
+                .collect();
             make_cell(values, rows, cols)
                 .map_err(|err| runtime_error_for(format!("{builtin}: {err}")))
         }
@@ -1070,6 +1113,26 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn regexprep_basic_replacement() {
+        assert_eq!(
+            run_regexprep(
+                Value::string("a1 b2"),
+                Value::string(r"(?<=a)\d"),
+                Value::string("X"),
+                vec![]
+            )
+            .unwrap(),
+            Value::string("aX b2")
+        );
+        assert_eq!(
+            run_regexprep(
+                Value::string("abc"),
+                Value::string(r"(\w)"),
+                Value::string("${upper($1)}"),
+                vec![]
+            )
+            .unwrap(),
+            Value::string("ABC")
+        );
         let result = run_regexprep(
             Value::String("abracadabra".into()),
             Value::String("[aeiou]".into()),

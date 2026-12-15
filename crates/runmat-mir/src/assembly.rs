@@ -163,6 +163,8 @@ pub struct MirClassPropertyDefault {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum MirClassDefaultLiteral {
+    Struct(Vec<(String, MirClassDefaultLiteral)>),
+    EmptyMap,
     Num(#[serde(with = "runmat_types::serde_f64")] f64),
     Int(IntegerLiteral),
     Bool(bool),
@@ -185,6 +187,8 @@ pub enum MirClassDefaultLiteral {
 impl PartialEq for MirClassDefaultLiteral {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
+            (Self::Struct(a), Self::Struct(b)) => a == b,
+            (Self::EmptyMap, Self::EmptyMap) => true,
             (Self::Num(left), Self::Num(right)) => left.to_bits() == right.to_bits(),
             (Self::Int(left), Self::Int(right)) => left == right,
             (Self::Bool(left), Self::Bool(right)) => left == right,

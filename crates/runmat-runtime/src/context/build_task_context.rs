@@ -1200,6 +1200,7 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                                 RuntimeProperty {
                                     name,
                                     display: Some(runmat_types::PropertyDisplayFacts {
+                                        is_transient: false,
                                         declaration_index,
                                         is_hidden: Some(!visible),
                                         is_abstract: Some(false),
@@ -1269,6 +1270,7 @@ pub(crate) fn builtin_build_plan_definition() -> RuntimeClass {
                     RuntimeProperty {
                         name,
                         display: Some(runmat_types::PropertyDisplayFacts {
+                            is_transient: false,
                             declaration_index,
                             is_hidden: Some(property.attributes.is_hidden),
                             is_abstract: Some(false),

@@ -296,11 +296,13 @@ fn staged_plugin_parents(identity: runmat_types::StaticClassIdentity) -> DirectS
         DirectSuperclasses {
             names: Vec::new(),
             handle_compatible: Some(true),
+            inferior_classes: Vec::new(),
         }
     } else {
         DirectSuperclasses {
             names: vec![HANDLE.owned()],
             handle_compatible: None,
+            inferior_classes: Vec::new(),
         }
     }
 }
@@ -603,6 +605,7 @@ mod tests {
                 parent: DirectSuperclasses {
                     names: parents,
                     handle_compatible: compatibility,
+                    inferior_classes: Vec::new(),
                 },
                 display: None,
                 properties: HashMap::from([(

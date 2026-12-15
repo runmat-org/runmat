@@ -265,6 +265,7 @@ pub mod standard {
     pub const HALF: StaticClassIdentity = StaticClassIdentity::new("half");
     pub const LOGICAL: StaticClassIdentity = StaticClassIdentity::new("logical");
     pub const CHAR: StaticClassIdentity = StaticClassIdentity::new("char");
+    pub const MISSING: StaticClassIdentity = StaticClassIdentity::new("missing");
     pub const STRING: StaticClassIdentity = StaticClassIdentity::new("string");
     pub const PATTERN: StaticClassIdentity = StaticClassIdentity::new("pattern");
     pub const CELL: StaticClassIdentity = StaticClassIdentity::new("cell");

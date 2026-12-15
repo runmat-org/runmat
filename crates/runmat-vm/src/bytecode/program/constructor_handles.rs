@@ -108,6 +108,7 @@ mod tests {
                 display: None,
                 name: class,
                 super_class: None,
+                inferior_classes: Vec::new(),
                 direct_superclasses: None,
                 is_sealed: false,
                 is_abstract: false,

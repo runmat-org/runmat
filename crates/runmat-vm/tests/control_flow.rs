@@ -23,6 +23,14 @@ fn break_and_continue() {
                 break;
                 x=x+1;
             end
+            total=0;
+            for i=1:5
+                if i==3, continue; end
+                total=total+i;
+            end
+            assert(total==12);
+            assert(isequal(1:3==2, [false true false]));
+            assert(isequal(2<1:2:5, [false true true]));
         "#,
     )
     .unwrap();
@@ -73,10 +81,21 @@ fn try_catch_executes_try_body_when_no_error() {
     let vars = execute_source(
         r#"
             x=0;
+            s=struct();
+            name="dyn";
             try;
+                s.(name)=3;
                 x=1;
             catch e;
                 x=2;
+            end
+            assert(s.dyn==3);
+            try
+                s.(name)=4;
+                error('stop');
+                s.(name)=5;
+            catch
+                assert(s.dyn==4);
             end
         "#,
     )

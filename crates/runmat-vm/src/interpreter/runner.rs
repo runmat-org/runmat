@@ -410,7 +410,9 @@ async fn invoke_semantic_function_with_rooted_captures(
         lexical_environment,
         statement_stop,
     } = execution;
-    let runtime = runtime.inherit_same_session_environment();
+    let runtime = runtime
+        .inherit_same_session_environment()
+        .enter_semantic_function()?;
     let runtime = runtime.with_constructor_receiver_for_method(
         function_registry
             .get(runmat_hir::FunctionId(function))
@@ -1912,8 +1914,14 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
                 )
             },
         ))?;
-    let previous_semantic_resolver = user_functions::current_semantic_function_resolver();
     let previous_semantic_candidates = user_functions::current_semantic_name_candidates();
+    // The resolver installed below takes the first entry of the same list.
+    // Invoking both traverses the entire parent chain twice at every depth.
+    let previous_semantic_resolver = if previous_semantic_candidates.is_none() {
+        user_functions::current_semantic_function_resolver()
+    } else {
+        None
+    };
     let registry_for_function_resolver = function_registry.current_view();
     let published_name_resolution = registry_for_function_resolver.private_name_resolution_view();
     let selected_private_name_resolution = function_registry.private_name_resolution_view();

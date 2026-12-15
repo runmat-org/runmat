@@ -332,17 +332,13 @@ impl RetainedTestClassExecution {
             .ok_or_else(|| {
                 case_error("the selected method's original definition is unavailable")
             })?;
-        let [_, inputs @ ..] = code.input_slots.as_slice() else {
-            return Err(case_error(
-                "the selected test method has no receiver parameter",
-            ));
-        };
-        let mut args = Vec::with_capacity(code.input_slots.len());
-        args.push(receiver.value().clone());
-        for slot in inputs {
+        // The lexical slots omit discarded arguments. Use the positional
+        // layout for methods such as testCase(~, data) so data stays second.
+        let mut args = vec![receiver.value().clone()];
+        let mut append_parameter = |slot: usize| -> Result<(), RunError> {
             let name = code
                 .var_names
-                .get(slot)
+                .get(&slot)
                 .ok_or_else(|| case_error("the selected test parameter has no name"))?;
             let value = parameters
                 .iter()
@@ -351,6 +347,31 @@ impl RetainedTestClassExecution {
                     case_error("the selected test method parameter was not discovered")
                 })?;
             args.push(crate::testing::test_parameter_from_json(&value.value).map_err(case_error)?);
+            Ok(())
+        };
+        if let Some(layout) = &code.ordered_inputs {
+            let [_, inputs @ ..] = layout.targets().fixed() else {
+                return Err(case_error(
+                    "the selected test method has no receiver parameter",
+                ));
+            };
+            for input in inputs {
+                match input {
+                    runmat_types::FunctionInputTarget::Bind(slot) => append_parameter(slot.0)?,
+                    runmat_types::FunctionInputTarget::Ignore => {
+                        return Err(case_error("a discarded test parameter has no name"))
+                    }
+                }
+            }
+        } else {
+            let [_, inputs @ ..] = code.input_slots.as_slice() else {
+                return Err(case_error(
+                    "the selected test method has no receiver parameter",
+                ));
+            };
+            for slot in inputs {
+                append_parameter(*slot)?;
+            }
         }
         let arguments = BuiltinArguments::from_borrowed(&args, Some(&runtime))?;
         session

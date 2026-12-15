@@ -20,6 +20,7 @@ fn staged_parent_lists_round_trip_only_under_their_exact_pair() {
         display: None,
         name: "Combined".into(),
         super_class: None,
+        inferior_classes: Vec::new(),
         direct_superclasses: Some(BytecodeDirectSuperclasses {
             names: parents.to_vec(),
             handle_compatible: Some(true),

@@ -46,6 +46,35 @@ pub fn process_footprint_and_peak_bytes() -> io::Result<(u64, u64)> {
         .ok_or_else(|| io::Error::other("this process's resident memory is not readable"))
 }
 
+/// Upper bound for one fully materialized array. This is a size check,
+/// independent of the free memory and admission budget for current work.
+pub fn physical_capacity_bytes() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: sysconf reads system constants without caller-owned buffers.
+        let (pages, size) = unsafe {
+            (
+                libc::sysconf(libc::_SC_PHYS_PAGES),
+                libc::sysconf(libc::_SC_PAGESIZE),
+            )
+        };
+        u64::try_from(pages)
+            .ok()?
+            .checked_mul(u64::try_from(size).ok()?)
+            .filter(|&n| n != 0)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut system = sysinfo::System::new();
+        system.refresh_memory();
+        let total = usable_memory(
+            system.total_memory(),
+            system.cgroup_limits().map(|limit| limit.total_memory),
+        );
+        (total != 0).then_some(total)
+    }
+}
+
 /// Physical memory available to new work on this machine, bounded by the container's free
 /// memory when the process runs in one.
 #[cfg(target_os = "macos")]

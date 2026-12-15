@@ -153,6 +153,7 @@ pub(crate) fn same_class_registration(left: &Instr, right: &Instr) -> bool {
             name: left_name,
             super_class: left_parent,
             direct_superclasses: left_direct,
+            inferior_classes: left_inferior,
             is_sealed: left_sealed,
             is_abstract: left_abstract,
             properties: left_properties,
@@ -165,6 +166,7 @@ pub(crate) fn same_class_registration(left: &Instr, right: &Instr) -> bool {
             name: right_name,
             super_class: right_parent,
             direct_superclasses: right_direct,
+            inferior_classes: right_inferior,
             is_sealed: right_sealed,
             is_abstract: right_abstract,
             properties: right_properties,
@@ -180,6 +182,7 @@ pub(crate) fn same_class_registration(left: &Instr, right: &Instr) -> bool {
         && left_name == right_name
         && left_parent == right_parent
         && left_direct == right_direct
+        && left_inferior == right_inferior
         && left_sealed == right_sealed
         && left_abstract == right_abstract
         && left_properties == right_properties

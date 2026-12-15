@@ -23,7 +23,9 @@ fn integer() -> ValueFact {
 #[cfg(target_pointer_width = "64")]
 fn scalar_and_exact_integer_sizes() {
     let scalar = call(vec![], vec![]);
-    assert_eq!(scalar.outputs[0].kind, ValueKindFact::String);
+    assert!(
+        matches!(&scalar.outputs[0].kind,ValueKindFact::Object(fact) if fact.runtime_class.as_ref().is_some_and(|class|class.is(standard::MISSING)))
+    );
     assert_eq!(scalar.outputs[0].shape.element_count(), Some(1));
     let shaped = call(
         vec![

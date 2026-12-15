@@ -892,21 +892,36 @@ pub(crate) async fn try_call_semantic_descriptor_owned(
             std::ops::ControlFlow::Continue(args) => args,
         };
     }
-    let registered_constructor = matches!(
+    if matches!(
         identity.as_identity(),
         CallableIdentity::DynamicName(_) | CallableIdentity::ExternalName(_)
-    )
-    .then(|| crate::class_registry::registered_constructor_identity(&name))
-    .flatten();
-    if let Some(class) = registered_constructor {
-        return try_registered_constructor_source(
-            class,
-            name,
-            args,
-            requested_outputs,
-            function_input_callsite,
-        )
-        .await;
+    ) {
+        let active = selected_runtime
+            .is_none()
+            .then(crate::context::legacy::active)
+            .flatten();
+        let runtime = selected_runtime.as_ref().or(active.as_ref());
+        if let Some(binding) = runtime.and_then(|context| context.restoration_constructor(&name)) {
+            return try_bound_identity(
+                runmat_types::FunctionId(binding.function),
+                Some(binding),
+                args,
+                requested_outputs,
+                function_input_callsite,
+                runtime,
+            )
+            .await;
+        }
+        if let Some(class) = crate::class_registry::registered_constructor_identity(&name) {
+            return try_registered_constructor_source(
+                class,
+                name,
+                args,
+                requested_outputs,
+                function_input_callsite,
+            )
+            .await;
+        }
     }
     try_named_fallback(
         identity.as_identity(),

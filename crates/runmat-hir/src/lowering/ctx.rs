@@ -3776,6 +3776,13 @@ impl LoweringCtx {
         }
     }
 
+    // Preserve the authored spelling before a case-insensitive builtin
+    // lookup canonicalizes a project constructor or function.
+    fn has_case_distinct_project_target(&self, name: &str) -> bool {
+        self.known_project_symbols.contains(name)
+            && runmat_builtins::builtin_id_by_name(name).is_some_and(|id| id.0 != name)
+    }
+
     fn call_for_name(
         &mut self,
         name: &str,
@@ -3847,6 +3854,12 @@ impl LoweringCtx {
             (
                 HirCallableRef::Imported(def_path.clone()),
                 CallKind::PackageFunction(def_path),
+            )
+        } else if self.has_case_distinct_project_target(name) {
+            let path = def_path_for_import_path(&qualified_call_name);
+            (
+                HirCallableRef::Imported(path.clone()),
+                CallKind::PackageFunction(path),
             )
         } else if is_builtin(name) {
             let builtin = runmat_builtins::builtin_id_by_name(name)
@@ -4111,7 +4124,7 @@ impl LoweringCtx {
                 display_name: name.into(),
             });
         }
-        if is_builtin(name) {
+        if is_builtin(name) && !self.has_case_distinct_project_target(name) {
             let builtin = runmat_builtins::builtin_id_by_name(name)
                 .unwrap_or_else(|| BuiltinId(name.to_string()));
             return Ok(crate::FunctionHandleTarget::Builtin(builtin));

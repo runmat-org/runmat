@@ -568,7 +568,9 @@ fn missing_constructs_scalar_and_arrays() {
         crate::builtins::common::test_support::builtin_arguments(Vec::new()),
     ))
     .unwrap();
-    assert!(matches!(scalar, Value::StringArray(sa) if sa.data() == vec![MISSING_TEXT]));
+    assert!(matches!(&scalar,Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING)));
+    assert!(any_missing(&scalar).unwrap());
+    assert_eq!(ismissing_value(&scalar).unwrap(), Value::Bool(true));
     let shaped = block_on(missing_builtin(
         crate::builtins::common::test_support::builtin_arguments(vec![
             Value::Num(2.0),

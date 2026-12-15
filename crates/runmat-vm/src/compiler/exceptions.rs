@@ -19,21 +19,25 @@ impl ExceptionScopes {
             .iter()
             .map(|block| (block.id, block))
             .collect::<HashMap<_, _>>();
+        let Some(entry) = blocks.keys().min_by_key(|id| id.0).copied() else {
+            return Self {
+                scopes: Vec::new(),
+                leaving_at: HashMap::new(),
+            };
+        };
         let scopes = body
             .blocks
             .iter()
             .filter_map(|block| {
-                let MirTerminatorKind::TryCatch {
-                    try_block,
-                    catch_block,
-                    ..
-                } = &block.terminator.kind
-                else {
+                let MirTerminatorKind::TryCatch { try_block, .. } = &block.terminator.kind else {
                     return None;
                 };
-                let mut protected_blocks = reachable_blocks(&blocks, *try_block);
-                let catch_reachable = reachable_blocks(&blocks, *catch_block);
-                protected_blocks.retain(|block| !catch_reachable.contains(block));
+                // A backedge can re-enter this try via its header. Blocks reachable
+                // without entering the protected arm (including the loop header
+                // and catch continuation) are outside this handler's lifetime.
+                let outside = reachable_blocks(&blocks, entry, *try_block);
+                let mut protected_blocks = reachable_blocks(&blocks, *try_block, block.id);
+                protected_blocks.retain(|id| !outside.contains(id));
                 Some(TryScope {
                     id: block.id.0,
                     protected_blocks,
@@ -84,11 +88,12 @@ impl ExceptionScopes {
 fn reachable_blocks(
     blocks: &HashMap<BasicBlockId, &BasicBlock>,
     entry: BasicBlockId,
+    stop: BasicBlockId,
 ) -> HashSet<BasicBlockId> {
     let mut reachable = HashSet::new();
     let mut pending = vec![entry];
     while let Some(block_id) = pending.pop() {
-        if !reachable.insert(block_id) {
+        if block_id == stop || !reachable.insert(block_id) {
             continue;
         }
         if let Some(block) = blocks.get(&block_id) {

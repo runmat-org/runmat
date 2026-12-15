@@ -653,6 +653,19 @@ fn readtable_imports_headered_numeric_and_text_columns() {
         }
         other => panic!("expected tensor, got {other:?}"),
     }
+    let Value::Cell(names) = table_member_get(&table, &Value::from("Name")).unwrap() else {
+        panic!("default text must be a cell column")
+    };
+    assert_eq!(names.shape, vec![2, 1]);
+    for (value, expected) in names.data().iter().zip(["item-a", "item-b"]) {
+        assert!(
+            matches!(value,Value::CharArray(row) if row.row_string().as_deref()==Some(expected))
+        );
+    }
+    let table = object(read_table(
+        &path,
+        vec![Value::from("TextType"), Value::from("string")],
+    ));
     match table_member_get(&table, &Value::from("Name")).unwrap() {
         Value::StringArray(array) => {
             assert_eq!(
@@ -1018,7 +1031,10 @@ fn readtable_handles_quoted_delimiters_and_newlines() {
         "Name,Note\nAda,\"hello, world\"\nGrace,\"line one\nline two\"\n",
     )
     .expect("write sample");
-    let table = object(read_table(&path, Vec::new()));
+    let table = object(read_table(
+        &path,
+        vec![Value::from("TextType"), Value::from("string")],
+    ));
     match table_member_get(&table, &Value::from("Note")).unwrap() {
         Value::StringArray(array) => assert_eq!(
             array.data(),
@@ -1074,6 +1090,12 @@ fn readtable_preserves_variable_names_when_requested() {
         Value::Tensor(tensor) => assert_eq!(tensor.materialize_f64(), vec![100.0]),
         other => panic!("expected numeric column, got {other:?}"),
     }
+    fs::write(&path, "id,città\n1,2\n").unwrap();
+    let normalized = object(read_table(&path, vec![]));
+    assert_eq!(
+        table_variable_names_from_object(&normalized).unwrap(),
+        vec!["id", "citt_"]
+    );
     let _ = fs::remove_file(&path);
 }
 
@@ -1452,7 +1474,7 @@ fn detect_import_options_infers_text_delimiter_names_and_types() {
         Value::StringArray(array) => assert_eq!(
             array.data(),
             vec![
-                "string".to_string(),
+                "cellstr".to_string(),
                 "double".to_string(),
                 "logical".to_string(),
                 "datetime".to_string()
@@ -5698,6 +5720,24 @@ fn writetable_and_readcell_cover_delimited_interop() {
         ],
     )
     .unwrap();
+    use calamine::{open_workbook_auto, Data, Reader};
+    let sheet = path.with_extension("xlsx");
+    block_on(writetable_builtin(
+        None,
+        table.clone(),
+        crate::builtins::common::test_support::builtin_arguments(vec![Value::from(
+            sheet.to_string_lossy().into_owned(),
+        )]),
+    ))
+    .unwrap();
+    let range = open_workbook_auto(&sheet)
+        .unwrap()
+        .worksheet_range("Sheet1")
+        .unwrap();
+    assert_eq!(range.get((0, 1)), Some(&Data::String("Name".into())));
+    assert_eq!(range.get((1, 0)), Some(&Data::Float(1.)));
+    assert_eq!(range.get((2, 1)), Some(&Data::String("item-b".into())));
+    let _ = std::fs::remove_file(sheet);
     let bytes = block_on(writetable_builtin(
         None,
         table,

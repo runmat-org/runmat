@@ -28,6 +28,20 @@ pub struct ClassDeclaration {
     pub span: Span,
 }
 
+impl ClassDeclaration {
+    /// Class identities that defer to this class during operator dispatch.
+    pub fn inferior_classes(&self) -> Vec<ClassIdentity> {
+        self.declared_attributes
+            .iter()
+            .filter(|attr| attr.name.eq_ignore_ascii_case("InferiorClasses"))
+            .filter_map(|attr| attr.value.as_deref())
+            .flat_map(|value| value.split([',', ';', '{', '}']))
+            .filter_map(|item| item.trim().strip_prefix('?'))
+            .filter_map(|item| ClassIdentity::new(item.trim()).ok())
+            .collect()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct InheritanceDeclaration {
     pub declared_super_class: Option<String>,

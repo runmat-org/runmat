@@ -14,8 +14,8 @@ mod floating;
 pub(crate) mod scalar_text;
 pub(crate) mod text_grid;
 use conversion::{FloatStyle, FormatConversion};
-pub(crate) use floating::format_delimited_numeric;
 use floating::format_float;
+pub(crate) use floating::{format_delimited_numeric, normalize_exponent};
 
 const FORMAT_UNSUPPORTED_SPECIFIER_IDENTIFIER: &str = "RunMat:format:UnsupportedSpecifier";
 
@@ -645,6 +645,18 @@ fn format_string(
     width: Option<isize>,
     precision: Option<isize>,
 ) -> BuiltinResult<String> {
+    if let Value::Num(n) = &value {
+        if n.is_finite() && n.fract() != 0. {
+            return format_float(
+                *n,
+                FloatStyle::ExponentLower,
+                flags,
+                width,
+                precision,
+                flags.alternate,
+            );
+        }
+    }
     let mut text = value_to_string(&value)?;
     if let Some(p) = precision {
         if p >= 0 {
@@ -680,7 +692,7 @@ fn apply_width(
 ) -> BuiltinResult<String> {
     let mut result = String::new();
     let sign_prefix_len = sign.len() + prefix.len();
-    let total_len = sign_prefix_len + digits.len();
+    let total_len = sign_prefix_len + digits.encode_utf16().count();
     let target_width = width.unwrap_or(0).max(0) as usize;
 
     if target_width <= total_len {
@@ -1397,7 +1409,7 @@ mod tests {
         set_display_format(previous);
 
         let out = result.expect("%s formatting should succeed");
-        assert_eq!(out, "3.141592653589793 1.5-2i");
+        assert_eq!(out, "3.141593e+00 1.5-2i");
     }
 
     #[test]

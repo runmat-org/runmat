@@ -259,8 +259,7 @@ impl FunctionRegistry {
                 "selected method's leased body is absent",
             )
         })?;
-        if expected.role != ClassMethodRole::Ordinary
-            || expected.is_static
+        if !dispatch.admits_method_owner(expected)
             || body.class_method_owner.as_ref() != Some(expected)
             || body.selected_source_owner.as_ref().is_none_or(|owner| {
                 body.selected_executable_product

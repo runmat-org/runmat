@@ -115,7 +115,7 @@ fn ensure_decimal_point(text: &mut String) {
     }
 }
 
-fn normalize_exponent(text: String, uppercase: bool) -> String {
+pub(crate) fn normalize_exponent(text: String, uppercase: bool) -> String {
     let marker = if uppercase { 'E' } else { 'e' };
     let Some((mantissa, raw_exponent)) = text.split_once(marker) else {
         return text;

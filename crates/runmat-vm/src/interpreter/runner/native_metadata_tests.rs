@@ -8,6 +8,7 @@ fn native_class(name: &str, parent: Option<&str>) -> Instr {
         name: runmat_types::ClassIdentity::new(name).expect("class identity"),
         super_class: parent
             .map(|name| runmat_types::ClassIdentity::new(name).expect("superclass identity")),
+        inferior_classes: Vec::new(),
         direct_superclasses: None,
         is_sealed: false,
         is_abstract: false,

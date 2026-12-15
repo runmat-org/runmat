@@ -3169,6 +3169,69 @@ end
 }
 
 #[test]
+fn execute_path_request_reloads_static_hook_in_fresh_session() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let _guard = push_cwd(tmp.path());
+    std::fs::write(
+        tmp.path().join("StoredPoint.m"),
+        r#"
+classdef StoredPoint
+    properties
+        x = 0
+    end
+    properties (Transient)
+        cache = 1
+    end
+    methods
+        function s = saveobj(p)
+            s = struct('value',p.x + 1);
+        end
+    end
+    methods (Static)
+        function p = loadobj(s)
+            p = StoredPoint();
+            p.x = s.value * 2;
+        end
+    end
+end
+"#,
+    )
+    .unwrap();
+    let file = tmp
+        .path()
+        .join("point.mat")
+        .to_string_lossy()
+        .replace('\'', "''");
+    for (name, text) in [
+        (
+            "write_point.m",
+            format!("p=StoredPoint(); p.x=5; p.cache=9; save('{file}','p');"),
+        ),
+        (
+            "read_point.m",
+            format!("load('{file}'); restored = p.x == 12 && p.cache == 1;"),
+        ),
+    ] {
+        let path = tmp.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        let mut session = RunMatSession::with_options(false, false).unwrap();
+        let outcome = execute_path_request(&mut session, &path.to_string_lossy()).unwrap();
+        assert!(
+            outcome.diagnostics.is_empty(),
+            "{name}: {:?}",
+            outcome.diagnostics
+        );
+        if name == "read_point.m" {
+            assert!(outcome_has_named_upsert(
+                &outcome,
+                "restored",
+                &runmat_value::Value::Bool(true)
+            ));
+        }
+    }
+}
+
+#[test]
 fn execute_path_request_loads_package_classdef_sources_without_manifest() {
     let _guard = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
@@ -4490,6 +4553,10 @@ fn execute_path_request_supports_dependent_getter_setter_methods() {
         tmp.path().join("D.m"),
         r#"
 classdef D
+  properties
+    amount
+    writes = 0
+  end
   properties(Dependent)
     p
   end
@@ -4503,6 +4570,13 @@ classdef D
     function val = get.p(obj)
       val = obj.p_backing;
     end
+    function obj = set.amount(obj, val)
+      if val < 0
+        error('negative');
+      end
+      obj.writes = obj.writes + 1;
+      obj.amount = val * 2;
+    end
     function obj = set.p(obj, val)
       obj.p_backing = val;
     end
@@ -4513,7 +4587,15 @@ end
     .expect("write class source");
     std::fs::write(
         tmp.path().join("main.m"),
-        "d = D(); a = d.p; d.p = 9; b = d.p;",
+        "d = D(); a = d.p; d.p = 9; b = d.p;
+         d.amount = 3;
+         rejected = false;
+         try
+           d.amount = -1;
+         catch
+           rejected = true;
+         end
+         assert(rejected && d.amount == 6 && d.writes == 1);",
     )
     .expect("write script source");
 
@@ -4539,9 +4621,9 @@ fn execute_path_request_applies_property_default_initializers() {
     let _guard = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     std::fs::write(
-        tmp.path().join("S.m"),
+        tmp.path().join("Sum.m"),
         r#"
-classdef S
+classdef Sum
   properties
     x = 4
   end
@@ -4551,13 +4633,18 @@ classdef S
   properties(Constant)
     k = 8
   end
+  methods
+    function obj = Sum(input)
+    end
+  end
 end
 "#,
     )
     .expect("write class source");
     std::fs::write(
         tmp.path().join("main.m"),
-        "s = S(); a = s.x; b = S.y; c = S.k;",
+        "s = Sum([1 2]); a = s.x; b = Sum.y; c = Sum.k;
+         assert(isa(s,'Sum') && sum([1 2]) == 3 && isa(feval('Sum',[1 2]),'Sum'));",
     )
     .expect("write script source");
 
@@ -4566,6 +4653,7 @@ end
     let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
         .expect("execute script");
 
+    assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
     assert!(outcome_has_named_upsert(
         &outcome,
         "a",
@@ -4593,6 +4681,16 @@ fn execute_path_request_applies_constant_expression_property_defaults_and_empty_
 classdef E
   properties
     x = 2 + 3
+    row = zeros(1,3)
+  end
+  properties(Constant)
+    K = 2*pi
+    A = 2
+    B = E.A * 3
+    config = struct("width", 4)
+    cache = containers.Map()
+  end
+  properties
     z
   end
   properties(Static)
@@ -4604,7 +4702,12 @@ end
     .expect("write class source");
     std::fs::write(
         tmp.path().join("main.m"),
-        "e = E(); a = e.x; b = e.z; c = E.s;",
+        "e = E(); a = e.x; b = e.z; c = E.s;
+         other = E();
+         assert(isequal(e.row, [0 0 0]) && isequal(other.row, e.row));
+         assert(E.K == 2*pi && E.B == 6);
+         cfg = E.config; assert(cfg.width == 4);
+         assert(isa(E.cache, 'containers.Map'));",
     )
     .expect("write script source");
 
@@ -5449,7 +5552,7 @@ fn execute_path_request_supports_source_class_operator_overload_plus() {
             std::fs::write(
                 tmp.path().join("Money.m"),
                 r#"
-classdef Money
+classdef (InferiorClasses = {?Coin}) Money
   properties
     amount
   end
@@ -5465,9 +5568,23 @@ end
 "#,
             )
             .expect("write class source");
+            std::fs::write(tmp.path().join("Coin.m"), r#"
+classdef Coin
+  properties
+    amount = 3
+  end
+  methods
+    function out = plus(a,b)
+      out = 0;
+    end
+  end
+end
+"#).expect("write competing overload");
             std::fs::write(
                 tmp.path().join("main.m"),
-                "a = Money(10); b = Money(5); c = a + b; cls = class(c); isaMoney = isa(c, 'Money'); v = c.amount;",
+                "a = Money(10); b = Money(5); c = a + b; cls = class(c); isaMoney = isa(c, 'Money'); v = c.amount;
+                 coin = Coin(); ab = a + coin; ba = coin + a;
+                 assert(ab.amount == 13 && ba.amount == 13);",
             )
             .expect("write script source");
 

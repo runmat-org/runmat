@@ -142,8 +142,7 @@ async fn compose_builtin(
 }
 
 fn string_array_to_cellstr(formatted: StringArray) -> BuiltinResult<Value> {
-    let rows = formatted.shape.first().copied().unwrap_or(1);
-    let cols = formatted.shape.get(1).copied().unwrap_or(1);
+    let shape = formatted.shape.to_vec();
     let values = formatted
         .data()
         .iter()
@@ -152,7 +151,7 @@ fn string_array_to_cellstr(formatted: StringArray) -> BuiltinResult<Value> {
             None => Value::String(runmat_value::StringElement::Missing),
         })
         .collect();
-    CellArray::new(values, rows, cols)
+    CellArray::from_column_major(values, shape)
         .map(Value::Cell)
         .map_err(|_| compose_error(&COMPOSE_ERROR_INTERNAL))
 }
@@ -373,6 +372,18 @@ pub(crate) mod tests {
 
     #[test]
     fn compose_char_format_returns_cellstr_while_string_format_returns_string_array() {
+        let matrix = Tensor::new(vec![1., 3., 2., 4.], vec![2, 2]).unwrap();
+        let Value::Cell(grid) = compose_builtin(
+            Value::CharArray(CharArray::new_row("%d")),
+            vec![Value::Tensor(matrix)],
+        )
+        .unwrap() else {
+            panic!("expected cellstr")
+        };
+        assert_eq!(
+            grid.get(0, 1).unwrap(),
+            Value::CharArray(CharArray::new_row("2"))
+        );
         let char_spec = Value::CharArray(CharArray::new_row("%d"));
         let Value::Cell(cell) =
             compose_builtin(char_spec, vec![Value::Int(IntValue::I32(7))]).expect("cellstr")

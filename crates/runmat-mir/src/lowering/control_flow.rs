@@ -385,7 +385,7 @@ impl ControlFlowBuilder {
                 self.blocks.push(then_block);
                 self.blocks.push(else_block);
                 let condition_span = cond.span;
-                let cond = lower_operand_with_replacements(
+                let cond = super::expr::lower_condition_operand(
                     ctx,
                     cond,
                     &mut statements,
@@ -451,7 +451,7 @@ impl ControlFlowBuilder {
                 self.blocks.push(body_block);
                 let mut header_statements = Vec::new();
                 let condition_span = cond.span;
-                let cond = lower_operand_with_replacements(
+                let cond = super::expr::lower_condition_operand(
                     ctx,
                     cond,
                     &mut header_statements,
@@ -520,7 +520,7 @@ impl ControlFlowBuilder {
                         ctx,
                         body: loop_body,
                         return_terminator,
-                        loop_targets: Some((id, exit_id)),
+                        loop_targets: Some((header_id, exit_id)),
                         await_replacements,
                     },
                 )?;

@@ -106,7 +106,9 @@ fn selected_receiver_with_handle_base(
                 (
                     MemberName::from(name),
                     SelectedReceiverPropertyDeclaration {
+                        transient_default: None,
                         display: Some(PropertyDisplayFacts {
+                            is_transient: false,
                             declaration_index,
                             is_hidden,
                             is_abstract: Some(false),
@@ -127,7 +129,9 @@ fn selected_receiver_with_handle_base(
         properties.insert(
             MemberName::from("sharedConstant"),
             SelectedReceiverPropertyDeclaration {
+                transient_default: None,
                 display: Some(PropertyDisplayFacts {
+                    is_transient: false,
                     declaration_index,
                     is_hidden: Some(false),
                     is_abstract: Some(false),
@@ -267,6 +271,7 @@ fn selected_receiver_with_handle_base(
     let mut classes = HashMap::from([(
         class.clone(),
         SelectedReceiverClassDeclaration {
+            inferior_classes: Vec::new(),
             display: Some(ORDINARY),
             is_sealed: false,
             constructor: SelectedReceiverConstructorDisplay::Declared(
@@ -322,6 +327,7 @@ fn selected_receiver_with_handle_base(
         classes.insert(
             ancestor,
             SelectedReceiverClassDeclaration {
+                inferior_classes: Vec::new(),
                 is_sealed: false,
                 display: Some(DisplayAttributeFacts {
                     is_hidden: known_visibility.then_some(false),
@@ -345,6 +351,7 @@ fn selected_receiver_with_handle_base(
         classes.insert(
             hidden_ancestor,
             SelectedReceiverClassDeclaration {
+                inferior_classes: Vec::new(),
                 is_sealed: false,
                 display: Some(DisplayAttributeFacts {
                     is_hidden: Some(true),
@@ -362,6 +369,7 @@ fn selected_receiver_with_handle_base(
         classes.insert(
             base,
             SelectedReceiverClassDeclaration {
+                inferior_classes: Vec::new(),
                 is_sealed: false,
                 display: Some(ORDINARY),
                 constructor: SelectedReceiverConstructorDisplay::Absent,

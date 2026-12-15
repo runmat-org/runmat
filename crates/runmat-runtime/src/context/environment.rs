@@ -166,6 +166,9 @@ impl super::RuntimeContext {
         if let Some(active) = super::legacy::active() {
             if std::rc::Rc::ptr_eq(self.state(), active.state()) {
                 self.fields_mut().environment = active.environment.clone();
+                // Retained functions may carry the context that defined them.
+                // Invocation depth follows the caller, not that definition.
+                self.fields_mut().semantic_depth = active.semantic_depth;
             }
         }
         self

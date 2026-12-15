@@ -201,6 +201,7 @@ fn selected_load_product(
             HashMap::from([(
                 class.clone(),
                 SelectedReceiverClassDeclaration {
+                    inferior_classes: Vec::new(),
                     display: None,
                     is_sealed: false,
                     constructor: Default::default(),
@@ -208,6 +209,7 @@ fn selected_load_product(
                     properties: HashMap::from([(
                         runmat_types::MemberName::from("child"),
                         SelectedReceiverPropertyDeclaration {
+                            transient_default: None,
                             display: None,
                             is_static: false,
                             is_constant: false,

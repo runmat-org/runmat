@@ -83,6 +83,18 @@ fn extractBetween_position_vectors_reject_oversized_double_positions() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn extractBetween_basic_string() {
+    let many = extract_between_builtin(
+        Value::from("a[1]b[2]"),
+        Value::from("["),
+        Value::from("]"),
+        vec![],
+    )
+    .unwrap();
+    let Value::StringArray(array) = many else {
+        panic!("expected strings")
+    };
+    assert_eq!(array.shape, vec![2, 1]);
+    assert_eq!(array.data(), vec!["1".to_string(), "2".to_string()]);
     let result = extract_between_builtin(
         Value::String("RunMat accelerates MATLAB".into()),
         Value::String("RunMat ".into()),

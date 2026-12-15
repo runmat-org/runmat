@@ -309,6 +309,7 @@ impl ParsedOnes {
 }
 
 async fn build_output(parsed: ParsedOnes) -> crate::BuiltinResult<Value> {
+    tensor::checked_element_count(&parsed.shape)?;
     match parsed.template {
         OutputTemplate::Double => ones_double(&parsed.shape),
         OutputTemplate::Single => ones_single(&parsed.shape),
@@ -341,15 +342,11 @@ async fn ones_gpu(shape: &[usize], template: OutputTemplate) -> crate::BuiltinRe
         ));
     }
     let host = match template {
-        OutputTemplate::Double => tensor::ones_with_dtype(shape, NumericDType::F64)
-            .map_err(|error| builtin_error(format!("ones: {error}")))?,
-        OutputTemplate::Single => tensor::ones_with_dtype(shape, NumericDType::F32)
-            .map_err(|error| builtin_error(format!("ones: {error}")))?,
-        OutputTemplate::Integer(storage) => runmat_value::Tensor::new_integer(
-            storage.ones_like(tensor::element_count(shape)),
-            shape.to_vec(),
-        )
-        .map_err(|error| builtin_error(format!("ones: {error}")))?,
+        OutputTemplate::Double => tensor::constant_tensor(shape, NumericDType::F64, true)?,
+        OutputTemplate::Single => tensor::constant_tensor(shape, NumericDType::F32, true)?,
+        OutputTemplate::Integer(storage) => {
+            tensor::constant_tensor(shape, storage.numeric_dtype(), true)?
+        }
         OutputTemplate::Logical => {
             return super::resident_constant::logical(provider, shape, true, &[], "ones")
                 .map(Value::GpuTensor);
@@ -409,18 +406,18 @@ fn integer_storage_prototype_from_keyword(keyword: &str) -> Option<IntegerStorag
 }
 
 fn ones_double(shape: &[usize]) -> crate::BuiltinResult<Value> {
-    let tensor = tensor::ones(shape)?;
+    let tensor = tensor::constant_tensor(shape, NumericDType::F64, true)?;
     Ok(tensor::tensor_into_value(tensor))
 }
 
 fn ones_single(shape: &[usize]) -> crate::BuiltinResult<Value> {
-    let tensor = tensor::ones_with_dtype(shape, NumericDType::F32)?;
+    let tensor = tensor::constant_tensor(shape, NumericDType::F32, true)?;
     Ok(tensor::tensor_into_value(tensor))
 }
 
 fn ones_logical(shape: &[usize]) -> crate::BuiltinResult<Value> {
     let len = tensor::element_count(shape);
-    LogicalArray::new(vec![1u8; len], shape.to_vec())
+    LogicalArray::new(tensor::allocate_values(len, |_| 1u8)?, shape.to_vec())
         .map(Value::LogicalArray)
         .map_err(|e| builtin_error(format!("ones: {e}")))
 }
@@ -440,25 +437,35 @@ async fn ones_like(proto: &Value, shape: &[usize]) -> crate::BuiltinResult<Value
         }
         Value::ComplexTensor(tensor) => {
             let len = tensor::element_count(shape);
-            let data = vec![(1.0, 0.0); len];
-            ComplexTensor::from_f64_values_with_dtype(data, shape.to_vec(), tensor.numeric_dtype())
-                .map(Value::ComplexTensor)
-                .map_err(|e| builtin_error(format!("ones: {e}")))
+            if tensor.numeric_dtype() == NumericDType::F32 {
+                ComplexTensor::from_f32(
+                    tensor::allocate_values(len, |_| (1.0, 0.0))?,
+                    shape.to_vec(),
+                )
+            } else {
+                ComplexTensor::new(
+                    tensor::allocate_values(len, |_| (1.0, 0.0))?,
+                    shape.to_vec(),
+                )
+            }
+            .map(Value::ComplexTensor)
+            .map_err(|e| builtin_error(format!("ones: {e}")))
         }
         Value::Complex(_, _) => {
             let len = tensor::element_count(shape);
-            ComplexTensor::new(vec![(1.0, 0.0); len], shape.to_vec())
-                .map(Value::ComplexTensor)
-                .map_err(|e| builtin_error(format!("ones: {e}")))
+            ComplexTensor::new(
+                tensor::allocate_values(len, |_| (1.0, 0.0))?,
+                shape.to_vec(),
+            )
+            .map(Value::ComplexTensor)
+            .map_err(|e| builtin_error(format!("ones: {e}")))
         }
         Value::GpuTensor(handle) => ones_like_gpu(handle, shape).await,
         Value::SparseTensor(sparse) => ones_sparse_like(sparse, shape),
         Value::Tensor(t) => match t.numeric_dtype() {
             NumericDType::F32 => ones_single(shape),
             NumericDType::F64 => ones_double(shape),
-            dtype => tensor::ones_with_dtype(shape, dtype)
-                .map(Value::Tensor)
-                .map_err(|e| builtin_error(format!("ones: {e}"))),
+            dtype => tensor::constant_tensor(shape, dtype, true).map(Value::Tensor),
         },
         Value::Int(value) => ones_integer_like(&IntegerStorage::from_scalar(value.clone()), shape),
         Value::Num(_) => ones_double(shape),
@@ -479,20 +486,37 @@ fn ones_sparse_like(prototype: &SparseTensor, shape: &[usize]) -> crate::Builtin
     let len = rows
         .checked_mul(cols)
         .ok_or_else(|| builtin_error("ones: sparse output size overflow"))?;
-    let col_ptrs: Vec<_> = (0..=cols).map(|column| column * rows).collect();
-    let row_indices: Vec<_> = (0..cols).flat_map(|_| 0..rows).collect();
+    let col_ptrs = tensor::allocate_values(
+        cols.checked_add(1).ok_or_else(tensor::size_limit)?,
+        |column| column * rows,
+    )?;
+    let row_indices = tensor::allocate_values(len, |index| index % rows)?;
     let sparse = if prototype.is_logical() {
         SparseTensor::new_logical(rows, cols, col_ptrs, row_indices)
     } else if let Some(storage) = prototype.integer_storage() {
-        SparseTensor::new_integer(rows, cols, col_ptrs, row_indices, storage.ones_like(len))
+        SparseTensor::new_integer(
+            rows,
+            cols,
+            col_ptrs,
+            row_indices,
+            tensor::integer_fill(storage, len, true)?,
+        )
     } else {
         match prototype.numeric_dtype() {
-            Some(NumericDType::F32) => {
-                SparseTensor::new_f32(rows, cols, col_ptrs, row_indices, vec![1.0_f32; len])
-            }
-            Some(NumericDType::F64) => {
-                SparseTensor::new(rows, cols, col_ptrs, row_indices, vec![1.0; len])
-            }
+            Some(NumericDType::F32) => SparseTensor::new_f32(
+                rows,
+                cols,
+                col_ptrs,
+                row_indices,
+                tensor::allocate_values(len, |_| 1.0_f32)?,
+            ),
+            Some(NumericDType::F64) => SparseTensor::new(
+                rows,
+                cols,
+                col_ptrs,
+                row_indices,
+                tensor::allocate_values(len, |_| 1.0)?,
+            ),
             _ => unreachable!("handled sparse dtype"),
         }
     }
@@ -502,7 +526,7 @@ fn ones_sparse_like(prototype: &SparseTensor, shape: &[usize]) -> crate::Builtin
 
 fn ones_integer_like(storage: &IntegerStorage, shape: &[usize]) -> crate::BuiltinResult<Value> {
     let tensor = runmat_value::Tensor::new_integer(
-        storage.ones_like(tensor::element_count(shape)),
+        tensor::integer_fill(storage, tensor::checked_element_count(shape)?, true)?,
         shape.to_vec(),
     )
     .map_err(|e| builtin_error(format!("ones: {e}")))?;
@@ -515,8 +539,8 @@ fn ones_complex_integer_like(
 ) -> crate::BuiltinResult<Value> {
     let len = tensor::element_count(shape);
     let storage = IntegerComplexStorage::new(
-        storage.real().ones_like(len),
-        storage.imag().zeros_like(len),
+        tensor::integer_fill(storage.real(), len, true)?,
+        tensor::integer_fill(storage.imag(), len, false)?,
     )
     .map_err(|e| builtin_error(format!("ones: {e}")))?;
     ComplexTensor::new_integer(storage, shape.to_vec())
