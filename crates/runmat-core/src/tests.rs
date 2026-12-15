@@ -3170,8 +3170,8 @@ end
 
 #[test]
 fn execute_path_request_reloads_static_hook_in_fresh_session() {
-    let _guard = cwd_lock();
     let tmp = tempfile::TempDir::new().unwrap();
+    let _guard = push_cwd(tmp.path());
     std::fs::write(
         tmp.path().join("StoredPoint.m"),
         r#"

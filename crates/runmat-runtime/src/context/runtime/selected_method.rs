@@ -284,6 +284,23 @@ impl RuntimeContext {
         .then_some(frame)
     }
 
+    /// A static restoration hook may construct its own class. Keep the
+    /// constructor lease selected for this load instead of reloading by name.
+    pub(crate) fn restoration_constructor(
+        &self,
+        name: &str,
+    ) -> Option<runmat_value::BoundFunctionBinding> {
+        let frame = self.current_selected_method_frame()?;
+        let AdmittedFrameDeclaration::Virtual(method) = &frame.declaration else {
+            return None;
+        };
+        (method.owner.is_static
+            && method.owner.method
+                == crate::builtins::introspection::object_serialization::LOADOBJ_METHOD.owned()
+            && frame.facts.class().display_name() == name)
+            .then(|| frame.facts.constructor().clone())
+    }
+
     pub fn has_admitted_selected_method_frame_for(
         &self,
         binding: &runmat_value::BoundFunctionBinding,
