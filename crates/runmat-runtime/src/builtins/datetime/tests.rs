@@ -1315,7 +1315,7 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
         );
         if name == "series" {
             assert!(dates.at(1).unwrap().is_none());
-            assert_eq!(text.data()[1].as_str(), Some("NaT"));
+            assert!(text.data()[1].is_missing());
         }
     }
 }

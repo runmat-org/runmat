@@ -14,8 +14,8 @@ mod floating;
 pub(crate) mod scalar_text;
 pub(crate) mod text_grid;
 use conversion::{FloatStyle, FormatConversion};
-pub(crate) use floating::format_delimited_numeric;
 use floating::format_float;
+pub(crate) use floating::{format_delimited_numeric, normalize_exponent};
 
 const FORMAT_UNSUPPORTED_SPECIFIER_IDENTIFIER: &str = "RunMat:format:UnsupportedSpecifier";
 

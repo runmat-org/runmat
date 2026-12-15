@@ -178,15 +178,11 @@ fn parse_numeric_scalar(text: &str) -> f64 {
                 .find(['.', 'e', 'E', 'd', 'D'])
                 .unwrap_or(trimmed.len()),
         );
-        let mut groups = integer
-            .strip_prefix(['+', '-'])
-            .unwrap_or(integer)
-            .split(',');
-        let first = groups.next().unwrap_or_default();
+        let integer = integer.strip_prefix(['+', '-']).unwrap_or(integer);
         if tail.contains(',')
-            || !(1..=3).contains(&first.len())
-            || !first.bytes().all(|b| b.is_ascii_digit())
-            || groups.any(|g| g.len() != 3 || !g.bytes().all(|b| b.is_ascii_digit()))
+            || integer
+                .split(',')
+                .any(|g| g.is_empty() || !g.bytes().all(|b| b.is_ascii_digit()))
         {
             return f64::NAN;
         }
@@ -338,7 +334,9 @@ pub(crate) mod tests {
     #[test]
     fn str2double_supports_d_exponent() {
         assert_eq!(parse_numeric_scalar("-1,234,567.5D1"), -12345675.);
-        assert!(parse_numeric_scalar("1,2").is_nan());
+        assert_eq!(parse_numeric_scalar("1,5"), 15.);
+        assert!(parse_numeric_scalar("1,,5").is_nan());
+        assert!(parse_numeric_scalar("1.2,5").is_nan());
         let result = str2double_builtin(Value::String("1.5D3".into())).expect("str2double");
         match result {
             Value::Num(v) => assert_eq!(v, 1500.0),

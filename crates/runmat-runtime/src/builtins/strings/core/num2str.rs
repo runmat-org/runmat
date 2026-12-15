@@ -1184,7 +1184,7 @@ fn format_integer_exponent(
     }
     text.push(if uppercase { 'E' } else { 'e' });
     text.push('+');
-    text.push_str(&exponent.to_string());
+    text.push_str(&format!("{exponent:02}"));
     text
 }
 
@@ -1277,7 +1277,7 @@ pub(crate) fn format_general(value: f64, digits: usize, uppercase: bool) -> Stri
             normalize_negative_zero(&mut mant);
             let mut result = mant;
             result.push_str(exponent);
-            return result;
+            return crate::builtins::common::format::normalize_exponent(result, uppercase);
         }
         s
     } else {
@@ -1329,22 +1329,18 @@ fn format_custom(value: f64, fmt: &CustomFormat) -> String {
         CustomKind::General => DEFAULT_PRECISION,
     });
 
-    let mut text = match fmt.kind {
+    let text = match fmt.kind {
         CustomKind::Fixed => format!("{:.*}", precision, value),
         CustomKind::Exponent => {
-            let mut s = format!("{:.*e}", precision, value);
-            if fmt.uppercase {
-                s = s.to_uppercase();
-            }
-            s
+            let s = if fmt.uppercase {
+                format!("{:.*E}", precision, value)
+            } else {
+                format!("{:.*e}", precision, value)
+            };
+            crate::builtins::common::format::normalize_exponent(s, fmt.uppercase)
         }
         CustomKind::General => format_general(value, precision.max(1), fmt.uppercase),
     };
-
-    if fmt.kind != CustomKind::Fixed {
-        trim_trailing_zeros(&mut text);
-        normalize_negative_zero(&mut text);
-    }
 
     apply_format_flags(text, fmt)
 }
@@ -1659,6 +1655,9 @@ pub(crate) mod tests {
     #[test]
     fn num2str_scalar_default_precision() {
         for (input, options, expected) in [
+            (Value::Num(1e-6), vec![], "1e-06"),
+            (Value::Num(1e16), vec![], "1e+16"),
+            (Value::Num(1.2e10), vec![Value::from("%.2e")], "1.20e+10"),
             (
                 Value::Tensor(Tensor::from_f32(vec![0.1], vec![1, 1]).unwrap()),
                 vec![],
@@ -2063,7 +2062,11 @@ pub(crate) mod tests {
         let Value::CharArray(chars) = at_limit else {
             panic!("expected character array");
         };
-        assert_eq!(chars.cols, MAX_FORMAT_FIELD);
+        // The maximum width is accepted, then common leading blanks are trimmed.
+        assert_eq!(
+            runmat_value::decode_utf16_code_units(chars.data()).unwrap(),
+            "1.000000"
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
