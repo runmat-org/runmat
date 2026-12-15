@@ -211,13 +211,8 @@ impl ParsedZeros {
                     let Some(proto) = args.get(idx + 1).cloned() else {
                         return Err(zeros_error(&ZEROS_ERROR_LIKE_EXPECTED_PROTOTYPE));
                     };
-                    like_proto = Some(proto.clone());
-                    if shape_source.is_none()
-                        && !saw_dims_arg
-                        && crate::execution::half::prototype(&proto).is_none()
-                    {
-                        shape_source = Some(shape_from_value(&proto)?);
-                    }
+                    // A like prototype supplies class and complexity, never dimensions.
+                    like_proto = Some(proto);
                     idx += 2;
                     continue;
                 }
@@ -359,6 +354,7 @@ impl ParsedZeros {
 }
 
 async fn build_output(parsed: ParsedZeros) -> crate::BuiltinResult<Value> {
+    tensor::checked_element_count(&parsed.shape)?;
     match parsed.template {
         OutputTemplate::Double => zeros_double(&parsed.shape),
         OutputTemplate::Single => zeros_single(&parsed.shape),
@@ -425,7 +421,7 @@ fn zeros_double(shape: &[usize]) -> crate::BuiltinResult<Value> {
             return Ok(value);
         }
     }
-    let tensor = tensor::zeros(shape)?;
+    let tensor = tensor::constant_tensor(shape, NumericDType::F64, false)?;
     Ok(tensor::tensor_into_value(tensor))
 }
 
@@ -435,7 +431,7 @@ fn zeros_single(shape: &[usize]) -> crate::BuiltinResult<Value> {
             return Ok(value);
         }
     }
-    let tensor = tensor::zeros_with_dtype(shape, NumericDType::F32)?;
+    let tensor = tensor::constant_tensor(shape, NumericDType::F32, false)?;
     Ok(tensor::tensor_into_value(tensor))
 }
 
@@ -444,7 +440,11 @@ fn force_host_allocation(shape: &[usize]) -> bool {
 }
 
 fn zeros_logical(shape: &[usize]) -> crate::BuiltinResult<Value> {
-    Ok(Value::LogicalArray(LogicalArray::zeros(shape.to_vec())))
+    let data = tensor::allocate_values(tensor::checked_element_count(shape)?, |_| 0u8)?;
+    Ok(Value::LogicalArray(LogicalArray::new(
+        data,
+        shape.to_vec(),
+    )?))
 }
 
 #[async_recursion::async_recursion(?Send)]
@@ -461,17 +461,27 @@ async fn zeros_like(proto: &Value, shape: &[usize]) -> crate::BuiltinResult<Valu
             )
         }
         Value::ComplexTensor(_) | Value::Complex(_, _) => {
-            let tensor = ComplexTensor::zeros(shape.to_vec());
-            Ok(Value::ComplexTensor(tensor))
+            let len = tensor::checked_element_count(shape)?;
+            let result = match proto {
+                Value::ComplexTensor(t) if t.numeric_dtype() == NumericDType::F32 => {
+                    ComplexTensor::from_f32(
+                        tensor::allocate_values(len, |_| (0.0, 0.0))?,
+                        shape.to_vec(),
+                    )?
+                }
+                _ => ComplexTensor::new(
+                    tensor::allocate_values(len, |_| (0.0, 0.0))?,
+                    shape.to_vec(),
+                )?,
+            };
+            Ok(Value::ComplexTensor(result))
         }
         Value::GpuTensor(handle) => zeros_like_gpu(handle, shape).await,
         Value::SparseTensor(sparse) => zeros_sparse_like(sparse, shape),
         Value::Tensor(t) => match t.numeric_dtype() {
             NumericDType::F32 => zeros_single(shape),
             NumericDType::F64 => zeros_double(shape),
-            dtype => tensor::zeros_with_dtype(shape, dtype)
-                .map(Value::Tensor)
-                .map_err(|e| builtin_error(format!("zeros: {e}"))),
+            dtype => tensor::constant_tensor(shape, dtype, false).map(Value::Tensor),
         },
         Value::Int(value) => zeros_integer_like(&IntegerStorage::from_scalar(value.clone()), shape),
         Value::Num(_) => zeros_double(shape),
@@ -485,7 +495,7 @@ async fn zeros_like(proto: &Value, shape: &[usize]) -> crate::BuiltinResult<Valu
 
 fn zeros_integer_like(storage: &IntegerStorage, shape: &[usize]) -> crate::BuiltinResult<Value> {
     let tensor = runmat_value::Tensor::new_integer(
-        storage.zeros_like(tensor::element_count(shape)),
+        tensor::integer_fill(storage, tensor::checked_element_count(shape)?, false)?,
         shape.to_vec(),
     )
     .map_err(|e| builtin_error(format!("zeros: {e}")))?;
@@ -498,8 +508,8 @@ fn zeros_complex_integer_like(
 ) -> crate::BuiltinResult<Value> {
     let len = tensor::element_count(shape);
     let storage = IntegerComplexStorage::new(
-        storage.real().zeros_like(len),
-        storage.imag().zeros_like(len),
+        tensor::integer_fill(storage.real(), len, false)?,
+        tensor::integer_fill(storage.imag(), len, false)?,
     )
     .map_err(|e| builtin_error(format!("zeros: {e}")))?;
     ComplexTensor::new_integer(storage, shape.to_vec())
@@ -508,24 +518,32 @@ fn zeros_complex_integer_like(
 }
 
 fn zeros_sparse_like(proto: &SparseTensor, shape: &[usize]) -> crate::BuiltinResult<Value> {
-    match shape {
-        [rows, cols] => Ok(Value::SparseTensor(match proto.numeric_dtype() {
-            Some(NumericDType::F32) => SparseTensor::zeros_f32(*rows, *cols),
-            Some(NumericDType::F64) => SparseTensor::zeros(*rows, *cols),
-            None => SparseTensor::zeros_logical(*rows, *cols),
-            Some(_) => SparseTensor::zeros_with_integer_storage(
-                *rows,
-                *cols,
-                proto
-                    .integer_storage()
-                    .expect("integer sparse dtype has integer storage"),
-            ),
-        })),
-        other => Err(builtin_error(format!(
+    let &[rows, cols] = shape else {
+        return Err(builtin_error(format!(
             "zeros: sparse 'like' output must be 2-D, got {} dimensions",
-            other.len()
-        ))),
-    }
+            shape.len()
+        )));
+    };
+    let pointers =
+        tensor::allocate_values(cols.checked_add(1).ok_or_else(tensor::size_limit)?, |_| {
+            0usize
+        })?;
+    let sparse = match proto.numeric_dtype() {
+        Some(NumericDType::F32) => SparseTensor::new_f32(rows, cols, pointers, vec![], vec![]),
+        Some(NumericDType::F64) => SparseTensor::new(rows, cols, pointers, vec![], vec![]),
+        None => SparseTensor::new_logical(rows, cols, pointers, vec![]),
+        Some(_) => SparseTensor::new_integer(
+            rows,
+            cols,
+            pointers,
+            vec![],
+            proto
+                .integer_storage()
+                .expect("integer sparse dtype has integer storage")
+                .zeros_like(0),
+        ),
+    }?;
+    Ok(Value::SparseTensor(sparse))
 }
 
 async fn zeros_like_gpu(handle: &GpuTensorHandle, shape: &[usize]) -> crate::BuiltinResult<Value> {
@@ -913,7 +931,7 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn zeros_like_without_explicit_shape_uses_prototype_shape() {
+    fn zeros_like_without_explicit_shape_returns_scalar() {
         let _guard = clear_accel_provider_state();
         let proto = Tensor::new(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]).unwrap();
         let args = vec![Value::from("like"), Value::Tensor(proto)];
@@ -921,9 +939,16 @@ pub(crate) mod tests {
             crate::builtins::common::test_support::builtin_arguments(args),
         ))
         .expect("zeros");
-        let tensor = test_support::gather(result).expect("gather tensor");
-        assert_eq!(tensor.shape(), &[2, 2]);
-        assert!(tensor.materialize_f64().iter().all(|&x| x == 0.0));
+        assert_eq!(result, Value::Num(0.0));
+        let proto = ComplexTensor::new(vec![(1.0, 2.0), (0.0, 3.0)], vec![1, 2]).unwrap();
+        let value = block_on(zeros_builtin(test_support::builtin_arguments(vec![
+            Value::from("like"),
+            Value::ComplexTensor(proto),
+        ])))
+        .unwrap();
+        assert!(
+            matches!(value, Value::ComplexTensor(t) if t.shape() == [1, 1] && t.materialize_f64()[0] == (0.0, 0.0))
+        );
     }
 
     #[test]
@@ -952,8 +977,8 @@ pub(crate) mod tests {
             let Value::Tensor(output) = result else {
                 panic!("expected integer tensor");
             };
-            assert_eq!(output.shape(), &[1, 2]);
-            assert_eq!(output.integer_storage(), Some(&storage.zeros_like(2)));
+            assert_eq!(output.shape(), &[1, 1]);
+            assert_eq!(output.integer_storage(), Some(&storage.zeros_like(1)));
         }
 
         let result = block_on(zeros_builtin(
@@ -1063,7 +1088,7 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn zeros_like_sparse_without_explicit_shape_uses_prototype_shape() {
+    fn zeros_like_sparse_without_explicit_shape_returns_scalar() {
         let _guard = clear_accel_provider_state();
         let proto = SparseTensor::zeros(2, 5);
         let args = vec![Value::from("like"), Value::SparseTensor(proto)];
@@ -1073,8 +1098,8 @@ pub(crate) mod tests {
         .expect("zeros");
         match result {
             Value::SparseTensor(sparse) => {
-                assert_eq!(sparse.shape(), vec![2, 5]);
-                assert_eq!(sparse.col_ptrs, vec![0, 0, 0, 0, 0, 0]);
+                assert_eq!(sparse.shape(), vec![1, 1]);
+                assert_eq!(sparse.col_ptrs, vec![0, 0]);
                 assert!(sparse.row_indices.is_empty());
                 assert!(sparse.materialize_f64().is_empty());
             }

@@ -12,66 +12,92 @@ use runmat_value::{
 use crate::dispatcher::gather_if_needed_async;
 use crate::RuntimeError;
 
-/// Return the total number of elements for a given shape.
+/// For validated shapes. Constructors must check user-provided dimensions first.
 pub fn element_count(shape: &[usize]) -> usize {
-    let mut acc: u128 = 1;
-    for &dim in shape {
-        let dim128 = dim as u128;
-        acc = acc
-            .checked_mul(dim128)
-            .expect("tensor::element_count: overflow computing element count");
+    checked_element_count(shape).expect("validated tensor dimensions")
+}
+
+pub(crate) fn size_limit() -> RuntimeError {
+    crate::build_runtime_error("Requested array exceeds the maximum supported size.")
+        .with_identifier("MATLAB:array:SizeLimitExceeded")
+        .build()
+}
+
+pub(crate) fn checked_element_count(shape: &[usize]) -> crate::BuiltinResult<usize> {
+    if shape.contains(&0) {
+        return Ok(0);
     }
-    usize::try_from(acc).expect("tensor::element_count: overflow converting to usize")
+    shape
+        .iter()
+        .try_fold(1usize, |n, &dim| n.checked_mul(dim))
+        .ok_or_else(size_limit)
 }
 
-/// Construct a zero-filled tensor with the provided shape.
-pub fn zeros(shape: &[usize]) -> Result<Tensor, String> {
-    Tensor::new(vec![0.0; element_count(shape)], shape.to_vec())
-        .map_err(|e| format!("tensor zeros: {e}"))
+pub(crate) fn allocate_values<T>(
+    len: usize,
+    init: impl FnMut(usize) -> T,
+) -> crate::BuiltinResult<Vec<T>> {
+    runmat_value::exact_capacity_vec_with(len, init).map_err(|cause| match cause {
+        runmat_value::ExactHostNumericAllocationError::LayoutOverflow => size_limit(),
+        _ => crate::build_runtime_error("Out of memory.")
+            .with_identifier("MATLAB:nomem")
+            .build(),
+    })
 }
 
-/// Construct an one-filled tensor with the provided shape.
-pub fn ones(shape: &[usize]) -> Result<Tensor, String> {
-    Tensor::new(vec![1.0; element_count(shape)], shape.to_vec())
-        .map_err(|e| format!("tensor ones: {e}"))
+fn constant_storage(
+    dtype: NumericDType,
+    len: usize,
+    one: bool,
+) -> crate::BuiltinResult<NumericStorage> {
+    let bit = u8::from(one);
+    Ok(match dtype {
+        NumericDType::F64 => NumericStorage::F64(allocate_values(len, |_| f64::from(bit))?),
+        NumericDType::F32 => NumericStorage::F32(allocate_values(len, |_| f32::from(bit))?),
+        NumericDType::I8 => NumericStorage::I8(allocate_values(len, |_| if one { 1 } else { 0 })?),
+        NumericDType::I16 => NumericStorage::I16(allocate_values(len, |_| i16::from(bit))?),
+        NumericDType::I32 => NumericStorage::I32(allocate_values(len, |_| i32::from(bit))?),
+        NumericDType::I64 => NumericStorage::I64(allocate_values(len, |_| i64::from(bit))?),
+        NumericDType::U8 => NumericStorage::U8(allocate_values(len, |_| bit)?),
+        NumericDType::U16 => NumericStorage::U16(allocate_values(len, |_| u16::from(bit))?),
+        NumericDType::U32 => NumericStorage::U32(allocate_values(len, |_| u32::from(bit))?),
+        NumericDType::U64 => NumericStorage::U64(allocate_values(len, |_| u64::from(bit))?),
+    })
 }
 
-/// Construct a zero-filled tensor with an explicit dtype flag.
-pub fn zeros_with_dtype(shape: &[usize], dtype: NumericDType) -> Result<Tensor, String> {
-    integer_tensor_with_value(shape, dtype, false)
-        .unwrap_or_else(|| {
-            Tensor::new_with_dtype(vec![0.0; element_count(shape)], shape.to_vec(), dtype)
-        })
-        .map_err(|e| format!("tensor zeros: {e}"))
+pub(crate) fn integer_fill(
+    storage: &IntegerStorage,
+    len: usize,
+    one: bool,
+) -> crate::BuiltinResult<IntegerStorage> {
+    Ok(constant_storage(storage.numeric_dtype(), len, one)?
+        .into_integer_storage()
+        .expect("integer prototype"))
 }
 
-/// Construct a one-filled tensor with an explicit dtype flag.
-pub fn ones_with_dtype(shape: &[usize], dtype: NumericDType) -> Result<Tensor, String> {
-    integer_tensor_with_value(shape, dtype, true)
-        .unwrap_or_else(|| {
-            Tensor::new_with_dtype(vec![1.0; element_count(shape)], shape.to_vec(), dtype)
-        })
-        .map_err(|e| format!("tensor ones: {e}"))
-}
-
-fn integer_tensor_with_value(
+pub(crate) fn constant_tensor(
     shape: &[usize],
     dtype: NumericDType,
-    ones: bool,
-) -> Option<Result<Tensor, String>> {
-    let len = element_count(shape);
-    let storage = match dtype {
-        NumericDType::I8 => IntegerStorage::I8(vec![if ones { 1 } else { 0 }; len]),
-        NumericDType::I16 => IntegerStorage::I16(vec![if ones { 1 } else { 0 }; len]),
-        NumericDType::I32 => IntegerStorage::I32(vec![if ones { 1 } else { 0 }; len]),
-        NumericDType::I64 => IntegerStorage::I64(vec![if ones { 1 } else { 0 }; len]),
-        NumericDType::U8 => IntegerStorage::U8(vec![if ones { 1 } else { 0 }; len]),
-        NumericDType::U16 => IntegerStorage::U16(vec![if ones { 1 } else { 0 }; len]),
-        NumericDType::U32 => IntegerStorage::U32(vec![if ones { 1 } else { 0 }; len]),
-        NumericDType::U64 => IntegerStorage::U64(vec![if ones { 1 } else { 0 }; len]),
-        NumericDType::F32 | NumericDType::F64 => return None,
-    };
-    Some(Tensor::new_integer(storage, shape.to_vec()))
+    one: bool,
+) -> crate::BuiltinResult<Tensor> {
+    let storage = constant_storage(dtype, checked_element_count(shape)?, one)?;
+    Ok(Tensor::from_numeric_storage(storage, shape.to_vec())?)
+}
+
+pub fn zeros(shape: &[usize]) -> Result<Tensor, String> {
+    zeros_with_dtype(shape, NumericDType::F64)
+}
+
+pub fn ones(shape: &[usize]) -> Result<Tensor, String> {
+    ones_with_dtype(shape, NumericDType::F64)
+}
+
+pub fn zeros_with_dtype(shape: &[usize], dtype: NumericDType) -> Result<Tensor, String> {
+    constant_tensor(shape, dtype, false).map_err(|error| error.to_string())
+}
+
+pub fn ones_with_dtype(shape: &[usize], dtype: NumericDType) -> Result<Tensor, String> {
+    constant_tensor(shape, dtype, true).map_err(|error| error.to_string())
 }
 
 /// Converts floating-point values to an exact integer tensor using the
@@ -1295,6 +1321,17 @@ mod dimension_tests {
             tensor_into_values_f64(tensor),
             vec![IntValue::U64(wide).to_f64()]
         );
+    }
+
+    #[test]
+    fn constructors_reject_element_and_byte_overflow_before_allocating() {
+        for shape in [[usize::MAX, 2], [isize::MAX as usize, 1]] {
+            for one in [false, true] {
+                let err = super::constant_tensor(&shape, runmat_value::NumericDType::F64, one)
+                    .unwrap_err();
+                assert_eq!(err.identifier(), Some("MATLAB:array:SizeLimitExceeded"));
+            }
+        }
     }
 
     #[test]
