@@ -78,6 +78,8 @@ pub enum ScalarOpCode {
     RDiv = 5,
     Max = 6,
     Min = 7,
+    MaxOmit = 8,
+    MinOmit = 9,
 }
 
 #[derive(Clone, Copy)]

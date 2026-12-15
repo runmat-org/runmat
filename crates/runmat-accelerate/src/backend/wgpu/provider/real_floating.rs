@@ -157,7 +157,7 @@ impl WgpuProvider {
     ) -> Result<&crate::backend::wgpu::pipelines::PipelineBundle> {
         use crate::backend::wgpu::types::ScalarOpCode;
         let pipeline = match op {
-            ScalarOpCode::Max => {
+            ScalarOpCode::Max | ScalarOpCode::MaxOmit | ScalarOpCode::MinOmit => {
                 self.require_ieee_words(precision)?;
                 if precision == self.precision {
                     &self.pipelines.scalar_max

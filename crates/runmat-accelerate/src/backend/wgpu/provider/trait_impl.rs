@@ -2789,6 +2789,23 @@ impl AccelProvider for WgpuProvider {
         self.scalar_op_exec(crate::backend::wgpu::types::ScalarOpCode::Mul, a, scalar)
     }
 
+    fn scalar_extrema_omit_missing(
+        &self,
+        a: &GpuTensorHandle,
+        scalar: f64,
+        maximum: bool,
+    ) -> Result<GpuTensorHandle> {
+        use crate::backend::wgpu::types::ScalarOpCode;
+        self.scalar_op_exec(
+            if maximum {
+                ScalarOpCode::MaxOmit
+            } else {
+                ScalarOpCode::MinOmit
+            },
+            a,
+            scalar,
+        )
+    }
     fn scalar_max(&self, a: &GpuTensorHandle, scalar: f64) -> Result<GpuTensorHandle> {
         self.scalar_op_exec(crate::backend::wgpu::types::ScalarOpCode::Max, a, scalar)
     }

@@ -1506,17 +1506,22 @@ async fn elementwise_min(
         nan_mode,
     } = args;
     let kind = ExtremaKind::Min;
-    let resident = if comparison == ComparisonMethod::Auto && nan_mode == ReductionNaN::Include {
+    let omit = nan_mode == ReductionNaN::Omit;
+    let resident = if comparison == ComparisonMethod::Auto {
         match (&value, &other) {
+            (Value::GpuTensor(_), Value::GpuTensor(_)) if omit => None,
             (Value::GpuTensor(left), Value::GpuTensor(right)) => {
                 kind.pair_values(left, right).await?
             }
             (Value::GpuTensor(input), other) => match extract_scalar(other) {
-                Some(scalar) => kind.scalar_values(input, other, scalar, false).await?,
+                Some(scalar) => {
+                    kind.scalar_values(input, other, scalar, false, omit)
+                        .await?
+                }
                 None => None,
             },
             (other, Value::GpuTensor(input)) => match extract_scalar(other) {
-                Some(scalar) => kind.scalar_values(input, other, scalar, true).await?,
+                Some(scalar) => kind.scalar_values(input, other, scalar, true, omit).await?,
                 None => None,
             },
             _ => None,
@@ -1694,6 +1699,14 @@ fn elementwise_real_min(
             select_same_class!(left, right, F64)
         }
         (NumericStorage::F32(left), NumericStorage::F32(right)) => {
+            select_same_class!(left, right, F32)
+        }
+        (NumericStorage::F32(left), NumericStorage::F64(right)) => {
+            let right = right.into_iter().map(|x| x as f32).collect::<Vec<_>>();
+            select_same_class!(left, right, F32)
+        }
+        (NumericStorage::F64(left), NumericStorage::F32(right)) => {
+            let left = left.into_iter().map(|x| x as f32).collect::<Vec<_>>();
             select_same_class!(left, right, F32)
         }
         (NumericStorage::I8(left), NumericStorage::I8(right)) => {

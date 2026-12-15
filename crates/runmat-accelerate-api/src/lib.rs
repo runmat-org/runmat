@@ -4275,6 +4275,17 @@ pub trait AccelProvider: AcceleratorThreadBound {
             "scalar_mul not supported by provider",
         ))
     }
+    /// Select the nonmissing operand when clipping against a real scalar.
+    fn scalar_extrema_omit_missing(
+        &self,
+        _a: &GpuTensorHandle,
+        _scalar: f64,
+        _maximum: bool,
+    ) -> anyhow::Result<GpuTensorHandle> {
+        Err(unsupported_provider_operation(
+            "missing-aware scalar extrema not supported by provider",
+        ))
+    }
     fn scalar_max(&self, _a: &GpuTensorHandle, _scalar: f64) -> anyhow::Result<GpuTensorHandle> {
         Err(unsupported_provider_operation(
             "scalar_max not supported by provider",

@@ -26,6 +26,23 @@ fn default_fill(op: ProviderMovingWindowOp) -> f64 {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn specialized_moving_window_source_variants_validate_with_exact_caps() {
+    let width = crate::backend::wgpu::config::WORKGROUP_SIZE;
+    let limit = 65535u32;
+    for n in [
+        1,
+        limit * width - 1,
+        limit * width,
+        limit * width + 1,
+        120_000_000,
+        u32::MAX,
+    ] {
+        let [x, y] = moving_window_grid(n, limit).unwrap();
+        assert!(x <= limit && y <= limit);
+        let required = n.div_ceil(width);
+        assert!(x * y >= required && x * y - required < y);
+        assert_eq!(y == 1, n <= limit * width);
+    }
+    assert!(moving_window_grid(width * 4 + 1, 2).is_err());
     let mut cases = BTreeSet::new();
     for precision in [NumericPrecision::F32, NumericPrecision::F64] {
         let caps = match precision {

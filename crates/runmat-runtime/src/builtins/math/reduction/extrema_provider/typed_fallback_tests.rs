@@ -423,7 +423,7 @@ fn resident_extrema_fallback_preserves_single_complex_and_exact_integer_scalars(
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn resident_single_with_double_scalar_uses_resolved_double_class() {
+fn resident_single_with_double_scalar_retains_single_class() {
     let provider = Box::leak(Box::new(NativeProvider {
         owner: TestAllocationOwner::new(),
         records: Mutex::new(Vec::new()),
@@ -437,7 +437,10 @@ fn resident_single_with_double_scalar_uses_resolved_double_class() {
         ] {
             let output =
                 futures::executor::block_on(crate::call_builtin_async(name, &args)).unwrap();
-            assert_eq!(output, Value::Num(expected));
+            assert_eq!(
+                output,
+                Value::Tensor(runmat_value::Tensor::from_f32(vec![expected], vec![1, 1]).unwrap())
+            );
         }
         input.handle.allocation_lease().validate_live().unwrap();
         assert_eq!(input.probe.retirements(), 0);
