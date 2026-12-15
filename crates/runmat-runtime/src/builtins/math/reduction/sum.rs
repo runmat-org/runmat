@@ -1672,11 +1672,7 @@ pub(crate) mod tests {
             let zero_by_zero =
                 sum_builtin(Value::Tensor(zero_by_zero), vec![Value::from("native")])
                     .expect("zero-by-zero sum");
-            let Value::Tensor(zero_by_zero) = zero_by_zero else {
-                panic!("expected zero-by-zero tensor output");
-            };
-            assert_eq!(zero_by_zero.shape(), [1, 0]);
-            assert_eq!(zero_by_zero.integer_storage(), Some(&storage));
+            assert_eq!(zero_by_zero, native_all);
         }
     }
 

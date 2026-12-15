@@ -65,14 +65,14 @@ fn max_reduction_preserves_native_single_storage() {
 }
 
 #[test]
-fn max_logical_reduction_returns_double_values_and_indices() {
+fn max_logical_reduction_returns_logical_values_and_double_indices() {
     let input = LogicalArray::new(vec![0, 1, 1, 0], vec![2, 2]).expect("logical input");
     let (values, indices) = evaluate(Value::LogicalArray(input), &[])
         .expect("max logical")
         .into_pair();
     assert_eq!(
         values,
-        Value::Tensor(Tensor::new(vec![1.0, 1.0], vec![1, 2]).unwrap())
+        Value::LogicalArray(LogicalArray::new(vec![1, 1], vec![1, 2]).unwrap())
     );
     assert_eq!(
         indices,

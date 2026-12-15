@@ -225,7 +225,11 @@ fn real_min_provider_error_retains_canonical_min_identity_and_source() {
     );
     let error = futures::executor::block_on(crate::call_builtin_async(
         "min",
-        &[Value::GpuTensor(input.handle.clone())],
+        &[
+            Value::GpuTensor(input.handle.clone()),
+            Value::Tensor(runmat_value::Tensor::new(vec![], vec![0, 0]).unwrap()),
+            Value::from("includenan"),
+        ],
     ))
     .expect_err("real min provider failure is not a capability fallback");
     assert_eq!(

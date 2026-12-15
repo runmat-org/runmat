@@ -137,7 +137,10 @@ mod tests {
             apply_f64(-0.0, 0.0, Modulus).to_bits(),
             (-0.0_f64).to_bits()
         );
-        assert_eq!(apply_f64(-0.0, 1.0, Remainder).to_bits(), 0);
+        assert_eq!(
+            apply_f64(-0.0, 1.0, Remainder).to_bits(),
+            (-0.0_f64).to_bits()
+        );
         assert_eq!(apply_f64(-1.0, f64::INFINITY, Modulus), f64::INFINITY);
         assert_eq!(apply_f64(-1.0, f64::INFINITY, Remainder), -1.0);
         for kind in [Modulus, Remainder] {
