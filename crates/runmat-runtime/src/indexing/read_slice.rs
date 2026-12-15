@@ -949,7 +949,23 @@ mod tests {
     }
 
     #[test]
-    fn complex_slice_plan_shape_mismatch_reports_identifier() {
+    fn complex_slice_checks_shape_and_projects_real_selections() {
+        let mixed = ComplexTensor::new(
+            vec![(f64::NEG_INFINITY, 0.), (5., 0.), (0., 1.)],
+            vec![1, 3],
+        )
+        .unwrap();
+        let plan = IndexPlan::new(vec![0, 1], vec![1, 2], vec![2], 1, vec![1, 3]);
+        let Value::Tensor(real) = read_complex_slice_from_plan(&mixed, &plan).unwrap() else {
+            panic!("expected real selection")
+        };
+        assert_eq!(real.shape(), &[1, 2]);
+        assert_eq!(real.materialize_f64(), vec![f64::NEG_INFINITY, 5.]);
+        let plan = IndexPlan::new(vec![1, 2], vec![1, 2], vec![2], 1, vec![1, 3]);
+        assert!(matches!(
+            read_complex_slice_from_plan(&mixed, &plan),
+            Ok(Value::ComplexTensor(_))
+        ));
         let ct = ComplexTensor::new(vec![(1.0, 0.0), (2.0, 0.0)], vec![1, 2]).expect("complex");
         let plan = IndexPlan::new(vec![0, 1], vec![1, 1], vec![2], 1, vec![1, 2]);
         let err =

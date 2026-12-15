@@ -178,6 +178,14 @@ fn times_row_column_broadcast() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn times_complex_inputs() {
+    for (lhs, rhs) in [
+        (Value::Complex(0., 1.), Value::Num(f64::NAN)),
+        (Value::Num(f64::NAN), Value::Complex(0., 1.)),
+    ] {
+        assert!(
+            matches!(times_builtin(lhs,rhs,Vec::new()).unwrap(),Value::Complex(re,im) if re==0.0 && im.is_nan())
+        );
+    }
     let lhs = ComplexTensor::new(vec![(1.0, 2.0), (3.0, -4.0)], vec![1, 2]).unwrap();
     let rhs = ComplexTensor::new(vec![(2.0, -1.0), (-1.0, 1.0)], vec![1, 2]).unwrap();
     let result = times_builtin(

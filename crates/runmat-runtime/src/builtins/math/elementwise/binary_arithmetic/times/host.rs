@@ -38,6 +38,20 @@ fn scalar_times_value(left: &Value, right: &Value) -> Option<Value> {
     {
         return None;
     }
+    // A real scale cannot mix imaginary and real components. In
+    // particular a purely imaginary unit times NaN stays imaginary.
+    if let (Value::Complex(re, im), Value::Num(scale))
+    | (Value::Num(scale), Value::Complex(re, im)) = (left, right)
+    {
+        if *im != 0.0 {
+            let real = if *re == 0.0 && !scale.is_finite() {
+                *re
+            } else {
+                re * scale
+            };
+            return Some(Value::Complex(real, im * scale));
+        }
+    }
     let left = scalar_complex_value(left).or_else(|| scalar_real_value(left).map(|v| (v, 0.0)))?;
     let right =
         scalar_complex_value(right).or_else(|| scalar_real_value(right).map(|v| (v, 0.0)))?;
