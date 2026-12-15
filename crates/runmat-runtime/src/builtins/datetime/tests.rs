@@ -265,6 +265,16 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
         expected + Duration::seconds(11),
         "zoned now reads the selected clock once, and invalid zone/input forms read none"
     );
+    for (text, year, month) in [
+        ("1-Jan-21", 2021, 1),
+        ("0001-01-01", 2001, 1),
+        ("0012-01-01", 2001, 12),
+        ("2020-01-01", 2020, 1),
+        ("1 Jan 2000", 2000, 1),
+    ] {
+        let serial = parse_datenum_text_borrowed(text, Some(&runtime)).unwrap();
+        assert_eq!(serial, serial_for_date(year, month, 1));
+    }
     assert!(
         current_naive_local(None).is_err(),
         "context-free embedding must not read ambient time"
@@ -1485,6 +1495,14 @@ fn dateshift_day_occurrences_use_bounded_calendar_arithmetic() {
         NaiveDate::from_ymd_opt(2024, 3, 21).unwrap()
     );
 
+    assert_eq!(sixth_weekday.time(), origin.time());
+    let monday = shift_day_target(
+        origin,
+        DayTarget::Exact(Weekday::Mon),
+        DateShiftRule::Current,
+    )
+    .unwrap();
+    assert_eq!(monday.time(), origin.time());
     let third_prior_weekend =
         shift_day_target(origin, DayTarget::Weekend, DateShiftRule::Occurrence(-3))
             .expect("third prior weekend day");

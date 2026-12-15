@@ -97,6 +97,14 @@ fn numeric_pattern(code: usize) -> &'static str {
 
 fn parse_pattern(pattern: &str) -> BuiltinResult<LegacyDatestrFormat> {
     let mut tokens = Vec::new();
+    if pattern.contains("SSS") {
+        return Err(
+            build_runtime_error("datestr: use SS for seconds and FFF for milliseconds")
+                .with_builtin("datestr")
+                .with_identifier("MATLAB:formatdate:secondFormat")
+                .build(),
+        );
+    }
     let mut rest = pattern;
     while !rest.is_empty() {
         let field = [
@@ -108,6 +116,7 @@ fn parse_pattern(pattern: &str) -> BuiltinResult<LegacyDatestrFormat> {
             ("ddd", Token::WeekdayShort),
             ("FFF", Token::Millisecond),
             ("HH", Token::Hour),
+            ("hh", Token::Hour),
             ("MM", Token::Minute),
             ("SS", Token::Second),
             ("AM", Token::Meridiem),
@@ -117,6 +126,7 @@ fn parse_pattern(pattern: &str) -> BuiltinResult<LegacyDatestrFormat> {
             ("yy", Token::Year2),
             ("mm", Token::MonthNumber),
             ("dd", Token::DayNumber),
+            ("DD", Token::DayNumber),
             ("m", Token::MonthInitial),
             ("d", Token::WeekdayInitial),
         ]

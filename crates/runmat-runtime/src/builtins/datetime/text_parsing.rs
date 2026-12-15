@@ -129,7 +129,7 @@ fn zoned_display_parts(
     };
     let mut remaining = format;
     while let Some(ch) = remaining.chars().next() {
-        if matches!(ch, 'd' | 'y') {
+        if matches!(ch, 'd' | 'y' | 'u') {
             let count = remaining
                 .bytes()
                 .take_while(|&byte| byte == ch as u8)
@@ -138,7 +138,7 @@ fn zoned_display_parts(
                 ('d', 1) => "%-d",
                 ('d', 2) => "%d",
                 ('y', 1) => "%-Y",
-                ('y', 4) => "%Y",
+                ('y' | 'u', 4) => "%Y",
                 _ => {
                     return Err(datetime_error(
                         "datetime: unsupported zoned display format token",
@@ -242,6 +242,7 @@ fn parse_datetime_text_trimmed(trimmed: &str) -> Option<(NaiveDateTime, bool)> {
         ("%d-%b-%Y %H:%M:%S", true),
         ("%d-%b-%Y %H:%M", true),
         ("%d-%b-%Y", false),
+        ("%d %b %Y", false),
         ("%m/%d/%Y %H:%M:%S", true),
         ("%m/%d/%Y %H:%M", true),
         ("%m/%d/%Y", false),
@@ -278,11 +279,75 @@ fn parse_datetime_text_with_input_format_trimmed(
     crate::builtins::common::validation::parse_datetime_with_input_format(trimmed, input_format)
 }
 
+fn legacy_short_date(
+    text: &str,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<Option<NaiveDateTime>> {
+    let text = text.trim();
+    let separator = if text.contains('/') { '/' } else { '-' };
+    let mut parts = text.split(separator);
+    let (Some(first), Some(second), Some(short), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Ok(None);
+    };
+    if short.len() != 2 || !short.bytes().all(|c| c.is_ascii_digit()) {
+        return Ok(None);
+    }
+    // Legacy datevec accepts a zero-padded month even in a four-digit
+    // field. Prefer a valid month/day pair, otherwise leave ISO dates alone.
+    let candidate = if let (Ok(month), Ok(day)) = (first.parse::<u32>(), second.parse::<u32>()) {
+        NaiveDate::from_ymd_opt(2000, month, day)
+    } else if first.len() <= 2 {
+        let month = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ]
+        .iter()
+        .position(|name| name.eq_ignore_ascii_case(second));
+        month
+            .zip(first.parse().ok())
+            .and_then(|(month, day)| NaiveDate::from_ymd_opt(2000, month as u32 + 1, day))
+    } else {
+        None
+    };
+    let Some(candidate) = candidate else {
+        return Ok(None);
+    };
+    let floor = current_naive_local(runtime)?.year() - 50;
+    let short = short.parse::<i32>().expect("two decimal digits");
+    let year = floor + (short - floor).rem_euclid(100);
+    Ok(candidate.with_year(year).map(midnight))
+}
+
+pub(super) fn parse_legacy_text_input(
+    value: &Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<(Vec<f64>, Vec<usize>, String)> {
+    parse_text_input(value, None, runtime, true)
+}
+
 pub(super) fn parse_text_input_with_runtime(
     value: &Value,
     input_format: Option<&str>,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<(Vec<f64>, Vec<usize>, String)> {
+    parse_text_input(value, input_format, runtime, false)
+}
+
+fn parse_text_input(
+    value: &Value,
+    input_format: Option<&str>,
+    runtime: Option<&crate::context::RuntimeContext>,
+    legacy: bool,
+) -> BuiltinResult<(Vec<f64>, Vec<usize>, String)> {
+    let parse = |text: &str| {
+        if legacy {
+            if let Some(date) = legacy_short_date(text, runtime)? {
+                return Ok(Some((date, false)));
+            }
+        }
+        parse_calendar_text(text, input_format, runtime)
+    };
     match value {
         Value::String(text) => {
             let text = nonmissing_text(text, "date/time input")?;
@@ -299,7 +364,7 @@ pub(super) fn parse_text_input_with_runtime(
                     .to_string(),
                 ));
             }
-            let (naive, has_time) = parse_calendar_text(text, input_format, runtime)?
+            let (naive, has_time) = parse(text)?
                 .ok_or_else(|| {
                     datetime_error(format!("datetime: unable to parse date/time text '{text}'"))
                 })?;
@@ -320,7 +385,7 @@ pub(super) fn parse_text_input_with_runtime(
                 let text = nonmissing_text(text, "date/time input")?;
                 let parsed = relative_datetime(text.trim(), runtime)?
                     .map(|value| (value, text.trim().eq_ignore_ascii_case("now")))
-                    .or(parse_calendar_text(text, input_format, runtime)?);
+                    .or(parse(text)?);
                 let (naive, parsed_has_time) = parsed.ok_or_else(|| {
                     datetime_error(format!("datetime: unable to parse date/time text '{text}'"))
                 })?;
@@ -344,13 +409,13 @@ pub(super) fn parse_text_input_with_runtime(
                 let end = start + array.cols;
                 texts.push(decode_datetime_row(&array.data()[start..end])?.trim_end().to_string());
             }
-            parse_text_input_with_runtime(
+            parse_text_input(
                 &Value::StringArray(
                     StringArray::new(texts, vec![array.rows, 1])
                         .map_err(|err| datetime_error(format!("datetime: {err}")))?,
                 ),
                 input_format,
-                runtime,
+                runtime,legacy,
             )
         }
         _ => Err(datetime_error(
@@ -526,6 +591,9 @@ pub(super) fn parse_legacy_date_text_borrowed(
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<NaiveDateTime> {
     let trimmed = text.trim();
+    if let Some(date) = legacy_short_date(trimmed, runtime)? {
+        return Ok(date);
+    }
     relative_datetime(trimmed, runtime)?
         .or(parse_calendar_text(trimmed, None, runtime)?.map(|(date, _)| date))
         .ok_or_else(|| datetime_error(format!("datetime: unable to parse date/time text '{text}'")))

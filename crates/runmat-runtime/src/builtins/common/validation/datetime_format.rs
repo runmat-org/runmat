@@ -51,6 +51,8 @@ pub(crate) fn write_datetime_format_to_strftime(out: &mut dyn Write, format: &st
             .count();
         index += run;
         let field = match (ch, run) {
+            ('u', 1) => Some("%-Y"),
+            ('u', _) => Some("%Y"),
             ('y', 2) => Some("%y"),
             ('y', _) => Some("%Y"),
             ('M', 1) => Some("%-m"),
