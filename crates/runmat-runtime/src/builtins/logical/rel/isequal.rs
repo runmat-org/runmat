@@ -155,6 +155,15 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
             complex_scalar_tensor_equal(*real, *imag, tensor, nan_equal)
         }
 
+        (Value::Closure(x), Value::Closure(y)) => {
+            x.instance_id() == y.instance_id()
+                || (x.source_role == runmat_types::FunctionSourceRole::Nested
+                    && y.source_role == x.source_role
+                    && x.lexical_environment.is_some()
+                    && x.lexical_environment == y.lexical_environment
+                    && x.function_name == y.function_name
+                    && x.binding == y.binding)
+        }
         (Value::FunctionHandle(x), Value::FunctionHandle(y))
         | (Value::ExternalFunctionHandle(x), Value::ExternalFunctionHandle(y))
         | (Value::MethodFunctionHandle(x), Value::MethodFunctionHandle(y)) => x == y,
