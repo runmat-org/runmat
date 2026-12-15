@@ -27,10 +27,10 @@ fn field_names_for<'a>(keys: impl Iterator<Item = &'a String>) -> Vec<String> {
                 capitalize = true;
                 continue;
             }
-            if base.is_empty() && !c.is_ascii_alphabetic() {
+            if base.is_empty() && !c.is_alphabetic() {
                 base.push('x');
             }
-            base.push(if !c.is_ascii_alphanumeric() {
+            base.push(if !c.is_alphanumeric() {
                 '_'
             } else if capitalize {
                 c.to_ascii_uppercase()
