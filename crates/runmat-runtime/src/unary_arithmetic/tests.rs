@@ -4,6 +4,10 @@ use runmat_value::{ComplexTensor, IntValue, LogicalArray, Tensor};
 
 #[test]
 fn unary_numeric_values_preserve_canonical_class_shape_and_exact_integers() {
+    for x in [f64::from_bits(0x7ff8_0000_0000_0012), -f64::NAN, -0.0, 0.0] {
+        let result = block_on(evaluate(UnaryArithmeticOperation::Minus, Value::Num(x))).unwrap();
+        assert!(matches!(result.value(),Value::Num(y) if y.to_bits()==(x.to_bits() ^ (1u64<<63))));
+    }
     let values = [
         Value::Bool(true),
         Value::CharArray(runmat_value::CharArray::new_row("AZ")),

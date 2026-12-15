@@ -402,7 +402,7 @@ pub(super) fn numeric_linear_output_shape_in_context(
 }
 
 /// Linear logical selection keeps a vector source's orientation only when
-/// the mask is also a vector. Every other selection produces a column.
+/// the mask is also a vector. A row mask on a matrix yields a row.
 pub(crate) fn logical_linear_output_shape_in_context(
     context: Option<&crate::context::RuntimeContext>,
     source_shape: &[usize],
@@ -410,7 +410,12 @@ pub(crate) fn logical_linear_output_shape_in_context(
     selected_len: usize,
 ) -> VmResult<SharedShape> {
     let source_row = logical_linear_source_is_row(source_shape, mask_shape);
-    let shape = if source_row {
+    let shape = if selected_len == 0
+        && ((source_shape == [0, 0] && mask_shape == [0, 0])
+            || (is_scalar_shape(source_shape) && is_scalar_shape(mask_shape)))
+    {
+        [0, 0]
+    } else if source_row {
         [1, selected_len]
     } else {
         [selected_len, 1]
@@ -2303,7 +2308,8 @@ mod tests {
                 (vec![1, 5], vec![1, 5], vec![1, 0, 1, 0, 1], vec![1, 3]),
                 (vec![1, 5], vec![5, 1], vec![1, 0, 1, 0, 1], vec![1, 3]),
                 (vec![5, 1], vec![1, 5], vec![1, 0, 1, 0, 1], vec![3, 1]),
-                (vec![2, 3], vec![1, 6], vec![1, 0, 1, 0, 1, 0], vec![3, 1]),
+                (vec![2, 3], vec![1, 6], vec![1, 0, 1, 0, 1, 0], vec![1, 3]),
+                (vec![0, 0], vec![0, 0], vec![], vec![0, 0]),
                 (vec![1, 6], vec![2, 3], vec![1, 0, 1, 0, 1, 0], vec![3, 1]),
             ] {
                 let numeric = vec![Value::LogicalArray(
@@ -2352,7 +2358,11 @@ mod tests {
                     assert_eq!(plan.selection_lengths, plain.selection_lengths);
                 }
             }
-            for (shape, expected) in [(vec![1, 5], vec![1, 0]), (vec![2, 3], vec![0, 1])] {
+            for (shape, expected) in [
+                (vec![1, 5], vec![1, 0]),
+                (vec![2, 3], vec![0, 1]),
+                (vec![1, 1], vec![0, 0]),
+            ] {
                 let numeric = vec![Value::Bool(false)];
                 let plain_selectors = build_slice_selectors(1, 0, 0, &numeric, &shape)
                     .await
@@ -2400,7 +2410,7 @@ mod tests {
     }
 
     #[test]
-    fn expr_plan_short_linear_logical_mask_matches_plain_column_shape() {
+    fn expr_plan_short_linear_logical_mask_matches_plain_row_shape() {
         futures::executor::block_on(async {
             let shape = vec![2, 3];
             let numeric = vec![Value::LogicalArray(
@@ -2429,7 +2439,7 @@ mod tests {
             .unwrap();
             assert_eq!(plain.indices, vec![1, 2]);
             assert_eq!(plain.indices, expr.indices);
-            assert_eq!(plain.output_shape, vec![2, 1]);
+            assert_eq!(plain.output_shape, vec![1, 2]);
             assert_eq!(plain.output_shape, expr.output_shape);
             assert_eq!(plain.selection_lengths, expr.selection_lengths);
         })

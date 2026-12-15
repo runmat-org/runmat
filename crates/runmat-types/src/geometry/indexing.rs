@@ -40,7 +40,11 @@ pub fn is_vector_shape(shape: &[usize]) -> bool {
 }
 
 pub fn logical_linear_source_is_row(source_shape: &[usize], mask_shape: &[usize]) -> bool {
-    is_vector_shape(source_shape)
-        && is_vector_shape(mask_shape)
-        && source_shape.first().copied().unwrap_or(1) == 1
+    if !is_vector_shape(mask_shape) {
+        return false;
+    }
+    if is_vector_shape(source_shape) {
+        return source_shape.first().copied().unwrap_or(1) == 1;
+    }
+    mask_shape.first() == Some(&1) && mask_shape.get(1).is_some_and(|&n| n != 1)
 }
