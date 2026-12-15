@@ -6,7 +6,7 @@ mod managed;
 pub(super) use managed::ManagedPartitionPlan;
 mod index;
 pub(super) use index::column_major_coords;
-use index::{column_major_linear, row_major_coords, source_index};
+use index::source_index;
 
 pub(super) trait PartitionGeometry {
     fn output_shape(&self) -> &[usize];
@@ -101,15 +101,8 @@ impl PartitionPlan {
     }
 
     fn source_indices(&self, output_linear: usize) -> crate::BuiltinResult<Vec<usize>> {
-        let output = row_major_coords(output_linear, &self.output_shape);
         (0..self.slice_count)
-            .map(|slice_linear| {
-                let slice = column_major_coords(slice_linear, &self.slice_shape);
-                let source = (0..self.source_shape.len())
-                    .map(|axis| self.source_to_slice[axis].map_or(output[axis], |to| slice[to]))
-                    .collect::<Vec<_>>();
-                column_major_linear(&source, &self.source_shape)
-            })
+            .map(|slice| self.source_index(output_linear, slice))
             .collect()
     }
 }

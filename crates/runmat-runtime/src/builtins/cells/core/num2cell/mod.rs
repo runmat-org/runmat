@@ -52,5 +52,10 @@ async fn num2cell_builtin(
         .transpose()?
         .unwrap_or_default();
     let value = input::gather_top_level(value).await?;
+    if dims.is_empty()
+        && matches!(&value,Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) || obj.is_class(runmat_types::standard::DURATION) || obj.is_class(runmat_types::standard::CATEGORICAL))
+    {
+        return conversion::standard_elements(value, runtime.as_ref()).await;
+    }
     conversion::convert(value, &dims, runtime.as_ref())
 }
