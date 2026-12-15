@@ -439,6 +439,27 @@ fn normalise_mean_call_args(
     value: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<(Value, NormalizedMeanArguments)> {
+    if let Value::CharArray(chars) = &value {
+        // Preserve legacy option-first calls with array data. A character
+        // matrix followed by a dimension is itself the input array.
+        let keyword_first = chars.rows == 1
+            && rest.iter().any(|v| {
+                matches!(
+                    v,
+                    Value::Tensor(_)
+                        | Value::GpuTensor(_)
+                        | Value::ComplexTensor(_)
+                        | Value::LogicalArray(_)
+                )
+            })
+            && keyword_of(&value)?.is_some_and(|s| MeanControl::from_public_option(&s).is_some());
+        if !keyword_first {
+            let runtime = crate::context::legacy::active();
+            let data = tensor::character_numeric::to_double(runtime.as_ref(), chars)
+                .map_err(|err| err.into_runtime_error(mean_invalid_input))?;
+            return Ok((Value::Tensor(data), NormalizedMeanArguments::Retained(rest)));
+        }
+    }
     if is_data_like(&value) {
         return Ok((value, NormalizedMeanArguments::Retained(rest)));
     }
@@ -2108,6 +2129,8 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn mean_scalar_num() {
+        let chars = Value::CharArray(runmat_value::CharArray::new_row("rev"));
+        assert_eq!(mean_builtin(chars, Vec::new()).unwrap(), Value::Num(111.0));
         let result = mean_builtin(Value::Num(6.0), Vec::new()).expect("mean");
         assert_eq!(result, Value::Num(6.0));
     }
