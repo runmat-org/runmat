@@ -542,6 +542,49 @@ fn session_startup_does_not_depend_on_a_host_global_temp_parent() {
 }
 
 #[test]
+fn generated_config_runs_headless_and_refuses_replacement() {
+    let dir = TempDir::new().unwrap();
+    let config = dir.path().join("runmat.toml");
+    let mut command = Command::new(get_binary_path());
+    command
+        .current_dir(dir.path())
+        .env_remove("RUNMAT_CONFIG")
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("WAYLAND_SOCKET")
+        .env_remove("RUST_LOG")
+        .env_remove("WGPU_BACKEND")
+        .env("RUNMAT_RUNTIME__TELEMETRY__ENABLED", "false")
+        .env(
+            "RUNMAT_EXECUTION_STATE_DIR",
+            dir.path().join("execution-state"),
+        );
+    let script = dir.path().join("sample.m");
+    fs::write(&script, "disp(6*7);").unwrap();
+    let mut generate = Command::new(get_binary_path());
+    generate
+        .current_dir(dir.path())
+        .env_remove("RUNMAT_CONFIG")
+        .args(["config", "generate"]);
+    assert!(generate.output().unwrap().status.success());
+    let output = command
+        .arg("--config")
+        .arg(&config)
+        .arg(&script)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("42"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("wgpu_hal::gles::egl"), "{stderr}");
+    fs::write(&config, "# existing settings").unwrap();
+    assert!(!generate.output().unwrap().status.success());
+    assert_eq!(fs::read_to_string(config).unwrap(), "# existing settings");
+}
+
+#[test]
 fn forced_color_does_not_style_config_or_bytecode_data() {
     let config = run_runmat(&["--color=always", "config", "show", "--format", "json"]);
     assert!(config.status.success(), "{config:?}");

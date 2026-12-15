@@ -109,6 +109,16 @@ async fn run_cli_inner(
     if std::env::var_os("RUST_LOG").is_none() || config.logging.debug || cli.debug {
         terminal_builder.filter_level(log_level);
     }
+    // With no display, the automatic secondary adapter probe tries EGL
+    // surfaceless mode. Keep explicit driver diagnostics and real errors.
+    #[cfg(all(feature = "gui", target_os = "linux"))]
+    if !display_available()
+        && std::env::var_os("RUST_LOG").is_none()
+        && std::env::var_os("WGPU_BACKEND").is_none()
+        && log_level == log::LevelFilter::Warn
+    {
+        terminal_builder.filter_module("wgpu_hal::gles::egl", log::LevelFilter::Error);
+    }
     let terminal_logger = terminal_builder.format(format_log_record).build();
     let logging = crate::observability::init_with_terminal(&config.logging, terminal_logger)
         .map_err(|error| anyhow::anyhow!("failed to initialize CLI logging: {error}"))?;
