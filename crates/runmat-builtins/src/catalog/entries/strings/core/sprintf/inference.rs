@@ -28,11 +28,15 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     finish_fixed(
         entry,
         request,
-        ValueFact::proven(
-            ValueKindFact::Character,
-            ShapeFact::from(vec![Some(1), None]),
-            StorageFact::Dense,
-        ),
+        match request.arguments.first().map(|arg| &arg.kind) {
+            Some(ValueKindFact::String) => ValueFact::scalar(ValueKindFact::String),
+            Some(ValueKindFact::Character) => ValueFact::proven(
+                ValueKindFact::Character,
+                ShapeFact::from(vec![Some(1), None]),
+                StorageFact::Dense,
+            ),
+            _ => ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+        },
         diagnostics,
     )
 }

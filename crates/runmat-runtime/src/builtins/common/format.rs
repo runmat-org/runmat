@@ -680,7 +680,7 @@ fn apply_width(
 ) -> BuiltinResult<String> {
     let mut result = String::new();
     let sign_prefix_len = sign.len() + prefix.len();
-    let total_len = sign_prefix_len + digits.len();
+    let total_len = sign_prefix_len + digits.encode_utf16().count();
     let target_width = width.unwrap_or(0).max(0) as usize;
 
     if target_width <= total_len {
