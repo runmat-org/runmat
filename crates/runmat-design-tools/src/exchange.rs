@@ -1037,15 +1037,11 @@ pub fn import(input: &ImportInput, files: &Files) -> Result<ImportChange, ToolEr
                 None => (step_name.clone(), Some(step_path)),
             };
             let digest = hex::encode(&Sha256::digest(content.as_bytes())[..8]);
+            // The part is named after its file, capitals included: a design file's declaration
+            // must match its file stem exactly.
             let part_name: String = stem(&part_path)
                 .chars()
-                .map(|c| {
-                    if c.is_ascii_alphanumeric() {
-                        c.to_ascii_lowercase()
-                    } else {
-                        '_'
-                    }
-                })
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
                 .collect();
             // AP242 semantic PMI in the file becomes the part's PMI on the imported faces.
             let pmi = runmat_cad::step::pmi::read(&content)

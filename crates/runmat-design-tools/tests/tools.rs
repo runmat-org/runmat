@@ -606,6 +606,20 @@ fn a_step_file_in_the_project_imports_by_its_path_with_the_digest_computed() {
 }
 
 #[test]
+fn an_imported_part_keeps_its_file_names_capitals() {
+    let step = "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n";
+    let mut files = Files::new();
+    files.insert("/p/Housing.STEP".into(), step.into());
+    let out = ok(
+        "design.import",
+        json!({ "format": "step", "target": "/p/Housing.part", "source": "Housing.STEP" }),
+        &files,
+    );
+    let text = out["files"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("part Housing {"), "{text}");
+}
+
+#[test]
 fn every_tool_name_runs() {
     // An empty input fails on its arguments, never as an unknown tool.
     for name in runmat_design_tools::TOOL_NAMES {
