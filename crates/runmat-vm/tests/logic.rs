@@ -24,7 +24,7 @@ fn sparse_scalar(value: &Value) -> f64 {
 #[test]
 fn logical_operators_and_short_circuit() {
     execute_source(
-        "v=1; if false & v(2), error('bad'); elseif true | v(2), v=2; end; while false & v(2), error('bad'); end; assert(v==2);",
+        "v=1; if false & v(2), error('bad'); elseif true | v(2), v=2; end; while false & v(2), error('bad'); end; assert(v==2); a=[0 1]; b=[1 0]; if a | b, v=3; end; assert(v==3);",
     ).unwrap();
     for source in [
         "x=false & v(2);",

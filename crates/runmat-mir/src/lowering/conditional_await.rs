@@ -1,4 +1,4 @@
-use runmat_hir::{ExprId, HirExpr, HirExprKind, HirStmt, OperatorKind};
+use runmat_hir::{ExprId, HirExpr, HirExprKind, HirStmt, HirStmtKind, OperatorKind};
 use std::collections::HashSet;
 
 use super::evaluation_order::{expression_children, statement_expressions};
@@ -15,9 +15,13 @@ pub(super) fn conditional_await_guard<'a>(
     awaited: ExprId,
     ignored: &HashSet<ExprId>,
 ) -> Option<ConditionalAwaitGuard<'a>> {
+    let condition = matches!(
+        statement.kind,
+        HirStmtKind::If { .. } | HirStmtKind::While { .. }
+    );
     statement_expressions(statement)
         .into_iter()
-        .find_map(|expression| conditional_await_guard_in_expr(expression, awaited, ignored))
+        .find_map(|expression| guard_in(expression, awaited, ignored, condition))
 }
 
 pub(super) fn conditional_await_guard_in_expr<'a>(
@@ -25,30 +29,39 @@ pub(super) fn conditional_await_guard_in_expr<'a>(
     awaited: ExprId,
     ignored: &HashSet<ExprId>,
 ) -> Option<ConditionalAwaitGuard<'a>> {
+    guard_in(expression, awaited, ignored, false)
+}
+
+fn guard_in<'a>(
+    expression: &'a HirExpr,
+    awaited: ExprId,
+    ignored: &HashSet<ExprId>,
+    condition: bool,
+) -> Option<ConditionalAwaitGuard<'a>> {
+    let mut logical = false;
     if let HirExprKind::Binary(left, operator, right) = &expression.kind {
-        if contains(right, awaited) && !ignored.contains(&expression.id) {
-            return match operator {
-                OperatorKind::ShortCircuitAnd => Some(ConditionalAwaitGuard {
+        let when_true = match operator {
+            OperatorKind::ShortCircuitAnd => Some(true),
+            OperatorKind::ShortCircuitOr => Some(false),
+            OperatorKind::ElementwiseAnd if condition => Some(true),
+            OperatorKind::ElementwiseOr if condition => Some(false),
+            _ => None,
+        };
+        logical = condition && when_true.is_some();
+        if let Some(evaluate_when_true) = when_true {
+            if contains(right, awaited) && !ignored.contains(&expression.id) {
+                return Some(ConditionalAwaitGuard {
                     expression,
                     left,
-                    evaluate_when_true: true,
-                    skipped_value: false,
-                }),
-                OperatorKind::ShortCircuitOr => Some(ConditionalAwaitGuard {
-                    expression,
-                    left,
-                    evaluate_when_true: false,
-                    skipped_value: true,
-                }),
-                _ => expression_children(expression)
-                    .into_iter()
-                    .find_map(|child| conditional_await_guard_in_expr(child, awaited, ignored)),
-            };
+                    evaluate_when_true,
+                    skipped_value: !evaluate_when_true,
+                });
+            }
         }
     }
     expression_children(expression)
         .into_iter()
-        .find_map(|child| conditional_await_guard_in_expr(child, awaited, ignored))
+        .find_map(|child| guard_in(child, awaited, ignored, logical))
 }
 
 fn contains(expression: &HirExpr, sought: ExprId) -> bool {

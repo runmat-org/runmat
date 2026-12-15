@@ -1559,6 +1559,59 @@ pub(crate) fn lower_operand(
     )
 }
 
+/// Only the logical chain controlling an if or while is lazy. Operands
+/// nested inside calls or other value expressions retain normal evaluation.
+pub(super) fn lower_condition_operand(
+    ctx: &MirLoweringContext,
+    expr: &HirExpr,
+    temps: &mut Vec<MirStmt>,
+    replacements: &crate::lowering::AwaitReplacements,
+) -> Result<MirOperand, HirError> {
+    if let Some(operand) = replacements.get(&expr.id) {
+        return Ok(operand.clone());
+    }
+    let HirExprKind::Binary(lhs, operator, rhs) = &expr.kind else {
+        return lower_operand_with_replacements(ctx, expr, temps, replacements);
+    };
+    let op = match operator {
+        OperatorKind::ElementwiseAnd | OperatorKind::ShortCircuitAnd => MirShortCircuitOp::And,
+        OperatorKind::ElementwiseOr | OperatorKind::ShortCircuitOr => MirShortCircuitOp::Or,
+        _ => return lower_operand_with_replacements(ctx, expr, temps, replacements),
+    };
+    let mut left = lower_condition_operand(ctx, lhs, temps, replacements)?;
+    let mut right_temps = Vec::new();
+    let mut right = lower_condition_operand(ctx, rhs, &mut right_temps, replacements)?;
+    if *operator == OperatorKind::ElementwiseOr {
+        // A false branch test can mean a partially true array. Combine
+        // complementary masks before reducing them to one truth value.
+        // Snapshot the LHS so an RHS side effect cannot change its value.
+        capture_binding_before_later_preparation(ctx, &mut left, lhs.span, temps);
+        let combined = ctx.fresh_temp(expr.span);
+        right_temps.push(MirStmt {
+            kind: MirStmtKind::Assign {
+                place: MirPlace::Local(combined),
+                value: MirRvalue::Binary(left.clone(), *operator, right),
+            },
+            span: expr.span,
+        });
+        right = MirOperand::Local(combined);
+    }
+    let result = ctx.fresh_temp(expr.span);
+    temps.push(MirStmt {
+        kind: MirStmtKind::Assign {
+            place: MirPlace::Local(result),
+            value: MirRvalue::ShortCircuit {
+                left,
+                op,
+                right_temps,
+                right,
+            },
+        },
+        span: expr.span,
+    });
+    Ok(MirOperand::Local(result))
+}
+
 pub(crate) fn lower_operand_with_replacements(
     ctx: &MirLoweringContext,
     expr: &HirExpr,
