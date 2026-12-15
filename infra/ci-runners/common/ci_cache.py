@@ -85,14 +85,36 @@ def remove_tree(path):
         os.unlink(path)
         return
     if WINDOWS:
+        # robocopy's /XJ only filters what it reads from the source: its purge of the
+        # destination still descends through junctions inside it. A checkout's
+        # target\ junctions (acquire --link) lead to the warm lane target, so the
+        # wipe emptied every Windows lane after each job. Unlink nested links first.
+        _unlink_nested_links(path)
         # robocopy /MIR from an empty directory removes long paths and read-only
-        # files that shutil cannot; it does not follow junctions.
+        # files that shutil cannot.
         empty = path.parent / f".empty-{os.getpid()}"
         empty.mkdir(exist_ok=True)
         subprocess.run(["robocopy", str(empty), str(path), "/MIR", "/XJ", "/R:1", "/W:1",
                         "/NFL", "/NDL", "/NJH", "/NJS", "/NP"], stdout=subprocess.DEVNULL)
         empty.rmdir()
     shutil.rmtree(path, onerror=_make_writable)
+
+
+def _unlink_nested_links(root):
+    """Remove every junction or directory symlink below root (the link, never its target)."""
+    for dirpath, dirnames, _files in os.walk(root, topdown=True):
+        keep = []
+        for name in dirnames:
+            full = os.path.join(dirpath, name)
+            if os.path.islink(full) or _is_junction(full):
+                try:
+                    os.rmdir(full)
+                except OSError as error:
+                    log(f"could not unlink {full} before wiping: {error}")
+                    raise
+            else:
+                keep.append(name)
+        dirnames[:] = keep
 
 
 def _is_junction(path):
