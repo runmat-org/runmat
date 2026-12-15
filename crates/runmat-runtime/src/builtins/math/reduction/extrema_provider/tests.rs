@@ -86,11 +86,11 @@ fn scalar_extrema_use_native_single_storage_selection() {
                 NumericStorage::F32(vec![expected])
             );
 
-            // Preserve the existing mixed-class policy, in both operand orders.
+            // A double control retains the single operand’s class and shape.
             for args in [[left.clone(), Value::Num(1.25)], [Value::Num(1.25), left]] {
                 assert_eq!(
                     futures::executor::block_on(crate::call_builtin_async(name, &args)).unwrap(),
-                    Value::Num(f64::from(expected))
+                    Value::Tensor(Tensor::from_f32(vec![expected], shape.clone()).unwrap())
                 );
             }
 

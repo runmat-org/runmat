@@ -894,7 +894,8 @@ mod tests {
         let Value::Tensor(tensor) = nd else {
             panic!("expected N-D query-by-channel output");
         };
-        assert_eq!(tensor.shape(), &[1, 2, 1, 2]);
+        // A query vector contributes one axis before the sample channels.
+        assert_eq!(tensor.shape(), &[2, 1, 2]);
         assert_eq!(tensor.materialize_f64(), vec![15.0, 25.0, 150.0, 250.0]);
 
         let descending = run(vec![
