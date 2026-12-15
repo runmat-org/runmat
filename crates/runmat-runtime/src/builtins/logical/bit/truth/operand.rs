@@ -18,10 +18,13 @@ pub(super) async fn from_value(
     match value {
         Value::LogicalArray(array) => from_logical(array),
         Value::Bool(value) => Ok(scalar(value)),
+        Value::Num(value) if value.is_nan() && builtin == "not" => {
+            Err(crate::condition::logical_nan_error())
+        }
         Value::Num(value) => Ok(scalar(value != 0.0)),
         Value::Int(value) => Ok(scalar(!value.is_zero())),
         Value::Complex(real, imaginary) => Ok(scalar(real != 0.0 || imaginary != 0.0)),
-        Value::Tensor(tensor) => Ok(from_tensor(tensor)),
+        Value::Tensor(tensor) => from_tensor(tensor, builtin),
         Value::ComplexTensor(tensor) => Ok(from_complex_tensor(tensor)),
         Value::CharArray(array) => Ok(from_char_array(array)),
         Value::GpuTensor(handle) => {
@@ -118,19 +121,19 @@ fn from_logical(array: LogicalArray) -> BuiltinResult<LogicalBuffer> {
     })
 }
 
-fn from_tensor(tensor: Tensor) -> LogicalBuffer {
+fn from_tensor(tensor: Tensor, builtin: &str) -> BuiltinResult<LogicalBuffer> {
     let shape = tensor.shared_shape();
-    let data = (0..tensor.len())
-        .map(|index| {
-            u8::from(
-                !tensor
-                    .numeric_value_at(index)
-                    .expect("validated tensor storage")
-                    .is_zero(),
-            )
-        })
-        .collect();
-    LogicalBuffer { data, shape }
+    let mut data = Vec::with_capacity(tensor.len());
+    for index in 0..tensor.len() {
+        let value = tensor
+            .numeric_value_at(index)
+            .expect("validated tensor storage");
+        if value.is_nan() && builtin == "not" {
+            return Err(crate::condition::logical_nan_error());
+        }
+        data.push(u8::from(!value.is_zero()));
+    }
+    Ok(LogicalBuffer { data, shape })
 }
 
 fn from_complex_tensor(tensor: ComplexTensor) -> LogicalBuffer {

@@ -1538,12 +1538,12 @@ fn map_async_behavior(behavior: BuiltinAsyncBehavior) -> crate::AsyncBehaviorFac
 }
 
 fn command_arg_constant(arg: &CommandArgument) -> MirConstant {
-    match arg {
-        CommandArgument::Word(word) => MirConstant::String(StringLiteral(word.0.clone())),
-        CommandArgument::StringLiteral(value) => {
-            MirConstant::String(StringLiteral(value.0.trim_matches('"').to_string()))
-        }
-    }
+    let text = match arg {
+        CommandArgument::Word(word) => word.0.clone(),
+        CommandArgument::StringLiteral(value) => value.runtime_text(),
+    };
+    // MIR stores the literal spelling. Command arguments are character rows.
+    MirConstant::String(StringLiteral(format!("'{}'", text.replace("'", "''"))))
 }
 
 pub(crate) fn lower_operand(

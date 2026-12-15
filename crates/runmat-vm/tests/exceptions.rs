@@ -160,8 +160,10 @@ fn assert_compiled_integer_conditions_and_formatting_are_exact() {
 }
 
 #[test]
-fn errors_raised_in_catch_blocks_leave_for_and_while_loops() {
+fn errors_leave_for_and_while_loop_handlers() {
     for (source, identifier) in [
+        ("for k=1:3, try, x=k; catch, error('stale:handler','late'); end, end, error('after:loop','stop');", "after:loop"),
+        ("k=0; while k<3, try, k=k+1; catch, error('stale:handler','late'); end, end, error('after:loop','stop');", "after:loop"),
         ("n = 0; for k = 1:400, try, error('a:b', 'x %d', k); catch e, n = n + 1; if k == 300, error('c:d', 'stop'); end, end, end, n = -1;", "c:d"),
         ("n = 0; k = 0; while k < 400, k = k + 1; try, error('a:b', 'x'); catch e, n = n + 1; if k == 300, rethrow(e); end, end, end, n = -1;", "a:b"),
         ("n = 0; for k = 1:400, try, error('a:b', 'x'); catch e, n = n + 1; if k == 300, fprintf('%s %d\\n'); end, end, end, n = -1;", "RunMat:fprintf:InvalidFormat"),

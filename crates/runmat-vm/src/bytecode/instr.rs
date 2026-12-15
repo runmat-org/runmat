@@ -1337,10 +1337,8 @@ impl Instr {
                     effect(pops, 1)
                 }
             }
-            Instr::StoreMember(_)
-            | Instr::StoreMemberOrInit(_)
-            | Instr::StoreMemberDynamic
-            | Instr::StoreMemberDynamicOrInit => effect(2, 1),
+            Instr::StoreMember(_) | Instr::StoreMemberOrInit(_) => effect(2, 1),
+            Instr::StoreMemberDynamic | Instr::StoreMemberDynamicOrInit => effect(3, 1),
             Instr::StoreMemberSequence(_) => effect(1, 1),
             Instr::StoreMemberDynamicSequence => effect(2, 1),
             Instr::LoadMemberDynamic | Instr::LoadMemberDynamicOrInit => effect(2, 1),

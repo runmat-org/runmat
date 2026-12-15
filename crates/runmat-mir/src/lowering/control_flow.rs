@@ -520,7 +520,7 @@ impl ControlFlowBuilder {
                         ctx,
                         body: loop_body,
                         return_terminator,
-                        loop_targets: Some((id, exit_id)),
+                        loop_targets: Some((header_id, exit_id)),
                         await_replacements,
                     },
                 )?;
