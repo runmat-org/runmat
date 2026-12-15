@@ -121,7 +121,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if right > 0u {
             left = right - 1u;
         }
-        if abs(query - X.data[left]) <= abs(X.data[right] - query) {
+        if abs(query - X.data[left]) < abs(X.data[right] - query) {
             Output.data[idx] = Y.data[y_base + left];
         } else {
             Output.data[idx] = Y.data[y_base + right];
@@ -269,7 +269,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if right > 0u {
             left = right - 1u;
         }
-        if abs(query - X.data[left]) <= abs(X.data[right] - query) {
+        if abs(query - X.data[left]) < abs(X.data[right] - query) {
             Output.data[idx] = Y.data[y_base + left];
         } else {
             Output.data[idx] = Y.data[y_base + right];

@@ -1159,7 +1159,7 @@ pub fn compute_median_inplace(values: &mut [f64]) -> f64 {
     } else {
         let upper = values[len / 2];
         let lower = values[len / 2 - 1];
-        0.5 * (lower + upper)
+        lower.midpoint(upper)
     }
 }
 
@@ -1418,6 +1418,11 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn median_vector_even_length() {
+        let large = Tensor::new(vec![1e308, 1e308], vec![1, 2]).unwrap();
+        assert_eq!(
+            median_builtin(Value::Tensor(large), Vec::new()).unwrap(),
+            Value::Num(1e308)
+        );
         let tensor = Tensor::new(vec![1.0, 4.0, 9.0, 10.0], vec![4, 1]).unwrap();
         let result = median_builtin(Value::Tensor(tensor), Vec::new()).expect("median");
         assert_eq!(result, Value::Num(6.5));

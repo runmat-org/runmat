@@ -196,6 +196,7 @@ fn native_complex_nan_fill_discard_and_sample_population_keep_shared_options() {
         options.normalization = VarianceNormalization::Population;
         options.sample_points = Some(vec![0.0, 1.0, 3.0]);
         options.window = WindowSpec::Span {
+            include_upper: true,
             before: 2.0,
             after: 2.0,
         };

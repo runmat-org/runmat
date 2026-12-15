@@ -185,7 +185,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 if i < state_len && state_i < states_len {
                     next_state = States.data[state_i];
                 }
-                let new_state = Num.data[i] * x_n + next_state - Den.data[i] * y;
+                var new_state = Num.data[i] * x_n + next_state;
+                if Den.data[i] != 0.0 { new_state -= Den.data[i] * y; }
                 let prev_state = state_base + (i - 1u) * params.lane_factor + lane;
                 if prev_state < states_len {
                     States.data[prev_state] = new_state;
@@ -410,7 +411,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 if i < state_len && state_i < states_len {
                     next_state = States.data[state_i];
                 }
-                let new_state = Num.data[i] * x_n + next_state - Den.data[i] * y;
+                var new_state = Num.data[i] * x_n + next_state;
+                if Den.data[i] != 0.0 { new_state -= Den.data[i] * y; }
                 let prev_state = state_base + (i - 1u) * params.lane_factor + lane;
                 if prev_state < states_len {
                     States.data[prev_state] = new_state;

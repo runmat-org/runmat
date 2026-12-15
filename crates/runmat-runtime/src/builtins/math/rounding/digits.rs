@@ -55,10 +55,21 @@ macro_rules! floating_digits {
                 // is below the represented value's spacing; it cannot change it.
                 return value;
             }
-            if first < 0 {
-                scaled.round() * factor
+            // Decimal scaling can place an exact decimal tie one ULP below
+            // the half integer. Never advance an integer or an actual tie.
+            let magnitude = scaled.abs();
+            let rounded = if magnitude.fract() < 0.5
+                && magnitude.next_up().fract() == 0.5
+                && magnitude.fract() != 0.0
+            {
+                magnitude.next_up().round().copysign(scaled)
             } else {
-                (scaled.round() / factor) / tail
+                scaled.round()
+            };
+            if first < 0 {
+                rounded * factor
+            } else {
+                (rounded / factor) / tail
             }
         }
     };
@@ -109,6 +120,12 @@ mod tests {
 
     #[test]
     fn subnormal_scaling_and_ordinary_decimal_rounding_remain_useful() {
+        for n in 1..=5 {
+            let n = f64::from(n);
+            assert_eq!(decimal_f64(n + 0.015, 2), n + 0.02);
+            assert_eq!(decimal_f64(-n - 0.015, 2), -n - 0.02);
+        }
+        assert_eq!(decimal_f64(1.014999999999, 2), 1.01);
         assert_eq!(decimal_f64(750_000_000_000.0, -11), 800_000_000_000.0);
         assert_eq!(decimal_f64(150_000.0, -5), 200_000.0);
         assert!((decimal_f64(1.234e-310, 310) / 1e-310 - 1.0).abs() < 1e-12);

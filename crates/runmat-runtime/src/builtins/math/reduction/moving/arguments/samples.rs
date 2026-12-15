@@ -10,11 +10,13 @@ pub(super) async fn parse_sample_window(
         [raw] => {
             let width = positive_span(name, *raw, "sample-point window length")?;
             Ok(WindowSpec::Span {
+                include_upper: false,
                 before: width / 2.0,
                 after: width / 2.0,
             })
         }
         [before, after] => Ok(WindowSpec::Span {
+            include_upper: true,
             before: nonnegative_span(name, *before, "sample-point backward window")?,
             after: nonnegative_span(name, *after, "sample-point forward window")?,
         }),

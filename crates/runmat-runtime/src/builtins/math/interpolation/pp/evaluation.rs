@@ -81,6 +81,9 @@ fn tensor_from_pp_output(
             }
             shape
         }
+        PpOutputLayout::QueryLeading if name == "interp1" => {
+            output_shape(&query.shape, pp.dim, &pp.component_shape)
+        }
         PpOutputLayout::QueryLeading if pp.dim == 1 => query.shape.clone(),
         PpOutputLayout::QueryLeading => {
             let mut shape = query.shape.clone();
@@ -100,11 +103,19 @@ fn value_from_data(data: Vec<f64>, shape: Vec<usize>, name: &'static str) -> Bui
     Ok(Value::Tensor(tensor))
 }
 
-fn output_shape(query_shape: &[usize], series: usize, component_shape: &[usize]) -> Vec<usize> {
+pub(in crate::builtins::math::interpolation) fn output_shape(
+    query_shape: &[usize],
+    series: usize,
+    component_shape: &[usize],
+) -> Vec<usize> {
     if series == 1 {
         return query_shape.to_vec();
     }
-    let mut shape = query_shape.to_vec();
+    let mut shape = if query_shape.len() == 2 && query_shape.contains(&1) {
+        vec![query_shape[0] * query_shape[1]]
+    } else {
+        query_shape.to_vec()
+    };
     if component_shape.is_empty() {
         shape.push(series);
     } else {
@@ -146,7 +157,7 @@ fn eval_nearest(x: &[f64], y: &[f64], xq: f64, extrap: &Extrapolation) -> f64 {
         Err(index) => {
             let left = index.saturating_sub(1);
             let right = index.min(x.len() - 1);
-            if (xq - x[left]).abs() <= (x[right] - xq).abs() {
+            if (xq - x[left]).abs() < (x[right] - xq).abs() {
                 y[left]
             } else {
                 y[right]

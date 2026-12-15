@@ -227,7 +227,7 @@ pub(crate) use tensor2_allocation::tensor_spline_allocation_plan;
 
 #[path = "pp/evaluation.rs"]
 mod evaluation;
-pub(super) use evaluation::{eval_pp_scalar, interval_index, out_of_range_value};
+pub(super) use evaluation::{eval_pp_scalar, interval_index, out_of_range_value, output_shape};
 pub use evaluation::{evaluate_linear_or_nearest, evaluate_pp};
 pub(crate) async fn build_spline_pp(
     series: &NumericSeries,
