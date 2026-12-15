@@ -37,12 +37,34 @@ pub(crate) fn allocate_values<T>(
     len: usize,
     init: impl FnMut(usize) -> T,
 ) -> crate::BuiltinResult<Vec<T>> {
+    // An overcommitting allocator can accept a reservation and kill the
+    // process when the initializer touches the pages. Probe only bulk
+    // allocations so scalar construction never performs system discovery.
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let bytes = len
+            .checked_mul(std::mem::size_of::<T>())
+            .ok_or_else(size_limit)?;
+        if bytes >= 64 * 1024 * 1024 {
+            use runmat_cpu_execution::machine_memory;
+            if machine_memory::physical_capacity_bytes().is_some_and(|total| bytes as u64 > total) {
+                return Err(size_limit());
+            }
+            if machine_memory::available_memory_bytes().is_ok_and(|free| bytes as u64 > free) {
+                return Err(no_memory());
+            }
+        }
+    }
     runmat_value::exact_capacity_vec_with(len, init).map_err(|cause| match cause {
         runmat_value::ExactHostNumericAllocationError::LayoutOverflow => size_limit(),
-        _ => crate::build_runtime_error("Out of memory.")
-            .with_identifier("MATLAB:nomem")
-            .build(),
+        _ => no_memory(),
     })
+}
+
+fn no_memory() -> RuntimeError {
+    crate::build_runtime_error("Out of memory.")
+        .with_identifier("MATLAB:nomem")
+        .build()
 }
 
 fn constant_storage(
