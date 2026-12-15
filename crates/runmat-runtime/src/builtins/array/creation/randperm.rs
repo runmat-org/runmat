@@ -106,7 +106,7 @@ async fn randperm_builtin(args: crate::call::BuiltinArguments) -> crate::Builtin
                         let result = host_output::double(
                             &mut turn,
                             parsed.n,
-                            parsed.k,
+                            parsed.k,parsed.full,
                             presentation.mode(),
                         );
                         presentation.finish_result(
@@ -132,6 +132,7 @@ async fn randperm_builtin(args: crate::call::BuiltinArguments) -> crate::Builtin
 }
 
 struct ParsedRandPerm {
+    full: bool,
     n: usize,
     k: usize,
     template: OutputTemplate,
@@ -161,6 +162,7 @@ impl ParsedRandPerm {
             return Ok(Self {
                 n,
                 k: 0,
+                full: true,
                 template: OutputTemplate::Double,
             });
         }
@@ -232,13 +234,19 @@ impl ParsedRandPerm {
             return Err(builtin_error("randperm: too many input arguments"));
         }
 
+        let full = k.is_none();
         let k = k.unwrap_or(n);
 
         if k > n {
             return Err(builtin_error("randperm: K must satisfy 0 <= K <= N"));
         }
 
-        Ok(Self { n, k, template })
+        Ok(Self {
+            n,
+            k,
+            template,
+            full,
+        })
     }
 }
 
@@ -247,8 +255,8 @@ fn build_output(
     parsed: ParsedRandPerm,
 ) -> crate::BuiltinResult<Value> {
     match parsed.template {
-        OutputTemplate::Double => randperm_double(turn, parsed.n, parsed.k),
-        OutputTemplate::Like(proto) => randperm_like(turn, &proto, parsed.n, parsed.k),
+        OutputTemplate::Double => randperm_double(turn, parsed.n, parsed.k, parsed.full),
+        OutputTemplate::Like(proto) => randperm_like(turn, &proto, parsed.n, parsed.k, parsed.full),
     }
 }
 
@@ -256,8 +264,9 @@ fn randperm_double(
     turn: &mut random::RandomTurn,
     n: usize,
     k: usize,
+    full: bool,
 ) -> crate::BuiltinResult<Value> {
-    let tensor = randperm_tensor(turn, n, k)?;
+    let tensor = randperm_tensor(turn, n, k, full)?;
     Ok(tensor::tensor_into_value(tensor))
 }
 
@@ -266,10 +275,11 @@ fn randperm_like(
     proto: &Value,
     n: usize,
     k: usize,
+    full: bool,
 ) -> crate::BuiltinResult<Value> {
     match proto {
         Value::GpuTensor(_) => unreachable!("GPU prototype handled before host turn"),
-        Value::Tensor(_) | Value::Num(_) | Value::Int(_) => randperm_double(turn, n, k),
+        Value::Tensor(_) | Value::Num(_) | Value::Int(_) => randperm_double(turn, n, k,full),
         Value::LogicalArray(_) => Err(builtin_error(
             "randperm: logical prototypes cannot represent permutation values (requires numeric output)",
         )),
@@ -289,6 +299,7 @@ fn randperm_tensor(
     turn: &mut random::RandomTurn,
     n: usize,
     k: usize,
+    full: bool,
 ) -> crate::BuiltinResult<Tensor> {
     let mut values: Vec<f64> = if n == 0 {
         Vec::new()
@@ -296,6 +307,12 @@ fn randperm_tensor(
         (1..=n).map(|v| v as f64).collect()
     };
 
+    if full && k > 0 {
+        let mut indices = host_output::native_offsets(n)?;
+        if random::ranked_permutation(turn, &mut values, &mut indices)? {
+            return Tensor::new(values, vec![1, k]).map_err(builtin_error);
+        }
+    }
     if k > 0 {
         let offsets = random::generate_permutation_offsets(turn, n, k)?;
         for (i, offset) in offsets.into_iter().enumerate() {
@@ -391,6 +408,12 @@ pub(crate) mod tests {
     }
 
     fn expected_randperm(n: usize, k: usize) -> Vec<f64> {
+        if n == k {
+            let keys = random::expected_uniform_sequence(n);
+            let mut ids: Vec<_> = (0..n).collect();
+            ids.sort_by(|&a, &b| keys[a].total_cmp(&keys[b]));
+            return ids.into_iter().map(|i| (i + 1) as f64).collect();
+        }
         let mut values: Vec<f64> = if n == 0 {
             Vec::new()
         } else {
@@ -421,6 +444,12 @@ pub(crate) mod tests {
         let gathered = test_support::gather(result).expect("gather");
         assert_eq!(gathered.shape(), vec![1, 5]);
         let expected = expected_randperm(5, 5);
+        random::set_seed(42).unwrap();
+        let seeded = randperm_builtin(vec![Value::from(5)]).unwrap();
+        assert_eq!(
+            test_support::gather(seeded).unwrap().materialize_f64(),
+            vec![5., 1., 4., 3., 2.]
+        );
         assert_eq!(gathered.materialize_f64(), expected);
     }
 

@@ -155,6 +155,62 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
             complex_scalar_tensor_equal(*real, *imag, tensor, nan_equal)
         }
 
+        (Value::FunctionHandle(x), Value::FunctionHandle(y))
+        | (Value::ExternalFunctionHandle(x), Value::ExternalFunctionHandle(y))
+        | (Value::MethodFunctionHandle(x), Value::MethodFunctionHandle(y)) => x == y,
+        (Value::BoundFunctionHandle(x), Value::BoundFunctionHandle(y)) => x == y,
+        (Value::Object(x), Value::Object(y))
+            if x.is_class(runmat_types::standard::DICTIONARY)
+                && y.is_class(runmat_types::standard::DICTIONARY) =>
+        {
+            crate::builtins::table::dictionaries_equal(x, y, |left, right| {
+                values_equal(left, right, nan_equal)
+            })
+        }
+        (Value::CharArray(chars), Value::String(text))
+        | (Value::String(text), Value::CharArray(chars)) => {
+            text.as_str().is_some_and(|s| char_row_matches(chars, s))
+        }
+        (Value::CharArray(chars), Value::StringArray(text))
+        | (Value::StringArray(text), Value::CharArray(chars)) => {
+            array_shapes_equal(&text.shape, &[1, 1])
+                && text
+                    .data()
+                    .first()
+                    .and_then(|x| x.as_str())
+                    .is_some_and(|s| char_row_matches(chars, s))
+        }
+        (category @ Value::Object(object), text) | (text, category @ Value::Object(object))
+            if crate::builtins::table::is_categorical_operand(category)
+                && matches!(
+                    text,
+                    Value::Cell(_) | Value::CharArray(_) | Value::String(_) | Value::StringArray(_)
+                ) =>
+        {
+            let Ok(view) = crate::builtins::table::categorical_label_view(object) else {
+                return false;
+            };
+            let shape: &[usize] = match text {
+                Value::Cell(c) => &c.shape,
+                Value::StringArray(a) => &a.shape,
+                _ => &[1, 1],
+            };
+            array_shapes_equal(view.shape(), shape)
+                && (0..view.len()).all(|i| {
+                    let Ok(Some(label)) = view.observation_label_at(i) else {
+                        return false;
+                    };
+                    match text {
+                        Value::String(x) => x.as_str() == Some(label),
+                        Value::StringArray(x) => x.data()[i].as_str() == Some(label),
+                        Value::CharArray(x) => char_row_matches(x, label),
+                        Value::Cell(x) => {
+                            matches!(&x.data()[i],Value::CharArray(c) if char_row_matches(c,label))
+                        }
+                        _ => false,
+                    }
+                })
+        }
         // Strings
         (Value::String(a), Value::String(b)) => string_elements_equal(a, b, nan_equal),
         (Value::StringArray(a), Value::StringArray(b)) => string_arrays_equal(a, b, nan_equal),
@@ -503,6 +559,15 @@ fn complex_scalar_tensor_equal(
         .expect("scalar complex tensor index validated by length");
     numeric_scalars_equal(NumericScalar::F64(real), tensor_real, nan_equal)
         && numeric_scalars_equal(NumericScalar::F64(imag), tensor_imag, nan_equal)
+}
+
+fn char_row_matches(chars: &runmat_value::CharArray, text: &str) -> bool {
+    chars.is_text_row()
+        && chars
+            .data()
+            .iter()
+            .map(|unit| unit.raw())
+            .eq(text.encode_utf16())
 }
 
 fn string_elements_equal(

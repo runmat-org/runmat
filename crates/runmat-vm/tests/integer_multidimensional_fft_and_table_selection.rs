@@ -7,7 +7,7 @@ use test_helpers::execute_source;
 fn compiled_documented_multidimensional_fft_and_table_integer_forms_execute() {
     let _matlab = runmat_runtime::compatibility::push_runmat_extensions_enabled(false);
     execute_source(
-        "a = uint64([9007199254740993 7; 5 9]); h = head(a, uint8(1)); if ~isa(h,'uint64') || h(1) ~= uint64(9007199254740993) || h(2) ~= uint64(7); error('head integer contract failed'); end; if height(a) ~= 2; error('height contract failed'); end; y2 = ifft2(uint16([1 0; 0 0])); if ~isa(y2,'double') || ~isequal(size(y2), [2 2]); error('ifft2 integer contract failed'); end; yn = ifftn(uint8(reshape(1:8, [2 2 2]))); if ~isa(yn,'double') || ~isequal(size(yn), [2 2 2]); error('ifftn integer contract failed'); end; s = ifftshift(uint64([9007199254740993 7 9])); if ~isa(s,'uint64') || s(1) ~= uint64(7); error('ifftshift integer contract failed'); end;",
+        "a = [uint64(9007199254740993) uint64(7); uint64(5) uint64(9)]; h = head(a, uint8(1)); if ~isa(h,'uint64') || h(1) ~= uint64(9007199254740993) || h(2) ~= uint64(7); error('head integer contract failed'); end; if height(a) ~= 2; error('height contract failed'); end; y2 = ifft2(uint16([1 0; 0 0])); if ~isa(y2,'double') || ~isequal(size(y2), [2 2]); error('ifft2 integer contract failed'); end; yn = ifftn(uint8(reshape(1:8, [2 2 2]))); if ~isa(yn,'double') || ~isequal(size(yn), [2 2 2]); error('ifftn integer contract failed'); end; s = ifftshift(uint64([9007199254740993 7 9])); if ~isa(s,'uint64') || s(1) ~= uint64(7); error('ifftshift integer contract failed'); end;",
     )
     .expect("compiled documented multidimensional FFT and table integer forms");
 }

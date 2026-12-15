@@ -3,8 +3,8 @@
 //! The 128-strip construction follows the mathematical method of Marsaglia
 //! and Tsang, Journal of Statistical Software 5(8), 2000. Tables are derived
 //! here from the published strip area and tail boundary; no upstream code or
-//! stream-specific output sequence is embedded. RunMat makes no claim that
-//! another product consumes the same MT words for its Ziggurat transform.
+//! stream-specific output sequence is embedded. Twister uses a separate
+//! 256-strip table and takes a signed 53-bit fraction from each word pair.
 
 use std::sync::OnceLock;
 
@@ -67,7 +67,55 @@ fn positive_uniform(state: &mut RandomState) -> f64 {
     (f64::from(word(state)) + 0.5) * (1.0 / 4_294_967_296.0)
 }
 
+fn twister_normal(state: &mut RandomState) -> f64 {
+    const EDGE: f64 = 3.654_152_885_361_009;
+    const AREA: f64 = 0.004_928_673_233_974_655;
+    static WIDTHS: OnceLock<[f64; 257]> = OnceLock::new();
+    let widths = WIDTHS.get_or_init(|| {
+        let mut x = [0.; 257];
+        x[256] = AREA / (-0.5 * EDGE * EDGE).exp();
+        x[255] = EDGE;
+        for i in (1..255).rev() {
+            let next = x[i + 1];
+            x[i] = (-2.0 * (AREA / next + (-0.5 * next * next).exp()).ln()).sqrt();
+        }
+        x
+    });
+    let uniform = |state: &mut RandomState| loop {
+        let u = super::super::next_uniform_state(state);
+        if u > 0. {
+            break u;
+        }
+    };
+    loop {
+        let high = word(state);
+        let low = word(state);
+        let strip = (low >> 24) as usize + 1;
+        let bits = (u64::from(high >> 3) << 24) | u64::from(low & 0x00ff_ffff);
+        let x = ((bits as f64) * f64::EPSILON - 1.) * widths[strip];
+        if x.abs() <= widths[strip - 1] {
+            return x;
+        }
+        if strip == 256 {
+            loop {
+                let tail = -uniform(state).ln() / EDGE;
+                if tail * tail <= -2. * uniform(state).ln() {
+                    return (EDGE + tail).copysign(x);
+                }
+            }
+        }
+        let density = |v: f64| (-0.5 * v * v).exp();
+        let base = density(widths[strip]);
+        if base + uniform(state) * (density(widths[strip - 1]) - base) < density(x) {
+            return x;
+        }
+    }
+}
+
 pub(super) fn next(state: &mut RandomState) -> f64 {
+    if matches!(state, RandomState::Mt(_)) {
+        return twister_normal(state);
+    }
     let table = strips();
     loop {
         let signed = word(state) as i32;

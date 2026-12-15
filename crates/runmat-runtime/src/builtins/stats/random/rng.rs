@@ -927,6 +927,20 @@ pub(crate) mod tests {
     fn rng_twister_state_has_runmat_625_word_wire_and_restores_midstream() {
         let _guard = random::test_guard();
         random::reset_rng();
+        random::set_seed(42).unwrap();
+        {
+            let mut turn = random::try_acquire_turn(None, "randi").unwrap();
+            let integers = random::generate_integer_offsets(&mut turn, 100, 3, "randi").unwrap();
+            assert_eq!(integers, [37, 95, 73]);
+        }
+        random::set_seed(42).unwrap();
+        {
+            let mut turn = random::try_acquire_turn(None, "randn").unwrap();
+            let normal = random::generate_normal(&mut turn, 3, "randn").unwrap();
+            for (actual, expected) in normal.iter().zip([-0.5382, 0.8672, 0.9760]) {
+                assert!((actual - expected).abs() < 0.00005, "{normal:?}");
+            }
+        }
         random::set_seed(41).expect("seed");
         let _ = draw_uniform(319, "rng test").expect("advance across twist");
         let saved = block_on(rng_builtin(
@@ -945,13 +959,22 @@ pub(crate) mod tests {
             panic!("expected uint32 state");
         };
         assert_eq!(words[624], 14);
-        let expected = draw_uniform(8, "rng test").expect("continuation");
+        let mixed = || {
+            let mut turn = random::try_acquire_turn(None, "rng").unwrap();
+            let integers = random::generate_integer_offsets(&mut turn, 100, 3, "randi").unwrap();
+            let normal = random::generate_normal(&mut turn, 5, "randn").unwrap();
+            let mut permutation = [0.; 7];
+            assert!(random::ranked_permutation(&mut turn, &mut permutation, &mut [0; 7]).unwrap());
+            let next = random::generate_uniform(&mut turn, 8, "rng").unwrap();
+            (integers, normal, permutation, next)
+        };
+        let expected = mixed();
         block_on(rng_builtin(
             None,
             crate::builtins::common::test_support::builtin_arguments(vec![saved]),
         ))
         .expect("restore");
-        assert_eq!(draw_uniform(8, "rng test").expect("replay"), expected);
+        assert_eq!(mixed(), expected);
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

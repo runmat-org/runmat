@@ -70,9 +70,9 @@ pub(super) async fn problem(
         .map(|name| value.fields.get(name).cloned().unwrap_or_else(empty))
         .collect::<Vec<_>>()
     } else {
-        if !matches!(args.len(), 4 | 6 | 8 | 9 | 10) {
+        if !matches!(args.len(), 2 | 4 | 6 | 8 | 9 | 10) {
             return Err(super::invalid(
-                "expected fun,x0,A,b, complete equality/bound pairs, optional nonlcon and options",
+                "expected fun,x0, optional complete linear constraint and bound pairs, nonlcon and options",
             ));
         }
         let mut values = args.into_iter().collect::<Vec<_>>();

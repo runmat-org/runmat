@@ -21,6 +21,70 @@ pub(super) struct Geometry {
     pub lower: Vec<f64>,
     pub upper: Vec<f64>,
 }
+/// A row with a single coefficient bounds one variable. Intersect
+/// these intervals in original constraint units, allowing the solver's
+/// feasibility tolerance. Coupled rows cannot certify a conflict here.
+pub(super) async fn contradictory_intervals(
+    geometry: &Geometry,
+    tolerance: f64,
+    cooperation: &mut ScalarCooperation,
+) -> BuiltinResult<bool> {
+    if geometry.inequality.rhs.is_empty() && geometry.equality.rhs.is_empty() {
+        return Ok(false);
+    }
+    let mut intervals = workspace::capacity(geometry.variables, super::IDENTITY)?;
+    for (&lo, &hi) in geometry.lower.iter().zip(&geometry.upper) {
+        intervals.push((lo - tolerance, hi + tolerance));
+        cooperation.completed(1).await?;
+    }
+    for (constraints, equality) in [(&geometry.inequality, false), (&geometry.equality, true)] {
+        let matrix = &constraints.matrix;
+        if constraints.rhs.is_empty() {
+            continue;
+        }
+        let mut counts = workspace::capacity(matrix.m, super::IDENTITY)?;
+        counts.resize(matrix.m, 0usize);
+        for (&row, &a) in matrix.rowval.iter().zip(&matrix.nzval) {
+            if a != 0. {
+                counts[row] += 1;
+            }
+            cooperation.completed(1).await?;
+        }
+        for (row, &b) in constraints.rhs.iter().enumerate() {
+            if counts[row] == 0 && (b < -tolerance || (equality && b > tolerance)) {
+                return Ok(true);
+            }
+            cooperation.completed(1).await?;
+        }
+        for (column, (lo, hi)) in intervals.iter_mut().enumerate() {
+            for index in matrix.colptr[column]..matrix.colptr[column + 1] {
+                cooperation.completed(1).await?;
+                let row = matrix.rowval[index];
+                let a = matrix.nzval[index];
+                if a == 0. || counts[row] != 1 {
+                    continue;
+                }
+                let b = constraints.rhs[row];
+                if a > 0. {
+                    *hi = hi.min(((b + tolerance) / a).next_up());
+                    if equality {
+                        *lo = lo.max(((b - tolerance) / a).next_down());
+                    }
+                } else {
+                    *lo = lo.max(((b + tolerance) / a).next_down());
+                    if equality {
+                        *hi = hi.min(((b - tolerance) / a).next_up());
+                    }
+                }
+                if *lo > *hi {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Role {
     EqualityLinear(usize),
