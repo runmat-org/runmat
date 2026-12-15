@@ -101,6 +101,10 @@ mod tests {
     }
     #[test]
     fn numeric_shape_is_preserved_and_character_rows_become_string_column() {
+        assert_eq!(
+            call(vec![], vec![]).outputs[0].shape,
+            ShapeFact::from(vec![Some(1), Some(1)])
+        );
         let numeric = ValueFact::proven(
             ValueKindFact::Logical,
             ShapeFact::from(vec![Some(2), Some(3)]),
