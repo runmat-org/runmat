@@ -22,6 +22,18 @@ fn explicit_host_single_input_proof_preserves_source_and_rejects_escapes() {
         NumericClass::Single
     );
     assert_eq!(admitted.floating_class(0).unwrap(), NumericClass::Double);
+    assert_eq!(
+        admitted
+            .bound_input_class(&direct, 0, runmat_accelerate_api::ProviderPrecision::F32)
+            .unwrap(),
+        NumericClass::Single
+    );
+    assert_eq!(
+        admitted
+            .bound_input_class(&direct, 0, runmat_accelerate_api::ProviderPrecision::F64)
+            .unwrap(),
+        NumericClass::Double
+    );
     let bound = direct
         .measured_typed_shader_preparation_bytes(&[2], &admitted, ScalarType::F32, 1)
         .unwrap();

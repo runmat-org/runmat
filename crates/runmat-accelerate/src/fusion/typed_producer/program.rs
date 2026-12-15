@@ -77,20 +77,17 @@ impl TypedProducer {
                 .checked_add(selected.len())
                 .ok_or_else(|| anyhow!("scalar program node count overflows"))?,
         )?;
-        let controls = program.embedded_controls_sorted_for_precision(
-            plan,
-            &[root],
-            if buffer_type == ScalarType::F32 {
-                runmat_accelerate_api::ProviderPrecision::F32
-            } else {
-                runmat_accelerate_api::ProviderPrecision::F64
-            },
-        )?;
+        let precision = if buffer_type == ScalarType::F32 {
+            runmat_accelerate_api::ProviderPrecision::F32
+        } else {
+            runmat_accelerate_api::ProviderPrecision::F64
+        };
+        let controls = program.embedded_controls_sorted_for_precision(plan, &[root], precision)?;
         for id in leaf_ids {
             if leaves.binary_search(&id).is_err() {
                 return Err(anyhow!("scalar producer has an unbound leaf"));
             }
-            let mut class = program.floating_class(id)?;
+
             if controls.binary_search(&id).is_ok() {
                 let bits = program
                     .embedded_scalar_control_bits(id)
@@ -101,11 +98,7 @@ impl TypedProducer {
                 });
                 continue;
             }
-            if class == NumericClass::Double && buffer_type == ScalarType::F32 {
-                if let Some(proof) = program.explicit_host_single_input(plan, id) {
-                    class = proof.represented_class_for(program, id)?;
-                }
-            }
+            let class = program.bound_input_class(plan, id, precision)?;
             require_provider_class(class, buffer_type)?;
             if program.is_invocation_input(id) {
                 nodes.push(ScalarNode::Input { id, class });

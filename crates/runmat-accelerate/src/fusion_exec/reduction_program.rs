@@ -436,7 +436,12 @@ async fn resolve<'a>(
         .iter()
         .filter(|input| !controls.contains(&input.value_id))
     {
-        data_classes.push(program.floating_class(input.value_id)?);
+        let class = if checked_scalar.is_some() {
+            program.bound_input_class(&mapped.producer, input.value_id, producer_precision)?
+        } else {
+            program.floating_class(input.value_id)?
+        };
+        data_classes.push(class);
     }
     let elements =
         runmat_runtime::builtins::common::spec::checked_reduction_elements(&contract.input_shape)
