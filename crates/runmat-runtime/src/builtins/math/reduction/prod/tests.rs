@@ -70,6 +70,13 @@ fn prod_scalar_num() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn prod_matrix_default_dimension() {
+    let empty = prod_builtin(
+        Value::Tensor(Tensor::new(Vec::<f64>::new(), vec![0, 0]).unwrap()),
+        crate::builtins::common::test_support::builtin_arguments(Vec::new()),
+    )
+    .unwrap();
+    assert_eq!(empty, Value::Num(1.));
+
     let tensor = Tensor::new(vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0], vec![2, 3]).unwrap();
     let result = prod_builtin(
         Value::Tensor(tensor),

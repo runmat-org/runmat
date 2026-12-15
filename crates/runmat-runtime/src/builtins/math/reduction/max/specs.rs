@@ -20,7 +20,7 @@ pub const GPU_SPEC: BuiltinGpuSpec = BuiltinGpuSpec {
     ],
     constant_strategy: ConstantStrategy::InlineLiteral,
     residency: ResidencyPolicy::NewHandle,
-    nan_mode: ReductionNaN::Include,
+    nan_mode: ReductionNaN::Omit,
     two_pass_threshold: Some(256),
     workgroup_size: Some(256),
     accepts_nan_mode: false,

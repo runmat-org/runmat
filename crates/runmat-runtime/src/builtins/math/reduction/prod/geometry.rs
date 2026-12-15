@@ -8,6 +8,7 @@ pub(super) enum ResolvedDims {
 impl ResolvedDims {
     pub fn resolve(shape: &[usize], selection: &DimSelection) -> Self {
         match selection {
+            DimSelection::Auto if shape == [0, 0] => Self::All(2),
             DimSelection::Auto => Self::One(if shape.is_empty() {
                 None
             } else {

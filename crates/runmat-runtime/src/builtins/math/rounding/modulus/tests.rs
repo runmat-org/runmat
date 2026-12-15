@@ -10,6 +10,9 @@ fn mod_builtin(lhs: Value, rhs: Value) -> BuiltinResult<Value> {
 
 #[test]
 fn mod_real_arrays_preserve_native_single_storage_including_empty() {
+    assert!(
+        matches!(mod_builtin(Value::Num(9.),Value::Num(-3.)).unwrap(), Value::Num(x) if x.recip()==f64::NEG_INFINITY)
+    );
     let lhs = Tensor::from_f32(vec![5.5, -5.5], vec![1, 2]).unwrap();
     let rhs = Tensor::from_f32(vec![2.0, 2.0], vec![1, 2]).unwrap();
     let output = compute_mod_real(&lhs, &rhs).unwrap();

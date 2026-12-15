@@ -83,7 +83,7 @@ async fn topk_output_and_argument_preflight_precedes_provider_lookup() {
 
 #[tokio::test]
 async fn maxk_defaults_to_first_nonsingleton_dimension() {
-    let input = tensor(vec![1.0, 4.0, 3.0, 2.0, 6.0, 5.0], vec![3, 2]);
+    let input = tensor(vec![f64::NAN, 4.0, 3.0, 2.0, 6.0, 5.0], vec![3, 2]);
     let eval = evaluate_topk(
         TopKKind::Max,
         input,

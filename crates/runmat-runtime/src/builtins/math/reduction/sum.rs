@@ -844,6 +844,7 @@ fn mark_sum_runtime_fallback(invocation: SumInvocation) {
 
 fn resolve_dims(shape: &[usize], selection: &DimSelection) -> BuiltinResult<ResolvedDims> {
     let dims_1_based: Vec<usize> = match selection {
+        DimSelection::Auto if shape == [0, 0] => vec![1, 2],
         DimSelection::Auto => vec![default_dimension_from_shape(shape)],
         DimSelection::Dim(d) => vec![*d],
         DimSelection::Vec(v) => {
@@ -918,7 +919,9 @@ fn sum_tensor(
     }
 
     let out_len = tensor::element_count(&output_shape);
-    let mut sums = vec![0.0f64; out_len];
+    // A negative zero preserves the sign of an all-negative-zero slice.
+    // Empty slices still return the positive additive identity below.
+    let mut sums = vec![-0.0f64; out_len];
     let mut saw_value = vec![false; out_len];
     let mut saw_nan = vec![false; out_len];
     let mut coords = vec![0usize; shape.len()];
@@ -1323,6 +1326,16 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn sum_matrix_default_dimension() {
+        assert!(
+            matches!(sum_builtin(Value::Num(-0.0), Vec::new()).unwrap(),Value::Num(x) if x.recip()==f64::NEG_INFINITY)
+        );
+        let empty = sum_builtin(
+            Value::Tensor(Tensor::new(Vec::<f64>::new(), vec![0, 0]).unwrap()),
+            Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(empty, Value::Num(0.));
+
         let tensor = Tensor::new(vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0], vec![2, 3]).unwrap();
         let result = sum_builtin(Value::Tensor(tensor), Vec::new()).expect("sum");
         match result {

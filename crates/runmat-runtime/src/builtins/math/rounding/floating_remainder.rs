@@ -13,8 +13,9 @@ macro_rules! compensated {
             if a.is_infinite() {
                 return <$ty>::NAN;
             }
+            let signed_zero = || (0.0 as $ty).copysign(if modulus { b } else { a });
             if a == 0.0 {
-                return 0.0;
+                return signed_zero();
             }
             if b.is_infinite() {
                 return if modulus && a.is_sign_negative() != b.is_sign_negative() {
@@ -28,7 +29,7 @@ macro_rules! compensated {
                 result += b;
             }
             if result == 0.0 {
-                0.0
+                signed_zero()
             } else {
                 result
             }

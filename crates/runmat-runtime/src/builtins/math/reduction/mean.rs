@@ -335,6 +335,18 @@ pub(crate) async fn mean_with_nan_policy(
 
     let input_meta = InputMeta::from_value(&value);
     let mut parsed = parse_arguments(rest.view()).await?;
+    if matches!(parsed.axes, MeanAxes::Default)
+        && parsed.weights.is_none()
+        && match &value {
+            Value::Tensor(t) => t.shape() == [0, 0],
+            Value::LogicalArray(t) => t.shape[..] == [0, 0],
+            Value::ComplexTensor(t) => t.shape() == [0, 0],
+            Value::GpuTensor(t) => t.shape() == [0, 0],
+            _ => false,
+        }
+    {
+        parsed.axes = MeanAxes::All;
+    }
     // Legacy NaN aliases impose omission after parsing the owning reduction's
     // public controls. This retains their previous behavior even if a caller
     // also supplied an explicit inclusion flag, without fabricating an option.
@@ -2103,6 +2115,13 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn mean_matrix_default_dimension() {
+        let empty = mean_builtin(
+            Value::Tensor(Tensor::new(Vec::<f64>::new(), vec![0, 0]).unwrap()),
+            Vec::new(),
+        )
+        .unwrap();
+        assert!(matches!(empty, Value::Num(x) if x.is_nan()));
+
         let tensor = Tensor::new(vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0], vec![2, 3]).unwrap();
         let result = mean_builtin(Value::Tensor(tensor), Vec::new()).expect("mean");
         match result {

@@ -16,10 +16,16 @@ pub(super) fn reduction_max_host(
     if let Some((storage, shape)) = native_integer_input(&value) {
         return reduce_integer_max(storage, shape, args);
     }
-    match materialize_for_max("max", value)? {
+    let logical = matches!(value, Value::Bool(_) | Value::LogicalArray(_));
+    let mut result = match materialize_for_max("max", value)? {
         InputData::Real(tensor) => reduce_real_tensor(tensor, args),
         InputData::Complex(tensor) => reduce_complex_tensor(tensor, args),
+    }?;
+    if logical {
+        result.values =
+            crate::builtins::math::reduction::extrema_provider::logical_values(result.values)?;
     }
+    Ok(result)
 }
 
 fn native_integer_input(value: &Value) -> Option<(&runmat_value::IntegerStorage, Vec<usize>)> {
@@ -251,7 +257,11 @@ fn reduce_real_tensor(tensor: Tensor, args: &ReductionArgs) -> BuiltinResult<Max
         }
         if !entry.has_value {
             values[i] = f64::NAN;
-            indices[i] = f64::NAN;
+            indices[i] = if args.linear_index {
+                (entry.full_index + 1) as f64
+            } else {
+                1.0
+            };
             continue;
         }
         values[i] = entry.value;
@@ -356,7 +366,11 @@ fn reduce_complex_tensor(
         }
         if !entry.has_value {
             values[i] = (f64::NAN, f64::NAN);
-            indices[i] = f64::NAN;
+            indices[i] = if args.linear_index {
+                (entry.full_index + 1) as f64
+            } else {
+                1.0
+            };
             continue;
         }
         values[i] = entry.value;

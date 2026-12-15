@@ -186,6 +186,13 @@ fn any_all_option_returns_scalar() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn any_all_on_empty_returns_false() {
+    let empty = any_builtin(
+        Value::Tensor(Tensor::new(Vec::<f64>::new(), vec![0, 0]).unwrap()),
+        Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(empty, Value::Bool(false));
+
     let tensor = Tensor::new(Vec::<f64>::new(), vec![0, 3]).unwrap();
     let result = any_builtin(Value::Tensor(tensor), vec![Value::from("all")]).expect("any");
     match result {

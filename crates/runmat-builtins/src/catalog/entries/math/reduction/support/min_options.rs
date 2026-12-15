@@ -20,10 +20,12 @@ pub enum MinComparisonMethod {
 
 impl MinControl {
     pub fn from_public_option(option: &str) -> Option<Self> {
-        if option.eq_ignore_ascii_case("omitnan") {
+        if option.eq_ignore_ascii_case("omitnan") || option.eq_ignore_ascii_case("omitmissing") {
             return Some(Self::Missing(ReductionNaN::Omit));
         }
-        if option.eq_ignore_ascii_case("includenan") {
+        if option.eq_ignore_ascii_case("includenan")
+            || option.eq_ignore_ascii_case("includemissing")
+        {
             return Some(Self::Missing(ReductionNaN::Include));
         }
         if option.eq_ignore_ascii_case("all") {
@@ -82,7 +84,10 @@ mod tests {
             MinControl::from_public_option("omitnan"),
             Some(MinControl::Missing(ReductionNaN::Omit))
         );
-        assert_eq!(MinControl::from_public_option("omitmissing"), None);
+        assert_eq!(
+            MinControl::from_public_option("omitmissing"),
+            Some(MinControl::Missing(ReductionNaN::Omit))
+        );
         assert_eq!(
             MinControl::from_literal(&LiteralValue::Character("linear".into())),
             Some(MinControl::Linear)

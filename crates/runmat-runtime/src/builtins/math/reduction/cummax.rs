@@ -36,7 +36,7 @@ pub const GPU_SPEC: BuiltinGpuSpec = BuiltinGpuSpec {
     provider_hooks: &[ProviderHook::Custom("cummax_scan")],
     constant_strategy: ConstantStrategy::InlineLiteral,
     residency: ResidencyPolicy::NewHandle,
-    nan_mode: ReductionNaN::Include,
+    nan_mode: ReductionNaN::Omit,
     two_pass_threshold: None,
     workgroup_size: None,
     accepts_nan_mode: true,
@@ -147,10 +147,13 @@ fn admitted_controls(
     rest: FunctionArgumentView<'_>,
 ) -> BuiltinResult<super::cumulative::options::Options> {
     super::cumulative::admission::input(CumulativeKind::Maximum, value)?;
-    let parsed = super::cumulative::options::parse(rest)
+    let mut parsed = super::cumulative::options::parse(rest)
         .map_err(|e| cummax_error_with_detail(&CUMMAX_ERROR_INVALID_ARGUMENT, e))?;
     if matches!(value, Value::GpuTensor(_)) && parsed.explicit_missing {
         crate::compatibility::ensure_builtin_extension_enabled(&GPU_NANFLAG_EXTENSION, NAME)?;
+    }
+    if !parsed.explicit_missing {
+        parsed.missing = CummaxNanMode::Omit;
     }
     Ok(parsed)
 }
@@ -240,7 +243,14 @@ fn cummax_host(
                 direction,
             )
         }
-        other => cummax_host_floating(other, dim, direction, nan_mode),
+        other => {
+            let logical = matches!(other, Value::Bool(_) | Value::LogicalArray(_));
+            let mut result = cummax_host_floating(other, dim, direction, nan_mode)?;
+            if logical {
+                result.values = super::extrema_provider::logical_values(result.values)?;
+            }
+            Ok(result)
+        }
     }
 }
 
@@ -768,7 +778,8 @@ pub(crate) mod tests {
     #[test]
     fn cummax_include_nan_propagates() {
         let tensor = Tensor::new(vec![1.0, f64::NAN, 3.0], vec![3, 1]).unwrap();
-        let eval = evaluate(Value::Tensor(tensor), &[]).expect("cummax");
+        let eval =
+            evaluate(Value::Tensor(tensor), &[Value::from("includemissing")]).expect("cummax");
         let (values, indices) = eval.into_pair();
         match values {
             Value::Tensor(out) => {
