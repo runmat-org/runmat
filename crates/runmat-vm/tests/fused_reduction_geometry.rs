@@ -12,6 +12,7 @@ fn interpreter_keeps_empty_nd_broadcast_and_dimension_error_semantics() {
     runmat_gc::gc_test_context(|| {
         let _scope = ThreadProviderGuard::set(None);
         for (source, expected_shape, expected) in [
+            ("A=int8([1 0 1]); y=sum(A);", vec![1, 1], vec![2.]),
             ("A=zeros(0,3); y=sum(A,1);", vec![1, 3], vec![0., 0., 0.]),
             ("A=zeros(3,0); y=sum(A,2);", vec![3, 1], vec![0., 0., 0.]),
             (

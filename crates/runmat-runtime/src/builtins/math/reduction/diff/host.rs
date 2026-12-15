@@ -12,10 +12,16 @@ pub(super) fn diff_char_array(
     let shape = chars.shape().to_vec();
     let dimension = dim.unwrap_or_else(|| default_dimension(&shape));
     let first = diff_mapped_tensor_once(
-        chars.data(),
         shape,
         dimension,
-        |value| f64::from(value.raw()),
+        |i| {
+            f64::from(
+                chars
+                    .column_major_value_at(i)
+                    .expect("validated character layout")
+                    .raw(),
+            )
+        },
         NumericStorage::F64,
     )?;
     diff_tensor_host(first, order - 1, Some(dimension)).map(tensor::tensor_into_value)
@@ -32,10 +38,9 @@ pub(super) fn diff_logical_array(
     let shape = logical.shape.to_vec();
     let dimension = dim.unwrap_or_else(|| default_dimension(&shape));
     let first = diff_mapped_tensor_once(
-        &logical.data,
         shape,
         dimension,
-        |value| if value == 0 { 0.0 } else { 1.0 },
+        |i| if logical.data[i] == 0 { 0.0 } else { 1.0 },
         NumericStorage::F64,
     )?;
     diff_tensor_host(first, order - 1, Some(dimension)).map(tensor::tensor_into_value)
@@ -90,9 +95,9 @@ pub(super) fn diff_complex_tensor(
 pub(super) fn diff_tensor_once(tensor: Tensor, dim: usize) -> BuiltinResult<Tensor> {
     let shape = tensor.shape().to_vec();
     if let Some(values) = tensor.as_f64_slice() {
-        diff_mapped_tensor_once(values, shape, dim, |value| value, NumericStorage::F64)
+        diff_mapped_tensor_once(shape, dim, |i| values[i], NumericStorage::F64)
     } else if let Some(values) = tensor.as_f32_slice() {
-        diff_mapped_tensor_once(values, shape, dim, |value| value, NumericStorage::F32)
+        diff_mapped_tensor_once(shape, dim, |i| values[i], NumericStorage::F32)
     } else {
         diff_integer_tensor_once(
             shape,
@@ -102,17 +107,15 @@ pub(super) fn diff_tensor_once(tensor: Tensor, dim: usize) -> BuiltinResult<Tens
     }
 }
 
-pub(super) fn diff_mapped_tensor_once<T, R, C, F>(
-    data: &[T],
+fn diff_mapped_tensor_once<R, C, F>(
     mut shape: Vec<usize>,
     dim: usize,
     convert: C,
     wrap: F,
 ) -> BuiltinResult<Tensor>
 where
-    T: Copy,
     R: std::ops::Sub<Output = R>,
-    C: Fn(T) -> R,
+    C: Fn(usize) -> R,
     F: FnOnce(Vec<R>) -> NumericStorage,
 {
     let dim_index = dim.saturating_sub(1);
@@ -121,7 +124,7 @@ where
     }
     let len_dim = shape[dim_index];
     let mut output_shape = shape.clone();
-    if len_dim <= 1 || data.is_empty() {
+    if len_dim <= 1 || shape.contains(&0) {
         output_shape[dim_index] = output_shape[dim_index].saturating_sub(1);
         return Tensor::from_numeric_storage(wrap(Vec::new()), output_shape)
             .map_err(|e| diff_internal_error(format!("diff: {e}")));
@@ -134,7 +137,7 @@ where
         let (idx0, idx1) = plan
             .pair(0, row)
             .ok_or_else(|| diff_internal_error("difference stage index overflow"))?;
-        out.push(convert(data[idx1]) - convert(data[idx0]));
+        out.push(convert(idx1) - convert(idx0));
     }
 
     Tensor::from_numeric_storage(wrap(out), output_shape)

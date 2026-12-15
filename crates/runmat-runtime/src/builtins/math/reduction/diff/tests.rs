@@ -273,6 +273,12 @@ fn diff_high_order_does_not_cascade_to_later_dimensions() {
 #[test]
 fn diff_char_array_promotes_to_double() {
     let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
+    let matrix = CharArray::from_unicode_scalars(vec!['a', 'b', 'c', 'd'], 2, 2).unwrap();
+    let Value::Tensor(y) = diff_char_array(matrix, 1, None).unwrap() else {
+        panic!("expected row")
+    };
+    assert_eq!(y.shape(), [1, 2]);
+    assert_eq!(y.materialize_f64(), vec![2., 2.]);
     let chars = CharArray::from_code_units(
         [0xD800, 0xD801, 0xDC00, 0xDC02]
             .map(runmat_value::Utf16CodeUnit::from_raw)
