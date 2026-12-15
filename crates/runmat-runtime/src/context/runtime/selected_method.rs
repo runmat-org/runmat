@@ -16,6 +16,19 @@ pub enum SelectedMethodDispatch {
     Superclass,
 }
 
+impl SelectedMethodDispatch {
+    /// The static restoration hook takes a payload instead of a receiver.
+    /// Its class product must still own the declared method and exact body.
+    pub fn admits_method_owner(self, owner: &runmat_types::ClassMethodOwner) -> bool {
+        owner.role == runmat_types::ClassMethodRole::Ordinary
+            && (!owner.is_static
+                || (self == Self::Virtual
+                    && owner.method
+                        == crate::builtins::introspection::object_serialization::LOADOBJ_METHOD
+                            .owned()))
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct AdmittedSelectedMethodFrame {
     declaration: AdmittedFrameDeclaration,
@@ -127,8 +140,7 @@ impl RuntimeContext {
             SelectedMethodDispatch::Virtual => facts.method(&owner.method),
             SelectedMethodDispatch::Superclass => facts.method_by_owner(owner),
         };
-        if owner.role != runmat_types::ClassMethodRole::Ordinary
-            || owner.is_static
+        if !dispatch.admits_method_owner(owner)
             || declaration.is_abstract
             || method.is_none_or(|method| {
                 !Arc::ptr_eq(&method.declaration, &declaration)

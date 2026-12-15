@@ -759,19 +759,14 @@ pub(crate) async fn restore_mat_object_element(
                     "selected loadobj requires its issuing runtime",
                 )
             })?;
-            // A static loadobj consumes the decoded payload without an instance.
-            // Invoke the exact binding from the validated class product without
-            // requesting a receiver frame for an object that does not exist yet.
-            let selected = if method.owner.is_static {
-                selected.without_selected_object_class()
-            } else {
-                selected
-                    .with_selected_object_class(std::rc::Rc::clone(facts))
-                    .with_selected_method_body(
-                        std::rc::Rc::clone(facts),
-                        std::sync::Arc::clone(&method.declaration),
-                    )
-            };
+            // The reloaded class can have different session function IDs.
+            // Keep the call tied to its issuing class product through execution.
+            let selected = selected
+                .with_selected_object_class(std::rc::Rc::clone(facts))
+                .with_selected_method_body(
+                    std::rc::Rc::clone(facts),
+                    std::sync::Arc::clone(&method.declaration),
+                );
             return payload
                 .with_owned_async(|value| async move {
                     let descriptor = crate::call::descriptor::CallableDescriptor::bound(

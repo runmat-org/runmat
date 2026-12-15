@@ -138,7 +138,7 @@ pub fn observe_builtin_dispatch_target(
     args: &[Value],
 ) -> Result<Option<ObservedBuiltinDispatchTarget>, RuntimeError> {
     let resolved = ResolvedBuiltinName::resolve(requested);
-    let name = resolved.canonical;
+    let name = resolved.dispatch_name();
     let registered = select_registered_builtin(name, Some(context))?;
     if !registered.as_ref().is_some_and(|selected| {
         selected
