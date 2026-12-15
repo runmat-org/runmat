@@ -41,7 +41,7 @@ fn admit_supported_defaults(
 
 fn native_default_value(
     literal: &runmat_native_codegen::NativeClassDefaultLiteral,
-) -> Result<Value, runmat_runtime::RuntimeError> {
+) -> Result<Value, Box<runmat_runtime::RuntimeError>> {
     use runmat_native_codegen::NativeClassDefaultLiteral as Literal;
     use runmat_runtime::class_registry::default_literal::{
         default_cell_value, default_matrix_value,
