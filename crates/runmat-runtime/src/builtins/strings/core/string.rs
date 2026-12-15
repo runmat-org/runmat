@@ -732,6 +732,9 @@ async fn convert_to_string_array(
         return Ok(array);
     }
     match value {
+        Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING) =>
+            StringArray::from_elements_unbounded(vec![runmat_value::StringElement::Missing],vec![1,1])
+             .map_err(|err| string_flow(format!("string: {err}"))),
         Value::String(s) => StringArray::from_elements_unbounded(vec![s], vec![1, 1])
             .map_err(|e| string_flow(format!("string: {e}"))),
         Value::StringArray(sa) => Ok(sa),
