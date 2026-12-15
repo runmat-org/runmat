@@ -116,7 +116,7 @@ fn empty_cell_shape_revalidates_payload_cardinality_and_cached_geometry() {
 }
 
 #[test]
-fn sparse_input_materializes_dense_cells_without_changing_class() {
+fn sparse_input_retains_pattern_and_class_in_cells() {
     let sparse = SparseTensor::new_integer(
         2,
         2,
@@ -128,8 +128,20 @@ fn sparse_input_materializes_dense_cells_without_changing_class() {
     let Value::Cell(output) = run(Value::SparseTensor(sparse), Vec::new()) else {
         panic!("expected cell");
     };
-    assert_eq!(output.get(0, 0).unwrap(), Value::Int(IntValue::U16(7)));
-    assert_eq!(output.get(1, 0).unwrap(), Value::Int(IntValue::U16(0)));
+    for (row, expected) in [(0, Some(IntValue::U16(7))), (1, None)] {
+        let Value::SparseTensor(cell) = output.get(row, 0).unwrap() else {
+            panic!("expected sparse cell")
+        };
+        assert_eq!(cell.shape(), vec![1, 1]);
+        assert!(matches!(
+            cell.integer_storage(),
+            Some(IntegerStorage::U16(_))
+        ));
+        assert_eq!(cell.nnz(), usize::from(expected.is_some()));
+        if let Some(value) = expected {
+            assert_eq!(cell.integer_at(0, 0), Some(value));
+        }
+    }
 }
 
 #[test]
