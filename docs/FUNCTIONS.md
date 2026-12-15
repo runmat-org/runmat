@@ -97,6 +97,11 @@ end
 [a, b, c] = spread(); % a = 1, b = 2, c = 3
 ```
 
+MATLAB wrappers can forward a variable number of outputs using
+`[varargout{1:nargout}] = pair(varargin{:})`. RunMat currently raises
+`RunMat:CompileError` for this form with a user function or a static method.
+For a fixed pair of outputs, assign each result to a named variable.
+
 ## Recursion
 
 Functions can call themselves:

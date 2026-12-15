@@ -68,6 +68,8 @@ The explicit form is:
 runmat run analysis.m
 ```
 
+Call setup and cleanup functions explicitly. The CLI currently skips `startup.m` and `finish.m` alongside a script. Calling `exit(17)` from a script currently raises `RunMat:UndefinedFunction`.
+
 `runmat run` also runs `.fea` study and parametric sweep files:
 
 ```bash
@@ -590,7 +592,7 @@ runmat config validate runmat.toml
 runmat config paths
 ```
 
-`config generate` writes both project and runtime sections, so the generated file can be used as a starting point for named entrypoints and runtime tuning.
+`config generate` writes both project and runtime sections. If the destination already exists, the command returns an error and preserves the file.
 
 ## Benchmark
 

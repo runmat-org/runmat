@@ -34,6 +34,8 @@ Fully qualified dotted calls are also resolved at the Java boundary after RunMat
 value = java.lang.Integer.parseInt("42");
 ```
 
+On native Linux, the dotted call above can raise `RunMat:Foreign:UnsupportedOnWasm` even with a JVM available. The diagnostic misidentifies the host. For static calls, use `javaMethod` as in the example above, where `largest` is 9.
+
 RunMat resolves constructors and overloads from Java reflection. Exact matches take precedence over widening conversions, assignable interfaces and base classes are supported, and unresolved ambiguities return an error instead of depending on reflection order.
 
 ## Values and objects
