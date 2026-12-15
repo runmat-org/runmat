@@ -99,6 +99,24 @@ pub(crate) fn infer_for(
                     request.arguments.first(),
                     projection.options.force_cell_output,
                 ),
+                Some(output @ (RegexOutput::Match | RegexOutput::Split | RegexOutput::Tokens))
+                    if !projection.options.force_cell_output
+                        && request.arguments.first().is_some_and(|subject| {
+                            matches!(subject.kind, ValueKindFact::String)
+                                && subject.shape.element_count() == Some(1)
+                        })
+                        && (!matches!(output, RegexOutput::Tokens) || projection.options.once) =>
+                {
+                    if matches!(output, RegexOutput::Match) && projection.options.once {
+                        ValueFact::scalar(ValueKindFact::String)
+                    } else {
+                        ValueFact::proven(
+                            ValueKindFact::String,
+                            ShapeFact::from(vec![Some(1), None]),
+                            StorageFact::Dense,
+                        )
+                    }
+                }
                 Some(RegexOutput::Match) if projection.options.once => {
                     ValueFact::unknown(DynamicReason::RuntimeValue)
                 }
@@ -275,12 +293,12 @@ mod tests {
         request.literals.literal_args[3] = LiteralValue::String("once".into());
         assert_eq!(
             infer(&request, entry).outputs[0].kind,
-            ValueKindFact::Unknown
+            ValueKindFact::String
         );
         request.literals.literal_args[3] = LiteralValue::String("ignorecase".into());
         let match_inferred = infer(&request, entry);
         let match_output = &match_inferred.outputs[0];
-        assert!(matches!(match_output.kind, ValueKindFact::Cell(_)));
+        assert!(matches!(match_output.kind, ValueKindFact::String));
         assert_eq!(match_output.shape, ShapeFact::from(vec![Some(1), None]));
         request.literals.literal_args[2] = LiteralValue::String("forceCellOutput".into());
         request.literals.literal_args[3] = LiteralValue::String("start".into());
@@ -303,7 +321,7 @@ mod tests {
         let entry = &super::super::REGEXP_CATALOG_ENTRY;
         let inferred = infer(&request, entry);
         assert_eq!(inferred.outputs.len(), 7);
-        assert!(matches!(inferred.outputs[6].kind, ValueKindFact::Cell(_)));
+        assert!(matches!(inferred.outputs[6].kind, ValueKindFact::String));
         assert_eq!(
             inferred.outputs[6].shape,
             ShapeFact::from(vec![Some(1), None])

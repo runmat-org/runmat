@@ -116,7 +116,7 @@ fn strlength_cell_array(cell: CellArray) -> BuiltinResult<Value> {
 fn string_scalar_length(text: Option<&str>) -> f64 {
     match text {
         None => f64::NAN,
-        Some(text) => text.chars().count() as f64,
+        Some(text) => text.encode_utf16().count() as f64,
     }
 }
 
@@ -161,6 +161,10 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn strlength_string_scalar() {
+        assert_eq!(
+            strlength_builtin(Value::String("😀".into())).unwrap(),
+            Value::Num(2.)
+        );
         let result = strlength_builtin(Value::String("RunMat".into())).expect("strlength");
         assert_eq!(result, Value::Num(6.0));
     }

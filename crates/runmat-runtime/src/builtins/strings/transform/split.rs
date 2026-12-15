@@ -1160,7 +1160,10 @@ fn make_strsplit_output(
             Ok(Value::StringArray(array))
         }
         StrsplitInputKind::Char => {
-            let values: Vec<Value> = tokens.into_iter().map(Value::string).collect();
+            let values: Vec<Value> = tokens
+                .into_iter()
+                .map(|s| Value::CharArray(CharArray::new_row(s.as_str().unwrap_or_default())))
+                .collect();
             let len = values.len();
             make_cell(values, 1, len).map_err(|err| {
                 strsplit_error_with_message(format!("strsplit: {err}"), &STRSPLIT_ERROR_INTERNAL)
@@ -1995,8 +1998,8 @@ pub(crate) mod tests {
             Value::Cell(cell) => {
                 assert_eq!(cell.rows, 1);
                 assert_eq!(cell.cols, 2);
-                assert_eq!(&cell.data()[0], &Value::String("a".into()));
-                assert_eq!(&cell.data()[1], &Value::String("b".into()));
+                assert_eq!(&cell.data()[0], &Value::CharArray(CharArray::new_row("a")));
+                assert_eq!(&cell.data()[1], &Value::CharArray(CharArray::new_row("b")));
             }
             other => panic!("expected cell output, got {other:?}"),
         }

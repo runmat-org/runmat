@@ -159,14 +159,10 @@ pub(crate) mod tests {
         .unwrap();
         let outputs = eval.outputs_for_single().unwrap();
         assert_eq!(outputs.len(), 1);
-        match &outputs[0] {
-            Value::Cell(ca) => {
-                assert_eq!(ca.data().len(), 1);
-                let first = &ca.data()[0];
-                assert_eq!(first, &Value::String("abcXYZ".into()));
-            }
-            other => panic!("unexpected output {other:?}"),
-        }
+        assert_eq!(
+            outputs[0],
+            Value::StringArray(StringArray::new(vec!["abcXYZ".into()], vec![1, 1]).unwrap())
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -196,14 +192,10 @@ pub(crate) mod tests {
             vec![Value::String("match".into())],
         )
         .unwrap();
-        match result {
-            Value::Cell(ca) => {
-                assert_eq!(ca.data().len(), 1);
-                let entry = &ca.data()[0];
-                assert_eq!(entry, &Value::String("Bar".into()));
-            }
-            other => panic!("unexpected builtin output {other:?}"),
-        }
+        assert_eq!(
+            result,
+            Value::StringArray(StringArray::new(vec!["Bar".into()], vec![1, 1]).unwrap())
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -253,17 +245,12 @@ pub(crate) mod tests {
         .unwrap();
         let outputs = eval.outputs_for_single().unwrap();
         assert_eq!(outputs.len(), 2);
-        match &outputs[0] {
-            Value::Cell(ca) => {
-                assert_eq!(ca.rows, 1);
-                assert_eq!(ca.cols, 2);
-                let first = &ca.data()[0];
-                let second = &ca.data()[1];
-                assert_eq!(first, &Value::String("AB".into()));
-                assert_eq!(second, &Value::String("12".into()));
-            }
-            other => panic!("unexpected tokens output {other:?}"),
-        }
+        assert_eq!(
+            outputs[0],
+            Value::StringArray(
+                StringArray::new(vec!["AB".into(), "12".into()], vec![1, 2]).unwrap()
+            )
+        );
         match &outputs[1] {
             Value::Struct(st) => {
                 assert_eq!(st.fields.len(), 2);
@@ -288,24 +275,14 @@ pub(crate) mod tests {
         .unwrap();
         let outputs = eval.outputs_for_single().unwrap();
         assert_eq!(outputs.len(), 1);
-        match &outputs[0] {
-            Value::Cell(ca) => {
-                assert_eq!(ca.rows, 1);
-                assert_eq!(ca.cols, 1);
-                let cell = &ca.data()[0];
-                match cell {
-                    Value::Cell(inner) => {
-                        assert_eq!(inner.data().len(), 2);
-                        let first = &inner.data()[0];
-                        let second = &inner.data()[1];
-                        assert_eq!(first, &Value::String("l".into()));
-                        assert_eq!(second, &Value::String("l".into()));
-                    }
-                    other => panic!("unexpected nested value {other:?}"),
-                }
-            }
-            other => panic!("unexpected output {other:?}"),
-        }
+        let Value::Cell(cell) = &outputs[0] else {
+            panic!("expected wrapped output")
+        };
+        assert_eq!(cell.shape(), &[1, 1]);
+        assert_eq!(
+            cell.data()[0],
+            Value::StringArray(StringArray::new(vec!["l".into(), "l".into()], vec![1, 2]).unwrap())
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -346,21 +323,16 @@ pub(crate) mod tests {
         .unwrap();
         let outputs = eval.outputs_for_single().unwrap();
         assert_eq!(outputs.len(), 1);
-        match &outputs[0] {
-            Value::Cell(ca) => {
-                assert_eq!(ca.data().len(), 3);
-                let parts: Vec<String> = ca
-                    .data()
-                    .iter()
-                    .map(|ptr| match ptr {
-                        Value::String(s) => s.as_str().expect("nonmissing split part").to_owned(),
-                        other => panic!("expected string split part, got {other:?}"),
-                    })
-                    .collect();
-                assert_eq!(parts, vec!["Red", "Green", "BLUE"]);
-            }
-            other => panic!("unexpected split output {other:?}"),
-        }
+        assert_eq!(
+            outputs[0],
+            Value::StringArray(
+                StringArray::new(
+                    vec!["Red".into(), "Green".into(), "BLUE".into()],
+                    vec![1, 3]
+                )
+                .unwrap()
+            )
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
