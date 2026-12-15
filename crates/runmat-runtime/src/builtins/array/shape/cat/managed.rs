@@ -56,6 +56,7 @@ fn source_shape(value: &Value) -> BuiltinResult<&[usize]> {
         | Value::Bool(_)
         | Value::Complex(_, _)
         | Value::String(_) => Ok(&[1, 1]),
+        Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING) => Ok(&[1, 1]),
         _ => Err(cat_err(
             "cat: selected numerical owner received a nonnumerical input",
         )),
@@ -75,6 +76,7 @@ fn source_len(value: &Value) -> BuiltinResult<usize> {
         | Value::Bool(_)
         | Value::Complex(_, _)
         | Value::String(_) => Ok(1),
+        Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING) => Ok(1),
         _ => Err(cat_err(
             "cat: selected numerical owner received a nonnumerical input",
         )),

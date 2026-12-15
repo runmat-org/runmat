@@ -516,6 +516,10 @@ fn infer_category(inputs: FunctionArgumentView<'_>) -> BuiltinResult<CatCategory
                 has_complex = true;
                 all_logical = false;
             }
+            Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING) => {
+                has_string = true;
+                all_logical = false;
+            }
             Value::String(_) | Value::StringArray(_) => {
                 has_string = true;
                 all_logical = false;
@@ -1509,6 +1513,13 @@ fn value_into_string_array(value: Value) -> BuiltinResult<StringArray> {
                 .collect::<BuiltinResult<Vec<_>>>()?;
             StringArray::from_elements_unbounded(data, shape)
                 .map_err(|err| cat_err(format!("cat: {err}")))
+        }
+        Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING) => {
+            StringArray::from_elements_unbounded(
+                vec![runmat_value::StringElement::Missing],
+                vec![1, 1],
+            )
+            .map_err(|err| cat_err(format!("cat: {err}")))
         }
         Value::StringArray(array) => Ok(array),
         Value::String(text) => StringArray::from_elements_unbounded(vec![text], vec![1, 1])

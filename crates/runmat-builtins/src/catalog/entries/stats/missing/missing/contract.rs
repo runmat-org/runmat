@@ -12,7 +12,7 @@ const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "String array containing typed missing elements.",
+    description: "A missing scalar, or a string array of missing elements for the size extension.",
 }];
 pub const MISSING_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[

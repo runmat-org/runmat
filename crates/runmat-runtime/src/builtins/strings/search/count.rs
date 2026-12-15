@@ -29,6 +29,11 @@ async fn count_builtin(
     let mut work = Work::new(NAME, runtime)?;
     let ignore_case = ignore_case(&rest, &work)?;
     if let Value::Object(object) = &text {
+        if object.is_class(runmat_types::standard::MISSING) {
+            Matcher::new(&pattern, ignore_case, &mut work).await?;
+            work.check()?;
+            return Ok(Value::Num(0.0));
+        }
         if object.is_class(runmat_types::standard::TALL) {
             // Validate the pattern now; the tall plan retains it for gather.
             Matcher::new(&pattern, ignore_case, &mut work).await?;
