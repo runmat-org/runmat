@@ -207,6 +207,17 @@ fn prepare_with_inner(
         // provider cannot execute the actual borrowed operands.
         return host::prepare_passthrough(context, request);
     }
+    // WGPU sum preparation quotes host uploads only. A resident producer
+    // already has an owner and cannot use that recipe. The reduction body
+    // validates this owner and handles unsupported precision through its
+    // normal readback policy. Never retry an actual dispatch failure.
+    #[cfg(feature = "wgpu")]
+    if request.sum_reduction().is_some()
+        && matches!(request.operands(), [Value::GpuTensor(_)])
+        && auto.provider.wgpu_device_access().is_some()
+    {
+        return host::prepare_passthrough(context, request);
+    }
     let operation = match request.form().operation {
         Operation::Unary => ArgumentOperation::Unary(UnaryOp::Generic),
         Operation::FloatingCast(class) => ArgumentOperation::FloatingCast(match class {
