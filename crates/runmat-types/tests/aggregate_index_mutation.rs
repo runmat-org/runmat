@@ -243,6 +243,27 @@ fn unknown_brace_receivers_remain_dynamic_without_hiding_proven_errors() {
     assert!(sequence.sequence.variadic);
     assert!(sequence.sequence.outputs.is_empty());
 
+    let mut strings = ValueFact::scalar(ValueKindFact::String);
+    strings.shape = ShapeFact::from(vec![Some(1), Some(2)]);
+    let row = infer_index(
+        &strings,
+        IndexKind::Brace,
+        &[IndexSelectorFact::KnownOneBasedIndex(2)],
+        IndexResultContext::ReadSingle,
+    );
+    assert!(row.diagnostics.is_empty());
+    assert_eq!(row.fact.kind, ValueKindFact::Character);
+    assert_eq!(row.fact.shape, ShapeFact::from(vec![Some(1), None]));
+    let rows = infer_index_sequence(
+        &strings,
+        IndexKind::Brace,
+        &[IndexSelectorFact::Colon],
+        IndexResultContext::ReadCommaList,
+    );
+    assert!(rows.diagnostics.is_empty());
+    assert!(!rows.sequence.variadic);
+    assert_eq!(rows.sequence.outputs, vec![row.fact; 2]);
+
     let proven_noncell = infer_index(
         &numeric(NumericClass::Double, ShapeFact::Scalar),
         IndexKind::Brace,
