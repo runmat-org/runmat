@@ -134,10 +134,7 @@ impl SelectedForeignPreparation {
             receipt.matches_selected_unit(canonical_v3, owner),
             "selected foreign receipt differs from its exact body/source"
         );
-        let bundle = runmat_execution_artifact::archive::read_bundle(
-            receipt.archive().as_ref(),
-            runmat_execution_artifact::archive::ArchiveLimits::default(),
-        )?;
+        let bundle = receipt.read_bundle()?;
         bundle.validate()?;
         anyhow::ensure!(
             bundle.manifest.recipes.len() == 1,
