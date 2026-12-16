@@ -185,7 +185,7 @@ impl Parser {
     }
 
     fn parse_properties_names_block(&mut self) -> Result<Vec<ClassPropertyDecl>, SyntaxError> {
-        // Accept identifiers with optional default assignment: name, name = expr.
+        // Property constraints use the same size, class and validator syntax as inputs.
         let mut names = Vec::new();
         while let Some(tok) = self.peek_token() {
             if matches!(tok, Token::End) {
@@ -199,13 +199,17 @@ impl Parser {
             }
             if self.peek_token().is_some_and(Token::can_be_identifier) {
                 let start = self.tokens[self.pos].position;
-                let name = self.expect_ident()?;
-                let mut default = None;
-                if self.consume(&Token::Assign) {
-                    default = Some(self.parse_expr()?);
+                let mut declaration = self.parse_function_argument_validation_decl()?;
+                if declaration.has_unsupported_trailing || declaration.name.contains('.') {
+                    return Err(self.error("invalid property declaration"));
                 }
+                let default = declaration.default_value.take();
+                let constrained = declaration.size.is_some()
+                    || declaration.class_name.is_some()
+                    || !declaration.validators.is_empty();
                 names.push(ClassPropertyDecl {
-                    name,
+                    name: declaration.name.clone(),
+                    validation: constrained.then(|| Box::new(declaration)),
                     default,
                     span: self.span_from(start, self.last_token_end()),
                 });

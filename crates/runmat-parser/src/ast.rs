@@ -382,6 +382,8 @@ pub struct Attr {
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]
 pub struct ClassPropertyDecl {
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation: Option<Box<FunctionArgValidationDecl>>,
     pub default: Option<Expr>,
     pub span: Span,
 }
