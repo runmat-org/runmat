@@ -75,6 +75,33 @@ fn struct_error_with_message(
     builder.build()
 }
 
+// Copy stored properties directly. Public property lookup would omit private
+// state and invoke getters during conversion.
+fn object_fields(value: &Value) -> BuiltinResult<StructValue> {
+    let target;
+    let source = match value {
+        Value::HandleObject(handle) if crate::is_handle_valid(handle) => {
+            target = runmat_gc::gc_clone_value(&handle.target).map_err(|e| {
+                struct_error_with_message(e.to_string(), &STRUCT_ERROR_INVALID_SINGLE_INPUT)
+            })?;
+            &target
+        }
+        other => other,
+    };
+    match source {
+        Value::Struct(fields) => Ok(fields.clone()),
+        Value::Object(object) => {
+            let mut fields =
+                runmat_value::UnboundedStructValueBuilder::with_capacity(object.property_count());
+            for (name, value) in object.properties().iter() {
+                fields.fields.insert(name.to_owned(), value.clone());
+            }
+            Ok(fields.finish())
+        }
+        _ => Err(struct_error(&STRUCT_ERROR_INVALID_SINGLE_INPUT)),
+    }
+}
+
 #[runtime_builtin(
     name = "struct",
     binding_variant = "default",
@@ -90,6 +117,23 @@ async fn struct_builtin(rest: crate::call::BuiltinArguments) -> BuiltinResult<Va
     match rest.len() {
         0 => Ok(Value::Struct(StructValue::new())),
         1 => match rest.into_iter().next().unwrap() {
+            scalar @ (Value::Object(_) | Value::HandleObject(_)) => {
+                object_fields(&scalar).map(Value::Struct)
+            }
+            Value::ObjectArray(array) => {
+                let records = array
+                    .data()
+                    .iter()
+                    .map(object_fields)
+                    .collect::<BuiltinResult<Vec<_>>>()?;
+                let names = records
+                    .first()
+                    .map(|s| s.field_names().map(str::to_owned).collect())
+                    .unwrap_or_default();
+                StructArray::normalize(names, records, array.shape().to_vec()).map_err(|e| {
+                    struct_error_with_message(e.to_string(), &STRUCT_ERROR_ASSEMBLE_FAILED)
+                })
+            }
             Value::Struct(existing) => Ok(Value::Struct(existing)),
             Value::StructArray(existing) => Ok(Value::StructArray(existing)),
             Value::Tensor(tensor) if tensor::tensor_element_len(&tensor) == 0 => {
@@ -546,7 +590,13 @@ pub(crate) mod tests {
             .insert("id".to_string(), Value::Int(IntValue::I32(7)));
         let base = base.finish();
         let copy = run_struct(vec![Value::Struct(base.clone())]).expect("struct");
-        assert_eq!(copy, Value::Struct(base));
+        assert_eq!(copy, Value::Struct(base.clone()));
+        let mut object = runmat_value::ObjectInstance::new("StoredFields");
+        object.replace_property_unbounded("id".into(), Value::Int(IntValue::I32(7)));
+        assert_eq!(
+            run_struct(vec![Value::Object(object)]).unwrap(),
+            Value::Struct(base)
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
