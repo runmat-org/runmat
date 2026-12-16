@@ -288,21 +288,11 @@ async fn strsplit_builtin(
         return Err(strsplit_error(&STRSPLIT_ERROR_INVALID_INPUT));
     }
     if crate::builtins::strings::common::contains_numeric_or_resident_text_input(&text)
-        || rest.iter().any(|value| {
-            matches!(
-                value,
-                Value::Num(_)
-                    | Value::Int(_)
-                    | Value::Tensor(_)
-                    | Value::SparseTensor(_)
-                    | Value::Complex(_, _)
-                    | Value::ComplexTensor(_)
-                    | Value::Symbolic(_)
-                    | Value::GpuTensor(_)
-            )
-        })
+        || rest
+            .iter()
+            .any(|value| matches!(value, Value::GpuTensor(_)))
     {
-        return Err(split_error(&SPLIT_ERROR_INVALID_INPUT));
+        return Err(strsplit_error(&STRSPLIT_ERROR_INVALID_INPUT));
     }
     let text = gather_if_needed_async(&text)
         .await
@@ -2059,7 +2049,7 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn strsplit_collapse_false_preserves_empty_segments() {
-        for option in [Value::Bool(false), Value::from(" OFF ")] {
+        for option in [Value::Bool(false), Value::Num(0.0), Value::from(" OFF ")] {
             for (input, delimiter) in [
                 ("a,,b", ","),
                 ("a\t\tb", r"\t"),
