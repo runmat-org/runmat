@@ -96,7 +96,9 @@ fn admit(
         };
         if !permitted && matches!(property.set_access, runmat_types::MemberAccess::Classes(_)) {
             let class = caller.class();
-            let scope = class.as_ref().map_or("outside a class", |name| name.display_name());
+            let scope = class
+                .as_ref()
+                .map_or("outside a class", |name| name.display_name());
             return Err(mex(
                 IDENT_PROPERTY_PRIVATE_ACCESS,
                 &format!("SetAccess for '{owner}.{field}' denies assignment from {scope}"),
