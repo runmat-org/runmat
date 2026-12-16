@@ -229,10 +229,9 @@ async fn mat2str_builtin(
         ));
     }
     reject_explicit_gpu_text_sink(&value, "mat2str", "input array")?;
-    if matches!(
-        value,
-        Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
-    ) {
+    if matches!(&value, Value::CharArray(_))
+        || matches!(&value, Value::StringArray(array) if array.data().len() != 1)
+    {
         crate::compatibility::ensure_builtin_extension_enabled(
             &MAT2STR_TEXT_INPUT_EXTENSION,
             "mat2str",
@@ -1282,9 +1281,16 @@ mod tests {
             error.identifier(),
             Some("RunMat:compatibility:Mat2strIntegerPrecisionExtension")
         );
+        let text = block(mat2str_builtin(
+            None,
+            Value::String("a\"b".into()),
+            crate::builtins::common::test_support::builtin_arguments(Vec::new()),
+        ))
+        .expect("scalar strings are supported without extensions");
+        assert_eq!(text, Value::CharArray(CharArray::new_row("\"a\"\"b\"")));
         let error = block(mat2str_builtin(
             None,
-            Value::String("x".into()),
+            Value::CharArray(CharArray::new_row("x")),
             crate::builtins::common::test_support::builtin_arguments(Vec::new()),
         ))
         .expect_err("text input is extension-gated");
