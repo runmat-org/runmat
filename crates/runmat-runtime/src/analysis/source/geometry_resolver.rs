@@ -413,10 +413,23 @@ mod exact_fallback_tests {
             &GeometryImportError::BackendUnavailable("no exact backend".into()),
             &preview
         ));
-        // A preview with no CAD topology has nothing an exact import would confirm.
-        assert!(super::preview_stands_without_exact(
+        // A preview with regions waits for the exact import that confirms them.
+        assert!(!preview.region_entity_mappings.is_empty());
+        assert!(!super::preview_stands_without_exact(
             &GeometryImportError::ParseFailed("unreadable".into()),
             &preview
+        ));
+        // A preview with no CAD topology has nothing an exact import would confirm.
+        let mut bare = preview;
+        bare.region_entity_mappings.clear();
+        bare.source_geometry.cad_evaluators = Default::default();
+        assert!(super::preview_stands_without_exact(
+            &GeometryImportError::ParseFailed("unreadable".into()),
+            &bare
+        ));
+        assert!(!super::preview_stands_without_exact(
+            &GeometryImportError::Cancelled,
+            &bare
         ));
     }
 }
