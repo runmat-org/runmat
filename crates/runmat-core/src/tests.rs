@@ -12105,6 +12105,7 @@ fn dynamic_workspace_evalin_caller_from_nested_function_targets_parent_function_
             function y = outer()
                 local_x = 6;
                 y = nested();
+                assert(nested_assigned == 14);
                 y = y + eval('nested_assigned');
 
                 function out = nested()

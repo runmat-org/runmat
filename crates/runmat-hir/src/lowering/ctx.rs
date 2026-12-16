@@ -4028,7 +4028,9 @@ impl LoweringCtx {
             authored_arguments: None,
             syntax: CallSyntax::Plain,
             requested_outputs,
-            workspace_first_name: None,
+            // assignin and eval can create a caller-local variable after
+            // lowering. Consult only the current frame before path lookup.
+            workspace_first_name: Some(SymbolName(name.to_owned())),
             bare_identifier: true,
         }
     }
