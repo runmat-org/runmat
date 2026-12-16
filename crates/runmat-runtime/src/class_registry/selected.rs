@@ -129,10 +129,10 @@ impl SelectedReceiverView {
     pub fn receiver_member_accessible(
         &self,
         owner: &ClassIdentity,
-        access: MemberAccess,
+        access: &MemberAccess,
         caller: Option<&ClassIdentity>,
     ) -> bool {
-        if access == MemberAccess::Public {
+        if access == &MemberAccess::Public {
             return true;
         }
         if !self.active_product_matches() {
@@ -142,7 +142,9 @@ impl SelectedReceiverView {
             MemberAccess::Public => true,
             MemberAccess::Private => caller == Some(owner),
             MemberAccess::Immutable => false,
-            MemberAccess::Classes(ref classes) => caller.is_some_and(|class| class == owner || classes.contains(class)),
+            MemberAccess::Classes(classes) => {
+                caller.is_some_and(|class| class == owner || classes.contains(class))
+            }
             MemberAccess::Protected => {
                 caller.is_some_and(|class| self.class_is_or_subclass(class, owner))
             }
@@ -723,10 +725,10 @@ transient_default: if property.display.is_some_and(|d| d.is_transient) { propert
     pub fn receiver_member_accessible(
         self: &std::rc::Rc<Self>,
         owner: &ClassIdentity,
-        access: MemberAccess,
+        access: &MemberAccess,
         caller: Option<&ClassIdentity>,
     ) -> bool {
-        if access == MemberAccess::Public {
+        if access == &MemberAccess::Public {
             return true;
         }
         if crate::context::legacy::active().is_none_or(|runtime| {
@@ -740,7 +742,9 @@ transient_default: if property.display.is_some_and(|d| d.is_transient) { propert
             MemberAccess::Public => true,
             MemberAccess::Private => caller == Some(owner),
             MemberAccess::Immutable => false,
-            MemberAccess::Classes(ref classes) => caller.is_some_and(|class| class == owner || classes.contains(class)),
+            MemberAccess::Classes(classes) => {
+                caller.is_some_and(|class| class == owner || classes.contains(class))
+            }
             MemberAccess::Protected => {
                 caller.is_some_and(|class| self.class_is_or_subclass(class, owner))
             }

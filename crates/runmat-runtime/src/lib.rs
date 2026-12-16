@@ -1187,7 +1187,11 @@ pub async fn call_super_constructor(
             return Ok::<Option<crate::execution::RootedValue>, RuntimeError>(None);
         };
         let caller_class = crate::dispatcher::class_access_context();
-        let accessible = crate::call::closures::method_access_permitted_for_class(&registered_owner, &ctor.access, caller_class.as_deref());
+        let accessible = crate::call::closures::method_access_permitted_for_class(
+            &registered_owner,
+            &ctor.access,
+            caller_class.as_deref(),
+        );
         if !accessible {
             return Err(build_runtime_error("super constructor is not accessible")
                 .with_identifier("RunMat:MethodPrivate")
@@ -1442,7 +1446,11 @@ async fn call_super_method_with_selected_runtime(
         .with_identifier("RunMat:MethodStaticAccess")
         .build());
     }
-    let access_allowed = crate::call::closures::method_access_permitted_for_class(&owner, &method.access, Some(&class_identity));
+    let access_allowed = crate::call::closures::method_access_permitted_for_class(
+        &owner,
+        &method.access,
+        Some(&class_identity),
+    );
     if !access_allowed {
         return Err(build_runtime_error(format!(
             "Method '{}@{}' is not accessible from class '{}'.",

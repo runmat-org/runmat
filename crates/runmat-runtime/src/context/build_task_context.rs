@@ -3,9 +3,9 @@
 mod arguments;
 mod builtin_tasks;
 mod graph;
+mod incremental;
 mod mex_task;
 mod pcode_task;
-mod incremental;
 mod project;
 mod reports;
 mod result;

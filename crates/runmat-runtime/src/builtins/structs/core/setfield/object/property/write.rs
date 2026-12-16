@@ -65,7 +65,7 @@ pub(in super::super) async fn write_property(
             if prop.is_constant
                 || !projection.receiver_member_accessible(
                     &owner,
-                    prop.set_access,
+                    &prop.set_access,
                     crate::dispatcher::class_access_context().as_deref(),
                 )
             {

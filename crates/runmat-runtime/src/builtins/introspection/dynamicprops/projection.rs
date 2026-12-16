@@ -9,7 +9,7 @@ use crate::{execution::RootedValue, BuiltinResult};
 use runmat_types::MemberAccess;
 use runmat_value::{DynamicPropertyDef, NumericDType, Utf8Text, Value};
 
-fn access_name(access: MemberAccess) -> &'static str {
+fn access_name(access: &MemberAccess) -> &'static str {
     match access {
         MemberAccess::Public => "public",
         MemberAccess::Private => "private",
@@ -34,8 +34,8 @@ pub(super) fn metadata_object(
     class: runmat_types::StaticClassIdentity,
 ) -> BuiltinResult<RootedValue> {
     let names = [
-        access_name(definition.get_access),
-        access_name(definition.set_access),
+        access_name(&definition.get_access),
+        access_name(&definition.set_access),
     ];
     let mut bytes = 0usize;
     let mut claims = 0usize;

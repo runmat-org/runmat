@@ -1507,7 +1507,11 @@ async fn call_class_constructor(
     };
     let owner_qualified = format!("{owner}.{constructor_method_name}");
     let caller_class = current_class_access_context();
-    let ctor_access_allowed = crate::call::closures::method_access_permitted_for_class(&owner, &ctor.access, caller_class.as_deref());
+    let ctor_access_allowed = crate::call::closures::method_access_permitted_for_class(
+        &owner,
+        &ctor.access,
+        caller_class.as_deref(),
+    );
     if !ctor_access_allowed {
         return Err(build_runtime_error(format!(
             "Constructor '{}' is not accessible from current context.",
