@@ -65,7 +65,11 @@ fn display(warning: &RuntimeWarning, show_identifier: bool) -> Result<(), Runtim
         if frame.line == 0 {
             continue;
         }
-        let name = if frame.function.is_empty() { frame.file } else { frame.function };
+        let name = if frame.function.is_empty() {
+            frame.file
+        } else {
+            frame.function
+        };
         emit_line(format!("In {name} (line {})", frame.line))?;
         if !backtrace {
             break;

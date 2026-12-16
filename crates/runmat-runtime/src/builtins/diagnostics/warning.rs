@@ -9,9 +9,9 @@ use runmat_builtins::{
     BuiltinErrorDescriptor, INTEGER_ARRAY_FORMATTING_EXTENSION, WARNING_ERROR_INVALID_INPUT,
 };
 use runmat_macros::runtime_builtin;
-use runmat_value::{StructArray, StructValue, Value};
 #[cfg(test)]
 use runmat_value::{IntValue, IntegerStorage, Tensor};
+use runmat_value::{StructArray, StructValue, Value};
 use std::convert::TryFrom;
 #[cfg(test)]
 use std::sync::Mutex;
@@ -68,7 +68,9 @@ where
 fn lastwarn_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
     let count = crate::output_count::current_output_count().unwrap_or(2);
     if args.len() > 2 || count > 2 {
-        return Err(warning_default_error("lastwarn accepts up to two inputs and two outputs"));
+        return Err(warning_default_error(
+            "lastwarn accepts up to two inputs and two outputs",
+        ));
     }
     let text = |value: &Value| match value {
         Value::CharArray(a) if a.data().is_empty() => Ok(String::new()),
@@ -79,7 +81,11 @@ fn lastwarn_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult
     } else {
         Some(crate::warning_store::RuntimeWarning {
             message: text(&args[0])?,
-            identifier: if args.len() == 2 { text(&args[1])? } else { String::new() },
+            identifier: if args.len() == 2 {
+                text(&args[1])?
+            } else {
+                String::new()
+            },
         })
     };
     let old = warnings::with_policy(|policy| {
@@ -90,8 +96,13 @@ fn lastwarn_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult
         old
     });
     let (message, id) = old.map(|w| (w.message, w.identifier)).unwrap_or_default();
-    Ok(Value::output_list([message, id].into_iter().take(count)
-        .map(|s| Value::CharArray(runmat_value::CharArray::new_row(&s))).collect::<Vec<_>>()))
+    Ok(Value::output_list(
+        [message, id]
+            .into_iter()
+            .take(count)
+            .map(|s| Value::CharArray(runmat_value::CharArray::new_row(&s)))
+            .collect::<Vec<_>>(),
+    ))
 }
 
 #[runtime_builtin(
@@ -400,9 +411,12 @@ fn status_command(rest: crate::call::FunctionArgumentView<'_>) -> crate::Builtin
     if let Value::StructArray(states) = &value {
         emit_status_line("Warning status:".to_string())?;
         for row in states.elements() {
-            let field = |key| row.fields.get(key)
-                .and_then(|v| value_to_string("warning", v).ok())
-                .unwrap_or_default();
+            let field = |key| {
+                row.fields
+                    .get(key)
+                    .and_then(|v| value_to_string("warning", v).ok())
+                    .unwrap_or_default()
+            };
             emit_status_line(format!("  {}: {}", field("identifier"), field("state")))?;
         }
     }
@@ -640,7 +654,9 @@ fn state_array(states: Vec<WarningState>) -> crate::BuiltinResult<Value> {
     let rows = structs.len();
     StructArray::new(structs, vec![rows, 1])
         .map(Value::StructArray)
-        .map_err(|e| warning_default_error(format!("warning: failed to assemble warning state: {e}")))
+        .map_err(|e| {
+            warning_default_error(format!("warning: failed to assemble warning state: {e}"))
+        })
 }
 
 fn emit_status_line(line: String) -> crate::BuiltinResult<()> {
@@ -768,10 +784,13 @@ pub(crate) mod tests {
         assert!(crate::warning_store::take_all().is_empty());
         let args = crate::builtins::common::test_support::builtin_arguments;
         let previous = lastwarn_builtin(args(vec![Value::from(""), Value::from("")])).unwrap();
-        assert_eq!(previous, Value::output_list(vec![
-            Value::CharArray(runmat_value::CharArray::new_row("Should suppress")),
-            Value::CharArray(runmat_value::CharArray::new_row("demo:quiet")),
-        ]));
+        assert_eq!(
+            previous,
+            Value::output_list(vec![
+                Value::CharArray(runmat_value::CharArray::new_row("Should suppress")),
+                Value::CharArray(runmat_value::CharArray::new_row("demo:quiet")),
+            ])
+        );
         assert!(last_warning().unwrap().message.is_empty());
     }
 

@@ -73,7 +73,9 @@ pub(super) fn infer_version(request: &CallRequest, entry: &BuiltinCatalogEntry) 
 }
 
 pub(super) fn computer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    use crate::catalog::inference::{finish_fixed_outputs, default_double_scalar, known_invalid_text_scalar, literal_text};
+    use crate::catalog::inference::{
+        default_double_scalar, finish_fixed_outputs, known_invalid_text_scalar, literal_text,
+    };
     let mut text = ValueFact::unknown(DynamicReason::RuntimeValue);
     text.kind = ValueKindFact::Character;
     text.residency = ResidencyFact::Host;
@@ -81,9 +83,20 @@ pub(super) fn computer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Ca
     let outputs = if request.arguments.is_empty() {
         vec![text.clone(), default_double_scalar(), text]
     } else {
-        if request.arguments.len() != 1 || known_invalid_text_scalar(&request.arguments[0])
-            || request.literals.literal_args.first().and_then(literal_text).is_some_and(|s| !s.eq_ignore_ascii_case("arch")) {
-            diagnostics.push(argument_error("RM.COMPUTER.INVALID_INPUT", "expected 'arch'", 0));
+        if request.arguments.len() != 1
+            || known_invalid_text_scalar(&request.arguments[0])
+            || request
+                .literals
+                .literal_args
+                .first()
+                .and_then(literal_text)
+                .is_some_and(|s| !s.eq_ignore_ascii_case("arch"))
+        {
+            diagnostics.push(argument_error(
+                "RM.COMPUTER.INVALID_INPUT",
+                "expected 'arch'",
+                0,
+            ));
         }
         vec![text]
     };

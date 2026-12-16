@@ -296,9 +296,21 @@ const LASTWARN_FIELDS: &[BuiltinParamDescriptor] = &[
 
 pub(super) const LASTWARN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
-        BuiltinSignatureDescriptor { label: "[msg,id] = lastwarn()", inputs: &[], outputs: LASTWARN_FIELDS },
-        BuiltinSignatureDescriptor { label: "[msg,id] = lastwarn(message)", inputs: &WARNING_INPUTS_MESSAGE, outputs: LASTWARN_FIELDS },
-        BuiltinSignatureDescriptor { label: "[msg,id] = lastwarn(message,identifier)", inputs: LASTWARN_FIELDS, outputs: LASTWARN_FIELDS },
+        BuiltinSignatureDescriptor {
+            label: "[msg,id] = lastwarn()",
+            inputs: &[],
+            outputs: LASTWARN_FIELDS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[msg,id] = lastwarn(message)",
+            inputs: &WARNING_INPUTS_MESSAGE,
+            outputs: LASTWARN_FIELDS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[msg,id] = lastwarn(message,identifier)",
+            inputs: LASTWARN_FIELDS,
+            outputs: LASTWARN_FIELDS,
+        },
     ],
     output_mode: BuiltinOutputMode::ByRequestedOutputCount,
     errors: &[WARNING_ERROR_INVALID_INPUT],

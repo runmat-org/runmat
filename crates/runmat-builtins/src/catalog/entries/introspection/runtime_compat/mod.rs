@@ -1,10 +1,10 @@
 use crate::*;
 mod contract;
-mod inference;
-mod release;
 mod documentation_isdeployed;
 mod documentation_ver_less_than;
 mod documentation_version;
+mod inference;
+mod release;
 #[cfg(test)]
 mod tests;
 pub use contract::*;
@@ -182,7 +182,12 @@ macro_rules! platform_predicate {
 }
 platform_predicate!(ISPC, "ispc", "ISPC", "Return true on Windows.");
 platform_predicate!(ISMAC, "ismac", "ISMAC", "Return true on macOS.");
-platform_predicate!(ISUNIX, "isunix", "ISUNIX", "Return true on Unix systems, including Linux and macOS.");
+platform_predicate!(
+    ISUNIX,
+    "isunix",
+    "ISUNIX",
+    "Return true on Unix systems, including Linux and macOS."
+);
 
 const COMPUTER: BuiltinCatalogEntry = BuiltinCatalogEntry {
     identity: BuiltinCatalogIdentity { name: "computer" },
@@ -218,7 +223,11 @@ const COMPUTER: BuiltinCatalogEntry = BuiltinCatalogEntry {
 };
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
-    &ISDEPLOYED_CATALOG_ENTRY, &ISPC, &ISMAC, &ISUNIX, &COMPUTER,
+    &ISDEPLOYED_CATALOG_ENTRY,
+    &ISPC,
+    &ISMAC,
+    &ISUNIX,
+    &COMPUTER,
     &VER_LESS_THAN_CATALOG_ENTRY,
     &VERSION_CATALOG_ENTRY,
     &MATLAB_RELEASE_CATALOG_ENTRY,
