@@ -143,6 +143,11 @@ pub fn lookup_enumeration_value(
             Value::Num(n) => members
                 .into_iter()
                 .find(|name| crate::class_registry::enumeration_number(class, name) == Some(*n)),
+            Value::Int(n) => n.to_exact_f64().and_then(|number| {
+                members.into_iter().find(|name| {
+                    crate::class_registry::enumeration_number(class, name) == Some(number)
+                })
+            }),
             _ => crate::builtins::common::validation::value_text_scalar_string(input),
         }
         .ok_or_else(|| {

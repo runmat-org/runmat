@@ -4004,6 +4004,9 @@ end
 assert(caught);
 assert(double(Level.Low) == -3 && double(Level.High) == 8);
 assert(Level(8) == Level.High);
+assert(isequal(int32(Level.Low), int32(-3)));
+assert(Level(int32(8)) == Level.High);
+complete = true;
 "#,
     )
     .expect("write script source");
@@ -4013,6 +4016,12 @@ assert(Level(8) == Level.High);
     let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
         .expect("execute script");
 
+    assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "complete",
+        &runmat_value::Value::Bool(true)
+    ));
     assert!(outcome_has_named_upsert(
         &outcome,
         "cls",

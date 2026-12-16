@@ -57,6 +57,19 @@ pub(crate) use meta_class::{meta_class_property, META_CLASS_SCALAR_PROPERTIES};
 #[path = "resolve/static.rs"]
 mod static_member;
 pub(crate) use static_member::{enumeration_member_name, enumeration_value_in, CLASS_EMPTY_METHOD};
+
+pub(crate) fn numeric_enumeration_operand(value: Value) -> Value {
+    match &value {
+        Value::Object(object) => enumeration_member_name(object)
+            .and_then(|member| {
+                crate::class_registry::enumeration_number(object.class_name(), member)
+            })
+            .map(Value::Num)
+            .unwrap_or(value),
+        _ => value,
+    }
+}
+
 pub use static_member::{load_static_member, lookup_enumeration_value};
 #[path = "resolve/member_scope.rs"]
 mod member_scope;
