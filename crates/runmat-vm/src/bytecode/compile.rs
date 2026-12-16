@@ -6928,7 +6928,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn scalar_cell_contents_read_uses_validated_single_value_subscript_path() {
-        let ast = runmat_parser::parse("c = {7}; x = c{:};").expect("parse");
+        let ast = runmat_parser::parse("c = {7,8}; x = c{:};").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6938,7 +6938,7 @@ y = x^[1 2; 3 4];\n",
             instruction,
             Instr::ReadSubscriptPath {
                 steps,
-                selection: runmat_types::SequenceUse::RequireSingle,
+                selection: runmat_types::SequenceUse::SelectPrefix { count: 1 },
                 context: runmat_types::ObjectIndexingContext::Expression,
                 to_sequence_register: false,
             } if matches!(steps.as_slice(),
@@ -6977,7 +6977,7 @@ y = x^[1 2; 3 4];\n",
                 .iter_mut()
                 .flat_map(|block| &mut block.statements)
                 .find_map(|statement| match &mut statement.kind {
-                    MirStmtKind::Assign {
+                    MirStmtKind::MultiAssign {
                         value: MirRvalue::Index { indexing, .. },
                         ..
                     } if indexing.kind == runmat_hir::IndexKind::Brace

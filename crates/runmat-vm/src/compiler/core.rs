@@ -1691,7 +1691,21 @@ impl Compiler {
                 if indexing.kind == IndexKind::Brace
                     && matches!(indexing.result_context, IndexResultContext::ReadCommaList) =>
             {
-                self.compile_mir_cell_expand_for_multi_assign(base, indexing, output_count)?
+                if output_count == 1 {
+                    // Select one value without changing an indexing operation into
+                    // argument expansion. Preserve object subsref and selector errors.
+                    self.compile_subscript_chain(
+                        &runmat_mir::MirSubscriptChain {
+                            root: base.clone(),
+                            steps: vec![runmat_mir::MirSubscriptStep::Index(indexing.clone())],
+                            sequence_use: runmat_types::SequenceUse::SelectPrefix { count: 1 },
+                            context: runmat_types::ObjectIndexingContext::Expression,
+                        },
+                        None,
+                    )?;
+                } else {
+                    self.compile_mir_cell_expand_for_multi_assign(base, indexing, output_count)?;
+                }
             }
             _ => self.compile_mir_rvalue(value)?,
         }
