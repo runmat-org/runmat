@@ -1,0 +1,25 @@
+{
+ "schema_version": 1,
+ "name": "conservation-075-ledger",
+ "source_revision": "1465ab15a1",
+ "previous_accepted_revision": "09464a2f6d",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/core/simulation/ledger.json",
+  "crates/runmat-analysis/language/simulation/guides/run-a-study-on-a-step-file.md",
+  "crates/runmat-analysis/language/simulation/ledger.json"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "1465ab15a1",
+   "host": "local (python, no build)",
+   "method": "git diff 09464a2f6d 1465ab15a1 over the policy input roots: 3 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-075-ledger",
+   "revision": "1465ab15a1",
+   "result": "09464a2f6d..1465ab15a1. Release review fixes: Design's a725a8ba3b (one Preview statement for fluid_volume in the STEP study guide, resynced crate docs copy) and 1465ab15a1 (the ledger's claim sources as neutral internal:<document>#<line> locators instead of internal planning paths, SIM-17 reworded from 'Apache 2.0 open source' to BSL 1.1 with Apache 2.0 three years after each release, crate copies resynced). Documentation and claim metadata only: claim sources and capability text are carried into scope reports and never read by assembly, meshing, solvers or study outputs, so the fresh 4051f3aa43 measurements stand. Checked: sync-analysis-crate-docs.py --check, docs-lint 0 errors."
+  }
+ ],
+ "review": "09464a2f6d..1465ab15a1. Release review fixes: Design's a725a8ba3b (one Preview statement for fluid_volume in the STEP study guide, resynced crate docs copy) and 1465ab15a1 (the ledger's claim sources as neutral internal:<document>#<line> locators instead of internal planning paths, SIM-17 reworded from 'Apache 2.0 open source' to BSL 1.1 with Apache 2.0 three years after each release, crate copies resynced). Documentation and claim metadata only: claim sources and capability text are carried into scope reports and never read by assembly, meshing, solvers or study outputs, so the fresh 4051f3aa43 measurements stand. Checked: sync-analysis-crate-docs.py --check, docs-lint 0 errors."
+}
