@@ -92,6 +92,32 @@ fn coupled_linearization_is_the_derivative_of_the_flux_following_residual() {
         }
     }
     let action = linear_action(&p, &frozen, &u, &pv, &base_residual, &base_flux, &x).unwrap();
+    // The assembled momentum block, J plus the velocity part of the flux Newton term, is the
+    // operator's momentum rows on a velocity-only increment.
+    let mut velocity_only = x.clone();
+    velocity_only[3 * n..].fill(0.0);
+    let rows = linear_action(
+        &p,
+        &frozen,
+        &u,
+        &pv,
+        &base_residual,
+        &base_flux,
+        &velocity_only,
+    )
+    .unwrap();
+    let mut block = super::super::jacobian::convection_newton(&p, &frozen.upwind).unwrap();
+    block.add(&frozen.jacobian);
+    let mut assembled = vec![0.0; 3 * n];
+    block
+        .view(&p.momentum_jacobian)
+        .spmv(&velocity_only[..3 * n], &mut assembled);
+    let rows_norm = rows[..3 * n].iter().fold(0.0f64, |s, v| s.hypot(*v));
+    let block_error = distance(&assembled, &rows[..3 * n]) / rows_norm;
+    assert!(
+        block_error < 1e-10,
+        "assembled momentum block error {block_error:e}"
+    );
     // The flux-following momentum rows are bilinear in the velocity and the flux, so a central
     // difference is exact up to rounding once no face flux changes sign within ±ε.
     let epsilon = 1e-6;

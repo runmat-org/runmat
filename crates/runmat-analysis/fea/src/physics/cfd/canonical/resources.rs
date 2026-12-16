@@ -328,7 +328,8 @@ impl CanonicalFluidReservation {
         // - segregated: one scalar GMRES solve at a time with one preconditioner (ILU(0) for a
         //   momentum component, AMG for the pressure correction), each within the envelope;
         // - coupled: the coupled momentum block (the two-ring pattern, at most 41 cells per row
-        //   for tetrahedra, its 3 × 3-block values and the linear reconstruction terms), one
+        //   for tetrahedra, its 3 × 3-block values and the linear reconstruction terms), the
+        //   step's momentum block and its partitioned ILUT, one
         //   AMG hierarchy per velocity component and one for pressure (each within the
         //   per-system envelope), and flexible GMRES on 4n unknowns: the Arnoldi basis keeps
         //   r + 1 vectors and the preconditioned basis r more, each 4n values.
@@ -338,8 +339,41 @@ impl CanonicalFluidReservation {
             Some(columns) => columns,
             None => mul(n, 41)?,
         };
+        // The step's momentum block (J plus the flux Newton term and the shift) holds one more
+        // value per entry. Its partitioned ILUT keeps per row at most the row's entries plus
+        // 2·fill + 1, over at most MOMENTUM_OVERLAP_ROWS_FACTOR times the rows (index and value
+        // per entry, two level schedules per row); while the factors are built, each
+        // subdomain's matrix and its reordered copy coexist with them.
+        let block_entries = mul(block_columns, 9)?;
+        let factor_rows = mul(
+            mul(n, 3)?,
+            super::linear::MOMENTUM_OVERLAP_ROWS_FACTOR as u64,
+        )?;
+        let factor_entries = add(
+            mul(
+                block_entries,
+                super::linear::MOMENTUM_OVERLAP_ROWS_FACTOR as u64,
+            )?,
+            mul(
+                factor_rows,
+                2 * super::linear::MOMENTUM_ILUT.fill as u64 + 1,
+            )?,
+        )?;
+        let momentum_factor = add(
+            add(mul(factor_entries, 16)?, mul(factor_rows, 4 * 8)?)?,
+            mul(
+                mul(
+                    block_entries,
+                    super::linear::MOMENTUM_OVERLAP_ROWS_FACTOR as u64,
+                )?,
+                2 * 16,
+            )?,
+        )?;
         let coupled_workspace = add(
-            add(mul(block_columns, 9 * (8 + 8 + 8) + 8)?, mul(n, 5 * 216)?)?,
+            add(
+                add(mul(block_columns, 9 * (8 + 8 + 8) + 8)?, mul(n, 5 * 216)?)?,
+                add(mul(block_entries, 8)?, momentum_factor)?,
+            )?,
             add(mul(ilu.resident_bytes_upper_bound, 4)?, coupled_basis)?,
         )?;
         let segregated_workspace = add(

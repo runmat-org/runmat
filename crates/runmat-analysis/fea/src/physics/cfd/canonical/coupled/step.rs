@@ -10,14 +10,14 @@ use super::super::{
 use super::continuation::{self, Forcing, Measure, PseudoTime, Stagnation, Verdict};
 use super::simple::{
     convection_dominated, pressure_schur, skew_fraction, ComponentPreconditioner, InnerSolve,
-    MomentumFactors, ShiftedMomentum, SimplePreconditioner,
+    MomentumPreconditioner, SimplePreconditioner,
 };
 use super::{face_flux, face_flux_with, freeze, linear_action, residual, split, Frozen};
 use crate::solve::shared_sparse::{ambient_plan, control, with_plan, CsrArrays};
 use runmat_sparse_solvers::{
     krylov::{GmresWorkspace, KrylovReport, PreconditionerSide},
     operator::FnOperator,
-    precond::{Amg, AmgOptions, Ilu0},
+    precond::{Amg, AmgOptions},
     SolverError,
 };
 
@@ -117,28 +117,29 @@ fn linear_step(
     let pressure_arrays = CsrArrays::of(&laplacian);
     let planned = PreconditionerEnvelope::for_counts(n as u64, p.reservation.sparse_entries)
         .ok_or(Error::Resource("planned preconditioner envelope"))?;
-    let jacobian = frozen.jacobian.view(&p.momentum_jacobian);
+    // The momentum block of the step: J plus the velocity part of the flux Newton term plus
+    // the pseudo-time shift.
+    let mut momentum_block = super::super::jacobian::convection_newton(p, &frozen.upwind)?;
+    momentum_block.add(&frozen.jacobian);
+    momentum_block.add_diagonal(&p.momentum_jacobian, shift)?;
+    let momentum = momentum_block.view(&p.momentum_jacobian);
     let solved = with_plan(ambient_plan(), || {
         let pressure_view = pressure_arrays.view();
-        let momentum = ShiftedMomentum { jacobian, shift };
-        // The momentum predictor's preconditioner: per velocity component, the implicit
-        // operator's smoothed-aggregation AMG (a weak strength threshold keeps the thin-cell
-        // couplings of graded meshes in the aggregates) or, where convection dominates, its
-        // ILU(0).
-        let component = |k: usize| {
-            if convective {
-                return Ok::<_, SolverError>(MomentumFactors::Ilu(Ilu0::new(
-                    blocks[k].view(),
-                    false,
-                )?));
-            }
-            let amg = Amg::new(blocks[k].view(), momentum_amg_options(), control())?;
-            within_admission(&amg, &planned)?;
-            Ok(MomentumFactors::Amg(amg))
-        };
-        let momentum_preconditioner = ComponentPreconditioner {
-            n,
-            factors: [component(0)?, component(1)?, component(2)?],
+        let momentum_preconditioner = if convective {
+            MomentumPreconditioner::Block(linear::convective_momentum_preconditioner(momentum)?)
+        } else {
+            // Per velocity component, the implicit operator's smoothed-aggregation AMG (a weak
+            // strength threshold keeps the thin-cell couplings of graded meshes in the
+            // aggregates).
+            let component = |k: usize| {
+                let amg = Amg::new(blocks[k].view(), momentum_amg_options(), control())?;
+                within_admission(&amg, &planned)?;
+                Ok::<_, SolverError>(amg)
+            };
+            MomentumPreconditioner::Components(ComponentPreconditioner {
+                n,
+                factors: [component(0)?, component(1)?, component(2)?],
+            })
         };
         let amg = Amg::new(pressure_view, AmgOptions::default(), control())?;
         within_admission(&amg, &planned)?;

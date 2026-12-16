@@ -84,55 +84,32 @@ pub(super) fn pressure_schur(
 pub(super) trait LinearOperatorView: runmat_sparse_solvers::LinearOperator<f64> {}
 impl<T: runmat_sparse_solvers::LinearOperator<f64>> LinearOperatorView for T {}
 
-/// The momentum block of the linear step, `J + diag(s)` on every velocity component: the
-/// assembled Jacobian plus the pseudo-time shift `s` of each cell.
-pub(super) struct ShiftedMomentum<'a> {
-    pub jacobian: CsrRef<'a, f64>,
-    pub shift: &'a [f64],
+/// The momentum predictor's preconditioner. A diffusion-dominated block takes, per velocity
+/// component, the implicit operator's smoothed-aggregation AMG with its Chebyshev smoother.
+/// A convection-dominated block has a strongly complex spectrum, where the Chebyshev
+/// polynomial for a real interval amplifies error; it takes the shared crate's partitioned
+/// ILUT of the whole momentum block instead (see [`linear::convective_momentum_preconditioner`]
+/// and [`convection_dominated`]).
+pub(super) enum MomentumPreconditioner {
+    Components(ComponentPreconditioner<runmat_sparse_solvers::precond::Amg>),
+    Block(runmat_sparse_solvers::precond::AdditiveSchwarz<f64>),
 }
 
-impl runmat_sparse_solvers::LinearOperator<f64> for ShiftedMomentum<'_> {
-    fn nrows(&self) -> usize {
-        self.jacobian.nrows()
-    }
-    fn ncols(&self) -> usize {
-        self.jacobian.ncols()
-    }
-    fn apply(&self, x: &[f64], y: &mut [f64]) -> SolverResult<()> {
-        self.jacobian.spmv(x, y);
-        let n = self.shift.len();
-        if self.shift.iter().any(|s| *s != 0.0) {
-            for (y, x) in y.chunks_mut(n).zip(x.chunks(n)) {
-                for ((y, x), s) in y.iter_mut().zip(x).zip(self.shift) {
-                    *y += s * x;
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-/// One velocity component's preconditioner. Smoothed-aggregation AMG with its Chebyshev
-/// smoother suits a diffusion-dominated block; a convection-dominated block has a strongly
-/// complex spectrum, where the Chebyshev polynomial for a real interval amplifies error, so
-/// ILU(0) takes its place (see [`convection_dominated`]).
-pub(super) enum MomentumFactors {
-    Amg(runmat_sparse_solvers::precond::Amg),
-    Ilu(runmat_sparse_solvers::precond::Ilu0<f64>),
-}
-
-impl Preconditioner<f64> for MomentumFactors {
+impl Preconditioner<f64> for MomentumPreconditioner {
     fn apply(&self, r: &[f64], z: &mut [f64]) -> SolverResult<()> {
         match self {
-            Self::Amg(amg) => amg.apply(r, z),
-            Self::Ilu(ilu) => ilu.apply(r, z),
+            Self::Components(components) => components.apply(r, z),
+            Self::Block(block) => block.apply(r, z),
         }
     }
     fn label(&self) -> &'static str {
         match self {
-            Self::Amg(_) => "amg",
-            Self::Ilu(_) => "ilu0",
+            Self::Components(_) => "component-amg",
+            Self::Block(_) => "partitioned-ilut",
         }
+    }
+    fn is_symmetric_positive_definite(&self) -> bool {
+        false
     }
 }
 
@@ -163,9 +140,10 @@ pub(super) fn skew_fraction(a: &CsrRef<'_, f64>) -> f64 {
     }
 }
 
-/// Skew fraction above which a momentum block counts as convection-dominated and takes ILU(0)
-/// factors instead of AMG. Measured on the uniform-inlet square duct (11 520 cells, ISO VG 46)
-/// from the second Picard step on: at 0.02 m/s (skew 0.08) and 0.06 m/s (skew 0.21) the AMG
+/// Skew fraction above which a momentum block counts as convection-dominated and takes the
+/// partitioned ILUT instead of AMG. The limit was set comparing AMG with the ILU(0) the
+/// partitioned ILUT replaced, on the uniform-inlet square duct (11 520 cells, ISO VG 46) from
+/// the second Picard step on: at 0.02 m/s (skew 0.08) and 0.06 m/s (skew 0.21) the AMG
 /// step converges, and ILU(0) needs the same FGMRES iterations at 0.06 m/s; at 0.1 m/s and
 /// above every inner AMG solve exhausts its iterations and the coupled FGMRES stagnates (at
 /// 0.2122 m/s, relative residual 0.98 after 1 000 iterations), while ILU(0) converges in 10

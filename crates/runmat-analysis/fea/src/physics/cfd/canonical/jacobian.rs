@@ -101,6 +101,96 @@ pub(super) struct MomentumJacobian {
     values: Vec<f64>,
 }
 
+impl MomentumJacobian {
+    /// Add `shift[c]` to the diagonal of cell `c`'s row on every velocity component.
+    pub(super) fn add_diagonal(
+        &mut self,
+        pattern: &MomentumJacobianPattern,
+        shift: &[f64],
+    ) -> Result<(), Error> {
+        for (c, s) in shift.iter().enumerate() {
+            if *s != 0.0 {
+                for k in 0..3 {
+                    self.values[pattern.position(k, c, k, c)?] += s;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Add `other`'s values entry by entry (both on the problem's pattern).
+    pub(super) fn add(&mut self, other: &MomentumJacobian) {
+        for (v, o) in self.values.iter_mut().zip(&other.values) {
+            *v += o;
+        }
+    }
+}
+
+/// Velocity part of the flux Newton term `ρ u_f δq_f` of the convection linearization, on the
+/// momentum pattern: `∂q_f/∂u` of the face flux's interpolated velocity trace, times the
+/// frozen upwind face velocity `u_f`. Added to `J`, it gives the coupled step's momentum block
+/// (its pressure part stays in the matrix-free operator). Velocity and symmetry faces carry a
+/// fixed flux and add nothing.
+pub(super) fn convection_newton(
+    p: &CanonicalFluidProblem<'_>,
+    upwind: &[V],
+) -> Result<MomentumJacobian, Error> {
+    let pattern = &p.momentum_jacobian;
+    let mut values = vec![0.0; pattern.col_idx.len()];
+    let mut derivative: Vec<(usize, V)> = Vec::new();
+    for (i, f) in p.topology.faces.iter().enumerate() {
+        let sources = match (f.neighbor, &p.boundaries[i]) {
+            (Some(other), _) => {
+                let (_, _, w) = face_geometry(p, f)?;
+                [(f.owner, w), (other, 1.0 - w)]
+            }
+            (None, FaceBoundary::PressureOutlet { .. }) => [(f.owner, 1.0), (f.owner, 0.0)],
+            _ => continue,
+        };
+        let force = scale(upwind[i], p.density);
+        if force.iter().all(|v| *v == 0.0) {
+            continue;
+        }
+        let area = f.owner_area_vector_m2;
+        derivative.clear();
+        let mut put = |m: usize, d: V| match derivative.iter_mut().find(|(cell, _)| *cell == m) {
+            Some((_, existing)) => *existing = add(*existing, d),
+            None => derivative.push((m, d)),
+        };
+        for (cell, lambda) in sources {
+            if lambda == 0.0 {
+                continue;
+            }
+            // trace_k = u_k(cell) + Σ_d (∂u_k/∂x_d)(cell) (x_f − x_cell)_d, and q = trace · A.
+            put(cell, scale(area, lambda));
+            let d = sub(f.centroid_m, p.topology.cells[cell].centroid_m);
+            for (m, term) in &pattern.gradient[cell] {
+                put(
+                    *m,
+                    std::array::from_fn(|j| {
+                        lambda * (0..3).map(|k| area[k] * dot(term[k][j], d)).sum::<f64>()
+                    }),
+                );
+            }
+        }
+        for (m, dq) in &derivative {
+            for k in 0..3 {
+                for j in 0..3 {
+                    let v = force[k] * dq[j];
+                    values[pattern.position(k, f.owner, j, *m)?] += v;
+                    if let Some(other) = f.neighbor {
+                        values[pattern.position(k, other, j, *m)?] -= v;
+                    }
+                }
+            }
+        }
+    }
+    if values.iter().any(|v| !v.is_finite()) {
+        return Err(Error::Invalid("nonfinite convection Newton block"));
+    }
+    Ok(MomentumJacobian { values })
+}
+
 /// One velocity component's preconditioning operator as an owned n × n CSR matrix.
 pub(super) struct ComponentBlock {
     n: usize,
