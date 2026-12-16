@@ -111,6 +111,7 @@ pub(crate) async fn execute_script_with_graphics(
         anyhow::bail!("--function requires remote execution of a MATLAB source file");
     }
     if script.as_path() == Path::new("-") {
+        validate_local_script_arguments(&args)?;
         if !matches!(execution.resolve()?, ExecutionTarget::Local) {
             anyhow::bail!("remote execution requires a project-owned source file, not stdin");
         }
@@ -164,9 +165,8 @@ pub(crate) async fn execute_script_with_graphics(
         .await;
     }
 
-    validate_local_script_arguments(&args)?;
-
     if let Some(path) = &emit_bytecode_path {
+        validate_local_script_arguments(&args)?;
         let content = fs::read_to_string(&script)
             .with_context(|| format!("Failed to read script file: {script:?}"))?;
         let project = crate::commands::package::resolve_for_source(&script, cli).await?;
@@ -188,6 +188,7 @@ pub(crate) async fn execute_script_with_graphics(
             config,
             graphics,
             RuntimeStartupMode::Standard,
+            Some(args),
         )
     })
     .await
@@ -223,6 +224,7 @@ pub(crate) async fn execute_stdin_script_with_graphics(
             config,
             graphics,
             RuntimeStartupMode::Standard,
+            None,
         )
     })
     .await
@@ -246,6 +248,7 @@ pub(crate) async fn execute_batch_statement(
             config,
             graphics,
             RuntimeStartupMode::Batch,
+            None,
         )
     })
     .await
@@ -306,6 +309,7 @@ pub(crate) async fn execute_script_contents(
             config,
             &runmat_core::SessionGraphicsHost::Unavailable,
             RuntimeStartupMode::Standard,
+            None,
         )
     })
     .await
@@ -318,6 +322,7 @@ async fn execute_script_request(
     config: &RunMatRuntimeConfig,
     graphics: &runmat_core::SessionGraphicsHost,
     startup_mode: RuntimeStartupMode,
+    file_arguments: Option<Vec<String>>,
 ) -> Result<()> {
     let enable_jit = config.jit.enabled;
     let mut engine = create_session_with_startup(
@@ -359,7 +364,10 @@ async fn execute_script_request(
         let execute = async {
             match startup_mode {
                 RuntimeStartupMode::Batch => engine.execute_batch_request(request).await,
-                RuntimeStartupMode::Standard => engine.execute_request(request).await,
+                RuntimeStartupMode::Standard => match file_arguments {
+                    Some(args) => engine.execute_file_command(request, args).await,
+                    None => engine.execute_request(request).await,
+                },
             }
         };
         local_tasks.drive_until(drive_with_graphics_callbacks(callbacks, execute))
