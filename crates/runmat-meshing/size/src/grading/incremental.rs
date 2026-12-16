@@ -201,7 +201,7 @@ fn invalidate_unsupported<Key: Copy + Ord>(
     changed: impl IntoIterator<Item = Key>,
     is_cancelled: &mut impl FnMut() -> bool,
     neighbor_reads: &mut usize,
-) -> Result<(BTreeSet<Key>, Vec<(Key, f64)>), MetricCapUpdateError> {
+) -> Result<Invalidation<Key>, MetricCapUpdateError> {
     let changed = changed.into_iter().collect::<Vec<_>>();
     let mut invalidated = BTreeSet::new();
     let mut pending = BinaryHeap::new();
@@ -321,6 +321,9 @@ fn queue_dependents<Key: Copy + Ord>(
     }
     Ok(true)
 }
+
+/// The invalidated vertices, and the retained changed vertices that kept their caps.
+type Invalidation<Key> = (BTreeSet<Key>, Vec<(Key, f64)>);
 
 fn valid(cap: f64) -> Result<(), MetricContractError> {
     if cap.is_finite() && cap > 0.0 {
