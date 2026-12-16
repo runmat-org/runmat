@@ -459,6 +459,28 @@ impl RuntimeContext {
         )
     }
 
+    /// A standalone command can elect to handle exit after session cleanup.
+    /// Embedded sessions never terminate the host process.
+    pub fn enable_command_exit(&self) {
+        self.state.allow_exit.set(true);
+    }
+
+    pub fn request_command_exit(&self, status: u8) -> bool {
+        if !self.state.allow_exit.get() {
+            return false;
+        }
+        self.state.exit_status.set(Some(status));
+        true
+    }
+
+    pub fn command_exit_pending(&self) -> bool {
+        self.state.exit_status.get().is_some()
+    }
+
+    pub fn take_command_exit(&self) -> Option<u8> {
+        self.state.exit_status.take()
+    }
+
     pub fn startup_mode(&self) -> RuntimeStartupMode {
         self.state.startup_mode
     }

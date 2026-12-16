@@ -45,6 +45,8 @@ pub use source_evaluation::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum VmIntrinsicBuiltin {
+    Exit,
+    Quit,
     Nargin,
     Nargout,
 }
@@ -175,6 +177,8 @@ pub fn check_dynamic_workspace_source_policy(
 impl VmIntrinsicBuiltin {
     fn classify(name: &str) -> Option<Self> {
         match name {
+            "exit" => Some(Self::Exit),
+            "quit" => Some(Self::Quit),
             runmat_hir::NARGIN_BUILTIN_NAME => Some(Self::Nargin),
             runmat_hir::NARGOUT_BUILTIN_NAME => Some(Self::Nargout),
             _ => None,
@@ -183,6 +187,8 @@ impl VmIntrinsicBuiltin {
 
     fn name(self) -> &'static str {
         match self {
+            Self::Exit => "exit",
+            Self::Quit => "quit",
             Self::Nargin => runmat_hir::NARGIN_BUILTIN_NAME,
             Self::Nargout => runmat_hir::NARGOUT_BUILTIN_NAME,
         }
@@ -228,6 +234,7 @@ fn validate_intrinsic_arg_count(
 }
 
 pub fn vm_intrinsic_builtin(
+    runtime: &runmat_runtime::context::RuntimeContext,
     stack: &mut crate::interpreter::stack::InterpreterStack,
     name: &str,
     arg_count: usize,
@@ -242,6 +249,31 @@ pub fn vm_intrinsic_builtin(
     };
     let args = collect_call_args(stack, arg_count)?;
     match intrinsic {
+        VmIntrinsicBuiltin::Exit | VmIntrinsicBuiltin::Quit => {
+            let invalid = || {
+                mex(
+                    "InvalidExitStatus",
+                    "Exit status must be an integer between 0 and 255.",
+                )
+            };
+            let status = match args.as_slice() {
+                [] => 0.0,
+                [Value::Num(value)] => *value,
+                [Value::Int(value)] => value.to_f64(),
+                [_] => return Err(invalid()),
+                _ => return Err(mex("TooManyInputs", "Expected at most one exit status.")),
+            };
+            if !(0.0..=255.0).contains(&status) || status.fract() != 0.0 {
+                return Err(invalid());
+            }
+            if !runtime.request_command_exit(status as u8) {
+                return Err(mex(
+                    "ExitUnavailable",
+                    "This host does not accept exit requests.",
+                ));
+            }
+            Err(mex("CommandExit", "Command exit requested."))
+        }
         // nargin(fun) / nargout(fun): the declared count of another function.
         VmIntrinsicBuiltin::Nargin | VmIntrinsicBuiltin::Nargout if args.len() == 1 => {
             let side = if intrinsic == VmIntrinsicBuiltin::Nargin {

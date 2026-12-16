@@ -353,6 +353,7 @@ pub async fn handle_builtin_call_multi(
     debug::trace_call_builtin(runtime, pc, name, arg_count, stack);
     if call_builtins::is_vm_intrinsic_builtin(name) {
         let result = call_builtins::vm_intrinsic_builtin(
+            runtime,
             stack,
             name,
             arg_count,
