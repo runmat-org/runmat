@@ -132,6 +132,9 @@ async fn disp_builtin(
             record_console_line(ConsoleStream::Stdout, lines?.join("\n"))?;
             return Ok(empty_return_value());
         }
+        if super::display::try_custom_display_hook(&value, &runtime).await? {
+            return Ok(empty_return_value());
+        }
         if let Some(lines) = default_object_display_lines(&runtime, &value).await {
             record_console_line(ConsoleStream::Stdout, lines?.join("\n"))?;
             return Ok(empty_return_value());
