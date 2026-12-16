@@ -206,74 +206,60 @@ pub const VERIFY_TRUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     BuiltinAsyncBehavior::MaySuspend,
 );
 
-pub const VERIFY_SIZE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "verifySize(testCase, actual, expected, diagnostic...)",
-        inputs: EQUAL_INPUTS,
-        outputs: EMPTY_OUTPUT,
-    }],
-    output_mode: BuiltinOutputMode::Fixed,
-    completion_policy: BuiltinCompletionPolicy::MethodOnly,
-    errors: &[RECEIVER_ERROR, VERIFICATION_ERROR],
-};
-pub const VERIFY_SIZE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
-    "matlab.unittest.TestCase.verifySize",
-    documentation::VERIFY_SIZE,
-    &VERIFY_SIZE_DESCRIPTOR,
-    inference::verify_equal,
-    BuiltinAsyncBehavior::MaySuspend,
-);
 
-pub const VERIFY_CLASS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "verifyClass(testCase, actual, expected, diagnostic...)",
-        inputs: EQUAL_INPUTS,
-        outputs: EMPTY_OUTPUT,
-    }],
-    output_mode: BuiltinOutputMode::Fixed,
-    completion_policy: BuiltinCompletionPolicy::MethodOnly,
-    errors: &[RECEIVER_ERROR, VERIFICATION_ERROR],
-};
-pub const VERIFY_CLASS_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
-    "matlab.unittest.TestCase.verifyClass",
-    documentation::VERIFY_CLASS,
-    &VERIFY_CLASS_DESCRIPTOR,
-    inference::verify_equal,
-    BuiltinAsyncBehavior::MaySuspend,
-);
-
-pub const VERIFY_ERROR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "verifyError(testCase, actual, expected, diagnostic...)",
-        inputs: EQUAL_INPUTS,
-        outputs: EMPTY_OUTPUT,
-    }],
-    output_mode: BuiltinOutputMode::Fixed,
-    completion_policy: BuiltinCompletionPolicy::MethodOnly,
-    errors: &[RECEIVER_ERROR, VERIFICATION_ERROR],
-};
-pub const VERIFY_ERROR_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
-    "matlab.unittest.TestCase.verifyError",
-    documentation::VERIFY_ERROR,
-    &VERIFY_ERROR_DESCRIPTOR,
-    inference::verify_equal,
-    BuiltinAsyncBehavior::MaySuspend,
-);
-
-pub const VERIFY_WARNING_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "verifyWarning(testCase, actual, expected, diagnostic...)",
-        inputs: EQUAL_INPUTS,
-        outputs: EMPTY_OUTPUT,
-    }],
-    output_mode: BuiltinOutputMode::Fixed,
-    completion_policy: BuiltinCompletionPolicy::MethodOnly,
-    errors: &[RECEIVER_ERROR, VERIFICATION_ERROR],
-};
-pub const VERIFY_WARNING_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
-    "matlab.unittest.TestCase.verifyWarning",
-    documentation::VERIFY_WARNING,
-    &VERIFY_WARNING_DESCRIPTOR,
-    inference::verify_equal,
-    BuiltinAsyncBehavior::MaySuspend,
-);
+macro_rules! qualification {
+    ($entry:ident, $name:literal, $summary:literal, $arguments:literal, $inputs:expr, $infer:expr, $error:expr) => {
+        pub const $entry: BuiltinCatalogEntry = entry(
+            concat!("matlab.unittest.TestCase.", $name),
+            BuiltinDocumentation {
+                authority: BuiltinDocumentationAuthority::Catalog,
+                title: Some(concat!("matlab.unittest.TestCase.", $name)),
+                slug: Some(concat!("matlab.unittest.TestCase.", $name)),
+                summary: $summary,
+                description: $summary,
+                keywords: &["test", "qualification"],
+                related: &["matlab.unittest.TestCase.verifyEqual"],
+                sections: &[documentation::LIFECYCLE],
+                examples: &[BuiltinExample {
+                    id: "qualification",
+                    title: $summary,
+                    program: concat!("testCase = matlab.unittest.TestCase();\nresult = ", $name, "(testCase, ", $arguments, ");"),
+                    display_output: None,
+                    compatibility: BuiltinExampleCompatibility::RunMat,
+                    harness: BuiltinExampleHarness::Portable,
+                    fixture: BuiltinExampleFixture::None,
+                    requirements: BuiltinExampleRequirements::NONE,
+                    verification: BuiltinExampleVerification::Assertions { source: "assert(isempty(result));" },
+                }],
+                example_exemption: None,
+                faqs: &[], links: &[], media: &[],
+                evidence: documentation::EVIDENCE, introduced: None,
+                status: Some(BuiltinDocumentationStatus::Partial),
+            },
+            &BuiltinDescriptor {
+                signatures: &[BuiltinSignatureDescriptor {
+                    label: concat!($name,"(testCase, ",$arguments,")"),
+                    inputs: $inputs, outputs: EMPTY_OUTPUT,
+                }],
+                output_mode: BuiltinOutputMode::Fixed,
+                completion_policy: BuiltinCompletionPolicy::MethodOnly,
+                errors: &[RECEIVER_ERROR, $error],
+            },
+            $infer,
+            BuiltinAsyncBehavior::MaySuspend,
+        );
+    }
+}
+qualification!(VERIFY_SIZE_CATALOG_ENTRY, "verifySize", "Verify the dimensions of the array.", "ones(2,3), [2 3]", EQUAL_INPUTS, inference::verify_equal, VERIFICATION_ERROR);
+qualification!(VERIFY_CLASS_CATALOG_ENTRY, "verifyClass", "Compare the exact class of the value with a class name.", "ones(2), 'double'", EQUAL_INPUTS, inference::verify_equal, VERIFICATION_ERROR);
+qualification!(VERIFY_ERROR_CATALOG_ENTRY, "verifyError", "Check the error identifier from one call to the function handle.", "@() error('Example:Bad','bad input'), 'Example:Bad'", EQUAL_INPUTS, inference::verify_equal, VERIFICATION_ERROR);
+qualification!(VERIFY_WARNING_CATALOG_ENTRY, "verifyWarning", "Check for the specified warning during one call to the function handle.", "@() warning('Example:Notice','notice'), 'Example:Notice'", EQUAL_INPUTS, inference::verify_equal, VERIFICATION_ERROR);
+qualification!(VERIFY_NUM_ELEMENTS_CATALOG_ENTRY, "verifyNumElements", "Check the number of elements in an array.", "ones(2,3), 6", EQUAL_INPUTS, inference::verify_equal, VERIFICATION_ERROR);
+qualification!(VERIFY_LENGTH_CATALOG_ENTRY, "verifyLength", "Check the longest dimension, or zero for an empty array.", "ones(2,3), 3", EQUAL_INPUTS, inference::verify_equal, VERIFICATION_ERROR);
+qualification!(VERIFY_INSTANCE_OF_CATALOG_ENTRY, "verifyInstanceOf", "Check the class of a value or an inherited class.", "ones(2), 'double'", EQUAL_INPUTS, inference::verify_equal, VERIFICATION_ERROR);
+qualification!(VERIFY_SUBSTRING_CATALOG_ENTRY, "verifySubstring", "Check whether text contains the given substring.", "'hello', 'ell'", EQUAL_INPUTS, inference::verify_equal, VERIFICATION_ERROR);
+qualification!(VERIFY_MATCHES_CATALOG_ENTRY, "verifyMatches", "Check whether text matches a regular expression.", "'abc123', '[a-z]+[0-9]+'", EQUAL_INPUTS, inference::verify_equal, VERIFICATION_ERROR);
+qualification!(VERIFY_GREATER_THAN_OR_EQUAL_CATALOG_ENTRY, "verifyGreaterThanOrEqual", "Verify the scalar meets the lower bound.", "3, 3", EQUAL_INPUTS, inference::verify_equal, VERIFICATION_ERROR);
+qualification!(VERIFY_LESS_THAN_OR_EQUAL_CATALOG_ENTRY, "verifyLessThanOrEqual", "Verify the scalar meets the upper bound.", "3, 3", EQUAL_INPUTS, inference::verify_equal, VERIFICATION_ERROR);
+qualification!(VERIFY_WARNING_FREE_CATALOG_ENTRY, "verifyWarningFree", "Check that a function runs without emitting warnings.", "@() disp(1)", TRUE_INPUTS, inference::verify_true, VERIFICATION_ERROR);
+qualification!(VERIFY_RETURNS_TRUE_CATALOG_ENTRY, "verifyReturnsTrue", "Check that a function returns a logical true scalar.", "@() true", TRUE_INPUTS, inference::verify_true, VERIFICATION_ERROR);

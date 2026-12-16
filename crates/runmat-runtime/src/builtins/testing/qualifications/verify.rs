@@ -224,94 +224,38 @@ async fn verify_that(
     .await
 }
 
-#[runmat_macros::runtime_builtin(
-    name = "matlab.unittest.TestCase.verifySize",
-    binding_variant = "default",
-    builtin_path = "crate::builtins::testing::qualifications::verify"
-)]
-async fn verify_size(
-    receiver: Value,
-    actual: Value,
-    expected: Value,
-    diagnostics: crate::call::BuiltinArguments,
-) -> BuiltinResult<Value> {
-    shared::qualify_binary(
-        "verifySize",
-        QualificationKind::VerificationFailed,
-        BinaryPredicate::Size,
-        receiver,
-        actual,
-        expected,
-        diagnostics,
-    )
-    .await
+
+macro_rules! binary_verification {
+    ($function:ident, $name:literal, $predicate:ident) => {
+        #[runmat_macros::runtime_builtin(name = $name, binding_variant = "default", builtin_path = "crate::builtins::testing::qualifications::verify")]
+        async fn $function(receiver: Value, actual: Value, expected: Value, diagnostics: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+            shared::qualify_binary(
+                $name.trim_start_matches("matlab.unittest.TestCase."),
+                QualificationKind::VerificationFailed,
+                BinaryPredicate::$predicate,
+                receiver, actual, expected, diagnostics,
+            ).await
+        }
+    }
+}
+binary_verification!(verify_size, "matlab.unittest.TestCase.verifySize", Size);
+binary_verification!(verify_class, "matlab.unittest.TestCase.verifyClass", Class);
+binary_verification!(verify_error, "matlab.unittest.TestCase.verifyError", Error);
+binary_verification!(verify_warning, "matlab.unittest.TestCase.verifyWarning", Warning);
+binary_verification!(verify_num_elements, "matlab.unittest.TestCase.verifyNumElements", NumElements);
+binary_verification!(verify_length, "matlab.unittest.TestCase.verifyLength", Length);
+binary_verification!(verify_instance_of, "matlab.unittest.TestCase.verifyInstanceOf", InstanceOf);
+binary_verification!(verify_substring, "matlab.unittest.TestCase.verifySubstring", Substring);
+binary_verification!(verify_matches, "matlab.unittest.TestCase.verifyMatches", Matches);
+binary_verification!(verify_greater_than_or_equal, "matlab.unittest.TestCase.verifyGreaterThanOrEqual", GreaterThanOrEqual);
+binary_verification!(verify_less_than_or_equal, "matlab.unittest.TestCase.verifyLessThanOrEqual", LessThanOrEqual);
+
+#[runmat_macros::runtime_builtin(name = "matlab.unittest.TestCase.verifyWarningFree", binding_variant = "default", builtin_path = "crate::builtins::testing::qualifications::verify")]
+async fn verify_warning_free(receiver: Value, actual: Value, diagnostics: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    shared::qualify_binary("verifyWarningFree", QualificationKind::VerificationFailed, BinaryPredicate::WarningFree, receiver, actual, Value::Bool(true), diagnostics).await
 }
 
-#[runmat_macros::runtime_builtin(
-    name = "matlab.unittest.TestCase.verifyClass",
-    binding_variant = "default",
-    builtin_path = "crate::builtins::testing::qualifications::verify"
-)]
-async fn verify_class(
-    receiver: Value,
-    actual: Value,
-    expected: Value,
-    diagnostics: crate::call::BuiltinArguments,
-) -> BuiltinResult<Value> {
-    shared::qualify_binary(
-        "verifyClass",
-        QualificationKind::VerificationFailed,
-        BinaryPredicate::Class,
-        receiver,
-        actual,
-        expected,
-        diagnostics,
-    )
-    .await
-}
-
-#[runmat_macros::runtime_builtin(
-    name = "matlab.unittest.TestCase.verifyError",
-    binding_variant = "default",
-    builtin_path = "crate::builtins::testing::qualifications::verify"
-)]
-async fn verify_error(
-    receiver: Value,
-    actual: Value,
-    expected: Value,
-    diagnostics: crate::call::BuiltinArguments,
-) -> BuiltinResult<Value> {
-    shared::qualify_binary(
-        "verifyError",
-        QualificationKind::VerificationFailed,
-        BinaryPredicate::Error,
-        receiver,
-        actual,
-        expected,
-        diagnostics,
-    )
-    .await
-}
-
-#[runmat_macros::runtime_builtin(
-    name = "matlab.unittest.TestCase.verifyWarning",
-    binding_variant = "default",
-    builtin_path = "crate::builtins::testing::qualifications::verify"
-)]
-async fn verify_warning(
-    receiver: Value,
-    actual: Value,
-    expected: Value,
-    diagnostics: crate::call::BuiltinArguments,
-) -> BuiltinResult<Value> {
-    shared::qualify_binary(
-        "verifyWarning",
-        QualificationKind::VerificationFailed,
-        BinaryPredicate::Warning,
-        receiver,
-        actual,
-        expected,
-        diagnostics,
-    )
-    .await
+#[runmat_macros::runtime_builtin(name = "matlab.unittest.TestCase.verifyReturnsTrue", binding_variant = "default", builtin_path = "crate::builtins::testing::qualifications::verify")]
+async fn verify_returns_true(receiver: Value, actual: Value, diagnostics: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    shared::qualify_binary("verifyReturnsTrue", QualificationKind::VerificationFailed, BinaryPredicate::ReturnsTrue, receiver, actual, Value::Bool(true), diagnostics).await
 }

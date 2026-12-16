@@ -1,6 +1,6 @@
 use crate::*;
 
-const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
+pub(super) const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
     implementation: &[
         BuiltinDocumentationLink { label: "Verification builtins", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/testing/qualifications/verify.rs") },
         BuiltinDocumentationLink { label: "Shared qualification predicates and recording", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/testing/qualifications/shared.rs") },
@@ -9,7 +9,7 @@ const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
     notes: &["No editable legacy JSON sidecar exists for these verification identities. The current comparison and diagnostic implementations cover a subset of MATLAB behavior; RunMat's direct TestCase constructor is used only in RunMat-compatible examples."],
 };
 
-const LIFECYCLE: BuiltinDocumentationSection = BuiltinDocumentationSection {
+pub(super) const LIFECYCLE: BuiltinDocumentationSection = BuiltinDocumentationSection {
     heading: "Verification lifecycle",
     paragraphs: &["In an active test, a failed verification records a diagnostic and returns an empty double matrix so that the test continues. Outside an active test, a failed verification returns `RunMat:Test:VerificationFailed`. Passing calls also return an empty double matrix. Optional diagnostics currently use only the first scalar text or Diagnostic object's `Message`."],
 };
@@ -325,114 +325,6 @@ pub(super) const VERIFY_TRUE: BuiltinDocumentation = BuiltinDocumentation {
     example_exemption: None,
     faqs: &[],
     links: &[BuiltinDocumentationLink { label: "MATLAB verifyTrue", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.qualifications.verifiable.verifytrue.html") }],
-    media: &[], evidence: EVIDENCE, introduced: None,
-    status: Some(BuiltinDocumentationStatus::Partial),
-};
-
-pub(super) const VERIFY_SIZE: BuiltinDocumentation = BuiltinDocumentation {
-    authority: BuiltinDocumentationAuthority::Catalog,
-    title: Some("matlab.unittest.TestCase.verifySize"),
-    slug: Some("matlab.unittest.TestCase.verifySize"),
-    summary: "Verify the dimensions of an array.",
-    description: "Compare each dimension with the corresponding entry of the expected size row.",
-    keywords: &["test", "verification"],
-    related: &["matlab.unittest.TestCase.verifyEqual"],
-    sections: &[LIFECYCLE],
-    examples: &[BuiltinExample {
-        id: "verify-size",
-        title: "Verify the dimensions of an array.",
-        program: "testCase = matlab.unittest.TestCase();\nresult = verifySize(testCase, ones(2,3), [2 3]);",
-        display_output: None,
-        compatibility: BuiltinExampleCompatibility::RunMat,
-        harness: BuiltinExampleHarness::Portable,
-        fixture: BuiltinExampleFixture::None,
-        requirements: BuiltinExampleRequirements::NONE,
-        verification: BuiltinExampleVerification::Assertions {source: "assert(isempty(result));"},
-    }],
-    example_exemption: None,
-    faqs: &[],
-    links: &[],
-    media: &[], evidence: EVIDENCE, introduced: None,
-    status: Some(BuiltinDocumentationStatus::Partial),
-};
-
-pub(super) const VERIFY_CLASS: BuiltinDocumentation = BuiltinDocumentation {
-    authority: BuiltinDocumentationAuthority::Catalog,
-    title: Some("matlab.unittest.TestCase.verifyClass"),
-    slug: Some("matlab.unittest.TestCase.verifyClass"),
-    summary: "Verify the exact class of a value.",
-    description: "Compare the class name with the expected text. A subclass has a different name.",
-    keywords: &["test", "verification"],
-    related: &["matlab.unittest.TestCase.verifyEqual"],
-    sections: &[LIFECYCLE],
-    examples: &[BuiltinExample {
-        id: "verify-class",
-        title: "Verify the exact class of a value.",
-        program: "testCase = matlab.unittest.TestCase();\nresult = verifyClass(testCase, ones(2), 'double');",
-        display_output: None,
-        compatibility: BuiltinExampleCompatibility::RunMat,
-        harness: BuiltinExampleHarness::Portable,
-        fixture: BuiltinExampleFixture::None,
-        requirements: BuiltinExampleRequirements::NONE,
-        verification: BuiltinExampleVerification::Assertions {source: "assert(isempty(result));"},
-    }],
-    example_exemption: None,
-    faqs: &[],
-    links: &[],
-    media: &[], evidence: EVIDENCE, introduced: None,
-    status: Some(BuiltinDocumentationStatus::Partial),
-};
-
-pub(super) const VERIFY_ERROR: BuiltinDocumentation = BuiltinDocumentation {
-    authority: BuiltinDocumentationAuthority::Catalog,
-    title: Some("matlab.unittest.TestCase.verifyError"),
-    slug: Some("matlab.unittest.TestCase.verifyError"),
-    summary: "Verify the error identifier from a function.",
-    description: "Call the function handle once and compare the error identifier with the expected text.",
-    keywords: &["test", "verification"],
-    related: &["matlab.unittest.TestCase.verifyEqual"],
-    sections: &[LIFECYCLE],
-    examples: &[BuiltinExample {
-        id: "verify-error",
-        title: "Verify the error identifier from a function.",
-        program: "testCase = matlab.unittest.TestCase();\nresult = verifyError(testCase, @() error('Example:Bad','bad input'), 'Example:Bad');",
-        display_output: None,
-        compatibility: BuiltinExampleCompatibility::RunMat,
-        harness: BuiltinExampleHarness::Portable,
-        fixture: BuiltinExampleFixture::None,
-        requirements: BuiltinExampleRequirements::NONE,
-        verification: BuiltinExampleVerification::Assertions {source: "assert(isempty(result));"},
-    }],
-    example_exemption: None,
-    faqs: &[],
-    links: &[],
-    media: &[], evidence: EVIDENCE, introduced: None,
-    status: Some(BuiltinDocumentationStatus::Partial),
-};
-
-pub(super) const VERIFY_WARNING: BuiltinDocumentation = BuiltinDocumentation {
-    authority: BuiltinDocumentationAuthority::Catalog,
-    title: Some("matlab.unittest.TestCase.verifyWarning"),
-    slug: Some("matlab.unittest.TestCase.verifyWarning"),
-    summary: "Verify a warning identifier from a function.",
-    description: "Check warnings emitted during this call. An earlier warning cannot satisfy the verification.",
-    keywords: &["test", "verification"],
-    related: &["matlab.unittest.TestCase.verifyEqual"],
-    sections: &[LIFECYCLE],
-    examples: &[BuiltinExample {
-        id: "verify-warning",
-        title: "Verify a warning identifier from a function.",
-        program: "testCase = matlab.unittest.TestCase();\nresult = verifyWarning(testCase, @() warning('Example:Notice','notice'), 'Example:Notice');",
-        display_output: None,
-        compatibility: BuiltinExampleCompatibility::RunMat,
-        harness: BuiltinExampleHarness::Portable,
-        fixture: BuiltinExampleFixture::None,
-        requirements: BuiltinExampleRequirements::NONE,
-        verification: BuiltinExampleVerification::Assertions {source: "assert(isempty(result));"},
-    }],
-    example_exemption: None,
-    faqs: &[],
-    links: &[],
     media: &[], evidence: EVIDENCE, introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),
 };
