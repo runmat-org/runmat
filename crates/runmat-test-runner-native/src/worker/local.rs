@@ -153,6 +153,10 @@ enum LocalCommand {
 impl WorkerBackend for LocalBackend {
     type Session = LocalSession;
 
+    fn owns_class_fixtures(&self) -> bool {
+        true
+    }
+
     fn capabilities(&self) -> BackendCapabilities {
         self.capabilities.clone()
     }
@@ -369,6 +373,7 @@ fn worker_loop(
     if ready.send(Ok(())).is_err() {
         return;
     }
+    let mut receipts = super::ClassReceipts::default();
     while let Ok(command) = commands.recv() {
         match command {
             LocalCommand::Execute {
@@ -378,18 +383,14 @@ fn worker_loop(
                 result,
             } => {
                 let completed = runtime
-                    .block_on(session.execute_planned_test(
+                    .block_on(receipts.execute(
+                        &mut session,
                         &submission.snapshot,
                         &submission.plan,
                         &test_id,
                         attempt,
                         cancellation.token(),
                     ))
-                    .map(|attempt| WorkerExecution {
-                        result: attempt.result,
-                        events: attempt.events,
-                        coverage: attempt.coverage,
-                    })
                     .map_err(|error| rejected(error.to_string()));
                 let _ = result.send(Some(completed));
             }

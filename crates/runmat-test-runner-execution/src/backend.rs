@@ -48,6 +48,10 @@ impl<B: WorkerBackend> ExecutionWorkerBackend<B> {
 impl<B: WorkerBackend> WorkerBackend for ExecutionWorkerBackend<B> {
     type Session = ExecutionWorkerSession<B::Session>;
 
+    fn owns_class_fixtures(&self) -> bool {
+        self.inner.owns_class_fixtures()
+    }
+
     fn capabilities(&self) -> BackendCapabilities {
         self.capabilities.clone()
     }

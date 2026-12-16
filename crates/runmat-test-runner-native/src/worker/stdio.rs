@@ -17,6 +17,7 @@ struct InstalledRun {
     plan: TestPlan,
     snapshot: FrozenTestRunSnapshot,
     session: RunMatSession,
+    receipts: super::ClassReceipts,
 }
 
 /// Serve native Core tests over their private control channels. Standard
@@ -175,6 +176,7 @@ pub async fn run_core_worker_stdio() -> NativeRunnerResult<()> {
                 }
                 let run_id = plan.run_id.clone();
                 installed = Some(InstalledRun {
+                    receipts: Default::default(),
                     plan: *plan,
                     snapshot: *snapshot,
                     session,
@@ -223,7 +225,8 @@ pub async fn run_core_worker_stdio() -> NativeRunnerResult<()> {
                 let cancellation = runmat_execution::cancellation::CancellationSource::new();
                 *active_cancel.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some((run.plan.run_id.clone(), cancellation.clone()));
-                let execution = admission.run_future(run.session.execute_planned_test(
+                let execution = admission.run_future(run.receipts.execute(
+                    &mut run.session,
                     &run.snapshot,
                     &run.plan,
                     &test_id,
