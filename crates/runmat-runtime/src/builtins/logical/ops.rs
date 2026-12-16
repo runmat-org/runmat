@@ -95,6 +95,10 @@ async fn logical_builtin(
             &LOGICAL_ERROR_TOO_MANY_INPUTS,
         ));
     }
+    let value = match &value {
+        Value::Object(object) => object.numeric_base().map(Value::Num).unwrap_or(value),
+        _ => value,
+    };
     if let Value::Object(object) = &value {
         if let Some(input) = object.half_array() {
             let runtime = runtime.as_ref();

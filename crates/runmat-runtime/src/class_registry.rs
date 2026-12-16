@@ -342,6 +342,7 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RegisteredRuntimeClass> 
     let mut registry = HashMap::new();
     for class_name in [
         standard::DOUBLE,
+        standard::LOGICAL,
         standard::SINGLE,
         standard::LOGICAL,
         standard::INT8,

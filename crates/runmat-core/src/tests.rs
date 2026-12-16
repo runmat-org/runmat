@@ -4852,25 +4852,34 @@ end
 "#,
     )
     .expect("write subclass source");
-    std::fs::write(
-        tmp.path().join("Reading.m"),
-        r#"
-classdef Reading < double
+    for (name, base) in [
+        ("Reading", "double"),
+        ("Tiny", "int8"),
+        ("Counted", "int32"),
+        ("Flag", "logical"),
+    ] {
+        std::fs::write(
+            tmp.path().join(format!("{name}.m")),
+            format!(
+                r#"
+classdef {name} < {base}
   properties
     tag = 0
   end
   methods
-    function obj = Reading(v)
-      obj = obj@double(v);
+    function obj = {name}(v)
+      obj = obj@{base}(v);
     end
   end
 end
-"#,
-    )
-    .expect("write numeric subclass");
+"#
+            ),
+        )
+        .expect("write numeric subclass");
+    }
     std::fs::write(
         tmp.path().join("main.m"),
-        "r=Reading(3); copy=r; copy.tag=9; assert(strcmp(class(r),'Reading')); assert(double(r)==3 && double(copy)==3 && r.tag==0 && copy.tag==9);\nb = B(1); cls = class(b); isaA = isa(b,'A'); b2 = b; b = b.setX(9); y = b2.x;",
+        "assert(double(Tiny(140))==127); assert(double(Counted(-1.6))==-2); assert(logical(Flag(4))); r=Reading(3); copy=r; copy.tag=9; assert(strcmp(class(r),'Reading')); assert(double(r)==3 && double(copy)==3 && r.tag==0 && copy.tag==9);\nb = B(1); cls = class(b); isaA = isa(b,'A'); b2 = b; b = b.setX(9); y = b2.x;",
     )
     .expect("write script source");
 

@@ -64,7 +64,7 @@ pub(crate) fn numeric_enumeration_operand(value: Value) -> Value {
             .and_then(|member| {
                 crate::class_registry::enumeration_number(object.class_name(), member)
             })
-            .or_else(|| object.double_base())
+            .or_else(|| object.numeric_base())
             .map(Value::Num)
             .unwrap_or(value),
         _ => value,
