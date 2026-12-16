@@ -310,7 +310,10 @@ where
                     path: definition.source_path,
                 });
             }
-            let parsed = runmat_parser::parse_with_options(&text, options);
+            let mut parsed = runmat_parser::parse_with_options(&text, options);
+            if let Ok(unit) = &mut parsed {
+                composition::normalize_class_constructor(&definition.source_path, &mut unit.body);
+            }
             if owner_only {
                 inspected_owners.insert(key.clone());
                 if !parsed

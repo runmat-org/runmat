@@ -6463,10 +6463,21 @@ end
         "function value = title(obj)\nvalue = obj.Name;\nend\n",
     )
     .expect("write separate method");
+    std::fs::create_dir_all(root.join("src/@Legacy")).unwrap();
+    std::fs::write(
+        root.join("src/@Legacy/Legacy.m"),
+        "function obj=Legacy(x)\nobj=class(struct('x',x),'Legacy');\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("src/@Legacy/amount.m"),
+        "function value=amount(obj)\nvalue=obj.x;\nend\n",
+    )
+    .unwrap();
     let main = root.join("src/analyze_sales.m");
     std::fs::write(
         &main,
-        "report = Report(\"sales\", 42); label = report.title(); total = report.Total;",
+        "report = Report(\"sales\", 42); label = report.title(); total = report.Total; old=Legacy(total); assert(isa(old,'Legacy')); assert(amount(old)==total);",
     )
     .expect("write entry source");
 

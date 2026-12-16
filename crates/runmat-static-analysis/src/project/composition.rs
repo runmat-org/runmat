@@ -147,3 +147,139 @@ pub fn project_symbol_aliases(
         })
         .collect()
 }
+
+/// Recognize the scalar, literal-field form of the legacy class constructor.
+/// Only an @Name/Name.m entry can declare Name. Keep struct construction
+/// intact so expressions are evaluated once, in their original order.
+pub fn normalize_class_constructor(path: &std::path::Path, body: &mut [runmat_parser::Stmt]) {
+    use runmat_parser::{Attr, ClassMember, ClassPropertyDecl, Expr, LValue, Stmt};
+
+    fn call<'a>(expr: &'a Expr, name: &str) -> Option<&'a [Expr]> {
+        match expr {
+            Expr::FuncCall(f, args, _) if f == name => Some(args),
+            Expr::Index(base, args, _) if matches!(base.as_ref(), Expr::Ident(f, _) if f == name) => {
+                Some(args)
+            }
+            _ => None,
+        }
+    }
+    fn literal(expr: &Expr) -> Option<&str> {
+        let Expr::String(text, _) = expr else {
+            return None;
+        };
+        text.strip_prefix('\'')
+            .and_then(|s| s.strip_suffix('\''))
+            .or_else(|| text.strip_prefix('"').and_then(|s| s.strip_suffix('"')))
+    }
+
+    let Some(entry) = body.first_mut() else {
+        return;
+    };
+    let Stmt::Function {
+        name,
+        outputs,
+        body: statements,
+        span,
+        ..
+    } = entry
+    else {
+        return;
+    };
+    if path.file_stem().and_then(|s| s.to_str()) != Some(name.as_str())
+        || path
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.strip_prefix('@'))
+            != Some(name.as_str())
+    {
+        return;
+    }
+    let [output] = outputs.as_slice() else { return };
+    let Some(Stmt::Assign(receiver, rhs, _, site)) = statements.last() else {
+        return;
+    };
+    if output != receiver {
+        return;
+    }
+    let Some([record, class]) = call(rhs, "class") else {
+        return;
+    };
+    if literal(class) != Some(name.as_str()) {
+        return;
+    }
+    // A constructor may name its record in the preceding assignment.
+    // Read that variable below rather than evaluating its initializer again.
+    let initializer = match record {
+        Expr::Ident(variable, _) => match statements.as_slice() {
+            [.., Stmt::Assign(target, init, ..), _] if variable == target && variable != output => {
+                init
+            }
+            _ => return,
+        },
+        _ => record,
+    };
+    let Some(args) = call(initializer, "struct") else {
+        return;
+    };
+    if !args.len().is_multiple_of(2) {
+        return;
+    }
+    let mut names = Vec::new();
+    let mut init = Vec::new();
+    let site = *site;
+    // This identifier cannot be spelled by MATLAB source.
+    let temp = "$legacy_record";
+    init.push(Stmt::Assign(temp.into(), record.clone(), true, site));
+    for pair in args.chunks_exact(2) {
+        let Some(field) = literal(&pair[0]) else {
+            return;
+        };
+        if field.is_empty()
+            || !field.starts_with(char::is_alphabetic)
+            || !field.chars().all(|c| c.is_alphanumeric() || c == '_')
+        {
+            return;
+        }
+        names.push(ClassPropertyDecl {
+            name: field.into(),
+            validation: None,
+            default: None,
+            span: pair[0].span(),
+        });
+        init.push(Stmt::AssignLValue(
+            LValue::Member(Box::new(Expr::Ident(receiver.clone(), site)), field.into()),
+            Expr::Member(Box::new(Expr::Ident(temp.into(), site)), field.into(), site),
+            true,
+            site,
+        ));
+    }
+    statements.pop();
+    statements.extend(init);
+    let span = *span;
+    let name = name.clone();
+    let constructor = std::mem::replace(entry, Stmt::Return(span));
+    *entry = Stmt::ClassDef {
+        attributes: vec![],
+        name,
+        super_class: None,
+        direct_superclasses: None,
+        members: vec![
+            ClassMember::Properties {
+                attributes: vec![Attr {
+                    name: "Access".into(),
+                    value: Some("private".into()),
+                    span,
+                }],
+                names,
+                span,
+            },
+            ClassMember::Methods {
+                attributes: vec![],
+                body: vec![constructor],
+                span,
+            },
+        ],
+        span,
+    };
+}
