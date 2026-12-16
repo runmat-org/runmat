@@ -27,6 +27,19 @@ pub use operator::{
     try_call_rhs_object_operator_method_ordered_in_context, OperatorMethodDispatch,
 };
 
+pub(super) fn unavailable_method(
+    receiver: &runmat_value::Value,
+    member: &str,
+) -> crate::RuntimeError {
+    let class = crate::object::indexing::class_name_from_base(receiver)
+        .map(|class| format!("class '{class}'"))
+        .unwrap_or_else(|| "the selected class".into());
+    semantic_error(
+        "UndefinedFunction",
+        format!("Method '{member}' is not supported by {class}."),
+    )
+}
+
 fn method_member_name(identity: &CallableIdentity) -> Option<String> {
     match identity {
         CallableIdentity::DynamicName(runmat_types::SymbolName(name)) => {
@@ -246,9 +259,9 @@ async fn call_member_index_on_object_like(
                 .await?
                 .try_into_sequence();
             }
-            return Err(semantic_error(
-                "UndefinedFunction",
-                "selected class has no admitted method for this member",
+            return Err(crate::object::dispatch::unavailable_method(
+                &receiver,
+                name.as_str(),
             ));
         };
         let full_args = prepend_argument(runtime, args, receiver)?;
