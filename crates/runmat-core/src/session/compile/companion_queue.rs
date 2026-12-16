@@ -40,6 +40,28 @@ impl<'a> CompanionQueue<'a> {
             if !token.token.can_be_identifier() {
                 continue;
             }
+            // A literal metadata query names its dependency just as a
+            // constructor call does. Pulling every sibling into the unit
+            // would report compile errors from unrelated functions.
+            if matches!(
+                token.lexeme.as_str(),
+                "methods" | "properties" | "enumeration" | "superclasses"
+            ) {
+                use runmat_lexer::Token;
+                if let [open, arg, end, ..] = &tokens[i + 1..] {
+                    if open.token == Token::LParen
+                        && arg.token == Token::Str
+                        && matches!(end.token, Token::RParen | Token::Comma)
+                    {
+                        let name = arg.lexeme.trim_matches(['\'', '"']);
+                        if let Some(indices) = self.by_name.remove(super::function_leaf_name(name))
+                        {
+                            self.pending.extend(indices);
+                        }
+                        continue;
+                    }
+                }
+            }
             // Dynamic names can select a file absent from the lexical set.
             if matches!(
                 token.lexeme.as_str(),
