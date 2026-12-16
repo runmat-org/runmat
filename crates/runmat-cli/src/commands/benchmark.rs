@@ -326,6 +326,7 @@ mod tests {
     fn benchmark_errors_display_message_without_changing_stable_code() {
         use runmat_core::abi::{DiagnosticSeverity, RuntimeDiagnostic};
         let mut diagnostic = RuntimeDiagnostic {
+            source: None,
             code: "RunMat:NativeExecution".to_string(),
             severity: DiagnosticSeverity::Error,
             message: "native value reference is stale or invalid".to_string(),

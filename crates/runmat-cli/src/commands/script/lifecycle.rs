@@ -46,6 +46,7 @@ mod tests {
         outcome
             .diagnostics
             .push(runmat_core::abi::RuntimeDiagnostic {
+                source: None,
                 code: "RunMat:NativeFFI:HostCrashed".into(),
                 severity: DiagnosticSeverity::Error,
                 message: "original native crash".into(),

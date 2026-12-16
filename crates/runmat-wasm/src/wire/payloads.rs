@@ -371,7 +371,11 @@ fn error_payload_from_diagnostic(
     diagnostic: &RuntimeDiagnostic,
     source_context: &ExecutionSourceContext,
 ) -> RunMatErrorPayload {
-    let span = source_context.source_text().and_then(|source| {
+    let (name, text) = match &diagnostic.source {
+        Some(origin) => (origin.0.display_name(), origin.text()),
+        None => (source_context.source_name(), source_context.source_text()),
+    };
+    let span = text.and_then(|source| {
         diagnostic.span.map(|span| {
             let (line, column) = line_col_from_source(source, span.start);
             RunMatErrorSpanPayload {
@@ -382,7 +386,7 @@ fn error_payload_from_diagnostic(
             }
         })
     });
-    let diagnostic_text = match (source_context.source_text(), diagnostic.span) {
+    let diagnostic_text = match (text, diagnostic.span) {
         (Some(source), Some(span)) => {
             runmat_runtime::build_runtime_error(diagnostic.message.clone())
                 .with_identifier(diagnostic.code.clone())
@@ -390,7 +394,7 @@ fn error_payload_from_diagnostic(
                 .with_call_stack(diagnostic.callstack.clone())
                 .with_call_frames_elided(diagnostic.callstack_elided)
                 .build()
-                .format_diagnostic_with_source(Some(source_context.source_name()), Some(source))
+                .format_diagnostic_with_source(Some(name), Some(source))
         }
         _ => diagnostic.message.clone(),
     };
@@ -401,7 +405,7 @@ fn error_payload_from_diagnostic(
         diagnostic: diagnostic_text,
         span,
         source_id: None,
-        source_name: Some(source_context.source_name().to_string()),
+        source_name: Some(name.to_string()),
         source_path: None,
         callstack: diagnostic.callstack.clone(),
         callstack_elided: diagnostic.callstack_elided,
@@ -977,6 +981,7 @@ mod tests {
     fn execution_payload_formats_runtime_diagnostic_with_source_context() {
         let outcome = ExecutionOutcome {
             diagnostics: vec![RuntimeDiagnostic {
+                source: None,
                 code: "RunMat:IndexOutOfBounds".to_string(),
                 severity: DiagnosticSeverity::Error,
                 message: "Index out of bounds".to_string(),
