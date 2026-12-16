@@ -1,11 +1,11 @@
 //! Borrowed column-major relocation geometry; payload construction lives once
-//! at the canonical final numeric output owner, never an intermediate COW.
+//! at the canonical final output owner, never an intermediate COW.
 use super::{checked_assignment_element_count, mex, RuntimeError};
 use crate::context::RuntimeContext;
 use crate::indexing::plan::effective_index_shape_in_context;
 use runmat_value::SharedShape;
 
-pub(super) enum Relocation<'a> {
+pub(in crate::indexing) enum Relocation<'a> {
     Linear,
     Rebased {
         old_shape: SharedShape,
@@ -13,7 +13,7 @@ pub(super) enum Relocation<'a> {
     },
 }
 impl<'a> Relocation<'a> {
-    pub(super) fn new(
+    pub(in crate::indexing) fn new(
         context: Option<&RuntimeContext>,
         old_shape: &[usize],
         old_len: usize,
@@ -46,7 +46,7 @@ impl<'a> Relocation<'a> {
             Self::Linear
         })
     }
-    pub(super) fn position(&self, mut old_index: usize) -> usize {
+    pub(in crate::indexing) fn position(&self, mut old_index: usize) -> usize {
         let Self::Rebased {
             old_shape,
             new_shape,
