@@ -426,6 +426,17 @@ pub mod standard {
         StaticClassIdentity::new("matlab.metadata.DynamicProperty");
     pub const UNIT_TEST_CASE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.TestCase");
+    pub const MOCK_TEST_CASE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.mock.TestCase");
+    pub const PERF_TEST_CASE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.perftest.TestCase");
+    pub const TEST_CASE_BASES: [StaticClassIdentity; 3] =
+        [UNIT_TEST_CASE, MOCK_TEST_CASE, PERF_TEST_CASE];
+    pub fn is_test_case_base(name: &str) -> bool {
+        TEST_CASE_BASES
+            .iter()
+            .any(|base| base.display_name() == name)
+    }
     pub const UNIT_TEST_VERBOSITY: StaticClassIdentity =
         StaticClassIdentity::new("matlab.automation.Verbosity");
     pub const UNIT_TEST_VERBOSITY_MEMBERS: [&str; 5] =

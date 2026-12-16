@@ -260,7 +260,17 @@ fn register_test_records() {
     );
 }
 
-pub(crate) fn selected_test_case_class() -> RuntimeClass {
+pub(crate) fn selected_test_case_class(base: runmat_types::StaticClassIdentity) -> RuntimeClass {
+    if base != TEST_CASE_CLASS {
+        return RuntimeClass {
+            display: None,
+            events: Default::default(),
+            name: base.into(),
+            parent: Some(TEST_CASE_CLASS.into()),
+            properties: HashMap::new(),
+            methods: HashMap::new(),
+        };
+    }
     let methods = qualification_methods()
         .chain([
             "addTeardown",
@@ -297,7 +307,9 @@ pub(crate) fn selected_test_case_class() -> RuntimeClass {
 }
 
 fn register_test_case() {
-    crate::class_registry::register_builtin_class(TEST_CASE_CLASS, selected_test_case_class());
+    for base in runmat_types::standard::TEST_CASE_BASES {
+        crate::class_registry::register_builtin_class(base, selected_test_case_class(base));
+    }
     crate::class_registry::register_class(RuntimeClass {
         display: None,
         events: Default::default(),

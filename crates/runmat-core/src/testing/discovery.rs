@@ -454,7 +454,26 @@ end"#;
     end
   end
 end"#;
-        let sources = [("APlainTest.m", plain), ("BSetupTest.m", with_setup)];
+        let mock = r#"classdef CMockTest < matlab.mock.TestCase
+  methods(Test)
+    function testMock(tc)
+      tc.verifyTrue(true);
+    end
+  end
+end"#;
+        let timing = r#"classdef DTimingTest < matlab.perftest.TestCase
+  methods(Test)
+    function testTiming(tc)
+      tc.verifyEqual(1 + 1, 2);
+    end
+  end
+end"#;
+        let sources = [
+            ("APlainTest.m", plain),
+            ("BSetupTest.m", with_setup),
+            ("CMockTest.m", mock),
+            ("DTimingTest.m", timing),
+        ];
         for (name, content) in sources {
             files
                 .write_project_path(format!("/suite/{name}"), content.as_bytes())
@@ -481,8 +500,8 @@ end"#;
         let run = futures::executor::block_on(
             session.run_test_snapshot(&snapshot, &runmat_test::descriptor::TestSelector::default()),
         )
-        .expect("run both classes");
-        assert_eq!(run.results.len(), 2);
+        .expect("run all classes");
+        assert_eq!(run.results.len(), sources.len());
         assert!(
             run.results.iter().all(|result| result.state.is_success()),
             "{:?}",
