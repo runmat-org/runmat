@@ -1334,7 +1334,7 @@ fn execute_text_request_validates_repeating_and_output_arguments() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source = r#"
         function y = typed(x,z)
-            arguments (Repeating)
+            arguments (Input, Repeating)
                 x double
                 z double
             end
