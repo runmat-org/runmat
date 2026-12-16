@@ -378,17 +378,29 @@ fn validate_selector_regions(indexing: &MirIndexing) -> Result<(), MirSubscriptC
     if expanding && indexing.plan == MirIndexPlan::Scalar {
         return Err(MirSubscriptChainError::InvalidReadContext);
     }
-    // An end selector can count earlier expansions once their widths are known.
-    // A later expansion would require evaluating arguments out of source order.
-    if expanding
-        && indexing
-            .components
-            .iter()
-            .rev()
-            .skip_while(|c| !matches!(c, MirIndexComponent::Expansion(_)))
-            .any(|c| matches!(c, MirIndexComponent::ContextualExpr(_)))
+    // A bare end can wait for adjacent captures to supply their widths.
+    // Do not move calls or other selector expressions past an expansion.
+    if let Some(last) = indexing
+        .components
+        .iter()
+        .rposition(|c| matches!(c, MirIndexComponent::Expansion(_)))
     {
-        return Err(MirSubscriptChainError::InvalidReadContext);
+        for (i, component) in indexing.components[..last].iter().enumerate() {
+            if let MirIndexComponent::ContextualExpr(region) = component {
+                if !matches!(
+                    region.steps(),
+                    [MirExpressionStep::Let {
+                        value: crate::MirRvalue::End,
+                        ..
+                    }]
+                ) || !indexing.components[i + 1..=last]
+                    .iter()
+                    .all(|c| matches!(c, MirIndexComponent::Expansion(_)))
+                {
+                    return Err(MirSubscriptChainError::InvalidReadContext);
+                }
+            }
+        }
     }
     if indexing.components.iter().any(|component| {
         matches!(component, MirIndexComponent::PreparedExpr(region) if region.validate().is_err())

@@ -24,21 +24,25 @@ fn validate_expanded_end(
             Instr::LoadExpandedSubscriptEnd {
                 component,
                 component_count,
+                preceding,
                 expansion_slots,
             } if depth == 0 => {
                 let mut slots = expansion_slots.iter();
                 if *component_count != selectors.len()
-                    || !matches!(selectors.get(*component), Some(Selector::Value))
                     || selectors
                         .iter()
-                        .enumerate()
-                        .any(|(i, selector)| match selector {
-                            Selector::Expansion(ArgumentSpec::CapturedSequence { slot }) => {
-                                i >= *component || slots.next() != Some(slot)
-                            }
-                            Selector::Expansion(_) => true,
-                            _ => false,
-                        })
+                        .take(*component)
+                        .filter(|s| matches!(s, Selector::Expansion(_)))
+                        .count()
+                        != *preceding
+                    || !matches!(selectors.get(*component), Some(Selector::Value))
+                    || selectors.iter().any(|selector| match selector {
+                        Selector::Expansion(ArgumentSpec::CapturedSequence { slot }) => {
+                            slots.next() != Some(slot)
+                        }
+                        Selector::Expansion(_) => true,
+                        _ => false,
+                    })
                     || slots.next().is_some()
                 {
                     return Err(format!(

@@ -269,6 +269,7 @@ pub(super) fn load_prepared_index_end<'a>(
                     let (position, component_count) = state.expanded_selector_position(
                         *component,
                         state.index_selector_count()?,
+                        expansion_slots.len(),
                         expansion_slots,
                     )?;
                     if state.prepared_index_receiver.is_none() {

@@ -1029,6 +1029,7 @@ pub enum Instr {
         out_count_slot: usize,
     },
     LoadExpandedSubscriptEnd {
+        preceding: usize,
         component: usize,
         component_count: usize,
         expansion_slots: Vec<usize>,

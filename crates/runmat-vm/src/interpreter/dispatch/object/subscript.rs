@@ -79,12 +79,15 @@ pub(super) async fn load_subscript_end(request: Request<'_>) -> Result<bool, Run
         } => {
             let (mut position, mut count) = (*component, *component_count);
             if let crate::bytecode::Instr::LoadExpandedSubscriptEnd {
-                expansion_slots, ..
+                preceding,
+                expansion_slots,
+                ..
             } = instr
             {
                 (position, count) = sequence_register.expanded_selector_position(
                     position,
                     count,
+                    *preceding,
                     expansion_slots,
                 )?;
             }

@@ -149,6 +149,7 @@ impl Compiler {
                                     self.index_end_context.replace(IndexEndContext::Subscript {
                                         component,
                                         component_count: arguments.len(),
+                                        preceding: 0,
                                         expansion_slots: Vec::new(),
                                     });
                                 let result = self.compile_mir_expression_region(region);
@@ -166,6 +167,7 @@ impl Compiler {
                                     self.index_end_context.replace(IndexEndContext::Subscript {
                                         component,
                                         component_count: arguments.len(),
+                                        preceding: 0,
                                         expansion_slots: Vec::new(),
                                     });
                                 let result = (|| {
@@ -295,6 +297,11 @@ impl Compiler {
             .iter()
             .any(|component| matches!(component, MirIndexComponent::ContextualExpr(_)));
         let mut expansion_slots = Vec::new();
+        let last_expansion = indexing
+            .components
+            .iter()
+            .rposition(|c| matches!(c, MirIndexComponent::Expansion(_)));
+        let mut deferred = None;
         if contextual {
             self.emit(Instr::BeginSubscriptEndReceiver {
                 prefix: prefix.to_vec(),
@@ -340,17 +347,26 @@ impl Compiler {
                     selectors.push(BytecodeSubscriptSelector::Expansion(spec));
                 }
                 MirIndexComponent::ContextualExpr(region) => {
-                    let previous = self.index_end_context.replace(IndexEndContext::Subscript {
-                        component,
-                        component_count: indexing.components.len(),
-                        expansion_slots: expansion_slots.clone(),
-                    });
-                    let result = self.compile_mir_expression_region(region);
-                    self.index_end_context = previous;
-                    result?;
                     selectors.push(BytecodeSubscriptSelector::Value);
                     operand_count += 1;
+                    deferred = Some((component, region, expansion_slots.len()));
                 }
+            }
+            // Captured sequences leave no stack operands. MIR permits deferring
+            // only a standalone end across a contiguous run of those captures.
+            if last_expansion.is_some_and(|last| component < last) {
+                continue;
+            }
+            if let Some((component, region, preceding)) = deferred.take() {
+                let previous = self.index_end_context.replace(IndexEndContext::Subscript {
+                    component,
+                    component_count: indexing.components.len(),
+                    preceding,
+                    expansion_slots: expansion_slots.clone(),
+                });
+                let result = self.compile_mir_expression_region(region);
+                self.index_end_context = previous;
+                result?;
             }
         }
         if contextual {

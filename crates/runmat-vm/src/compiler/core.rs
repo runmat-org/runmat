@@ -113,6 +113,7 @@ enum IndexEndContext {
     Subscript {
         component: usize,
         component_count: usize,
+        preceding: usize,
         expansion_slots: Vec<usize>,
     },
 }
@@ -3442,6 +3443,7 @@ impl Compiler {
                     Some(IndexEndContext::Subscript {
                         component,
                         component_count,
+                        preceding,
                         expansion_slots,
                     }) => {
                         self.emit(if expansion_slots.is_empty() {
@@ -3453,6 +3455,7 @@ impl Compiler {
                             Instr::LoadExpandedSubscriptEnd {
                                 component,
                                 component_count,
+                                preceding,
                                 expansion_slots,
                             }
                         });
