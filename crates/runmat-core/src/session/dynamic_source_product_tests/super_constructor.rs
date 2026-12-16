@@ -15,9 +15,10 @@ fn separately_admitted_superclass_product_is_joined_by_exact_origin() {
             "classdef CacheBase < handle\n properties\n value\n end\n methods\n function obj = CacheBase(v)\n global cache_base_witness;\n cache_base_witness = obj;\n obj.value = v;\n end\n end\nend",
         )
         .expect("base source");
+        // Keep the companion in the lexical dependency set without constructing it.
         std::fs::write(
             derived_dir.join("CacheDerived.m"),
-            "classdef CacheDerived < CacheBase\n methods\n function obj = CacheDerived(v)\n obj@CacheBase(v);\n end\n end\nend",
+            "classdef CacheDerived < CacheBase\n methods\n function obj = CacheDerived(v)\n obj@CacheBase(v);\nif false\n unused = UnusedDerivedCompanion();\n end\n  end\n end\nend",
         )
         .expect("derived source");
         std::fs::write(
