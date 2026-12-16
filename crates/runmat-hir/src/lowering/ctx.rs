@@ -1881,6 +1881,8 @@ impl LoweringCtx {
                                 .with_identifier(IDENT_CLASS_MEMBER_NAME_CONFLICT));
                             }
                             methods.push(MethodDeclaration {
+                                implementation_source: separate
+                                    .map(|_| self.assembly.modules[module.0].source_id),
                                 function: function_id,
                                 name: crate::MethodName(method_name.clone()),
                                 is_static,

@@ -29,7 +29,12 @@ impl MirAssembly {
                     .class_method_owner
                     .as_ref()
                     .ok_or("class method has no original class owner")?;
-                if metadata.source != class.source
+                if metadata.source != method.implementation_source.unwrap_or(class.source)
+                    || method.implementation_source.is_some_and(|source| {
+                        source == class.source
+                            || !contains(source)
+                            || method.role == runmat_types::ClassMethodRole::Constructor
+                    })
                     || metadata.enclosing_class != Some(class.id)
                     || !owner.declaring_class.matches_qualified_name(&class.name)
                     || owner.method != method.name

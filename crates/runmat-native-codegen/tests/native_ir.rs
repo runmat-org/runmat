@@ -1288,6 +1288,7 @@ fn generic_native_retains_unused_super_call_without_closing_external_parent() {
         declared_attributes: Vec::new(),
         properties: Vec::new(),
         methods: vec![runmat_types::MethodDeclaration {
+            implementation_source: None,
             role: runmat_types::ClassMethodRole::Constructor,
             function: constructor,
             name: method,

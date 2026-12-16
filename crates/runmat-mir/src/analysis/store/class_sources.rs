@@ -13,6 +13,15 @@ impl AnalysisStore {
                     analysis.declaration.id != declaration.id
                         || analysis.declaration.source != declaration.source
                         || analysis.declaration.name != declaration.name
+                        || analysis
+                            .declaration
+                            .methods
+                            .iter()
+                            .map(|m| (&m.name, m.implementation_source))
+                            .ne(declaration
+                                .methods
+                                .iter()
+                                .map(|m| (&m.name, m.implementation_source)))
                 })
         {
             return Err(
