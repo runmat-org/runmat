@@ -35,6 +35,55 @@ pub fn validate_shared_curve_geometry(
     control: &dyn GeometryEvaluationControl,
     options: SharedCurveDiscretizationOptions,
 ) -> Result<SharedCurveGeometryValidationReport, SharedCurveError> {
+    validate_geometry(
+        mesh,
+        topology,
+        curves,
+        pcurves,
+        metric_field,
+        control,
+        options,
+        None,
+    )
+}
+
+/// [`validate_shared_curve_geometry`] for the curves of `edges` only; the mesh's structure is
+/// still checked whole. Each curve's geometric check depends only on that curve, so after
+/// refinement replaces some curves the others keep the validation they already passed.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn validate_shared_curve_geometry_of(
+    mesh: &SharedCurveMesh,
+    topology: &ExactBRepTopology,
+    curves: &dyn ExactCurveEvaluator,
+    pcurves: &dyn ExactFacePcurveEvaluator,
+    metric_field: &dyn CurveMetricField,
+    control: &dyn GeometryEvaluationControl,
+    options: SharedCurveDiscretizationOptions,
+    edges: &std::collections::BTreeSet<runmat_geometry_core::PersistentEntityId>,
+) -> Result<SharedCurveGeometryValidationReport, SharedCurveError> {
+    validate_geometry(
+        mesh,
+        topology,
+        curves,
+        pcurves,
+        metric_field,
+        control,
+        options,
+        Some(edges),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_geometry(
+    mesh: &SharedCurveMesh,
+    topology: &ExactBRepTopology,
+    curves: &dyn ExactCurveEvaluator,
+    pcurves: &dyn ExactFacePcurveEvaluator,
+    metric_field: &dyn CurveMetricField,
+    control: &dyn GeometryEvaluationControl,
+    options: SharedCurveDiscretizationOptions,
+    only: Option<&std::collections::BTreeSet<runmat_geometry_core::PersistentEntityId>>,
+) -> Result<SharedCurveGeometryValidationReport, SharedCurveError> {
     validate_options(options)?;
     let context =
         SharedCurveEvaluationContext::new(topology, curves, pcurves, metric_field, control);
@@ -48,6 +97,9 @@ pub fn validate_shared_curve_geometry(
     let mut node_count = 0u64;
     let mut metric_evaluation_count = 0u64;
     for curve in &mesh.edges {
+        if only.is_some_and(|edges| !edges.contains(&curve.source_edge_id)) {
+            continue;
+        }
         let edge = edge_by_id[&curve.source_edge_id];
         metric_evaluation_count =
             metric_evaluation_count.saturating_add(validate_curve(curve, edge, context, options)?);
