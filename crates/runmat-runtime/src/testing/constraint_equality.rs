@@ -88,13 +88,19 @@ pub(crate) fn tolerance_mismatch(
 ) -> Result<Option<String>, String> {
     use crate::builtins::common::broadcast::BroadcastPlan;
 
-    fn tolerance<'a>(input: Option<&'a Value>, shape: &[usize]) -> Result<(RealNumeric<'a>, BroadcastPlan), String> {
+    fn tolerance<'a>(
+        input: Option<&'a Value>,
+        shape: &[usize],
+    ) -> Result<(RealNumeric<'a>, BroadcastPlan), String> {
         let values = match input {
             None => RealNumeric::Double(0.0),
             Some(value) => real_numeric(value).ok_or("Tolerance must be real numeric")?,
         };
         for index in 0..values.len() {
-            if !values.value_at(index).is_some_and(|v| v.is_finite() && !v.is_negative()) {
+            if !values
+                .value_at(index)
+                .is_some_and(|v| v.is_finite() && !v.is_negative())
+            {
                 return Err("Tolerance must be finite and nonnegative".into());
             }
         }
@@ -104,7 +110,8 @@ pub(crate) fn tolerance_mismatch(
         }
         Ok((values, plan))
     }
-    let expected = real_numeric(expected).ok_or("Expected a real numeric value for tolerance comparison")?;
+    let expected =
+        real_numeric(expected).ok_or("Expected a real numeric value for tolerance comparison")?;
     let (abs, abs_plan) = tolerance(absolute, expected.shape())?;
     let (rel, rel_plan) = tolerance(relative, expected.shape())?;
     let Some(actual) = real_numeric(actual) else {
@@ -123,11 +130,20 @@ pub(crate) fn tolerance_mismatch(
             (Some(a), Some(e)) => a.to_i128().abs_diff(e.to_i128()) as f64,
             _ => (a.materialize_f64() - e.materialize_f64()).abs(),
         };
-        let absolute = abs.value_at(ai).ok_or("Invalid AbsTol storage")?.materialize_f64();
-        let relative = rel.value_at(ri).ok_or("Invalid RelTol storage")?.materialize_f64();
+        let absolute = abs
+            .value_at(ai)
+            .ok_or("Invalid AbsTol storage")?
+            .materialize_f64();
+        let relative = rel
+            .value_at(ri)
+            .ok_or("Invalid RelTol storage")?
+            .materialize_f64();
         let limit = absolute.max(relative * e.materialize_f64().abs());
         if !difference.is_finite() || difference > limit {
-            return Ok(Some(format!("Element {} differs by {difference} (limit {limit})", index + 1)));
+            return Ok(Some(format!(
+                "Element {} differs by {difference} (limit {limit})",
+                index + 1
+            )));
         }
     }
     Ok(None)
@@ -189,9 +205,17 @@ mod tests {
         let scalar = Value::Num(f64::NAN);
         let tensor = Value::Tensor(Tensor::new(vec![f64::NAN], vec![1, 1]).unwrap());
         assert!(constraint_values_equal(&scalar, &tensor));
-        let row = |a, b| Value::Tensor(Tensor::new(vec![a,b], vec![1,2]).unwrap());
+        let row = |a, b| Value::Tensor(Tensor::new(vec![a, b], vec![1, 2]).unwrap());
         let expected = row(0.0, -8.0);
-        let compare = |a,b| tolerance_mismatch(&row(a,b), &expected, Some(&row(0.25,0.0)), Some(&Value::Num(0.125))).unwrap();
+        let compare = |a, b| {
+            tolerance_mismatch(
+                &row(a, b),
+                &expected,
+                Some(&row(0.25, 0.0)),
+                Some(&Value::Num(0.125)),
+            )
+            .unwrap()
+        };
         assert_eq!(compare(0.25, -9.0), None);
         assert!(compare(0.25001, -8.0).unwrap().contains("Element 1"));
         assert!(compare(0.0, -9.001).unwrap().contains("Element 2"));

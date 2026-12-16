@@ -247,7 +247,6 @@ async fn verify_size(
     .await
 }
 
-
 #[runmat_macros::runtime_builtin(
     name = "matlab.unittest.TestCase.verifyClass",
     binding_variant = "default",
@@ -271,7 +270,6 @@ async fn verify_class(
     .await
 }
 
-
 #[runmat_macros::runtime_builtin(
     name = "matlab.unittest.TestCase.verifyError",
     binding_variant = "default",
@@ -294,7 +292,6 @@ async fn verify_error(
     )
     .await
 }
-
 
 #[runmat_macros::runtime_builtin(
     name = "matlab.unittest.TestCase.verifyWarning",
