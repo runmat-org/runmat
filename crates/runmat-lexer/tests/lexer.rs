@@ -352,14 +352,13 @@ fn matrix_literal_tokens() {
 }
 
 #[test]
-#[ignore]
 fn transpose_vs_string_disambiguation() {
-    // A' ; 'text'
-    let src = "A'; 'text'";
-    let tokens = tokenize(src);
-    // Debug print to aid future regressions
-    // println!("tokens: {:?}", tokens);
-    assert_eq!(tokens, vec![Token::Ident, Token::Transpose, Token::Str]);
+    // An adjacent apostrophe transposes a string scalar. After a separator
+    // the same character starts a character vector.
+    assert_eq!(
+        tokenize(r#""abc"'; 'text'"#),
+        vec![Token::Str, Token::Transpose, Token::Semicolon, Token::Str]
+    );
 }
 
 #[test]

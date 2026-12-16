@@ -17901,8 +17901,12 @@ fn overlapping_companion_fetch_next_compile_error_keeps_its_source() {
         panic!("malformed transitive source ran");
     };
     let diagnostic = failure.to_string();
-    assert!(diagnostic.contains("start.m -> ") && diagnostic.contains("via.m -> ")
-        && diagnostic.contains("bad.m:2:"), "{diagnostic}");
+    assert!(
+        diagnostic.contains("start.m -> ")
+            && diagnostic.contains("via.m -> ")
+            && diagnostic.contains("bad.m:2:"),
+        "{diagnostic}"
+    );
     assert!(!temp.path().join("marker").exists());
 
     let mut migration = RunMatSession::with_options(false, false).unwrap();
@@ -17912,12 +17916,19 @@ fn overlapping_companion_fetch_next_compile_error_keeps_its_source() {
     std::fs::write(
         temp.path().join("deferred.m"),
         "fid=fopen('deferred-marker','a'); fprintf(fid,'x'); fclose(fid); via();",
-    ).unwrap();
+    )
+    .unwrap();
     let delayed = execute_path_request(&mut migration, "deferred.m");
-    assert_eq!(std::fs::read(temp.path().join("deferred-marker")).unwrap(), b"x");
+    assert_eq!(
+        std::fs::read(temp.path().join("deferred-marker")).unwrap(),
+        b"x"
+    );
     match delayed {
         Err(error) => assert!(error.to_string().contains("bad.m"), "{error}"),
-        Ok(outcome) => assert!(outcome.diagnostics.iter().any(|d| d.message.contains("bad.m"))),
+        Ok(outcome) => assert!(outcome
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("bad.m"))),
     }
     std::fs::write(&malformed, "function bad()\nend").unwrap();
     execute_path_request(&mut execution, "start.m").expect("repaired dependency");

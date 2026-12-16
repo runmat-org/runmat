@@ -40,7 +40,10 @@ pub fn reached_parse_failure<'a>(
             continue;
         };
         if let Some(function) = mir.functions.get(id) {
-            edges.entry(call.source.unwrap_or(primary)).or_insert_with(Vec::new).push(function.source);
+            edges
+                .entry(call.source.unwrap_or(primary))
+                .or_insert_with(Vec::new)
+                .push(function.source);
         }
     }
     let mut reached = HashMap::from([(primary, None)]);
@@ -97,7 +100,9 @@ pub(super) fn pending_sources(
         .map(|source| Some(source.path.as_path()))
         .collect::<Vec<_>>();
     select_sources(lowering, mir, &paths, catalog, seen, incomplete)
-        .into_iter().map(|(_, definition)| definition).collect()
+        .into_iter()
+        .map(|(_, definition)| definition)
+        .collect()
 }
 
 fn select_sources(
