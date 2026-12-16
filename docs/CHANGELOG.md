@@ -43,7 +43,7 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 
 ### Documentation
 
-* A new guide, [Internal flow through a STEP assembly](https://runmat.com/docs/simulation/guides/internal-flow-from-step), sets up a steady coolant flow study from a STEP file: import, caps, the fluid volume, named ports and walls, and the coolant's properties written into your own `.module` with their source cited. Temperature-dependent property tables are planned.
+* A new guide, [Run a study on a STEP file](https://runmat.com/docs/simulation/guides/run-a-study-on-a-step-file), takes a STEP file from import to results: import it into a part (**Edit as part** in the STEP viewer, the agent's `design_import`, or an `import` feature), name the faces the study loads and supports, write the materials into your own `.module` with their source cited, then mesh, pick the physics, run and read the results. Its worked example builds the fluid volume for an internal flow study (**Preview:** steady flow studies on large assemblies land in a following 0.7.x release). Temperature-dependent property tables are planned.
 * A face that a STEP file leaves unnamed is named in a RunMat part that imports the file; the geometry pages no longer send you to another CAD program to name it.
 * The language docs moved from `/docs/rml` to [`/docs/eml`](https://runmat.com/docs/eml), and "Using interop from RML" moved from `/docs/interop/from-rml` to `/docs/interop/from-eml`. The old addresses redirect to the new pages.
 

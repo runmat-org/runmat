@@ -2474,7 +2474,7 @@
       "acceptance": "A part feature takes the solids of an imported assembly and the caps over its openings, extracts the connected cavity they enclose as a solid body, and names its faces at each cap and its wetted walls; a steady flow study through that body checks and runs.",
       "requirements": [],
       "docs": [
-        "guides/internal-flow-from-step.md"
+        "guides/run-a-study-on-a-step-file.md"
       ]
     },
     {
@@ -2486,7 +2486,7 @@
       "acceptance": "A material record in a `.module` holds a property as a table of values against temperature with a declared interpolation; `runmat check` checks each row's units, and a study evaluates the property at its temperature field or a declared operating temperature.",
       "requirements": [],
       "docs": [
-        "guides/internal-flow-from-step.md"
+        "guides/run-a-study-on-a-step-file.md"
       ]
     },
     {
