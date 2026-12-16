@@ -68,15 +68,38 @@ pub(super) async fn load_subscript_end(request: Request<'_>) -> Result<bool, Run
     } = request;
     let runtime = context.runtime;
     match instr {
-        crate::bytecode::Instr::LoadExpandedSubscriptEnd {component, component_count, ..}
-        | crate::bytecode::Instr::LoadSubscriptEnd {component, component_count} => {
+        crate::bytecode::Instr::LoadExpandedSubscriptEnd {
+            component,
+            component_count,
+            ..
+        }
+        | crate::bytecode::Instr::LoadSubscriptEnd {
+            component,
+            component_count,
+        } => {
             let (mut position, mut count) = (*component, *component_count);
-            if let crate::bytecode::Instr::LoadExpandedSubscriptEnd {expansion_slots, ..} = instr {
-                let invalid = || crate::interpreter::errors::mex("RunMat:SubscriptPathState", "invalid selector expansion width");
-                position = position.checked_sub(expansion_slots.len()).ok_or_else(invalid)?;
-                count = count.checked_sub(expansion_slots.len()).ok_or_else(invalid)?;
+            if let crate::bytecode::Instr::LoadExpandedSubscriptEnd {
+                expansion_slots, ..
+            } = instr
+            {
+                let invalid = || {
+                    crate::interpreter::errors::mex(
+                        "RunMat:SubscriptPathState",
+                        "invalid selector expansion width",
+                    )
+                };
+                position = position
+                    .checked_sub(expansion_slots.len())
+                    .ok_or_else(invalid)?;
+                count = count
+                    .checked_sub(expansion_slots.len())
+                    .ok_or_else(invalid)?;
                 for slot in expansion_slots {
-                    let width = sequence_register.captures.get(slot).ok_or_else(invalid)?.len;
+                    let width = sequence_register
+                        .captures
+                        .get(slot)
+                        .ok_or_else(invalid)?
+                        .len;
                     position = position.checked_add(width).ok_or_else(invalid)?;
                     count = count.checked_add(width).ok_or_else(invalid)?;
                 }
@@ -110,7 +133,11 @@ pub(super) async fn finish_subscript_end_receiver(
             selector_count,
             prefix_operand_count,
         } => {
-            sequence_register.finish_subscript_receiver(stack, *prefix_operand_count, *selector_count)?;
+            sequence_register.finish_subscript_receiver(
+                stack,
+                *prefix_operand_count,
+                *selector_count,
+            )?;
             Ok(true)
         }
         _ => Ok(false),

@@ -46,11 +46,20 @@ pub(super) fn validate_sequence_capture_flow(instructions: &[Instr]) -> Result<(
                 return Err(format!("captured comma-separated sequence local {slot} is overwritten at instruction {pc} before consumption"));
             }
         }
-        if let Instr::LoadExpandedSubscriptEnd {component, expansion_slots, ..} = &instructions[pc] {
-            if expansion_slots.len() > *component || expansion_slots.is_empty()
+        if let Instr::LoadExpandedSubscriptEnd {
+            component,
+            expansion_slots,
+            ..
+        } = &instructions[pc]
+        {
+            if expansion_slots.len() > *component
+                || expansion_slots.is_empty()
                 || expansion_slots.iter().any(|slot| !outgoing.contains(slot))
-                || expansion_slots.iter().collect::<BTreeSet<_>>().len() != expansion_slots.len() {
-                return Err(format!("invalid expanded end selector captures at instruction {pc}"));
+                || expansion_slots.iter().collect::<BTreeSet<_>>().len() != expansion_slots.len()
+            {
+                return Err(format!(
+                    "invalid expanded end selector captures at instruction {pc}"
+                ));
             }
         }
         let mut consumed = BTreeSet::new();

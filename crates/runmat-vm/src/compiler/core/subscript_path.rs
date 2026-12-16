@@ -148,7 +148,8 @@ impl Compiler {
                                 let previous =
                                     self.index_end_context.replace(IndexEndContext::Subscript {
                                         component,
-                                        component_count: arguments.len(), expansion_slots: Vec::new(),
+                                        component_count: arguments.len(),
+                                        expansion_slots: Vec::new(),
                                     });
                                 let result = self.compile_mir_expression_region(region);
                                 self.index_end_context = previous;
@@ -164,7 +165,8 @@ impl Compiler {
                                 let previous =
                                     self.index_end_context.replace(IndexEndContext::Subscript {
                                         component,
-                                        component_count: arguments.len(), expansion_slots: Vec::new(),
+                                        component_count: arguments.len(),
+                                        expansion_slots: Vec::new(),
                                     });
                                 let result = (|| {
                                     self.compile_mir_expression_steps(&region.steps)?;
@@ -320,8 +322,13 @@ impl Compiler {
                         self.mir_call_arg_specs(std::slice::from_ref(&region.argument))?;
                     let spec = specs.remove(0);
                     if contextual {
-                        let runmat_runtime::call::arguments::ArgumentSpec::CapturedSequence { slot } = &spec else {
-                            return Err(self.compile_error("expanded end requires a captured selector"));
+                        let runmat_runtime::call::arguments::ArgumentSpec::CapturedSequence {
+                            slot,
+                        } = &spec
+                        else {
+                            return Err(
+                                self.compile_error("expanded end requires a captured selector")
+                            );
                         };
                         expansion_slots.push(*slot);
                     }
@@ -335,7 +342,8 @@ impl Compiler {
                 MirIndexComponent::ContextualExpr(region) => {
                     let previous = self.index_end_context.replace(IndexEndContext::Subscript {
                         component,
-                        component_count: indexing.components.len(), expansion_slots: expansion_slots.clone(),
+                        component_count: indexing.components.len(),
+                        expansion_slots: expansion_slots.clone(),
                     });
                     let result = self.compile_mir_expression_region(region);
                     self.index_end_context = previous;

@@ -73,7 +73,12 @@ fn update_end(instruction: &Instr, pc: usize, state: &mut Vec<usize>) -> Result<
             })?;
             state.push(operands);
         }
-        Instr::LoadExpandedSubscriptEnd {component, component_count, ..} | Instr::LoadSubscriptEnd {
+        Instr::LoadExpandedSubscriptEnd {
+            component,
+            component_count,
+            ..
+        }
+        | Instr::LoadSubscriptEnd {
             component,
             component_count,
         } => {

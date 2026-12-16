@@ -347,7 +347,8 @@ impl Instr {
             | Instr::MemberSequenceCardinality
             | Instr::CaptureCallOutputSequence
             | Instr::CaptureScalarSequence
-            | Instr::LoadSubscriptEnd { .. } | Instr::LoadExpandedSubscriptEnd { .. }
+            | Instr::LoadSubscriptEnd { .. }
+            | Instr::LoadExpandedSubscriptEnd { .. }
             | Instr::FinishSubscriptEndReceiver { .. }
             | Instr::FinishDottedInvokeReceiver { .. }
             | Instr::BeginOutputAssignment { .. }
