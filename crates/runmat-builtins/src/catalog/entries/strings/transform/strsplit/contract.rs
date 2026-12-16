@@ -216,3 +216,81 @@ pub const STRSPLIT_INTEGER_AUDIT: BuiltinIntegerAuditDescriptor = BuiltinInteger
     canonical_builtin: None,
     notes: "strsplit accepts scalar text, text delimiters, and textual or logical options. Integer and provider-resident numeric values have no documented role and reject before provider access without implicit character conversion.",
 };
+
+/// Both inference and execution consume the same optional delimiter and
+/// repeated name/value pairs. Unknown text is only possible during analysis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StrsplitOption {
+    CollapseDelimiters,
+    DelimiterType,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StrsplitDelimiterType {
+    Simple,
+    RegularExpression,
+}
+
+impl StrsplitDelimiterType {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "simple" => Some(Self::Simple),
+            "regularexpression" => Some(Self::RegularExpression),
+            _ => None,
+        }
+    }
+}
+
+impl StrsplitOption {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "collapsedelimiters" => Some(Self::CollapseDelimiters),
+            "delimitertype" => Some(Self::DelimiterType),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum StrsplitControl {
+    Delimiter,
+    Option(StrsplitOption),
+    Deferred,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum StrsplitFormError {
+    UnknownName(usize),
+    MissingValue(usize),
+}
+
+/// Return each value's index in the controls after the subject. A known
+/// option in the first slot always starts a pair. For unknown first arguments
+/// only one of the two layouts can consume every pair.
+pub fn bind_strsplit_controls<E>(
+    count: usize,
+    mut key: impl FnMut(usize) -> Result<Option<StrsplitControl>, E>,
+    mut bind: impl FnMut(usize, StrsplitControl) -> Result<(), E>,
+    error: impl Fn(StrsplitFormError) -> E,
+) -> Result<(), E> {
+    let mut i = 0;
+    while i < count {
+        let control = match key(i)? {
+            None if i == 0 => StrsplitControl::Delimiter,
+            Some(StrsplitControl::Deferred) if i == 0 && count % 2 == 1 => {
+                StrsplitControl::Delimiter
+            }
+            Some(c @ (StrsplitControl::Option(_) | StrsplitControl::Deferred)) => c,
+            _ => return Err(error(StrsplitFormError::UnknownName(i))),
+        };
+        if !matches!(control, StrsplitControl::Delimiter) {
+            if i + 1 == count {
+                return Err(error(StrsplitFormError::MissingValue(i)));
+            }
+            i += 1;
+        }
+        bind(i, control)?;
+        i += 1;
+    }
+    Ok(())
+}

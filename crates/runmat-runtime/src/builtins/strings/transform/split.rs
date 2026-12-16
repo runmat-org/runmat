@@ -1216,11 +1216,10 @@ enum StrsplitInputKind {
     String,
 }
 
-#[derive(Clone, Copy)]
-enum StrsplitDelimiterType {
-    Simple,
-    RegularExpression,
-}
+use runmat_builtins::{
+    bind_strsplit_controls, StrsplitControl, StrsplitDelimiterType, StrsplitFormError,
+    StrsplitOption,
+};
 
 #[derive(Clone)]
 struct StrsplitOptions {
@@ -1231,59 +1230,63 @@ struct StrsplitOptions {
 
 impl StrsplitOptions {
     fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<Self> {
-        let mut index = 0usize;
         let mut delimiters = None;
-
-        if index < args.len() && !is_strsplit_name_key(&args[index])? {
-            let list = extract_delimiters_for_builtin(
-                &args[index],
-                STRSPLIT_BUILTIN_NAME,
-                &STRSPLIT_ERROR_DELIMITER_TYPE,
-                &STRSPLIT_ERROR_DELIMITER_TYPE,
-            )?;
-            delimiters = Some(list);
-            index += 1;
-        }
-
         let mut collapse_delimiters = true;
         let mut delimiter_type = StrsplitDelimiterType::Simple;
-
-        while index < args.len() {
-            let name = match strsplit_name_key(&args[index])? {
-                Some(name) => name,
-                None => return Err(strsplit_error(&STRSPLIT_ERROR_UNKNOWN_NAME)),
-            };
-            index += 1;
-            if index >= args.len() {
-                return Err(strsplit_error(&STRSPLIT_ERROR_NAME_VALUE_PAIR));
-            }
-            let value = &args[index];
-            index += 1;
-
-            match name {
-                StrsplitNameKey::CollapseDelimiters => {
-                    collapse_delimiters = parse_bool_for_builtin(
-                        value,
-                        "CollapseDelimiters",
-                        STRSPLIT_BUILTIN_NAME,
-                        &STRSPLIT_ERROR_OPTION_VALUE,
-                    )?;
+        bind_strsplit_controls(
+            args.len(),
+            |i| {
+                Ok(value_to_scalar_string(
+                    &args[i],
+                    STRSPLIT_BUILTIN_NAME,
+                    &STRSPLIT_ERROR_UNKNOWN_NAME,
+                )?
+                .as_deref()
+                .and_then(StrsplitOption::parse)
+                .map(StrsplitControl::Option))
+            },
+            |i, control| {
+                let value = &args[i];
+                match control {
+                    StrsplitControl::Delimiter => {
+                        delimiters = Some(extract_delimiters_for_builtin(
+                            value,
+                            STRSPLIT_BUILTIN_NAME,
+                            &STRSPLIT_ERROR_DELIMITER_TYPE,
+                            &STRSPLIT_ERROR_DELIMITER_TYPE,
+                        )?);
+                    }
+                    StrsplitControl::Option(StrsplitOption::CollapseDelimiters) => {
+                        collapse_delimiters = parse_bool_for_builtin(
+                            value,
+                            "CollapseDelimiters",
+                            STRSPLIT_BUILTIN_NAME,
+                            &STRSPLIT_ERROR_OPTION_VALUE,
+                        )?;
+                    }
+                    StrsplitControl::Option(StrsplitOption::DelimiterType) => {
+                        delimiter_type = value_to_scalar_string(
+                            value,
+                            STRSPLIT_BUILTIN_NAME,
+                            &STRSPLIT_ERROR_DELIMITER_MODE,
+                        )?
+                        .as_deref()
+                        .and_then(StrsplitDelimiterType::parse)
+                        .ok_or_else(|| strsplit_error(&STRSPLIT_ERROR_DELIMITER_MODE))?;
+                    }
+                    StrsplitControl::Deferred => {
+                        return Err(strsplit_error(&STRSPLIT_ERROR_UNKNOWN_NAME))
+                    }
                 }
-                StrsplitNameKey::DelimiterType => {
-                    let text = value_to_scalar_string(
-                        value,
-                        STRSPLIT_BUILTIN_NAME,
-                        &STRSPLIT_ERROR_DELIMITER_MODE,
-                    )?
-                    .ok_or_else(|| strsplit_error(&STRSPLIT_ERROR_DELIMITER_MODE))?;
-                    delimiter_type = match text.trim().to_ascii_lowercase().as_str() {
-                        "simple" => StrsplitDelimiterType::Simple,
-                        "regularexpression" => StrsplitDelimiterType::RegularExpression,
-                        _ => return Err(strsplit_error(&STRSPLIT_ERROR_DELIMITER_MODE)),
-                    };
+                Ok(())
+            },
+            |error| match error {
+                StrsplitFormError::UnknownName(_) => strsplit_error(&STRSPLIT_ERROR_UNKNOWN_NAME),
+                StrsplitFormError::MissingValue(_) => {
+                    strsplit_error(&STRSPLIT_ERROR_NAME_VALUE_PAIR)
                 }
-            }
-        }
+            },
+        )?;
 
         if let Some(patterns) = &delimiters {
             if patterns.is_empty() {
@@ -1304,18 +1307,8 @@ impl StrsplitOptions {
     }
 }
 
-#[derive(PartialEq, Eq)]
-enum StrsplitNameKey {
-    CollapseDelimiters,
-    DelimiterType,
-}
-
 fn is_name_key(value: &Value) -> BuiltinResult<bool> {
     Ok(name_key(value)?.is_some())
-}
-
-fn is_strsplit_name_key(value: &Value) -> BuiltinResult<bool> {
-    Ok(strsplit_name_key(value)?.is_some())
 }
 
 fn name_key(value: &Value) -> BuiltinResult<Option<NameKey>> {
@@ -1328,20 +1321,6 @@ fn name_key(value: &Value) -> BuiltinResult<Option<NameKey>> {
                 _ => None,
             }
         }),
-    )
-}
-
-fn strsplit_name_key(value: &Value) -> BuiltinResult<Option<StrsplitNameKey>> {
-    Ok(
-        value_to_scalar_string(value, STRSPLIT_BUILTIN_NAME, &STRSPLIT_ERROR_UNKNOWN_NAME)?
-            .and_then(|text| {
-                let lowered = text.trim().to_ascii_lowercase();
-                match lowered.as_str() {
-                    "collapsedelimiters" => Some(StrsplitNameKey::CollapseDelimiters),
-                    "delimitertype" => Some(StrsplitNameKey::DelimiterType),
-                    _ => None,
-                }
-            }),
     )
 }
 

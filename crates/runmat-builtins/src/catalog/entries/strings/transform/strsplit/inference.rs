@@ -48,21 +48,70 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         },
         None => unknown(),
     };
-    for (index, value) in request.arguments.iter().enumerate().skip(1) {
-        if !matches!(
-            value.kind,
-            ValueKindFact::Unknown
+    use super::{
+        bind_strsplit_controls, StrsplitControl, StrsplitDelimiterType, StrsplitFormError,
+        StrsplitOption,
+    };
+    let controls = bind_strsplit_controls(
+        request.arguments.len().saturating_sub(1),
+        |i| {
+            let index = i + 1;
+            if let Some(key) = request.literals.literal_string_at(index) {
+                return Ok(StrsplitOption::parse(&key).map(StrsplitControl::Option));
+            }
+            let value = &request.arguments[index];
+            match value.kind {
+                ValueKindFact::Unknown
                 | ValueKindFact::String
                 | ValueKindFact::Character
-                | ValueKindFact::Cell(_)
-                | ValueKindFact::Logical
-        ) {
-            diagnostics.push(argument_error(
-                "RM-CATALOG-STRSPLIT-CONTROL",
-                "strsplit controls must be delimiters or named text/logical options",
-                index,
-            ));
-        }
+                | ValueKindFact::Cell(_) => Ok(Some(StrsplitControl::Deferred)),
+                _ => Err(index),
+            }
+        },
+        |i, control| {
+            let index = i + 1;
+            let value = &request.arguments[index];
+            let text = request.literals.literal_string_at(index);
+            let valid = match value.kind {
+                ValueKindFact::Unknown => true,
+                ValueKindFact::Logical => {
+                    matches!(
+                        control,
+                        StrsplitControl::Deferred
+                            | StrsplitControl::Option(StrsplitOption::CollapseDelimiters)
+                    ) && !value.shape.is_definitely_nonscalar()
+                }
+                ValueKindFact::Character | ValueKindFact::String | ValueKindFact::Cell(_) => {
+                    match control {
+                        StrsplitControl::Option(StrsplitOption::DelimiterType) => text
+                            .as_deref()
+                            .is_none_or(|mode| StrsplitDelimiterType::parse(mode).is_some()),
+                        StrsplitControl::Option(StrsplitOption::CollapseDelimiters) => {
+                            text.as_deref().is_none_or(|v| {
+                                matches!(v.trim(), "true" | "on" | "yes" | "false" | "off" | "no")
+                            })
+                        }
+                        _ => true,
+                    }
+                }
+                _ => false,
+            };
+            if valid {
+                Ok(())
+            } else {
+                Err(index)
+            }
+        },
+        |error| match error {
+            StrsplitFormError::UnknownName(i) | StrsplitFormError::MissingValue(i) => i + 1,
+        },
+    );
+    if let Err(index) = controls {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-STRSPLIT-CONTROL",
+            "expected a delimiter or complete CollapseDelimiters and DelimiterType pairs",
+            index,
+        ));
     }
     crate::catalog::inference::finish_fixed_outputs(
         entry,
@@ -113,5 +162,19 @@ mod tests {
             result.outputs[0].shape,
             ShapeFact::from(vec![Some(1), None])
         );
+        request.arguments.extend([scalar.clone(), scalar.clone()]);
+        request.literals = LiteralContext::new(vec![
+            LiteralValue::String("ab".into()),
+            LiteralValue::Character("DelimiterType".into()),
+            LiteralValue::Character("BadMode".into()),
+        ]);
+        assert!(!infer(&request, entry).diagnostics.is_empty());
+        request.literals.literal_args[2] = LiteralValue::Character("RegularExpression".into());
+        assert!(infer(&request, entry).diagnostics.is_empty());
+        request.arguments.pop();
+        request.literals.literal_args.pop();
+        assert!(!infer(&request, entry).diagnostics.is_empty());
+        request.literals = LiteralContext::default();
+        assert!(infer(&request, entry).diagnostics.is_empty());
     }
 }
