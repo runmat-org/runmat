@@ -16,85 +16,40 @@ pub const STRSPLIT_OUTPUT: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-pub const STRSPLIT_INPUTS_BASE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+const STR: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "str",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "String scalar or character vector input.",
-}];
+};
+const DELIMITER: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "delimiter",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Delimiter scalar/array/cell.",
+};
+const NAME: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "Name",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Option name (`CollapseDelimiters` or `DelimiterType`).",
+};
+const VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "Value",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description: "Option values and additional Name/Value pairs.",
+};
 
-pub const STRSPLIT_INPUTS_DELIMITER: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "str",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "String scalar or character vector input.",
-    },
-    BuiltinParamDescriptor {
-        name: "delimiter",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Delimiter scalar/array/cell.",
-    },
-];
-
-pub const STRSPLIT_INPUTS_DELIMITER_NAMEVALUE: [BuiltinParamDescriptor; 4] = [
-    BuiltinParamDescriptor {
-        name: "str",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "String scalar or character vector input.",
-    },
-    BuiltinParamDescriptor {
-        name: "delimiter",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Delimiter scalar/array/cell.",
-    },
-    BuiltinParamDescriptor {
-        name: "Name",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Option name (`CollapseDelimiters` or `DelimiterType`).",
-    },
-    BuiltinParamDescriptor {
-        name: "Value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Option values and additional Name/Value pairs.",
-    },
-];
-
-pub const STRSPLIT_INPUTS_NAMEVALUE: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "str",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "String scalar or character vector input.",
-    },
-    BuiltinParamDescriptor {
-        name: "Name",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Option name (`CollapseDelimiters` or `DelimiterType`).",
-    },
-    BuiltinParamDescriptor {
-        name: "Value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Option values and additional Name/Value pairs.",
-    },
-];
+pub const STRSPLIT_INPUTS_BASE: [BuiltinParamDescriptor; 1] = [STR];
+pub const STRSPLIT_INPUTS_DELIMITER: [BuiltinParamDescriptor; 2] = [STR, DELIMITER];
+pub const STRSPLIT_INPUTS_DELIMITER_NAMEVALUE: [BuiltinParamDescriptor; 4] =
+    [STR, DELIMITER, NAME, VALUE];
+pub const STRSPLIT_INPUTS_NAMEVALUE: [BuiltinParamDescriptor; 3] = [STR, NAME, VALUE];
 
 pub const STRSPLIT_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
@@ -238,6 +193,17 @@ impl StrsplitDelimiterType {
             "regularexpression" => Some(Self::RegularExpression),
             _ => None,
         }
+    }
+}
+
+pub const STRSPLIT_DEFAULT_COLLAPSE: bool = true;
+pub const STRSPLIT_DEFAULT_DELIMITER_TYPE: StrsplitDelimiterType = StrsplitDelimiterType::Simple;
+
+pub fn parse_split_logical(text: &str) -> Option<bool> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "true" | "on" | "yes" => Some(true),
+        "false" | "off" | "no" => Some(false),
+        _ => None,
     }
 }
 

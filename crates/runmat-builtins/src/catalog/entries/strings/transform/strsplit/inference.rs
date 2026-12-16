@@ -3,7 +3,12 @@ use crate::{catalog::inference::argument_error, BuiltinCatalogEntry};
 use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    arity(request, 1, usize::MAX, &mut diagnostics);
+    arity(
+        request,
+        super::STRSPLIT_INPUTS_BASE.len(),
+        usize::MAX,
+        &mut diagnostics,
+    );
     let output = match request.arguments.first() {
         Some(value) => match value.kind {
             ValueKindFact::String => {
@@ -81,19 +86,22 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                             | StrsplitControl::Option(StrsplitOption::CollapseDelimiters)
                     ) && !value.shape.is_definitely_nonscalar()
                 }
-                ValueKindFact::Character | ValueKindFact::String | ValueKindFact::Cell(_) => {
-                    match control {
-                        StrsplitControl::Option(StrsplitOption::DelimiterType) => text
-                            .as_deref()
-                            .is_none_or(|mode| StrsplitDelimiterType::parse(mode).is_some()),
-                        StrsplitControl::Option(StrsplitOption::CollapseDelimiters) => {
-                            text.as_deref().is_none_or(|v| {
-                                matches!(v.trim(), "true" | "on" | "yes" | "false" | "off" | "no")
-                            })
-                        }
-                        _ => true,
-                    }
+                ValueKindFact::Cell(_) => {
+                    !value.shape.is_definitely_nonscalar()
+                        || matches!(control, StrsplitControl::Delimiter)
                 }
+                ValueKindFact::String if value.shape.is_definitely_nonscalar() => {
+                    matches!(control, StrsplitControl::Delimiter)
+                }
+                ValueKindFact::Character | ValueKindFact::String => match control {
+                    StrsplitControl::Option(StrsplitOption::DelimiterType) => text
+                        .as_deref()
+                        .is_none_or(|mode| StrsplitDelimiterType::parse(mode).is_some()),
+                    StrsplitControl::Option(StrsplitOption::CollapseDelimiters) => text
+                        .as_deref()
+                        .is_none_or(|v| super::parse_split_logical(v).is_some()),
+                    _ => true,
+                },
                 _ => false,
             };
             if valid {
@@ -116,7 +124,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     crate::catalog::inference::finish_fixed_outputs(
         entry,
         request,
-        vec![output.clone(), output],
+        vec![output; super::STRSPLIT_OUTPUT.len()],
         diagnostics,
     )
 }
@@ -171,6 +179,11 @@ mod tests {
         assert!(!infer(&request, entry).diagnostics.is_empty());
         request.literals.literal_args[2] = LiteralValue::Character("RegularExpression".into());
         assert!(infer(&request, entry).diagnostics.is_empty());
+        request.literals.literal_args[1] = LiteralValue::Character("CollapseDelimiters".into());
+        request.literals.literal_args[2] = LiteralValue::Character(" OFF ".into());
+        assert!(infer(&request, entry).diagnostics.is_empty());
+        request.literals.literal_args[2] = LiteralValue::Character("sometimes".into());
+        assert!(!infer(&request, entry).diagnostics.is_empty());
         request.arguments.pop();
         request.literals.literal_args.pop();
         assert!(!infer(&request, entry).diagnostics.is_empty());
