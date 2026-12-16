@@ -31,6 +31,10 @@ pub(super) struct CommitGate {
 }
 
 impl NativeStore {
+    pub fn directory(&self) -> &Path {
+        self.path.parent().expect("validated absolute file path")
+    }
+
     pub fn new(path: PathBuf) -> Result<Self, io::Error> {
         if !path.is_absolute() || path.file_name().is_none() {
             return Err(io::Error::new(

@@ -118,6 +118,12 @@ pub enum PreferenceServiceError {
 /// transactions must not lose unrelated updates. Implementations report
 /// encode, persistence and schema failures rather than resetting stored data.
 pub trait RuntimePreferenceService {
+    /// Only hosts with a native settings file expose a directory.
+    fn directory(&self, _runtime: RuntimeContext, _create: bool)
+        -> RuntimeServiceFuture<Result<Option<std::path::PathBuf>, PreferenceServiceError>> {
+        Box::pin(async { Ok(None) })
+    }
+
     /// Custom settings share this host's real application/user persistence.
     /// This snapshot is not a language object, factory inventory or temporary
     /// session overlay. Hosts without the hierarchy authority fail explicitly.
