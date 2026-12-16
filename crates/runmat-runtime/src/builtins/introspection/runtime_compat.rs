@@ -497,10 +497,18 @@ fn isdeployed_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Valu
     Ok(Value::Bool(false))
 }
 
-fn platform_predicate(name: &str, args: crate::call::BuiltinArguments, value: bool) -> BuiltinResult<Value> {
+fn platform_predicate(
+    name: &str,
+    args: crate::call::BuiltinArguments,
+    value: bool,
+) -> BuiltinResult<Value> {
     if !args.is_empty() {
-        return Err(build_runtime_error(format!("{name}: expected no input arguments"))
-            .with_builtin(name).with_identifier("RunMat:runtimeCompat:InvalidInput").build());
+        return Err(
+            build_runtime_error(format!("{name}: expected no input arguments"))
+                .with_builtin(name)
+                .with_identifier("RunMat:runtimeCompat:InvalidInput")
+                .build(),
+        );
     }
     Ok(Value::Bool(value))
 }
@@ -549,8 +557,12 @@ fn computer_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value>
     let chars = |s| Value::CharArray(runmat_value::CharArray::new_row(s));
     let count = crate::output_count::current_output_count();
     if !args.is_empty() {
-        if args.len() != 1 || count.is_some_and(|n| n > 1)
-            || !text_scalar(&args[0], CompatibilityOperation::Version).map_err(|_| invalid())?.eq_ignore_ascii_case("arch") {
+        if args.len() != 1
+            || count.is_some_and(|n| n > 1)
+            || !text_scalar(&args[0], CompatibilityOperation::Version)
+                .map_err(|_| invalid())?
+                .eq_ignore_ascii_case("arch")
+        {
             return Err(invalid());
         }
         return Ok(chars(arch));
@@ -560,11 +572,18 @@ fn computer_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value>
         return Err(invalid());
     }
     let limit = ((1u64 << 48) - 1).min(isize::MAX as u64);
-    Ok(crate::output_count::output_list_with_padding(count, vec![
-        chars(platform),
-        Value::Num(limit as f64),
-        chars(if cfg!(target_endian = "little") { "L" } else { "B" }),
-    ]))
+    Ok(crate::output_count::output_list_with_padding(
+        count,
+        vec![
+            chars(platform),
+            Value::Num(limit as f64),
+            chars(if cfg!(target_endian = "little") {
+                "L"
+            } else {
+                "B"
+            }),
+        ],
+    ))
 }
 
 fn text_scalar(value: &Value, operation: CompatibilityOperation) -> BuiltinResult<String> {

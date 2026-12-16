@@ -528,9 +528,18 @@ fn version_options_return_text() {
 
 #[test]
 fn deployed_and_version_comparison_are_stable() {
-    assert_eq!(ispc_builtin(builtin_arguments(vec![])).unwrap(), Value::Bool(cfg!(windows)));
-    assert_eq!(ismac_builtin(builtin_arguments(vec![])).unwrap(), Value::Bool(cfg!(target_os="macos")));
-    assert_eq!(isunix_builtin(builtin_arguments(vec![])).unwrap(), Value::Bool(cfg!(unix)));
+    assert_eq!(
+        ispc_builtin(builtin_arguments(vec![])).unwrap(),
+        Value::Bool(cfg!(windows))
+    );
+    assert_eq!(
+        ismac_builtin(builtin_arguments(vec![])).unwrap(),
+        Value::Bool(cfg!(target_os = "macos"))
+    );
+    assert_eq!(
+        isunix_builtin(builtin_arguments(vec![])).unwrap(),
+        Value::Bool(cfg!(unix))
+    );
     let arch = computer_builtin(builtin_arguments(vec![Value::from("arch")])).unwrap();
     assert!(matches!(arch, Value::CharArray(_)));
     assert!(computer_builtin(builtin_arguments(vec![Value::from("other")])).is_err());

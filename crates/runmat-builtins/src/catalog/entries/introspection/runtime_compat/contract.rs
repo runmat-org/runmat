@@ -121,14 +121,29 @@ pub(super) const COMPUTER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             label: "[platform,maxsize,endian] = computer()",
             inputs: &[],
             outputs: &[
-                BuiltinParamDescriptor { name: "platform", ..TEXT_OUTPUT[0] },
-                BuiltinParamDescriptor { name: "maxsize", ty: BuiltinParamType::NumericScalar, description: "Element limit.", ..TEXT_OUTPUT[0] },
-                BuiltinParamDescriptor { name: "endian", description: "Byte order.", ..TEXT_OUTPUT[0] },
+                BuiltinParamDescriptor {
+                    name: "platform",
+                    ..TEXT_OUTPUT[0]
+                },
+                BuiltinParamDescriptor {
+                    name: "maxsize",
+                    ty: BuiltinParamType::NumericScalar,
+                    description: "Element limit.",
+                    ..TEXT_OUTPUT[0]
+                },
+                BuiltinParamDescriptor {
+                    name: "endian",
+                    description: "Byte order.",
+                    ..TEXT_OUTPUT[0]
+                },
             ],
         },
         BuiltinSignatureDescriptor {
             label: "arch = computer('arch')",
-            inputs: &[BuiltinParamDescriptor {description:"Architecture selector.", ..VERSION_OPTION[0]}],
+            inputs: &[BuiltinParamDescriptor {
+                description: "Architecture selector.",
+                ..VERSION_OPTION[0]
+            }],
             outputs: &TEXT_OUTPUT,
         },
     ],

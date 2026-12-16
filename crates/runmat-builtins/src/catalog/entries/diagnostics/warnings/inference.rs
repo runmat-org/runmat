@@ -4,8 +4,7 @@ use crate::catalog::inference::{
 use crate::warning_semantics::{WarningCommand, WarningTarget};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
-    CallInference, CallRequest, DynamicReason, ResidencyFact, StructFact, ValueFact,
-    ValueKindFact,
+    CallInference, CallRequest, DynamicReason, ResidencyFact, StructFact, ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 
@@ -186,7 +185,11 @@ pub(super) fn lastwarn(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Ca
     let mut diagnostics = Vec::new();
     for (i, arg) in request.arguments.iter().enumerate() {
         if i >= 2 || invalid_text_argument(arg) {
-            diagnostics.push(argument_error("RM-CATALOG-LASTWARN-TEXT", "lastwarn accepts up to two scalar text inputs", i));
+            diagnostics.push(argument_error(
+                "RM-CATALOG-LASTWARN-TEXT",
+                "lastwarn accepts up to two scalar text inputs",
+                i,
+            ));
             break;
         }
     }
