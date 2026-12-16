@@ -648,6 +648,26 @@ impl PublicationChainDriver for ProcessDriver<'_> {
     }
 }
 
+/// Time to launch the durable driver and worker processes and to reconcile and attach their
+/// record. The task's admitted wall time does not include it.
+const DURABLE_LAUNCH_ALLOWANCE: Duration = Duration::from_secs(60);
+
+/// Wall time this section's submissions need. The slowest of 129 took 7.2 s on a loaded Linux
+/// debug build, Windows CI runs this section about 1.6 times slower, and submissions slow down
+/// as the supervisor store fills. 120 s leaves about tenfold headroom over the Windows peak.
+/// The plans admit 3 600 000 ms (the default accuracy ceiling and the post-process plan),
+/// and a worker's allocation must equal its plan, so this test cannot admit less.
+const DURABLE_SECTION_WALL: Duration = Duration::from_secs(120);
+
+/// How long a durable submission may take to reach a terminal record: the smaller of its
+/// admitted wall time (the worker sets its FEA deadline from `max_wall_millis`) and this
+/// section's wall time, plus process launch. A hang fails in about 3 min.
+fn durable_completion_bound(allocation: &runmat_execution::resource::ResourceRequest) -> Duration {
+    Duration::from_millis(allocation.max_wall_millis)
+        .min(DURABLE_SECTION_WALL)
+        .saturating_add(DURABLE_LAUNCH_ALLOWANCE)
+}
+
 pub(super) struct DurableDriver {
     config: runmat_execution_runner_native::supervisor::LocalSupervisorConfig,
     supervisor: Option<Arc<runmat_execution_runner_native::supervisor::LocalSupervisor>>,
@@ -728,7 +748,7 @@ impl PublicationChainDriver for DurableDriver {
                 .await
                 .unwrap();
             assert!(!duplicate);
-            let response = tokio::time::timeout(Duration::from_secs(15), async {
+            let response = tokio::time::timeout(durable_completion_bound(&allocation), async {
                 loop {
                     let supervisor = self
                         .supervisor
