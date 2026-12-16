@@ -600,7 +600,9 @@ fn resolve_declared_object_method_kind(
         return Ok(None);
     };
     if let Some(facts) = selected_receiver_facts(base)? {
-        let is_static = facts.method(method_name).is_some_and(|method| method.owner.is_static);
+        let is_static = facts
+            .method(method_name)
+            .is_some_and(|method| method.owner.is_static);
         return selected_method_kind(&facts, method_name, access, kind)
             .map(|resolved| resolved.map(|method| (method, is_static)));
     }
@@ -629,19 +631,22 @@ fn resolve_declared_object_method_kind(
             format!("Method '{}' is {visibility}", method_name.0),
         ));
     }
-    Ok(Some((ResolvedObjectMethod {
-        registry_generation: Some(bound.registry_generation),
-        class,
-        declaring_class: bound.declaring_class,
-        method: method_name.clone(),
-        target: bound
-            .bound_function
-            .map(ResolvedObjectMethodTarget::RegisteredBound)
-            .unwrap_or(ResolvedObjectMethodTarget::Named(bound.callable)),
-        fallback: bound.fallback,
-        convention: ObjectProtocolCallingConvention::DirectArguments,
-        access: method.access,
-    }, method.is_static)))
+    Ok(Some((
+        ResolvedObjectMethod {
+            registry_generation: Some(bound.registry_generation),
+            class,
+            declaring_class: bound.declaring_class,
+            method: method_name.clone(),
+            target: bound
+                .bound_function
+                .map(ResolvedObjectMethodTarget::RegisteredBound)
+                .unwrap_or(ResolvedObjectMethodTarget::Named(bound.callable)),
+            fallback: bound.fallback,
+            convention: ObjectProtocolCallingConvention::DirectArguments,
+            access: method.access,
+        },
+        method.is_static,
+    )))
 }
 
 /// An actual exception Value has an intrinsic, sealed class. Resolve it from

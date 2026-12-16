@@ -1,5 +1,5 @@
 use crate::*;
-const SUPERCLASSES_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+pub(super) const SUPERCLASSES_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "s",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
@@ -7,7 +7,7 @@ const SUPERCLASSES_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor
     description: "Cell row of visible superclass names as character vectors.",
 }];
 
-const SUPERCLASSES_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+pub(super) const SUPERCLASSES_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "obj_or_class",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
