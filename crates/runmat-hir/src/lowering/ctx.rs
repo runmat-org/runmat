@@ -4616,26 +4616,27 @@ fn access_classes(trimmed: &str) -> Option<Vec<crate::ClassIdentity>> {
             return None;
         }
         for member in group.split_whitespace() {
-        if !list && !classes.is_empty() {
-            return None;
-        }
-        let name = member.trim().strip_prefix('?')?;
-        if name.is_empty()
-            || !name.split('.').all(|segment| {
-                let mut chars = segment.chars();
-                chars
-                    .next()
-                    .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
-                    && chars.all(|character| character.is_ascii_alphanumeric() || character == '_')
-            })
-        {
-            return None;
-        }
-        let identity = crate::ClassIdentity::new(name).ok()?;
-        if classes.contains(&identity) {
-            return None;
-        }
-        classes.push(identity);
+            if !list && !classes.is_empty() {
+                return None;
+            }
+            let name = member.trim().strip_prefix('?')?;
+            if name.is_empty()
+                || !name.split('.').all(|segment| {
+                    let mut chars = segment.chars();
+                    chars
+                        .next()
+                        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+                        && chars
+                            .all(|character| character.is_ascii_alphanumeric() || character == '_')
+                })
+            {
+                return None;
+            }
+            let identity = crate::ClassIdentity::new(name).ok()?;
+            if classes.contains(&identity) {
+                return None;
+            }
+            classes.push(identity);
         }
     }
     Some(classes)

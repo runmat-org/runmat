@@ -438,7 +438,11 @@ pub(crate) fn dynamic_property_assignment_access(
     caller: Option<&runmat_types::ClassIdentity>,
 ) -> Option<bool> {
     let def = obj.dynamic_property(name)?;
-    Some(crate::call::closures::method_access_permitted_for_class(def.defining_class.as_identity(), &def.set_access, caller))
+    Some(crate::call::closures::method_access_permitted_for_class(
+        def.defining_class.as_identity(),
+        &def.set_access,
+        caller,
+    ))
 }
 
 pub fn dynamic_property_read(obj: &ObjectInstance, name: &str) -> BuiltinResult<Option<Value>> {
@@ -448,7 +452,7 @@ pub fn dynamic_property_read(obj: &ObjectInstance, name: &str) -> BuiltinResult<
     if let Some(projection) = crate::class_registry::checked_receiver_projection(obj)? {
         if !projection.receiver_member_accessible(
             def.defining_class.as_identity(),
-            def.get_access,
+            &def.get_access,
             crate::dispatcher::class_access_context().as_deref(),
         ) {
             return Err(dynamic_error(

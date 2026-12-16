@@ -249,7 +249,7 @@ async fn load_scalar_member_with_context(
                     access,
                     caller_function_name.class().as_ref(),
                 ),
-                None => access_permitted(owner, &access, caller_function_name),
+                None => access_permitted(owner, access, caller_function_name),
             };
             let base = Value::Object(obj.clone());
             let access = caller_function_name.protocol_access();
@@ -299,7 +299,7 @@ async fn load_scalar_member_with_context(
                         ),
                     ));
                 }
-                if !property_accessible(&owner, p.get_access) {
+                if !property_accessible(&owner, &p.get_access) {
                     return Err(mex(
                         IDENT_PROPERTY_PRIVATE_ACCESS,
                         &format!("Property '{}' is private", field),
@@ -377,7 +377,7 @@ async fn load_scalar_member_with_context(
             } else if let Some((p2, owner)) =
                 lookup_property(&runmat_types::MemberName::from(field.as_str()))
             {
-                if !property_accessible(&owner, p2.get_access) {
+                if !property_accessible(&owner, &p2.get_access) {
                     return Err(mex(
                         IDENT_PROPERTY_PRIVATE_ACCESS,
                         &format!("Property '{}' is private", field),

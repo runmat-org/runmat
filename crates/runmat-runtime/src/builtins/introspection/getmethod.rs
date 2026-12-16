@@ -22,7 +22,11 @@ pub(crate) fn dispatch_getmethod(obj: Value, name: String) -> crate::BuiltinResu
             return Ok(());
         };
         let caller_class = crate::class_access_context();
-        let access_allowed = crate::call::closures::method_access_permitted_for_class(&owner, &method.access, caller_class.as_deref());
+        let access_allowed = crate::call::closures::method_access_permitted_for_class(
+            &owner,
+            &method.access,
+            caller_class.as_deref(),
+        );
         if access_allowed {
             return Ok(());
         }

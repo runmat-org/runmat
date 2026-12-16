@@ -89,7 +89,7 @@ fn admit(
         let permitted = match &selected {
             Some(projection) => projection.receiver_member_accessible(
                 &owner,
-                property.set_access,
+                &property.set_access,
                 caller.class().as_ref(),
             ),
             None => access_permitted(&owner, &property.set_access, caller),
@@ -131,7 +131,7 @@ fn admit(
         Some(projection) => obj.dynamic_property(field).map(|definition| {
             projection.receiver_member_accessible(
                 definition.defining_class.as_identity(),
-                definition.set_access,
+                &definition.set_access,
                 caller_class.as_ref(),
             )
         }),

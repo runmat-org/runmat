@@ -195,7 +195,9 @@ fn access_text(access: &runmat_types::MemberAccess) -> Result<Value, String> {
         runmat_types::MemberAccess::Private => "private",
         runmat_types::MemberAccess::Immutable => "immutable",
         runmat_types::MemberAccess::Protected => "protected",
-        runmat_types::MemberAccess::Classes(classes) => return event_access(&runmat_types::EventAccess::Classes(classes.clone())),
+        runmat_types::MemberAccess::Classes(classes) => {
+            return event_access(&runmat_types::EventAccess::Classes(classes.clone()))
+        }
     }))
 }
 

@@ -289,7 +289,11 @@ pub(super) fn select_instance_method(
         return Ok(None);
     }
     let caller_class = current_class_access_context();
-    let access_allowed = crate::call::closures::method_access_permitted_for_class(&owner, &method.access, caller_class.as_deref());
+    let access_allowed = crate::call::closures::method_access_permitted_for_class(
+        &owner,
+        &method.access,
+        caller_class.as_deref(),
+    );
     if !access_allowed {
         return Err(build_runtime_error(format!(
             "Method '{}' is not accessible from current context.",

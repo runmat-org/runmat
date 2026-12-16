@@ -400,7 +400,7 @@ fn resolve_receiver_method<'a>(
     }
     if !projection.receiver_member_accessible(
         &method.owner.declaring_class,
-        method.access,
+        &method.access,
         caller_class,
     ) {
         let (identifier, visibility) = match method.access {
@@ -508,7 +508,7 @@ pub fn resolve_object_protocol(
         ) {
             let (identifier, visibility) = match method.access {
                 MemberAccess::Immutable => ("MethodPrivate", "immutable"),
-            MemberAccess::Classes(_) => ("MethodPrivate", "restricted"),
+                MemberAccess::Classes(_) => ("MethodPrivate", "restricted"),
                 MemberAccess::Protected => ("MethodProtected", "protected"),
                 _ => ("MethodPrivate", "private"),
             };

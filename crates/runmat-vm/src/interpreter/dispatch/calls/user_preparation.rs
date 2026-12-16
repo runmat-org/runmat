@@ -157,7 +157,11 @@ fn checked_method(
     if !method.is_static {
         return Ok(None);
     }
-    let allowed = runmat_runtime::call::closures::method_access_permitted_for_class(&owner, &method.access, caller_class);
+    let allowed = runmat_runtime::call::closures::method_access_permitted_for_class(
+        &owner,
+        &method.access,
+        caller_class,
+    );
     if !allowed {
         return Err(crate::interpreter::errors::mex(
             "MethodPrivate",
