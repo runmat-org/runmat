@@ -14437,6 +14437,27 @@ fn try_catch_uses_semantic_vm() {
         matches!(&upsert.key, abi::WorkspaceBindingKey::Interactive { name, .. } if name.0 == "y")
             && upsert.value.to_string() == "2"
     }));
+
+    // Independent handlers each contribute a protected region to the portable product.
+    for count in [10, 100, 400] {
+        let text = format!("x=0;\n{}", "try\nx=x+1;\ncatch\nx=-1;\nend\n".repeat(count));
+        let unit = block_on(session.compile_executable_unit(
+            ExecutableSource::new(format!("handlers@{count}"), "handlers.m", text),
+            None,
+        ))
+        .expect("compile independent handlers");
+        let envelope = unit.portable_envelope().expect("admit handler components");
+        for kind in runmat_execution::ExecutableComponentKind::REQUIRED {
+            let bytes = envelope
+                .component(kind)
+                .expect("required component")
+                .bytes
+                .len();
+            eprintln!("{count} handlers {kind:?} {bytes} bytes");
+        }
+        runmat_vm::admit_executable_unit(&envelope.canonical_bytes().unwrap())
+            .expect("admit complete script");
+    }
 }
 
 #[test]
