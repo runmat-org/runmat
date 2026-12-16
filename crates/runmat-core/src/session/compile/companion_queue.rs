@@ -44,10 +44,12 @@ impl<'a> CompanionQueue<'a> {
             if matches!(
                 token.lexeme.as_str(),
                 "eval" | "evalin" | "feval" | "str2func" | "run" | "load" | "superclasses" | "meta"
-            ) || (matches!(token.lexeme.as_str(), "methods" | "properties" | "enumeration")
-                && tokens
-                    .get(i + 1)
-                    .is_some_and(|next| next.token == runmat_lexer::Token::LParen))
+            ) || (matches!(
+                token.lexeme.as_str(),
+                "methods" | "properties" | "enumeration"
+            ) && tokens
+                .get(i + 1)
+                .is_some_and(|next| next.token == runmat_lexer::Token::LParen))
             {
                 for indices in self.by_name.drain().map(|(_, indices)| indices) {
                     self.pending.extend(indices);

@@ -158,7 +158,10 @@ member_query!(
 pub const ENUMERATION_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     contract: BuiltinContractDeclaration {
         purity: BuiltinPurity::Impure,
-        effects: &[runmat_types::EffectKind::UserInterface, runmat_types::EffectKind::MayThrow],
+        effects: &[
+            runmat_types::EffectKind::UserInterface,
+            runmat_types::EffectKind::MayThrow,
+        ],
         ..ENUMERATION_QUERY.contract
     },
     ..ENUMERATION_QUERY
