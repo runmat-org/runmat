@@ -1507,14 +1507,7 @@ async fn call_class_constructor(
     };
     let owner_qualified = format!("{owner}.{constructor_method_name}");
     let caller_class = current_class_access_context();
-    let ctor_access_allowed = match ctor.access {
-        runmat_types::MemberAccess::Public => true,
-        runmat_types::MemberAccess::Private => caller_class.as_deref() == Some(&owner),
-        runmat_types::MemberAccess::Immutable => false,
-        runmat_types::MemberAccess::Protected => caller_class
-            .as_deref()
-            .is_some_and(|caller| crate::class_registry::is_class_or_subclass(caller, &owner)),
-    };
+    let ctor_access_allowed = crate::call::closures::method_access_permitted_for_class(&owner, &ctor.access, caller_class.as_deref());
     if !ctor_access_allowed {
         return Err(build_runtime_error(format!(
             "Constructor '{}' is not accessible from current context.",

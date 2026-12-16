@@ -120,7 +120,7 @@ pub(super) fn lower(
             if constructor
                 .replace(NativeConstructorMethod {
                     function: method.function,
-                    access: method.attributes.access,
+                    access: method.attributes.access.clone(),
                 })
                 .is_some()
             {

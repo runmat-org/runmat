@@ -133,7 +133,7 @@ impl RetainedSuperConstructorBinding {
                 origin: target_origin,
                 owner,
                 binding,
-                access: method.access,
+                access: method.access.clone(),
             },
         })
     }

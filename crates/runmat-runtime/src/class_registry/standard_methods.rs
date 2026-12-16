@@ -259,7 +259,7 @@ pub(crate) fn standard_runtime_methods(
                     is_static: method.is_static,
                     is_abstract: method.attributes.is_abstract,
                     is_sealed: method.attributes.is_sealed,
-                    access: method.attributes.access,
+                    access: method.attributes.access.clone(),
                     function_name,
                     implicit_class_argument: method.implicit_class_argument,
                     role: runmat_types::ClassMethodRole::Ordinary,

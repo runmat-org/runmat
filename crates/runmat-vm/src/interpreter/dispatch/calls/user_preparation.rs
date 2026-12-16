@@ -6,7 +6,7 @@
 
 use super::{imported_static_method_owner, CallableCallKind, CallableDescriptor, RuntimeError};
 use runmat_hir::{CallableFallbackPolicy, CallableIdentity};
-use runmat_types::{ClassIdentity, MemberAccess, MethodName};
+use runmat_types::{ClassIdentity, MethodName};
 use runmat_value::{BoundFunctionBinding, Value};
 
 pub(super) struct PreparedUserCall {
@@ -157,14 +157,7 @@ fn checked_method(
     if !method.is_static {
         return Ok(None);
     }
-    let allowed = match method.access {
-        MemberAccess::Public => true,
-        MemberAccess::Private => caller_class == Some(&owner),
-        MemberAccess::Immutable => false,
-        MemberAccess::Protected => caller_class.is_some_and(|caller_class| {
-            runmat_runtime::class_registry::is_class_or_subclass(caller_class, &owner)
-        }),
-    };
+    let allowed = runmat_runtime::call::closures::method_access_permitted_for_class(&owner, &method.access, caller_class);
     if !allowed {
         return Err(crate::interpreter::errors::mex(
             "MethodPrivate",

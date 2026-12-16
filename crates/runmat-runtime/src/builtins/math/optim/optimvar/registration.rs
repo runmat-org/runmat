@@ -26,8 +26,8 @@ pub(super) fn ensure() {
                         is_static: false,
                         is_constant: false,
                         is_dependent: true,
-                        get_access: property.attributes.get_access,
-                        set_access: property.attributes.set_access,
+                        get_access: property.attributes.get_access.clone(),
+                        set_access: property.attributes.set_access.clone(),
                         default_value: None,
                     },
                 )

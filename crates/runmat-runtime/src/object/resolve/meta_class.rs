@@ -189,13 +189,14 @@ fn text(value: &str) -> Value {
     Value::CharArray(CharArray::literal(value))
 }
 
-fn access_text(access: &runmat_types::MemberAccess) -> Value {
-    text(match access {
+fn access_text(access: &runmat_types::MemberAccess) -> Result<Value, String> {
+    Ok(text(match access {
         runmat_types::MemberAccess::Public => "public",
         runmat_types::MemberAccess::Private => "private",
         runmat_types::MemberAccess::Immutable => "immutable",
         runmat_types::MemberAccess::Protected => "protected",
-    })
+        runmat_types::MemberAccess::Classes(classes) => return event_access(&runmat_types::EventAccess::Classes(classes.clone())),
+    }))
 }
 
 fn event_access(access: &runmat_types::EventAccess) -> Result<Value, String> {
@@ -276,8 +277,8 @@ fn property_list(class: &ClassIdentity) -> Result<Value, String> {
                     ("Name", text(property.name.0.as_str())),
                     ("Description", text("")),
                     ("DetailedDescription", text("")),
-                    ("GetAccess", access_text(&property.get_access)),
-                    ("SetAccess", access_text(&property.set_access)),
+                    ("GetAccess", access_text(&property.get_access)?),
+                    ("SetAccess", access_text(&property.set_access)?),
                     ("Dependent", Value::Bool(property.is_dependent)),
                     ("Constant", Value::Bool(property.is_constant)),
                     ("Abstract", Value::Bool(is_abstract)),
@@ -326,7 +327,7 @@ fn method_list(class: &ClassIdentity) -> Result<Value, String> {
                     ("Name", text(method.name.0.as_str())),
                     ("Description", text("")),
                     ("DetailedDescription", text("")),
-                    ("Access", access_text(&method.access)),
+                    ("Access", access_text(&method.access)?),
                     ("Static", Value::Bool(method.is_static)),
                     ("Abstract", Value::Bool(method.is_abstract)),
                     ("Sealed", Value::Bool(method.is_sealed)),

@@ -1663,7 +1663,8 @@ impl LoweringCtx {
             ClassKind::Value
         };
 
-        let mut validated = arguments::property_setters(members, matches!(kind, ClassKind::Handle))?;
+        let mut validated =
+            arguments::property_setters(members, matches!(kind, ClassKind::Handle))?;
         for member in members.iter().chain(&validated.implicit) {
             match member {
                 runmat_parser::ClassMember::Properties {
@@ -1727,25 +1728,29 @@ impl LoweringCtx {
                         {
                             let function_id = self.take_function_id();
                             let qualified_method_name = format!("{name}.{method_name}");
-                            let checks = validated.prologues.remove(method_name).unwrap_or_default();
-                            let function = self.lower_function_with_entry(LowerFunctionSpec {
-                                id: function_id,
-                                name: &qualified_method_name,
-                                inputs,
-                                outputs,
-                                body,
-                                span: *span,
-                                kind: FunctionKind::ClassMethod {
-                                    is_static,
-                                    role: class_method_role(name, method_name, is_static),
+                            let checks =
+                                validated.prologues.remove(method_name).unwrap_or_default();
+                            let function = self.lower_function_with_entry(
+                                LowerFunctionSpec {
+                                    id: function_id,
+                                    name: &qualified_method_name,
+                                    inputs,
+                                    outputs,
+                                    body,
+                                    span: *span,
+                                    kind: FunctionKind::ClassMethod {
+                                        is_static,
+                                        role: class_method_role(name, method_name, is_static),
+                                    },
+                                    modifiers: FunctionModifiers {
+                                        isolated: *isolated,
+                                        is_async: *is_async,
+                                    },
+                                    parent: None,
+                                    enclosing_class: Some(class_id),
                                 },
-                                modifiers: FunctionModifiers {
-                                    isolated: *isolated,
-                                    is_async: *is_async,
-                                },
-                                parent: None,
-                                enclosing_class: Some(class_id),
-                            }, checks)?;
+                                checks,
+                            )?;
                             self.assembly.functions.push(function);
                             if !method_names.insert(method_name.clone()) {
                                 return Err(HirError::new(format!(
@@ -4487,13 +4492,20 @@ fn parse_member_access_value(
     section: &str,
     raw: &str,
 ) -> Result<crate::MemberAccess, HirError> {
+    if let Some(classes) = access_classes(raw.trim()) {
+        return Ok(if classes.is_empty() {
+            MemberAccess::Private
+        } else {
+            MemberAccess::Classes(classes)
+        });
+    }
     let normalized = raw.trim().trim_matches('\'').to_ascii_lowercase();
     match normalized.as_str() {
         "public" => Ok(crate::MemberAccess::Public),
         "private" => Ok(crate::MemberAccess::Private),
         "protected" => Ok(crate::MemberAccess::Protected),
         other => Err(HirError::new(format!(
-            "invalid access value '{other}' in class '{class_name}' {section} (allowed: public, private, protected)"
+            "invalid access value '{other}' in class '{class_name}' {section} (allowed: public, private, protected or a class list)"
         ))
         .with_identifier(IDENT_CLASS_ACCESS_VALUE_INVALID)),
     }
@@ -4582,17 +4594,32 @@ fn parse_event_access_value(class_name: &str, raw: &str) -> Result<crate::EventA
     if trimmed.eq_ignore_ascii_case("protected") {
         return Ok(crate::EventAccess::Protected);
     }
+    match access_classes(trimmed).ok_or_else(invalid)? {
+        classes if classes.is_empty() => Ok(crate::EventAccess::Private),
+        classes => Ok(crate::EventAccess::Classes(classes)),
+    }
+}
+
+fn access_classes(trimmed: &str) -> Option<Vec<crate::ClassIdentity>> {
     let members = if trimmed.starts_with('{') && trimmed.ends_with('}') {
         &trimmed[1..trimmed.len() - 1]
     } else {
         trimmed
     };
     if members.trim().is_empty() && trimmed.starts_with('{') {
-        return Ok(crate::EventAccess::Private);
+        return Some(Vec::new());
     }
     let mut classes = Vec::new();
-    for member in members.split(',') {
-        let name = member.trim().strip_prefix('?').ok_or_else(&invalid)?;
+    let list = trimmed.starts_with('{');
+    for group in members.split(',') {
+        if group.trim().is_empty() {
+            return None;
+        }
+        for member in group.split_whitespace() {
+        if !list && !classes.is_empty() {
+            return None;
+        }
+        let name = member.trim().strip_prefix('?')?;
         if name.is_empty()
             || !name.split('.').all(|segment| {
                 let mut chars = segment.chars();
@@ -4602,15 +4629,16 @@ fn parse_event_access_value(class_name: &str, raw: &str) -> Result<crate::EventA
                     && chars.all(|character| character.is_ascii_alphanumeric() || character == '_')
             })
         {
-            return Err(invalid());
+            return None;
         }
-        let identity = crate::ClassIdentity::new(name).map_err(|_| invalid())?;
+        let identity = crate::ClassIdentity::new(name).ok()?;
         if classes.contains(&identity) {
-            return Err(invalid());
+            return None;
         }
         classes.push(identity);
+        }
     }
-    Ok(crate::EventAccess::Classes(classes))
+    Some(classes)
 }
 
 fn property_attributes(
@@ -4642,8 +4670,8 @@ fn property_attributes(
                 ))
             })?;
             let access = parse_member_access_value(class_name, "properties", raw)?;
-            result.access = access;
-            result.get_access = access;
+            result.access = access.clone();
+            result.get_access = access.clone();
             result.set_access = access;
         } else if attr.name.eq_ignore_ascii_case("GetAccess") {
             let raw = attr.value.as_deref().ok_or_else(|| {

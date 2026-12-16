@@ -6064,6 +6064,14 @@ fn execute_path_request_enforces_protected_property_and_method_access() {
         tmp.path().join("A.m"),
         r#"
 classdef A
+  properties(SetAccess={?Friend ?A})
+    saved = 2
+  end
+  methods(Access=?Friend)
+    function y = readSaved(obj)
+      y = obj.saved;
+    end
+  end
   properties(Access=protected)
     x
   end
@@ -6089,6 +6097,9 @@ classdef B < A
     function obj = B(v)
       obj@A(v);
     end
+    function obj = forbidden(obj)
+      obj.saved = 17;
+    end
     function y = getX(obj)
       y = obj.x;
     end
@@ -6101,8 +6112,30 @@ end
     )
     .expect("write subclass source");
     std::fs::write(
+        tmp.path().join("Friend.m"),
+        r#"
+classdef Friend
+  methods(Static)
+    function [obj,y] = change(obj)
+      obj.saved = 12;
+      y = obj.readSaved();
+    end
+  end
+end
+"#,
+    )
+    .expect("write authorized class");
+    std::fs::write(
         tmp.path().join("main.m"),
-        "b = B(5); try, a = b.x; p = 'BAD'; catch e, p = e.identifier; end; try, c = b.hidden(); m = 'BAD'; catch e2, m = e2.identifier; end; y = b.getX(); z = b.callHidden();",
+        "b = B(5);
+         [b,v] = Friend.change(b);
+         assert(v==12 && b.saved==12);
+         denied=0;
+         try, b.saved=16; catch, denied=denied+1; end
+         try, b=b.forbidden(); catch, denied=denied+1; end
+         try, b.readSaved(); catch, denied=denied+1; end
+         assert(denied==3 && b.saved==12);
+         try, a = b.x; p = 'BAD'; catch e, p = e.identifier; end; try, c = b.hidden(); m = 'BAD'; catch e2, m = e2.identifier; end; y = b.getX(); z = b.callHidden();",
     )
     .expect("write script source");
 

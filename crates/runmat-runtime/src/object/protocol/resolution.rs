@@ -335,6 +335,7 @@ pub(crate) fn resolve_receiver_scope_method(
     let permitted = match method.access {
         runmat_types::MemberAccess::Public => true,
         runmat_types::MemberAccess::Immutable => false,
+        runmat_types::MemberAccess::Classes(ref classes) => classes.contains(facts.class()),
         runmat_types::MemberAccess::Protected => {
             projection.class_is_or_subclass(facts.class(), &method.owner.declaring_class)
         }
@@ -376,7 +377,7 @@ fn resolved_selected_method(
         } else {
             ObjectProtocolCallingConvention::DirectArguments
         },
-        access: method.access,
+        access: method.access.clone(),
     }))
 }
 
@@ -404,6 +405,7 @@ fn resolve_receiver_method<'a>(
     ) {
         let (identifier, visibility) = match method.access {
             MemberAccess::Immutable => ("MethodPrivate", "immutable"),
+            MemberAccess::Classes(_) => ("MethodPrivate", "restricted"),
             MemberAccess::Protected => ("MethodProtected", "protected"),
             _ => ("MethodPrivate", "private"),
         };
@@ -506,6 +508,7 @@ pub fn resolve_object_protocol(
         ) {
             let (identifier, visibility) = match method.access {
                 MemberAccess::Immutable => ("MethodPrivate", "immutable"),
+            MemberAccess::Classes(_) => ("MethodPrivate", "restricted"),
                 MemberAccess::Protected => ("MethodProtected", "protected"),
                 _ => ("MethodPrivate", "private"),
             };
@@ -544,7 +547,7 @@ pub fn resolve_object_protocol(
                 .unwrap_or(ResolvedObjectMethodTarget::Named(bound.callable)),
             fallback: bound.fallback,
             convention,
-            access: method.access,
+            access: method.access.clone(),
         }));
     }
 
@@ -627,6 +630,7 @@ fn resolve_declared_object_method_kind(
     ) {
         let (identifier, visibility) = match method.access {
             MemberAccess::Immutable => ("MethodPrivate", "immutable"),
+            MemberAccess::Classes(_) => ("MethodPrivate", "restricted"),
             MemberAccess::Protected => ("MethodProtected", "protected"),
             _ => ("MethodPrivate", "private"),
         };
@@ -647,7 +651,7 @@ fn resolve_declared_object_method_kind(
                 .unwrap_or(ResolvedObjectMethodTarget::Named(bound.callable)),
             fallback: bound.fallback,
             convention: ObjectProtocolCallingConvention::DirectArguments,
-            access: method.access,
+            access: method.access.clone(),
         },
         method.is_static,
     )))
@@ -676,7 +680,7 @@ fn intrinsic_exception_method(method: &MethodName) -> Option<ResolvedObjectMetho
         target: ResolvedObjectMethodTarget::Named(entry.callable),
         fallback: CallableFallbackPolicy::None,
         convention: ObjectProtocolCallingConvention::DirectArguments,
-        access: entry.attributes.access,
+        access: entry.attributes.access.clone(),
     })
 }
 

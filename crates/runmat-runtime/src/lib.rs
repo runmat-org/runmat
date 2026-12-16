@@ -1117,6 +1117,7 @@ pub async fn call_super_constructor(
                 runmat_types::MemberAccess::Private | runmat_types::MemberAccess::Immutable => {
                     false
                 }
+                runmat_types::MemberAccess::Classes(classes) => classes.contains(&class_identity),
                 // The admitted caller body and immutable parent declaration
                 // prove the lexical subclass for this exact call.
                 runmat_types::MemberAccess::Protected => true,
@@ -1186,18 +1187,7 @@ pub async fn call_super_constructor(
             return Ok::<Option<crate::execution::RootedValue>, RuntimeError>(None);
         };
         let caller_class = crate::dispatcher::class_access_context();
-        let accessible = match ctor.access {
-            runmat_types::MemberAccess::Public => true,
-            runmat_types::MemberAccess::Private => {
-                caller_class.as_deref() == Some(&registered_owner)
-            }
-            runmat_types::MemberAccess::Immutable => false,
-            runmat_types::MemberAccess::Protected => {
-                caller_class.as_deref().is_some_and(|caller| {
-                    crate::class_registry::is_class_or_subclass(caller, &registered_owner)
-                })
-            }
-        };
+        let accessible = crate::call::closures::method_access_permitted_for_class(&registered_owner, &ctor.access, caller_class.as_deref());
         if !accessible {
             return Err(build_runtime_error("super constructor is not accessible")
                 .with_identifier("RunMat:MethodPrivate")
@@ -1452,14 +1442,7 @@ async fn call_super_method_with_selected_runtime(
         .with_identifier("RunMat:MethodStaticAccess")
         .build());
     }
-    let access_allowed = match method.access {
-        runmat_types::MemberAccess::Public => true,
-        runmat_types::MemberAccess::Immutable => false,
-        runmat_types::MemberAccess::Protected => {
-            crate::class_registry::is_class_or_subclass(&class_identity, &owner)
-        }
-        runmat_types::MemberAccess::Private => class_identity == owner,
-    };
+    let access_allowed = crate::call::closures::method_access_permitted_for_class(&owner, &method.access, Some(&class_identity));
     if !access_allowed {
         return Err(build_runtime_error(format!(
             "Method '{}@{}' is not accessible from class '{}'.",
