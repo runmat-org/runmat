@@ -19,9 +19,12 @@ pub fn gather_member(
 ) -> Result<RootedValueSequence, RuntimeError> {
     let original = Value::StructArray(array.clone());
     let _roots = replacement::lease(&original, runtime)?;
-    let values = array
-        .column_owner(field)
-        .ok_or_else(|| RuntimeError::from(format!("Undefined field '{field}'")))?;
+    let values = array.column_owner(field).ok_or_else(|| {
+        crate::runtime_error::matlab_error(
+            RuntimeError::from(format!("Undefined field '{field}'")),
+            "nonExistentField",
+        )
+    })?;
     if let Some(runtime) = runtime {
         promote_column(runtime, values)?;
     }

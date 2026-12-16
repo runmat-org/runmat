@@ -124,6 +124,9 @@ async fn handle_message_arguments(
     let first_string = value_to_string("error", &first)?;
 
     if rest.is_empty() {
+        if first_string.is_empty() {
+            return Ok(Value::Num(0.0));
+        }
         if is_message_identifier(&first_string) {
             return Err(error_error(&ERROR_ERROR_IDENTIFIER_ONLY));
         }
@@ -498,6 +501,10 @@ pub(crate) mod tests {
 
     #[test]
     fn error_all_empty_inputs_do_not_throw() {
+        assert_eq!(
+            run_error(vec![Value::String(String::new().into())]).unwrap(),
+            Value::Num(0.0)
+        );
         let empty = CharArray::from_code_units(Vec::new(), 1, 0).expect("empty char vector");
         assert_eq!(
             run_error(vec![Value::CharArray(empty)]).expect("all-empty error is a no-op"),

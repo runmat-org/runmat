@@ -8,7 +8,7 @@ use crate::builtins::common::broadcast::BroadcastPlan;
 use crate::builtins::common::integer_conversion::{IntegerClass, IntegerClassExt};
 use crate::builtins::math::elementwise::extended_precision::Extended;
 mod admission;
-pub(crate) use admission::validate_integer_binary_inputs;
+pub(crate) use admission::{integer_failure, validate_integer_binary_inputs};
 
 #[derive(Clone, Copy)]
 pub(crate) enum IntegerBinaryOp {

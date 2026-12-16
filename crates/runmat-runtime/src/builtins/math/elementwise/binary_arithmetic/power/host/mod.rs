@@ -71,10 +71,14 @@ pub(super) fn power_host(lhs: Value, rhs: Value) -> BuiltinResult<Value> {
     // points. An exact-integer operand on the other side must not claim this
     // operation before the character operand is converted below.
     if !matches!(lhs, Value::CharArray(_)) && !matches!(rhs, Value::CharArray(_)) {
-        if let Some(result) =
-            try_integer_binary(&lhs, &rhs, IntegerBinaryOp::Power, BUILTIN_NAME)
-                .map_err(|error| power_error_with_detail(&POWER_ERROR_INVALID_INPUT, error))?
-        {
+        if let Some(result) = try_integer_binary(&lhs, &rhs, IntegerBinaryOp::Power, BUILTIN_NAME)
+            .map_err(|error| {
+            crate::builtins::math::elementwise::integer_arithmetic::integer_failure(
+                &lhs,
+                &rhs,
+                power_error_with_detail(&POWER_ERROR_INVALID_INPUT, error),
+            )
+        })? {
             return Ok(result);
         }
     }

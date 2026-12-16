@@ -56,7 +56,12 @@ pub(super) fn lookup(
                 break;
             }
         }
-        let found = found.ok_or_else(|| invalid_index("dictionary: key not found"))?;
+        let found = found.ok_or_else(|| {
+            crate::runtime_error::matlab_error(
+                invalid_index("dictionary: key not found"),
+                "dictionary:ScalarKeyNotFound",
+            )
+        })?;
         indices.as_mut_slice()[index] = found;
     }
     let at = |index| &values.data()[indices.as_slice()[index]];

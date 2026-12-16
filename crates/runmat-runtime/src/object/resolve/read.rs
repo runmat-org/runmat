@@ -472,7 +472,10 @@ async fn load_scalar_member_with_context(
             } else if allow_init {
                 RootedValue::in_optional_context(Value::Struct(StructValue::new()), context)
             } else {
-                Err(format!("Undefined field '{}'", field).into())
+                Err(crate::runtime_error::matlab_error(
+                    format!("Undefined field '{}'", field).into(),
+                    "nonExistentField",
+                ))
             }
         }
         Value::StructArray(_) | Value::ObjectArray(_) => Err(mex(

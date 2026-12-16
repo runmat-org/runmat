@@ -175,7 +175,24 @@ fn frame_value(
     }
     match field {
         "file" => text_value(authority, source.display_name()),
-        "name" => text_value(authority, &frame.function),
+        "name" => {
+            let file = source
+                .display_name()
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or_default();
+            let function = frame
+                .function
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or_default();
+            let name = if function == file {
+                function.strip_suffix(".m").unwrap_or(&frame.function)
+            } else {
+                &frame.function
+            };
+            text_value(authority, name)
+        }
         "line" => line_value(authority, source, frame.span),
         _ => Err(stack_unavailable()),
     }
