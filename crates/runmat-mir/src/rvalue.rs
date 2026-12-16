@@ -161,6 +161,10 @@ impl MirRvalue {
 pub enum MirShortCircuitOp {
     And,
     Or,
+    /// Conditional & and | reduce masks using branch truth, while
+    /// authored && and || require scalar logical operands.
+    ConditionalAnd,
+    ConditionalOr,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -1629,8 +1629,10 @@ fn lower_condition_part(
         return lower_operand_with_replacements(ctx, expr, temps, replacements);
     };
     let op = match operator {
-        OperatorKind::ElementwiseAnd | OperatorKind::ShortCircuitAnd => MirShortCircuitOp::And,
-        OperatorKind::ElementwiseOr | OperatorKind::ShortCircuitOr => MirShortCircuitOp::Or,
+        OperatorKind::ElementwiseAnd => MirShortCircuitOp::ConditionalAnd,
+        OperatorKind::ShortCircuitAnd => MirShortCircuitOp::And,
+        OperatorKind::ElementwiseOr => MirShortCircuitOp::ConditionalOr,
+        OperatorKind::ShortCircuitOr => MirShortCircuitOp::Or,
         _ => return lower_operand_with_replacements(ctx, expr, temps, replacements),
     };
     // An outer elementwise OR may supply the remaining true positions.
@@ -1678,7 +1680,7 @@ fn lower_condition_part(
         temps.push(MirStmt {
             kind: MirStmtKind::Expr(MirRvalue::ShortCircuit {
                 left: guard,
-                op: MirShortCircuitOp::Or,
+                op: MirShortCircuitOp::ConditionalOr,
                 right_temps,
                 right: MirOperand::Constant(MirConstant::Bool(true)),
             }),

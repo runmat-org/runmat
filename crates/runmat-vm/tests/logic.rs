@@ -23,6 +23,11 @@ fn sparse_scalar(value: &Value) -> f64 {
 
 #[test]
 fn logical_operators_and_short_circuit() {
+    for expression in ["[true false] && true", "false || [1 2]", "[] || true", "true && []"] {
+        let error = execute_source(&format!("v={expression};")).unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:InvalidConditionType"), "{expression}");
+    }
+    execute_source("assert(true || [1 2]); assert(~(false && []));").unwrap();
     execute_source(
         "v=1; if false & v(2), error('bad'); elseif true | v(2), v=2; end; while false & v(2), error('bad'); end; assert(v==2); a=[0 1]; b=[1 0]; if a | b, v=3; end; assert(v==3); if a | a | b, v=4; end; assert(v==4); if (a & a) | b, v=5; end; assert(v==5);",
     ).unwrap();

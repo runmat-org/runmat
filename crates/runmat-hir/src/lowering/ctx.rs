@@ -2419,15 +2419,20 @@ impl LoweringCtx {
                 // and execution policy as run. Local bindings still win.
                 let script_call;
                 let expr = match expr {
-                    AstExpr::Ident(name, _) if self.project_scripts.contains(name)
-                        && self.lookup_binding(name).is_none()
-                        && self.resolve_scoped_function_name(name).is_none()
-                        && !self.external_function_names.contains_key(name)
-                        && self.explicit_import_call_target(name).is_none()
-                        && self.plain_call_builtin_workspace_effect("run", span, true)?.is_some() =>
+                    AstExpr::Ident(name, _)
+                        if self.project_scripts.contains(name)
+                            && self.lookup_binding(name).is_none()
+                            && self.resolve_scoped_function_name(name).is_none()
+                            && !self.external_function_names.contains_key(name)
+                            && self.explicit_import_call_target(name).is_none()
+                            && self
+                                .plain_call_builtin_workspace_effect("run", span, true)?
+                                .is_some() =>
                     {
                         script_call = AstExpr::FuncCall(
-                            "run".into(), vec![AstExpr::String(format!("'{name}'"), span)], span,
+                            "run".into(),
+                            vec![AstExpr::String(format!("'{name}'"), span)],
+                            span,
                         );
                         &script_call
                     }
