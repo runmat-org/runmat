@@ -533,10 +533,9 @@ pub async fn expand_brace_values(
                     ),
                 },
             ));
-            let resolution = crate::object::dispatch::resolve_object_index_protocol(
+            let resolution = crate::object::protocol::resolve_brace_protocol(
                 &base,
                 crate::object::indexing::ObjectIndexOp::Subsref,
-                None,
             )?;
             let value = crate::object::dispatch::invoke_resolved_object_index_path_method(
                 &resolution,

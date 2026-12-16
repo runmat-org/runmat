@@ -290,7 +290,7 @@ where
             let base = Value::Object(obj.clone());
             let access = caller_function_name.protocol_access();
             if let Some(method) =
-                dispatch.resolve(
+                dispatch.resolve_member(
                     &base,
                     crate::object::protocol::ObjectProtocol::Subsasgn,
                     &access,
@@ -356,7 +356,7 @@ where
             property_store::require_valid_handle(&handle)?;
             let access = caller_function_name.protocol_access();
             if let Some(method) =
-                dispatch.resolve(
+                dispatch.resolve_member(
                     &base,
                     crate::object::protocol::ObjectProtocol::Subsasgn,
                     &access,
