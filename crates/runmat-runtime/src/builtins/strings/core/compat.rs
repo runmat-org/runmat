@@ -806,6 +806,10 @@ pub(crate) fn mat2str_value(
     precision: Option<usize>,
     include_class: bool,
 ) -> BuiltinResult<String> {
+    let format_string = |text: &runmat_value::StringElement| match text.as_str() {
+        Some(text) => format!("\"{}\"", text.replace('"', "\"\"")),
+        None => "missing".to_owned(),
+    };
     let body = match value {
         Value::Num(n) => format_number(*n, precision),
         Value::Int(i) => i.decimal_string(),
@@ -816,10 +820,8 @@ pub(crate) fn mat2str_value(
                 "false".into()
             }
         }
-        Value::String(text) => match text.as_str() {
-            Some(text) => format!("\"{}\"", text.replace('"', "\"\"")),
-            None => "missing".to_owned(),
-        },
+        Value::String(text) => format_string(text),
+        Value::StringArray(array) if array.data().len() == 1 => format_string(&array.data()[0]),
         Value::CharArray(array) if array.rows <= 1 => {
             format!(
                 "'{}'",
@@ -836,10 +838,7 @@ pub(crate) fn mat2str_value(
             format!("[{}]", rows.join(";"))
         }
         Value::StringArray(array) => matrix_to_string_with(array.rows(), array.cols(), |index| {
-            array.data()[index].as_str().map_or_else(
-                || "missing".to_owned(),
-                |s| format!("\"{}\"", s.replace('"', "\"\"")),
-            )
+            format_string(&array.data()[index])
         }),
         Value::SparseTensor(sparse) if !sparse.is_complex() => {
             let mut rows = Vec::with_capacity(sparse.nnz());
@@ -1281,13 +1280,20 @@ mod tests {
             error.identifier(),
             Some("RunMat:compatibility:Mat2strIntegerPrecisionExtension")
         );
-        let text = block(mat2str_builtin(
-            None,
-            Value::String("a\"b".into()),
-            crate::builtins::common::test_support::builtin_arguments(Vec::new()),
-        ))
-        .expect("scalar strings are supported without extensions");
-        assert_eq!(text, Value::CharArray(CharArray::new_row("\"a\"\"b\"")));
+        for scalar in [
+            Value::String(r#"a"b"#.into()),
+            Value::StringArray(
+                runmat_value::StringArray::new(vec![r#"a"b"#.into()], vec![1, 1]).unwrap(),
+            ),
+        ] {
+            let text = block(mat2str_builtin(
+                None,
+                scalar,
+                crate::builtins::common::test_support::builtin_arguments(Vec::new()),
+            ))
+            .expect("scalar strings are supported without extensions");
+            assert_eq!(text, Value::CharArray(CharArray::new_row("\"a\"\"b\"")));
+        }
         let error = block(mat2str_builtin(
             None,
             Value::CharArray(CharArray::new_row("x")),
