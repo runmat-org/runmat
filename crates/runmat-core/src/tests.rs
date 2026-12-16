@@ -4924,8 +4924,34 @@ end
         .expect("write numeric subclass");
     }
     std::fs::write(
+        tmp.path().join("Measurement.m"),
+        r#"
+classdef (Abstract) Measurement < double
+    methods
+        function obj = Measurement(v)
+            obj = obj@double(v);
+        end
+    end
+end
+"#,
+    )
+    .expect("write abstract numeric class");
+    std::fs::write(
+        tmp.path().join("Length.m"),
+        r#"
+classdef Length < Measurement
+    methods
+        function obj = Length(v)
+            obj = obj@Measurement(v);
+        end
+    end
+end
+"#,
+    )
+    .expect("write concrete numeric class");
+    std::fs::write(
         tmp.path().join("main.m"),
-        "assert(uint8(ByteValue(300))==255); assert(single(Reading32(single(1.5)))==single(1.5)); n=intmax('uint64')-uint64(1); assert(uint64(LargeCount(n))==n); assert(double(Tiny(140))==127); assert(double(Counted(-1.6))==-2); flag=Flag(4); other=flag; other.tag=5; assert(logical(flag) && logical(other) && flag.tag==0 && other.tag==5); r=Reading(3); assert(isa(r,'double') && double(r(1))==3 && r+2==5 && 2*r==6 && 12/r==4 && r<4 && r==3); copy=r; copy.tag=9; assert(strcmp(class(r),'Reading')); assert(double(r)==3 && double(copy)==3 && r.tag==0 && copy.tag==9);\nb = B(1); cls = class(b); isaA = isa(b,'A'); b2 = b; b = b.setX(9); y = b2.x;",
+        "len=Length(7); assert(isa(len,'Length') && double(len)==7); assert(uint8(ByteValue(300))==255); assert(single(Reading32(single(1.5)))==single(1.5)); n=intmax('uint64')-uint64(1); assert(uint64(LargeCount(n))==n); assert(double(Tiny(140))==127); assert(double(Counted(-1.6))==-2); flag=Flag(4); other=flag; other.tag=5; assert(logical(flag) && logical(other) && flag.tag==0 && other.tag==5); r=Reading(3); assert(isa(r,'double') && double(r(1))==3 && r+2==5 && 2*r==6 && 12/r==4 && r<4 && r==3); copy=r; copy.tag=9; assert(strcmp(class(r),'Reading')); assert(double(r)==3 && double(copy)==3 && r.tag==0 && copy.tag==9);\nb = B(1); cls = class(b); isaA = isa(b,'A'); b2 = b; b = b.setX(9); y = b2.x;",
     )
     .expect("write script source");
 

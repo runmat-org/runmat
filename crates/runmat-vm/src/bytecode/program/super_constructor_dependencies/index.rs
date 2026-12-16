@@ -70,6 +70,37 @@ impl<'a> SuperConstructorIndex<'a> {
         }
     }
 
+    /// A compiler prologue may repeat the constructor's own registration
+    /// in sibling functions from other files. Bind to the caller itself
+    /// after checking that all copies in its product agree.
+    pub(super) fn caller_declaration(
+        &self,
+        class: &ClassIdentity,
+        caller: FunctionId,
+        origin: FunctionBindingOrigin,
+    ) -> Result<Option<FunctionId>, SuperConstructorDependencyError> {
+        let mut copies = self
+            .declarations
+            .get(class)
+            .into_iter()
+            .flatten()
+            .filter(|entry| entry.program == Some(origin.program));
+        let Some(own) = copies.clone().find(|entry| entry.function == caller) else {
+            return self.declaration(class, Some(origin));
+        };
+        if copies.any(|entry| {
+            let same_owner = match (own.owner, entry.owner) {
+                (Some(left), Some(right)) => left.same_issuance(right),
+                (None, None) => own.source == entry.source,
+                _ => false,
+            };
+            !same_owner || !same_class_registration(own.instruction, entry.instruction)
+        }) {
+            return Err(SuperConstructorDependencyError::ConflictingDeclaration);
+        }
+        Ok(Some(caller))
+    }
+
     pub(in crate::bytecode::program) fn declaration(
         &self,
         class: &ClassIdentity,

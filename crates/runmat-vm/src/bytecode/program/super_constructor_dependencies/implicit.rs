@@ -84,10 +84,9 @@ impl FunctionRegistry {
             let caller_origin = body
                 .binding_origin
                 .ok_or(SuperConstructorDependencyError::MissingOrigin)?;
-            let caller_declaration_id =
-                index
-                    .declaration(requesting_class, Some(caller_origin))?
-                    .ok_or(SuperConstructorDependencyError::MissingDeclaration)?;
+            let caller_declaration_id = index
+                .caller_declaration(requesting_class, caller, caller_origin)?
+                .ok_or(SuperConstructorDependencyError::MissingDeclaration)?;
             let caller_body = self
                 .get(caller_declaration_id)
                 .ok_or(SuperConstructorDependencyError::MissingDeclaration)?;
