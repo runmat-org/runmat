@@ -13,6 +13,7 @@ pub(super) fn class_script(hidden: Option<bool>) -> Bytecode {
                 is_sealed: false,
                 is_abstract: false,
                 properties: vec![crate::bytecode::instr::BytecodeClassProperty {
+                    events: Default::default(),
                     is_transient: false,
                     name: "Value".into(),
                     is_hidden: hidden,

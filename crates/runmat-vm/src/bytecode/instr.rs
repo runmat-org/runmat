@@ -263,6 +263,11 @@ impl PartialEq for PropertyDefaultLiteral {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BytecodeClassProperty {
+    #[serde(
+        default,
+        skip_serializing_if = "runmat_types::PropertyEvents::is_empty"
+    )]
+    pub events: runmat_types::PropertyEvents,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_transient: bool,
     pub name: runmat_types::MemberName,

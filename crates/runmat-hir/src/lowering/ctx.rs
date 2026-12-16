@@ -4839,6 +4839,12 @@ fn property_attributes(
         } else if attr.name.eq_ignore_ascii_case("Dependent") {
             result.is_dependent = true;
             has_dependent = true;
+        } else if attr.name.eq_ignore_ascii_case("GetObservable") {
+            result.events.get_observable = attr.value.as_deref().map(str::trim) != Some("false");
+        } else if attr.name.eq_ignore_ascii_case("SetObservable") {
+            result.events.set_observable = attr.value.as_deref().map(str::trim) != Some("false");
+        } else if attr.name.eq_ignore_ascii_case("AbortSet") {
+            result.events.abort_set = attr.value.as_deref().map(str::trim) != Some("false");
         } else if attr.name.eq_ignore_ascii_case("Transient") {
             result.is_transient = true;
         } else if attr.name.eq_ignore_ascii_case("Hidden") {

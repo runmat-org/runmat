@@ -187,8 +187,23 @@ pub struct SemanticAttribute {
     pub span: Span,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropertyEvents {
+    pub get_observable: bool,
+    pub set_observable: bool,
+    pub abort_set: bool,
+}
+
+impl PropertyEvents {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct PropertyAttributes {
+    #[serde(default, skip_serializing_if = "PropertyEvents::is_empty")]
+    pub events: PropertyEvents,
     pub is_static: bool,
     pub is_constant: bool,
     pub is_dependent: bool,

@@ -98,6 +98,7 @@ fn registration(
                 property.name.clone(),
                 RuntimeProperty {
                     display: Some(runmat_types::PropertyDisplayFacts {
+                        events: attributes.events,
                         is_transient: attributes.is_transient,
                         declaration_index,
                         is_hidden: Some(attributes.is_hidden),

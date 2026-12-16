@@ -104,7 +104,49 @@ async fn get_handle_field(
         // Metadata and stored fields belong to the target, but a dependent
         // getter must receive the original issued handle, not its value-object
         // backing. The caller's root lease retains that identity while awaited.
-        Value::Object(obj) => property::get_object_field(runtime, &obj, name, Some(handle)).await,
+        Value::Object(obj) => {
+            let events = crate::event_runtime::property_events(&obj, name)?;
+            if !events.get_observable {
+                return property::get_object_field(runtime, &obj, name, Some(handle)).await;
+            }
+            let accessible = if let Some(projection) =
+                crate::class_registry::checked_receiver_projection(&obj)?
+            {
+                projection
+                    .receiver_property(obj.class_name(), &name.into())
+                    .is_some_and(|(p, owner)| {
+                        !p.is_static
+                            && projection.receiver_member_accessible(
+                                &owner,
+                                &p.get_access,
+                                crate::dispatcher::class_access_context().as_deref(),
+                            )
+                    })
+            } else {
+                crate::class_registry::lookup_property(obj.class_name(), &name.into()).is_some_and(
+                    |(p, _)| !p.is_static && p.get_access != runmat_types::MemberAccess::Private,
+                )
+            };
+            if !accessible && !obj.has_dynamic_property(name) {
+                return property::get_object_field(runtime, &obj, name, Some(handle)).await;
+            }
+            if obj.has_dynamic_property(name) {
+                crate::builtins::introspection::dynamicprops::dynamic_property_read(&obj, name)?;
+            }
+            crate::event_runtime::property_notification(runtime, handle, name, "PreGet").await?;
+            // A PreGet callback may replace the stored value or delete the handle.
+            let current = runmat_gc::gc_clone_value(&handle.target).ok();
+            let Some(Value::Object(current)) = current.filter(|_| crate::is_handle_valid(handle))
+            else {
+                return Err(errors::with_message(
+                    "Invalid handle after PreGet",
+                    &GETFIELD_ERROR_INVALID_HANDLE,
+                ));
+            };
+            let result = property::get_object_field(runtime, &current, name, Some(handle)).await?;
+            crate::event_runtime::property_notification(runtime, handle, name, "PostGet").await?;
+            Ok(result)
+        }
         target => get_field_value(runtime, target, name, enforce_public_builtin_extension).await,
     }
 }

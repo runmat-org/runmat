@@ -4,10 +4,10 @@ use runmat_types::*;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.len() != 3 {
+    if !matches!(request.arguments.len(), 3 | 4) {
         diagnostics.push(argument_error(
             "RM-ADDLISTENER-ARITY",
-            "expected target, event name and callback",
+            "expected target, event or property name, optional property event and callback",
             request.arguments.len().saturating_sub(1),
         ));
     }
@@ -27,20 +27,27 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    if let Some(name) = request.arguments.get(1) {
+    let callback_index = if request.arguments.len() == 4 { 3 } else { 2 };
+    for (index, name) in request
+        .arguments
+        .iter()
+        .enumerate()
+        .take(callback_index)
+        .skip(1)
+    {
         if !matches!(
             name.kind,
             ValueKindFact::Unknown | ValueKindFact::String | ValueKindFact::Character
-        ) || name.shape.is_definitely_nonscalar()
+        ) || (matches!(name.kind, ValueKindFact::String) && name.shape.is_definitely_nonscalar())
         {
             diagnostics.push(argument_error(
                 "RM-ADDLISTENER-EVENT",
                 "event name must be scalar text",
-                1,
+                index,
             ));
         }
     }
-    if let Some(callback) = request.arguments.get(2) {
+    if let Some(callback) = request.arguments.get(callback_index) {
         if !matches!(
             callback.kind,
             ValueKindFact::Unknown
@@ -51,7 +58,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             diagnostics.push(argument_error(
                 "RM-ADDLISTENER-CALLBACK",
                 "callback must be callable or scalar text",
-                2,
+                callback_index,
             ));
         }
     }

@@ -278,6 +278,7 @@ fn hir_class_registrations_for_source(
                         })
                         .map(|candidate| property_default_literal(&candidate.literal));
                     BytecodeClassProperty {
+                        events: attributes.events,
                         is_transient: attributes.is_transient,
                         name: name.clone(),
                         is_hidden: property.declared_hidden(),
@@ -5969,6 +5970,7 @@ end
                     .unwrap()
                     .display,
                 Some(runmat_types::PropertyDisplayFacts {
+                    events: Default::default(),
                     is_transient: false,
                     declaration_index,
                     is_hidden: Some(false),
@@ -6035,6 +6037,7 @@ end
                 .unwrap()
                 .display,
             Some(runmat_types::PropertyDisplayFacts {
+                events: Default::default(),
                 is_transient: false,
                 declaration_index: 0,
                 is_hidden: Some(false),

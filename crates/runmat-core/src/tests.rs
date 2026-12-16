@@ -3696,6 +3696,9 @@ fn execute_path_request_delete_listener_disables_future_notifications() {
         tmp.path().join("H.m"),
         r#"
 classdef H < handle
+  properties (GetObservable, SetObservable, AbortSet)
+    Reading = 0;
+  end
   events
     Tick
   end
@@ -3716,6 +3719,18 @@ classdef CB
     Count = 0;
   end
   methods(Static)
+    function phase1(src, eventData)
+      CB.Count = CB.Count*10 + 1;
+    end
+    function phase2(src, eventData)
+      CB.Count = CB.Count*10 + 2;
+    end
+    function phase3(src, eventData)
+      CB.Count = CB.Count*10 + 3;
+    end
+    function phase4(src, eventData)
+      CB.Count = CB.Count*10 + 4;
+    end
     function on_tick(src, eventData)
       CB.Count = CB.Count + 1;
     end
@@ -3726,7 +3741,16 @@ end
     .expect("write class source");
     std::fs::write(
         tmp.path().join("main.m"),
-        "h = H(); l = addlistener(h, 'Tick', @CB.on_tick); delete(l); h.fire(); c = CB.Count;",
+        r#"h = H(); l = addlistener(h, 'Tick', @CB.on_tick); delete(l); h.fire();
+        assert(CB.Count == 0);
+        a = addlistener(h, 'Reading', 'PreSet', @CB.phase1);
+        b = addlistener(h, 'Reading', 'PostSet', @CB.phase2);
+        addlistener(h, 'Reading', 'PreGet', @CB.phase3);
+        addlistener(h, 'Reading', 'PostGet', @CB.phase4);
+        h.Reading = 7; h.Reading = 7;
+        assert(h.Reading == 7);
+        delete(a); delete(b); h.Reading = 8;
+        c = CB.Count;"#,
     )
     .expect("write script source");
 
@@ -3738,7 +3762,7 @@ end
     assert!(outcome_has_named_upsert(
         &outcome,
         "c",
-        &runmat_value::Value::Num(0.0)
+        &runmat_value::Value::Num(1234.0)
     ));
 }
 
