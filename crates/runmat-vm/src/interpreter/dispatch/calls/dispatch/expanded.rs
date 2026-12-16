@@ -267,6 +267,7 @@ pub(super) async fn dispatch(
                     stack.try_push(value.clone())?;
                 }
                 crate::call::builtins::vm_intrinsic_builtin(
+                    &context.runtime,
                     stack,
                     name,
                     args.values().len(),

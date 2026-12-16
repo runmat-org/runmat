@@ -72,3 +72,14 @@ pub(crate) mod test_support {
         }
     }
 }
+
+#[derive(Debug)]
+pub struct CommandExit(pub u8);
+
+impl fmt::Display for CommandExit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "command requested exit status {}", self.0)
+    }
+}
+
+impl std::error::Error for CommandExit {}

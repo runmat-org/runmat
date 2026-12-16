@@ -351,6 +351,39 @@ async fn execute_script_request(
         HostExecutionPolicy::default(),
         engine.workspace_handle(),
     );
+    // Only local file commands and explicit batch statements own a CLI
+    // lifecycle. Stdin, bytecode emission and embedded requests stay literal.
+    let mut startup = None;
+    let mut finish = None;
+    if file_arguments.is_some() || matches!(startup_mode, RuntimeStartupMode::Batch) {
+        let cwd = std::env::current_dir()?;
+        let selected = script.canonicalize().ok();
+        let hook = |name: &str| -> Result<Option<ExecutionRequest>> {
+            let path = cwd.join(name);
+            if !path.is_file()
+                || path
+                    .canonicalize()
+                    .ok()
+                    .as_ref()
+                    .is_some_and(|p| Some(p) == selected.as_ref())
+            {
+                return Ok(None);
+            }
+            Ok(Some(ExecutionRequest::for_source(
+                SourceInput::Path(
+                    path.to_str()
+                        .context("Non-UTF-8 lifecycle path")?
+                        .to_owned(),
+                ),
+                request.compatibility,
+                request.host_policy.clone(),
+                request.workspace,
+            )))
+        };
+        startup = hook("startup.m")?;
+        finish = hook("finish.m")?;
+    }
+    engine.enable_command_exit();
     let interrupt = engine.interrupt_handle();
     let signal_task = tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
@@ -362,19 +395,94 @@ async fn execute_script_request(
     let callbacks = engine.graphics_callback_queue().cloned();
     let response = boxed_command(|| {
         let execute = async {
-            match startup_mode {
-                RuntimeStartupMode::Batch => engine.execute_batch_request(request).await,
-                RuntimeStartupMode::Standard => match file_arguments {
-                    Some(args) => engine.execute_file_command(request, args).await,
-                    None => engine.execute_request(request).await,
-                },
+            let mut early = None;
+            if let Some(hook) = startup {
+                let response = engine.execute_request(hook).await;
+                let status = engine.take_command_exit();
+                match &response.result {
+                    Ok(outcome) if status.is_none() && !outcome.has_errors() => {
+                        emit_execution_streams(&outcome.streams)
+                    }
+                    _ => early = Some((response, status)),
+                }
             }
+            let (response, status) = if let Some(started) = early {
+                started
+            } else {
+                let response = match startup_mode {
+                    RuntimeStartupMode::Batch => engine.execute_batch_request(request).await,
+                    RuntimeStartupMode::Standard => match file_arguments {
+                        Some(args) => engine.execute_file_command(request, args).await,
+                        None => engine.execute_request(request).await,
+                    },
+                };
+                (response, engine.take_command_exit())
+            };
+            if let Some(hook) = finish {
+                if let Ok(outcome) = &response.result {
+                    emit_execution_streams(&outcome.streams);
+                }
+                let cleanup = engine.execute_request(hook).await;
+                let finish_status = engine.take_command_exit();
+                let primary_failed =
+                    status.is_none() && !response.result.as_ref().is_ok_and(|o| !o.has_errors());
+                if !primary_failed
+                    && (finish_status.is_some()
+                        || !cleanup.result.as_ref().is_ok_and(|o| !o.has_errors()))
+                {
+                    return (cleanup, false, finish_status);
+                }
+                match &cleanup.result {
+                    Ok(outcome) => {
+                        emit_execution_streams(&outcome.streams);
+                        if let Some(error) = outcome_error_diagnostic(outcome) {
+                            eprintln!(
+                                "{}",
+                                format_script_runtime_diagnostic(error, &cleanup.source_context)
+                            );
+                        }
+                    }
+                    Err(error) => eprintln!("finish.m: {error}"),
+                }
+                return (response, true, status);
+            }
+            (response, false, status)
         };
         local_tasks.drive_until(drive_with_graphics_callbacks(callbacks, execute))
     })
     .await;
     signal_task.abort();
-    let response = response.context("Local callback driver stopped during script execution")??;
+    let (response, emitted, status) =
+        response.context("Local callback driver stopped during script execution")??;
+    if let Some(code) = status {
+        if !emitted {
+            if let Ok(outcome) = &response.result {
+                emit_execution_streams(&outcome.streams);
+            }
+        }
+        let graphics = engine.flush_graphics().await;
+        let foreign = engine.shutdown_foreign_runtime().await;
+        engine.shutdown_local_tasks();
+        graphics.context("failed to flush native graphics")?;
+        foreign.context("failed to finish foreign runtime lifecycle")?;
+        if let Some(run) = script_run.take() {
+            run.finish(TelemetryRunFinish {
+                duration: Some(start_time.elapsed()),
+                success: code == 0,
+                jit_used: response.result.as_ref().is_ok_and(|o| o.used_jit),
+                error: None,
+                failure: None,
+                host: Some(TelemetryHost::Cli),
+                counters: None,
+                provider: capture_provider_snapshot(),
+            });
+        }
+        return if code == 0 {
+            Ok(())
+        } else {
+            Err(crate::CommandExit(code).into())
+        };
+    }
     let source_context = response.source_context;
     let outcome = match response.result {
         Ok(outcome) => outcome,
@@ -427,7 +535,9 @@ async fn execute_script_request(
     };
 
     let execution_time = start_time.elapsed();
-    emit_execution_streams(&outcome.streams);
+    if !emitted {
+        emit_execution_streams(&outcome.streams);
+    }
 
     let provider_snapshot = capture_provider_snapshot();
     let error_payload = outcome_error_code(&outcome);

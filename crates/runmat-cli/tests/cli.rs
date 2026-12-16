@@ -453,6 +453,47 @@ fn batch_startup_runs_one_statement_without_interactive_input() {
     assert!(error.contains("named startup failed"), "{error}");
     assert!(error.contains("startup_failure.m"), "{error}");
 
+    fs::write(
+        directory.path().join("startup.m"),
+        "seed = 41; disp('START');",
+    )
+    .unwrap();
+    fs::write(
+        directory.path().join("finish.m"),
+        "assert(seed == 42); disp('FINISH');",
+    )
+    .unwrap();
+    fs::write(
+        directory.path().join("entry.m"),
+        "seed = seed + 1; disp('ENTRY');",
+    )
+    .unwrap();
+    for output in [
+        batch("entry"),
+        run_runmat_with(&["--no-jit", "entry.m"], |command| {
+            command.current_dir(directory.path());
+        }),
+    ] {
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .collect::<Vec<_>>(),
+            ["START", "ENTRY", "FINISH"]
+        );
+    }
+
+    for (name, code) in [("exit", 17), ("quit", 0)] {
+        let output = batch(&format!("seed=42; disp('ENTRY'); try, {name}({code}); catch, disp('CAUGHT'); end; disp('AFTER');"));
+        assert_eq!(output.status.code(), Some(code), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .collect::<Vec<_>>(),
+            ["START", "ENTRY", "FINISH"]
+        );
+    }
+
     let standard = "assert(~batchStartupOptionUsed()); disp('STANDARD_MODE');";
     for output in [
         run_output_contract_script(standard, false),

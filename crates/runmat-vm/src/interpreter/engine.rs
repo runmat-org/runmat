@@ -116,6 +116,14 @@ pub fn debug_stack_enabled() -> bool {
 pub fn check_cancelled(
     runtime: &runmat_runtime::context::RuntimeContext,
 ) -> Result<(), RuntimeError> {
+    // A catch handler cannot resume a command after the host accepted exit.
+    if runtime.command_exit_pending() {
+        return Err(
+            runmat_runtime::build_runtime_error("Command exit requested.")
+                .with_identifier("RunMat:CommandExit")
+                .build(),
+        );
+    }
     if runmat_runtime::interrupt::stop_reason()
         == Some(runmat_execution::CancellationReason::Deadline)
     {

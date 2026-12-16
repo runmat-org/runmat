@@ -18,6 +18,14 @@ impl RunMatSession {
             })
     }
 
+    pub fn enable_command_exit(&mut self) {
+        self.runtime_context.enable_command_exit();
+    }
+
+    pub fn take_command_exit(&mut self) -> Option<u8> {
+        self.runtime_context.take_command_exit()
+    }
+
     pub(crate) fn runtime_context(&self) -> &runmat_runtime::context::RuntimeContext {
         &self.runtime_context
     }
