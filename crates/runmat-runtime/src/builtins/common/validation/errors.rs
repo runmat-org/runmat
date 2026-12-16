@@ -9,6 +9,21 @@ pub fn validation_error(builtin: &str, detail: impl AsRef<str>) -> RuntimeError 
     } else {
         format!("{builtin}: {detail}")
     };
+    failure(builtin, message)
+}
+
+pub(super) fn constraint_error(builtin: &str, constraint: impl AsRef<str>) -> RuntimeError {
+    let subject = crate::callsite::arg_text(0)
+        .filter(|name| {
+            let mut chars = name.chars();
+            chars.next().is_some_and(char::is_alphabetic)
+                && chars.all(|c| c.is_alphanumeric() || c == '_')
+        })
+        .map_or_else(|| "Value".to_owned(), |name| format!("Input '{name}'"));
+    failure(builtin, format!("{subject} must {}", constraint.as_ref()))
+}
+
+fn failure(builtin: &str, message: String) -> RuntimeError {
     build_runtime_error(message)
         .with_builtin(builtin)
         .with_identifier(format!("RunMat:{builtin}:ValidationFailed"))

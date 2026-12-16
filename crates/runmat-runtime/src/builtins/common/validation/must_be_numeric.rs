@@ -17,8 +17,12 @@ pub(super) fn evaluate(args: crate::call::BuiltinArguments) -> BuiltinResult<Val
         args.view(),
     )?;
     super::validate_resident_metadata(&args[0])?;
-    super::check_validator(
-        MUST_BE_NUMERIC_CATALOG_ENTRY.identity.name,
-        super::value_is_numeric(&args[0]),
-    )
+    if super::value_is_numeric(&args[0]) {
+        super::pass()
+    } else {
+        Err(super::errors::constraint_error(
+            MUST_BE_NUMERIC_CATALOG_ENTRY.identity.name,
+            "be numeric.",
+        ))
+    }
 }
