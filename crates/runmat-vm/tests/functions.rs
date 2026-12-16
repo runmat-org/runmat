@@ -4094,9 +4094,12 @@ fn function_handle_anon_round_trip() {
 
 #[test]
 fn builtin_function_handle_feval_executes() {
-    let bytecode = compile_source("h = @sin; y = feval(h, 0);").unwrap();
+    let bytecode = compile_source(r#"h = @sin; y = feval(h, 0); p = feval("pi");"#).unwrap();
     let vars = interpret(&bytecode).expect("semantic builtin handle feval should execute");
 
+    assert!(vars
+        .iter()
+        .any(|v| matches!(v, runmat_value::Value::Num(n) if *n == std::f64::consts::PI)));
     assert!(vars
         .iter()
         .any(|v| matches!(v, runmat_value::Value::Num(n) if n.abs() < 1e-12)));
