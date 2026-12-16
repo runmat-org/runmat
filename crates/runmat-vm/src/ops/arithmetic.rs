@@ -19,11 +19,30 @@ fn reject_typed_complex_integer_arithmetic(values: &[&Value]) -> Result<(), Runt
     Ok(())
 }
 
+/// Project the stored scalar only after declared operator overloads decline.
+pub(super) fn primitive_operand(value: &Value) -> Result<Value, RuntimeError> {
+    use runmat_value::NumericScalar;
+    let Value::Object(object) = value else {
+        return Ok(value.clone());
+    };
+    match object.numeric_base() {
+        None => Ok(value.clone()),
+        Some(NumericScalar::F64(x)) => Ok(Value::Num(x)),
+        Some(NumericScalar::F32(x)) => runmat_value::Tensor::from_f32(vec![x], vec![1, 1])
+            .map(Value::Tensor)
+            .map_err(|message| mex("NumericBase", &message)),
+        Some(x) => x
+            .into_int_value()
+            .map(Value::Int)
+            .ok_or_else(|| mex("NumericBase", "invalid numeric base")),
+    }
+}
+
 pub async fn add<CM, CMFut, RM, RMFut, F, FFut>(
     stack: &mut crate::interpreter::stack::InterpreterStack,
-    mut call_method: CM,
-    mut right_method: RM,
-    mut fallback: F,
+    call_method: CM,
+    right_method: RM,
+    fallback: F,
 ) -> Result<(), RuntimeError>
 where
     CM: FnMut(Value, &'static str, Value) -> CMFut,
@@ -33,32 +52,14 @@ where
     F: FnMut(Value, Value) -> FFut,
     FFut: Future<Output = Result<RootedValue, RuntimeError>>,
 {
-    let (a, b) = pop2(stack)?;
-    let _input_roots = crate::call::root_values([&a, &b])?;
-    reject_typed_complex_integer_arithmetic(&[&a, &b])?;
-    let result = match (&a, &b) {
-        (Value::Object(obj), _) => {
-            match call_method(Value::Object(obj.clone()), "plus", b.clone()).await? {
-                Some(value) => value,
-                None => fallback(a.clone(), b.clone()).await?,
-            }
-        }
-        (_, Value::Object(obj)) => {
-            match right_method(a.clone(), Value::Object(obj.clone()), "plus").await? {
-                Some(value) => value,
-                None => fallback(a.clone(), b.clone()).await?,
-            }
-        }
-        _ => fallback(a.clone(), b.clone()).await?,
-    };
-    result.with_owned(|value| stack.try_push(value))
+    binary_method_ordered(stack, "plus", call_method, right_method, fallback).await
 }
 
 pub async fn sub<CM, CMFut, RM, RMFut, F, FFut>(
     stack: &mut crate::interpreter::stack::InterpreterStack,
-    mut call_method: CM,
-    mut right_method: RM,
-    mut fallback: F,
+    call_method: CM,
+    right_method: RM,
+    fallback: F,
 ) -> Result<(), RuntimeError>
 where
     CM: FnMut(Value, &'static str, Value) -> CMFut,
@@ -68,25 +69,7 @@ where
     F: FnMut(Value, Value) -> FFut,
     FFut: Future<Output = Result<RootedValue, RuntimeError>>,
 {
-    let (a, b) = pop2(stack)?;
-    let _input_roots = crate::call::root_values([&a, &b])?;
-    reject_typed_complex_integer_arithmetic(&[&a, &b])?;
-    let result = match (&a, &b) {
-        (Value::Object(obj), _) => {
-            match call_method(Value::Object(obj.clone()), "minus", b.clone()).await? {
-                Some(value) => value,
-                None => fallback(a.clone(), b.clone()).await?,
-            }
-        }
-        (_, Value::Object(obj)) => {
-            match right_method(a.clone(), Value::Object(obj.clone()), "minus").await? {
-                Some(value) => value,
-                None => fallback(a.clone(), b.clone()).await?,
-            }
-        }
-        _ => fallback(a.clone(), b.clone()).await?,
-    };
-    result.with_owned(|value| stack.try_push(value))
+    binary_method_ordered(stack, "minus", call_method, right_method, fallback).await
 }
 
 pub async fn mul<CM, CMFut, RM, RMFut, F, FFut, RT>(
@@ -112,13 +95,13 @@ where
         (Value::Object(obj), _) => {
             match call_method(Value::Object(obj.clone()), "mtimes", b.clone()).await? {
                 Some(value) => value,
-                None => fallback(a.clone(), b.clone()).await?,
+                None => fallback(primitive_operand(&a)?, primitive_operand(&b)?).await?,
             }
         }
         (_, Value::Object(obj)) => {
             match right_method(a.clone(), Value::Object(obj.clone()), "mtimes").await? {
                 Some(value) => value,
-                None => fallback(a.clone(), b.clone()).await?,
+                None => fallback(primitive_operand(&a)?, primitive_operand(&b)?).await?,
             }
         }
         _ => fallback(a.clone(), b.clone()).await?,
@@ -149,13 +132,13 @@ where
         (Value::Object(obj), _) => {
             match call_method(Value::Object(obj.clone()), method, b.clone()).await? {
                 Some(value) => value,
-                None => fallback(a.clone(), b.clone()).await?,
+                None => fallback(primitive_operand(&a)?, primitive_operand(&b)?).await?,
             }
         }
         (_, Value::Object(obj)) => {
             match call_right_method(a.clone(), Value::Object(obj.clone()), method).await? {
                 Some(value) => value,
-                None => fallback(a.clone(), b.clone()).await?,
+                None => fallback(primitive_operand(&a)?, primitive_operand(&b)?).await?,
             }
         }
         _ => fallback(a.clone(), b.clone()).await?,
@@ -181,9 +164,9 @@ where
 
 pub async fn power<CM, CMFut, RM, RMFut, F, FFut>(
     stack: &mut crate::interpreter::stack::InterpreterStack,
-    mut call_method: CM,
-    mut call_right_method: RM,
-    mut fallback: F,
+    call_method: CM,
+    call_right_method: RM,
+    fallback: F,
 ) -> Result<(), RuntimeError>
 where
     CM: FnMut(Value, &'static str, Value) -> CMFut,
@@ -193,25 +176,7 @@ where
     F: FnMut(Value, Value) -> FFut,
     FFut: Future<Output = Result<RootedValue, RuntimeError>>,
 {
-    let (a, b) = pop2(stack)?;
-    let _input_roots = crate::call::root_values([&a, &b])?;
-    reject_typed_complex_integer_arithmetic(&[&a, &b])?;
-    let result = match (&a, &b) {
-        (Value::Object(obj), _) => {
-            match call_method(Value::Object(obj.clone()), "power", b.clone()).await? {
-                Some(value) => value,
-                None => fallback(a.clone(), b.clone()).await?,
-            }
-        }
-        (_, Value::Object(obj)) => {
-            match call_right_method(a.clone(), Value::Object(obj.clone()), "power").await? {
-                Some(value) => value,
-                None => fallback(a.clone(), b.clone()).await?,
-            }
-        }
-        _ => fallback(a.clone(), b.clone()).await?,
-    };
-    result.with_owned(|value| stack.try_push(value))
+    binary_method_ordered(stack, "power", call_method, call_right_method, fallback).await
 }
 
 pub async fn unary<UF, UFut>(
@@ -309,38 +274,20 @@ where
     MF: FnMut(Value, Value) -> MFFut,
     MFFut: Future<Output = Result<RootedValue, RuntimeError>>,
 {
-    match (lhs, rhs) {
-        (Value::Object(obj), _) => {
-            match call_method(Value::Object(obj.clone()), "mrdivide", rhs.clone()).await? {
-                Some(value) => Ok(value),
-                None => {
-                    if is_scalarish_for_division(rhs) {
-                        scalarish_fallback(lhs.clone(), rhs.clone()).await
-                    } else {
-                        matrix_fallback(lhs.clone(), rhs.clone()).await
-                    }
-                }
-            }
-        }
-        (_, Value::Object(obj)) => {
-            match call_right_method(lhs.clone(), Value::Object(obj.clone()), "mrdivide").await? {
-                Some(value) => Ok(value),
-                None => {
-                    if is_scalarish_for_division(rhs) {
-                        scalarish_fallback(lhs.clone(), rhs.clone()).await
-                    } else {
-                        matrix_fallback(lhs.clone(), rhs.clone()).await
-                    }
-                }
-            }
-        }
-        _ => {
-            if is_scalarish_for_division(rhs) {
-                scalarish_fallback(lhs.clone(), rhs.clone()).await
-            } else {
-                matrix_fallback(lhs.clone(), rhs.clone()).await
-            }
-        }
+    let selected = match (lhs, rhs) {
+        (Value::Object(_), _) => call_method(lhs.clone(), "mrdivide", rhs.clone()).await?,
+        (_, Value::Object(_)) => call_right_method(lhs.clone(), rhs.clone(), "mrdivide").await?,
+        _ => None,
+    };
+    if let Some(result) = selected {
+        return Ok(result);
+    }
+    let lhs = primitive_operand(lhs)?;
+    let rhs = primitive_operand(rhs)?;
+    if is_scalarish_for_division(&rhs) {
+        scalarish_fallback(lhs, rhs).await
+    } else {
+        matrix_fallback(lhs, rhs).await
     }
 }
 
@@ -362,38 +309,20 @@ where
     MF: FnMut(Value, Value) -> MFFut,
     MFFut: Future<Output = Result<RootedValue, RuntimeError>>,
 {
-    match (lhs, rhs) {
-        (Value::Object(obj), _) => {
-            match call_method(Value::Object(obj.clone()), "mldivide", rhs.clone()).await? {
-                Some(value) => Ok(value),
-                None => {
-                    if is_scalarish_for_division(lhs) {
-                        scalarish_fallback(lhs.clone(), rhs.clone()).await
-                    } else {
-                        matrix_fallback(lhs.clone(), rhs.clone()).await
-                    }
-                }
-            }
-        }
-        (_, Value::Object(obj)) => {
-            match call_right_method(lhs.clone(), Value::Object(obj.clone()), "mldivide").await? {
-                Some(value) => Ok(value),
-                None => {
-                    if is_scalarish_for_division(lhs) {
-                        scalarish_fallback(lhs.clone(), rhs.clone()).await
-                    } else {
-                        matrix_fallback(lhs.clone(), rhs.clone()).await
-                    }
-                }
-            }
-        }
-        _ => {
-            if is_scalarish_for_division(lhs) {
-                scalarish_fallback(lhs.clone(), rhs.clone()).await
-            } else {
-                matrix_fallback(lhs.clone(), rhs.clone()).await
-            }
-        }
+    let selected = match (lhs, rhs) {
+        (Value::Object(_), _) => call_method(lhs.clone(), "mldivide", rhs.clone()).await?,
+        (_, Value::Object(_)) => call_right_method(lhs.clone(), rhs.clone(), "mldivide").await?,
+        _ => None,
+    };
+    if let Some(result) = selected {
+        return Ok(result);
+    }
+    let lhs = primitive_operand(lhs)?;
+    let rhs = primitive_operand(rhs)?;
+    if is_scalarish_for_division(&lhs) {
+        scalarish_fallback(lhs, rhs).await
+    } else {
+        matrix_fallback(lhs, rhs).await
     }
 }
 

@@ -1,3 +1,4 @@
+use super::arithmetic::primitive_operand;
 use crate::interpreter::stack::pop2;
 use crate::ops::integer_comparison::scalar_order;
 use runmat_runtime::execution::RootedValue;
@@ -60,7 +61,7 @@ where
                 Some(v) => v,
                 None => {
                     if rel_binary_use_builtin(&a, &b) {
-                        call_builtin(name, a.clone(), b.clone()).await?
+                        call_builtin(name, primitive_operand(&a)?, primitive_operand(&b)?).await?
                     } else {
                         rooted_logical(scalar_relation(&a, &b, predicate)?)?
                     }
@@ -72,7 +73,7 @@ where
                 Some(v) => v,
                 None => {
                     if rel_binary_use_builtin(&a, &b) {
-                        call_builtin(name, a.clone(), b.clone()).await?
+                        call_builtin(name, primitive_operand(&a)?, primitive_operand(&b)?).await?
                     } else {
                         rooted_logical(scalar_relation(&a, &b, predicate)?)?
                     }
@@ -81,7 +82,7 @@ where
         }
         _ => {
             if rel_binary_use_builtin(&a, &b) {
-                call_builtin(name, a.clone(), b.clone()).await?
+                call_builtin(name, primitive_operand(&a)?, primitive_operand(&b)?).await?
             } else {
                 rooted_logical(scalar_relation(&a, &b, predicate)?)?
             }
@@ -123,7 +124,12 @@ where
                         )?,
                         None => {
                             if rel_binary_use_builtin(&a, &b) {
-                                call_builtin(spec.name, a.clone(), b.clone()).await?
+                                call_builtin(
+                                    spec.name,
+                                    primitive_operand(&a)?,
+                                    primitive_operand(&b)?,
+                                )
+                                .await?
                             } else {
                                 rooted_logical(scalar_relation(&a, &b, spec.predicate)?)?
                             }
@@ -151,7 +157,12 @@ where
                         )?,
                         None => {
                             if rel_binary_use_builtin(&a, &b) {
-                                call_builtin(spec.name, a.clone(), b.clone()).await?
+                                call_builtin(
+                                    spec.name,
+                                    primitive_operand(&a)?,
+                                    primitive_operand(&b)?,
+                                )
+                                .await?
                             } else {
                                 rooted_logical(scalar_relation(&a, &b, spec.predicate)?)?
                             }
@@ -162,7 +173,7 @@ where
         }
         _ => {
             if rel_binary_use_builtin(&a, &b) {
-                call_builtin(spec.name, a.clone(), b.clone()).await?
+                call_builtin(spec.name, primitive_operand(&a)?, primitive_operand(&b)?).await?
             } else {
                 rooted_logical(scalar_relation(&a, &b, spec.predicate)?)?
             }
@@ -191,7 +202,7 @@ where
         (Value::Object(obj), _) => {
             match call_method(Value::Object(obj.clone()), "eq", b.clone()).await? {
                 Some(v) => v.with_owned(|value| stack.try_push(value)),
-                None => call_builtin("eq", a.clone(), b.clone())
+                None => call_builtin("eq", primitive_operand(&a)?, primitive_operand(&b)?)
                     .await?
                     .with_owned(|value| stack.try_push(value)),
             }
@@ -199,7 +210,7 @@ where
         (_, Value::Object(obj)) => {
             match call_method(Value::Object(obj.clone()), "eq", a.clone()).await? {
                 Some(v) => v.with_owned(|value| stack.try_push(value)),
-                None => call_builtin("eq", a.clone(), b.clone())
+                None => call_builtin("eq", primitive_operand(&a)?, primitive_operand(&b)?)
                     .await?
                     .with_owned(|value| stack.try_push(value)),
             }
@@ -248,7 +259,7 @@ where
                         })
                         .await?,
                     )),
-                    None => call_builtin("ne", a.clone(), b.clone())
+                    None => call_builtin("ne", primitive_operand(&a)?, primitive_operand(&b)?)
                         .await?
                         .with_owned(|value| stack.try_push(value)),
                 },
@@ -264,7 +275,7 @@ where
                         })
                         .await?,
                     )),
-                    None => call_builtin("ne", a.clone(), b.clone())
+                    None => call_builtin("ne", primitive_operand(&a)?, primitive_operand(&b)?)
                         .await?
                         .with_owned(|value| stack.try_push(value)),
                 },
