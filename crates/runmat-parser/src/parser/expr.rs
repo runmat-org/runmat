@@ -6,7 +6,7 @@ use super::{Parser, TokenInfo};
 
 impl Parser {
     pub(super) fn parse_call_argument(&mut self) -> Result<Expr, SyntaxError> {
-        if self.peek_token().is_some_and(Token::can_be_identifier)
+        if self.peek_token().is_some_and(Token::can_be_label)
             && self.peek_token_at(1) == Some(&Token::Assign)
         {
             let name = self.next().expect("peeked identifier");
@@ -314,7 +314,7 @@ impl Parser {
                         lexeme,
                         position,
                         end,
-                    }) if token.can_be_identifier() => {
+                    }) if token.can_be_label() => {
                         self.pos += 1;
                         (lexeme, position, end)
                     }
@@ -539,7 +539,7 @@ impl Parser {
                                 ));
                             }
                         }
-                        let body = self.parse_nested_expr()?;
+                        let body = self.parse_expr()?;
                         let span = self.span_from(start, body.span().end);
                         let text = self.anonymous_function_text(first_token, self.pos);
                         Ok(Expr::AnonFunc {
@@ -673,6 +673,8 @@ impl Parser {
                             token,
                             Token::Integer
                                 | Token::RadixInteger
+                                | Token::End
+                                | Token::Tilde
                                 | Token::Float
                                 | Token::Str
                                 | Token::LParen
@@ -740,7 +742,7 @@ impl Parser {
                 self.backtrack_to(checkpoint);
                 return Ok(None);
             };
-            let field_name = if token.token.can_be_identifier() {
+            let field_name = if token.token.can_be_label() {
                 token.lexeme
             } else {
                 self.backtrack_to(checkpoint);

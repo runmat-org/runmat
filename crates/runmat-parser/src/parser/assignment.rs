@@ -84,7 +84,8 @@ impl Parser {
                     let span = self.span_from(base.span().start, end);
                     base = Expr::MemberDynamic(Box::new(base), Box::new(name_expr), span);
                 } else {
-                    let name = self.expect_ident()?;
+                    let name = self.next().filter(|info| info.token.can_be_label())
+                        .ok_or_else(|| self.error("expected member name after '.'"))?.lexeme;
                     let end = self.last_token_end();
                     let span = self.span_from(base.span().start, end);
                     base = Expr::Member(Box::new(base), name, span);
@@ -159,7 +160,7 @@ impl Parser {
         let start = self.tokens[self.pos.saturating_sub(1)].position;
         let mut targets = Vec::new();
         targets.push(self.parse_multi_assign_target()?);
-        while self.consume(&Token::Comma) {
+        while self.consume(&Token::Comma) && self.peek_token() != Some(&Token::RBracket) {
             targets.push(self.parse_multi_assign_target()?);
         }
         if !self.consume(&Token::RBracket) {

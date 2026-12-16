@@ -56,6 +56,8 @@ fn strip_input_spans(inputs: &FunctionInputDeclarations) -> FunctionInputDeclara
 
 #[test]
 fn parses_parallel_region_controls_without_erasing_syntax() {
+    let single = parse("parfor i = 1:4, x(i)=i; end").unwrap();
+    assert!(matches!(&single.body[0], Stmt::ParFor {maximum_workers: None, body, ..} if body.len() == 1));
     let program =
         parse("parfor (i = 1:n, 4); y = i; end; spmd (2, 8); z = labindex; end; spmd (6); end; spmd (pool, 1, 4); end")
             .unwrap();
@@ -100,7 +102,6 @@ fn parses_parallel_region_controls_without_erasing_syntax() {
 #[test]
 fn rejects_malformed_parallel_controls() {
     assert!(parse("parfor (i = 1:4, 2; end").is_err());
-    assert!(parse("parfor i = 1:4, 2; end").is_err());
     assert!(parse("spmd (); end").is_err());
     assert!(parse("spmd (2, 4; end").is_err());
     assert!(parse("spmd (pool, 1, 2, 3); end").is_err());
@@ -910,6 +911,7 @@ fn unary_minus_with_power() {
 
 #[test]
 fn parse_simple_matrix() {
+    parse(r#"if true, [1 2]+1; end; y=x([1 end]); a={"x" ~flag}; b={@(x)x{2} ["a"]};"#).unwrap();
     let program = parse("[1,2;3,4]").unwrap();
     assert_program_eq(
         program,
@@ -1205,6 +1207,8 @@ fn parse_for_loop() {
 
 #[test]
 fn parse_function_definition() {
+    parse("function [] = f()\n[a,b,] = deal(1,2);").unwrap();
+    assert!(parse("function f(); function g(); end").is_err());
     let program = parse("function y=add(x); y=x+1; end").unwrap();
     assert_program_eq(
         program,
@@ -1637,6 +1641,7 @@ fn parse_function_arguments_block_supports_parameterized_validator() {
 
 #[test]
 fn parse_function_modifiers() {
+    parse("async=1; isolated=async; s.global=isolated; s.async=s.global; global x; s=struct(arguments=1);").unwrap();
     let program = parse("isolated async function y=f(x); y=x; end").unwrap();
     match &program.body[0] {
         Stmt::Function {
