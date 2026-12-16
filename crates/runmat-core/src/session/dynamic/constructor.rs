@@ -170,6 +170,10 @@ pub(in crate::session) fn lower_authored_default_constructor(
         None => super_class.as_deref().into_iter().collect(),
     };
     let framework = runmat_types::standard::UNIT_TEST_CASE.display_name();
+    // Numeric enumeration classes have no authored body for their
+    // intrinsic parent. Emit the same constructor used by named members so
+    // a conversion reaches the admitted enumeration table.
+    let numeric_enum = matches!(&*declaration, runmat_parser::Stmt::ClassDef { members,.. } if members.iter().any(|m|matches!(m,runmat_parser::ClassMember::Enumeration {..})));
     let parent = match parents.as_slice() {
         [] => None,
         [parent] if *parent == framework => return false,
@@ -177,6 +181,14 @@ pub(in crate::session) fn lower_authored_default_constructor(
             Ok(parent) => Some(parent),
             Err(_) => return false,
         },
+        [parent]
+            if numeric_enum
+                && runmat_types::ClassIdentity::new(*parent).is_ok_and(|id| {
+                    runmat_runtime::class_registry::has_intrinsic_implicit_constructor(&id)
+                }) =>
+        {
+            None
+        }
         [parent] if *parent == "handle" || parent.starts_with("matlab.") => None,
         _ => return false,
     };
