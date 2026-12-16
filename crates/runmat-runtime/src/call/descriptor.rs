@@ -927,6 +927,7 @@ async fn forward_named_fallback(
         return crate::execution::RootedValueSequence::new(sequence)
             .map_err(|error| error.into_runtime_error());
     }
+    let no_inputs = args.is_empty();
     let invoke = crate::callsite::with_callsite(
         callsite,
         crate::dispatcher::try_call_retained_builtin_sequence_with_outputs(
@@ -936,11 +937,32 @@ async fn forward_named_fallback(
             runtime,
         ),
     );
-    match runtime {
+    let selected = match runtime {
         Some(runtime) => runtime.scope(invoke).await??,
         None => invoke.await??,
+    };
+    if let Some(output) = selected {
+        return Ok(output);
     }
-    .ok_or_else(|| {
+    // Resolve exact registered constant names only after callable lookup missed.
+    if no_inputs {
+        if let Some(value) = crate::builtin::builtin_constant_value(&name) {
+            if requested_outputs > 1 {
+                return Err(semantic_error(
+                    "TooManyOutputs",
+                    "Too many output arguments.",
+                ));
+            }
+            let sequence = if requested_outputs == 0 {
+                runmat_value::ValueSequence::empty()
+            } else {
+                crate::sequence::single_value_sequence(value)?
+            };
+            return crate::execution::RootedValueSequence::new(sequence)
+                .map_err(|error| error.into_runtime_error());
+        }
+    }
+    Err({
         let builder = crate::dispatcher::missing_callable(&name);
         match (source_ref, source_invocation) {
             (Some(source), Some(invocation_arity)) => builder
