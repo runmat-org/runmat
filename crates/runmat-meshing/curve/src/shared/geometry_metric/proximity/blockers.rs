@@ -32,6 +32,9 @@ use super::{edge_gap_holds_material, EdgeWitness};
 /// sphere through `p` and `q` (or at `p` or `q` themselves) does not block.
 const BALL_SLACK: f64 = 1.0e-9;
 
+/// Storage per bucketed sample, for the caller's allocation charge.
+pub(super) const SAMPLE_BYTES: usize = std::mem::size_of::<BucketedSample>();
+
 /// One bucketed sample: witness index, sample index within the witness, and the sample.
 type BucketedSample = (usize, usize, [f64; 3]);
 

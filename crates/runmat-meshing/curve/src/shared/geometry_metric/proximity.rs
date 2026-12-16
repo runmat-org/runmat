@@ -134,20 +134,25 @@ pub(super) fn derive_proximity_contributions(
             .total_cmp(&bounds(right).0[0])
             .then_with(|| left.edge_id.cmp(&right.edge_id))
     });
-    let bytes = witnesses
-        .len()
-        .checked_mul(std::mem::size_of::<LocatedMetricSource>())
-        .and_then(|bytes| u64::try_from(bytes).ok())
-        .ok_or_else(|| {
-            SharedCurveError::invalid_request("proximity metric inventory", "storage overflow")
-        })?;
-    let _storage = GeometryAllocationReservation::new(control, bytes).map_err(|error| {
+    let storage_error = |error: runmat_geometry_core::GeometryEvaluationError| {
         SharedCurveError::new(
             SharedCurveErrorKind::GeometryEvaluation(error.kind),
             "proximity metric inventory",
             error.reason,
         )
-    })?;
+    };
+    let overflow =
+        || SharedCurveError::invalid_request("proximity metric inventory", "storage overflow");
+    // The blocker grid holds every witness sample; each emitted source is charged as it is
+    // pushed, so the pair count is bounded by the admitted allocation budget.
+    let bytes = witnesses
+        .iter()
+        .map(|witness| witness.points_m.len())
+        .sum::<usize>()
+        .checked_mul(blockers::SAMPLE_BYTES)
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .ok_or_else(overflow)?;
+    let mut storage = GeometryAllocationReservation::new(control, bytes).map_err(storage_error)?;
     let base = DirectionalMetricEnvelope::new(base_metric).map_err(|error| {
         SharedCurveError::invalid_request("proximity metric baseline", error.to_string())
     })?;
@@ -278,6 +283,14 @@ pub(super) fn derive_proximity_contributions(
                 (right_index, &right_separations),
             ] {
                 let witness = &witnesses[index];
+                let bytes = witness
+                    .points_m
+                    .len()
+                    .checked_mul(std::mem::size_of::<LocatedMetricSample>())
+                    .and_then(|bytes| bytes.checked_add(std::mem::size_of::<LocatedMetricSource>()))
+                    .and_then(|bytes| u64::try_from(bytes).ok())
+                    .ok_or_else(overflow)?;
+                storage.grow(bytes).map_err(storage_error)?;
                 located.push(LocatedMetricSource {
                     source,
                     entity_id: witness.edge_id.clone(),
