@@ -373,6 +373,10 @@ mod tests {
 
     #[test]
     fn display_dispatches_custom_object_display_method() {
+        let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        let _selected = runtime.enter();
         let class_name = "DisplayHookObject".to_string();
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
             display: None,
@@ -429,9 +433,6 @@ mod tests {
         assert_eq!(stdout_text(), "custom display\n");
 
         reset_thread_buffer();
-        let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
-            crate::execution::RuntimeExecutionService::new(),
-        ));
         block_on(crate::console::emit_statement_value(
             &runtime,
             Some("obj"),
