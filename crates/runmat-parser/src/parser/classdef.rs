@@ -81,7 +81,14 @@ impl Parser {
                             .iter()
                             .any(|attr| attr.name.eq_ignore_ascii_case("Static")),
                     );
-                    let body = self.parse_block(|t| matches!(t, Token::End));
+                    let body = if attrs.iter().any(|attr| {
+                        attr.name.eq_ignore_ascii_case("Abstract")
+                            && attr.value.as_deref().is_none_or(|v| v == "true" || v == "1")
+                    }) {
+                        self.parse_abstract_methods()
+                    } else {
+                        self.parse_block(|t| matches!(t, Token::End))
+                    };
                     self.direct_instance_method = previous_method_context;
                     let body = body?;
                     if !self.consume(&Token::End) {
@@ -182,6 +189,19 @@ impl Parser {
             }
         }
         Ok(names)
+    }
+
+    fn parse_abstract_methods(&mut self) -> Result<Vec<Stmt>, SyntaxError> {
+        let mut methods = Vec::new();
+        while let Some(token) = self.peek_token() {
+            match token {
+                Token::End => break,
+                Token::Newline | Token::Semicolon | Token::Comma => self.pos += 1,
+                Token::Function => methods.push(self.parse_function(false)?),
+                _ => methods.push(self.parse_function(true)?),
+            }
+        }
+        Ok(methods)
     }
 
     fn parse_properties_names_block(&mut self) -> Result<Vec<ClassPropertyDecl>, SyntaxError> {

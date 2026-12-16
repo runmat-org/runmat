@@ -1,6 +1,6 @@
 use crate::{BindingId, FunctionId, HirError, Span};
 use runmat_parser::{
-    Expr, FunctionArgumentsBlockKind, FunctionInputDeclaration, FunctionInputDeclarations, Stmt,
+    FunctionArgumentsBlockKind, FunctionInputDeclaration, FunctionInputDeclarations,
 };
 use runmat_types::{
     required_fixed_input_minimum, FunctionInputLayout, FunctionInputTarget, OrderedFunctionInputs,
@@ -158,53 +158,10 @@ fn exact_ignored_minimum(inputs: &FunctionInputDeclarations) -> Result<usize, Hi
     })
 }
 
-pub(super) fn abstract_method_signature(
-    statement: &Stmt,
-) -> Option<(String, FunctionInputDeclarations, Vec<String>, Span)> {
-    let (name, args, outputs, span) = match statement {
-        Stmt::Assign(output, Expr::FuncCall(name, args, _), _, span) => {
-            (name, args, vec![output.clone()], *span)
-        }
-        Stmt::MultiAssign(targets, Expr::FuncCall(name, args, _), _, span) => {
-            let outputs = targets
-                .iter()
-                .map(|target| match target {
-                    runmat_parser::MultiAssignTarget::LValue(runmat_parser::LValue::Var(
-                        output,
-                    )) => Some(output.clone()),
-                    _ => None,
-                })
-                .collect::<Option<Vec<_>>>()?;
-            (name, args, outputs, *span)
-        }
-        Stmt::ExprStmt(Expr::FuncCall(name, args, _), _, span) => (name, args, Vec::new(), *span),
-        _ => return None,
-    };
-    let signature = args
-        .iter()
-        .map(|arg| match arg {
-            Expr::Ident(name, span) => Some(FunctionInputDeclaration::Named {
-                name: name.clone(),
-                span: *span,
-            }),
-            _ => None,
-        })
-        .collect::<Option<_>>()?;
-    Some((
-        name.clone(),
-        FunctionInputDeclarations {
-            signature,
-            argument_blocks: Vec::new(),
-        },
-        outputs,
-        span,
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use runmat_parser::FunctionArgumentDeclaration;
+    use runmat_parser::{FunctionArgumentDeclaration, Stmt};
 
     #[test]
     fn ignored_positions_project_in_order_without_binding_or_publishing_legacy_hir() {
