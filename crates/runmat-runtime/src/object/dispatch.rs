@@ -185,7 +185,7 @@ async fn call_member_index_on_object_like(
         caller_function_name,
     );
     let selected_method = if selected_receiver {
-        crate::object::protocol::resolve_declared_object_method(&receiver, &method_name, &access)?
+        crate::object::protocol::resolve_dotted_method(&receiver, &method_name, &access)?
     } else {
         None
     };
@@ -232,7 +232,7 @@ async fn call_member_index_on_object_like(
         }
     }
     if selected_receiver {
-        let Some(method) = selected_method else {
+        let Some((method, is_static)) = selected_method else {
             if crate::object::resolve::has_stored_member(&receiver, &name.as_str().into())?
                 == crate::object::resolve::MemberPresence::Present
             {
@@ -251,7 +251,7 @@ async fn call_member_index_on_object_like(
                 "selected class has no admitted method for this member",
             ));
         };
-        let full_args = prepend_argument(runtime, args, receiver)?;
+        let full_args = if is_static { args } else { prepend_argument(runtime, args, receiver)? };
         return crate::object::protocol::invoke_resolved_object_method_retained(
             runtime,
             &method,
@@ -262,22 +262,13 @@ async fn call_member_index_on_object_like(
     }
     if let Some(bound) = bound_method {
         let m = &bound.declaration;
-        if m.is_static {
-            return Err(semantic_error(
-                "MethodStaticOnInstance",
-                format!(
-                    "Method '{}' is static; use classref({}).{}",
-                    name, class_name, name
-                ),
-            ));
-        }
         if !method_access_permitted(&bound.declaring_class, &m.access, caller_function_name) {
             return Err(semantic_error(
                 "MethodPrivate",
                 format!("Method '{}' is private", name),
             ));
         }
-        let full_args = prepend_argument(runtime, args, receiver)?;
+        let full_args = if m.is_static { args } else { prepend_argument(runtime, args, receiver)? };
         return call_registered_method(runtime, bound, full_args, requested_outputs).await;
     }
 

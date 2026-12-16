@@ -156,13 +156,14 @@ fn constructorless_interactive_class_keeps_metadata_and_method_products() {
         assert!(declaration.diagnostics.is_empty(), "{declaration:?}");
         let observed = execute_source(
             &mut session,
-            "value = InteractiveMetadataValue(); observed_seed = value.seed; observed_method = value.marker(); observed_static = InteractiveMetadataValue.fixed();",
+            "value = InteractiveMetadataValue(); observed_seed = value.seed; observed_method = value.marker(); observed_static = InteractiveMetadataValue.fixed(); via_value = value.fixed();",
         ).expect("construct the published class and invoke both method roles");
         assert!(observed.diagnostics.is_empty(), "{observed:?}");
         let workspace = session.get_variables().expect("workspace");
         assert_eq!(workspace.get("observed_seed"), Some(&Value::Num(13.0)));
         assert_eq!(workspace.get("observed_method"), Some(&Value::Num(14.0)));
         assert_eq!(workspace.get("observed_static"), Some(&Value::Num(29.0)));
+        assert_eq!(workspace.get("via_value"), Some(&Value::Num(29.0)));
     });
 }
 

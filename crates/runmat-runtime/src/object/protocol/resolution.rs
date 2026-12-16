@@ -263,6 +263,7 @@ fn selected_method(
 
 #[derive(Clone, Copy)]
 enum DeclaredMethodKind {
+    Dotted,
     Instance,
     Static,
 }
@@ -270,7 +271,7 @@ enum DeclaredMethodKind {
 impl DeclaredMethodKind {
     fn validate(self, is_static: bool, name: &str) -> Result<(), RuntimeError> {
         match (self, is_static) {
-            (Self::Instance, false) | (Self::Static, true) => Ok(()),
+            (Self::Dotted, _) | (Self::Instance, false) | (Self::Static, true) => Ok(()),
             (Self::Instance, true) => Err(semantic_error(
                 "MethodStaticOnInstance",
                 format!("Method '{name}' is static"),
@@ -556,6 +557,7 @@ pub fn resolve_declared_object_method(
     access: &ObjectAccessContext,
 ) -> Result<Option<ResolvedObjectMethod>, RuntimeError> {
     resolve_declared_object_method_kind(base, method_name, access, DeclaredMethodKind::Instance)
+        .map(|resolved| resolved.map(|(method, _)| method))
 }
 
 /// Resolve a static factory using its prototype's retained class product.
@@ -566,6 +568,16 @@ pub(crate) fn resolve_declared_object_static_method(
     access: &ObjectAccessContext,
 ) -> Result<Option<ResolvedObjectMethod>, RuntimeError> {
     resolve_declared_object_method_kind(base, method_name, access, DeclaredMethodKind::Static)
+        .map(|resolved| resolved.map(|(method, _)| method))
+}
+
+/// Dotted dispatch accepts both method roles. Only instance calls receive the base.
+pub(crate) fn resolve_dotted_method(
+    base: &Value,
+    method_name: &MethodName,
+    access: &ObjectAccessContext,
+) -> Result<Option<(ResolvedObjectMethod, bool)>, RuntimeError> {
+    resolve_declared_object_method_kind(base, method_name, access, DeclaredMethodKind::Dotted)
 }
 
 fn resolve_declared_object_method_kind(
@@ -573,13 +585,13 @@ fn resolve_declared_object_method_kind(
     method_name: &MethodName,
     access: &ObjectAccessContext,
     kind: DeclaredMethodKind,
-) -> Result<Option<ResolvedObjectMethod>, RuntimeError> {
+) -> Result<Option<(ResolvedObjectMethod, bool)>, RuntimeError> {
     if matches!(base, Value::MException(_)) {
         let method = intrinsic_exception_method(method_name);
         if method.is_some() {
             kind.validate(false, method_name.display_name())?;
         }
-        return Ok(method);
+        return Ok(method.map(|method| (method, false)));
     }
     if is_deferred_tall_receiver(base) || crate::indexing::object::half::payload(base).is_some() {
         return Ok(None);
@@ -588,7 +600,9 @@ fn resolve_declared_object_method_kind(
         return Ok(None);
     };
     if let Some(facts) = selected_receiver_facts(base)? {
-        return selected_method_kind(&facts, method_name, access, kind);
+        let is_static = facts.method(method_name).is_some_and(|method| method.owner.is_static);
+        return selected_method_kind(&facts, method_name, access, kind)
+            .map(|resolved| resolved.map(|method| (method, is_static)));
     }
     let Some(bound) = crate::class_registry::lookup_bound_method(&class, method_name) else {
         return Ok(None);
@@ -615,7 +629,7 @@ fn resolve_declared_object_method_kind(
             format!("Method '{}' is {visibility}", method_name.0),
         ));
     }
-    Ok(Some(ResolvedObjectMethod {
+    Ok(Some((ResolvedObjectMethod {
         registry_generation: Some(bound.registry_generation),
         class,
         declaring_class: bound.declaring_class,
@@ -627,7 +641,7 @@ fn resolve_declared_object_method_kind(
         fallback: bound.fallback,
         convention: ObjectProtocolCallingConvention::DirectArguments,
         access: method.access,
-    }))
+    }, method.is_static)))
 }
 
 /// An actual exception Value has an intrinsic, sealed class. Resolve it from

@@ -3211,7 +3211,10 @@ impl LoweringCtx {
                             .collect::<Vec<_>>();
                         let varargin = params.iter().position(|p| p == "varargin");
                         if varargin.is_some_and(|index| index + 1 != params.len()) {
-                            return Err(HirError::new("varargin must be the last anonymous function input").with_span(*span));
+                            return Err(HirError::new(
+                                "varargin must be the last anonymous function input",
+                            )
+                            .with_span(*span));
                         }
                         // `$` is not a source identifier character, so a
                         // parameter or captured lexical binding cannot shadow
