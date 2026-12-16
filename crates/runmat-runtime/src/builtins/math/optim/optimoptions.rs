@@ -870,6 +870,19 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn optimoptions_updates_existing_options_with_pairs() {
+        let constrained = run_optimoptions(vec![
+            Value::from("fmincon"),
+            Value::from("MaxIterations"),
+            Value::Num(50.0),
+        ])
+        .unwrap();
+        assert_eq!(
+            num_field(&struct_result(constrained.clone()), "MaxIterations"),
+            50.0
+        );
+        let updated =
+            run_optimoptions(vec![constrained, Value::from("MaxIter"), Value::Num(25.0)]).unwrap();
+        assert_eq!(num_field(&struct_result(updated), "MaxIterations"), 25.0);
         let base = run_optimoptions(vec![
             Value::from("fzero"),
             Value::from("TolX"),

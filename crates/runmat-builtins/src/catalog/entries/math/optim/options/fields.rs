@@ -425,7 +425,7 @@ impl OptimOptionField {
             (OptimSolver::Surrogateopt, Self::MaxFunEvals) => "MaxFunctionEvaluations",
             (OptimSolver::Surrogateopt, Self::TolCon) => "ConstraintTolerance",
             (OptimSolver::Lsqnonlin, Self::TolX) => "StepTolerance",
-            (OptimSolver::Lsqnonlin, Self::MaxIter) => "MaxIterations",
+            (OptimSolver::Lsqnonlin | OptimSolver::Fmincon, Self::MaxIter) => "MaxIterations",
             (OptimSolver::Lsqnonlin, Self::MaxFunEvals) => "MaxFunctionEvaluations",
             (OptimSolver::Ga, Self::MaxIter) => "MaxGenerations",
             (OptimSolver::Ga, Self::MaxStallIterations) => "MaxStallGenerations",
