@@ -114,7 +114,6 @@ fn validate_single_parent(
             if method.is_sealed {
                 inherited_sealed.insert(name.clone());
             }
-
         }
     }
     if let Some(conflict) = current
@@ -168,7 +167,6 @@ fn validate_branch<'a>(
                 "multiple inheritance has a conflicting or sealed method",
             )
         })?;
-
     }
     Ok(())
 }

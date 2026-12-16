@@ -184,7 +184,11 @@ impl Parser {
                 let start = self.tokens[self.pos].position;
                 let name = self.expect_ident()?;
                 let arguments = if enumeration && self.consume(&Token::LParen) {
-                    self.parse_call_arguments_until(Token::RParen, "expected ')' after enumeration arguments", ")")?
+                    self.parse_call_arguments_until(
+                        Token::RParen,
+                        "expected ')' after enumeration arguments",
+                        ")",
+                    )?
                 } else {
                     Vec::new()
                 };

@@ -1842,15 +1842,40 @@ impl LoweringCtx {
                             [arg] => {
                                 let literal = match arg {
                                     AstExpr::Number(n, _) => n.parse::<f64>().ok(),
-                                    AstExpr::Unary(sign @ (UnOp::Minus | UnOp::Plus), inner, _) => match inner.as_ref() {
-                                        AstExpr::Number(n, _) => n.parse::<f64>().ok().map(|v| if matches!(sign, UnOp::Minus) { -v } else { v }),
-                                        _ => None,
-                                    },
+                                    AstExpr::Unary(sign @ (UnOp::Minus | UnOp::Plus), inner, _) => {
+                                        match inner.as_ref() {
+                                            AstExpr::Number(n, _) => {
+                                                n.parse::<f64>().ok().map(|v| {
+                                                    if matches!(sign, UnOp::Minus) {
+                                                        -v
+                                                    } else {
+                                                        v
+                                                    }
+                                                })
+                                            }
+                                            _ => None,
+                                        }
+                                    }
                                     _ => None,
                                 };
-                                Some(literal.filter(|n| n.is_finite()).ok_or_else(|| HirError::new("Expected a finite numeric enumeration initializer").with_span(arg.span()))?.to_bits())
+                                Some(
+                                    literal
+                                        .filter(|n| n.is_finite())
+                                        .ok_or_else(|| {
+                                            HirError::new(
+                                                "Expected a finite numeric enumeration initializer",
+                                            )
+                                            .with_span(arg.span())
+                                        })?
+                                        .to_bits(),
+                                )
                             }
-                            _ => return Err(HirError::new("Expected one numeric enumeration initializer").with_span(enumeration.span)),
+                            _ => {
+                                return Err(HirError::new(
+                                    "Expected one numeric enumeration initializer",
+                                )
+                                .with_span(enumeration.span))
+                            }
                         };
                         enumerations.push(EnumerationDeclaration {
                             numeric_initializer,

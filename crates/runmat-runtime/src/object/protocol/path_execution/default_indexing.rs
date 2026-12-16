@@ -169,7 +169,11 @@ async fn read_brace_sequence(
                     |error| error.into_runtime_error(),
                 )
         }
-        base @ (Value::Cell(_) | Value::String(_) | Value::StringArray(_) | Value::Object(_) | Value::HandleObject(_)) => {
+        base @ (Value::Cell(_)
+        | Value::String(_)
+        | Value::StringArray(_)
+        | Value::Object(_)
+        | Value::HandleObject(_)) => {
             crate::call::arguments::expand_brace_values(base, &indices, None)
                 .await?
                 .with_owned_output_storage(|values| {

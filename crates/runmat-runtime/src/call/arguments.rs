@@ -293,7 +293,10 @@ pub async fn materialize_expansion(
                             .await?
                             .with_owned_output_storage(rooted_sequence_from_storage);
                     }
-                    base @ (Value::Object(_) | Value::HandleObject(_) | Value::String(_) | Value::StringArray(_)) => {
+                    base @ (Value::Object(_)
+                    | Value::HandleObject(_)
+                    | Value::String(_)
+                    | Value::StringArray(_)) => {
                         return expand_brace_values(base, &[], None)
                             .await?
                             .with_owned_output_storage(rooted_sequence_from_storage);
@@ -315,7 +318,13 @@ pub async fn materialize_expansion(
                             .await?
                             .with_owned_output_storage(rooted_sequence_from_storage);
                     }
-                    (base @ (Value::Object(_) | Value::HandleObject(_) | Value::String(_) | Value::StringArray(_)), _) => {
+                    (
+                        base @ (Value::Object(_)
+                        | Value::HandleObject(_)
+                        | Value::String(_)
+                        | Value::StringArray(_)),
+                        _,
+                    ) => {
                         return expand_brace_values(base, &indices, None)
                             .await?
                             .with_owned_output_storage(rooted_sequence_from_storage);
@@ -361,8 +370,12 @@ fn rooted_sequence_from_values(values: Vec<Value>) -> Result<RootedValueSequence
     rooted_sequence_from_storage(OutputListStorage::unbounded(values))
 }
 
-pub async fn read_string_brace(base: Value, indices: &[Value]) -> Result<crate::execution::RootedValue, RuntimeError> {
-    expand_brace_values(base, indices, None).await?
+pub async fn read_string_brace(
+    base: Value,
+    indices: &[Value],
+) -> Result<crate::execution::RootedValue, RuntimeError> {
+    expand_brace_values(base, indices, None)
+        .await?
         .with_owned_output_storage(rooted_sequence_from_storage)?
         .try_into_single()
 }
@@ -469,21 +482,33 @@ pub async fn expand_brace_values(
     let mut values = match base {
         text @ (Value::String(_) | Value::StringArray(_)) => {
             use crate::builtins::strings::core::conversion::string_scalar_to_chars;
-            use crate::object::indexing::{ObjectIndexComponent, plan_for_components};
+            use crate::object::indexing::{plan_for_components, ObjectIndexComponent};
             let selected = if indices.is_empty() {
                 text
             } else {
                 let shape = crate::indexing::value::shape(&text).expect("string shape");
-                let components: Vec<_> = indices.iter().cloned().map(ObjectIndexComponent::from_protocol_value).collect();
+                let components: Vec<_> = indices
+                    .iter()
+                    .cloned()
+                    .map(ObjectIndexComponent::from_protocol_value)
+                    .collect();
                 let plan = plan_for_components(&shape, &components, false).await?;
                 crate::indexing::value::read_with_plan(text, &plan)?
             };
             let elements = match &selected {
                 Value::String(value) => std::slice::from_ref(value),
                 Value::StringArray(array) => array.data(),
-                _ => return Err(semantic_error("InvalidStringSelection", "Expected a string selection")),
+                _ => {
+                    return Err(semantic_error(
+                        "InvalidStringSelection",
+                        "Expected a string selection",
+                    ))
+                }
             };
-            elements.iter().map(|text| Value::CharArray(string_scalar_to_chars(text))).collect()
+            elements
+                .iter()
+                .map(|text| Value::CharArray(string_scalar_to_chars(text)))
+                .collect()
         }
         Value::Cell(cell) => {
             if indices.is_empty() {

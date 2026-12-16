@@ -3971,15 +3971,21 @@ end
 "#,
     )
     .expect("write class source");
-    std::fs::write(tmp.path().join("Level.m"), r#"
+    std::fs::write(
+        tmp.path().join("Level.m"),
+        r#"
 classdef Level < int32
   enumeration
     Low(-3)
     High(8)
   end
 end
-"#).expect("write numeric enumeration");
-    std::fs::write(tmp.path().join("main.m"), r#"
+"#,
+    )
+    .expect("write numeric enumeration");
+    std::fs::write(
+        tmp.path().join("main.m"),
+        r#"
 c = Color.Red; cls = class(c);
 assert(strcmp(char(c),'Red'));
 assert(Color(string(c)) == c);
@@ -3993,7 +3999,9 @@ end
 assert(caught);
 assert(double(Level.Low) == -3 && double(Level.High) == 8);
 assert(Level(8) == Level.High);
-"#).expect("write script source");
+"#,
+    )
+    .expect("write script source");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source_path = tmp.path().join("main.m");
@@ -4271,13 +4279,16 @@ end
     let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
         .expect("execute script");
 
-    assert!(outcome_has_named_upsert(
-        &outcome,
-        "id",
-        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
-            "RunMat:AbstractMethodMissing"
-        ))
-    ), "the constructor error must be catchable after the valid call");
+    assert!(
+        outcome_has_named_upsert(
+            &outcome,
+            "id",
+            &runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
+                "RunMat:AbstractMethodMissing"
+            ))
+        ),
+        "the constructor error must be catchable after the valid call"
+    );
 }
 
 #[test]

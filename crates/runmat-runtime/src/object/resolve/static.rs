@@ -140,11 +140,17 @@ pub fn lookup_enumeration_value(
             return Ok(None);
         };
         let member = match input {
-            Value::Num(n) => members.into_iter().find(|name| {
-                crate::class_registry::enumeration_number(class, name) == Some(*n)
-            }),
+            Value::Num(n) => members
+                .into_iter()
+                .find(|name| crate::class_registry::enumeration_number(class, name) == Some(*n)),
             _ => crate::builtins::common::validation::value_text_scalar_string(input),
-        }.ok_or_else(|| mex("RunMat:EnumerationMember", "Expected a declared enumeration member"))?;
+        }
+        .ok_or_else(|| {
+            mex(
+                "RunMat:EnumerationMember",
+                "Expected a declared enumeration member",
+            )
+        })?;
         enumeration_value_in(Some(runtime), class, &member).map(Some)
     })
 }
