@@ -62,7 +62,30 @@ impl ResolvedMetricField {
         surfaces: &[SurfaceMetricSource],
         point_m: [f64; 3],
     ) -> Result<MetricTensor3, MetricContractError> {
-        let mut metric = self.evaluate_graded(constant, local, point_m)?;
+        let metric = self.evaluate_graded(constant, local, point_m)?;
+        self.grade_surfaces(metric, surfaces, point_m)
+    }
+
+    /// [`Self::evaluate_graded_with_surfaces`] over every entity-local source of the request,
+    /// through the request's spatial index ([`Self::evaluate_at`] with no scope sources, which
+    /// equals the graded scan of [`Self::all_local_sources`] bit for bit). A volume query near
+    /// a field of repeated gap sources then visits the sources near it instead of all of them.
+    pub fn evaluate_at_with_surfaces(
+        &self,
+        constant: MetricTensor3,
+        surfaces: &[SurfaceMetricSource],
+        point_m: [f64; 3],
+    ) -> Result<MetricTensor3, MetricContractError> {
+        let metric = self.evaluate_at(constant, &[], point_m)?;
+        self.grade_surfaces(metric, surfaces, point_m)
+    }
+
+    fn grade_surfaces(
+        &self,
+        mut metric: MetricTensor3,
+        surfaces: &[SurfaceMetricSource],
+        point_m: [f64; 3],
+    ) -> Result<MetricTensor3, MetricContractError> {
         if surfaces.is_empty() {
             return Ok(metric);
         }

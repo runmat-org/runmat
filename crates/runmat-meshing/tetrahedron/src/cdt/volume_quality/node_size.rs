@@ -14,8 +14,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use runmat_geometry_core::{PersistentEntityId, PersistentEntityKind};
 use runmat_meshing_core::StableDigest;
 use runmat_meshing_size::metric::{
-    integrated_edge_length, LocalMetricSource, MetricFieldRequest, MetricTensor3,
-    ResolvedMetricField, SurfaceMetricSource,
+    integrated_edge_length, MetricFieldRequest, MetricTensor3, ResolvedMetricField,
+    SurfaceMetricSource,
 };
 
 use super::{
@@ -37,7 +37,6 @@ pub(in crate::cdt) struct NodeSizeField {
     face_incidence: BTreeMap<PersistentEntityId, BTreeSet<PersistentEntityId>>,
     face_triangles: BTreeMap<PersistentEntityId, Vec<[StableDigest; 3]>>,
     node_faces: BTreeMap<StableDigest, Vec<PersistentEntityId>>,
-    all_local: Vec<LocalMetricSource>,
     surfaces: RefCell<Option<Vec<SurfaceMetricSource>>>,
     regions: RefCell<BTreeMap<PersistentEntityId, MetricTensor3>>,
     cache: RefCell<HashMap<NodeMetricKey, MetricTensor3>>,
@@ -60,7 +59,6 @@ impl NodeSizeField {
             face_incidence: BTreeMap::new(),
             face_triangles: BTreeMap::new(),
             node_faces: BTreeMap::new(),
-            all_local: Vec::new(),
             surfaces: RefCell::new(None),
             regions: RefCell::new(BTreeMap::new()),
             cache: RefCell::new(HashMap::new()),
@@ -119,7 +117,6 @@ impl NodeSizeField {
                 .metric;
             node.faces.insert(face.clone(), FaceScope { constant });
         }
-        node.all_local = node.field.all_local_sources().map_err(metric_error)?;
         Ok(node)
     }
 
@@ -156,12 +153,7 @@ impl NodeSizeField {
         let constant = self.region_constant(region)?;
         let surfaces = self.surfaces.borrow();
         self.field
-            .evaluate_graded_with_surfaces(
-                constant,
-                &self.all_local,
-                surfaces.as_deref().unwrap_or_default(),
-                point,
-            )
+            .evaluate_at_with_surfaces(constant, surfaces.as_deref().unwrap_or_default(), point)
             .map_err(metric_error)
     }
 
@@ -214,9 +206,8 @@ impl NodeSizeField {
                 let constant = self.region_constant(region)?;
                 let surfaces = self.surfaces.borrow();
                 self.field
-                    .evaluate_graded_with_surfaces(
+                    .evaluate_at_with_surfaces(
                         constant,
-                        &self.all_local,
                         surfaces.as_deref().unwrap_or_default(),
                         point,
                     )
