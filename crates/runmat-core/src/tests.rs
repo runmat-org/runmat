@@ -6244,6 +6244,9 @@ end
         r#"
 classdef Friend
   methods(Static)
+    function y = readRestricted(obj)
+      y = obj.saved;
+    end
     function [obj,y] = change(obj)
       obj.saved = 12;
       y = obj.readSaved();
@@ -6254,8 +6257,23 @@ end
     )
     .expect("write authorized class");
     std::fs::write(
+        tmp.path().join("Restricted.m"),
+        r#"classdef Restricted < handle
+  properties(Access=?Friend)
+    saved = 3
+  end
+end
+"#,
+    )
+    .expect("write restricted handle");
+    std::fs::write(
         tmp.path().join("main.m"),
-        "b = B(5);
+        "h = Restricted();
+         assert(Friend.readRestricted(h)==3);
+         denied=0;
+         try, x=h.saved; catch, denied=1; end
+         assert(denied==1);
+         b = B(5);
          [b,v] = Friend.change(b);
          assert(v==12 && b.saved==12);
          denied=0;

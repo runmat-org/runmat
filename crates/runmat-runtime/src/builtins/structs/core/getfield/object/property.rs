@@ -36,11 +36,7 @@ pub(super) async fn get_object_field(
                     &GETFIELD_ERROR_OBJECT_PROPERTY,
                 ));
             }
-            if !projection.receiver_member_accessible(
-                owner,
-                &prop.get_access,
-                crate::dispatcher::class_access_context().as_deref(),
-            ) {
+            if !super::can_read(runtime, &projection, owner, &prop.get_access) {
                 return Err(private_access(format!(
                     "You cannot get the '{}' property of '{}' class.",
                     name,

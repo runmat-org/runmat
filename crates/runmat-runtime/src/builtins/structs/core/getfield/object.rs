@@ -1,5 +1,20 @@
 mod property;
 
+fn can_read(
+    runtime: Option<&crate::context::RuntimeContext>,
+    projection: &crate::class_registry::SelectedReceiverView,
+    owner: &runmat_types::ClassIdentity,
+    access: &runmat_types::MemberAccess,
+) -> bool {
+    let check = |caller: Option<&runmat_types::ClassIdentity>| {
+        projection.receiver_member_accessible(owner, access, caller)
+    };
+    match runtime {
+        Some(runtime) => crate::dispatcher::with_selected_class_access(runtime, check),
+        None => check(crate::dispatcher::class_access_context().as_deref()),
+    }
+}
+
 use super::errors;
 use crate::execution::{RootedValue, RootedValueLease};
 use crate::BuiltinResult;
@@ -115,12 +130,7 @@ async fn get_handle_field(
                 projection
                     .receiver_property(obj.class_name(), &name.into())
                     .is_some_and(|(p, owner)| {
-                        !p.is_static
-                            && projection.receiver_member_accessible(
-                                &owner,
-                                &p.get_access,
-                                crate::dispatcher::class_access_context().as_deref(),
-                            )
+                        !p.is_static && can_read(runtime, &projection, &owner, &p.get_access)
                     })
             } else {
                 crate::class_registry::lookup_property(obj.class_name(), &name.into()).is_some_and(
