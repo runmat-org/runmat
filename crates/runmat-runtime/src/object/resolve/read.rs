@@ -6,6 +6,13 @@ mod entry;
 pub(crate) use entry::read_member_sequence_text_with_optional_access;
 pub use entry::*;
 
+fn missing_property(field: &str, class: &ClassIdentity) -> RuntimeError {
+    mex(
+        "MATLAB:noSuchMethodOrField",
+        &format!("Undefined property '{field}' for class {class}"),
+    )
+}
+
 pub async fn load_member(
     base: Value,
     field: String,
@@ -226,13 +233,7 @@ async fn load_scalar_member_with_context(
                             .cloned()
                     },
                 )?
-                .ok_or_else(|| {
-                    format!(
-                        "Undefined property '{}' for class {}",
-                        field,
-                        obj.class_name()
-                    )
-                })?;
+                .ok_or_else(|| missing_property(&field, obj.class_name()))?;
                 return RootedValue::in_optional_context(value, context);
             }
             if obj.deferred_tall().is_some() {
@@ -368,21 +369,11 @@ async fn load_scalar_member_with_context(
                         return RootedValue::in_optional_context(vb.clone(), context);
                     }
                 }
-                Err(format!(
-                    "Undefined property '{}' for class {}",
-                    field,
-                    obj.class_name()
-                )
-                .into())
+                Err(missing_property(&field, obj.class_name()))
             } else if selected.is_some()
                 || crate::class_registry::get_class(obj.class_name()).is_some()
             {
-                Err(format!(
-                    "Undefined property '{}' for class {}",
-                    field,
-                    obj.class_name()
-                )
-                .into())
+                Err(missing_property(&field, obj.class_name()))
             } else {
                 Err(format!("Unknown class {}", obj.class_name()).into())
             }?;

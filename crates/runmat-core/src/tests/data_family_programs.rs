@@ -1027,6 +1027,13 @@ validateattributes(eye(3), {}, {'square', 'diag', 'nonempty', 'nonsparse', 'size
 validateattributes(rand(2,3,4), {'double'}, {'3d', 'size', [2 3 4], 'ndims', 3});
 validateattributes('abc', {'char'}, {'scalartext', 'row', 'positive'});
 validateattributes("abc", "string", "scalartext");
+validateattributes(1, ["double" "single"], {});
+try
+    validateattributes(1, {"numeric"}, {});
+    f{end+1} = 'accepted string scalar inside class cell';
+catch err
+    assert(strcmp(err.identifier, 'MATLAB:validateattributes:badClassList'));
+end
 validateattributes('', {'char'}, {'scalartext'});
 validateattributes({1}, {'cell'}, {'scalar'});
 validateattributes(struct('a', 1), {'struct'}, {'nonempty'});

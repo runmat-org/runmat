@@ -144,6 +144,18 @@ fn text_list(value: &Value, what: &str) -> BuiltinResult<Vec<String>> {
 }
 
 fn class_list(value: &Value) -> BuiltinResult<Vec<String>> {
+    if let Value::Cell(cell) = value {
+        if !cell.data().iter().all(|entry| {
+            matches!(entry, Value::CharArray(_)) && super::text::value_is_text_scalar(entry)
+        }) {
+            return Err(crate::build_runtime_error(
+                "Class lists in cells must contain character vectors.",
+            )
+            .with_builtin(NAME)
+            .with_identifier("MATLAB:validateattributes:badClassList")
+            .build());
+        }
+    }
     text_list(value, "classes")
 }
 
