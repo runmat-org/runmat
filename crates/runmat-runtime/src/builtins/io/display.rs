@@ -57,10 +57,7 @@ pub async fn display_builtin(
         return Err(display_error(&DISPLAY_ERROR_ARG_CONFIG));
     }
 
-    if dispatch_custom_display_method(&value).await? {
-        return Ok(empty_return_value());
-    }
-    if dispatch_custom_disp_method(&value).await? {
+    if dispatch_custom_display(&value, None).await? {
         return Ok(empty_return_value());
     }
 
@@ -94,26 +91,27 @@ pub async fn display_builtin(
     Ok(empty_return_value())
 }
 
-async fn dispatch_custom_display_method(value: &Value) -> crate::BuiltinResult<bool> {
-    match value {
-        Value::Object(_) | Value::HandleObject(_) => {}
-        _ => return Ok(false),
+pub(crate) async fn dispatch_custom_display(
+    value: &Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> crate::BuiltinResult<bool> {
+    if !matches!(value, Value::Object(_) | Value::HandleObject(_)) {
+        return Ok(false);
     }
-    let args = vec![value.clone()];
-    crate::dispatcher::try_call_registered_instance_method("display", &args, Some(0), None)
-        .await
-        .map(|result| result.is_some())
-}
-
-async fn dispatch_custom_disp_method(value: &Value) -> crate::BuiltinResult<bool> {
-    match value {
-        Value::Object(_) | Value::HandleObject(_) => {}
-        _ => return Ok(false),
+    for name in ["display", "disp"] {
+        if crate::dispatcher::try_call_registered_instance_method(
+            name,
+            std::slice::from_ref(value),
+            Some(0),
+            runtime,
+        )
+        .await?
+        .is_some()
+        {
+            return Ok(true);
+        }
     }
-    let args = vec![value.clone()];
-    crate::dispatcher::try_call_registered_instance_method("disp", &args, Some(0), None)
-        .await
-        .map(|result| result.is_some())
+    Ok(false)
 }
 
 fn display_label() -> Option<String> {
@@ -420,13 +418,26 @@ mod tests {
             },
         ))).expect("call-port scope");
 
+        let object = Value::Object(ObjectInstance::new(class_name));
         reset_thread_buffer();
         block_on(display_builtin(
-            Value::Object(ObjectInstance::new(class_name)),
+            object.clone(),
             crate::builtins::common::test_support::builtin_arguments(Vec::new()),
         ))
         .expect("display");
 
+        assert_eq!(stdout_text(), "custom display\n");
+
+        reset_thread_buffer();
+        let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        block_on(crate::console::emit_statement_value(
+            &runtime,
+            Some("obj"),
+            &object,
+        ))
+        .expect("implicit display");
         assert_eq!(stdout_text(), "custom display\n");
     }
 

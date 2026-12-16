@@ -535,6 +535,12 @@ pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), cra
     record_value_text(label, value, value_text)
 }
 
+fn retain_last_value(value: &Value) {
+    let retained = value.clone();
+    let displaced = with_console_state(|state| state.last_value_output.replace(retained));
+    drop(displaced);
+}
+
 /// Publish a display whose name line carries a class header
 /// (`name = calendarDuration`) above an indented body.
 fn record_headed_value_text(
@@ -543,9 +549,7 @@ fn record_headed_value_text(
     header: &str,
     body: String,
 ) -> Result<(), crate::RuntimeError> {
-    let retained = value.clone();
-    let displaced = with_console_state(|state| state.last_value_output.replace(retained));
-    drop(displaced);
+    retain_last_value(value);
     let text = match label {
         Some(name) => format!("{name} = {header}\n{body}"),
         None => body,
@@ -560,9 +564,7 @@ fn record_value_text(
     value: &Value,
     value_text: String,
 ) -> Result<(), crate::RuntimeError> {
-    let retained = value.clone();
-    let displaced = with_console_state(|state| state.last_value_output.replace(retained));
-    drop(displaced);
+    retain_last_value(value);
     let text = if let Some(name) = label {
         if is_unlabeled_nd_page_display(&value_text) {
             inject_label_into_nd_page_headers(name, &value_text)
@@ -594,6 +596,10 @@ pub async fn emit_statement_value(
         cause.into_runtime_error_in_context(Some(runtime))
     };
     cooperation.checkpoint(0).await.map_err(control)?;
+    if crate::builtins::io::display::dispatch_custom_display(value, Some(runtime)).await? {
+        retain_last_value(value);
+        return Ok(());
+    }
     // Poll cancellation before constructing/polling the gather. The selected
     // provider's physical callback keeps its own original download claims if
     // cancellation drops this logical waiter; no later statement can overtake
