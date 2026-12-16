@@ -305,6 +305,8 @@ mod tests {
             assert_eq!(caller.identifier(), Some("RunMat:original"));
             assert!(caller.take_omitted_throw_frame());
             assert!(!caller.take_omitted_throw_frame());
+            assert!(!caller.permits_fallback_frame());
+            assert!(!caller.exception_stack_is_preserved());
             let guard = runtime.enter_active_catch(Some(with_causes));
             let error = rethrow_builtin_registered(Some(runtime.clone()), vec![])
                 .await
