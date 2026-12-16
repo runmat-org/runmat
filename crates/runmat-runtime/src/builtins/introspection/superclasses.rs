@@ -158,6 +158,22 @@ pub(crate) fn visible_members(
     if let Some(facts) = crate::object::protocol::selected_graph_receiver_facts(value)? {
         let declarations = facts.declarations();
         if methods {
+            // Constructors are stored separately on retained objects. Only the
+            // queried class owns its constructor, even when it inherits methods.
+            if let Some(method) = declarations
+                .class_declarations()
+                .get(&class)
+                .and_then(|definition| definition.constructor.declaration())
+            {
+                record(
+                    method.owner.method.display_name(),
+                    &method.access,
+                    method
+                        .display
+                        .as_ref()
+                        .is_some_and(|d| d.is_hidden == Some(true)),
+                );
+            }
             for (key, method) in declarations.methods() {
                 record(
                     key.display_name(),
@@ -195,6 +211,11 @@ pub(crate) fn visible_members(
             };
             if methods {
                 for (key, method) in &definition.methods {
+                    if method.role == runmat_types::ClassMethodRole::Constructor
+                        && (owner != &class || method.is_static)
+                    {
+                        continue;
+                    }
                     record(
                         key.display_name(),
                         &method.access,

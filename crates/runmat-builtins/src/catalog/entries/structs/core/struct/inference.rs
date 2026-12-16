@@ -9,6 +9,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         [] => structure(BTreeMap::new(), true, ShapeFact::Scalar),
         [template] => match &template.kind {
             ValueKindFact::Struct(_) => template.clone(),
+            ValueKindFact::Object(_) => structure(BTreeMap::new(), false, template.shape.clone()),
             ValueKindFact::Unknown => ValueFact::unknown(DynamicReason::RuntimeValue),
             ValueKindFact::Numeric(NumericFact {
                 domain: NumericDomain::Real,
@@ -37,7 +38,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             _ => {
                 diagnostics.push(argument_error(
                     "RM-CATALOG-STRUCT-TEMPLATE",
-                    "struct requires a struct or an empty real numeric/logical template",
+                    "struct requires a struct, an object or an empty real numeric/logical template",
                     0,
                 ));
                 ValueFact::unknown(DynamicReason::UnsupportedRepresentation)
