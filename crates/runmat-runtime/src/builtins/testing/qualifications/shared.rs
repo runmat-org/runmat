@@ -23,17 +23,54 @@ pub async fn qualify_binary(
     diagnostic_args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     validate_receiver(builtin, &receiver)?;
+    let mut diagnostic_args = diagnostic_args;
+    let mut mismatch = None;
     let passed = match predicate {
-        BinaryPredicate::Equal => values_equal(&actual, &expected),
-        BinaryPredicate::NotEqual => !values_equal(&actual, &expected),
+        BinaryPredicate::Equal | BinaryPredicate::NotEqual => {
+            let invalid = |message: String| build_runtime_error(message)
+                .with_builtin(builtin).with_identifier("RunMat:Testing:InvalidTolerance").build();
+            let mut absolute = None;
+            let mut relative = None;
+            let mut end = diagnostic_args.len();
+            while end >= 2 {
+                let Some(name) = diagnostic_args.get(end - 2)
+                    .and_then(crate::builtins::common::validation::value_text_scalar_string) else { break };
+                let option = if name.eq_ignore_ascii_case("AbsTol") {
+                    &mut absolute
+                } else if name.eq_ignore_ascii_case("RelTol") {
+                    &mut relative
+                } else {
+                    return Err(invalid(format!("Unknown comparison option '{name}'")));
+                };
+                if option.is_some() {
+                    return Err(invalid(format!("Repeated comparison option '{name}'")));
+                }
+                *option = diagnostic_args.get(end - 1);
+                end -= 2;
+            }
+            let equal = if absolute.is_some() || relative.is_some() {
+                mismatch = crate::testing::tolerance_mismatch(&actual, &expected, absolute, relative)
+                    .map_err(invalid)?;
+                diagnostic_args = diagnostic_args.into_range(..end)
+                    .map_err(|_| invalid("Invalid diagnostic argument range".into()))?;
+                mismatch.is_none()
+            } else {
+                crate::testing::constraint_values_equal(&actual, &expected)
+            };
+            equal == matches!(predicate, BinaryPredicate::Equal)
+        }
         BinaryPredicate::GreaterThan => compare_numeric(&actual, &expected, |a, b| a > b),
         BinaryPredicate::LessThan => compare_numeric(&actual, &expected, |a, b| a < b),
     };
+    let mut message = format!("{builtin} {}", outcome(passed));
+    if let Some(detail) = mismatch.filter(|_| !passed) {
+        message.push_str(&format!(". {detail}"));
+    }
     finish_qualification(
         builtin,
         qualification,
         passed,
-        format!("{builtin} {}", outcome(passed)),
+        message,
         diagnostic_args,
         vec![
             DiagnosticDetail {
@@ -288,15 +325,6 @@ fn validate_receiver(builtin: &'static str, receiver: &Value) -> BuiltinResult<(
     }
 }
 
-fn values_equal(actual: &Value, expected: &Value) -> bool {
-    numeric_scalar(actual)
-        .zip(numeric_scalar(expected))
-        .map_or_else(
-            || actual == expected,
-            |(actual, expected)| actual == expected,
-        )
-}
-
 fn compare_numeric(
     actual: &Value,
     expected: &Value,
@@ -450,6 +478,15 @@ mod tests {
     #[test]
     fn failed_verification_records_and_continues() {
         let guard = context();
+        futures::executor::block_on(qualify_binary(
+            "verifyEqual",
+            QualificationKind::VerificationFailed,
+            BinaryPredicate::Equal,
+            crate::testing::test_case_object("test", false),
+            Value::Num(1.0),
+            Value::Num(1.01),
+            crate::execution::RootedValues::new(vec![Value::string("AbsTol"), Value::Num(0.1)]).unwrap().into(),
+        )).unwrap();
         let value = futures::executor::block_on(qualify_binary(
             "verifyEqual",
             QualificationKind::VerificationFailed,
