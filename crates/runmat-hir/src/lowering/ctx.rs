@@ -1761,55 +1761,6 @@ impl LoweringCtx {
                                 declared_attributes: declared_attributes.clone(),
                                 span: *span,
                             });
-                        } else if method_attributes.is_abstract {
-                            let Some((method_name, inputs, outputs, method_span)) =
-                                function_inputs::abstract_method_signature(stmt)
-                            else {
-                                return Err(HirError::new(format!(
-                                    "Invalid abstract method declaration in class {name}"
-                                )));
-                            };
-                            let function_id = self.take_function_id();
-                            let qualified_method_name = format!("{name}.{method_name}");
-                            let function = self.lower_function(LowerFunctionSpec {
-                                id: function_id,
-                                name: &qualified_method_name,
-                                inputs: &inputs,
-                                outputs: &outputs,
-                                body: &[],
-                                span: method_span,
-                                kind: FunctionKind::ClassMethod {
-                                    is_static,
-                                    role: class_method_role(name, &method_name, is_static),
-                                },
-                                modifiers: FunctionModifiers::default(),
-                                parent: None,
-                                enclosing_class: Some(class_id),
-                            })?;
-                            self.assembly.functions.push(function);
-                            if !method_names.insert(method_name.clone()) {
-                                return Err(HirError::new(format!(
-                                    "Duplicate method '{method_name}' in class {name}",
-                                ))
-                                .with_identifier(IDENT_CLASS_MEMBER_DUPLICATE));
-                            }
-                            if property_names.contains(&method_name)
-                                || event_names.contains(&method_name)
-                            {
-                                return Err(HirError::new(format!(
-                                    "Name '{method_name}' conflicts with another member in class {name}",
-                                ))
-                                .with_identifier(IDENT_CLASS_MEMBER_NAME_CONFLICT));
-                            }
-                            methods.push(MethodDeclaration {
-                                function: function_id,
-                                name: crate::MethodName(method_name.clone()),
-                                is_static,
-                                role: class_method_role(name, &method_name, is_static),
-                                attributes: method_attributes.clone(),
-                                declared_attributes: declared_attributes.clone(),
-                                span: method_span,
-                            });
                         }
                     }
                 }

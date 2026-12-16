@@ -59,14 +59,14 @@ impl Parser {
                 self.pos += 1;
                 Ok(Stmt::Return(self.span_from(token.position, token.end)))
             }
-            Some(Token::Function) => self.parse_function(),
+            Some(Token::Function) => self.parse_function(false),
             Some(Token::Isolated | Token::Async)
                 if matches!(
                     self.peek_token_at(1),
                     Some(Token::Function | Token::Async | Token::Isolated)
                 ) =>
             {
-                self.parse_function()
+                self.parse_function(false)
             }
             Some(Token::LBracket) => {
                 if self.looks_like_multi_assign_lhs() {
@@ -392,7 +392,7 @@ impl Parser {
         })
     }
 
-    fn parse_function(&mut self) -> Result<Stmt, SyntaxError> {
+    pub(super) fn parse_function(&mut self, prototype: bool) -> Result<Stmt, SyntaxError> {
         let header = self.pos;
         let start = self.tokens[self.pos].position;
         let mut isolated = false;
@@ -449,6 +449,29 @@ impl Parser {
             if outputs.iter().filter(|o| o.as_str() == "varargout").count() > 1 {
                 return Err(self.error("'varargout' cannot appear more than once"));
             }
+        }
+
+        if prototype {
+            if !matches!(
+                self.peek_token(),
+                Some(Token::Newline | Token::Semicolon | Token::Comma | Token::End)
+            ) {
+                return Err(self.error("expected end of abstract method signature"));
+            }
+            let inputs = FunctionInputDeclarations {
+                signature,
+                argument_blocks: Vec::new(),
+            };
+            inputs.require_executable_inputs()?;
+            return Ok(Stmt::Function {
+                name,
+                inputs,
+                outputs,
+                body: Vec::new(),
+                isolated,
+                is_async,
+                span: self.span_from(start, self.last_token_end()),
+            });
         }
 
         // Optional function-level arguments block.
