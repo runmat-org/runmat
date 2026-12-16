@@ -177,6 +177,7 @@ where
         }
     };
     let mut statement_sources = vec![ProgramSourceId(0); program.body.len()];
+    let mut inspected_owners = HashSet::new();
     let mut seen = HashSet::from([reachability::path_key(&sources[0].path)]);
     let mut private_owners = HashMap::new();
     let mut private_aliases: HashMap<String, HashMap<String, String>> = HashMap::new();
@@ -220,6 +221,7 @@ where
                                 &sources,
                                 catalog,
                                 &seen,
+                                &inspected_owners,
                                 &mut incomplete_sources,
                             )
                         })
@@ -285,14 +287,14 @@ where
                 call_context_precision_withheld,
             });
         }
-        for definition in pending {
+        for (definition, owner_only) in pending {
             if !namespace.is_absolute(&definition.source_path) {
                 return Err(ProjectAnalysisError::InvalidSelectedPath {
                     path: definition.source_path,
                 });
             }
             let key = reachability::path_key(&definition.source_path);
-            if !seen.insert(key) {
+            if !seen.insert(key.clone()) {
                 continue;
             }
             let text = load(definition.clone()).await.map_err(|message| {
@@ -308,6 +310,18 @@ where
                     path: definition.source_path,
                 });
             }
+            let parsed = runmat_parser::parse_with_options(&text, options);
+            if owner_only {
+                inspected_owners.insert(key.clone());
+                if !parsed
+                    .as_ref()
+                    .is_ok_and(|unit| composition::is_class_source_body(&unit.body))
+                {
+                    // A same-named ordinary function may still be reached later.
+                    seen.remove(&key);
+                    continue;
+                }
+            }
             let ordinal = u32::try_from(sources.len())
                 .map_err(|_| ProjectAnalysisError::SourceOrdinalOverflow)?;
             let source = ProgramSourceId(ordinal);
@@ -315,30 +329,29 @@ where
                 path: definition.source_path.clone(),
                 text,
             });
-            let mut unit =
-                match runmat_parser::parse_with_options(&sources[ordinal as usize].text, options) {
-                    Ok(unit) => unit,
-                    Err(_) => {
-                        let mut analysis = frontend::analyze_source_with_catalog(
-                            &sources[ordinal as usize].text,
-                            compat,
-                            &LoweringContext::empty()
-                                .with_known_project_symbols(&symbols)
-                                .with_runmat_extensions_enabled(compat.allows_runmat_extensions()),
-                            catalog,
-                        );
-                        for diagnostic in &mut analysis.diagnostics {
-                            diagnostic.set_source(source);
-                        }
-                        return Ok(ProjectAnalysis {
-                            analysis,
-                            sources,
-                            incomplete_sources,
-                            call_context_budget_exhausted: false,
-                            call_context_precision_withheld: false,
-                        });
+            let mut unit = match parsed {
+                Ok(unit) => unit,
+                Err(_) => {
+                    let mut analysis = frontend::analyze_source_with_catalog(
+                        &sources[ordinal as usize].text,
+                        compat,
+                        &LoweringContext::empty()
+                            .with_known_project_symbols(&symbols)
+                            .with_runmat_extensions_enabled(compat.allows_runmat_extensions()),
+                        catalog,
+                    );
+                    for diagnostic in &mut analysis.diagnostics {
+                        diagnostic.set_source(source);
                     }
-                };
+                    return Ok(ProjectAnalysis {
+                        analysis,
+                        sources,
+                        incomplete_sources,
+                        call_context_budget_exhausted: false,
+                        call_context_precision_withheld: false,
+                    });
+                }
+            };
             // HIR's current top-level registry is global rather than module-local.
             // Do not rename multiple file-local functions into one identity or
             // invent nested capture semantics to make such a unit composable.

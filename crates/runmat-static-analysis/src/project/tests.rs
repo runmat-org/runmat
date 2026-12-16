@@ -269,6 +269,18 @@ fn reachable_wrapper_uses_existing_call_facts_but_recursion_stays_conservative()
     assert!(result.analysis.diagnostics.iter().any(|diagnostic| {
         diagnostic.code == "RM-TYPE-MATMUL" && diagnostic.primary.source == Some(ProgramSourceId(0))
     }));
+    let forwarded = check(
+        "[a,b]=passon(3,4);",
+        &[("passon", "function varargout=passon(varargin)\n[varargout{1:nargout}]=C.pair(varargin{:});\nend"),
+          ("C", "classdef C\nmethods (Static)\nfunction [a,b]=pair(x,y)\na=x; b=y;\nend\nend\nend")],
+    );
+    assert_eq!(forwarded.sources.len(), 3);
+    assert!(!forwarded.analysis.has_errors());
+    assert!(!forwarded
+        .analysis
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "RM-RES0001"));
     let recursive = "function C=recursive(A,B); C=recursive(A,B); end";
     let result = check(
         "C=recursive(ones(2,3),ones(4,2));",
