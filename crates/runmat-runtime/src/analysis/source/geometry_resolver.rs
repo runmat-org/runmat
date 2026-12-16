@@ -155,16 +155,7 @@ fn inspect_uncached(
             )
         }
         Ok(None) => (preview_topology_digest(&imported.asset)?, false),
-        // Browser hosts can inspect/tessellate imported CAD without a native
-        // exact-BREP backend. Keep those facts available for setup and preview;
-        // do not advertise exact topology or persistent IDs from this fallback.
-        Err(GeometryImportError::BackendUnavailable(_)) => {
-            (preview_topology_digest(&imported.asset)?, false)
-        }
-        Err(_error)
-            if imported.asset.source_geometry.cad_evaluators.is_empty()
-                && imported.asset.region_entity_mappings.is_empty() =>
-        {
+        Err(error) if preview_stands_without_exact(&error, &imported.asset) => {
             (preview_topology_digest(&imported.asset)?, false)
         }
         Err(error) => {
@@ -193,6 +184,26 @@ fn inspect_uncached(
         shared_faces,
         unit_evidence,
     })
+}
+
+/// Whether the preview's facts stand when the exact import failed with `error`. They do on a
+/// browser host without an exact-BREP backend, and for a preview with no CAD topology to
+/// confirm; the inspection then advertises no exact topology or persistent ids. A cancelled
+/// import says nothing about the geometry (the browser language server cancels an import its
+/// geometry host has not answered yet): the check reports it and keeps no inspection, so the
+/// next check imports again.
+fn preview_stands_without_exact(
+    error: &GeometryImportError,
+    asset: &runmat_geometry_core::GeometryAsset,
+) -> bool {
+    match error {
+        GeometryImportError::Cancelled => false,
+        GeometryImportError::BackendUnavailable(_) => true,
+        _ => {
+            asset.source_geometry.cad_evaluators.is_empty()
+                && asset.region_entity_mappings.is_empty()
+        }
+    }
 }
 
 /// Every face two solids share, with the authored names of the face and of each side's solid.
@@ -370,6 +381,43 @@ mod inspection_cache {
             entries.pop_front();
         }
         entries.push_back((key, inspection));
+    }
+}
+
+#[cfg(test)]
+mod exact_fallback_tests {
+    use runmat_geometry_io::import::GeometryImportError;
+
+    fn faceted_preview() -> runmat_geometry_core::GeometryAsset {
+        runmat_geometry_io::import_geometry(
+            "tetra.obj",
+            b"v 0 0 0\nv 10 0 0\nv 0 20 0\nv 0 0 30\nf 1 2 3\nf 1 4 2\nf 1 3 4\nf 2 4 3\n",
+            runmat_geometry_io::GeometryImportOptions {
+                units: runmat_geometry_core::LengthUnit::Millimeter,
+                source_units: Some(runmat_geometry_core::LengthUnit::Millimeter),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .asset
+    }
+
+    #[test]
+    fn a_cancelled_exact_import_keeps_no_preview_only_inspection() {
+        let preview = faceted_preview();
+        assert!(!super::preview_stands_without_exact(
+            &GeometryImportError::Cancelled,
+            &preview
+        ));
+        assert!(super::preview_stands_without_exact(
+            &GeometryImportError::BackendUnavailable("no exact backend".into()),
+            &preview
+        ));
+        // A preview with no CAD topology has nothing an exact import would confirm.
+        assert!(super::preview_stands_without_exact(
+            &GeometryImportError::ParseFailed("unreadable".into()),
+            &preview
+        ));
     }
 }
 
