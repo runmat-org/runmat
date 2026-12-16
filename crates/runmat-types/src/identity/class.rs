@@ -475,6 +475,10 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.plugins.TestRunnerPlugin");
     pub const UNIT_TEST_PARALLELIZABLE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.Parallelizable");
+    pub const NUMERIC_AND_LOGICAL_CLASSES: [StaticClassIdentity; 11] = [
+        DOUBLE, SINGLE, LOGICAL, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64,
+    ];
+
     pub const MIXIN_COPYABLE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.mixin.Copyable");
     pub const MIXIN_SET_GET: StaticClassIdentity = StaticClassIdentity::new("matlab.mixin.SetGet");
