@@ -22,7 +22,7 @@ const ADD_PARAMETER_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescripto
     description: "Updated inputParser handle object.",
 }];
 
-const ADD_PARAMETER_INPUTS: [BuiltinParamDescriptor; 3] = [
+const ADD_PARAMETER_INPUTS: [BuiltinParamDescriptor; 4] = [
     BuiltinParamDescriptor {
         name: "p",
         ty: BuiltinParamType::Any,
@@ -44,10 +44,17 @@ const ADD_PARAMETER_INPUTS: [BuiltinParamDescriptor; 3] = [
         default: None,
         description: "Default value for the parameter.",
     },
+    BuiltinParamDescriptor {
+        name: "validationFcn",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Function handle that accepts a supplied parameter value.",
+    },
 ];
 
 const ADD_PARAMETER_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
-    label: "p = addParameter(p, name, default)",
+    label: "p = addParameter(p, name, default, [validationFcn])",
     inputs: &ADD_PARAMETER_INPUTS,
     outputs: &ADD_PARAMETER_OUTPUT,
 }];
@@ -118,13 +125,22 @@ pub const INPUT_PARSER_ERROR_UNKNOWN_PARAMETER: BuiltinErrorDescriptor = Builtin
     message: "inputParser: unknown parameter name",
 };
 
+pub const INPUT_PARSER_ERROR_VALIDATION: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.INPUTPARSER.VALIDATION",
+    identifier: Some("RunMat:inputParser:ValidationFailed"),
+    when: "The validator is invalid or rejects the supplied parameter.",
+    message: "inputParser: parameter validation failed",
+};
+
 const INPUT_PARSER_ERRORS: [BuiltinErrorDescriptor; 0] = [];
-const ADD_PARAMETER_ERRORS: [BuiltinErrorDescriptor; 3] = [
+const ADD_PARAMETER_ERRORS: [BuiltinErrorDescriptor; 4] = [
+    INPUT_PARSER_ERROR_VALIDATION,
     INPUT_PARSER_ERROR_INVALID_PARSER,
     INPUT_PARSER_ERROR_PARAMETER_NAME,
     INPUT_PARSER_ERROR_DUPLICATE_PARAMETER,
 ];
-const PARSE_ERRORS: [BuiltinErrorDescriptor; 4] = [
+const PARSE_ERRORS: [BuiltinErrorDescriptor; 5] = [
+    INPUT_PARSER_ERROR_VALIDATION,
     INPUT_PARSER_ERROR_INVALID_PARSER,
     INPUT_PARSER_ERROR_PARAMETER_NAME,
     INPUT_PARSER_ERROR_NAME_VALUE_PAIRS,

@@ -87,7 +87,6 @@ struct LoweringCtx {
     assembly: HirAssembly,
     hir_index: HirIndex,
     module: ModuleId,
-    method_modules: HashMap<String, ModuleId>,
     next_expr: usize,
     next_stmt: usize,
     next_function: usize,
@@ -308,7 +307,6 @@ impl LoweringCtx {
             },
             hir_index: HirIndex::default(),
             module: ModuleId(0),
-            method_modules: HashMap::new(),
             next_expr: 0,
             next_stmt: 0,
             next_function: 0,
@@ -389,10 +387,8 @@ impl LoweringCtx {
                 return Err(HirError::new("Invalid class folder method binding"));
             };
             let leaf = qualified.rsplit('.').next().unwrap_or(qualified);
-            let linked = linked_classes
-                .entry(class)
-                .or_insert_with(|| members.clone());
-            for member in linked {
+            let linked = linked_classes.entry(class).or_insert_with(HashMap::new);
+            for member in members {
                 let runmat_parser::ClassMember::Methods {
                     attributes, body, ..
                 } = member
@@ -434,13 +430,16 @@ impl LoweringCtx {
                         ))
                         .with_span(decl.span()));
                     }
-                    *decl = file.clone();
-                    if let AstStmt::Function { name, .. } = decl {
-                        *name = leaf.to_owned();
+                    if linked
+                        .insert(decl.span(), (file, module_for(method)))
+                        .is_some()
+                    {
+                        return Err(HirError::new(format!(
+                            "Ambiguous method file for {name}.{leaf}"
+                        ))
+                        .with_span(decl.span()));
                     }
                     bound_methods.insert(method);
-                    ctx.method_modules
-                        .insert(format!("{name}.{leaf}"), module_for(method));
                     ctx.assembly.modules[module_for(method).0].source_unit =
                         SourceUnitKind::ClassFolderMethodFile;
                 }
@@ -549,7 +548,8 @@ impl LoweringCtx {
                         name,
                         super_class.as_deref(),
                         direct_superclasses.as_ref(),
-                        linked_classes.get(&ordinal).unwrap_or(members),
+                        members,
+                        linked_classes.get(&ordinal),
                         *span,
                     )?;
                     ctx.assembly.classes.push(class);
@@ -1649,6 +1649,7 @@ impl LoweringCtx {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn lower_class(
         &mut self,
         class_attributes: &[runmat_parser::Attr],
@@ -1656,6 +1657,7 @@ impl LoweringCtx {
         super_class: Option<&str>,
         direct_superclasses: Option<&runmat_parser::ClassParentSyntax>,
         members: &[runmat_parser::ClassMember],
+        linked: Option<&HashMap<Span, (&AstStmt, ModuleId)>>,
         span: Span,
     ) -> Result<HirClass, HirError> {
         if super_class.is_some_and(|sup| sup == name)
@@ -1813,6 +1815,8 @@ impl LoweringCtx {
                         .any(|attr| attr.name.eq_ignore_ascii_case("Static"));
                     let method_attributes = method_attributes(name, attributes)?;
                     for stmt in body {
+                        let separate = linked.and_then(|table| table.get(&stmt.span())).copied();
+                        let (implementation, module) = separate.unwrap_or((stmt, self.module));
                         if let AstStmt::Function {
                             name: method_name,
                             inputs,
@@ -1821,16 +1825,24 @@ impl LoweringCtx {
                             isolated,
                             is_async,
                             span,
-                        } = stmt
+                        } = implementation
                         {
+                            let method_name = if separate.is_some() {
+                                method_name
+                                    .rsplit('.')
+                                    .next()
+                                    .unwrap_or(method_name)
+                                    .to_owned()
+                            } else {
+                                method_name.clone()
+                            };
+                            let method_name = &method_name;
                             let function_id = self.take_function_id();
                             let qualified_method_name = format!("{name}.{method_name}");
                             let checks =
                                 validated.prologues.remove(method_name).unwrap_or_default();
                             let class_module = self.module;
-                            if let Some(module) = self.method_modules.get(&qualified_method_name) {
-                                self.module = *module;
-                            }
+                            self.module = module;
                             let function = self.lower_function_with_entry(
                                 LowerFunctionSpec {
                                     id: function_id,

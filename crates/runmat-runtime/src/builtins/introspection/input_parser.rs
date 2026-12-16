@@ -12,12 +12,13 @@ const INPUT_PARSER_NAME: &str = "inputParser";
 const ADD_PARAMETER_NAME: &str = "addParameter";
 const PARSE_NAME: &str = "parse";
 const RESULTS_PROPERTY: &str = "Results";
+const VALIDATORS_PROPERTY: &str = "__runmat_inputParser_validators";
 const PARAMETERS_PROPERTY: &str = "__runmat_inputParser_parameters";
 
 use runmat_builtins::{
     INPUT_PARSER_ERROR_DUPLICATE_PARAMETER, INPUT_PARSER_ERROR_INVALID_PARSER,
     INPUT_PARSER_ERROR_NAME_VALUE_PAIRS, INPUT_PARSER_ERROR_PARAMETER_NAME,
-    INPUT_PARSER_ERROR_UNKNOWN_PARAMETER,
+    INPUT_PARSER_ERROR_UNKNOWN_PARAMETER, INPUT_PARSER_ERROR_VALIDATION,
 };
 
 fn input_parser_error(
@@ -154,6 +155,9 @@ fn with_parser_object_mut<R>(
             ));
         }
         let result = f(obj);
+        if let Some(value) = obj.property(VALIDATORS_PROPERTY) {
+            runmat_gc::gc_record_handle_write(&handle.target, value);
+        }
         if let Some(value) = obj.property(PARAMETERS_PROPERTY) {
             runmat_gc::gc_record_handle_write(&handle.target, value);
         }
@@ -197,6 +201,7 @@ async fn input_parser_builtin(
     let fields = [
         (RESULTS_PROPERTY, Value::Struct(StructValue::new())),
         (PARAMETERS_PROPERTY, Value::Struct(StructValue::new())),
+        (VALIDATORS_PROPERTY, Value::Struct(StructValue::new())),
     ];
     let object = crate::execution::object::construct_object_from_borrowed_fields(
         runtime.as_ref(),
@@ -227,6 +232,22 @@ async fn input_parser_builtin(
 }
 
 #[runtime_builtin(
+    name = "addParamValue",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::introspection::input_parser"
+)]
+async fn add_param_value_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    parser: Value,
+    name: Value,
+    default: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    add_parameter_builtin(runtime, parser, name, default, rest).await
+}
+
+#[runtime_builtin(
     name = "addParameter",
     binding_variant = "default",
     context = true,
@@ -237,7 +258,14 @@ async fn add_parameter_builtin(
     parser: Value,
     name: Value,
     default: Value,
+    rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    if rest.len() > 1 || rest.get(0).is_some_and(|v| !v.is_function_handle()) {
+        return Err(input_parser_error(
+            ADD_PARAMETER_NAME,
+            &INPUT_PARSER_ERROR_VALIDATION,
+        ));
+    }
     let name = text_scalar(&name, ADD_PARAMETER_NAME)?;
     with_parser_object_mut(&parser, ADD_PARAMETER_NAME, |obj| {
         let parameters = parameters(obj, ADD_PARAMETER_NAME)?;
@@ -256,6 +284,25 @@ async fn add_parameter_builtin(
                     .iter()
                     .chain(std::iter::once((name.as_ref(), &default))),
             )?;
+        let validators = if let Some(callback) = rest.get(0) {
+            let Some(Value::Struct(existing)) = obj.property(VALIDATORS_PROPERTY) else {
+                return Err(input_parser_error(
+                    ADD_PARAMETER_NAME,
+                    &INPUT_PARSER_ERROR_INVALID_PARSER,
+                ));
+            };
+            Some(
+                crate::execution::structure::construct_struct_from_fields_in_optional_context(
+                    runtime.as_ref(),
+                    existing
+                        .fields
+                        .iter()
+                        .chain(std::iter::once((name.as_ref(), callback))),
+                )?,
+            )
+        } else {
+            None
+        };
         let fields = [
             (PARAMETERS_PROPERTY, prepared.value()),
             (RESULTS_PROPERTY, prepared.value()),
@@ -263,7 +310,9 @@ async fn add_parameter_builtin(
         publish_parser_fields(
             runtime.as_ref(),
             obj,
-            fields.into_iter(),
+            fields
+                .into_iter()
+                .chain(validators.iter().map(|v| (VALIDATORS_PROPERTY, v.value()))),
             ADD_PARAMETER_NAME,
         )?;
         Ok(())
@@ -293,6 +342,42 @@ async fn parse_builtin(
         validate_parameter_name(&pair[0])?;
     }
 
+    // Release the GC borrow before invoking any user callback.
+    let validators = with_parser_object_mut(&parser, PARSE_NAME, |obj| {
+        let Some(Value::Struct(validators)) = obj.property(VALIDATORS_PROPERTY) else {
+            return Err(input_parser_error(
+                PARSE_NAME,
+                &INPUT_PARSER_ERROR_INVALID_PARSER,
+            ));
+        };
+        Ok(validators.clone())
+    })?;
+    for pair in rest.chunks_exact(2) {
+        let name = text_scalar(&pair[0], PARSE_NAME)?;
+        if let Some(callback) = validators.fields.get(name.as_ref()) {
+            let result = match runtime.as_ref() {
+                Some(rt) => {
+                    crate::call_feval_async_with_outputs_in_context(
+                        rt,
+                        callback.clone(),
+                        &pair[1..],
+                        1,
+                    )
+                    .await?
+                }
+                None => {
+                    crate::call_feval_async_with_outputs(callback.clone(), &pair[1..], 1).await?
+                }
+            };
+            if !crate::condition::logical_truth_from_value(result.value(), PARSE_NAME).await? {
+                return Err(input_parser_error_with_detail(
+                    PARSE_NAME,
+                    &INPUT_PARSER_ERROR_VALIDATION,
+                    name.as_ref(),
+                ));
+            }
+        }
+    }
     with_parser_object_mut(&parser, PARSE_NAME, |obj| {
         let parameters = parameters(obj, PARSE_NAME)?;
         for pair in rest.chunks_exact(2) {
@@ -398,7 +483,15 @@ mod tests {
     }
 
     fn run_add_parameter(parser: Value, name: Value, default: Value) -> BuiltinResult<Value> {
-        block_on(add_parameter_builtin(None, parser, name, default))
+        block_on(add_parameter_builtin(
+            None,
+            parser,
+            name,
+            default,
+            crate::execution::RootedValues::new(Vec::new())
+                .map_err(|error| error.into_runtime_error())?
+                .into(),
+        ))
     }
 
     fn run_parse(parser: Value, rest: Vec<Value>) -> BuiltinResult<Value> {

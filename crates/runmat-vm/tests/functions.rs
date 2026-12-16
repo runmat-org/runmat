@@ -300,8 +300,16 @@ fn input_parser_parses_varargin_name_value_pair() {
         y = f('scale', 4);
         function y = f(varargin)
             p = inputParser;
-            addParameter(p, 'scale', 2);
-            parse(p, varargin{:});
+            p.addParamValue('scale', 2, @(x) isnumeric(x) && x > 0);
+            p.addParameter('names', {}, @iscell);
+            p.parse(varargin{:});
+            rejected = false;
+            try
+                parse(p, 'scale', -1);
+            catch ex
+                rejected = strcmp(ex.identifier,'RunMat:inputParser:ValidationFailed');
+            end
+            assert(rejected && isempty(p.Results.names));
             y = p.Results.scale;
         end
         "#,
