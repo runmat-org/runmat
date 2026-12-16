@@ -360,13 +360,18 @@ async fn parse_builtin(
                     crate::call_feval_async_with_outputs_in_context(
                         rt,
                         callback.clone(),
-                        &pair[1..],
+                        std::slice::from_ref(&pair[1]),
                         1,
                     )
                     .await?
                 }
                 None => {
-                    crate::call_feval_async_with_outputs(callback.clone(), &pair[1..], 1).await?
+                    crate::call_feval_async_with_outputs(
+                        callback.clone(),
+                        std::slice::from_ref(&pair[1]),
+                        1,
+                    )
+                    .await?
                 }
             };
             if !crate::condition::logical_truth_from_value(result.value(), PARSE_NAME).await? {

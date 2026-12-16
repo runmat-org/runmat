@@ -5608,6 +5608,19 @@ end
         "y",
         &runmat_value::Value::Num(7.0)
     ));
+
+    let missing = tmp.path().join("missing_call.m");
+    std::fs::write(&missing, "C.missing();").expect("write missing method call");
+    let mut fresh = RunMatSession::with_options(false, false).expect("session init");
+    let err = execute_path_request(&mut fresh, missing.to_string_lossy().as_ref())
+        .expect_err("missing static method");
+    let RunError::Runtime(err) = err else {
+        panic!("expected a class lookup error");
+    };
+    assert_eq!(
+        err.identifier.as_deref(),
+        Some("MATLAB:noSuchMethodOrField")
+    );
 }
 
 #[test]

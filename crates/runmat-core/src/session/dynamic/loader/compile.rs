@@ -206,8 +206,12 @@ async fn compile_dynamic_source(
     let source_catalog = project_context.and_then(|context| context.source_catalog.clone());
     let parser = super::super::parallel_plugin_source::parser_profile(compat);
     let mut ast = parse_with_options(source_text, parser).map_err(|error| {
+        let (line, column) = runmat_static_analysis::project::check_report::source_position(
+            source_text,
+            error.position,
+        );
         build_runtime_error(format!(
-            "Could not parse function source '{}': {error}",
+            "Could not parse function source '{}':{line}:{column}: {error}",
             path.display()
         ))
         .with_identifier("RunMat:FunctionParseError")
@@ -594,7 +598,26 @@ fn seal_dynamic_product(
                 .expect("checked package class constructor");
             unit.portable_envelope_for_constructor_source(&class, primary_source)
         }
-        (None, _) => unit.portable_envelope_for(Some(leaf_name)),
+        (None, _) => {
+            // A class-qualified lookup can reach its declaration even when
+            // that class has no such method. Diagnose the lookup before sealing.
+            if let Some((owner, member)) = name.rsplit_once('.') {
+                if unit.mir().classes.iter().any(|class| {
+                    class.source == primary_source
+                        && class.name.display_name().as_deref() == Some(owner)
+                        && class.inheritance.direct_superclasses.is_none()
+                        && class.inheritance.declared_super_class.is_none()
+                        && !class.methods.iter().any(|m| m.name.0 == member)
+                }) {
+                    return Err(build_runtime_error(format!(
+                        "Class '{owner}' has no method '{member}'"
+                    ))
+                    .with_identifier("MATLAB:noSuchMethodOrField")
+                    .build());
+                }
+            }
+            unit.portable_envelope_for(Some(leaf_name))
+        }
     };
     let unit_bytes = envelope
         .and_then(|envelope| {
