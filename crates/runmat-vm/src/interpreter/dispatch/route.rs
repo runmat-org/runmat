@@ -137,7 +137,8 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::ReadSubscriptPath { .. }
         | Instr::CaptureSubscriptPath { .. }
         | Instr::BeginSubscriptEndReceiver { .. }
-        | Instr::LoadSubscriptEnd { .. } | Instr::LoadExpandedSubscriptEnd { .. }
+        | Instr::LoadSubscriptEnd { .. }
+        | Instr::LoadExpandedSubscriptEnd { .. }
         | Instr::FinishSubscriptEndReceiver { .. }
         | Instr::FinishDottedInvokeReceiver { .. }
         | Instr::StoreMemberSequence(..)

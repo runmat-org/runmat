@@ -133,7 +133,8 @@ pub(in crate::interpreter::dispatch) fn dispatch_object<'a>(
                 subscript::begin_subscript_end_receiver(request).map(map)
             })
         }
-        crate::bytecode::Instr::LoadSubscriptEnd { .. } | crate::bytecode::Instr::LoadExpandedSubscriptEnd { .. } => {
+        crate::bytecode::Instr::LoadSubscriptEnd { .. }
+        | crate::bytecode::Instr::LoadExpandedSubscriptEnd { .. } => {
             runmat_runtime::execution::admit_domain_continuation_with(runtime, move || {
                 subscript::load_subscript_end(request).map(map)
             })

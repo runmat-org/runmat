@@ -3406,12 +3406,20 @@ impl Compiler {
                 match self.index_end_context.clone() {
                     Some(IndexEndContext::Subscript {
                         component,
-                        component_count, expansion_slots,
+                        component_count,
+                        expansion_slots,
                     }) => {
                         self.emit(if expansion_slots.is_empty() {
-                            Instr::LoadSubscriptEnd { component, component_count }
+                            Instr::LoadSubscriptEnd {
+                                component,
+                                component_count,
+                            }
                         } else {
-                            Instr::LoadExpandedSubscriptEnd { component, component_count, expansion_slots }
+                            Instr::LoadExpandedSubscriptEnd {
+                                component,
+                                component_count,
+                                expansion_slots,
+                            }
                         });
                     }
                     Some(IndexEndContext::Prepared(component)) => {

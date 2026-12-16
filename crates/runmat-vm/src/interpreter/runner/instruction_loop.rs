@@ -1349,7 +1349,8 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             | Instr::ReadSubscriptPath { .. }
             | Instr::CaptureSubscriptPath { .. }
             | Instr::BeginSubscriptEndReceiver { .. }
-            | Instr::LoadSubscriptEnd { .. } | Instr::LoadExpandedSubscriptEnd { .. }
+            | Instr::LoadSubscriptEnd { .. }
+            | Instr::LoadExpandedSubscriptEnd { .. }
             | Instr::FinishSubscriptEndReceiver { .. }
             | Instr::FinishDottedInvokeReceiver { .. }
             | Instr::BeginOutputAssignment { .. }

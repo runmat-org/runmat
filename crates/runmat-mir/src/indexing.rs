@@ -380,9 +380,14 @@ fn validate_selector_regions(indexing: &MirIndexing) -> Result<(), MirSubscriptC
     }
     // An end selector can count earlier expansions once their widths are known.
     // A later expansion would require evaluating arguments out of source order.
-    if expanding && indexing.components.iter().rev()
-        .skip_while(|c| !matches!(c, MirIndexComponent::Expansion(_)))
-        .any(|c| matches!(c, MirIndexComponent::ContextualExpr(_))) {
+    if expanding
+        && indexing
+            .components
+            .iter()
+            .rev()
+            .skip_while(|c| !matches!(c, MirIndexComponent::Expansion(_)))
+            .any(|c| matches!(c, MirIndexComponent::ContextualExpr(_)))
+    {
         return Err(MirSubscriptChainError::InvalidReadContext);
     }
     if indexing.components.iter().any(|component| {

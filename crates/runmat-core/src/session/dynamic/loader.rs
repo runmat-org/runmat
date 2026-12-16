@@ -23,6 +23,7 @@ pub(in crate::session) async fn load_dynamic_function(
     use std::ops::ControlFlow;
     #[cfg(target_arch = "wasm32")]
     let _ = &runtime;
+    let environment = environment.as_ref();
     let DynamicFunctionEnvironment {
         compat,
         selected_parallel_plugin_source,
@@ -32,7 +33,7 @@ pub(in crate::session) async fn load_dynamic_function(
         source_evaluator,
         #[cfg(not(target_arch = "wasm32"))]
         mex_runtime,
-    } = environment.as_ref();
+    } = environment;
     let compat = *compat;
     let top_level_await_enabled = *top_level_await_enabled;
     #[cfg(not(target_arch = "wasm32"))]
@@ -217,7 +218,7 @@ pub(in crate::session) async fn load_dynamic_function(
                 )?;
                 let (super_dependencies, super_dependency_origins, metadata_units) = if let Some(owner) = constructor_owner.as_ref() {
                     runtime.scope(selected_constructor_dependencies(
-                        &environment, entry.admitted.as_ref(), &runtime, owner,
+                        environment, entry.admitted.as_ref(), &runtime, owner,
                     )).await?
                 } else {
                     (Vec::new(), HashSet::new(), Vec::new())
@@ -324,7 +325,7 @@ pub(in crate::session) async fn load_dynamic_function(
                 let selected_runtime = bound.runtime().clone();
                 let (super_dependencies, super_dependency_origins, metadata_units) = if let Some(owner) = constructor_owner.as_ref() {
                     selected_runtime.scope(selected_constructor_dependencies(
-                        &environment, admitted.as_ref(), &selected_runtime, owner,
+                        environment, admitted.as_ref(), &selected_runtime, owner,
                     )).await?
                 } else {
                     (Vec::new(), HashSet::new(), Vec::new())
