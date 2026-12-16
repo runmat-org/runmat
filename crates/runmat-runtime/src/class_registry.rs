@@ -343,20 +343,7 @@ pub fn static_property_gc_roots() -> Option<Vec<GcHandle>> {
 
 fn primitive_class_registry() -> HashMap<ClassIdentity, RegisteredRuntimeClass> {
     let mut registry = HashMap::new();
-    for class_name in [
-        standard::DOUBLE,
-        standard::LOGICAL,
-        standard::SINGLE,
-        standard::LOGICAL,
-        standard::INT8,
-        standard::INT16,
-        standard::INT32,
-        standard::INT64,
-        standard::UINT8,
-        standard::UINT16,
-        standard::UINT32,
-        standard::UINT64,
-    ] {
+    for class_name in standard::NUMERIC_AND_LOGICAL_CLASSES {
         registry.insert(
             class_name.owned(),
             RuntimeClass {
@@ -545,20 +532,14 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RegisteredRuntimeClass> 
 /// implicit. This is a property of the standard registry, not its mutable
 /// session contents or a same-named user source file.
 pub fn has_intrinsic_implicit_constructor(name: &ClassIdentity) -> bool {
-    if standard::CLASS_MIXINS.iter().any(|&class| name.is(class)) {
+    if standard::CLASS_MIXINS
+        .into_iter()
+        .chain(standard::NUMERIC_AND_LOGICAL_CLASSES)
+        .any(|class| name.is(class))
+    {
         return true;
     }
     [
-        standard::DOUBLE,
-        standard::SINGLE,
-        standard::INT8,
-        standard::UINT8,
-        standard::INT16,
-        standard::UINT16,
-        standard::INT32,
-        standard::UINT32,
-        standard::INT64,
-        standard::UINT64,
         standard::HANDLE,
         standard::DYNAMIC_PROPERTIES,
         standard::EVENT_DATA,

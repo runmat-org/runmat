@@ -532,20 +532,7 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             array_shape: None,
         });
     }
-    let primitives = [
-        standard::DOUBLE,
-        standard::SINGLE,
-        standard::LOGICAL,
-        standard::INT8,
-        standard::INT16,
-        standard::INT32,
-        standard::INT64,
-        standard::UINT8,
-        standard::UINT16,
-        standard::UINT32,
-        standard::UINT64,
-    ];
-    if let Some(primitive) = primitives
+    if let Some(primitive) = standard::NUMERIC_AND_LOGICAL_CLASSES
         .into_iter()
         .find(|candidate| identity.is(*candidate))
     {
