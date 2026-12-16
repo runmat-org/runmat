@@ -74,7 +74,10 @@ fn validators_execute_as_statements_without_public_results() {
         ),
         ("mustBeMember(0,1:1000);", "998, 999, 1000."),
     ] {
-        let error = execute_source(source).unwrap_err();
+        // Input labels come from the caller's source record and argument spans.
+        let bytecode = test_helpers::compile_source(source).unwrap();
+        let error =
+            test_helpers::interpret_with_program_source(&bytecode, "probe.m", source).unwrap_err();
         assert!(error.to_string().contains(expected), "{source}: {error}");
     }
     execute_source("mustBeNumeric(uint64(7)); mustBeVector([1 2]); mustBeScalarOrEmpty(zeros(2,3,0)); mustBeText('text'); passed = true; assert(passed);").unwrap();
