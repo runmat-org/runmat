@@ -28,6 +28,8 @@ use crate::cdt::{
 };
 
 mod block;
+#[cfg(test)]
+pub(super) use block::CLUSTER_REOPTIMIZATIONS;
 mod cavity;
 mod changes;
 mod collapse;

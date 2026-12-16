@@ -66,6 +66,13 @@ impl BlockCluster {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Block candidates that optimized their cluster again because none was made ahead.
+    pub(in crate::cdt::volume_sliver) static CLUSTER_REOPTIMIZATIONS: std::cell::Cell<u64> =
+        const { std::cell::Cell::new(0) };
+}
+
 /// `optimized`, when given, holds the optimization of this state's cluster made ahead; it is
 /// used only when its vertices and cells are the ones read here, so the result is the same.
 pub(super) fn candidate<'ctx>(
@@ -95,7 +102,16 @@ pub(super) fn candidate<'ctx>(
         Some(optimized) if optimized.vertices == vertices && optimized.cells == cells => {
             optimized.points?
         }
-        _ => {
+        other => {
+            tracing::debug!(
+                made_ahead = other.is_some(),
+                same_vertices = other.as_ref().is_some_and(|o| o.vertices == vertices),
+                same_cells = other.as_ref().is_some_and(|o| o.cells == cells),
+                same_cell_count = other.as_ref().is_some_and(|o| o.cells.len() == cells.len()),
+                "block cluster optimized again"
+            );
+            #[cfg(test)]
+            CLUSTER_REOPTIMIZATIONS.with(|count| count.set(count.get() + 1));
             cluster(state, source)
                 .expect("a cluster with free vertices")
                 .optimize(cancellation)
