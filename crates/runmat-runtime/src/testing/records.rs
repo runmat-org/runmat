@@ -312,9 +312,7 @@ fn full_report(
     if detail == TestVerbosity::Terse {
         return char_value(runtime, framework);
     }
-    if detail == TestVerbosity::Concise
-        || (detail == TestVerbosity::Detailed && diagnostic.failure_diagnostics().next().is_none())
-    {
+    if detail == TestVerbosity::Concise {
         return match user {
             Some(user) => char_parts(runtime, &[framework, "\n", user]),
             None => char_value(runtime, framework),
@@ -327,14 +325,12 @@ fn full_report(
     for additional in diagnostic.failure_diagnostics() {
         parts.extend(["\n", additional]);
     }
-    if detail == TestVerbosity::Verbose {
-        for property in diagnostic.additional_visible_details() {
-            if !matches!(
-                property.label.as_str(),
-                "FrameworkDiagnostic" | "ObservedEpochMillis" | "Verbosity"
-            ) {
-                parts.extend(["\n", property.label.as_str(), ": ", property.value.as_str()]);
-            }
+    for property in diagnostic.report_details(detail == TestVerbosity::Verbose) {
+        if !matches!(
+            property.label.as_str(),
+            "FrameworkDiagnostic" | "ObservedEpochMillis" | "Verbosity"
+        ) {
+            parts.extend(["\n", property.label.as_str(), ": ", property.value.as_str()]);
         }
     }
     char_parts(runtime, &parts)

@@ -34,7 +34,20 @@ impl Reporter for HumanReporter {
                     .and_then(source_label)
                     .map(|location| format!(" ({location})"))
                     .unwrap_or_default();
-                format!("{label} ... {:?}{location}", test.state.disposition)
+                let mut line = format!("{label} ... {:?}{location}", test.state.disposition);
+                if let Some(attempt) = test.attempts.last() {
+                    for diagnostic in &attempt.diagnostics {
+                        if diagnostic.severity != runmat_test::result::DiagnosticSeverity::Error {
+                            continue;
+                        }
+                        line.push_str("\n  ");
+                        line.push_str(&diagnostic.message);
+                        for detail in diagnostic.report_details(false) {
+                            line.push_str(&format!("\n    {}: {}", detail.label, detail.value));
+                        }
+                    }
+                }
+                line
             })
             .collect::<Vec<_>>();
         lines.push(format!(

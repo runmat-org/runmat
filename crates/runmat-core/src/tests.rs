@@ -11345,6 +11345,8 @@ end
         assert(strcmp(records(2).Event, 'VerificationFailed'));
         assert(isa(records(2).EventScope, 'matlab.unittest.Scope'));
         assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'alpha-failed'));
+        assert(contains(records(2).Report, 'Actual: 1'));
+        assert(contains(records(2).Report, 'Expected: 2'));
         assert(contains(records(2).FrameworkDiagnosticResults.DiagnosticText, 'verifyEqual'));
         assert(numel(records(2).Stack) == 1, 'failed qualification should carry its exact source frame');
         assert(records(2).Stack.line == 11);

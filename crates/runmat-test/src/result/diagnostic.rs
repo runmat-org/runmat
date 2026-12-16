@@ -69,6 +69,16 @@ impl Diagnostic {
         })
     }
 
+    /// Show comparison operands for failed checks at normal detail. Other
+    /// properties remain available to verbose reports.
+    pub fn report_details(&self, verbose: bool) -> impl Iterator<Item = &DiagnosticDetail> {
+        self.additional_visible_details().filter(move |detail| {
+            verbose
+                || (self.severity == DiagnosticSeverity::Error
+                    && matches!(detail.label.as_str(), "Actual" | "Expected" | "ActualSize"))
+        })
+    }
+
     pub fn append_failure_callback_result(
         &mut self,
         id: u64,
