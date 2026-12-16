@@ -9,6 +9,12 @@ pub(super) const FIXTURE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.fixtures.Fixture");
 pub(super) const PATH_FIXTURE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.fixtures.PathFixture");
+const WORKING_FOLDER_FIXTURE_CLASS: runmat_types::StaticClassIdentity =
+    runmat_types::StaticClassIdentity::new("matlab.unittest.fixtures.WorkingFolderFixture");
+
+const CURRENT_FOLDER_FIXTURE_CLASS: runmat_types::StaticClassIdentity =
+    runmat_types::StaticClassIdentity::new("matlab.unittest.fixtures.CurrentFolderFixture");
+
 const TEMPORARY_FOLDER_FIXTURE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.fixtures.TemporaryFolderFixture");
 
@@ -60,6 +66,32 @@ async fn path_fixture(
 }
 
 #[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.fixtures.WorkingFolderFixture",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::fixtures::fixture"
+)]
+async fn working_folder_fixture(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    folder_fixture(runtime, args, WORKING_FOLDER_FIXTURE_CLASS).await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.fixtures.CurrentFolderFixture",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::fixtures::fixture"
+)]
+async fn current_folder_fixture(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    folder_fixture(runtime, args, CURRENT_FOLDER_FIXTURE_CLASS).await
+}
+
+#[runmat_macros::runtime_builtin(
     name = "matlab.unittest.fixtures.TemporaryFolderFixture",
     binding_variant = "default",
     context = true,
@@ -69,14 +101,29 @@ async fn temporary_folder_fixture(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    folder_fixture(runtime, args, TEMPORARY_FOLDER_FIXTURE_CLASS).await
+}
+
+async fn folder_fixture(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+    class: runmat_types::StaticClassIdentity,
+) -> BuiltinResult<crate::execution::RootedValue> {
     crate::testing::ensure_testing_classes();
-    if !args.is_empty() {
+    let name = class.display_name().rsplit('.').next().unwrap();
+    let folder = if class == CURRENT_FOLDER_FIXTURE_CLASS && args.len() == 1 {
+        crate::builtins::common::validation::value_text_scalar_string(&args[0])
+            .filter(|path| !path.is_empty())
+            .ok_or_else(|| testing_error(name, "Expected a nonempty folder name"))?
+    } else if class != CURRENT_FOLDER_FIXTURE_CLASS && args.is_empty() {
+        String::new()
+    } else {
         return Err(testing_error(
-            "TemporaryFolderFixture",
-            "TemporaryFolderFixture: too many input arguments",
+            name,
+            format!("{name}: invalid number of arguments"),
         ));
-    }
-    let create = crate::new_handle_object_builtin(TEMPORARY_FOLDER_FIXTURE_CLASS.into());
+    };
+    let create = crate::new_handle_object_builtin(class.into());
     let fixture = match &runtime {
         Some(runtime) => runtime.scope(create).await?,
         None => create.await?,
@@ -86,13 +133,13 @@ async fn temporary_folder_fixture(
         runtime.as_ref(),
         fixture.value(),
         "Name",
-        Value::String("TemporaryFolderFixture".into()),
+        Value::String(name.into()),
     )?;
     set_handle_property(
         runtime.as_ref(),
         fixture.value(),
         "Folder",
-        Value::string(String::new()),
+        Value::string(folder),
     )?;
     Ok(fixture)
 }
@@ -134,16 +181,32 @@ async fn apply_fixture(
             let scope = path.setup(runtime).await?;
             crate::testing::record_runtime_path_restore(runtime, scope)?;
         }
-        FixtureKind::TemporaryFolder => {
-            let folder = temporary_folder_path();
-            runmat_filesystem::create_dir_all_async(&folder)
+        FixtureKind::CurrentFolder => {
+            let folder = runmat_gc::gc_with_value(&handle.target, |value| match value {
+                Value::Object(object) => object
+                    .property("Folder")
+                    .and_then(crate::builtins::common::validation::value_text_scalar_string),
+                _ => None,
+            })
+            .map_err(|e| testing_error("applyFixture", e.to_string()))?
+            .ok_or_else(|| testing_error("applyFixture", "Invalid current folder"))?;
+            enter_folder(runtime.as_ref(), &folder).await?;
+        }
+        FixtureKind::TemporaryFolder | FixtureKind::WorkingFolder => {
+            let path = runmat_filesystem::current_dir()
+                .map_err(folder_error)?
+                .join(temporary_folder_path());
+            let folder = path
+                .to_str()
+                .ok_or_else(|| testing_error("applyFixture", "Non-Unicode temporary folder path"))?
+                .to_owned();
+            runmat_filesystem::create_dir_all_async(path.parent().expect("test folder parent"))
                 .await
-                .map_err(|error| {
-                    testing_error(
-                        "applyFixture",
-                        format!("applyFixture: could not create '{folder}': {error}"),
-                    )
-                })?;
+                .map_err(folder_error)?;
+            // Never schedule recursive cleanup for an existing directory.
+            runmat_filesystem::create_dir_async(&path)
+                .await
+                .map_err(folder_error)?;
             set_handle_property(
                 runtime.as_ref(),
                 fixture.value(),
@@ -154,7 +217,7 @@ async fn apply_fixture(
                 runtime.as_ref(),
                 Value::FunctionHandle("rmdir".into()),
                 crate::call::BuiltinArguments::from_borrowed(
-                    &[Value::string(folder), Value::String("s".into())],
+                    &[Value::string(folder.clone()), Value::String("s".into())],
                     runtime.as_ref(),
                 )?,
             )
@@ -165,12 +228,38 @@ async fn apply_fixture(
                     .with_source(source)
                     .build()
             })?;
+            if matches!(kind, FixtureKind::WorkingFolder) {
+                // Teardowns run last-in first-out. Restore cwd before removal.
+                enter_folder(runtime.as_ref(), &folder).await?;
+            }
         }
     }
     Ok(fixture)
 }
 
+fn folder_error(error: std::io::Error) -> crate::RuntimeError {
+    testing_error("applyFixture", error.to_string())
+}
+
+async fn enter_folder(
+    runtime: Option<&crate::context::RuntimeContext>,
+    folder: &str,
+) -> BuiltinResult<()> {
+    let previous = runmat_filesystem::current_dir().map_err(folder_error)?;
+    let original = previous
+        .to_str()
+        .ok_or_else(|| testing_error("applyFixture", "Non-Unicode current folder path"))?;
+    let args = crate::call::BuiltinArguments::from_borrowed(&[Value::string(original)], runtime)?;
+    crate::testing::record_runtime_teardown(runtime, Value::FunctionHandle("cd".into()), args)?;
+    runmat_filesystem::set_current_dir_async(folder)
+        .await
+        .map_err(folder_error)
+}
+
+#[derive(Clone, Copy)]
 enum FixtureKind {
+    CurrentFolder,
+    WorkingFolder,
     Path,
     TemporaryFolder,
 }
@@ -185,6 +274,20 @@ fn fixture_kind(handle: &HandleRef) -> BuiltinResult<FixtureKind> {
         &TEMPORARY_FOLDER_FIXTURE_CLASS.owned(),
     ) {
         return Ok(FixtureKind::TemporaryFolder);
+    }
+    if handle
+        .class_name
+        .as_identity()
+        .is(WORKING_FOLDER_FIXTURE_CLASS)
+    {
+        return Ok(FixtureKind::WorkingFolder);
+    }
+    if handle
+        .class_name
+        .as_identity()
+        .is(CURRENT_FOLDER_FIXTURE_CLASS)
+    {
+        return Ok(FixtureKind::CurrentFolder);
     }
     let message = if crate::class_registry::is_class_or_subclass(
         &handle.class_name,

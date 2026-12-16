@@ -102,6 +102,23 @@ const TEMP_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescrip
     inputs: NO_INPUTS,
     outputs: OBJECT_OUTPUT,
 }];
+const CURRENT_INPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "folder",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Folder to use while the fixture is active.",
+}];
+const CURRENT_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
+    label: "fixture = matlab.unittest.fixtures.CurrentFolderFixture(folder)",
+    inputs: CURRENT_INPUT,
+    outputs: OBJECT_OUTPUT,
+}];
+const WORKING_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
+    label: "fixture = matlab.unittest.fixtures.WorkingFolderFixture()",
+    inputs: NO_INPUTS,
+    outputs: OBJECT_OUTPUT,
+}];
 const APPLY_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
     label: "fixture = applyFixture(testCase, fixture)",
     inputs: RECEIVER_AND_FIXTURE,
@@ -138,6 +155,18 @@ pub const PATH_FIXTURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 pub const TEMPORARY_FOLDER_FIXTURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: TEMP_SIGNATURES,
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: FIXTURE_ERRORS,
+};
+pub const CURRENT_FOLDER_FIXTURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: CURRENT_SIGNATURES,
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: FIXTURE_ERRORS,
+};
+pub const WORKING_FOLDER_FIXTURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: WORKING_SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: FIXTURE_ERRORS,
@@ -256,6 +285,28 @@ pub const TEMPORARY_FOLDER_FIXTURE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(En
     environment_effect: None,
     purity: BuiltinPurity::Pure,
 });
+pub const CURRENT_FOLDER_FIXTURE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
+    name: "matlab.unittest.fixtures.CurrentFolderFixture",
+    docs: documentation::CURRENT_FOLDER_FIXTURE,
+    descriptor: &CURRENT_FOLDER_FIXTURE_DESCRIPTOR,
+    infer: inference::current_folder_fixture,
+    effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
+    capabilities: &[],
+    async_behavior: BuiltinAsyncBehavior::MaySuspend,
+    environment_effect: None,
+    purity: BuiltinPurity::Pure,
+});
+pub const WORKING_FOLDER_FIXTURE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
+    name: "matlab.unittest.fixtures.WorkingFolderFixture",
+    docs: documentation::WORKING_FOLDER_FIXTURE,
+    descriptor: &WORKING_FOLDER_FIXTURE_DESCRIPTOR,
+    infer: inference::working_folder_fixture,
+    effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
+    capabilities: &[],
+    async_behavior: BuiltinAsyncBehavior::MaySuspend,
+    environment_effect: None,
+    purity: BuiltinPurity::Pure,
+});
 pub const APPLY_FIXTURE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
     name: "matlab.unittest.TestCase.applyFixture",
     docs: documentation::APPLY_FIXTURE,
@@ -305,6 +356,8 @@ pub const SHARED_FIXTURES_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefini
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &PATH_FIXTURE_CATALOG_ENTRY,
     &TEMPORARY_FOLDER_FIXTURE_CATALOG_ENTRY,
+    &CURRENT_FOLDER_FIXTURE_CATALOG_ENTRY,
+    &WORKING_FOLDER_FIXTURE_CATALOG_ENTRY,
     &APPLY_FIXTURE_CATALOG_ENTRY,
     &ADD_TEARDOWN_CATALOG_ENTRY,
     &SHARED_FIXTURES_CATALOG_ENTRY,

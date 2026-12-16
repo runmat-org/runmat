@@ -143,12 +143,49 @@ pub(super) fn temporary_folder_fixture(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
 ) -> CallInference {
-    let diagnostics = if request.arguments.is_empty() {
+    folder_fixture(request, entry, TEMP_CLASS, 0)
+}
+
+pub(super) fn working_folder_fixture(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    folder_fixture(
+        request,
+        entry,
+        StaticClassIdentity::new("matlab.unittest.fixtures.WorkingFolderFixture"),
+        0,
+    )
+}
+
+pub(super) fn current_folder_fixture(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    folder_fixture(
+        request,
+        entry,
+        StaticClassIdentity::new("matlab.unittest.fixtures.CurrentFolderFixture"),
+        1,
+    )
+}
+
+fn folder_fixture(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+    class: StaticClassIdentity,
+    arity: usize,
+) -> CallInference {
+    let diagnostics = if request.arguments.len() == arity {
         Vec::new()
     } else {
         vec![argument_error(
             "RM-TESTING-TEMP-FIXTURE-ARITY",
-            "TemporaryFolderFixture currently accepts no options",
+            if arity == 1 {
+                "CurrentFolderFixture requires one folder"
+            } else {
+                "This folder fixture accepts no options"
+            },
             0,
         )]
     };
@@ -156,7 +193,7 @@ pub(super) fn temporary_folder_fixture(
         entry,
         request,
         fixture(
-            TEMP_CLASS,
+            class,
             [("Folder", ValueFact::scalar(ValueKindFact::String))],
         ),
         diagnostics,

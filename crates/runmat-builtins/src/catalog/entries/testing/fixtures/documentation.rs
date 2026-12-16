@@ -33,6 +33,27 @@ const TEMP_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
         source: "assert(isa(fixture, 'matlab.unittest.fixtures.TemporaryFolderFixture'));\nassert(strcmp(fixture.Folder, ''));",
     },
 }];
+const WORKING_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
+    id: "construct-working-folder-fixture", title: "Create a working-folder fixture before setup",
+    program: "fixture = matlab.unittest.fixtures.WorkingFolderFixture();",
+    display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+    harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+    requirements: BuiltinExampleRequirements::NONE,
+    verification: BuiltinExampleVerification::Assertions {
+        source: "assert(isa(fixture, 'matlab.unittest.fixtures.WorkingFolderFixture'));\nassert(strcmp(fixture.Folder, ''));",
+    },
+}];
+const CURRENT_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
+    id: "construct-current-folder-fixture", title: "Create a current-folder fixture before setup",
+    program: "fixture = matlab.unittest.fixtures.CurrentFolderFixture('.');",
+    display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+    harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+    requirements: BuiltinExampleRequirements::NONE,
+    verification: BuiltinExampleVerification::Assertions {
+        source: "assert(isa(fixture, 'matlab.unittest.fixtures.CurrentFolderFixture'));\nassert(strcmp(fixture.Folder, '.'));",
+    },
+}];
+
 const APPLY_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     id: "requires-active-test-for-fixture", title: "Reject fixture application outside a test",
     program: "testCase = matlab.unittest.TestCase();\nfixture = matlab.unittest.fixtures.TemporaryFolderFixture();\napplyFixture(testCase, fixture);",
@@ -80,7 +101,7 @@ pub(super) const TEMPORARY_FOLDER_FIXTURE: BuiltinDocumentation = BuiltinDocumen
     related: &["matlab.unittest.TestCase.applyFixture", "matlab.unittest.TestCase.addTeardown"],
     sections: &[BuiltinDocumentationSection { heading: "Current support", paragraphs: &[
         "RunMat currently accepts the zero-argument constructor only. MATLAB's `WithSuffix` and `PreservingOnFailure` options are not implemented.",
-        "The current folder is under RunMat's test-tmp namespace and is not yet guaranteed to be an absolute path. `Folder` is empty until setup. Cleanup uses the test teardown lifecycle; explicit failure-preservation policy is not available.",
+        "Setup sets `Folder` to the new directory under `.runmat/test-tmp`. Teardown removes it even when the test fails.",
     ] }],
     examples: TEMP_EXAMPLES, example_exemption: None, faqs: &[],
     links: &[BuiltinDocumentationLink { label: "MATLAB TemporaryFolderFixture", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.fixtures.temporaryfolderfixture-class.html") }],
@@ -106,6 +127,32 @@ pub(super) const SHARED_FIXTURES: BuiltinDocumentation = BuiltinDocumentation {
     media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };
 
+pub(super) const WORKING_FOLDER_FIXTURE: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("matlab.unittest.fixtures.WorkingFolderFixture"), slug: Some("matlab.unittest.fixtures.WorkingFolderFixture"),
+    summary: "Create a temporary working folder for a test.",
+    description: "Applying the fixture creates a folder and makes it current. Teardown restores the previous folder and removes the temporary folder. The constructor accepts no options.",
+    keywords: &["test", "fixture", "folder"],
+    related: &["matlab.unittest.TestCase.applyFixture"],
+    sections: &[],
+    examples: WORKING_EXAMPLES, example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB WorkingFolderFixture", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.fixtures.workingfolderfixture-class.html") }],
+    media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const CURRENT_FOLDER_FIXTURE: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("matlab.unittest.fixtures.CurrentFolderFixture"), slug: Some("matlab.unittest.fixtures.CurrentFolderFixture"),
+    summary: "Run a test in an existing folder.",
+    description: "Applying the fixture changes the current folder. Teardown restores the previous folder and leaves the selected folder intact.",
+    keywords: &["test", "fixture", "folder"],
+    related: &["matlab.unittest.TestCase.applyFixture"],
+    sections: &[],
+    examples: CURRENT_EXAMPLES, example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB CurrentFolderFixture", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.fixtures.currentfolderfixture-class.html") }],
+    media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
+};
+
 pub(super) const APPLY_FIXTURE: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("matlab.unittest.TestCase.applyFixture"), slug: Some("matlab.unittest.TestCase.applyFixture"),
@@ -114,7 +161,7 @@ pub(super) const APPLY_FIXTURE: BuiltinDocumentation = BuiltinDocumentation {
     keywords: &["test", "fixture", "setup", "teardown"],
     related: &["matlab.unittest.fixtures.PathFixture", "matlab.unittest.fixtures.TemporaryFolderFixture"],
     sections: &[BuiltinDocumentationSection { heading: "Lifecycle and limits", paragraphs: &[
-        "An active test lifecycle is required and checked before path or filesystem mutation. PathFixture and TemporaryFolderFixture have concrete setup behavior; arbitrary Fixture subclasses are not yet given user-defined setup and teardown dispatch.",
+        "An active test lifecycle is required and checked before path or filesystem mutation. PathFixture, TemporaryFolderFixture, WorkingFolderFixture and CurrentFolderFixture have concrete setup behavior. Arbitrary Fixture subclasses are not yet given user-defined setup and teardown dispatch.",
         "Fixture teardown is recorded in the current test context. Complete exception-safe rollback after setup/registration failure, custom fixture hooks, and full MATLAB fixture-scope parity still require work.",
     ] }],
     examples: APPLY_EXAMPLES, example_exemption: None, faqs: &[],
