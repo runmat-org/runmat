@@ -1567,6 +1567,22 @@ fn catch_binding_is_assigned_only_on_the_catch_edge() {
 fn definite_assignment_uses_proven_nonempty_for_backedge_only() {
     let cases = [
         (
+            "function y = f(); parfor k = 1:3; g(k) = k; end; y = g; end",
+            false,
+        ),
+        (
+            "function y = f(); parfor k = 3:1; g(k) = k; end; y = g; end",
+            true,
+        ),
+        (
+            "function y = f(n); parfor k = 1:n; g(k) = k; end; y = g; end",
+            true,
+        ),
+        (
+            "function y = f(); parfor k = 1:3; tmp = k; end; y = tmp; end",
+            true,
+        ),
+        (
             "function y = f(); for k = 1:3; g(k) = k^2; end; y = g; end",
             false,
         ),
