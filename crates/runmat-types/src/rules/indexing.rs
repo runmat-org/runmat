@@ -27,6 +27,9 @@ pub fn infer_index_sequence(
         (ValueKindFact::Cell(cell), IndexKind::Brace) => {
             infer_cell_contents_sequence(cell, &base.shape, selectors)
         }
+        (ValueKindFact::String, IndexKind::Brace) => {
+            string_contents_sequence(&base.shape, selectors)
+        }
         (ValueKindFact::Unknown, IndexKind::Brace) => {
             SequenceFactInference::exact(ValueSequenceFact::dynamic())
         }
@@ -34,7 +37,7 @@ pub fn infer_index_sequence(
             sequence: ValueSequenceFact::dynamic(),
             diagnostics: vec![crate::InferenceDiagnostic::error(
                 "RM-TYPE-BRACE-INDEX",
-                "brace indexing requires a cell-like value",
+                "brace indexing requires a cell-like value or string array",
             )],
         },
         _ => {
@@ -88,6 +91,9 @@ pub fn infer_index(
             result.kind = ValueKindFact::Object(object.clone());
             return FactInference::exact(result);
         }
+        (ValueKindFact::String, IndexKind::Brace) => {
+            return contents_result(string_contents_sequence(&base.shape, selectors), context, character_row)
+        }
         (ValueKindFact::Unknown, IndexKind::Brace) => {
             return FactInference::exact(ValueFact::unknown(dynamic_reason(base)))
         }
@@ -96,7 +102,7 @@ pub fn infer_index(
                 fact: ValueFact::unknown(DynamicReason::UnsupportedRepresentation),
                 diagnostics: vec![crate::InferenceDiagnostic::error(
                     "RM-TYPE-BRACE-INDEX",
-                    "brace indexing requires a cell-like value",
+                    "brace indexing requires a cell-like value or string array",
                 )],
             }
         }
@@ -175,7 +181,28 @@ fn infer_cell_contents(
     selectors: &[IndexSelectorFact],
     context: IndexResultContext,
 ) -> FactInference {
-    let inference = infer_cell_contents_sequence(cell, shape, selectors);
+    contents_result(infer_cell_contents_sequence(cell, shape, selectors), context, || (*cell.element).clone())
+}
+
+fn character_row() -> ValueFact {
+    let mut row = ValueFact::scalar(ValueKindFact::Character);
+    row.shape = ShapeFact::from(vec![Some(1), None]);
+    row
+}
+
+fn string_contents_sequence(shape: &ShapeFact, selectors: &[IndexSelectorFact]) -> SequenceFactInference {
+    // Avoid materializing an arbitrary user-supplied array size in the checker.
+    let sequence = match index_shape(shape, selectors).element_count() {
+        Some(count) if count <= 1024 => ValueSequenceFact {
+            outputs: vec![character_row(); count],
+            variadic: false,
+        },
+        _ => ValueSequenceFact::dynamic(),
+    };
+    SequenceFactInference::exact(sequence)
+}
+
+fn contents_result(inference: SequenceFactInference, context: IndexResultContext, fallback: impl FnOnce() -> ValueFact) -> FactInference {
     if matches!(
         context,
         IndexResultContext::ReadCommaList | IndexResultContext::FunctionArgumentExpansion
@@ -189,7 +216,7 @@ fn infer_cell_contents(
         };
     }
     FactInference {
-        fact: inference.sequence.first_or_else(|| (*cell.element).clone()),
+        fact: inference.sequence.first_or_else(fallback),
         diagnostics: inference.diagnostics,
     }
 }
