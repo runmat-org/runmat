@@ -82,6 +82,10 @@ pub async fn build_component_selectors_in_context(
     build_component_selectors_with_context(Some(context), components, base_shape, assignment).await
 }
 
+fn character_colon(value: &Value) -> bool {
+    matches!(value, Value::CharArray(text) if matches!(text.data(), [unit] if unit.raw() == u16::from(b':')))
+}
+
 pub(crate) async fn build_component_selectors_with_context(
     context: Option<&crate::context::RuntimeContext>,
     components: &[crate::object::indexing::ObjectIndexComponent],
@@ -109,6 +113,7 @@ pub(crate) async fn build_component_selectors_with_context(
         let extent = effective_index_extent(base_shape, dims, dimension)?;
         let selector = match component {
             ObjectIndexComponent::Colon => SliceSelector::Colon,
+            ObjectIndexComponent::Value(value) if character_colon(value) => SliceSelector::Colon,
             ObjectIndexComponent::End => SliceSelector::Scalar(extent),
             ObjectIndexComponent::Value(value) if dims == 1 && assignment => {
                 let materialized = owner
@@ -808,6 +813,9 @@ fn selectors_from_host<B: Borrow<Value>>(
                 )
             })?;
         numeric_position += 1;
+        if character_colon(value) {
+            return Ok(SliceSelector::Colon);
+        }
         if dims == 1 && assignment {
             return linear_assignment_selector_from_host(context, value, extent);
         }

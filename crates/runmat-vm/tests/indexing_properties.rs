@@ -64,6 +64,7 @@ fn broadcast_invariants_scalar_to_submatrix() {
 #[test]
 fn end_arithmetic_range_store_linear_and_subscripted() {
     execute_source("x=reshape(1:12,2,3,2); c={1}; assert(x(c{:},end)==11); c={1,2}; assert(x(c{:},end)==9); c={}; assert(x(c{:},end)==12);").expect("end follows the expanded selector width");
+    execute_source("c={}; c(2)={5}; c([4 5])={6,7}; assert(isempty(c{1}) && c{2}==5 && isempty(c{3}) && c{5}==7); a=[1 2;3 4]; assert(isequal(a(':'),a(:))); a(2)=missing; assert(isnan(a(2)) && a(3)==2);").expect("linear growth, full selection and numeric missing assignment");
     // Linear: vector with end arithmetic step
     let src = "A = 1:10; A(2:2:end-1) = [99 98 97 96];";
     let vars = execute_source(src).unwrap();
