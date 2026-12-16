@@ -85,15 +85,11 @@ pub(super) fn validate(
                 ));
             }
         }
-        let is_abstract = proposed
-            .get(name)
-            .map(|registration| registration.is_abstract)
-            .unwrap_or_else(|| existing.abstract_classes.contains(name));
         validate_handle_compatibility(current, &branch, lookup)?;
         if branch.branching {
-            validate_branch(current, &branch, lookup, is_abstract)?;
+            validate_branch(current, &branch, lookup)?;
         } else {
-            validate_single_parent(current, &branch, is_abstract)?;
+            validate_single_parent(current, &branch)?;
         }
         for ancestor in branch.initialization {
             if proposed.contains_key(&ancestor.name) && emitted.insert(ancestor.name.clone()) {
@@ -107,10 +103,8 @@ pub(super) fn validate(
 fn validate_single_parent(
     current: &RegisteredRuntimeClass,
     branch: &lineage::Lineage<'_>,
-    is_abstract: bool,
 ) -> Result<(), crate::RuntimeError> {
     let mut inherited_sealed = HashSet::new();
-    let mut required_abstract = HashSet::new();
     for ancestor in branch
         .initialization
         .iter()
@@ -120,11 +114,7 @@ fn validate_single_parent(
             if method.is_sealed {
                 inherited_sealed.insert(name.clone());
             }
-            if method.is_abstract {
-                required_abstract.insert(name.clone());
-            } else {
-                required_abstract.remove(name);
-            }
+
         }
     }
     if let Some(conflict) = current
@@ -140,24 +130,7 @@ fn validate_single_parent(
             ),
         ));
     }
-    if !is_abstract {
-        for (name, method) in &current.methods {
-            if method.is_abstract {
-                required_abstract.insert(name.clone());
-            } else {
-                required_abstract.remove(name);
-            }
-        }
-        if let Some(missing) = required_abstract.into_iter().next() {
-            return Err(error(
-                "RunMat:AbstractMethodMissing",
-                &format!(
-                    "Class '{}' must implement abstract method '{}'.",
-                    current.name, missing
-                ),
-            ));
-        }
-    }
+
     Ok(())
 }
 
@@ -165,7 +138,6 @@ fn validate_branch<'a>(
     current: &'a RegisteredRuntimeClass,
     branch: &lineage::Lineage<'a>,
     lookup: impl Fn(&ClassIdentity) -> Option<&'a RegisteredRuntimeClass>,
-    is_abstract: bool,
 ) -> Result<(), crate::RuntimeError> {
     let (mut properties, mut events, mut methods) =
         (HashSet::new(), HashSet::new(), HashSet::new());
@@ -190,21 +162,13 @@ fn validate_branch<'a>(
         );
     }
     for method in methods {
-        let effective = lineage::method(&current.name, method, &lookup, true).map_err(|()| {
+        lineage::method(&current.name, method, &lookup, true).map_err(|()| {
             error(
                 "RunMat:ClassMemberAmbiguous",
                 "multiple inheritance has a conflicting or sealed method",
             )
         })?;
-        if !is_abstract && effective.is_some_and(|(_, method)| method.is_abstract) {
-            return Err(error(
-                "RunMat:AbstractMethodMissing",
-                &format!(
-                    "Class '{}' must implement abstract method '{}'.",
-                    current.name, method
-                ),
-            ));
-        }
+
     }
     Ok(())
 }
