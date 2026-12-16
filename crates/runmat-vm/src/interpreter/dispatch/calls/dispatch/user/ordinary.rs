@@ -97,6 +97,20 @@ pub(super) async fn dispatch(
         }
         _ => unreachable!("ordinary semantic-call route received another instruction"),
     };
+    // A file-local helper can belong to an admitted execution unit that
+    // has no names in the caller's workspace. Keep that static edge tied
+    // to its issued definition even when a nested call changes the path.
+    let bound = bound.or_else(|| {
+        let runmat_hir::CallableIdentity::BoundFunction(function) = &identity else {
+            return None;
+        };
+        let body = function_registry.get(*function)?;
+        let caller = source_ref?;
+        if body.source_id?.runtime()? != caller || body.class_method_owner.is_some() {
+            return None;
+        }
+        function_registry.exact_bound_binding(*function)
+    });
     let command_span = calls::selected_build_tool_command_span(
         &context.runtime,
         &identity,
