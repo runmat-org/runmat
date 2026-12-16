@@ -138,7 +138,7 @@ pub fn published_identifier(error: &RuntimeError, namespace: &str) -> Option<Str
     {
         use crate::http::{TransportError, TransportErrorKind};
         use std::error::Error;
-        let mut chain = std::iter::successors(error.source(), |cause| cause.source());
+        let mut chain = std::iter::successors(error.source(), |cause| (*cause).source());
         if let Some(transport) = chain.find_map(|cause| cause.downcast_ref::<TransportError>()) {
             match transport.kind {
                 TransportErrorKind::Status(code) => {
