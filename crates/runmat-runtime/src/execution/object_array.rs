@@ -24,6 +24,24 @@ pub(crate) use shape::reshape;
 #[cfg(test)]
 mod tests;
 
+/// Use the declarations retained by the value, even if the original
+/// class file has since been shadowed on the search path.
+pub(crate) fn require_array_class(value: &Value) -> Result<(), RuntimeError> {
+    if let Some(facts) = crate::object::protocol::selected_receiver_facts(value)? {
+        if facts
+            .ancestry()
+            .iter()
+            .any(|base| base.is(runmat_types::standard::MIXIN_SCALAR))
+        {
+            return Err(crate::runtime_error::semantic_error(
+                "ScalarClassArray",
+                format!("Instances of {} must remain scalar", facts.class()),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn allocation(runtime: Option<&RuntimeContext>, source: HostAllocationError) -> RuntimeError {
     host_allocation_runtime_error(
         runtime,
