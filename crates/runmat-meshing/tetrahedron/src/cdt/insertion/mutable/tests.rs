@@ -356,9 +356,9 @@ fn planned_insertions_with_link_flips_equal_applied_insertions() {
         ) else {
             continue;
         };
-        for dropped in full.removed.iter().copied() {
+        for dropped in full.removed.iter() {
             let mut removed = full.removed.clone();
-            removed.remove(&dropped);
+            removed.remove(dropped);
             let mut work = InsertionWork::new(options, &NeverCancelled);
             if removed.is_empty()
                 || !super::super::cavity_is_star_shaped(&base, &removed, node, &mut work).unwrap()

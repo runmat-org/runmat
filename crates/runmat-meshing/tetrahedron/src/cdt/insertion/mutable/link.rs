@@ -185,7 +185,6 @@ pub(in crate::cdt) fn plan_prepared_delaunay_volume_node_insertion(
         };
         let (left_apex, right_apex) = (apex(left.vertex_indices), apex(right.vertex_indices));
         let region = left.region_id.clone();
-        drop(view);
         let removed = [flip.left, flip.right].into_iter().collect();
         let created = [
             [left_apex, right_apex, flip.face[0], flip.face[1]],

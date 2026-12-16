@@ -1,5 +1,6 @@
 //! Local geometry and cavity relocation share direct and bounded compound searches. Proposals
 //! and numerical scoring are shared with the original independently checked path.
+use super::geometry::StarSnapshot;
 use super::*;
 use crate::cdt::insertion::topology_access::TetrahedralTopology;
 use crate::cdt::volume_sliver::working::CaptureSeed;
@@ -76,38 +77,61 @@ fn point_candidates<'ctx>(
     let refinement_baseline = state.quality().capture_spectrum();
     let mut source_nodes = source.node_identities;
     source_nodes.sort_unstable();
+    // Each eligible source's star is captured in source order. The smoothing searches read only
+    // the captures, so with a multi-thread grant they run together and are consumed in order; the
+    // trials below leave the state unchanged, so the captures stay current.
+    let objective = geometry::SmoothingObjective::for_policy(policy, state.quality_options());
+    let mut eligible = Vec::new();
+    let mut snapshots = Vec::new();
+    let mut absent = None;
     for identity in source_nodes {
         if state.protected_node(identity) {
             continue;
         }
-        let index = state.topology().node_index(identity).ok_or_else(|| {
-            error(
+        let Some(index) = state.topology().node_index(identity) else {
+            absent = Some(error(
                 DelaunayVolumeSliverErrorKind::InvalidTopology,
                 "working relocation source is absent",
-            )
-        })?;
+            ));
+            break;
+        };
         if state.topology().vertex_is_boundary(index) {
             continue;
         }
-        let start = state.topology().node(index).coordinates_m.canonical_value();
-        let mut coordinates = smooth_vertex_star_points_with_metrics(
-            state.topology(),
+        let topology = state.topology();
+        let star = topology.ordered_vertex_star(index);
+        snapshots.push(StarSnapshot::capture(
+            topology,
+            &star,
             index as usize,
             &|cell| {
-                let identities = state
-                    .topology()
+                let identities = topology
                     .cell(cell)
                     .vertex_indices
-                    .map(|vertex| state.topology().node(vertex).identity);
+                    .map(|vertex| topology.node(vertex).identity);
                 state
                     .quality()
                     .quality_for_cell(identities)
                     .expect("current star quality")
                     .resolved_metric
             },
-            geometry::SmoothingObjective::for_policy(policy, state.quality_options()),
-            cancellation,
-        )?;
+            objective,
+        ));
+        eligible.push((identity, index));
+    }
+    let mut searched = if runmat_cpu_execution::current_threads() > 1 {
+        runmat_cpu_execution::ordered_map(&snapshots, |snapshot| {
+            Some(snapshot.search(cancellation))
+        })
+    } else {
+        snapshots.iter().map(|_| None).collect()
+    };
+    for (position, (identity, index)) in eligible.into_iter().enumerate() {
+        let start = state.topology().node(index).coordinates_m.canonical_value();
+        let mut coordinates = match searched[position].take() {
+            Some(search) => search,
+            None => snapshots[position].search(cancellation),
+        }?;
         let targets = [
             sliver_height_target(
                 state.topology(),
@@ -175,6 +199,9 @@ fn point_candidates<'ctx>(
             }
             WorkingSeed::retain_better(&mut best, candidate, policy);
         }
+    }
+    if let Some(failure) = absent {
+        return Err(failure);
     }
     Ok(PointSearch::Searched(best, rejection_counts))
 }
