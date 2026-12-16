@@ -180,7 +180,10 @@ fn superclasses_handles_known_runtime_leaf_classes_without_registry_metadata() {
     .is_empty());
     assert!(call(Value::HandleObject(HandleRef {
         class_name: runmat_types::standard::HANDLE.into(),
-        target: runmat_gc::gc_allocate(Value::Num(0.0)).expect("gc allocation"),
+        target: runmat_gc::gc_allocate(Value::Object(ObjectInstance::new(
+            runmat_types::standard::HANDLE
+        )))
+        .expect("gc allocation"),
         valid: true,
     }))
     .is_empty());
