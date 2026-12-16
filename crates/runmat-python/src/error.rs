@@ -13,6 +13,9 @@ pub struct PythonError {
     pub message: String,
     pub traceback: Vec<PythonFrame>,
     pub formatted_traceback: String,
+    /// Captured from CPython, including exceptions without a traceback.
+    #[serde(default)]
+    pub from_interpreter: bool,
     pub cause: Option<Box<PythonError>>,
 }
 
@@ -23,6 +26,7 @@ impl PythonError {
             message: message.into(),
             traceback: Vec::new(),
             formatted_traceback: String::new(),
+            from_interpreter: false,
             cause: None,
         }
     }

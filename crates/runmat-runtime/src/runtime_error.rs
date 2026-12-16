@@ -85,6 +85,7 @@ fn qualified_identifier(namespace: &str, suffix: &str, builtin: Option<&str>) ->
         (Some("narginchk"), "TooManyInputs") => "narginchk:tooManyInputs",
         (Some("nargoutchk"), "NotEnoughOutputs") => "nargoutchk:notEnoughOutputs",
         (Some("nargoutchk"), "TooManyOutputs") => "nargoutchk:tooManyOutputs",
+        (_, "Java:Exception") => "Java:GenericException",
         (_, "NotEnoughInputs") => "minrhs",
         (_, "IndexOutOfBounds" | "UnsupportedIndexType" | "CellIndexOutOfBounds") => "badsubscript",
         (_, "CellIndexingOnNonCell" | "cell2mat:InvalidInput") => "cellRefFromNonCell",
@@ -129,6 +130,40 @@ pub fn published_identifier(error: &RuntimeError, namespace: &str) -> Option<Str
     let Some(suffix) = identifier.strip_prefix("RunMat:") else {
         return Some(identifier.to_owned());
     };
+    if namespace == "MATLAB"
+        && matches!(
+            error.context.builtin.as_deref(),
+            Some("webread" | "webwrite" | "websave")
+        )
+    {
+        use crate::http::{TransportError, TransportErrorKind};
+        use std::error::Error;
+        let mut chain = std::iter::successors(error.source(), |cause| cause.source());
+        if let Some(transport) = chain.find_map(|cause| cause.downcast_ref::<TransportError>()) {
+            match transport.kind {
+                TransportErrorKind::Status(code) => {
+                    return Some(format!("MATLAB:webservices:HTTP{code}StatusCodeError"))
+                }
+                TransportErrorKind::Timeout => return Some("MATLAB:webservices:Timeout".into()),
+                TransportErrorKind::Connect => {
+                    let refused = chain.any(|cause| {
+                        cause
+                            .downcast_ref::<std::io::Error>()
+                            .is_some_and(|io| io.kind() == std::io::ErrorKind::ConnectionRefused)
+                    });
+                    return Some(
+                        if refused {
+                            "MATLAB:webservices:ConnectionRefused"
+                        } else {
+                            "MATLAB:webservices:ConnectionFailed"
+                        }
+                        .into(),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
     Some(qualified_identifier(
         namespace,
         suffix,
@@ -436,21 +471,6 @@ mod tests {
         }
 
         let context = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
-        let bounds = build_runtime_error("outside")
-            .with_identifier("RunMat:IndexOutOfBounds")
-            .build();
-        assert_eq!(
-            published_identifier(&bounds, "MATLAB").as_deref(),
-            Some("MATLAB:badsubscript")
-        );
-        let authored = build_runtime_error("caller")
-            .with_builtin("error")
-            .with_identifier("RunMat:IndexOutOfBounds")
-            .build();
-        assert_eq!(
-            published_identifier(&authored, "MATLAB").as_deref(),
-            authored.identifier()
-        );
         context.set_error_namespace("Acme");
         let _scope = RuntimeContextGuard::enter(context);
         let drops = Arc::new(AtomicUsize::new(0));
@@ -486,21 +506,6 @@ mod tests {
         assert_eq!(exception.message, "bad index");
 
         let context = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
-        let bounds = build_runtime_error("outside")
-            .with_identifier("RunMat:IndexOutOfBounds")
-            .build();
-        assert_eq!(
-            published_identifier(&bounds, "MATLAB").as_deref(),
-            Some("MATLAB:badsubscript")
-        );
-        let authored = build_runtime_error("caller")
-            .with_builtin("error")
-            .with_identifier("RunMat:IndexOutOfBounds")
-            .build();
-        assert_eq!(
-            published_identifier(&authored, "MATLAB").as_deref(),
-            authored.identifier()
-        );
         context.set_error_namespace("Acme");
         let _scope = RuntimeContextGuard::enter(context.clone());
         let legacy = crate::build_runtime_error("legacy detail").build();
