@@ -913,7 +913,20 @@ fn unary_minus_with_power() {
 
 #[test]
 fn parse_simple_matrix() {
-    parse(r#"if true, [1 2]+1; end; y=x([1 end]); a={"x" ~flag}; b={@(x)x{2} ["a"]};"#).unwrap();
+    let cells = parse(r#"if true, [1 2]+1; end; y=x([1 end]); a={"x" ~flag}; b={@(x)x{2} ["a"]};"#)
+        .unwrap();
+    let [.., Stmt::Assign(_, Expr::Cell(first, _), _, _), Stmt::Assign(_, Expr::Cell(second, _), _, _)] =
+        cells.body.as_slice()
+    else {
+        panic!("expected two cell assignments");
+    };
+    assert!(matches!(
+        first[0].as_slice(),
+        [Expr::String(..), Expr::Unary(_, _, _)]
+    ));
+    assert!(
+        matches!(second[0].as_slice(), [Expr::AnonFunc { body, .. }, Expr::Tensor(..)] if matches!(body.as_ref(), Expr::IndexCell(..)))
+    );
     let program = parse("[1,2;3,4]").unwrap();
     assert_program_eq(
         program,
@@ -1215,7 +1228,11 @@ fn parse_for_loop() {
 
 #[test]
 fn parse_function_definition() {
-    parse("function [] = f()\n[a,b,] = deal(1,2);").unwrap();
+    let empty = parse("function [] = f()\n[a,b,] = deal(1,2);").unwrap();
+    assert!(
+        matches!(&empty.body[0], Stmt::Function { outputs, body, .. }
+        if outputs.is_empty() && matches!(&body[0], Stmt::MultiAssign(targets, _, _, _) if targets.len() == 2))
+    );
     assert!(parse("function f(); function g(); end").is_err());
     let program = parse("function y=add(x); y=x+1; end").unwrap();
     assert_program_eq(
