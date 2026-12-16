@@ -763,20 +763,21 @@ pub(crate) fn construction_classes(
             return Ok(None);
         }
         let branch = object_literal::construction_lineage(name, lookup)?;
-        // A dynamically selected subclass can join a parent admitted in
-        // another unit. Check the effective methods after joining the lineage.
-        for class in &branch.ordered {
-            let Some(definition) = lookup(class) else {
-                continue;
-            };
-            for (method, declaration) in &definition.methods {
-                if declaration.is_abstract
-                    && branch
-                        .ordered
-                        .iter()
-                        .find_map(|candidate| lookup(candidate)?.methods.get(method))
-                        .is_some_and(|effective| effective.is_abstract)
-                {
+        // Companion registration may include classes the script never constructs.
+        // Resolve inherited obligations at the constructor call so try/catch
+        // observes the error there, including for separately admitted parents.
+        for class in &branch.initialization {
+            for (method, declaration) in &class.methods {
+                if !declaration.is_abstract {
+                    continue;
+                }
+                let effective = lineage::method(name, method, lookup, true).map_err(|()| {
+                    crate::runtime_error::semantic_error(
+                        "ClassMemberAmbiguous",
+                        format!("Class '{name}' has conflicting implementations of '{method}'."),
+                    )
+                })?;
+                if effective.is_none_or(|(_, implementation)| implementation.is_abstract) {
                     return Err(crate::runtime_error::semantic_error(
                         "AbstractMethodMissing",
                         format!("Class '{name}' must implement abstract method '{method}'."),

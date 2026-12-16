@@ -4226,8 +4226,22 @@ end
     )
     .expect("write class source");
     std::fs::write(
+        tmp.path().join("D.m"),
+        r#"
+classdef D < A
+  methods
+    function [a,b] = f(~,x)
+      a=x; b=x+1;
+    end
+  end
+end
+"#,
+    )
+    .expect("write complete subclass");
+    std::fs::write(
         tmp.path().join("main.m"),
-        "try, b = B(); id = 'BAD'; catch e, id = e.identifier; msg = e.message; end;",
+        "d=D(); [a,b]=d.f(8); assert(a==8 && b==9);
+         id='BAD'; try, bad=B(); catch e, id=e.identifier; end;",
     )
     .expect("write script source");
 
@@ -4236,21 +4250,13 @@ end
     let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
         .expect("execute script");
 
-    assert!(
-        !outcome_has_named_upsert(&outcome, "id", &runmat_value::Value::String("BAD".into())),
-        "concrete subclass missing abstract method should fail"
-    );
-    assert!(
-        outcome_has_named_upsert(
-            &outcome,
-            "id",
-            &runmat_value::Value::String("RunMat:AbstractMethodMissing".into())
-        ) || outcome
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == "RunMat:AbstractMethodMissing"),
-        "abstract contract failure should surface RunMat:AbstractMethodMissing"
-    );
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "id",
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
+            "RunMat:AbstractMethodMissing"
+        ))
+    ), "the constructor error must be catchable after the valid call");
 }
 
 #[test]
