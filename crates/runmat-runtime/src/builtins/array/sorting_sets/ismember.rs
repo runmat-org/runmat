@@ -381,38 +381,9 @@ fn text_set(value: Value) -> crate::BuiltinResult<StringArray> {
             "ismember: text inputs must be cell arrays of character vectors, string arrays or character vectors",
         )
     };
-    let character_vector = |chars: &CharArray| -> crate::BuiltinResult<StringElement> {
-        if chars.data().is_empty() {
-            return Ok(StringElement::from(""));
-        }
-        match chars.try_row_string() {
-            Ok(Some(text)) => Ok(StringElement::from(text)),
-            Ok(None) => Err(not_text()),
-            Err(error) => Err(ismember_internal_error(format!("ismember: {error}"))),
-        }
-    };
-    match value {
-        Value::StringArray(strings) => Ok(strings),
-        Value::String(text) => StringArray::from_elements_unbounded(vec![text], vec![1, 1])
-            .map_err(|e| ismember_internal_error(format!("ismember: {e}"))),
-        Value::CharArray(chars) => {
-            let text = character_vector(&chars)?;
-            StringArray::from_elements_unbounded(vec![text], vec![1, 1])
-                .map_err(|e| ismember_internal_error(format!("ismember: {e}")))
-        }
-        Value::Cell(cells) => {
-            let texts = cells
-                .iter_column_major()
-                .map(|element| match element {
-                    Value::CharArray(chars) => character_vector(chars),
-                    _ => Err(not_text()),
-                })
-                .collect::<crate::BuiltinResult<Vec<_>>>()?;
-            StringArray::from_elements_unbounded(texts, cells.shape().to_vec())
-                .map_err(|e| ismember_internal_error(format!("ismember: {e}")))
-        }
-        _ => Err(not_text()),
-    }
+    super::support::text_set(value, not_text, |e| {
+        ismember_internal_error(format!("ismember: {e}"))
+    })
 }
 
 fn ismember_numeric_tensors(

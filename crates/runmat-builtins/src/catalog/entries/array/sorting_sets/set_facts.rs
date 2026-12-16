@@ -151,8 +151,34 @@ pub(super) fn finish_binary(
     count(request, 2, &mut diagnostics);
     let a = argument(request, 0);
     let b = argument(request, 1);
-    accepted_data(&a, true, false, &mut diagnostics, 0);
-    accepted_data(&b, true, false, &mut diagnostics, 1);
+    let cell_text = matches!(class, ResultClass::Left)
+        && (matches!(a.kind, ValueKindFact::Cell(_)) || matches!(b.kind, ValueKindFact::Cell(_)));
+    if cell_text {
+        for (index, v) in [&a, &b].into_iter().enumerate() {
+            let valid = match &v.kind {
+                ValueKindFact::Cell(c) => {
+                    matches!(
+                        c.element.kind,
+                        ValueKindFact::Character | ValueKindFact::Unknown
+                    ) && c.elements.iter().all(|e| {
+                        matches!(e.kind, ValueKindFact::Character | ValueKindFact::Unknown)
+                    })
+                }
+                ValueKindFact::String | ValueKindFact::Unknown => true,
+                _ => false,
+            };
+            if !valid || rows == RecordMode::Rows {
+                diagnostics.push(argument_error(
+                    "RM-SETDIFF-CELL",
+                    "expected character vectors in cells or string arrays without rows",
+                    index,
+                ));
+            }
+        }
+    } else {
+        accepted_data(&a, true, false, &mut diagnostics, 0);
+        accepted_data(&b, true, false, &mut diagnostics, 1);
+    }
     if rows == RecordMode::Rows {
         row_compatibility(&a, &b, &mut diagnostics);
     }
@@ -160,6 +186,15 @@ pub(super) fn finish_binary(
     let mut values = ValueFact::proven(
         match class {
             ResultClass::Common => binary_kind(&a, &b),
+            ResultClass::Left if cell_text => match (&a.kind, &b.kind) {
+                (ValueKindFact::Cell(c), ValueKindFact::Cell(_)) => ValueKindFact::Cell(CellFact {
+                    element: c.element.clone(),
+                    elements: vec![],
+                    elements_complete: false,
+                }),
+                (ValueKindFact::String, _) | (_, ValueKindFact::String) => ValueKindFact::String,
+                _ => ValueKindFact::Unknown,
+            },
             ResultClass::Left => a.kind.clone(),
         },
         output_shape(&a, Some(&b), rows, shape),
