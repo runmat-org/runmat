@@ -167,6 +167,15 @@ impl ObjectArray {
         Self::new(class_name, Vec::new(), shape)
     }
 
+    /// A slice keeps its declared array class even when it only contains a
+    /// single concrete subclass. Never infer the array's methods from that leaf.
+    pub fn has_subclass_elements(&self) -> bool {
+        self.builtin_family_for_projection().is_none()
+            && self.data().iter().any(
+                |item| matches!(item,Value::Object(obj) if obj.class_name()!=self.class_name()),
+            )
+    }
+
     pub fn class_name(&self) -> &ClassIdentity {
         self.class_name.as_identity()
     }
