@@ -42,6 +42,26 @@ fn admit(
         return Err(crate::object::protocol::deferred_tall_member_error());
     }
     let selected = crate::class_registry::checked_receiver_projection(obj)?;
+    // Solver options are value objects. Only slots supplied by the
+    // constructor can be changed, and Solver identifies their fixed class.
+    if selected.is_none()
+        && crate::builtins::math::optim::optimoptions::is_solver_options_class(obj)
+    {
+        if field == "Solver" {
+            return Err(mex(IDENT_PROPERTY_READ_ONLY, "Solver is read-only"));
+        }
+        return if obj.property(field).is_some() {
+            Ok(Store::Stored)
+        } else {
+            Err(mex(
+                "noSuchMethodOrField",
+                &format!(
+                    "Undefined property '{field}' for class {}",
+                    obj.class_name()
+                ),
+            ))
+        };
+    }
     let property = match &selected {
         Some(projection) => projection.receiver_property(obj.class_name(), &field.into()),
         None => crate::class_registry::lookup_value_receiver_property(obj, &field.into()),

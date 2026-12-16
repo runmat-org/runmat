@@ -745,15 +745,41 @@ fn shared_array_method(
         }
         if let Some(previous) = &selected {
             let same_body = previous.method(name).is_some_and(|prior| {
-                if prior == entry { return true; }
-                // Sibling constructors retain different dependency graphs.
-                // Require the same sealed declaration and its exact live
-                // definition lease, never a match on function number alone.
-                if prior.declaration != entry.declaration { return false; }
+                if prior == entry {
+                    return true;
+                }
+                // Sibling constructors may retain different dependency graphs.
+                // Require the same sealed declaration and a live issuer with
+                // the same definition lease or exact immutable export origin.
+                if prior.declaration != entry.declaration {
+                    return false;
+                }
+                let (Some(left), Some(right)) = (&prior.binding, &entry.binding) else {
+                    return false;
+                };
                 use runmat_value::BoundFunctionAuthority::Local;
-                matches!((prior.binding.as_ref().map(|b| &b.authority), entry.binding.as_ref().map(|b| &b.authority)),
-                    (Some(Local { issuer: left, definition: a, .. }), Some(Local { issuer: right, definition: b, .. }))
-                        if left.ptr_eq(right) && left.strong_count() > 0 && a == b)
+                let (
+                    Local {
+                        issuer: a,
+                        definition: first,
+                        ..
+                    },
+                    Local {
+                        issuer: b,
+                        definition: second,
+                        ..
+                    },
+                ) = (&left.authority, &right.authority)
+                else {
+                    return false;
+                };
+                a.ptr_eq(b)
+                    && a.strong_count() > 0
+                    && (first == second
+                        || left
+                            .authority
+                            .export_origin(a)
+                            .is_some_and(|origin| right.authority.export_origin(b) == Some(origin)))
             });
             if !same_body {
                 return Err(semantic_error(

@@ -116,6 +116,10 @@ fn is_options(value: &Value) -> bool {
     let Value::Object(object) = value else {
         return false;
     };
+    is_solver_options_class(object)
+}
+
+pub(crate) fn is_solver_options_class(object: &runmat_value::ObjectInstance) -> bool {
     let identity = object.class_name().display_name();
     identity
         .strip_prefix("optim.options.")
