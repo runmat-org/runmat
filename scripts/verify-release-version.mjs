@@ -16,7 +16,7 @@ if (!expected || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(expected)) {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const licensePins = {
   "LICENSE.md": "f923b86930cc30ee506959d2e026ae4cef0b29f74c00947540dd80f28e4eae51",
-  "FREE-USE.md": "0ce48a3efdb6408518cafb1749bcf7a04ff8b07439c254ec7f04aa46768012f6",
+  "FREE-USE.md": "7a805ba0abf2438ed5805cb6a05e87c92fd082b328db26dbcecd1ae298df417f",
 };
 for (const [name, expectedHash] of Object.entries(licensePins)) {
   const filename = path.join(root, name), stat = fs.lstatSync(filename);
