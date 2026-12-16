@@ -132,6 +132,12 @@ struct LowerFunctionSpec<'a> {
     enclosing_class: Option<ClassId>,
 }
 
+#[derive(Default)]
+struct FolderMethods<'a> {
+    declared: HashMap<Span, (&'a AstStmt, ModuleId)>,
+    implicit: Vec<(&'a AstStmt, ModuleId)>,
+}
+
 pub fn lower(prog: &AstProgram, context: &LoweringContext<'_>) -> Result<LoweringResult, HirError> {
     let (assembly, hir_index) = LoweringCtx::lower_program(prog, context)?;
     Ok(LoweringResult {
@@ -387,7 +393,9 @@ impl LoweringCtx {
                 return Err(HirError::new("Invalid class folder method binding"));
             };
             let leaf = qualified.rsplit('.').next().unwrap_or(qualified);
-            let linked = linked_classes.entry(class).or_insert_with(HashMap::new);
+            let linked = linked_classes
+                .entry(class)
+                .or_insert_with(FolderMethods::default);
             for member in members {
                 let runmat_parser::ClassMember::Methods {
                     attributes, body, ..
@@ -431,6 +439,7 @@ impl LoweringCtx {
                         .with_span(decl.span()));
                     }
                     if linked
+                        .declared
                         .insert(decl.span(), (file, module_for(method)))
                         .is_some()
                     {
@@ -443,6 +452,13 @@ impl LoweringCtx {
                     ctx.assembly.modules[module_for(method).0].source_unit =
                         SourceUnitKind::ClassFolderMethodFile;
                 }
+            }
+            // Methods without prototypes in the class file have default
+            // attributes. Their bodies still belong to their own source file.
+            if bound_methods.insert(method) {
+                linked.implicit.push((file, module_for(method)));
+                ctx.assembly.modules[module_for(method).0].source_unit =
+                    SourceUnitKind::ClassFolderMethodFile;
             }
         }
 
@@ -1657,7 +1673,7 @@ impl LoweringCtx {
         super_class: Option<&str>,
         direct_superclasses: Option<&runmat_parser::ClassParentSyntax>,
         members: &[runmat_parser::ClassMember],
-        linked: Option<&HashMap<Span, (&AstStmt, ModuleId)>>,
+        linked: Option<&FolderMethods<'_>>,
         span: Span,
     ) -> Result<HirClass, HirError> {
         if super_class.is_some_and(|sup| sup == name)
@@ -1764,7 +1780,20 @@ impl LoweringCtx {
 
         let mut validated =
             arguments::property_setters(members, matches!(kind, ClassKind::Handle))?;
-        for member in members.iter().chain(&validated.implicit) {
+        let implicit_group = runmat_parser::ClassMember::Methods {
+            attributes: Vec::new(),
+            body: Vec::new(),
+            span,
+        };
+        let extra = linked
+            .filter(|files| !files.implicit.is_empty())
+            .map(|files| (&implicit_group, files.implicit.as_slice()));
+        for (member, extra_files) in members
+            .iter()
+            .chain(&validated.implicit)
+            .map(|member| (member, &[][..]))
+            .chain(extra)
+        {
             match member {
                 runmat_parser::ClassMember::Properties {
                     attributes, names, ..
@@ -1814,8 +1843,15 @@ impl LoweringCtx {
                         .iter()
                         .any(|attr| attr.name.eq_ignore_ascii_case("Static"));
                     let method_attributes = method_attributes(name, attributes)?;
-                    for stmt in body {
-                        let separate = linked.and_then(|table| table.get(&stmt.span())).copied();
+                    let declared = body.iter().map(|stmt| {
+                        let separate = linked
+                            .and_then(|table| table.declared.get(&stmt.span()))
+                            .copied();
+                        (stmt, separate)
+                    });
+                    for (stmt, separate) in
+                        declared.chain(extra_files.iter().map(|&file| (file.0, Some(file))))
+                    {
                         let (implementation, module) = separate.unwrap_or((stmt, self.module));
                         if let AstStmt::Function {
                             name: method_name,

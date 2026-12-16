@@ -882,12 +882,17 @@ async fn compose_frozen_source_view_async(
             }
             continue;
         }
-        let program = runmat_parser::parse_with_profile(&contents, profile).map_err(|error| {
-            format!(
-                "failed to parse graph-declared source {}: {error}",
-                file_path.display()
-            )
-        })?;
+        let mut program =
+            runmat_parser::parse_with_profile(&contents, profile).map_err(|error| {
+                format!(
+                    "failed to parse graph-declared source {}: {error}",
+                    file_path.display()
+                )
+            })?;
+        runmat_static_analysis::project::composition::normalize_class_constructor(
+            &file_path,
+            &mut program.body,
+        );
         let is_class_source = is_class_source_body(&program.body);
         let is_function_source = is_function_source_body(&program.body);
         if !is_class_source && !is_function_source {
@@ -1078,7 +1083,7 @@ async fn compose_loose_project_async(
             }
         };
         queue.observe(&contents);
-        let program = match runmat_parser::parse_with_profile(&contents, profile) {
+        let mut program = match runmat_parser::parse_with_profile(&contents, profile) {
             Ok(program) => program,
             Err(error) => {
                 let (line, column) = runmat_static_analysis::project::check_report::source_position(
@@ -1090,6 +1095,10 @@ async fn compose_loose_project_async(
                 continue;
             }
         };
+        runmat_static_analysis::project::composition::normalize_class_constructor(
+            &path,
+            &mut program.body,
+        );
         let is_class_source = is_class_source_body(&program.body);
         let is_function_source = is_function_source_body(&program.body);
         if !is_class_source && !is_function_source {
