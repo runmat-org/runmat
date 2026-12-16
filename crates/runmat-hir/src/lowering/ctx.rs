@@ -425,7 +425,7 @@ impl LoweringCtx {
                     if called != leaf {
                         continue;
                     }
-                    if inputs.len() != args.len()
+                    if inputs.signature.len() != args.len()
                         || outputs.len() != nout
                         || !args.iter().all(|arg| matches!(arg, AstExpr::Ident(..)))
                     {
