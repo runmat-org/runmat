@@ -10,7 +10,7 @@ const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
         label: "Constraint class, expected-value retention, and argument validation",
         location: "crates/runmat-runtime/src/builtins/testing/constraints.rs tests",
     }],
-    notes: &["No editable legacy JSON sidecars exist for these three identities."],
+    notes: &[],
 };
 
 const IS_EQUAL_TO_EXAMPLES: &[BuiltinExample] = &[
@@ -149,4 +149,63 @@ pub(super) const IS_FALSE: BuiltinDocumentation = BuiltinDocumentation {
     evidence: EVIDENCE,
     introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const IS_FINITE: BuiltinDocumentation = BuiltinDocumentation {
+ title:Some("matlab.unittest.constraints.IsFinite"),slug:Some("matlab.unittest.constraints.IsFinite"),
+ summary:"Require every element of a numeric array to be finite.",
+ description:"An array containing NaN or either infinity fails this constraint.",
+ keywords:&["test","constraint","IsFinite"],
+ sections:&[BuiltinDocumentationSection{heading:"Comparison",paragraphs:&["Require every element of a numeric array to be finite."]}],
+ examples:&[BuiltinExample{
+ id:"is-finite",title:"Create a IsFinite constraint",
+ program:"constraint = matlab.unittest.constraints.IsFinite();",
+ verification:BuiltinExampleVerification::Assertions{source:"assert(isa(constraint, 'matlab.unittest.constraints.IsFinite'));"},
+ display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Portable,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,
+ }],
+ links:&[BuiltinDocumentationLink{label:"MATLAB IsFinite class",target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.constraints.isfinite-class.html")}],
+ ..IS_TRUE
+};
+
+pub(super) const IS_OF_CLASS: BuiltinDocumentation = BuiltinDocumentation {
+ title:Some("matlab.unittest.constraints.IsOfClass"),slug:Some("matlab.unittest.constraints.IsOfClass"),
+ summary:"Match the exact class of a value. Instances of subclasses fail this comparison.",
+ description:"Supply a character vector, string scalar or class reference. The Class property stores the name.",
+ keywords:&["test","constraint","IsOfClass"],
+ sections:&[BuiltinDocumentationSection{heading:"Comparison",paragraphs:&["Match the exact class of a value. Instances of subclasses fail this comparison."]}],
+ examples:&[BuiltinExample{
+ id:"is-of-class",title:"Create a IsOfClass constraint",
+ program:"constraint = matlab.unittest.constraints.IsOfClass('double');",
+ verification:BuiltinExampleVerification::Assertions{source:"assert(isa(constraint, 'matlab.unittest.constraints.IsOfClass'));"},
+ display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Portable,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,
+ }],
+ links:&[BuiltinDocumentationLink{label:"MATLAB IsOfClass class",target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.constraints.isofclass-class.html")}],
+ ..IS_TRUE
+};
+
+pub(super) const HAS_FIELD: BuiltinDocumentation = BuiltinDocumentation {
+ title:Some("matlab.unittest.constraints.HasField"),slug:Some("matlab.unittest.constraints.HasField"),
+ summary:"Check whether a structure array declares a field with the specified name.",
+ description:"Supply a string scalar or character vector. The Field property stores the name.",
+ keywords:&["test","constraint","HasField"],
+ sections:&[BuiltinDocumentationSection{heading:"Comparison",paragraphs:&["Check whether a structure array declares a field with the specified name."]}],
+ examples:&[BuiltinExample{
+ id:"has-field",title:"Create a HasField constraint",
+ program:"constraint = matlab.unittest.constraints.HasField('name');",
+ verification:BuiltinExampleVerification::Assertions{source:"assert(isa(constraint, 'matlab.unittest.constraints.HasField'));"},
+ display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Portable,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,
+ }],
+ links:&[BuiltinDocumentationLink{label:"MATLAB HasField class",target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.constraints.hasfield-class.html")}],
+ ..IS_TRUE
+};
+
+pub(super) const EVENTUALLY:BuiltinDocumentation=BuiltinDocumentation{
+ title:Some("matlab.unittest.constraints.Eventually"),slug:Some("matlab.unittest.constraints.Eventually"),
+ summary:"Poll a function handle until its result satisfies a constraint or the timeout expires.",
+ description:"Pass a zero-argument function handle as the actual value to `verifyThat`. The constraint stores the last result in `FinalReturnValue`.",
+ keywords:&["test","constraint","Eventually"],
+ sections:&[BuiltinDocumentationSection{heading:"Timeout",paragraphs:&["The default timeout is 20 seconds. Set WithTimeoutOf to zero to evaluate the function once."]}],
+ examples:&[BuiltinExample{id:"poll",title:"Set a one-second timeout",program:"c = matlab.unittest.constraints.Eventually(matlab.unittest.constraints.IsTrue(), 'WithTimeoutOf', 1);", verification:BuiltinExampleVerification::Assertions{source:"assert(c.Timeout == 1);"},display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Portable,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE}],
+ links:&[BuiltinDocumentationLink{label:"MATLAB Eventually class",target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.constraints.eventually-class.html")}],
+ ..IS_TRUE
 };

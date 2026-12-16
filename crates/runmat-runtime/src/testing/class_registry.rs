@@ -92,6 +92,26 @@ pub fn ensure_testing_classes() {
                 &[],
             );
         }
+        register_plain_class(
+            runmat_types::standard::UNIT_TEST_IS_FINITE.display_name(),
+            Some(runmat_types::standard::UNIT_TEST_CONSTRAINT.display_name()),
+            &[],
+        );
+        register_plain_class(
+            runmat_types::standard::UNIT_TEST_IS_OF_CLASS.display_name(),
+            Some(runmat_types::standard::UNIT_TEST_CONSTRAINT.display_name()),
+            &["Class"],
+        );
+        register_plain_class(
+            runmat_types::standard::UNIT_TEST_HAS_FIELD.display_name(),
+            Some(runmat_types::standard::UNIT_TEST_CONSTRAINT.display_name()),
+            &["Field"],
+        );
+        register_plain_class(
+            runmat_types::standard::UNIT_TEST_EVENTUALLY.display_name(),
+            Some(runmat_types::standard::UNIT_TEST_CONSTRAINT.display_name()),
+            &["Timeout", "FinalReturnValue"],
+        );
         register_selectors();
         register_plain_class(
             "matlab.unittest.plugins.TestRunnerPlugin",

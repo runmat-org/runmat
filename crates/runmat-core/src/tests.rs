@@ -11020,6 +11020,12 @@ function testBeta(testCase)
   assert(contains(path(), 'prebuilt-parent-path'));
   rmpath('prebuilt-parent-path');
   assert(~contains(path(), 'prebuilt-parent-path'));
+  testCase.verifyThat([1 2], matlab.unittest.constraints.IsFinite());
+  testCase.verifyThat(1, matlab.unittest.constraints.IsOfClass("double"));
+  testCase.verifyThat(struct('count',1), matlab.unittest.constraints.HasField('count'));
+  check = matlab.unittest.constraints.Eventually(matlab.unittest.constraints.IsEqualTo(7), 'WithTimeoutOf', 0);
+  testCase.verifyThat(@() 7, check);
+  testCase.verifyEqual(check.FinalReturnValue, 7);
   testCase.verifyTrue(true);
 end
 

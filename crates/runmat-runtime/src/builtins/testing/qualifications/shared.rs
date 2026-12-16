@@ -296,6 +296,49 @@ pub async fn qualify_that(
     diagnostic_args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     validate_receiver(builtin, &receiver)?;
+    let (passed, label) = match &constraint {
+        Value::HandleObject(handle)
+            if handle
+                .class_name
+                .as_identity()
+                .is(runmat_types::standard::UNIT_TEST_EVENTUALLY) =>
+        {
+            (
+                poll_constraint(builtin, handle, &actual).await?,
+                runmat_types::standard::UNIT_TEST_EVENTUALLY
+                    .display_name()
+                    .to_owned(),
+            )
+        }
+        Value::Object(obj) => (
+            satisfies(builtin, &actual, &constraint).await?,
+            obj.class_name().display_name().to_owned(),
+        ),
+        _ => {
+            return Err(build_runtime_error("Expected a test constraint")
+                .with_identifier("RunMat:Testing:InvalidConstraint")
+                .build())
+        }
+    };
+    finish_qualification(
+        builtin,
+        qualification,
+        passed,
+        format!("{builtin} {} for {}", outcome(passed), label),
+        diagnostic_args,
+        vec![DiagnosticDetail {
+            label: "Actual".into(),
+            value: bounded_value(&actual),
+        }],
+    )
+    .await
+}
+
+async fn satisfies(
+    builtin: &'static str,
+    actual: &Value,
+    constraint: &Value,
+) -> BuiltinResult<bool> {
     let Value::Object(constraint) = constraint else {
         return Err(build_runtime_error(format!(
             "{builtin}: expected a matlab.unittest.constraints.Constraint"
@@ -316,24 +359,50 @@ pub async fn qualify_that(
         .with_builtin(builtin)
         .build());
     }
+    let name = |field: &str| {
+        constraint
+            .property(field)
+            .and_then(crate::builtins::common::validation::value_text_scalar_string)
+    };
     let passed = if constraint
+        .class_name()
+        .is(runmat_types::standard::UNIT_TEST_IS_FINITE)
+    {
+        crate::builtins::common::validation::value_is_finite_async(actual).await?
+    } else if constraint
+        .class_name()
+        .is(runmat_types::standard::UNIT_TEST_IS_OF_CLASS)
+    {
+        name("Class").is_some_and(|expected| {
+            expected == crate::builtins::introspection::class_identity::class_name_for_value(actual)
+        })
+    } else if constraint
+        .class_name()
+        .is(runmat_types::standard::UNIT_TEST_HAS_FIELD)
+    {
+        name("Field").is_some_and(|field| match actual {
+            Value::Struct(s) => s.fields.get(field.as_str()).is_some(),
+            Value::StructArray(a) => a.field_names().any(|n| n == field.as_str()),
+            _ => false,
+        })
+    } else if constraint
         .class_name()
         .is(runmat_types::standard::UNIT_TEST_IS_EQUAL_TO)
     {
         constraint
             .properties()
             .get("Expected")
-            .is_some_and(|expected| crate::testing::constraint_values_equal(&actual, expected))
+            .is_some_and(|expected| crate::testing::constraint_values_equal(actual, expected))
     } else if constraint
         .class_name()
         .is(runmat_types::standard::UNIT_TEST_IS_TRUE)
     {
-        logical_scalar(&actual) == Some(true)
+        logical_scalar(actual) == Some(true)
     } else if constraint
         .class_name()
         .is(runmat_types::standard::UNIT_TEST_IS_FALSE)
     {
-        logical_scalar(&actual) == Some(false)
+        logical_scalar(actual) == Some(false)
     } else {
         return Err(build_runtime_error(format!(
             "{builtin}: constraint '{}' requires an unsupported custom satisfaction hook",
@@ -343,22 +412,93 @@ pub async fn qualify_that(
         .with_builtin(builtin)
         .build());
     };
-    finish_qualification(
-        builtin,
-        qualification,
-        passed,
-        format!(
-            "{builtin} {} for {}",
-            outcome(passed),
-            constraint.class_name()
-        ),
-        diagnostic_args,
-        vec![DiagnosticDetail {
-            label: "Actual".into(),
-            value: bounded_value(&actual),
-        }],
+    Ok(passed)
+}
+
+async fn poll_constraint(
+    builtin: &'static str,
+    handle: &runmat_value::HandleRef,
+    actual: &Value,
+) -> BuiltinResult<bool> {
+    use std::time::Duration;
+    let invalid = || {
+        build_runtime_error("Invalid Eventually constraint")
+            .with_identifier("RunMat:Testing:InvalidConstraint")
+            .build()
+    };
+    if !crate::is_handle_valid(handle) {
+        return Err(invalid());
+    }
+    if !actual.is_function_handle() {
+        return Ok(false);
+    }
+    let runtime = crate::context::legacy::active().ok_or_else(invalid)?;
+    let Value::Object(obj) = runmat_gc::gc_clone_value(&handle.target).map_err(|_| invalid())?
+    else {
+        return Err(invalid());
+    };
+    let expected = obj.property("Constraint").ok_or_else(invalid)?;
+    let timeout = Duration::try_from_secs_f64(
+        obj.property("Timeout")
+            .and_then(numeric_scalar)
+            .ok_or_else(invalid)?,
     )
-    .await
+    .map_err(|_| invalid())?;
+    let timing = runtime.service_ports().timing()?.clone();
+    let start = timing.monotonic_elapsed();
+    loop {
+        let target = crate::execution::RootedValue::in_context(actual.clone(), &runtime)?;
+        let arguments = crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime))?;
+        let value = Box::pin(crate::call::feval::invoke_rooted_target(
+            Some(&runtime),
+            target,
+            arguments,
+            1,
+            None,
+        ))
+        .await?
+        .try_into_single()?;
+        let passed = satisfies(builtin, value.value(), expected).await?;
+        let remaining = timeout.saturating_sub(timing.monotonic_elapsed().saturating_sub(start));
+        if passed || remaining.is_zero() {
+            runmat_gc::gc_with_value_mut(&handle.target, |target| -> BuiltinResult<()> {
+                let Value::Object(object) = target else {
+                    return Err(invalid());
+                };
+                runmat_gc::gc_record_handle_write(&handle.target, value.value());
+                crate::execution::object::replacement::replace_property(
+                    Some(&runtime),
+                    object,
+                    "FinalReturnValue",
+                    value.value().clone(),
+                    |message, source| {
+                        crate::context::host_allocation::host_allocation_runtime_error(
+                            Some(&runtime),
+                            "RunMat:Testing:InvalidConstraint",
+                            message,
+                            source,
+                        )
+                    },
+                    |_| invalid(),
+                )?;
+                Ok(())
+            })
+            .map_err(|_| invalid())??;
+            return Ok(passed);
+        }
+        #[cfg(feature = "plot-core")]
+        crate::builtins::plotting::drawnow::drawnow_builtin(
+            Some(runtime.clone()),
+            Some(0),
+            crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime))?,
+        )
+        .await?;
+        runtime
+            .cpu_cooperation()
+            .await_cancellable(timing.sleep(remaining.min(Duration::from_millis(10))))
+            .await
+            .map_err(crate::execution::ExecutionServiceError::into_runtime_error)??;
+    }
 }
 
 async fn finish_qualification(
