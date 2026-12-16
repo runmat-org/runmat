@@ -7,7 +7,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
             "The first argument must be scalar text: a string scalar or a character vector. Unlike `split`, `strsplit` does not accept string arrays, character matrices, or cell arrays of text.",
             "When you omit the delimiter, `strsplit` splits on MATLAB's default whitespace set (`' '`, `\\f`, `\\n`, `\\r`, `\\t`, `\\v`) and collapses consecutive delimiters.",
             "Explicit delimiters default to `'CollapseDelimiters', true`, so adjacent delimiters are grouped unless you opt out.",
-            "Set `'DelimiterType', 'RegularExpression'` to interpret delimiters as regex patterns. In `'Simple'` mode, delimiters are matched literally and special regex characters are escaped.",
+            "Set `'DelimiterType', 'RegularExpression'` to interpret delimiters as regex patterns. In `'Simple'` mode, control escapes such as `\\t` match their characters, and regex operators match literally.",
             "String input returns a row string array. Character-vector input returns a row cell array of text elements.",
             "Integer values have no text or option role and are not interpreted as delimiters or character codes.",
         ],
