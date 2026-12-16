@@ -74,6 +74,10 @@ pub(super) fn visit_from_metric_contexts(
                     context.tetrahedron_node_identities,
                     protected_facets,
                 ),
+                protected_faces: super::protected_face_mask(
+                    context.tetrahedron_node_identities,
+                    protected_facets,
+                ),
             },
             options,
         )?;

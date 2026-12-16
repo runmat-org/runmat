@@ -30,6 +30,7 @@ mod construction;
 mod quality_replay;
 mod representation;
 mod residency;
+pub(in crate::cdt) mod shape_report;
 pub use construction::{
     construct_delaunay_volume_mesh, construct_delaunay_volume_mesh_with_quality_observer,
 };
@@ -431,6 +432,17 @@ fn construct_component_mesh(
             execution,
         )
     })?;
+    let shape = shape_report::euclidean_shape_report(&optimized.topology);
+    tracing::info!(
+        tetrahedra = optimized.topology.tetrahedra.len(),
+        minimum_dihedral_degrees = shape.minimum_dihedral_degrees,
+        tetrahedra_below_2_degrees = shape.tetrahedra_below_2_degrees,
+        tetrahedra_below_5_degrees = shape.tetrahedra_below_5_degrees,
+        maximum_non_orthogonality_degrees = shape.maximum_non_orthogonality_degrees,
+        faces_over_60_degrees = shape.faces_over_60_degrees,
+        faces_over_70_degrees = shape.faces_over_70_degrees,
+        "volume mesh euclidean shape"
+    );
     Ok(DelaunayVolumeMesh {
         topology: optimized.topology,
         provenance: optimized.provenance,

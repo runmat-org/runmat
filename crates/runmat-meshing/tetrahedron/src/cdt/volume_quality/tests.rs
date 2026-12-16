@@ -351,6 +351,7 @@ fn constrained_boundary_radius_edge_is_reported_but_shape_drives_admission() {
         maximum_metric_edge_length: 1.0e12,
         maximum_radius_edge_ratio: 2.0,
         minimum_metric_scaled_jacobian: 1.0e-12,
+        minimum_dihedral_degrees: 0.0,
         ..DelaunayVolumeQualityOptions::default()
     };
     let quality = evaluate_delaunay_volume_quality(
@@ -534,8 +535,8 @@ fn size_criterion_measures_only_edges_the_volume_stage_can_split() {
     let owned = super::evaluation::volume_owned_maximum_metric_edge_length(points, metric, mask);
     assert!(owned < 1.0, "{owned}");
     let options = super::DelaunayVolumeQualityOptions::default();
-    let (refinement, _) = super::violation_ratios(owned, 1.0, 1.0, 3, options);
+    let (refinement, _) = super::violation_ratios(owned, 1.0, 1.0, 90.0, 3, options);
     assert!(refinement <= 1.0);
-    let (refinement, _) = super::violation_ratios(all, 1.0, 1.0, 3, options);
+    let (refinement, _) = super::violation_ratios(all, 1.0, 1.0, 90.0, 3, options);
     assert!(refinement > 1.0);
 }

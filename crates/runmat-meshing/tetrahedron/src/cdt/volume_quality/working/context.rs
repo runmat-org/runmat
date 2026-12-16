@@ -264,6 +264,10 @@ impl<'a> PreparedLocalQuality<'a> {
                     identities,
                     &self.protected_facets,
                 ),
+                protected_faces: super::super::protected_face_mask(
+                    identities,
+                    &self.protected_facets,
+                ),
             },
             self.options,
         )

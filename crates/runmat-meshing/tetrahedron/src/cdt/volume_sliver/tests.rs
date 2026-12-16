@@ -221,6 +221,7 @@ fn treatment_is_a_checked_noop_and_rejects_tampering() {
     let initial_quality = quality(&topology, &provenance);
     let permissive_options = DelaunayVolumeQualityOptions {
         minimum_metric_scaled_jacobian: 1.0e-8,
+        minimum_dihedral_degrees: 0.0,
         ..quality_options()
     };
     let permissive_quality = evaluate_delaunay_volume_quality(
