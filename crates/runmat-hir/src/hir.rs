@@ -806,6 +806,10 @@ pub struct ReferenceResolution {
 
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]
 pub struct CallResolution {
+    /// Class named literally by a resolved metadata query. Dynamic names
+    /// and calls to user functions with the same spelling carry no edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queried_class: Option<ClassIdentity>,
     pub name: QualifiedName,
     pub callee: HirCallableRef,
     pub kind: CallKind,

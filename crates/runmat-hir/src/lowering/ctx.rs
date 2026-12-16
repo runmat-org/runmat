@@ -3965,6 +3965,7 @@ impl LoweringCtx {
         self.hir_index.calls.push(CallResolution {
             name: qualified_call_name,
             callee: callee.clone(),
+            queried_class: None,
             kind: CallKind::Dynamic,
             syntax: CallSyntax::Plain,
             requested_outputs,
@@ -4091,7 +4092,23 @@ impl LoweringCtx {
                 CallKind::Dynamic,
             )
         };
+        let queried_class = match (&callee, args.as_slice()) {
+            (HirCallableRef::Builtin(id), [arg])
+                if !method_like_syntax
+                    && matches!(
+                        id.0.as_str(),
+                        "methods" | "properties" | "superclasses" | "enumeration"
+                    ) =>
+            {
+                match &arg.kind {
+                    HirExprKind::String(name) => ClassIdentity::new(name.runtime_text()).ok(),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
         self.hir_index.calls.push(CallResolution {
+            queried_class,
             name: qualified_call_name,
             callee: callee.clone(),
             kind,
