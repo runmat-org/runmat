@@ -35,6 +35,40 @@ impl std::fmt::Display for MissingCallableTarget {
 
 impl std::error::Error for MissingCallableTarget {}
 
+/// Arity was rejected before entering the builtin. Numeric text can treat a
+/// direct failure as an invalid expression without swallowing callee errors.
+#[derive(Debug)]
+pub struct BuiltinArityAtSource(pub crate::source_context::RuntimeSourceRef);
+
+impl std::fmt::Display for BuiltinArityAtSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("builtin argument count mismatch")
+    }
+}
+impl std::error::Error for BuiltinArityAtSource {}
+
+pub(crate) fn builtin_arity_error(
+    runtime: Option<&crate::context::RuntimeContext>,
+    message: String,
+) -> RuntimeError {
+    let mut error = RuntimeError::new(message);
+    if let Some(runtime) = runtime
+        .filter(|r| r.invocation_arity() == Some(crate::context::RuntimeInvocationArity::Script))
+    {
+        let id = runtime
+            .source_current()
+            .and_then(|current| current.borrow().snapshot())
+            .and_then(|info| info.source_id)
+            .or_else(|| crate::callsite::current_callsite().and_then(|site| site.source_id));
+        if let Some(source) =
+            id.and_then(|id| crate::source_context::issued_source_ref_in_context(runtime, id))
+        {
+            error.source = Some(Box::new(BuiltinArityAtSource(source)));
+        }
+    }
+    error
+}
+
 /// Whether an unresolved retained name can be frozen to a builtin target.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NameResolutionCompleteness {

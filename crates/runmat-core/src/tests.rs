@@ -13065,7 +13065,7 @@ roots = ["src"]
     .expect("write manifest");
     std::fs::write(
         sources.join("changing_value.m"),
-        "function y = changing_value()\n  assert(isempty(str2num('unknown_dimension')));\n  y = helper_value() + str2num('2+3');\nend\n",
+        "function y = changing_value()\n  assert(isempty(str2num('unknown_dimension')));\n  [bad, ok] = str2num('max'); assert(isempty(bad) && ~ok);\n  y = helper_value() + str2num('2+3');\nend\n",
     )
     .expect("write function");
     let draft = sources.join("unrelated_draft.m");
