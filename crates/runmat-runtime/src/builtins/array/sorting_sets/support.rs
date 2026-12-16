@@ -120,6 +120,46 @@ pub(super) fn cellstr_as_strings(cell: &CellArray) -> Option<StringArray> {
     StringArray::new(texts, cell.shape().to_vec()).ok()
 }
 
+pub(super) fn text_set(
+    value: Value,
+    not_text: impl Fn() -> crate::RuntimeError,
+    internal: impl Fn(String) -> crate::RuntimeError,
+) -> crate::BuiltinResult<StringArray> {
+    use runmat_value::{CharArray, StringElement};
+    let character_vector = |chars: &CharArray| -> crate::BuiltinResult<StringElement> {
+        if chars.data().is_empty() {
+            return Ok(StringElement::from(""));
+        }
+        match chars.try_row_string() {
+            Ok(Some(text)) => Ok(StringElement::from(text)),
+            Ok(None) => Err(not_text()),
+            Err(error) => Err(internal(error.to_string())),
+        }
+    };
+    match value {
+        Value::StringArray(strings) => Ok(strings),
+        Value::String(text) => StringArray::from_elements_unbounded(vec![text], vec![1, 1])
+            .map_err(|e| internal(e.to_string())),
+        Value::CharArray(chars) => {
+            let text = character_vector(&chars)?;
+            StringArray::from_elements_unbounded(vec![text], vec![1, 1])
+                .map_err(|e| internal(e.to_string()))
+        }
+        Value::Cell(cells) => {
+            let texts = cells
+                .iter_column_major()
+                .map(|element| match element {
+                    Value::CharArray(chars) => character_vector(chars),
+                    _ => Err(not_text()),
+                })
+                .collect::<crate::BuiltinResult<Vec<_>>>()?;
+            StringArray::from_elements_unbounded(texts, cells.shape().to_vec())
+                .map_err(|e| internal(e.to_string()))
+        }
+        _ => Err(not_text()),
+    }
+}
+
 #[cfg(test)]
 mod owning_upload_tests {
     use super::*;
