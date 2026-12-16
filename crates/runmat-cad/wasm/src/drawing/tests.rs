@@ -706,9 +706,9 @@ fn a_linear_dimension_on_one_line_measures_and_draws_that_line() {
     assert_eq!(data["text"]["face_on"], "Dimension", "{}", data["text"]);
     let prims = data["layouts"]["s1"]["primitives"].as_array().unwrap();
     for (id, value) in [("edge_top", "80"), ("edge_front", "10")] {
-        let figure = prims.iter().any(|p| {
-            p["id"] == format!("annotation:{id}") && p["shape"]["text"] == value
-        });
+        let figure = prims
+            .iter()
+            .any(|p| p["id"] == format!("annotation:{id}") && p["shape"]["text"] == value);
         assert!(figure, "{id} isn't drawn reading {value}");
         let lines = prims
             .iter()

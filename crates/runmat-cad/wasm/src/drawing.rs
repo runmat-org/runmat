@@ -1167,7 +1167,11 @@ pub fn compile_json_in(
                         )
                 });
                 let value = units.length(*length);
-                let text = if reference { format!("({value})") } else { value };
+                let text = if reference {
+                    format!("({value})")
+                } else {
+                    value
+                };
                 texts.insert(id.clone(), Value::String(text));
             }
         }
