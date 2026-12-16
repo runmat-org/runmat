@@ -1114,7 +1114,9 @@ pub async fn call_super_constructor(
             crate::context::RetainedSuperConstructorTarget::Implicit { .. } => true,
             crate::context::RetainedSuperConstructorTarget::Bound { access, .. } => match access {
                 runmat_types::MemberAccess::Public => true,
-                runmat_types::MemberAccess::Private | runmat_types::MemberAccess::Immutable => false,
+                runmat_types::MemberAccess::Private | runmat_types::MemberAccess::Immutable => {
+                    false
+                }
                 // The admitted caller body and immutable parent declaration
                 // prove the lexical subclass for this exact call.
                 runmat_types::MemberAccess::Protected => true,
