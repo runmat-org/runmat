@@ -33,6 +33,10 @@ fn executor_faults_have_canonical_terminal_classification() {
         let mut executor = FakeExecutor::default().faulting("body", fault);
         let (outcome, _) = execute(&case, &mut executor);
         assert_eq!(outcome.attempt.state.disposition, disposition);
+        assert_eq!(
+            outcome.attempt.abort_run,
+            disposition == TerminalDisposition::Cancelled
+        );
         assert_eq!(outcome.attempt.state.failed, failed);
         assert!(outcome.attempt.state.incomplete);
     }

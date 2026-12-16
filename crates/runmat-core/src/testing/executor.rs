@@ -766,9 +766,7 @@ fn run_error_failure(error: RunError) -> ExecutionFailure {
 fn classify_run_failure(error: &RunError) -> ExecutionFault {
     match error {
         RunError::Runtime(error)
-            if error
-                .identifier()
-                .is_some_and(|id| id.contains("Cancelled") || id.contains("Interrupt")) =>
+            if runmat_runtime::runtime_error::error_has_control_cancellation_origin(error) =>
         {
             ExecutionFault::Cancelled(error.to_string())
         }
