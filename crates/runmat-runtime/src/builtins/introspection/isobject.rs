@@ -49,6 +49,7 @@ mod tests {
             valid: true,
         });
         let listener = Value::Listener(Listener {
+            lifetime: None,
             id: 1,
             target: handle_target(),
             target_class_name: "pkg.Target".into(),

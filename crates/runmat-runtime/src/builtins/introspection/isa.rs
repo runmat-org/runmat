@@ -517,6 +517,7 @@ pub(crate) mod tests {
     #[test]
     fn isa_listener_alias_matches() {
         let listener = Listener {
+            lifetime: None,
             id: 1,
             target: test_handle_target(),
             target_class_name: "EventTarget".into(),

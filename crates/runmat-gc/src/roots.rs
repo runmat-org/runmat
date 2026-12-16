@@ -481,6 +481,7 @@ mod tests {
                     valid: true,
                 }),
                 Value::Listener(Listener {
+                    lifetime: None,
                     id: 1,
                     target,
                     target_class_name: "widget".into(),
@@ -515,6 +516,7 @@ mod tests {
                 valid: true,
             });
             let listener = Value::Listener(Listener {
+                lifetime: None,
                 id: 7,
                 target: handle_target,
                 target_class_name: "nested".into(),

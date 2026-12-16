@@ -3754,7 +3754,12 @@ end
         tmp.path().join("main.m"),
         r#"h = H(); l = addlistener(h, 'Tick', @CB.on_tick); delete(l); h.fire();
         assert(CB.Count == 0);
-        a = addlistener(h, 'Reading', 'PreSet', @CB.phase1);
+        temp = listener(h, 'Tick', @CB.on_tick);
+        alias = temp; clear temp; h.fire();
+        assert(CB.Count == 1);
+        clear alias; h.fire(); assert(CB.Count == 1);
+        CB.Count = 0;
+        a = listener(h, 'Reading', 'PreSet', @CB.phase1);
         b = addlistener(h, 'Reading', 'PostSet', @CB.phase2);
         addlistener(h, 'Reading', 'PreGet', @CB.phase3);
         addlistener(h, 'Reading', 'PostGet', @CB.phase4);

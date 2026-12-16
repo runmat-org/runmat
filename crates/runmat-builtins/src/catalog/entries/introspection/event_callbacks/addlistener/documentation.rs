@@ -48,3 +48,13 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),
 };
+
+pub(super) const STANDALONE:BuiltinDocumentation=BuiltinDocumentation{
+    title:Some("listener"),slug:Some("listener"),
+    summary:"Listen for events while the returned listener is in use.",
+    description:"Keep the returned value to receive callbacks. Deleting it stops callbacks for every alias. Clearing the last copy also stops callbacks.",
+    sections:&[BuiltinDocumentationSection{heading:"Lifetime",paragraphs:&["Use addlistener when the event source should retain the registration."]}],
+    related:&["notify","isvalid","addlistener"],
+    examples:&[BuiltinExample{program:"h = new_handle_object('EventTarget'); l = listener(h, 'Changed', @disp);",verification:BuiltinExampleVerification::Assertions{source:"assert(isvalid(l));"},..DOCUMENTATION.examples[0]}],
+    ..DOCUMENTATION
+};

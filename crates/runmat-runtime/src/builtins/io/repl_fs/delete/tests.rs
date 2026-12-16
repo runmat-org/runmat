@@ -195,6 +195,7 @@ fn delete_listener_preserves_resident_referents() {
         let resident = Value::GpuTensor(allocation.handle);
         let target = runmat_gc::gc_allocate(resident.clone()).expect("listener target");
         let listener = runmat_value::Listener {
+            lifetime: None,
             id: u64::MAX,
             target,
             target_class_name: "ReplFsDeleteTestHandle".into(),

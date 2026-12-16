@@ -305,6 +305,7 @@ pub(crate) mod tests {
         assert_eq!(obj_name, "pkg.Point");
 
         let listener = Listener {
+            lifetime: None,
             id: 1,
             target: test_handle_target(),
             target_class_name: "EventTarget".into(),

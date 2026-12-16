@@ -147,6 +147,7 @@ mod tests {
     fn metaclass_reports_listener_and_residency_provenance_without_gather() {
         assert_eq!(
             call(Value::Listener(Listener {
+                lifetime: None,
                 id: 7,
                 target: handle_target(),
                 target_class_name: "pkg.Target".into(),

@@ -566,6 +566,7 @@ fn overloaded_assignment_runs_once_and_listener_writes_remain_unsupported() {
                 "default store did not run after overload"
             );
             let listener = runmat_value::Listener {
+                lifetime: None,
                 id: 1,
                 target: handle.target,
                 target_class_name: handle.class_name,

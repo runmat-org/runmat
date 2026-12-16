@@ -249,6 +249,7 @@ fn managed_results_preserve_stored_intent_without_borrowing_or_mutating_referent
             valid: true,
         };
         let listener = runmat_value::Listener {
+            lifetime: None,
             id: 1,
             target,
             target_class_name: "ProvenanceManaged".into(),

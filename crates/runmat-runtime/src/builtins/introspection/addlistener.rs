@@ -36,3 +36,17 @@ pub async fn addlistener_builtin(
         _ => Err(crate::build_runtime_error("addlistener: expected three or four inputs").build()),
     }
 }
+
+#[runtime_builtin(
+    name = "listener",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::addlistener"
+)]
+pub async fn listener_builtin(
+    target: Value,
+    event_name: runmat_value::Utf8Text,
+    rest: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    let registration = addlistener_builtin(target, event_name, rest).await?;
+    crate::event_runtime::standalone_listener(registration)
+}

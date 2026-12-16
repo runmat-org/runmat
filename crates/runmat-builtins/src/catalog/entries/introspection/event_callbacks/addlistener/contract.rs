@@ -125,3 +125,30 @@ pub const ADDLISTENER_INTEGER_AUDIT: BuiltinIntegerAuditDescriptor = BuiltinInte
     kind: BuiltinIntegerAuditKind::NotApplicable, canonical_builtin: None,
     notes: "Target is a live handle object, event name is text, callback is callable/text; numeric values have no direct role. Captured callback values may include exact integer or resident payloads without addlistener inspecting them.",
 };
+
+const STANDALONE_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
+    BuiltinSignatureDescriptor {
+        label: "listener = listener(target, event_name, callback)",
+        inputs: &INPUTS,
+        outputs: &OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "listener(target, event_name, callback)",
+        inputs: &INPUTS,
+        outputs: &[],
+    },
+    BuiltinSignatureDescriptor {
+        label: "listener = listener(target, property, phase, callback)",
+        inputs: &PROPERTY_INPUTS,
+        outputs: &OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "listener(target, property, phase, callback)",
+        inputs: &PROPERTY_INPUTS,
+        outputs: &[],
+    },
+];
+pub const LISTENER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &STANDALONE_SIGNATURES,
+    ..ADDLISTENER_DESCRIPTOR
+};

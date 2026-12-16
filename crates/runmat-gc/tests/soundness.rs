@@ -190,6 +190,7 @@ fn root_traversal_scans_nested_trace_variants() {
             valid: true,
         });
         let listener = Value::Listener(Listener {
+            lifetime: None,
             id: 1,
             target,
             target_class_name: "Thing".into(),

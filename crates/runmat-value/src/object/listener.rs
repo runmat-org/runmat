@@ -4,6 +4,9 @@ use runmat_gc_api::GcHandle;
 /// Event listener handle for events
 #[derive(Debug, Clone, PartialEq)]
 pub struct Listener {
+    /// Standalone listeners share a token across aliases. The event source
+    /// only observes that token and cannot extend the listener's lifetime.
+    pub lifetime: Option<std::rc::Rc<()>>,
     pub id: u64,
     pub target: GcHandle,
     pub target_class_name: SharedClassIdentity,
