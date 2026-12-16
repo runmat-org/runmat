@@ -37,6 +37,7 @@ fn handle_merges_inherited_class_and_target_names() {
 fn listener_exposes_stable_public_metadata_names() {
     let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
     let listener = Listener {
+        lifetime: None,
         id: 1,
         target: runmat_gc::gc_allocate(Value::Num(1.0)).expect("target"),
         target_class_name: "runmat.unittest.EventSource".into(),

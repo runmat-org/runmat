@@ -12,6 +12,7 @@ use std::cell::RefCell;
 pub(crate) struct EventRegistry {
     next_id: u64,
     listeners: std::collections::HashMap<(usize, String), Vec<runmat_value::Listener>>,
+    standalone: std::collections::HashMap<u64, std::rc::Weak<()>>,
     listener_roots: std::collections::HashMap<u64, ListenerRoots>,
 }
 
@@ -56,6 +57,47 @@ pub(super) fn reset_event_registry_for_test() {
     });
 }
 
+/// Transfer the retained callback and target to the returned value. The
+/// collector traces both through Value::Listener as long as an alias exists.
+pub(crate) fn standalone_listener(
+    mut value: Value,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    let Value::Listener(listener) = &mut value else {
+        return Err(build_runtime_error("Expected a listener registration").build());
+    };
+    let id = listener.id;
+    let lifetime = std::rc::Rc::new(());
+    listener.lifetime = Some(lifetime.clone());
+    let rooted = crate::execution::RootedValue::new(value).map_err(|err| {
+        invalidate_listener_registration(id);
+        err.into_runtime_error()
+    })?;
+    with_event_registry_mut(|registry| {
+        registry
+            .standalone
+            .insert(id, std::rc::Rc::downgrade(&lifetime));
+        registry.listener_roots.remove(&id);
+    });
+    Ok(rooted)
+}
+
+impl EventRegistry {
+    fn prune_standalone(&mut self) {
+        if self.standalone.is_empty() {
+            return;
+        }
+        self.listeners.retain(|_, entries| {
+            entries.retain(|entry| {
+                self.standalone
+                    .get(&entry.id)
+                    .is_none_or(|owner| owner.strong_count() != 0)
+            });
+            !entries.is_empty()
+        });
+        self.standalone.retain(|_, owner| owner.strong_count() != 0);
+    }
+}
+
 pub(crate) fn invalidate_listener_registration(listener_id: u64) {
     with_event_registry_mut(|registry| {
         for listeners in registry.listeners.values_mut() {
@@ -67,6 +109,7 @@ pub(crate) fn invalidate_listener_registration(listener_id: u64) {
             }
         }
         registry.listener_roots.remove(&listener_id);
+        registry.standalone.remove(&listener_id);
     });
 }
 
@@ -77,11 +120,15 @@ pub(crate) fn listener_is_valid(listener: &runmat_value::Listener) -> bool {
     listener.valid
         && with_event_registry(|registry| {
             registry
-                .listeners
-                .values()
-                .flatten()
-                .find(|registered| registered.id == listener.id)
-                .is_none_or(|registered| registered.valid)
+                .standalone
+                .get(&listener.id)
+                .is_none_or(|owner| owner.strong_count() != 0)
+                && registry
+                    .listeners
+                    .values()
+                    .flatten()
+                    .find(|registered| registered.id == listener.id)
+                    .is_none_or(|registered| registered.valid)
         })
 }
 
@@ -312,10 +359,12 @@ pub(crate) fn register_listener(
         admission.recheck(target_handle)?;
     }
     let id = with_event_registry_mut(|registry| {
+        registry.prune_standalone();
         registry.next_id += 1;
         registry.next_id
     });
     let listener = runmat_value::Listener {
+        lifetime: None,
         id,
         target: target_root.handle(),
         target_class_name,
@@ -434,15 +483,16 @@ async fn notify_inner(
         )?;
         None
     };
-    let mut to_call: Vec<runmat_value::Listener> = Vec::new();
-    with_event_registry(|registry| {
+    let mut to_call = Vec::new();
+    with_event_registry_mut(|registry| {
+        registry.prune_standalone();
         if let Some(list) = registry
             .listeners
             .get(&(key_ptr, property_key.unwrap_or(event_name)))
         {
             for l in list {
                 if l.valid && l.enabled {
-                    to_call.push(l.clone());
+                    to_call.push((l.clone(), registry.standalone.get(&l.id).cloned()));
                 }
             }
         }
@@ -462,7 +512,7 @@ async fn notify_inner(
     })?;
     let _callback_roots = to_call
         .iter()
-        .map(|listener| {
+        .map(|(listener, _)| {
             runmat_gc::gc_root(listener.callback).map_err(|source| {
                 event_descriptor_error_with_source(
                     "notify",
@@ -489,8 +539,8 @@ async fn notify_inner(
             .into_function_arguments()
             .prepend_routing(target.clone(), runtime)?,
     );
-    for l in to_call {
-        if !listener_is_valid(&l) {
+    for (l, lifetime) in to_call {
+        if lifetime.is_some_and(|owner| owner.strong_count() == 0) || !listener_is_valid(&l) {
             continue;
         }
         if let Some(admission) = &admission {

@@ -1824,6 +1824,7 @@ fn details_reports_service_and_reference_values_through_their_owners() {
     let target = runmat_gc::gc_allocate(Value::Num(4.0)).unwrap();
     let callback = runmat_gc::gc_allocate(Value::FunctionHandle("disp".into())).unwrap();
     let listener = runmat_value::Listener {
+        lifetime: None,
         id: 3,
         target,
         target_class_name: "pkg.Source".into(),

@@ -211,6 +211,7 @@ fn value_tracing_covers_all_nested_container_edges() {
         source_role: runmat_types::FunctionSourceRole::Unknown,
         source_file: None,
         captures: crate::OutputListStorage::shared_unbounded(vec![Value::Listener(Listener {
+            lifetime: None,
             id: 1,
             target: handles[5],
             target_class_name: "TraceEdge".into(),

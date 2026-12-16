@@ -274,6 +274,7 @@ fn eq_listener_identity_is_disjoint_from_target_identity() {
         valid: true,
     };
     let listener_a = Listener {
+        lifetime: None,
         id: 101,
         target,
         target_class_name: "EventTarget".into(),
@@ -283,6 +284,7 @@ fn eq_listener_identity_is_disjoint_from_target_identity() {
         valid: true,
     };
     let listener_b = Listener {
+        lifetime: None,
         id: 102,
         target,
         target_class_name: "EventTarget".into(),

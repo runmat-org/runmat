@@ -53,3 +53,10 @@ pub const ADDLISTENER_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: Some(&ADDLISTENER_INTEGER_AUDIT),
     suppress_auto_output: false,
 };
+
+pub const LISTENER_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "listener" },
+    descriptor: &LISTENER_DESCRIPTOR,
+    documentation: documentation::STANDALONE,
+    ..ADDLISTENER_CATALOG_ENTRY
+};

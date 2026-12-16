@@ -24,6 +24,7 @@ fn getfield_listener_fields_resolved() {
     let callback =
         runmat_gc::gc_allocate(Value::FunctionHandle("cb".into())).expect("gc allocate callback");
     let listener = Listener {
+        lifetime: None,
         id: 9,
         target,
         target_class_name: "EventTarget".into(),
@@ -60,6 +61,7 @@ fn getfield_invalid_listener_rejects_rooted_fields() {
     let callback =
         runmat_gc::gc_allocate(Value::FunctionHandle("cb".into())).expect("gc allocate callback");
     let listener = Listener {
+        lifetime: None,
         id: 10,
         target,
         target_class_name: "EventTarget".into(),
