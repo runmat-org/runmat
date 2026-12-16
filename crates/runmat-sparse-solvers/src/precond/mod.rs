@@ -8,6 +8,8 @@
 //!   preconditioner for SPD systems;
 //! - [`AdditiveSchwarz`]: overlapping subdomains with pluggable local solvers (direct by default),
 //!   the hook used by distributed domain decomposition;
+//! - [`Reordered`]: any of these built on a symmetrically permuted matrix (e.g. ILU in
+//!   reverse Cuthill–McKee order);
 //! - [`DirectPreconditioner`]: a (possibly inexact or lagged) direct factorization used as a
 //!   preconditioner, e.g. a factor of a nearby matrix in Newton or frequency sweeps.
 
@@ -15,6 +17,7 @@ mod amg;
 mod direct;
 mod ilu;
 mod jacobi;
+mod reordered;
 mod schedule;
 mod schwarz;
 mod usage;
@@ -26,6 +29,8 @@ pub use amg::{
 pub use direct::DirectPreconditioner;
 pub use ilu::{Ilu0, Ilu0CapacityError, Ilut, IlutOptions};
 pub use jacobi::{BlockJacobi, Jacobi};
+pub use reordered::Reordered;
 pub use schwarz::{
-    graph_partition, AdditiveSchwarz, DirectSubdomainSolver, SchwarzOptions, SubdomainSolver,
+    graph_partition, AdditiveSchwarz, DirectSubdomainSolver, IlutSubdomainSolver, SchwarzLocal,
+    SchwarzOptions, SubdomainSolver,
 };

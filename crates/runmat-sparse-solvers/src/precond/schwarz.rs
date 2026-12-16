@@ -7,11 +7,14 @@
 
 use std::sync::Arc;
 
+use super::ilu::{Ilut, IlutOptions};
+use super::reordered::Reordered;
 use crate::control::SolveControl;
 use crate::csr::{CsrMatrix, CsrRef};
 use crate::direct::{DirectOptions, DirectSolver, FactorKind, FactorScalar};
 use crate::error::{SolverError, SolverResult};
 use crate::operator::Preconditioner;
+use crate::ordering::Ordering;
 use crate::ordering::{edge_bisection, Graph};
 use crate::par;
 use runmat_simulation_usage::{UsageCategory, UsageContext};
@@ -111,11 +114,48 @@ pub struct AdditiveSchwarz<T> {
     restricted: bool,
 }
 
+/// How each subdomain matrix of an [`AdditiveSchwarz`] preconditioner is solved.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SchwarzLocal {
+    /// Sparse direct factorization of the subdomain matrix.
+    Direct(FactorKind),
+    /// Dual-threshold incomplete LU of the subdomain matrix in reverse Cuthill–McKee order: a
+    /// partitioned ILUT whose subdomains factor and solve in parallel. Suits non-symmetric
+    /// operators (convection–diffusion), where a global ILUT is strong but its row-by-row
+    /// factorization is serial.
+    Ilut(IlutOptions),
+}
+
+/// Local incomplete factorization of the subdomain matrix, in reverse Cuthill–McKee order.
+pub struct IlutSubdomainSolver<T>(pub Reordered<Ilut<T>>);
+
+impl<T: crate::scalar::Scalar> SubdomainSolver<T> for IlutSubdomainSolver<T> {
+    fn solve(&self, r: &[T], z: &mut [T]) -> SolverResult<()> {
+        self.0.apply(r, z)
+    }
+}
+
 impl<T: FactorScalar> AdditiveSchwarz<T> {
     /// Partitions the matrix graph and factors every overlapping subdomain matrix directly.
     pub fn new(
         matrix: CsrRef<'_, T>,
         options: &SchwarzOptions,
+        control: SolveControl<'_>,
+    ) -> SolverResult<Self> {
+        Self::with_local(
+            matrix,
+            options,
+            &SchwarzLocal::Direct(options.local_kind),
+            control,
+        )
+    }
+
+    /// Partitions the matrix graph and factors every overlapping subdomain matrix with
+    /// `local` (`options.local_kind` is not read).
+    pub fn with_local(
+        matrix: CsrRef<'_, T>,
+        options: &SchwarzOptions,
+        local: &SchwarzLocal,
         control: SolveControl<'_>,
     ) -> SolverResult<Self> {
         let graph = Graph::from_matrix(matrix);
@@ -127,15 +167,22 @@ impl<T: FactorScalar> AdditiveSchwarz<T> {
             control.check()?;
             let (indices, owned) = &sets[part];
             let sub: CsrMatrix<T> = matrix.submatrix(indices, indices);
-            let solver = DirectSolver::new(
-                sub.as_ref().into(),
-                DirectOptions::new(options.local_kind),
-                SolveControl::NONE,
-            )?;
+            let solver: Arc<dyn SubdomainSolver<T>> = match local {
+                SchwarzLocal::Direct(kind) => Arc::new(DirectSubdomainSolver(DirectSolver::new(
+                    sub.as_ref().into(),
+                    DirectOptions::new(*kind),
+                    SolveControl::NONE,
+                )?)),
+                SchwarzLocal::Ilut(ilut) => Arc::new(IlutSubdomainSolver(Reordered::new(
+                    sub.as_ref(),
+                    &Ordering::ReverseCuthillMcKee,
+                    |m| Ilut::new(m, *ilut),
+                )?)),
+            };
             Ok(Subdomain {
                 indices: indices.clone(),
                 owned: owned.clone(),
-                solver: Arc::new(DirectSubdomainSolver(solver)),
+                solver,
             })
         });
         let subdomains = local.into_iter().collect::<SolverResult<Vec<_>>>()?;
@@ -179,6 +226,11 @@ impl<T: crate::scalar::Scalar> AdditiveSchwarz<T> {
             subdomains: out,
             restricted,
         })
+    }
+
+    /// Rows over all subdomains, overlap included (each subdomain factor covers its rows).
+    pub fn overlapped_rows(&self) -> usize {
+        self.subdomains.iter().map(|s| s.indices.len()).sum()
     }
 
     pub fn subdomain_count(&self) -> usize {
@@ -266,5 +318,92 @@ impl<T: crate::scalar::Scalar> Preconditioner<T> for AdditiveSchwarz<T> {
     }
     fn is_symmetric_positive_definite(&self) -> bool {
         !self.restricted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::krylov::{gmres as gmres_solve, GmresOptions, KrylovOptions, PreconditionerSide};
+    use crate::testutil::convection_diffusion3d;
+
+    fn iterations(a: &CsrMatrix<f64>, pre: &dyn Preconditioner<f64>) -> usize {
+        let b = (0..a.nrows())
+            .map(|i| 1.0 + (i % 7) as f64)
+            .collect::<Vec<_>>();
+        let mut x = vec![0.0; b.len()];
+        let report = gmres_solve(
+            a,
+            Some(pre),
+            &b,
+            &mut x,
+            &KrylovOptions {
+                rtol: 1e-8,
+                max_iterations: 400,
+                ..Default::default()
+            },
+            &GmresOptions {
+                restart: 400,
+                side: PreconditionerSide::Right,
+                ..Default::default()
+            },
+            SolveControl::NONE,
+        )
+        .unwrap();
+        assert!(report.relative_residual <= 1e-8, "{report:?}");
+        report.iterations
+    }
+
+    // A partitioned ILUT keeps most of a global ILUT's strength on a convection-dominated
+    // operator (cell Péclet 10), far ahead of point Jacobi, and its subdomains factor apart.
+    #[test]
+    fn partitioned_ilut_preconditions_convection_diffusion() {
+        let a = convection_diffusion3d(20, 200.0);
+        let ilut = IlutOptions {
+            drop_tolerance: 1e-3,
+            fill: 10,
+        };
+        let global = iterations(&a, &Ilut::new(a.as_ref(), ilut).unwrap());
+        let partitioned = AdditiveSchwarz::with_local(
+            a.as_ref(),
+            &SchwarzOptions {
+                subdomains: 8,
+                overlap: 1,
+                restricted: true,
+                ..Default::default()
+            },
+            &SchwarzLocal::Ilut(ilut),
+            SolveControl::NONE,
+        )
+        .unwrap();
+        assert_eq!(partitioned.subdomain_count(), 8);
+        let partitioned = iterations(&a, &partitioned);
+        let jacobi = iterations(&a, &crate::precond::Jacobi::new(a.as_ref()).unwrap());
+        eprintln!("global {global}, partitioned {partitioned}, jacobi {jacobi}");
+        assert!(partitioned <= 2 * global + 4, "{partitioned} vs {global}");
+        assert!(
+            3 * partitioned <= jacobi,
+            "{partitioned} vs jacobi {jacobi}"
+        );
+    }
+
+    // ILU(0) in reverse Cuthill–McKee order on a scrambled convection–diffusion operator
+    // needs fewer iterations than in the scrambled order.
+    #[test]
+    fn reordered_ilu0_beats_the_scrambled_order() {
+        let a = convection_diffusion3d(16, 200.0);
+        let n = a.nrows();
+        let scramble = (0..n).map(|i| (i * 787) % n).collect::<Vec<_>>();
+        let a = a.as_ref().submatrix(&scramble, &scramble);
+        let plain = iterations(&a, &crate::precond::Ilu0::new(a.as_ref(), false).unwrap());
+        let reordered = crate::precond::Reordered::new(
+            a.as_ref(),
+            &crate::ordering::Ordering::ReverseCuthillMcKee,
+            |m| crate::precond::Ilu0::new(m, false),
+        )
+        .unwrap();
+        let reordered = iterations(&a, &reordered);
+        eprintln!("ilu0 scrambled {plain}, rcm {reordered}");
+        assert!(reordered < plain, "{reordered} vs {plain}");
     }
 }

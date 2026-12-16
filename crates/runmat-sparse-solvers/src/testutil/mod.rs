@@ -39,6 +39,50 @@ pub fn poisson3d<T: Scalar>(nx: usize, ny: usize, nz: usize) -> CsrMatrix<T> {
     builder.build()
 }
 
+/// First-order upwind convection–diffusion `−Δu + Pe (a·∇)u` on the unit cube's `n³` grid
+/// (7-point, Dirichlet boundaries) in the recirculating field
+/// `a = (sin πx cos πy, −cos πx sin πy, 0.3)`: a non-symmetric M-matrix whose cell Péclet
+/// number is `Pe / n` at unit speed.
+pub fn convection_diffusion3d(n: usize, peclet: f64) -> CsrMatrix<f64> {
+    let h = 1.0 / (n + 1) as f64;
+    let index = |i: usize, j: usize, k: usize| (k * n + j) * n + i;
+    let mut builder = TripletBuilder::with_capacity(n * n * n, n * n * n, 7 * n * n * n);
+    let pi = std::f64::consts::PI;
+    for k in 0..n {
+        for j in 0..n {
+            for i in 0..n {
+                let (x, y) = ((i + 1) as f64 * h, (j + 1) as f64 * h);
+                let a = [
+                    (pi * x).sin() * (pi * y).cos(),
+                    -(pi * x).cos() * (pi * y).sin(),
+                    0.3,
+                ];
+                let row = index(i, j, k);
+                let mut diagonal = 6.0;
+                let neighbours = [
+                    (i > 0).then(|| (index(i.wrapping_sub(1), j, k), 0, -1.0)),
+                    (i + 1 < n).then(|| (index(i + 1, j, k), 0, 1.0)),
+                    (j > 0).then(|| (index(i, j.wrapping_sub(1), k), 1, -1.0)),
+                    (j + 1 < n).then(|| (index(i, j + 1, k), 1, 1.0)),
+                    (k > 0).then(|| (index(i, j, k.wrapping_sub(1)), 2, -1.0)),
+                    (k + 1 < n).then(|| (index(i, j, k + 1), 2, 1.0)),
+                ];
+                for d in 0..3 {
+                    // Upwind: the inflow side's neighbour carries −Pe h |a_d|.
+                    diagonal += peclet * h * a[d].abs();
+                }
+                for (column, d, side) in neighbours.into_iter().flatten() {
+                    let inflow = side * a[d] < 0.0;
+                    let convection = if inflow { peclet * h * a[d].abs() } else { 0.0 };
+                    builder.push(row, column, -1.0 - convection);
+                }
+                builder.push(row, row, diagonal);
+            }
+        }
+    }
+    builder.build()
+}
+
 /// 5-point Laplacian on an `nx × ny` grid.
 pub fn poisson2d<T: Scalar>(nx: usize, ny: usize) -> CsrMatrix<T> {
     poisson3d(nx, ny, 1).with_shifted_diagonal(T::from_f64(-2.0))
