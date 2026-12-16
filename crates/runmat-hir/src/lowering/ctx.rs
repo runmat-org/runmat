@@ -3833,12 +3833,7 @@ impl LoweringCtx {
         &mut self,
         indices: &[AstExpr],
     ) -> Result<IndexingSemantics, HirError> {
-        self.lower_indexing_with_argument_policy(
-            indices,
-            IndexKind::Paren,
-            IndexResultContext::ReadSingle,
-            true,
-        )
+        self.lower_indexing_with_context(indices, IndexKind::Paren, IndexResultContext::ReadSingle)
     }
 
     fn lower_call_arguments_for_name(
@@ -3943,21 +3938,6 @@ impl LoweringCtx {
         kind: IndexKind,
         result_context: IndexResultContext,
     ) -> Result<IndexingSemantics, HirError> {
-        self.lower_indexing_with_argument_policy(
-            indices,
-            kind,
-            result_context,
-            kind == IndexKind::Paren,
-        )
-    }
-
-    fn lower_indexing_with_argument_policy(
-        &mut self,
-        indices: &[AstExpr],
-        kind: IndexKind,
-        result_context: IndexResultContext,
-        expand_arguments: bool,
-    ) -> Result<IndexingSemantics, HirError> {
         Ok(IndexingSemantics {
             kind,
             components: indices
@@ -3969,11 +3949,9 @@ impl LoweringCtx {
                             if let Some(offset) = ast_end_relative_offset(expr) {
                                 IndexComponent::End { dim: None, offset }
                             } else {
-                                IndexComponent::Expr(if expand_arguments {
-                                    self.lower_call_argument(expr, RequestedOutputCount::One)?
-                                } else {
-                                    self.lower_expr_semantic(expr)?
-                                })
+                                IndexComponent::Expr(
+                                    self.lower_call_argument(expr, RequestedOutputCount::One)?,
+                                )
                             }
                         }
                     })

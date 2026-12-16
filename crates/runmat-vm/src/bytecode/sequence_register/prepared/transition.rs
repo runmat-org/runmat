@@ -67,7 +67,7 @@ pub(super) fn apply(
             }
             state.selector_components = Some(*component_count);
         }
-        Instr::LoadPreparedIndexEnd { component } => {
+        Instr::LoadPreparedIndexEnd { component, .. } => {
             let state = outgoing.as_ref().ok_or_else(|| {
                 format!("contextual end appears at instruction {pc} without a plan")
             })?;
@@ -162,18 +162,6 @@ pub(super) fn apply(
                 {
                     return Err(format!(
                         "fixed target selector context mismatches at instruction {pc}"
-                    ));
-                }
-                if matches!(endpoint, Step::Braces { .. })
-                    && selectors.iter().any(|selector| {
-                        matches!(
-                            selector,
-                            crate::bytecode::BytecodeSubscriptSelector::Expansion(_)
-                        )
-                    })
-                {
-                    return Err(format!(
-                        "brace target contains application expansion at instruction {pc}"
                     ));
                 }
                 let state = state_mut(&mut outgoing, pc, "fixed destination finishes")?;

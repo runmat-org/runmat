@@ -112,19 +112,7 @@ pub(super) fn validate_subscript_descriptors(instructions: &[Instr]) -> Result<(
                 "dotted invocation at instruction {pc} must be its own execution segment"
             ));
         }
-        for step in steps {
-            if let Step::Braces { selectors } = step {
-                if selectors
-                    .iter()
-                    .any(|selector| matches!(selector, Selector::Expansion(_)))
-                {
-                    return Err(format!(
-                        "brace step at instruction {pc} contains an application expansion"
-                    ));
-                }
-            }
-        }
-        if let Some(Step::Parentheses { selectors }) = steps.first() {
+        if let Some(Step::Parentheses { selectors } | Step::Braces { selectors }) = steps.first() {
             if selectors
                 .iter()
                 .any(|selector| matches!(selector, Selector::Expansion(_)))

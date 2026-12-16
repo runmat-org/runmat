@@ -262,8 +262,15 @@ pub(super) fn load_prepared_index_end<'a>(
                 ..
             } = request;
             match instruction {
-                Instr::LoadPreparedIndexEnd { component } => {
-                    let component_count = state.index_selector_count()?;
+                Instr::LoadPreparedIndexEnd {
+                    component,
+                    expansion_slots,
+                } => {
+                    let (position, component_count) = state.expanded_selector_position(
+                        *component,
+                        state.index_selector_count()?,
+                        expansion_slots,
+                    )?;
                     if state.prepared_index_receiver.is_none() {
                         let prepared = state
                             .destination_builder_mut()?
@@ -281,7 +288,7 @@ pub(super) fn load_prepared_index_end<'a>(
                     let value = runmat_runtime::object::protocol::resolve_subscript_end_in_context(
                         &context.authority.context.runtime,
                         receiver,
-                        *component,
+                        position,
                         component_count,
                     )
                     .await?;

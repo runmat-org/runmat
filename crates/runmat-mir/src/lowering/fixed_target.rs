@@ -186,15 +186,18 @@ impl<'ctx, 'hir> TargetBuilder<'ctx, 'hir> {
     }
 
     fn indexing(&mut self, indexing: &'hir IndexingSemantics) -> Result<MirIndexing, HirError> {
-        let expands = indexing.components.iter().any(|component| matches!(component, IndexComponent::Expr(expression) if expression.expands_call_argument_sequence()));
-        let outer_end = indexing.components.iter().any(|component| match component {
-            IndexComponent::End { .. } => true,
-            IndexComponent::Expr(expression) | IndexComponent::Logical(expression) => {
-                !expression.expands_call_argument_sequence() && contains_outer_end(expression)
-            }
-            IndexComponent::Colon => false,
-        });
-        if expands && outer_end {
+        // Only prior captures are available when evaluating an end expression.
+        let last_expansion = indexing.components.iter().rposition(|component| matches!(component, IndexComponent::Expr(expression) if expression.expands_call_argument_sequence()));
+        if indexing.components[..last_expansion.unwrap_or(0)]
+            .iter()
+            .any(|component| match component {
+                IndexComponent::End { .. } => true,
+                IndexComponent::Expr(expression) | IndexComponent::Logical(expression) => {
+                    !expression.expands_call_argument_sequence() && contains_outer_end(expression)
+                }
+                IndexComponent::Colon => false,
+            })
+        {
             return Err(HirError::new(
                 "contextual end cannot share an index list with variable-width argument expansion",
             ));
