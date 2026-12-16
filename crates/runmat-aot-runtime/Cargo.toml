@@ -4,9 +4,13 @@ version = "0.7.4"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Linked RunMat AOT runtime entry and process-image execution host"
-homepage = "https://runmat.com"
+description = "Runtime host linked into the standalone executables that runmat compile produces"
+readme = "README.md"
+homepage = "https://runmat.com/runtime/compile"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-aot-runtime"
+keywords = ["runmat", "matlab", "aot", "runtime", "native"]
+categories = ["compilers"]
 
 [lib]
 crate-type = ["rlib", "staticlib"]

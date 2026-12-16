@@ -4,9 +4,13 @@ version = "0.7.4"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../../LICENSE.md"
-description = "Sizing field query service for RunMat meshing"
-homepage = "https://runmat.com"
+description = "Anisotropic mesh sizing fields and adaptive refinement sizing for the RunPhysics mesher"
+readme = "README.md"
+homepage = "https://runphysics.com"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-meshing-size"
+keywords = ["meshing", "mesh-size", "sizing-field", "adaptive", "runmat"]
+categories = ["science", "simulation", "mathematics"]
 
 [dependencies]
 runmat-types = { workspace = true }

@@ -4,9 +4,13 @@ version = "0.7.4"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Server-leased FEA admission for RunMat cluster drivers"
-homepage = "https://runmat.com"
+description = "RunMat Server simulation-lease admission for FEA runs on RunMat cluster drivers"
+readme = "README.md"
+homepage = "https://runphysics.com"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-fea-admission-native"
+keywords = ["runmat", "fea", "simulation", "cluster", "lease"]
+categories = ["simulation", "science"]
 
 [dependencies]
 chrono = { workspace = true }

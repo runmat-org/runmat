@@ -4,9 +4,13 @@ version = "0.7.4"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Native QUIC and WebSocket transport adapters for RunMat execution"
-homepage = "https://runmat.com"
+description = "QUIC and WebSocket transport with encrypted framing and resumable transfer for RunMat remote execution"
+readme = "README.md"
+homepage = "https://runmat.com/runtime/parallel"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-execution-transport-native"
+keywords = ["runmat", "quic", "websocket", "remote-execution", "transport"]
+categories = ["network-programming", "concurrency"]
 
 [dependencies]
 async-trait = "0.1"

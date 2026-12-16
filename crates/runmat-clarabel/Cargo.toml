@@ -35,6 +35,8 @@ keywords = [
 categories = ["mathematics"]
 license = "Apache-2.0"
 repository = "https://github.com/runmat-org/runmat"
+homepage = "https://runmat.com/math/optimization"
+documentation = "https://docs.rs/runmat-clarabel"
 
 [package.metadata.docs.rs]
 features = ["serde"]

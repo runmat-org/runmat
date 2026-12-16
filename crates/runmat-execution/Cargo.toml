@@ -2,10 +2,14 @@
 name = "runmat-execution"
 version = "0.7.4"
 edition = "2021"
-description = "Portable identities, handles, resource models, value payloads, and protocol contracts for RunMat execution"
 license-file = "../../LICENSE.md"
-homepage = "https://runmat.com"
+description = "Portable execution contracts for RunMat: program identity, handles, resources, value payloads and protocol"
+readme = "README.md"
+homepage = "https://runmat.com/runtime/parallel"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-execution"
+keywords = ["runmat", "matlab", "execution", "distributed", "protocol"]
+categories = ["concurrency", "science"]
 
 [dependencies]
 runmat-gc-api = { workspace = true }

@@ -3,7 +3,13 @@ name = "runmat-cpu-execution"
 version = "0.7.4"
 edition = "2021"
 license-file = "../../LICENSE.md"
-description = "Bounded reusable shared-memory CPU execution for RunMat"
+description = "Bounded reusable shared-memory CPU thread pools and machine memory measurement for RunMat"
+readme = "README.md"
+homepage = "https://runmat.com/runtime/parallel"
+repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-cpu-execution"
+keywords = ["runmat", "rayon", "thread-pool", "parallel", "memory"]
+categories = ["concurrency"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon = "1.11"

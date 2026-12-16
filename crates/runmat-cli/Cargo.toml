@@ -2,14 +2,15 @@
 name = "runmat"
 version = "0.7.4"
 edition = "2021"
-description = "High-performance MATLAB/Octave syntax mathematical runtime"
+description = "Command-line tool for RunMat: run, check, test and compile MATLAB-syntax code on CPUs and GPUs"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-readme = "../../README.md"
+readme = "README.md"
 homepage = "https://runmat.com"
 repository = "https://github.com/runmat-org/runmat"
-keywords = ["matlab", "octave", "interpreter", "runtime", "compiler"]
-categories = ["science", "development-tools"]
+documentation = "https://docs.rs/runmat"
+keywords = ["matlab", "runtime", "gpu", "cli", "compiler"]
+categories = ["science", "mathematics", "command-line-utilities", "compilers"]
 
 [[bin]]
 name = "runmat"

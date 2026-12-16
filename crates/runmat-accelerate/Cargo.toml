@@ -3,9 +3,13 @@ name = "runmat-accelerate"
 version = "0.7.4"
 edition = "2021"
 license-file = "../../LICENSE.md"
-description = "Pluggable GPU acceleration layer for RunMat (CUDA, ROCm, Metal, Vulkan/Spir-V)"
-homepage = "https://runmat.com"
+description = "GPU acceleration for RunMat: operation fusion, device residency, automatic offload and a wgpu provider"
+homepage = "https://runmat.com/runtime/gpu"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-accelerate"
+keywords = ["gpu", "wgpu", "webgpu", "fusion", "runmat"]
+categories = ["science", "mathematics"]
 
 [features]
 # Backends are opt-in features

@@ -2,10 +2,14 @@
 name = "runmat-package-cache-native"
 version = "0.7.4"
 edition = "2021"
-description = "Native transactional storage and materialization adapter for RunMat packages"
 license-file = "../../LICENSE.md"
-homepage = "https://runmat.com"
+description = "SQLite and filesystem package cache with Git, registry and Server sources for native RunMat hosts"
+readme = "README.md"
+homepage = "https://runmat.com/packages"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-package-cache-native"
+keywords = ["runmat", "matlab", "package-cache", "sqlite", "git"]
+categories = ["caching", "filesystem"]
 
 [dependencies]
 aes-gcm = "0.10"

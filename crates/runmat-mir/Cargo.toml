@@ -4,9 +4,13 @@ version = "0.7.4"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Mid-level IR and analysis scaffolding for RunMat"
+description = "Mid-level IR and analyses for RunMat: control-flow graphs, dataflow, type inference and GPU fusion staging"
 homepage = "https://runmat.com"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-mir"
+keywords = ["matlab", "compiler", "ir", "dataflow", "runmat"]
+categories = ["compilers", "science"]
 
 [features]
 default = ["compiler"]

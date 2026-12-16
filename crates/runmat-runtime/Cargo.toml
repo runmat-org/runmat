@@ -4,9 +4,13 @@ version = "0.7.4"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Core runtime for RunMat with builtins, BLAS/LAPACK integration, and execution APIs"
-homepage = "https://runmat.com"
+description = "RunMat's built-in function library and shared language semantics, with BLAS/LAPACK and plotting support"
+homepage = "https://runmat.com/math"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-runtime"
+keywords = ["matlab", "runtime", "linear-algebra", "scientific", "runmat"]
+categories = ["science", "mathematics"]
 build = "build.rs"
 links = "runmat_runtime_native"
 # Keep repository-only tests out of the source distribution.

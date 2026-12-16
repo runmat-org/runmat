@@ -4,9 +4,13 @@ version = "0.7.4"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "RunMat PCB core: circuit IR with stable ids, pool library and footprint generators, connectivity and ERC, board layout with stackup and zone fill, spatial index, incremental DRC, routing primitives, clean-room KiCad interchange, fabrication outputs, design-review suites and the board-to-FEA contract"
-homepage = "https://runmat.com"
+description = "CompileCAD electrical CAD core: schematics, board layout, ERC, DRC, routing, interchange and fabrication outputs"
+readme = "README.md"
+homepage = "https://compilecad.com"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-circuit"
+keywords = ["pcb", "eda", "schematic", "gerber", "drc"]
+categories = ["science", "parser-implementations"]
 
 # Pure Rust and dependency-light: integer-nanometre geometry with its own exact polygon
 # booleans, ordered maps everywhere, no hashing, so every output is deterministic.

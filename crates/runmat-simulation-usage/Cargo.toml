@@ -4,9 +4,13 @@ version = "0.7.4"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Exact numerical-operation units for RunMat simulation usage"
-homepage = "https://runmat.com"
+description = "Exact floating-point operation counts and usage ledgers for RunPhysics simulation runs"
+readme = "README.md"
+homepage = "https://runphysics.com"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-simulation-usage"
+keywords = ["runmat", "simulation", "fea", "usage", "flops"]
+categories = ["simulation", "science"]
 
 [dependencies]
 serde = { workspace = true }
