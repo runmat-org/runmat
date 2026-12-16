@@ -136,10 +136,10 @@ fn linear_step(
                 within_admission(&amg, &planned)?;
                 Ok::<_, SolverError>(amg)
             };
-            MomentumPreconditioner::Components(ComponentPreconditioner {
+            MomentumPreconditioner::Components(Box::new(ComponentPreconditioner {
                 n,
                 factors: [component(0)?, component(1)?, component(2)?],
-            })
+            }))
         };
         let amg = Amg::new(pressure_view, AmgOptions::default(), control())?;
         within_admission(&amg, &planned)?;

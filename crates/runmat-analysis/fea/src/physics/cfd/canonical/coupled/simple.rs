@@ -91,7 +91,7 @@ impl<T: runmat_sparse_solvers::LinearOperator<f64>> LinearOperatorView for T {}
 /// ILUT of the whole momentum block instead (see [`linear::convective_momentum_preconditioner`]
 /// and [`convection_dominated`]).
 pub(super) enum MomentumPreconditioner {
-    Components(ComponentPreconditioner<runmat_sparse_solvers::precond::Amg>),
+    Components(Box<ComponentPreconditioner<runmat_sparse_solvers::precond::Amg>>),
     Block(runmat_sparse_solvers::precond::AdditiveSchwarz<f64>),
 }
 
