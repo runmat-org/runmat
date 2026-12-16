@@ -13,6 +13,25 @@ use crate::{MirAssembly, MirDiagnostic};
 
 use super::AnalysisStore;
 
+/// Only sliced outputs carry new per-iteration assignments back to the client.
+pub(super) fn sliced_outputs(
+    body: &crate::MirBody,
+    header: crate::BasicBlockId,
+    first: crate::BasicBlockId,
+    exit: crate::BasicBlockId,
+    binding: crate::MirLocalId,
+) -> Vec<crate::MirLocalId> {
+    let Ok(function) = u32::try_from(body.function.0).map(runmat_types::ProgramFunctionId) else {
+        return Vec::new();
+    };
+    let blocks = region::body_blocks(body, header, first, exit);
+    region::accesses(body, &blocks)
+        .writes
+        .into_iter()
+        .filter(|&local| patterns::sliced_access(body, &blocks, function, binding, local).is_some())
+        .collect()
+}
+
 pub(super) fn analyze_parallel_contracts(
     assembly: &MirAssembly,
     store: &AnalysisStore,

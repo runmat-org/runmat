@@ -47,6 +47,12 @@ pub(super) fn compute_init_dataflow(
                 body_block,
                 exit_block,
                 ..
+            }
+            | MirTerminatorKind::ParFor {
+                iterable,
+                body_block,
+                exit_block,
+                ..
             } if proven_nonempty_for_range(iterable) => Some(loop_reentry_sources(
                 body,
                 &block_index,
@@ -55,6 +61,33 @@ pub(super) fn compute_init_dataflow(
                 *exit_block,
             )),
             _ => None,
+        })
+        .collect();
+    let sliced_outputs: HashMap<_, _> = body
+        .blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, block)| {
+            let MirTerminatorKind::ParFor {
+                body_block,
+                exit_block,
+                binding,
+                ..
+            } = &block.terminator.kind
+            else {
+                return None;
+            };
+            reentry_sources[idx].as_ref()?;
+            Some((
+                idx,
+                crate::analysis::parallel::sliced_outputs(
+                    body,
+                    block.id,
+                    *body_block,
+                    *exit_block,
+                    *binding,
+                ),
+            ))
         })
         .collect();
     let mut reentry_states: Vec<Option<Vec<InitFact>>> = vec![None; body.blocks.len()];
@@ -99,21 +132,31 @@ pub(super) fn compute_init_dataflow(
             let Some(&successor_idx) = block_index.get(&successor) else {
                 continue;
             };
-            let mut edge_output =
-                if let MirTerminatorKind::For { exit_block, .. } = &block.terminator.kind {
-                    if reentry_sources[block_idx].is_some() && successor == *exit_block {
-                        // No zero-iteration exit. A break inside the body still
-                        // reaches this successor through its own CFG edge.
-                        let Some(reentry) = &reentry_states[block_idx] else {
-                            continue;
-                        };
-                        transfer_block(block, reentry.clone(), &current_bindings)
+            let mut edge_output = if let MirTerminatorKind::For { exit_block, .. }
+            | MirTerminatorKind::ParFor { exit_block, .. } =
+                &block.terminator.kind
+            {
+                if reentry_sources[block_idx].is_some() && successor == *exit_block {
+                    // No zero-iteration exit. A break inside the body still
+                    // reaches this successor through its own CFG edge.
+                    let Some(reentry) = &reentry_states[block_idx] else {
+                        continue;
+                    };
+                    if let Some(outputs) = sliced_outputs.get(&block_idx) {
+                        let mut client = output.clone();
+                        for local in outputs {
+                            client[local.0] = reentry[local.0];
+                        }
+                        client
                     } else {
-                        output.clone()
+                        transfer_block(block, reentry.clone(), &current_bindings)
                     }
                 } else {
                     output.clone()
-                };
+                }
+            } else {
+                output.clone()
+            };
             // The client owns a Composite even when a worker entry is undefined.
             // Worker-local reads still use the ordinary initialization analysis.
             for projection in spmd_exits
