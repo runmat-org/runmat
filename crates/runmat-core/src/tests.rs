@@ -10774,8 +10774,15 @@ fn dynamic_workspace_eval_mutates_and_reads_current_workspace() {
     let source = r#"
         eval('dyn_x = 41;');
         dyn_y = eval('dyn_x + 1');
+        eval('dyn_x = 41;', 'dyn_x = 0;');
+        assert(eval('error("bad")', 'dyn_x + 1') == 42);
+        eval('error("bad")', 'dyn_x = dyn_y - 1;');
     "#;
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
+    assert!(!outcome
+        .streams
+        .iter()
+        .any(|entry| entry.text.contains("ans =")));
     assert!(outcome_has_named_upsert(
         &outcome,
         "dyn_x",

@@ -347,29 +347,53 @@ pub(crate) async fn execute_dynamic_workspace_builtin(
     });
     match builtin {
         DynamicWorkspaceBuiltin::Eval => {
-            validate_intrinsic_arg_count(builtin.name(), args.len(), 1)?;
-            let source = workspace_text_arg(builtin.name(), &args[0])?;
-            let source_lease = dynamic_source_context(runtime, "<eval>", &source, source_id)?;
-            eval_workspace_source(
-                WorkspaceEvalRequest {
-                    builtin: builtin.name(),
-                    target: WorkspaceTarget::Current,
-                    source,
-                    source_label: "<eval>".to_string(),
-                    requested_outputs,
-                    source_ref: Some(source_lease.source_ref()),
-                    source_lease: Some(source_lease),
-                    caller_source_id: source_id,
-                    dynamic_admission: dynamic_admission.clone(),
-                    driver: driver.clone(),
-                    runtime: runtime.clone(),
-                    target_effect: WorkspaceEvalTargetEffect::CommitOnSuccess,
-                    terminal_output: DynamicTerminalOutput::Preserve,
-                    empty_value_when_no_result: false,
-                },
-                function_registry,
-            )
-            .await
+            if args.is_empty() || args.len() > 2 {
+                return Err(mex(
+                    if args.is_empty() {
+                        "NotEnoughInputs"
+                    } else {
+                        "TooManyInputs"
+                    },
+                    "eval requires one or two text arguments",
+                ));
+            }
+            let primary = workspace_text_arg(builtin.name(), &args[0])?;
+            let fallback = if args.len() == 2 {
+                Some(workspace_text_arg(builtin.name(), &args[1])?)
+            } else {
+                None
+            };
+            let evaluate = async |source: String| {
+                let source_lease = dynamic_source_context(runtime, "<eval>", &source, source_id)?;
+                eval_workspace_source(
+                    WorkspaceEvalRequest {
+                        builtin: builtin.name(),
+                        target: WorkspaceTarget::Current,
+                        source,
+                        source_label: "<eval>".to_string(),
+                        requested_outputs,
+                        source_ref: Some(source_lease.source_ref()),
+                        source_lease: Some(source_lease),
+                        caller_source_id: source_id,
+                        dynamic_admission: dynamic_admission.clone(),
+                        driver: driver.clone(),
+                        runtime: runtime.clone(),
+                        target_effect: WorkspaceEvalTargetEffect::CommitOnSuccess,
+                        terminal_output: if requested_outputs == 0 {
+                            DynamicTerminalOutput::Preserve
+                        } else {
+                            DynamicTerminalOutput::Suppress
+                        },
+                        empty_value_when_no_result: false,
+                    },
+                    function_registry,
+                )
+                .await
+            };
+            match (evaluate(primary).await, fallback) {
+                (Err(_), Some(source)) if !runtime.is_cancelled() => evaluate(source).await,
+                (result, _) => result,
+            }
         }
         DynamicWorkspaceBuiltin::Evalc => {
             validate_intrinsic_arg_count(builtin.name(), args.len(), 1)?;

@@ -10,7 +10,7 @@ pub(in super::super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocument
     related: &["evalc", "evalin", "assignin"],
     sections: &[BuiltinDocumentationSection {
         heading: "Behavior",
-        paragraphs: &["The source may read or modify current-workspace bindings. Requested outputs are forwarded to the evaluated expression; no output class or shape is promised by `eval` itself.", "An active workspace execution service is required. A direct runtime builtin dispatch without one raises RunMat:DynamicWorkspaceRequiresVm."],
+        paragraphs: &["With a second text argument, eval runs that fallback in the same workspace only if the first evaluation fails.", "The source may read or modify current-workspace bindings. Requested outputs are forwarded to the evaluated expression; no output class or shape is promised by `eval` itself.", "An active workspace execution service is required. A direct runtime builtin dispatch without one raises RunMat:DynamicWorkspaceRequiresVm."],
     }],
     examples: &[BuiltinExample {
         id: "current-workspace-assignment",
