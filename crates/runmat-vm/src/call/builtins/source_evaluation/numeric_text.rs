@@ -4,7 +4,7 @@
 use super::*;
 use crate::interpreter::dispatch::MatrixConstructionAtSource;
 use runmat_parser::{BinOp, Expr, Program, Stmt, UnOp};
-use runmat_runtime::call::descriptor::MissingCallableTarget;
+use runmat_runtime::call::descriptor::{BuiltinArityAtSource, MissingCallableTarget};
 use runmat_runtime::context::NumericTextEvaluation;
 
 fn empty_result() -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
@@ -301,6 +301,15 @@ pub async fn evaluate_numeric_text_source_in_context(
                 .as_deref()
                 .and_then(|source| source.downcast_ref::<MissingCallableTarget>())
                 .is_some_and(|cause| cause.in_source_script(source_ref)) =>
+        {
+            return empty_result();
+        }
+        Err(error)
+            if error
+                .source
+                .as_deref()
+                .and_then(|source| source.downcast_ref::<BuiltinArityAtSource>())
+                .is_some_and(|cause| cause.0 == source_ref) =>
         {
             return empty_result();
         }

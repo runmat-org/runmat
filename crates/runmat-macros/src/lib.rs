@@ -563,7 +563,7 @@ pub fn runtime_builtin(args: TokenStream, input: TokenStream) -> TokenStream {
                 let args = &input.args;
                 #arity_check
                 if let Some(message) = arity_error {
-                    return crate::builtin::rejected_builtin_future(std::convert::From::from(message));
+                    return crate::builtin::rejected_builtin_future(crate::call::descriptor::builtin_arity_error(input.context.as_ref(),message));
                 }
                 // Keep the target-sized async state out of this wrapper's
                 // caller stack. The factory boundary admits the exact named
