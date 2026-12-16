@@ -93,8 +93,20 @@ macro_rules! member_query {
     };
 }
 
-member_query!(PROPERTIES_CATALOG_ENTRY, "properties", "List publicly readable properties as a cell column of character vectors.", "s = properties(obj_or_class)", "s = properties('MException');");
-member_query!(METHODS_CATALOG_ENTRY, "methods", "List public methods as a cell column of character vectors.", "s = methods(obj_or_class)", "s = methods('MException');");
+member_query!(
+    PROPERTIES_CATALOG_ENTRY,
+    "properties",
+    "List publicly readable properties as a cell column of character vectors.",
+    "s = properties(obj_or_class)",
+    "s = properties('MException');"
+);
+member_query!(
+    METHODS_CATALOG_ENTRY,
+    "methods",
+    "List public methods as a cell column of character vectors.",
+    "s = methods(obj_or_class)",
+    "s = methods('MException');"
+);
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &SUPERCLASSES_CATALOG_ENTRY,

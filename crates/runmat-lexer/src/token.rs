@@ -150,6 +150,9 @@ pub enum Token {
     Or,
     #[token("~")]
     Tilde,
+    // Shell text has its own quoting and comment rules.
+    #[regex(r"![^\r\n]*")]
+    ShellCommand,
     #[token("@")]
     At,
     // Meta-class (type) query operator: ?ClassName
