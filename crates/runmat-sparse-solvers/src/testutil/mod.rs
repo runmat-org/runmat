@@ -67,10 +67,8 @@ pub fn convection_diffusion3d(n: usize, peclet: f64) -> CsrMatrix<f64> {
                     (k > 0).then(|| (index(i, j, k.wrapping_sub(1)), 2, -1.0)),
                     (k + 1 < n).then(|| (index(i, j, k + 1), 2, 1.0)),
                 ];
-                for d in 0..3 {
-                    // Upwind: the inflow side's neighbour carries −Pe h |a_d|.
-                    diagonal += peclet * h * a[d].abs();
-                }
+                // Upwind: the inflow side's neighbour carries −Pe h |a_d|.
+                diagonal += a.iter().map(|v| peclet * h * v.abs()).sum::<f64>();
                 for (column, d, side) in neighbours.into_iter().flatten() {
                     let inflow = side * a[d] < 0.0;
                     let convection = if inflow { peclet * h * a[d].abs() } else { 0.0 };
