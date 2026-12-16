@@ -68,11 +68,13 @@ pub(in crate::interpreter::dispatch) fn dispatch_call<'a>(
         | Instr::CallBuiltinExpandMultiOutputUsingOutputSlot(..)
         | Instr::CallSuperConstructorExpandMultiOutput { .. }
         | Instr::CallSuperMethodExpandMultiOutput { .. }
-        | Instr::CallFunctionExpandMultiOutput { .. }
+        | Instr::CallFunctionExpandMultiOutputUsingOutputSlot { .. }
+            | Instr::CallFunctionExpandMultiOutput { .. }
         | Instr::CallWorkspaceFirstExpandMultiOutput { .. }
         | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { .. }
         | Instr::CallSemanticFunctionExpandMultiOutput(..)
-        | Instr::CallSemanticNestedFunctionExpandMultiOutput { .. } => suspend_expanded(ctx),
+        | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { .. }
+            | Instr::CallSemanticNestedFunctionExpandMultiOutput { .. } => suspend_expanded(ctx),
         Instr::CallAutomaticStatement { .. } => suspend_expanded(ctx),
         Instr::CallAuthoredFree { .. } => suspend_authored(ctx),
         Instr::CallMethodOrMemberIndexMulti { .. }

@@ -1755,6 +1755,7 @@ impl FunctionRegistry {
             | Instr::CallFunctionMultiUsingOutputSlot { identity, .. }
             | Instr::CallWorkspaceFirstMulti { identity, .. }
             | Instr::CallWorkspaceFirstMultiUsingOutputSlot { identity, .. }
+            | Instr::CallFunctionExpandMultiOutputUsingOutputSlot { identity, .. }
             | Instr::CallFunctionExpandMultiOutput { identity, .. }
             | Instr::CallWorkspaceFirstExpandMultiOutput { identity, .. }
             | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { identity, .. } => {
@@ -1769,6 +1770,7 @@ impl FunctionRegistry {
             }
             Instr::CallSemanticNestedFunctionMulti { function, .. }
             | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { function, .. }
+            | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { function, .. }
             | Instr::CallSemanticNestedFunctionExpandMultiOutput { function, .. } => {
                 self.execution_stack_inner(*function, visiting)
             }

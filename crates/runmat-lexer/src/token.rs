@@ -207,18 +207,46 @@ impl Token {
     pub fn can_be_identifier(&self) -> bool {
         matches!(
             self,
-            Self::Ident | Self::Async | Self::Isolated | Self::Properties | Self::Methods | Self::Events | Self::Enumeration
+            Self::Ident
+                | Self::Async
+                | Self::Isolated
+                | Self::Properties
+                | Self::Methods
+                | Self::Events
+                | Self::Enumeration
         )
     }
 
     /// After a dot or before a named argument's equals sign, a word is a label.
     pub fn can_be_label(&self) -> bool {
-        self.can_be_identifier() || matches!(self,
-            Self::Function | Self::If | Self::Else | Self::ElseIf | Self::For
-            | Self::ParFor | Self::Spmd | Self::While | Self::Break | Self::Continue
-            | Self::Return | Self::End | Self::ClassDef | Self::Arguments | Self::Import
-            | Self::Switch | Self::Case | Self::Otherwise | Self::Try | Self::Catch
-            | Self::Global | Self::Persistent | Self::True | Self::False)
+        self.can_be_identifier()
+            || matches!(
+                self,
+                Self::Function
+                    | Self::If
+                    | Self::Else
+                    | Self::ElseIf
+                    | Self::For
+                    | Self::ParFor
+                    | Self::Spmd
+                    | Self::While
+                    | Self::Break
+                    | Self::Continue
+                    | Self::Return
+                    | Self::End
+                    | Self::ClassDef
+                    | Self::Arguments
+                    | Self::Import
+                    | Self::Switch
+                    | Self::Case
+                    | Self::Otherwise
+                    | Self::Try
+                    | Self::Catch
+                    | Self::Global
+                    | Self::Persistent
+                    | Self::True
+                    | Self::False
+            )
     }
 }
 

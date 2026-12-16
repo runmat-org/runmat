@@ -3909,19 +3909,11 @@ impl Compiler {
                     display_name: display_name.clone(),
                 };
                 if has_expansion {
-                    let out_count = requested_outputs.require_fixed(
-                        self,
-                        "dynamic output count is not supported for expanded semantic calls",
-                    )?;
-                    self.emit_call(
-                        Instr::CallFunctionExpandMultiOutput {
-                            identity,
-                            fallback_policy: call.fallback_policy,
-                            specs,
-                            out_count,
-                        },
-                        call,
-                    );
+                    let instruction = match requested_outputs {
+                    ResolvedCallOutputCount::Fixed(out_count) => Instr::CallFunctionExpandMultiOutput { identity, fallback_policy: call.fallback_policy, specs, out_count },
+                    ResolvedCallOutputCount::FromSlot(out_count_slot) => Instr::CallFunctionExpandMultiOutputUsingOutputSlot { identity, fallback_policy: call.fallback_policy, specs, out_count_slot },
+                };
+                self.emit_call(instruction, call);
                 } else {
                     match requested_outputs {
                         ResolvedCallOutputCount::Fixed(out_count) => {
@@ -3966,19 +3958,11 @@ impl Compiler {
                         self.compile_mir_call_arg(arg)?;
                     }
                     if has_expansion {
-                        let out_count = requested_outputs.require_fixed(
-                            self,
-                            "dynamic output count is not supported for expanded nested semantic calls",
-                        )?;
-                        self.emit_call(
-                            Instr::CallSemanticNestedFunctionExpandMultiOutput {
-                                function: *function,
-                                capture_slots,
-                                specs,
-                                out_count,
-                            },
-                            call,
-                        );
+                        let instruction = match requested_outputs {
+                    ResolvedCallOutputCount::Fixed(out_count) => Instr::CallSemanticNestedFunctionExpandMultiOutput { function: *function, capture_slots, specs, out_count },
+                    ResolvedCallOutputCount::FromSlot(out_count_slot) => Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { function: *function, capture_slots, specs, out_count_slot },
+                };
+                self.emit_call(instruction, call);
                     } else {
                         match requested_outputs {
                             ResolvedCallOutputCount::Fixed(out_count) => {
@@ -4011,14 +3995,11 @@ impl Compiler {
                     self.compile_mir_call_arg(arg)?;
                 }
                 if has_expansion {
-                    let out_count = requested_outputs.require_fixed(
-                        self,
-                        "dynamic output count is not supported for expanded semantic calls",
-                    )?;
-                    self.emit_call(
-                        Instr::CallSemanticFunctionExpandMultiOutput(*function, specs, out_count),
-                        call,
-                    );
+                    let instruction = match requested_outputs {
+                    ResolvedCallOutputCount::Fixed(out_count) => Instr::CallSemanticFunctionExpandMultiOutput(*function, specs, out_count),
+                    ResolvedCallOutputCount::FromSlot(out_count_slot) => Instr::CallFunctionExpandMultiOutputUsingOutputSlot { identity: CallableIdentity::BoundFunction(*function), fallback_policy: runmat_hir::CallableFallbackPolicy::None, specs, out_count_slot },
+                };
+                self.emit_call(instruction, call);
                 } else {
                     match requested_outputs {
                         ResolvedCallOutputCount::Fixed(out_count) => {
@@ -4201,19 +4182,11 @@ impl Compiler {
                     self.compile_mir_call_arg(arg)?;
                 }
                 if has_expansion {
-                    let requested_outputs = requested_outputs.require_fixed(
-                        self,
-                        "dynamic output count is not supported for expanded static calls",
-                    )?;
-                    self.emit_call(
-                        Instr::CallFunctionExpandMultiOutput {
-                            identity: identity.clone(),
-                            fallback_policy,
-                            specs,
-                            out_count: requested_outputs,
-                        },
-                        call,
-                    );
+                    let instruction = match requested_outputs {
+                    ResolvedCallOutputCount::Fixed(out_count) => Instr::CallFunctionExpandMultiOutput { identity: identity.clone(), fallback_policy, specs, out_count },
+                    ResolvedCallOutputCount::FromSlot(out_count_slot) => Instr::CallFunctionExpandMultiOutputUsingOutputSlot { identity: identity.clone(), fallback_policy, specs, out_count_slot },
+                };
+                self.emit_call(instruction, call);
                 } else {
                     match requested_outputs {
                         ResolvedCallOutputCount::Fixed(out_count) => {

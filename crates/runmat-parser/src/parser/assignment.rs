@@ -84,8 +84,11 @@ impl Parser {
                     let span = self.span_from(base.span().start, end);
                     base = Expr::MemberDynamic(Box::new(base), Box::new(name_expr), span);
                 } else {
-                    let name = self.next().filter(|info| info.token.can_be_label())
-                        .ok_or_else(|| self.error("expected member name after '.'"))?.lexeme;
+                    let name = self
+                        .next()
+                        .filter(|info| info.token.can_be_label())
+                        .ok_or_else(|| self.error("expected member name after '.'"))?
+                        .lexeme;
                     let end = self.last_token_end();
                     let span = self.span_from(base.span().start, end);
                     base = Expr::Member(Box::new(base), name, span);
