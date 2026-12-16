@@ -582,10 +582,20 @@ fn missing_without_default_does_not_create_a_settings_file() {
     ))
     .unwrap_err();
     assert!(matches!(error, PreferenceServiceError::Missing { .. }));
-    assert_eq!(block_on(service.directory(runtime(), false)).unwrap().as_ref(), Some(&folder));
+    assert_eq!(
+        block_on(service.directory(runtime(), false))
+            .unwrap()
+            .as_ref(),
+        Some(&folder)
+    );
     assert!(!folder.exists());
     for _ in 0..2 {
-        assert_eq!(block_on(service.directory(runtime(), true)).unwrap().as_ref(), Some(&folder));
+        assert_eq!(
+            block_on(service.directory(runtime(), true))
+                .unwrap()
+                .as_ref(),
+            Some(&folder)
+        );
         assert!(folder.is_dir());
     }
     assert!(!path.exists());

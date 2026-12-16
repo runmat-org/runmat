@@ -50,7 +50,6 @@ pub const PREFDIR_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: false,
 };
 
-
 pub const PREFDIR_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.PREFDIR.TOO_MANY_OUTPUTS",
     identifier: Some("RunMat:prefdir:TooManyOutputs"),
@@ -68,8 +67,11 @@ const OUTPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
 const SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
     label: "folder = prefdir(create)",
     inputs: &[BuiltinParamDescriptor {
-        name: "create", ty: BuiltinParamType::NumericScalar, arity: BuiltinParamArity::Optional,
-        default: None, description: "Supply 1 to create the folder if missing.",
+        name: "create",
+        ty: BuiltinParamType::NumericScalar,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Supply 1 to create the folder if missing.",
     }],
     outputs: &[OUTPUT],
 }];

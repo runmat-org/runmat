@@ -119,8 +119,11 @@ pub enum PreferenceServiceError {
 /// encode, persistence and schema failures rather than resetting stored data.
 pub trait RuntimePreferenceService {
     /// Only hosts with a native settings file expose a directory.
-    fn directory(&self, _runtime: RuntimeContext, _create: bool)
-        -> RuntimeServiceFuture<Result<Option<std::path::PathBuf>, PreferenceServiceError>> {
+    fn directory(
+        &self,
+        _runtime: RuntimeContext,
+        _create: bool,
+    ) -> RuntimeServiceFuture<Result<Option<std::path::PathBuf>, PreferenceServiceError>> {
         Box::pin(async { Ok(None) })
     }
 
