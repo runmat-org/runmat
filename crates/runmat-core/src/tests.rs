@@ -3568,9 +3568,10 @@ fn execute_path_request_preserves_handle_alias_semantics_for_sibling_classdef() 
     std::fs::write(
         tmp.path().join("H.m"),
         r#"
-classdef H < handle
+classdef H < matlab.mixin.Copyable
   properties
     x
+    child
   end
 end
 "#,
@@ -3578,7 +3579,7 @@ end
     .expect("write class source");
     std::fs::write(
         tmp.path().join("main.m"),
-        "a = H(); a.x = 1; b = a; a.x = 9; y = b.x;",
+        "a = H(); a.x = 1; b = a; a.child = H(); independent = copy(a); independent.x = 12; independent.child.x = 4; a.x = 9; assert(independent.x == 12 && a.child.x == 4); y = b.x;",
     )
     .expect("write script source");
 

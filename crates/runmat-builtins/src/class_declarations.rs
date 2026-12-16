@@ -587,6 +587,40 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             array_shape: None,
         });
     }
+    if let Some(&owner) = standard::CLASS_MIXINS
+        .iter()
+        .find(|&&name| identity.is(name))
+    {
+        let handle = standard::mixin_is_handle(identity);
+        let methods: &[&str] = if identity.is(standard::MIXIN_COPYABLE) {
+            &["copy"]
+        } else if identity.is(standard::MIXIN_SET_GET) {
+            &["get", "set"]
+        } else {
+            &[]
+        };
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: handle.then(|| qualified_static(standard::HANDLE)),
+            kind: if handle {
+                ClassKind::Handle
+            } else {
+                ClassKind::Value
+            },
+            is_sealed: false,
+            is_abstract: true,
+            properties: vec![],
+            methods: methods
+                .iter()
+                .map(|&name| {
+                    let mut method = public_instance_method(owner, StaticMethodName::new(name));
+                    method.callable = CallableIdentity::Builtin(BuiltinId(name.to_owned()));
+                    method
+                })
+                .collect(),
+            array_shape: None,
+        });
+    }
     let (parent, kind) = if identity.is(standard::HANDLE) {
         (None, ClassKind::Handle)
     } else if identity.is(standard::DYNAMIC_PROPERTIES)

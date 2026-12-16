@@ -255,7 +255,10 @@ impl Default for RuntimeClassState {
             classes,
             method_bindings,
             sealed: HashSet::new(),
-            abstract_classes: HashSet::new(),
+            abstract_classes: standard::CLASS_MIXINS
+                .into_iter()
+                .map(StaticClassIdentity::owned)
+                .collect(),
             static_values: HashMap::new(),
             enumerations: HashMap::new(),
             registrations: HashSet::new(),
@@ -385,6 +388,52 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RegisteredRuntimeClass> 
             },
         );
     }
+    for mixin in standard::CLASS_MIXINS {
+        let name = mixin.owned();
+        let declaration =
+            runmat_builtins::standard_class_declaration(&name).expect("standard mixin");
+        let methods = declaration
+            .methods
+            .into_iter()
+            .map(|method| {
+                let key = method.name;
+                (
+                    key.clone(),
+                    RuntimeMethod {
+                        display: None,
+                        function_name: key.0.as_str().to_owned(),
+                        name: key,
+                        is_static: false,
+                        is_abstract: false,
+                        is_sealed: method.attributes.is_sealed,
+                        access: method.attributes.access,
+                        implicit_class_argument: None,
+                        role: runmat_types::ClassMethodRole::Ordinary,
+                    },
+                )
+            })
+            .collect();
+        let parent = DirectSuperclasses {
+            names: if standard::mixin_is_handle(&name) {
+                vec![standard::HANDLE.owned()]
+            } else {
+                vec![]
+            },
+            handle_compatible: Some(true),
+            inferior_classes: vec![],
+        };
+        registry.insert(
+            name.clone(),
+            RuntimeClass {
+                display: None,
+                events: Default::default(),
+                name,
+                parent,
+                properties: HashMap::new(),
+                methods,
+            },
+        );
+    }
     for (name, parent, methods) in [
         (
             standard::IO_DATASTORE,
@@ -496,6 +545,9 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RegisteredRuntimeClass> 
 /// implicit. This is a property of the standard registry, not its mutable
 /// session contents or a same-named user source file.
 pub fn has_intrinsic_implicit_constructor(name: &ClassIdentity) -> bool {
+    if standard::CLASS_MIXINS.iter().any(|&class| name.is(class)) {
+        return true;
+    }
     [
         standard::DOUBLE,
         standard::SINGLE,

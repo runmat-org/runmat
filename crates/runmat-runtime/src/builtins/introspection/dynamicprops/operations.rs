@@ -10,6 +10,53 @@ use runmat_macros::runtime_builtin;
 use runmat_value::{DynamicPropertyDef, ObjectInstance, Value};
 
 #[runtime_builtin(
+    name = "copy",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::introspection::dynamicprops::operations"
+)]
+pub(crate) fn copy_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    target: Value,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    use runmat_types::standard::MIXIN_COPYABLE;
+    crate::output_count::validate_fixed_outputs(
+        &runmat_builtins::COPY_DESCRIPTOR,
+        &runmat_builtins::COPY_ERROR_OUTPUTS,
+        "copy",
+    )?;
+    let invalid = || crate::runtime_descriptor_error("copy", &runmat_builtins::COPY_ERROR_TARGET);
+    let Value::HandleObject(handle) = target else {
+        return Err(invalid());
+    };
+    if !crate::is_handle_valid(&handle) {
+        return Err(invalid());
+    }
+    let Value::Object(obj) = runmat_gc::gc_clone_value(&handle.target).map_err(|_| invalid())?
+    else {
+        return Err(invalid());
+    };
+    let base = MIXIN_COPYABLE.owned();
+    let supported = match crate::class_registry::checked_receiver_projection(&obj)? {
+        Some(projection) => projection.class_is_or_subclass(obj.class_name(), &base),
+        None => crate::class_registry::is_class_or_subclass(obj.class_name(), &base),
+    };
+    if !supported || obj.class_name() != &*handle.class_name {
+        return Err(invalid());
+    }
+    let root = runmat_gc::gc_allocate_rooted(Value::Object(obj))
+        .map_err(|e| crate::build_runtime_error(format!("copy: {e}")).build())?;
+    crate::execution::RootedValue::in_optional_context(
+        Value::HandleObject(runmat_value::HandleRef {
+            target: root.handle(),
+            class_name: handle.class_name,
+            valid: true,
+        }),
+        runtime.as_ref(),
+    )
+}
+
+#[runtime_builtin(
     name = "addprop",
     binding_variant = "default",
     context = true,
