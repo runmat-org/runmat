@@ -3720,2083 +3720,2083 @@
   "claims": [
     {
       "id": "SIM-01",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:30",
+      "source": "internal:distilled/14-claim-dependencies/simulation#30",
       "capability": "Published example studies run end to end from the public command",
       "maps": "FEA-PUBLIC-STUDIES-001/docs_examples_run"
     },
     {
       "id": "SIM-02",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:31",
+      "source": "internal:distilled/14-claim-dependencies/simulation#31",
       "capability": "Results are not labeled experimental; every named family is admitted",
       "maps": "FEA-PUBLIC-VALIDATION-001/no_maturity_surface|FEA-RELEASE-SCOPE-001/supported_surface"
     },
     {
       "id": "SIM-03",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:32",
+      "source": "internal:distilled/14-claim-dependencies/simulation#32",
       "capability": "Each physics with a page runs locally and remotely",
       "maps": "FEA-PUBLIC-STUDIES-001/each_family_runs_local_and_remote|FEA-SCALE-DISTRIBUTED-001/remote_whole_study_every_family"
     },
     {
       "id": "SIM-04",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:33",
+      "source": "internal:distilled/14-claim-dependencies/simulation#33",
       "capability": "Chained and coupled studies run",
       "maps": "FEA-PUBLIC-STUDIES-001/chained_and_coupled_studies_run|FEA-COUPLING-CHAIN-001/thermal_to_prestress_to_modal"
     },
     {
       "id": "SIM-05",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:34",
+      "source": "internal:distilled/14-claim-dependencies/simulation#34",
       "capability": "The mesher handles real parts in minutes with a published success rate",
       "maps": "FEA-MESH-REALPARTS-001/corpus_success_rate"
     },
     {
       "id": "SIM-06",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:35",
+      "source": "internal:distilled/14-claim-dependencies/simulation#35",
       "capability": "Model sizes relevant to real work, stated per example",
       "maps": "FEA-SCALE-SIZE-001/million_dof_public_study|FEA-SCALE-SIZE-001/published_size_and_time_per_example"
     },
     {
       "id": "SIM-07",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:36",
+      "source": "internal:distilled/14-claim-dependencies/simulation#36",
       "capability": "Results are validated against named benchmarks per physics, misses included",
       "maps": "FEA-PUBLIC-VALIDATION-001/published_benchmark_tables|FEA-RELEASE-EVIDENCE-001/independent_governed_formulation_corpus"
     },
     {
       "id": "SIM-08",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:37",
+      "source": "internal:distilled/14-claim-dependencies/simulation#37",
       "capability": "Units, entity kinds and hand-offs are checked before meshing; a failing study does not run",
       "maps": "FEA-AUTHORING-COMPILER-002/type_and_unit_pass|FEA-AUTHORING-COMPILER-002/check_plan_run"
     },
     {
       "id": "SIM-09",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:38",
+      "source": "internal:distilled/14-claim-dependencies/simulation#38",
       "capability": "Studies run on RunMat's cloud for every published physics",
       "maps": "FEA-SCALE-DISTRIBUTED-001/remote_whole_study_every_family|external:product:hosted self-serve offering and billing for remote solves"
     },
     {
       "id": "SIM-10",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:39",
+      "source": "internal:distilled/14-claim-dependencies/simulation#39",
       "capability": "FEA is self-serve at the published price",
       "maps": "external:product:pricing and plan gating"
     },
     {
       "id": "SIM-11",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:40",
+      "source": "internal:distilled/14-claim-dependencies/simulation#40",
       "capability": "Verdicts passed/failed/indeterminate with evidence; re-assess without re-solving",
       "maps": "FEA-PUBLIC-RESULTS-001/verdicts_and_reassess|FEA-SHARED-ACCURACY-001/mandatory_acceptance_states"
     },
     {
       "id": "SIM-12",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:41",
+      "source": "internal:distilled/14-claim-dependencies/simulation#41",
       "capability": "The agent writes and edits studies as staged, compiler-checked changes",
       "maps": "FEA-AUTHORING-COMPILER-002/desktop_and_agent_adapters"
     },
     {
       "id": "SIM-13",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:42",
+      "source": "internal:distilled/14-claim-dependencies/simulation#42",
       "capability": "Guided setup shows stated, derived, proposed and unresolved inputs",
       "maps": "FEA-AUTHORING-COMPILER-002/desktop_and_agent_adapters|FEA-AUTHORING-LANGUAGE-002/generated_agent_context"
     },
     {
       "id": "SIM-14",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:43",
+      "source": "internal:distilled/14-claim-dependencies/simulation#43",
       "capability": "Face picking records the study; examples use readable names",
       "maps": "FEA-MESH-GEOMETRY-001/authored_names_survive_to_run|FEA-AUTHORING-GEOMETRY-002/selector_inspection"
     },
     {
       "id": "SIM-15",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:44",
+      "source": "internal:distilled/14-claim-dependencies/simulation#44",
       "capability": "Field result beside the closed-form estimate",
       "maps": "FEA-PUBLIC-RESULTS-001/closed_form_beside_field"
     },
     {
       "id": "SIM-16",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:45",
+      "source": "internal:distilled/14-claim-dependencies/simulation#45",
       "capability": "Contact and bolted joints run",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/contact_example|FEA-NONLINEAR-GOVERNANCE-001/operator_constitutive_contact"
     },
     {
       "id": "SIM-17",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:46",
-      "capability": "The FEA solver is Apache 2.0 open source",
+      "source": "internal:distilled/14-claim-dependencies/simulation#46",
+      "capability": "The FEA solver's source is available under the Business Source License 1.1, and each release becomes Apache 2.0 three years after it ships",
       "maps": "external:release:licensing headers and crate metadata"
     },
     {
       "id": "SIM-18",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:47",
+      "source": "internal:distilled/14-claim-dependencies/simulation#47",
       "capability": "FEA tools available inside ChatGPT and Claude",
       "maps": "external:product:MCP tool catalog and host availability"
     },
     {
       "id": "SIM-19",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:55",
+      "source": "internal:distilled/14-claim-dependencies/simulation#55",
       "capability": "Conjugate heat transfer and fluid-structure interaction run as coupled studies",
       "maps": "FEA-COUPLING-CHT-001/*|FEA-COUPLING-FSI-001/*|FEA-COUPLING-FSI-002/*"
     },
     {
       "id": "SIM-20",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:56",
+      "source": "internal:distilled/14-claim-dependencies/simulation#56",
       "capability": "Large deformation, adaptive analysis, acoustic modal and transient, transient or compressible flow",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/large_deformation|FEA-ADAPTATION-PUBLIC-001/*|FEA-ACOUSTIC-MODAL-001/*|FEA-ACOUSTIC-TRANSIENT-001/*|FEA-FLUID-SOLVERS-001/second_order_time|FEA-FLUID-PHYSICS-001/compressible_and_networks|excluded:turbulent flow and fatigue (owner 2026-10-21 and 2026-10-20)"
     },
     {
       "id": "SIM-21",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:57",
+      "source": "internal:distilled/14-claim-dependencies/simulation#57",
       "capability": "Electromagnetic frequency sweeps and eddy-current transients",
       "maps": "FEA-EM-FREQUENCY-001/multi_frequency_study|FEA-EM-TRANSIENT-001/*|excluded:antennas, waveguide ports and motors (outside the plan, SIM-21, owner 2026-10-20)"
     },
     {
       "id": "SIM-22",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:58",
+      "source": "internal:distilled/14-claim-dependencies/simulation#58",
       "capability": "Local mesh refinement; hex, wedge and pyramid elements; boundary layers",
       "maps": "FEA-MESH-DISCRETIZATION-001/sizing_controls|excluded:hexahedral, wedge and pyramid elements and prism boundary layers (owner 2026-10-20: hex dropped; no claim)"
     },
     {
       "id": "SIM-23",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:59",
+      "source": "internal:distilled/14-claim-dependencies/simulation#59",
       "capability": "One solve gets faster with more cores; a distributed solver",
       "maps": "FEA-SCALE-PARALLEL-001/strong_scaling_table|FEA-SCALE-DISTRIBUTED-001/domain_decomposition"
     },
     {
       "id": "SIM-24",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:65",
+      "source": "internal:distilled/14-claim-dependencies/simulation#65",
       "capability": "Deterministic: same study, same result",
       "maps": "FEA-PUBLIC-RESULTS-001/result_digest_determinism|FEA-SCALE-PARALLEL-001/thread_count_determinism"
     },
     {
       "id": "SIM-25",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:66",
+      "source": "internal:distilled/14-claim-dependencies/simulation#66",
       "capability": "Nonlinear structural analysis with plasticity and follower loads",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/plasticity_example|FEA-NONLINEAR-OPERATOR-001/point_state_constitutive_laws"
     },
     {
       "id": "SIM-26",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:67",
+      "source": "internal:distilled/14-claim-dependencies/simulation#67",
       "capability": "Located check diagnostics",
       "maps": "FEA-PUBLIC-LANGUAGE-001/located_diagnostics"
     },
     {
       "id": "SIM-27",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:68",
+      "source": "internal:distilled/14-claim-dependencies/simulation#68",
       "capability": "Default load case",
       "maps": "FEA-PUBLIC-LANGUAGE-001/default_load_case"
     },
     {
       "id": "SIM-28",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:69",
+      "source": "internal:distilled/14-claim-dependencies/simulation#69",
       "capability": "MATLAB script runs .fea studies and reads fields",
       "maps": "FEA-PUBLIC-RESULTS-001/scripts_run_and_read"
     },
     {
       "id": "SIM-29",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:70",
+      "source": "internal:distilled/14-claim-dependencies/simulation#70",
       "capability": "MATLAB-generated load over time into a structural transient",
       "maps": "FEA-PUBLIC-LANGUAGE-001/matlab_generated_signals|FEA-PUBLIC-STUDIES-001/transient_structural_runs"
     },
     {
       "id": "SIM-30",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:71",
+      "source": "internal:distilled/14-claim-dependencies/simulation#71",
       "capability": "Simulation at scale: sweeps, frequency fan-out and partitioned meshing",
       "maps": "FEA-SCALE-DISTRIBUTED-001/sweep_and_frequency_fanout|FEA-MESH-EXECUTION-001/worker_batches"
     },
     {
       "id": "SIM-31",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:72",
+      "source": "internal:distilled/14-claim-dependencies/simulation#72",
       "capability": "Thermal radiation to the surroundings runs and closes its balance",
       "maps": "FEA-THERMAL-PUBLIC-001/radiation_to_ambient"
     },
     {
       "id": "SIM-32",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:73",
+      "source": "internal:distilled/14-claim-dependencies/simulation#73",
       "capability": "Joule heating two-way and transient",
       "maps": "FEA-COUPLING-ELECTROTHERMAL-002/two_way_conductivity_feedback|FEA-COUPLING-ELECTROTHERMAL-002/transient_electrothermal"
     },
     {
       "id": "SIM-33",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:74",
+      "source": "internal:distilled/14-claim-dependencies/simulation#74",
       "capability": "Steady current, electrostatic, magnetostatic and multi-frequency harmonic studies run and publish fields",
       "maps": "FEA-EM-FREQUENCY-001/multi_frequency_study|FEA-EM-OUTPUTS-001/vector_field_publication|FEA-EM-MAXWELL-001/frequency"
     },
     {
       "id": "SIM-34",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:75",
+      "source": "internal:distilled/14-claim-dependencies/simulation#75",
       "capability": "Acoustic harmonic outputs (pressure, level) and declared peak",
       "maps": "FEA-ACOUSTIC-OUTPUTS-001/sound_pressure_level|FEA-PUBLIC-LANGUAGE-001/output_expression_forms"
     },
     {
       "id": "SIM-35",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:76",
+      "source": "internal:distilled/14-claim-dependencies/simulation#76",
       "capability": "Buckling and random response at practical mesh sizes",
       "maps": "FEA-PUBLIC-STUDIES-001/buckling_and_random_at_practical_size"
     },
     {
       "id": "SIM-36",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:77",
+      "source": "internal:distilled/14-claim-dependencies/simulation#77",
       "capability": "Every closed-form check on the physics pages lands within a few percent",
       "maps": "FEA-PUBLIC-VALIDATION-001/published_benchmark_tables|FEA-PUBLIC-STUDIES-001/published_conduction_energy_gate"
     },
     {
       "id": "SIM-37",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:78",
+      "source": "internal:distilled/14-claim-dependencies/simulation#78",
       "capability": "Acoustic cavity modes and transient pressure run from a .fea study",
       "maps": "FEA-ACOUSTIC-MODAL-001/*|FEA-ACOUSTIC-TRANSIENT-001/*"
     },
     {
       "id": "SIM-38",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:79",
+      "source": "internal:distilled/14-claim-dependencies/simulation#79",
       "capability": "Transient incompressible flow runs from a .fea study",
       "maps": "FEA-FLUID-SOLVERS-001/second_order_time|FEA-FLUID-TRANSIENT-001/*"
     },
     {
       "id": "SIM-39",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:80",
+      "source": "internal:distilled/14-claim-dependencies/simulation#80",
       "capability": "Shell and beam structural models run on imported geometry",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/shells_and_beams_run"
     },
     {
       "id": "SIM-40",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:81",
+      "source": "internal:distilled/14-claim-dependencies/simulation#81",
       "capability": "CHT and FSI run end to end with converged two-way coupling",
       "maps": "FEA-COUPLING-CHT-001/*|FEA-COUPLING-FSI-002/two_way_ale|FEA-FLUID-HEAT-001/two_way_cht"
     },
     {
       "id": "SIM-41",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:82",
+      "source": "internal:distilled/14-claim-dependencies/simulation#82",
       "capability": "Large deformation as well as J2 plasticity and follower loads",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/large_deformation|FEA-NONLINEAR-OPERATOR-001/kinematics_tangent_newton"
     },
     {
       "id": "SIM-42",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:83",
+      "source": "internal:distilled/14-claim-dependencies/simulation#83",
       "capability": "Acoustics: harmonic, modal, transient, SPL, impedance, TL, intensity, structure-borne",
       "maps": "FEA-ACOUSTIC-MODAL-001/*|FEA-ACOUSTIC-TRANSIENT-001/*|FEA-ACOUSTIC-OUTPUTS-001/*|FEA-ACOUSTIC-BOUNDARY-002/*|FEA-ACOUSTIC-COUPLING-001/*"
     },
     {
       "id": "SLOT-01",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:11",
+      "source": "internal:distilled/14-claim-dependencies/simulation#11",
       "capability": "Heat-sink capture: peak rise and heater-in/convection-out balance",
       "maps": "FEA-THERMAL-PUBLIC-001/heat_sink_balance|FEA-MESH-REALPARTS-001/original_study_meshes"
     },
     {
       "id": "SLOT-02",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:12",
+      "source": "internal:distilled/14-claim-dependencies/simulation#12",
       "capability": "Fresh tuning-fork capture",
       "maps": "FEA-MESH-REALPARTS-001/original_study_meshes|FEA-MESH-DISCRETIZATION-001/tet10_elevation"
     },
     {
       "id": "SLOT-03",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:13",
+      "source": "internal:distilled/14-claim-dependencies/simulation#13",
       "capability": "Authored face names in STEP examples resolve at run",
       "maps": "FEA-MESH-GEOMETRY-001/authored_names_survive_to_run"
     },
     {
       "id": "SLOT-04",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:14",
+      "source": "internal:distilled/14-claim-dependencies/simulation#14",
       "capability": "Convection film coefficient input type",
       "maps": "FEA-THERMAL-PUBLIC-001/film_coefficient_input"
     },
     {
       "id": "SLOT-05",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:15",
+      "source": "internal:distilled/14-claim-dependencies/simulation#15",
       "capability": "Transient thermal, radiation to ambient and large deformation run",
       "maps": "FEA-PUBLIC-STUDIES-001/transient_structural_runs|FEA-THERMAL-PUBLIC-001/power_cycle_transient|FEA-THERMAL-PUBLIC-001/radiation_to_ambient|FEA-STRUCTURAL-PUBLIC-001/large_deformation"
     },
     {
       "id": "SLOT-06",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:16",
+      "source": "internal:distilled/14-claim-dependencies/simulation#16",
       "capability": "A chained or coupled run (thermal into stress or modes)",
       "maps": "FEA-COUPLING-CHAIN-001/thermal_to_prestress_to_modal"
     },
     {
       "id": "SLOT-07",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:17",
+      "source": "internal:distilled/14-claim-dependencies/simulation#17",
       "capability": "Docs export carries builtin references; US spelling in guides",
       "maps": "FEA-RELEASE-DOCUMENTATION-001/exact_physical_and_typed_contract_docs|FEA-PUBLIC-VALIDATION-001/status_and_docs_match_code"
     },
     {
       "id": "SLOT-08",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:18",
+      "source": "internal:distilled/14-claim-dependencies/simulation#18",
       "capability": "Electromagnetic studies runnable: multi-body STEP, named faces, AC loss into heat, multi-frequency, magnetostatics",
       "maps": "FEA-MESH-GEOMETRY-001/multibody_assembly_import|FEA-MESH-GEOMETRY-001/authored_names_survive_to_run|FEA-COUPLING-ELECTROTHERMAL-002/ac_loss_into_transient_heat|FEA-EM-FREQUENCY-001/multi_frequency_study|FEA-EM-MAXWELL-001/*|FEA-EM-MAGNETOSTATIC-001/*"
     },
     {
       "id": "SLOT-09",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:19",
+      "source": "internal:distilled/14-claim-dependencies/simulation#19",
       "capability": "Field lines, arrows, cut planes, transparency, AC-cycle animation and isosurfaces in saved scenes",
       "maps": "FEA-PUBLIC-RESULTS-001/saved_scene_capture"
     },
     {
       "id": "SLOT-10",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:20",
+      "source": "internal:distilled/14-claim-dependencies/simulation#20",
       "capability": "Acoustics studies runnable and run",
       "maps": "FEA-ACOUSTIC-MODAL-001/*|FEA-ACOUSTIC-TRANSIENT-001/*|FEA-ACOUSTIC-OUTPUTS-001/*|FEA-ACOUSTIC-BOUNDARY-002/*|FEA-ACOUSTIC-COUPLING-001/*"
     },
     {
       "id": "SLOT-11",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:21",
+      "source": "internal:distilled/14-claim-dependencies/simulation#21",
       "capability": "Transient electromagnetics and saturating iron; every declared EM input runs",
       "maps": "FEA-EM-TRANSIENT-001/*|FEA-EM-NONLINEAR-001/*|FEA-EM-INPUTS-002/*"
     },
     {
       "id": "SLOT-12",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:22",
+      "source": "internal:distilled/14-claim-dependencies/simulation#22",
       "capability": "Complete non-turbulent flow, fast at scale",
       "maps": "FEA-FLUID-SOLVERS-001/*|FEA-FLUID-BOUNDARY-002/*|FEA-FLUID-HEAT-001/*|FEA-FLUID-MATERIALS-001/*|FEA-FLUID-PHYSICS-001/*|FEA-FLUID-OUTPUTS-001/*|FEA-FLUID-VERIFICATION-001/*|FEA-SCALE-SIZE-001/fluid_performance_targets"
     },
     {
       "id": "REG-MESH-001",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:129",
+      "source": "internal:requirements-register#129",
       "capability": "Exact STEP/IGES/BREP import keeps topology and mass properties",
       "maps": "FEA-MESH-GEOMETRY-001/exact_formats"
     },
     {
       "id": "REG-MESH-002",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:130",
+      "source": "internal:requirements-register#130",
       "capability": "Curve discretization respects exact edge/pcurve domains",
       "maps": "FEA-MESH-DISCRETIZATION-001/curve_discretization"
     },
     {
       "id": "REG-MESH-003",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:131",
+      "source": "internal:requirements-register#131",
       "capability": "Constructive trimmed-surface triangulation with seams, poles and many trims",
       "maps": "FEA-MESH-DISCRETIZATION-001/surface_discretization"
     },
     {
       "id": "REG-MESH-004",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:132",
+      "source": "internal:requirements-register#132",
       "capability": "General 3D CDT: recovery, carving, voids, regions, interfaces",
       "maps": "FEA-MESH-DISCRETIZATION-001/volume_conformity"
     },
     {
       "id": "REG-MESH-005",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:133",
+      "source": "internal:requirements-register#133",
       "capability": "Volume quality convergence within budget on real parts",
       "maps": "FEA-MESH-DISCRETIZATION-001/volume_quality_convergence"
     },
     {
       "id": "REG-MESH-006",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:134",
+      "source": "internal:requirements-register#134",
       "capability": "Tet10 elevation yields valid curved elements",
       "maps": "FEA-MESH-DISCRETIZATION-001/tet10_elevation"
     },
     {
       "id": "REG-MESH-007",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:135",
+      "source": "internal:requirements-register#135",
       "capability": "One metric field; local and feature sizing exposed to users",
       "maps": "FEA-MESH-DISCRETIZATION-001/sizing_controls"
     },
     {
       "id": "REG-MESH-008",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:136",
+      "source": "internal:requirements-register#136",
       "capability": "Budgets and cancellation enforced inside every stage",
       "maps": "FEA-MESH-EXECUTION-001/budgets_and_cancellation"
     },
     {
       "id": "REG-MESH-009",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:137",
+      "source": "internal:requirements-register#137",
       "capability": "Identical topology and digest across worker counts, layouts and platforms",
       "maps": "FEA-MESH-EXECUTION-001/determinism_across_layouts_and_platforms"
     },
     {
       "id": "REG-MESH-010",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:138",
+      "source": "internal:requirements-register#138",
       "capability": "Differential agreement with an independent mesher",
       "maps": "FEA-MESH-DISCRETIZATION-001/independent_mesher_differential"
     },
     {
       "id": "REG-MESH-011",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:139",
+      "source": "internal:requirements-register#139",
       "capability": "Versioned mesh performance and resource SLO with current reports",
       "maps": "FEA-MESH-EXECUTION-001/performance_slo_and_governance"
     },
     {
       "id": "REG-MESH-012",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:140",
+      "source": "internal:requirements-register#140",
       "capability": "Meshing governance validators and release-evidence wiring stay green",
       "maps": "FEA-MESH-EXECUTION-001/performance_slo_and_governance"
     },
     {
       "id": "REG-MESH-013",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:141",
+      "source": "internal:requirements-register#141",
       "capability": "One meshing path; legacy and boundary policy enforced",
       "maps": "FEA-RELEASE-ENGINEERING-001/coherent_reviewed_and_verified_slices|FEA-SHARED-AUTHORITIES-001/single_authority_exit_invariants"
     },
     {
       "id": "REG-MESH-014",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:142",
+      "source": "internal:requirements-register#142",
       "capability": "Mesh acceptance includes solver patch and convergence relevance",
       "maps": "FEA-MESH-DISCRETIZATION-001/solver_relevant_acceptance"
     },
     {
       "id": "REG-MESH-015",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:143",
+      "source": "internal:requirements-register#143",
       "capability": "Bounded publication and cold materialization at scale",
       "maps": "FEA-MESH-EXECUTION-001/bounded_publication_and_cold_materialization"
     },
     {
       "id": "REG-MESH-016",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:144",
+      "source": "internal:requirements-register#144",
       "capability": "Real-part corpus with a published success rate and time distribution",
       "maps": "FEA-MESH-REALPARTS-001/corpus_success_rate"
     },
     {
       "id": "REG-MESH-017",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:145",
+      "source": "internal:requirements-register#145",
       "capability": "`runmat mesh bracket.stp` with bare defaults is accepted",
       "maps": "FEA-MESH-REALPARTS-001/mesh_command_defaults|FEA-MESH-REALPARTS-001/original_study_meshes"
     },
     {
       "id": "REG-MESH-018",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:146",
+      "source": "internal:requirements-register#146",
       "capability": "Heat-sink original study meshes and solves; ~10 W balance closes",
       "maps": "FEA-MESH-REALPARTS-001/original_study_meshes|FEA-THERMAL-PUBLIC-001/heat_sink_balance"
     },
     {
       "id": "REG-MESH-019",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:147",
+      "source": "internal:requirements-register#147",
       "capability": "Tuning-fork original study meshes (Tet10) and returns two modes",
       "maps": "FEA-MESH-REALPARTS-001/original_study_meshes"
     },
     {
       "id": "REG-MESH-020",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:148",
+      "source": "internal:requirements-register#148",
       "capability": "Website hero parts mesh",
       "maps": "FEA-MESH-REALPARTS-001/twisted_and_curved_hero_parts|FEA-MESH-REALPARTS-001/website_fixture_parts_mesh"
     },
     {
       "id": "REG-DMESH-001",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:149",
+      "source": "internal:requirements-register#149",
       "capability": "Edge/face batches execute on worker processes without manual partitioning",
       "maps": "FEA-MESH-EXECUTION-001/worker_batches"
     },
     {
       "id": "REG-DMESH-002",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:150",
+      "source": "internal:requirements-register#150",
       "capability": "Serial, local-process, durable and remote pool return the same artifact",
       "maps": "FEA-MESH-EXECUTION-001/backend_equivalence"
     },
     {
       "id": "REG-DMESH-003",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:151",
+      "source": "internal:requirements-register#151",
       "capability": "Worker loss retries with fencing; resumable encrypted transfer",
       "maps": "FEA-MESH-EXECUTION-001/worker_loss_and_transfer"
     },
     {
       "id": "REG-DMESH-004",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:152",
+      "source": "internal:requirements-register#152",
       "capability": "Durable supervisor restart and cancellation",
       "maps": "FEA-MESH-EXECUTION-001/worker_loss_and_transfer"
     },
     {
       "id": "REG-DMESH-005",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:153",
+      "source": "internal:requirements-register#153",
       "capability": "Partitioned cooperative 3D CDT inside one connected body",
       "maps": "FEA-MESH-EXECUTION-001/partitioned_volume_cdt"
     },
     {
       "id": "REG-DMESH-006",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:154",
+      "source": "internal:requirements-register#154",
       "capability": "Meshing reuses existing execution config; no second scheduler",
       "maps": "FEA-MESH-EXECUTION-001/single_scheduler_and_browser_policy"
     },
     {
       "id": "REG-DMESH-007",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:155",
+      "source": "internal:requirements-register#155",
       "capability": "Browser never meshes silently",
       "maps": "FEA-MESH-EXECUTION-001/single_scheduler_and_browser_policy"
     },
     {
       "id": "REG-RES-001",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:156",
+      "source": "internal:requirements-register#156",
       "capability": "Machine-aware CPU admission and reusable execution resources",
       "maps": "FEA-SHARED-RESOURCES-001/machine_cpu_execution"
     },
     {
       "id": "REG-RES-002",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:157",
+      "source": "internal:requirements-register#157",
       "capability": "Original studies stay inside authored limits with measured whole-task resources",
       "maps": "FEA-SCALE-SIZE-001/whole_task_resource_measurement"
     },
     {
       "id": "REG-RES-003",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:158",
+      "source": "internal:requirements-register#158",
       "capability": "Modal output estimate does not over-reserve",
       "maps": "FEA-SCALE-SIZE-001/whole_task_resource_measurement"
     },
     {
       "id": "REG-RES-004",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:159",
+      "source": "internal:requirements-register#159",
       "capability": "Refinement yields to coupled repair fairly",
       "maps": "FEA-MESH-DISCRETIZATION-001/volume_quality_convergence"
     },
     {
       "id": "REG-RES-005",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:160",
+      "source": "internal:requirements-register#160",
       "capability": "Practical small models are not stopped by resource or publication limits",
       "maps": "FEA-SCALE-SIZE-001/whole_task_resource_measurement|FEA-PUBLIC-STUDIES-001/buckling_and_random_at_practical_size"
     },
     {
       "id": "REG-TRN-001",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:161",
+      "source": "internal:requirements-register#161",
       "capability": "Compact indexed transport and bounded surface serialization",
       "maps": "FEA-MESH-EXECUTION-001/bounded_publication_and_cold_materialization"
     },
     {
       "id": "REG-TRN-002",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:162",
+      "source": "internal:requirements-register#162",
       "capability": "Dense surfaces retained within cache-entry and codec caps",
       "maps": "FEA-MESH-DISCRETIZATION-001/surface_discretization"
     },
     {
       "id": "REG-TRN-003",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:163",
+      "source": "internal:requirements-register#163",
       "capability": "Modal results cross the native transport boundary",
       "maps": "FEA-SHARED-IDENTITY-001/closed_chunked_numerical_objects"
     },
     {
       "id": "REG-RCR-001",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:164",
+      "source": "internal:requirements-register#164",
       "capability": "Guide results saved and cold-reopened in Desktop and graphics-only WASM",
       "maps": "FEA-PUBLIC-RESULTS-001/cold_reopen_of_results"
     },
     {
       "id": "REG-RCR-002",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:165",
+      "source": "internal:requirements-register#165",
       "capability": "Scripts run .fea by path and load fields",
       "maps": "FEA-PUBLIC-RESULTS-001/scripts_run_and_read"
     },
     {
       "id": "REG-RCR-003",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:166",
+      "source": "internal:requirements-register#166",
       "capability": "Repeated eigenvalues do not degrade a modal run",
       "maps": "FEA-PUBLIC-RESULTS-001/repeated_eigenvalue_modes"
     },
     {
       "id": "REG-RCR-004",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:167",
+      "source": "internal:requirements-register#167",
       "capability": "Same study gives identical result digests across runs and worker counts",
       "maps": "FEA-PUBLIC-RESULTS-001/result_digest_determinism"
     },
     {
       "id": "REG-GFX-001",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:168",
+      "source": "internal:requirements-register#168",
       "capability": "Native posters inspected for geometry, field, units and scale",
       "maps": "FEA-PUBLIC-RESULTS-001/saved_scene_capture"
     },
     {
       "id": "REG-GFX-002",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:169",
+      "source": "internal:requirements-register#169",
       "capability": "Saved figures replay faithfully",
       "maps": "FEA-PUBLIC-RESULTS-001/saved_scene_capture"
     },
     {
       "id": "REG-GFX-003",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:170",
+      "source": "internal:requirements-register#170",
       "capability": "Remaining plotting defects closed",
       "maps": "external:plotting:runtime-defects.md plotting and figures section (26 rows), not an FEA physics obligation"
     },
     {
       "id": "REG-DOC-001",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:171",
+      "source": "internal:requirements-register#171",
       "capability": "Deterministic requirements export with exact criteria and no pass flags",
       "maps": "FEA-RELEASE-DOCUMENTATION-001/exact_physical_and_typed_contract_docs"
     },
     {
       "id": "REG-DOC-002",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:172",
+      "source": "internal:requirements-register#172",
       "capability": "Register integrity and witness locators resolve",
       "maps": "FEA-RELEASE-REGISTER-001/register_integrity|FEA-RELEASE-REGISTER-001/witness_tags_valid"
     },
     {
       "id": "REG-DOC-003",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:173",
+      "source": "internal:requirements-register#173",
       "capability": "Every documentation example checks",
       "maps": "FEA-RELEASE-DOCUMENTATION-001/checked_language_guides_and_future_envelopes"
     },
     {
       "id": "REG-DOC-004",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:174",
+      "source": "internal:requirements-register#174",
       "capability": "Heat-sink and fork guides published with projects and HTTP checks",
       "maps": "FEA-PUBLIC-VALIDATION-001/guides_published_with_runs"
     },
     {
       "id": "REG-DOC-005",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:175",
+      "source": "internal:requirements-register#175",
       "capability": "Status docs match actual admission",
       "maps": "FEA-PUBLIC-VALIDATION-001/status_and_docs_match_code"
     },
     {
       "id": "REG-DOC-006",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:176",
+      "source": "internal:requirements-register#176",
       "capability": "Desktop study setup guide pane meets the guide targets",
       "maps": "FEA-AUTHORING-COMPILER-002/desktop_and_agent_adapters"
     },
     {
       "id": "REG-DOC-007",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:209",
+      "source": "internal:requirements-register#209",
       "capability": "Simulation docs match catalog-port code; branches document what they change",
       "maps": "FEA-PUBLIC-VALIDATION-001/status_and_docs_match_code"
     },
     {
       "id": "REG-CLI-001",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:177",
+      "source": "internal:requirements-register#177",
       "capability": "`runmat mesh` accepts defaults and writes mesh plus evidence",
       "maps": "FEA-MESH-REALPARTS-001/mesh_command_defaults"
     },
     {
       "id": "REG-CLI-002",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:178",
+      "source": "internal:requirements-register#178",
       "capability": "Every published example runs end to end via `runmat run`",
       "maps": "FEA-PUBLIC-STUDIES-001/docs_examples_run"
     },
     {
       "id": "REG-CLI-003",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:179",
+      "source": "internal:requirements-register#179",
       "capability": "`.fea` diagnostics are located with no cascade",
       "maps": "FEA-PUBLIC-LANGUAGE-001/located_diagnostics"
     },
     {
       "id": "REG-CLI-004",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:180",
+      "source": "internal:requirements-register#180",
       "capability": "A load without load_case goes into a default case",
       "maps": "FEA-PUBLIC-LANGUAGE-001/default_load_case"
     },
     {
       "id": "REG-CLI-005",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:181",
+      "source": "internal:requirements-register#181",
       "capability": "Chained and coupled studies admitted at `runmat run`",
       "maps": "FEA-PUBLIC-STUDIES-001/chained_and_coupled_studies_run"
     },
     {
       "id": "REG-CLI-006",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:182",
+      "source": "internal:requirements-register#182",
       "capability": "Transient structural solves run",
       "maps": "FEA-PUBLIC-STUDIES-001/transient_structural_runs"
     },
     {
       "id": "REG-WEB-001",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:183",
+      "source": "internal:requirements-register#183",
       "capability": "Published benchmark tables per physics, misses included",
       "maps": "FEA-PUBLIC-VALIDATION-001/published_benchmark_tables"
     },
     {
       "id": "REG-WEB-002",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:184",
+      "source": "internal:requirements-register#184",
       "capability": "Field result shown beside closed-form estimate",
       "maps": "FEA-PUBLIC-RESULTS-001/closed_form_beside_field"
     },
     {
       "id": "REG-WEB-003",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:185",
+      "source": "internal:requirements-register#185",
       "capability": "Viewport face pick qualified; examples use named selectors",
       "maps": "FEA-MESH-GEOMETRY-001/authored_names_survive_to_run|FEA-AUTHORING-GEOMETRY-002/selector_inspection"
     },
     {
       "id": "REG-WEB-004",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:186",
+      "source": "internal:requirements-register#186",
       "capability": "Stated model size and time per physics example",
       "maps": "FEA-SCALE-SIZE-001/published_size_and_time_per_example"
     },
     {
       "id": "REG-WEB-005",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:187",
+      "source": "internal:requirements-register#187",
       "capability": "Passed/failed/indeterminate verdicts and re-assess without re-solve",
       "maps": "FEA-PUBLIC-RESULTS-001/verdicts_and_reassess"
     },
     {
       "id": "REG-WEB-006",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:188",
+      "source": "internal:requirements-register#188",
       "capability": "MATLAB script mixes .fea runs and results",
       "maps": "FEA-PUBLIC-RESULTS-001/scripts_run_and_read|FEA-PUBLIC-LANGUAGE-001/matlab_generated_signals"
     },
     {
       "id": "REG-ACOUS-001",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:48",
+      "source": "internal:site-plan/physics/acoustics/end-state#48",
       "capability": "Acoustic cavity modal analysis",
       "maps": "FEA-ACOUSTIC-MODAL-001/*"
     },
     {
       "id": "REG-ACOUS-002",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:49",
+      "source": "internal:site-plan/physics/acoustics/end-state#49",
       "capability": "Acoustic transient with energy balance",
       "maps": "FEA-ACOUSTIC-TRANSIENT-001/*"
     },
     {
       "id": "REG-ACOUS-003",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:50",
+      "source": "internal:site-plan/physics/acoustics/end-state#50",
       "capability": "Sound pressure level output and field",
       "maps": "FEA-ACOUSTIC-OUTPUTS-001/sound_pressure_level"
     },
     {
       "id": "REG-ACOUS-004",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:51",
+      "source": "internal:site-plan/physics/acoustics/end-state#51",
       "capability": "Spherical radiation boundary",
       "maps": "FEA-ACOUSTIC-BOUNDARY-002/spherical_radiation"
     },
     {
       "id": "REG-ACOUS-005",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:52",
+      "source": "internal:site-plan/physics/acoustics/end-state#52",
       "capability": "Complex and frequency-dependent impedance",
       "maps": "FEA-ACOUSTIC-BOUNDARY-002/complex_frequency_dependent_impedance"
     },
     {
       "id": "REG-ACOUS-006",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:53",
+      "source": "internal:site-plan/physics/acoustics/end-state#53",
       "capability": "Transmission and insertion loss",
       "maps": "FEA-ACOUSTIC-OUTPUTS-001/transmission_and_insertion_loss"
     },
     {
       "id": "REG-ACOUS-007",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:54",
+      "source": "internal:site-plan/physics/acoustics/end-state#54",
       "capability": "Intensity and sound power",
       "maps": "FEA-ACOUSTIC-OUTPUTS-001/intensity_and_sound_power"
     },
     {
       "id": "REG-ACOUS-008",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:55",
+      "source": "internal:site-plan/physics/acoustics/end-state#55",
       "capability": "One-way structure-borne sound",
       "maps": "FEA-ACOUSTIC-COUPLING-001/*"
     },
     {
       "id": "REG-ACOUS-009",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:56",
+      "source": "internal:site-plan/physics/acoustics/end-state#56",
       "capability": "Region damping",
       "maps": "FEA-ACOUSTIC-BOUNDARY-002/region_damping"
     },
     {
       "id": "REG-EM-001",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:205",
+      "source": "internal:requirements-register#205",
       "capability": "Transient electromagnetics",
       "maps": "FEA-EM-TRANSIENT-001/*"
     },
     {
       "id": "REG-EM-002",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:206",
+      "source": "internal:requirements-register#206",
       "capability": "Saturating iron",
       "maps": "FEA-EM-NONLINEAR-001/*"
     },
     {
       "id": "REG-EM-003",
-      "source": "FEA_REQUIREMENTS_REGISTER.md:207",
+      "source": "internal:requirements-register#207",
       "capability": "Every declared EM input runs",
       "maps": "FEA-EM-INPUTS-002/*"
     },
     {
       "id": "REG-FLUID-001",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:54",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#54",
       "capability": "Coupled Newton with continuation and residual history",
       "maps": "FEA-FLUID-SOLVERS-001/coupled_newton_continuation|FEA-FLUID-SOLVERS-001/residual_history"
     },
     {
       "id": "REG-FLUID-002",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:55",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#55",
       "capability": "Scalable block, AMG and GPU linear solvers",
       "maps": "FEA-FLUID-SOLVERS-001/block_linear_solvers"
     },
     {
       "id": "REG-FLUID-003",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:56",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#56",
       "capability": "BDF2 adaptive time integration and projection",
       "maps": "FEA-FLUID-SOLVERS-001/second_order_time"
     },
     {
       "id": "REG-FLUID-004",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:57",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#57",
       "capability": "Accurate discretization on CAD tets",
       "maps": "FEA-FLUID-SOLVERS-001/accurate_discretization"
     },
     {
       "id": "REG-FLUID-005",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:58",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#58",
       "capability": "Published flow performance",
       "maps": "FEA-SCALE-SIZE-001/fluid_performance_targets|FEA-SCALE-PARALLEL-001/strong_scaling_table|FEA-SCALE-DISTRIBUTED-001/domain_decomposition"
     },
     {
       "id": "REG-FLUID-006",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:59",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#59",
       "capability": "Complete boundary set",
       "maps": "FEA-FLUID-BOUNDARY-002/*"
     },
     {
       "id": "REG-FLUID-007",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:60",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#60",
       "capability": "Heat in the fluid: convection, CHT, viscous heating, radiation",
       "maps": "FEA-FLUID-HEAT-001/*"
     },
     {
       "id": "REG-FLUID-008",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:61",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#61",
       "capability": "Low-Mach variable-density flow",
       "maps": "FEA-FLUID-HEAT-001/low_mach_variable_density"
     },
     {
       "id": "REG-FLUID-009",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:62",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#62",
       "capability": "Generalized-Newtonian rheology",
       "maps": "FEA-FLUID-MATERIALS-001/generalized_newtonian"
     },
     {
       "id": "REG-FLUID-010",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:63",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#63",
       "capability": "Viscoelastic flow",
       "maps": "FEA-FLUID-MATERIALS-001/viscoelastic"
     },
     {
       "id": "REG-FLUID-011",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:64",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#64",
       "capability": "Porous media",
       "maps": "FEA-FLUID-MATERIALS-001/porous_zones"
     },
     {
       "id": "REG-FLUID-012",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:65",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#65",
       "capability": "Species and scalars",
       "maps": "FEA-FLUID-MATERIALS-001/species_and_scalars"
     },
     {
       "id": "REG-FLUID-013",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:66",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#66",
       "capability": "Free surface and two-phase",
       "maps": "FEA-FLUID-PHYSICS-001/free_surface_two_phase"
     },
     {
       "id": "REG-FLUID-014",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:67",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#67",
       "capability": "Rotating frames and sliding mesh",
       "maps": "FEA-FLUID-PHYSICS-001/rotating_frames_and_sliding_mesh"
     },
     {
       "id": "REG-FLUID-015",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:68",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#68",
       "capability": "Thin-film lubrication",
       "maps": "FEA-FLUID-PHYSICS-001/thin_film_lubrication"
     },
     {
       "id": "REG-FLUID-016",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:69",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#69",
       "capability": "Electrokinetics",
       "maps": "FEA-FLUID-PHYSICS-001/electrokinetics"
     },
     {
       "id": "REG-FLUID-017",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:70",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#70",
       "capability": "Particle tracing",
       "maps": "FEA-FLUID-PHYSICS-001/particle_tracing"
     },
     {
       "id": "REG-FLUID-018",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:71",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#71",
       "capability": "Fluid-structure: one-way loads and two-way ALE",
       "maps": "FEA-COUPLING-FSI-002/*"
     },
     {
       "id": "REG-FLUID-019",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:72",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#72",
       "capability": "Flow outputs",
       "maps": "FEA-FLUID-OUTPUTS-001/*"
     },
     {
       "id": "REG-FLUID-020",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:73",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#73",
       "capability": "2D and axisymmetric studies",
       "maps": "FEA-FLUID-PHYSICS-001/two_dimensional_and_axisymmetric"
     },
     {
       "id": "REG-FLUID-021",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:74",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#74",
       "capability": "Compressible laminar flow, rarefied slip and pipe networks",
       "maps": "FEA-FLUID-PHYSICS-001/compressible_and_networks"
     },
     {
       "id": "REG-FLUID-022",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:75",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#75",
       "capability": "Published flow verification suite",
       "maps": "FEA-FLUID-VERIFICATION-001/*"
     },
     {
       "id": "PLAN-LANG",
-      "source": "FEA_PLAN_TO_COMPLETION.md:508",
+      "source": "internal:fea-plan#508",
       "capability": "Declarative .fea language, imports, composition and one compiler authority",
       "maps": "FEA-AUTHORING-LANGUAGE-002/*|FEA-AUTHORING-COMPOSITION-001/*|FEA-AUTHORING-CUTOVER-001/*|FEA-AUTHORING-COMPILER-002/*"
     },
     {
       "id": "PLAN-GEOM",
-      "source": "FEA_PLAN_TO_COMPLETION.md:563",
+      "source": "internal:fea-plan#563",
       "capability": "Exact geometry, derivation, persistent topology, AP242 exchange",
       "maps": "FEA-AUTHORING-GEOMETRY-001/*|FEA-AUTHORING-GEOMETRY-002/*"
     },
     {
       "id": "PLAN-OWN",
-      "source": "FEA_PLAN_TO_COMPLETION.md:90",
+      "source": "internal:fea-plan#90",
       "capability": "Domain ownership, code quality and numerical truth rules",
       "maps": "FEA-SHARED-OWNERSHIP-001/*|FEA-RELEASE-ENGINEERING-001/*"
     },
     {
       "id": "PLAN-BASE",
-      "source": "FEA_PLAN_TO_COMPLETION.md:135",
+      "source": "internal:fea-plan#135",
       "capability": "Exact pre-solve admission, one shared topology/numerical/property authority, proxy removal",
       "maps": "FEA-SHARED-BASELINE-001/*|FEA-SHARED-AUTHORITIES-001/*"
     },
     {
       "id": "PLAN-PLATFORM",
-      "source": "FEA_PLAN_TO_COMPLETION.md:275",
+      "source": "internal:fea-plan#275",
       "capability": "Preserved public platform lineage and qualification gates",
       "maps": "FEA-RELEASE-PLATFORM-001/*"
     },
     {
       "id": "PLAN-TOPO",
-      "source": "FEA_PLAN_TO_COMPLETION.md:1117",
+      "source": "internal:fea-plan#1117",
       "capability": "Canonical analysis topology and projections",
       "maps": "FEA-SHARED-TOPOLOGY-001/*"
     },
     {
       "id": "PLAN-PROPS",
-      "source": "FEA_PLAN_TO_COMPLETION.md:1156",
+      "source": "internal:fea-plan#1156",
       "capability": "Typed material, section and layup assignment",
       "maps": "FEA-SHARED-PROPERTIES-001/*"
     },
     {
       "id": "PLAN-CONSTR",
-      "source": "FEA_PLAN_TO_COMPLETION.md:1335",
+      "source": "internal:fea-plan#1335",
       "capability": "Typed constraint system, enforcement and reactions",
       "maps": "FEA-SHARED-CONSTRAINTS-001/*"
     },
     {
       "id": "PLAN-SIGNALS",
-      "source": "FEA_PLAN_TO_COMPLETION.md:1781",
+      "source": "internal:fea-plan#1781",
       "capability": "Typed signals, excitations and frozen generators",
       "maps": "FEA-SHARED-EXCITATION-001/*"
     },
     {
       "id": "PLAN-SEQ",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2023",
+      "source": "internal:fea-plan#2023",
       "capability": "Analysis sequences and typed state transitions",
       "maps": "FEA-SHARED-SEQUENCES-001/*"
     },
     {
       "id": "PLAN-OBS",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2107",
+      "source": "internal:fea-plan#2107",
       "capability": "Typed observations, outputs and monitors",
       "maps": "FEA-SHARED-OBSERVATIONS-001/*|FEA-AUTHORING-OUTPUT-002/*"
     },
     {
       "id": "PLAN-STUDY",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2202",
+      "source": "internal:fea-plan#2202",
       "capability": "Placement-independent studies and scheduling",
       "maps": "FEA-SHARED-EXECUTION-001/*|FEA-SHARED-IDENTITY-001/*"
     },
     {
       "id": "PLAN-OPS",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2309",
+      "source": "internal:fea-plan#2309",
       "capability": "Canonical sparse operators and compatible solves",
       "maps": "FEA-SHARED-OPERATORS-001/*"
     },
     {
       "id": "PLAN-ACCEL",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2369",
+      "source": "internal:fea-plan#2369",
       "capability": "Operation-level accelerator integration and honest fallback",
       "maps": "FEA-SHARED-ACCELERATORS-001/*"
     },
     {
       "id": "PLAN-RES",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2441",
+      "source": "internal:fea-plan#2441",
       "capability": "Governed resource admission and chunked artifacts",
       "maps": "FEA-SHARED-RESOURCES-001/*|FEA-SHARED-IDENTITY-001/*"
     },
     {
       "id": "PLAN-ACC",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2493",
+      "source": "internal:fea-plan#2493",
       "capability": "Typed accuracy acceptance and bounded refinement",
       "maps": "FEA-SHARED-ACCURACY-001/*"
     },
     {
       "id": "PLAN-SEAMS",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2545",
+      "source": "internal:fea-plan#2545",
       "capability": "Truthful derivative and compiled-law seams",
       "maps": "FEA-SHARED-EXTENSIONS-001/*"
     },
     {
       "id": "PLAN-STRUCT",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2571",
+      "source": "internal:fea-plan#2571",
       "capability": "Linear structural solids, beams, shells, constraints and references",
       "maps": "FEA-STRUCTURAL-SOLID-001/*|FEA-STRUCTURAL-BEAM-001/*|FEA-STRUCTURAL-SHELL-001/*|FEA-STRUCTURAL-REFERENCE-001/*|FEA-STRUCTURAL-CONSTRAINT-001/*|FEA-STRUCTURAL-EXECUTION-001/*"
     },
     {
       "id": "PLAN-MODAL",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2610",
+      "source": "internal:fea-plan#2610",
       "capability": "Modal extraction and participation",
       "maps": "FEA-DYNAMICS-MODAL-001/*"
     },
     {
       "id": "PLAN-STAB",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2623",
+      "source": "internal:fea-plan#2623",
       "capability": "Prestress and buckling",
       "maps": "FEA-DYNAMICS-PRESTRESS-001/*"
     },
     {
       "id": "PLAN-DYN",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2637",
+      "source": "internal:fea-plan#2637",
       "capability": "Direct and modal dynamics and governance",
       "maps": "FEA-DYNAMICS-RESPONSE-001/*|FEA-DYNAMICS-GOVERNANCE-001/*"
     },
     {
       "id": "PLAN-NL",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2654",
+      "source": "internal:fea-plan#2654",
       "capability": "Nonlinear state, operators and laws",
       "maps": "FEA-NONLINEAR-STATE-001/*|FEA-NONLINEAR-OPERATOR-001/*|FEA-NONLINEAR-GOVERNANCE-001/*"
     },
     {
       "id": "PLAN-CONTACT",
-      "source": "FEA_PLAN_TO_COMPLETION.md:1678",
+      "source": "internal:fea-plan#1678",
       "capability": "Surface contact, search, friction",
       "maps": "FEA-CONTACT-OPERATOR-001/*"
     },
     {
       "id": "PLAN-HEAT",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2680",
+      "source": "internal:fea-plan#2680",
       "capability": "Thermal domain, inputs, solves, fields, accuracy, execution",
       "maps": "FEA-THERMAL-DOMAIN-001/*|FEA-THERMAL-INPUT-001/*|FEA-THERMAL-SOLVE-001/*|FEA-THERMAL-FIELDS-001/*|FEA-THERMAL-ACCURACY-001/*|FEA-THERMAL-EXECUTION-001/*"
     },
     {
       "id": "PLAN-EM",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2693",
+      "source": "internal:fea-plan#2693",
       "capability": "Electrostatic, conduction, magnetostatic and harmonic Maxwell",
       "maps": "FEA-EM-SCALAR-001/*|FEA-EM-INPUT-001/*|FEA-EM-MAGNETOSTATIC-001/*|FEA-EM-MAXWELL-001/*|FEA-EM-QUALIFICATION-001/*"
     },
     {
       "id": "PLAN-ACOUSTIC",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2719",
+      "source": "internal:fea-plan#2719",
       "capability": "Harmonic Helmholtz operator, boundaries, sources, numerics, accuracy, execution",
       "maps": "FEA-ACOUSTIC-OPERATOR-001/*|FEA-ACOUSTIC-BOUNDARY-001/*|FEA-ACOUSTIC-SOURCE-001/*|FEA-ACOUSTIC-NUMERICS-001/*|FEA-ACOUSTIC-ACCURACY-001/*|FEA-ACOUSTIC-EXECUTION-001/*"
     },
     {
       "id": "PLAN-CFD",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2731",
+      "source": "internal:fea-plan#2731",
       "capability": "Laminar incompressible flow base",
       "maps": "FEA-FLUID-TOPOLOGY-001/*|FEA-FLUID-EQUATIONS-001/*|FEA-FLUID-INPUTS-001/*|FEA-FLUID-TRANSIENT-001/*|FEA-FLUID-RECOVERY-001/*|FEA-FLUID-ACCURACY-001/*|FEA-FLUID-EXECUTION-001/*"
     },
     {
       "id": "PLAN-TE",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2746",
+      "source": "internal:fea-plan#2746",
       "capability": "Solved-temperature thermoelastic transitions",
       "maps": "FEA-COUPLING-THERMOELASTIC-001/*"
     },
     {
       "id": "PLAN-ET",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2754",
+      "source": "internal:fea-plan#2754",
       "capability": "Joule-heat transfer and iteration",
       "maps": "FEA-COUPLING-ELECTROTHERMAL-001/*"
     },
     {
       "id": "PLAN-CHT",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2762",
+      "source": "internal:fea-plan#2762",
       "capability": "Conservative thermal/fluid interface and iteration",
       "maps": "FEA-COUPLING-CHT-001/*|FEA-COUPLING-INTERFACE-001/*"
     },
     {
       "id": "PLAN-FSI",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2771",
+      "source": "internal:fea-plan#2771",
       "capability": "Dynamics/fluid interaction with ALE",
       "maps": "FEA-COUPLING-FSI-001/*"
     },
     {
       "id": "PLAN-ADAPT",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2780",
+      "source": "internal:fea-plan#2780",
       "capability": "Adaptive loops, transfer and lineage",
       "maps": "FEA-ADAPTATION-LOOP-001/*|FEA-ADAPTATION-GOVERNANCE-001/*"
     },
     {
       "id": "PLAN-PARALLEL",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2807",
+      "source": "internal:fea-plan#2807",
       "capability": "Shared-memory, distributed assembly and solve",
       "maps": "FEA-SHARED-EXECUTION-001/*|FEA-SCALE-PARALLEL-001/parallel_assembly_and_recovery|FEA-SCALE-DISTRIBUTED-001/domain_decomposition"
     },
     {
       "id": "PLAN-EVIDENCE",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2850",
+      "source": "internal:fea-plan#2850",
       "capability": "Verification evidence per formulation",
       "maps": "FEA-RELEASE-EVIDENCE-001/*|FEA-RELEASE-COMPLETION-001/*"
     },
     {
       "id": "PLAN-MATURITY",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2870",
+      "source": "internal:fea-plan#2870",
       "capability": "Maturity states (experimental/production ladder)",
       "maps": "excluded:maturity concept removed (owner 2026-10-20)"
     },
     {
       "id": "PLAN-CI",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2881",
+      "source": "internal:fea-plan#2881",
       "capability": "Blocking attested evidence in the existing release graph",
       "maps": "FEA-RELEASE-CI-001/*"
     },
     {
       "id": "PLAN-DOCS",
-      "source": "FEA_PLAN_TO_COMPLETION.md:2899",
+      "source": "internal:fea-plan#2899",
       "capability": "Runnable exact documentation and limitations",
       "maps": "FEA-RELEASE-DOCUMENTATION-001/*"
     },
     {
       "id": "PLAN-SCOPE",
-      "source": "FEA_PLAN_TO_COMPLETION.md:40",
+      "source": "internal:fea-plan#40",
       "capability": "The planned family surface and promotion order",
       "maps": "FEA-RELEASE-SCOPE-001/*"
     },
     {
       "id": "PM-STRUCT-STATIC",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:27",
+      "source": "internal:distilled/04-fea/physics-matrix#27",
       "capability": "Structural linear static (Tet4, Tet10, beam, shell)",
       "maps": "FEA-STRUCTURAL-SOLID-001/*|FEA-STRUCTURAL-PUBLIC-001/hand_calculation_references"
     },
     {
       "id": "PM-MODAL",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:28",
+      "source": "internal:distilled/04-fea/physics-matrix#28",
       "capability": "Structural modal (subspace iteration)",
       "maps": "FEA-DYNAMICS-MODAL-001/*"
     },
     {
       "id": "PM-BUCKLING",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:29",
+      "source": "internal:distilled/04-fea/physics-matrix#29",
       "capability": "Eigenvalue buckling from retained prestress; mode-shape field",
       "maps": "FEA-DYNAMICS-PRESTRESS-001/*|FEA-STRUCTURAL-PUBLIC-001/result_publication_defects"
     },
     {
       "id": "PM-TRANSIENT",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:30",
+      "source": "internal:distilled/04-fea/physics-matrix#30",
       "capability": "Direct and modal transient (Newmark); transient-rod gates",
       "maps": "FEA-DYNAMICS-RESPONSE-001/*|FEA-PUBLIC-STUDIES-001/transient_structural_runs"
     },
     {
       "id": "PM-HARMONIC",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:31",
+      "source": "internal:distilled/04-fea/physics-matrix#31",
       "capability": "Direct and modal harmonic",
       "maps": "FEA-DYNAMICS-RESPONSE-001/*"
     },
     {
       "id": "PM-SPECTRUM",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:32",
+      "source": "internal:distilled/04-fea/physics-matrix#32",
       "capability": "Response spectrum and random response",
       "maps": "FEA-DYNAMICS-RESPONSE-001/spectrum_random_recovery|FEA-STRUCTURAL-PUBLIC-001/vibration_qualification|FEA-PUBLIC-STUDIES-001/buckling_and_random_at_practical_size"
     },
     {
       "id": "PM-PRESTRESS",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:33",
+      "source": "internal:distilled/04-fea/physics-matrix#33",
       "capability": "Prestressed modal and harmonic",
       "maps": "FEA-DYNAMICS-PRESTRESS-001/*"
     },
     {
       "id": "PM-J2",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:34",
+      "source": "internal:distilled/04-fea/physics-matrix#34",
       "capability": "Small-strain J2 plasticity; failing J2 gates",
       "maps": "FEA-NONLINEAR-OPERATOR-001/*|FEA-STRUCTURAL-PUBLIC-001/plasticity_example"
     },
     {
       "id": "PM-GEONL",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:35",
+      "source": "internal:distilled/04-fea/physics-matrix#35",
       "capability": "Geometric nonlinearity",
       "maps": "FEA-NONLINEAR-OPERATOR-001/kinematics_tangent_newton|FEA-STRUCTURAL-PUBLIC-001/large_deformation"
     },
     {
       "id": "PM-CONTACT",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:36",
+      "source": "internal:distilled/04-fea/physics-matrix#36",
       "capability": "Contact (frictionless, Coulomb)",
       "maps": "FEA-CONTACT-OPERATOR-001/*|FEA-STRUCTURAL-PUBLIC-001/contact_example"
     },
     {
       "id": "PM-THERMAL-STEADY",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:37",
+      "source": "internal:distilled/04-fea/physics-matrix#37",
       "capability": "Thermal steady",
       "maps": "FEA-THERMAL-SOLVE-001/steady|FEA-THERMAL-PUBLIC-001/*"
     },
     {
       "id": "PM-THERMAL-TRANSIENT",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:38",
+      "source": "internal:distilled/04-fea/physics-matrix#38",
       "capability": "Thermal transient",
       "maps": "FEA-THERMAL-SOLVE-001/transient|FEA-THERMAL-PUBLIC-001/power_cycle_transient"
     },
     {
       "id": "PM-THERMOMECH",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:39",
+      "source": "internal:distilled/04-fea/physics-matrix#39",
       "capability": "Thermomechanical chain (thermal, preload, buckling or prestressed dynamics)",
       "maps": "FEA-COUPLING-THERMOELASTIC-001/*|FEA-COUPLING-CHAIN-001/*"
     },
     {
       "id": "PM-ESTAT",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:40",
+      "source": "internal:distilled/04-fea/physics-matrix#40",
       "capability": "Electrostatics",
       "maps": "FEA-EM-SCALAR-001/*|FEA-EM-INPUTS-002/scalar_potential_inputs"
     },
     {
       "id": "PM-CONDUCTION",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:41",
+      "source": "internal:distilled/04-fea/physics-matrix#41",
       "capability": "Steady electrical conduction and Joule power",
       "maps": "FEA-EM-SCALAR-001/*|FEA-EM-OUTPUTS-001/terminal_quantities"
     },
     {
       "id": "PM-MAGNETO",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:42",
+      "source": "internal:distilled/04-fea/physics-matrix#42",
       "capability": "Magnetostatics (edge elements, Coulomb gauge)",
       "maps": "FEA-EM-MAGNETOSTATIC-001/*|FEA-EM-INPUTS-002/magnetic_inputs"
     },
     {
       "id": "PM-MAXWELL",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:43",
+      "source": "internal:distilled/04-fea/physics-matrix#43",
       "capability": "Harmonic Maxwell, multi-frequency",
       "maps": "FEA-EM-MAXWELL-001/*|FEA-EM-FREQUENCY-001/*"
     },
     {
       "id": "PM-ELECTROTHERMAL",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:44",
+      "source": "internal:distilled/04-fea/physics-matrix#44",
       "capability": "Electrothermal Joule heating",
       "maps": "FEA-COUPLING-ELECTROTHERMAL-001/*|FEA-COUPLING-ELECTROTHERMAL-002/*"
     },
     {
       "id": "PM-ACOUSTIC-H",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:45",
+      "source": "internal:distilled/04-fea/physics-matrix#45",
       "capability": "Acoustic harmonic",
       "maps": "FEA-ACOUSTIC-OPERATOR-001/*|FEA-ACOUSTIC-BOUNDARY-001/*|FEA-ACOUSTIC-SOURCE-001/*|FEA-ACOUSTIC-NUMERICS-001/*"
     },
     {
       "id": "PM-ACOUSTIC-MT",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:46",
+      "source": "internal:distilled/04-fea/physics-matrix#46",
       "capability": "Acoustic modal and transient",
       "maps": "FEA-ACOUSTIC-MODAL-001/*|FEA-ACOUSTIC-TRANSIENT-001/*"
     },
     {
       "id": "PM-CFD-STEADY",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:47",
+      "source": "internal:distilled/04-fea/physics-matrix#47",
       "capability": "Steady incompressible laminar flow",
       "maps": "FEA-FLUID-EQUATIONS-001/*|FEA-FLUID-ACCURACY-001/steady_references"
     },
     {
       "id": "PM-CFD-TRANSIENT",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:48",
+      "source": "internal:distilled/04-fea/physics-matrix#48",
       "capability": "Transient incompressible flow",
       "maps": "FEA-FLUID-TRANSIENT-001/*|FEA-FLUID-SOLVERS-001/second_order_time"
     },
     {
       "id": "PM-CHT",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:49",
+      "source": "internal:distilled/04-fea/physics-matrix#49",
       "capability": "Conjugate heat transfer",
       "maps": "FEA-COUPLING-CHT-001/*|FEA-FLUID-HEAT-001/two_way_cht"
     },
     {
       "id": "PM-FSI",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:50",
+      "source": "internal:distilled/04-fea/physics-matrix#50",
       "capability": "Fluid-structure interaction",
       "maps": "FEA-COUPLING-FSI-001/*|FEA-COUPLING-FSI-002/*"
     },
     {
       "id": "PM-ADAPT",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:51",
+      "source": "internal:distilled/04-fea/physics-matrix#51",
       "capability": "Adaptive analysis",
       "maps": "FEA-ADAPTATION-LOOP-001/*|FEA-ADAPTATION-PUBLIC-001/*"
     },
     {
       "id": "PM-EXCLUDED",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:52",
+      "source": "internal:distilled/04-fea/physics-matrix#52",
       "capability": "Turbulence, piezoelectric, induction transients, fracture (matrix 2026-10-13: not planned)",
       "maps": "FEA-FLUID-PHYSICS-001/compressible_and_networks|FEA-EM-TRANSIENT-001/*|excluded:turbulence, piezoelectricity and fracture (owner)"
     },
     {
       "id": "PM-ELEMENTS",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:71",
+      "source": "internal:distilled/04-fea/physics-matrix#71",
       "capability": "Tet4, Tet10, lowest-order edge, cell-centred FV, beam, MITC3 shell",
       "maps": "FEA-STRUCTURAL-SOLID-001/*|FEA-STRUCTURAL-BEAM-001/*|FEA-STRUCTURAL-SHELL-001/*|FEA-EM-MAXWELL-001/basis|FEA-FLUID-TOPOLOGY-001/*"
     },
     {
       "id": "PM-HEX",
-      "source": "oct-13-2026/distilled/04-fea/physics-matrix.md:81",
+      "source": "internal:distilled/04-fea/physics-matrix#81",
       "capability": "Hex8, wedge and pyramid elements",
       "maps": "excluded:owner 2026-10-20 dropped hexahedral meshing; no claim on the site"
     },
     {
       "id": "SCALE-SOLVERS",
-      "source": "oct-13-2026/distilled/04-fea/solvers-and-scale.md:12",
+      "source": "internal:distilled/04-fea/solvers-and-scale#12",
       "capability": "Direct, Krylov, AMG, eigen and Newton solvers inventoried and used by every family",
       "maps": "FEA-SHARED-OPERATORS-001/*|FEA-SCALE-PARALLEL-001/parallel_solve"
     },
     {
       "id": "SCALE-GPU",
-      "source": "oct-13-2026/distilled/04-fea/solvers-and-scale.md:7",
+      "source": "internal:distilled/04-fea/solvers-and-scale#7",
       "capability": "GPU solves fail closed today; accelerator qualification and honest fallback",
       "maps": "FEA-SHARED-ACCELERATORS-001/*"
     },
     {
       "id": "SCALE-DIST",
-      "source": "oct-13-2026/distilled/04-fea/solvers-and-scale.md:65",
+      "source": "internal:distilled/04-fea/solvers-and-scale#65",
       "capability": "Placement shapes: local, remote, sweep fan-out, frequency fan-out, cooperative, mid-phase restart",
       "maps": "FEA-SCALE-DISTRIBUTED-001/*"
     },
     {
       "id": "SCALE-SIZES",
-      "source": "oct-13-2026/distilled/04-fea/solvers-and-scale.md:30",
+      "source": "internal:distilled/04-fea/solvers-and-scale#30",
       "capability": "Model sizes and timings stated on the release build",
       "maps": "FEA-SCALE-SIZE-001/published_size_and_time_per_example"
     },
     {
       "id": "SCALE-PARALLEL",
-      "source": "oct-13-2026/distilled/04-fea/solvers-and-scale.md:53",
+      "source": "internal:distilled/04-fea/solvers-and-scale#53",
       "capability": "Every pipeline uses the thread plan and speeds up",
       "maps": "FEA-SCALE-PARALLEL-001/*"
     },
     {
       "id": "GEOM-FORMATS",
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:7",
+      "source": "internal:distilled/04-fea/geometry-meshing#7",
       "capability": "STEP, IGES, BREP exact; tessellated formats view-only",
       "maps": "FEA-MESH-GEOMETRY-001/exact_formats"
     },
     {
       "id": "GEOM-WAYS",
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:21",
+      "source": "internal:distilled/04-fea/geometry-meshing#21",
       "capability": "Geometry imported, constructed, derived or generated by a function",
       "maps": "FEA-AUTHORING-GEOMETRY-002/geometry_source_forms|FEA-AUTHORING-GEOMETRY-002/generated_geometry"
     },
     {
       "id": "GEOM-REGIONS",
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:30",
+      "source": "internal:distilled/04-fea/geometry-meshing#30",
       "capability": "Typed regions and selectors with cardinality",
       "maps": "FEA-AUTHORING-GEOMETRY-002/inspected_selector_semantics|FEA-MESH-GEOMETRY-001/selectors_on_constructed_and_cell_regions"
     },
     {
       "id": "GEOM-AP242",
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:34",
+      "source": "internal:distilled/04-fea/geometry-meshing#34",
       "capability": "AP242 product, assembly, parameter and material data",
       "maps": "FEA-AUTHORING-GEOMETRY-002/ap242_exchange|FEA-AUTHORING-GEOMETRY-002/cad_parameter_admission"
     },
     {
       "id": "MESH-PIPE",
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:53",
+      "source": "internal:distilled/04-fea/geometry-meshing#53",
       "capability": "Own mesher pipeline, determinism and evidence",
       "maps": "FEA-MESH-DISCRETIZATION-001/mesh_evidence_artifact|FEA-MESH-EXECUTION-001/determinism_across_layouts_and_platforms"
     },
     {
       "id": "MESH-SUPPORTS",
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:71",
+      "source": "internal:distilled/04-fea/geometry-meshing#71",
       "capability": "Tet4/Tet10, curved Tet10, cavities, interfaces, budgets, local and remote execution",
       "maps": "FEA-MESH-DISCRETIZATION-001/volume_conformity|FEA-MESH-DISCRETIZATION-001/tet10_elevation|FEA-MESH-EXECUTION-001/budgets_and_cancellation|FEA-MESH-EXECUTION-001/worker_batches"
     },
     {
       "id": "MESH-CONTROLS",
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:85",
+      "source": "internal:distilled/04-fea/geometry-meshing#85",
       "capability": "Mesh controls exposed in the .fea mesh block",
       "maps": "FEA-MESH-DISCRETIZATION-001/sizing_controls"
     },
     {
       "id": "MESH-CATALOGS",
-      "source": "oct-13-2026/distilled/04-fea/geometry-meshing.md:93",
+      "source": "internal:distilled/04-fea/geometry-meshing#93",
       "capability": "Corpus, conformance, differential, reliability and integration catalogs",
       "maps": "FEA-MESH-EXECUTION-001/performance_slo_and_governance|FEA-MESH-DISCRETIZATION-001/independent_mesher_differential"
     },
     {
       "id": "VER-EVIDENCE",
-      "source": "oct-13-2026/distilled/04-fea/verification.md:11",
+      "source": "internal:distilled/04-fea/verification#11",
       "capability": "Analytic, manufactured, refinement, balance and independent-discrete evidence per family",
       "maps": "FEA-RELEASE-EVIDENCE-001/independent_governed_formulation_corpus"
     },
     {
       "id": "VER-GATES",
-      "source": "oct-13-2026/distilled/04-fea/verification.md:40",
+      "source": "internal:distilled/04-fea/verification#40",
       "capability": "Twelve failing scientific gates (J2 continuum x8, transient rod x3, adaptation estimator x1)",
       "maps": "FEA-NONLINEAR-OPERATOR-001/references|FEA-DYNAMICS-RESPONSE-001/references|FEA-ADAPTATION-LOOP-001/family_estimator_canonical_order"
     },
     {
       "id": "VER-MISSING",
-      "source": "oct-13-2026/distilled/04-fea/verification.md:50",
+      "source": "internal:distilled/04-fea/verification#50",
       "capability": "Thick cylinder, torsion, MPC and more buckling references",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/independent_structural_references"
     },
     {
       "id": "VER-LADDER",
-      "source": "oct-13-2026/distilled/04-fea/verification.md:54",
+      "source": "internal:distilled/04-fea/verification#54",
       "capability": "Maturity ladder L0 to L5",
       "maps": "excluded:maturity concept removed (owner 2026-10-20)"
     },
     {
       "id": "VER-NAFEMS",
-      "source": "oct-13-2026/distilled/04-fea/verification.md:82",
+      "source": "internal:distilled/04-fea/verification#82",
       "capability": "NAFEMS and cross-solver benchmark comparisons",
       "maps": "FEA-PUBLIC-VALIDATION-001/open_solver_comparison|FEA-PUBLIC-VALIDATION-001/published_benchmark_tables"
     },
     {
       "id": "LAUNCH-ADMISSION",
-      "source": "oct-13-2026/distilled/04-fea/launch-scope-vs-reality.md:14",
+      "source": "internal:distilled/04-fea/launch-scope-vs-reality#14",
       "capability": "Every family admitted at runmat run, remote for all, sweeps, contact public, adaptation authored",
       "maps": "FEA-PUBLIC-STUDIES-001/each_family_runs_local_and_remote|FEA-SCALE-DISTRIBUTED-001/remote_whole_study_every_family|FEA-ADAPTATION-PUBLIC-001/*"
     },
     {
       "id": "LAUNCH-USAGE",
-      "source": "oct-13-2026/distilled/04-fea/launch-scope-vs-reality.md:52",
+      "source": "internal:distilled/04-fea/launch-scope-vs-reality#52",
       "capability": "Per-stage usage, failure classification and mid-phase restart",
       "maps": "FEA-SCALE-SIZE-001/usage_reports_and_failure_classification|FEA-SCALE-DISTRIBUTED-001/checkpoint_and_mid_phase_restart"
     },
     {
       "id": "LAUNCH-GUIDES",
-      "source": "oct-13-2026/distilled/04-fea/launch-scope-vs-reality.md:53",
+      "source": "internal:distilled/04-fea/launch-scope-vs-reality#53",
       "capability": "One guide per shippable family",
       "maps": "FEA-PUBLIC-VALIDATION-001/guide_per_family"
     },
     {
       "id": "LAUNCH-DEFECTS",
-      "source": "oct-13-2026/distilled/04-fea/launch-scope-vs-reality.md:46",
+      "source": "internal:distilled/04-fea/launch-scope-vs-reality#46",
       "capability": "Three structural result defects fixed",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/result_publication_defects"
     },
     {
       "id": "PROOF-PROVENANCE",
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:22",
+      "source": "internal:distilled/04-fea/website-proof-points#22",
       "capability": "Every result records solver, preconditioner, precision and backend",
       "maps": "FEA-PUBLIC-RESULTS-001/provenance_recorded"
     },
     {
       "id": "PROOF-BROWSER",
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:25",
+      "source": "internal:distilled/04-fea/website-proof-points#25",
       "capability": "Browser type-checking of .fea",
       "maps": "FEA-PUBLIC-LANGUAGE-001/browser_check"
     },
     {
       "id": "PROOF-DESKTOP",
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:26",
+      "source": "internal:distilled/04-fea/website-proof-points#26",
       "capability": "Desktop editor, viewer, results pane and agent pane",
       "maps": "FEA-PUBLIC-RESULTS-001/desktop_study_surface"
     },
     {
       "id": "PROOF-MESHEVIDENCE",
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:20",
+      "source": "internal:distilled/04-fea/website-proof-points#20",
       "capability": "Mesh evidence file with quality distributions and resource use",
       "maps": "FEA-MESH-DISCRETIZATION-001/mesh_evidence_artifact"
     },
     {
       "id": "PROOF-REJECT",
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:21",
+      "source": "internal:distilled/04-fea/website-proof-points#21",
       "capability": "Unsupported requests rejected typed; no fallback model",
       "maps": "FEA-SHARED-BASELINE-001/decode_revalidation_and_proxy_rejection"
     },
     {
       "id": "PROOF-STATICS",
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:32",
+      "source": "internal:distilled/04-fea/website-proof-points#32",
       "capability": "Steel cantilever 0.1994 mm, 5.1 MPa; mesh refinement series",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/hand_calculation_references|FEA-MESH-DISCRETIZATION-001/solver_relevant_acceptance"
     },
     {
       "id": "PROOF-ASSEMBLY",
-      "source": "oct-13-2026/distilled/04-fea/website-proof-points.md:36",
+      "source": "internal:distilled/04-fea/website-proof-points#36",
       "capability": "Two-body STEP assembly study",
       "maps": "FEA-MESH-GEOMETRY-001/multibody_assembly_import"
     },
     {
       "id": "LANG-DECLS",
-      "source": "oct-13-2026/distilled/04-fea/fea-language.md:15",
+      "source": "internal:distilled/04-fea/fea-language#15",
       "capability": "geometry, mesh, material, model, study, sweep, execution and import function declarations",
       "maps": "FEA-AUTHORING-LANGUAGE-002/declarative_semantics|FEA-AUTHORING-LANGUAGE-002/sweep_identity|FEA-SHARED-EXECUTION-001/optional_typed_placement"
     },
     {
       "id": "LANG-MATURITY",
-      "source": "oct-13-2026/distilled/04-fea/fea-language.md:136",
+      "source": "internal:distilled/04-fea/fea-language#136",
       "capability": "study formulation maturity (`formulation = experimental`)",
       "maps": "excluded:maturity concept removed (owner 2026-10-20)"
     },
     {
       "id": "LANG-UNITS",
-      "source": "oct-13-2026/distilled/04-fea/fea-language.md:131",
+      "source": "internal:distilled/04-fea/fea-language#131",
       "capability": "Units are part of the type; nothing implicit; typed regions; separate geometry/mesh/material/model/study",
       "maps": "FEA-AUTHORING-LANGUAGE-002/typed_expressions|FEA-PUBLIC-LANGUAGE-001/unit_prefixes"
     },
     {
       "id": "OWNER-NO-EXPERIMENTAL",
-      "source": "/Users/nallana/.claude/jobs/b8482b6b/tmp/QUAL_RULES.md:48",
+      "source": "internal:QUAL_RULES#48",
       "capability": "No experimental or maturity concept anywhere",
       "maps": "FEA-PUBLIC-VALIDATION-001/no_maturity_surface"
     },
     {
       "id": "OWNER-SCALE",
-      "source": "/Users/nallana/.claude/jobs/b8482b6b/tmp/QUAL_RULES.md:53",
+      "source": "internal:QUAL_RULES#53",
       "capability": "Every physics saturates all cores and scales across a cluster; remote for every family; domain decomposition",
       "maps": "FEA-SCALE-PARALLEL-001/*|FEA-SCALE-DISTRIBUTED-001/*|FEA-SCALE-SIZE-001/million_dof_public_study"
     },
     {
       "id": "OWNER-MESH-REAL",
-      "source": "/Users/nallana/.claude/jobs/b8482b6b/tmp/QUAL_RULES.md:101",
+      "source": "internal:QUAL_RULES#101",
       "capability": "Meshing on real parts with a published success rate; graded sizing for the heat sink",
       "maps": "FEA-MESH-REALPARTS-001/corpus_success_rate|FEA-MESH-DISCRETIZATION-001/sizing_controls"
     },
     {
       "id": "OWNER-STEP-NAMES",
-      "source": "/Users/nallana/.claude/jobs/b8482b6b/tmp/QUAL_RULES.md:36",
+      "source": "internal:QUAL_RULES#36",
       "capability": "STEP names and multi-body import",
       "maps": "FEA-MESH-GEOMETRY-001/authored_names_survive_to_run|FEA-MESH-GEOMETRY-001/multibody_assembly_import"
     },
     {
       "id": "OWNER-SHARED-SOLVER",
-      "source": "/Users/nallana/.claude/jobs/b8482b6b/tmp/QUAL_RULES.md:54",
+      "source": "internal:QUAL_RULES#54",
       "capability": "One shared sparse and solver crate (direct, Krylov, AMG, block-Lanczos) also used by runtime sparse builtins",
       "maps": "FEA-SCALE-PARALLEL-001/parallel_solve|FEA-SHARED-OPERATORS-001/*"
     },
     {
       "id": "OWNER-REGISTER",
-      "source": "/Users/nallana/.claude/jobs/b8482b6b/tmp/QUAL_RULES.md:1",
+      "source": "internal:QUAL_RULES#1",
       "capability": "The register is the definition of done and maintains itself",
       "maps": "FEA-RELEASE-REGISTER-001/*"
     },
     {
       "id": "AC-T1-HELMHOLTZ",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:13",
+      "source": "internal:site-plan/physics/acoustics/end-state#13",
       "capability": "Finite-element Helmholtz on Tet4/Tet10 from runmat run",
       "maps": "FEA-ACOUSTIC-OPERATOR-001/*|FEA-ACOUSTIC-EXECUTION-001/*"
     },
     {
       "id": "AC-T1-FREQS",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:14",
+      "source": "internal:site-plan/physics/acoustics/end-state#14",
       "capability": "Several frequencies in one study",
       "maps": "FEA-ACOUSTIC-EXECUTION-001/inventory|FEA-ACOUSTIC-OUTPUTS-001/frequency_set_generation"
     },
     {
       "id": "AC-T1-FIELDS",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:15",
+      "source": "internal:site-plan/physics/acoustics/end-state#15",
       "capability": "Complex pressure and particle velocity fields",
       "maps": "FEA-ACOUSTIC-NUMERICS-001/*"
     },
     {
       "id": "AC-T1-BOUNDS",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:16",
+      "source": "internal:site-plan/physics/acoustics/end-state#16",
       "capability": "Rigid, pressure, impedance, plane-wave radiation, incident, periodic and Bloch boundaries",
       "maps": "FEA-ACOUSTIC-BOUNDARY-001/*"
     },
     {
       "id": "AC-T1-SOURCES",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:17",
+      "source": "internal:site-plan/physics/acoustics/end-state#17",
       "capability": "Normal velocity, volume velocity, pressure sources and generated spectra",
       "maps": "FEA-ACOUSTIC-SOURCE-001/*"
     },
     {
       "id": "AC-T1-INTERFACE",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:18",
+      "source": "internal:site-plan/physics/acoustics/end-state#18",
       "capability": "Two fluids with an interface; power closure",
       "maps": "FEA-ACOUSTIC-OPERATOR-001/regions|FEA-ACOUSTIC-NUMERICS-001/*"
     },
     {
       "id": "AC-T2-OUTPUTS",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:24",
+      "source": "internal:site-plan/physics/acoustics/end-state#24",
       "capability": "Authored acoustic outputs published from runs",
       "maps": "FEA-ACOUSTIC-OUTPUTS-001/*|FEA-PUBLIC-LANGUAGE-001/output_expression_forms"
     },
     {
       "id": "AC-T3-GATES",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:32",
+      "source": "internal:site-plan/physics/acoustics/end-state#32",
       "capability": "Accuracy gate, cold selection, placement, release docs, conditioning, cold spectra equivalence",
       "maps": "FEA-ACOUSTIC-ACCURACY-001/*|FEA-ACOUSTIC-EXECUTION-001/*|FEA-ACOUSTIC-NUMERICS-001/*"
     },
     {
       "id": "AC-EXCLUDED",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:40",
+      "source": "internal:site-plan/physics/acoustics/end-state#40",
       "capability": "Perfectly matched layers, boundary elements, mean flow",
       "maps": "excluded:owner 2026-10-21"
     },
     {
       "id": "AC-PAGE-HERO",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:62",
+      "source": "internal:site-plan/physics/acoustics/end-state#62",
       "capability": "Muffler hero: pressure per one-third-octave band with TL curve",
       "maps": "FEA-ACOUSTIC-OUTPUTS-001/transmission_and_insertion_loss|FEA-ACOUSTIC-OUTPUTS-001/frequency_set_generation|FEA-PUBLIC-RESULTS-001/saved_scene_capture"
     },
     {
       "id": "AC-PAGE-CABIN",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:63",
+      "source": "internal:site-plan/physics/acoustics/end-state#63",
       "capability": "Cabin modes with mode snapshots",
       "maps": "FEA-ACOUSTIC-MODAL-001/*|FEA-PUBLIC-RESULTS-001/saved_scene_capture"
     },
     {
       "id": "AC-PAGE-SPEAKER",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:64",
+      "source": "internal:site-plan/physics/acoustics/end-state#64",
       "capability": "Loudspeaker radiation, directivity at three frequencies",
       "maps": "FEA-ACOUSTIC-COUPLING-001/structural_velocity_drives_air|FEA-ACOUSTIC-BOUNDARY-002/spherical_radiation|FEA-ACOUSTIC-OUTPUTS-001/intensity_and_sound_power"
     },
     {
       "id": "AC-PAGE-ROOM",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:65",
+      "source": "internal:site-plan/physics/acoustics/end-state#65",
       "capability": "Room SPL with and without treatment; impedance as a frequency table",
       "maps": "FEA-ACOUSTIC-BOUNDARY-002/complex_frequency_dependent_impedance|FEA-ACOUSTIC-BOUNDARY-002/region_damping|FEA-ACOUSTIC-OUTPUTS-001/output_arithmetic_across_analyses"
     },
     {
       "id": "AC-PAGE-CRYSTAL",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:66",
+      "source": "internal:site-plan/physics/acoustics/end-state#66",
       "capability": "Sonic crystal band gap from a unit cell",
       "maps": "FEA-ACOUSTIC-BOUNDARY-002/bloch_band_gap"
     },
     {
       "id": "AC-PAGE-CHAT",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:67",
+      "source": "internal:site-plan/physics/acoustics/end-state#67",
       "capability": "Sweep the muffler 100 Hz to 2 kHz and report the TL curve",
       "maps": "FEA-PUBLIC-STUDIES-001/parameter_sweeps_with_assessments|FEA-ACOUSTIC-OUTPUTS-001/frequency_set_generation"
     },
     {
       "id": "AC-PAGE-MESHFAQ",
-      "source": "oct-13-2026/website/physics/acoustics/end-state.md:68",
+      "source": "internal:site-plan/physics/acoustics/end-state#68",
       "capability": "Meshing per wavelength, accuracy checks",
       "maps": "FEA-MESH-REALPARTS-001/wavelength_and_feature_size_checks"
     },
     {
       "id": "FL-C-FV",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:11",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#11",
       "capability": "Cell-centred finite volume on Tet4 (Tet10 if affine)",
       "maps": "FEA-FLUID-TOPOLOGY-001/*"
     },
     {
       "id": "FL-C-COUPLING",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:12",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#12",
       "capability": "Segregated pressure-velocity coupling with Rhie-Chow",
       "maps": "FEA-FLUID-EQUATIONS-001/*"
     },
     {
       "id": "FL-C-TRANSIENT",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:16",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#16",
       "capability": "Transient backward Euler admitted at runmat run",
       "maps": "FEA-FLUID-TRANSIENT-001/*|FEA-FLUID-EXECUTION-001/resources"
     },
     {
       "id": "FL-C-BOUNDS",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:17",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#17",
       "capability": "Velocity, mass flow, outlet pressure, pressure reference, no-slip, moving wall, body force",
       "maps": "FEA-FLUID-INPUTS-001/*|FEA-FLUID-BOUNDARY-002/*"
     },
     {
       "id": "FL-C-HEAT",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:19",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#19",
       "capability": "One-way CHT through steady flow then energy",
       "maps": "FEA-COUPLING-CHT-001/*|FEA-FLUID-HEAT-001/two_way_cht"
     },
     {
       "id": "FL-C-FSI",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:20",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#20",
       "capability": "Two-way partitioned FSI with ALE",
       "maps": "FEA-COUPLING-FSI-001/*|FEA-COUPLING-FSI-002/*"
     },
     {
       "id": "FL-C-OUTPUTS",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:22",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#22",
       "capability": "Cell velocity, pressure, face flux, per-surface balances, CHT temperature, FSI displacement",
       "maps": "FEA-FLUID-RECOVERY-001/*|FEA-FLUID-OUTPUTS-001/*"
     },
     {
       "id": "FL-C-DECLARED",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:23",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#23",
       "capability": "Vorticity, wall shear stress field, mass-flow field and residual history",
       "maps": "FEA-FLUID-OUTPUTS-001/vorticity_and_streamlines|FEA-FLUID-OUTPUTS-001/wall_shear_stress_fields|FEA-FLUID-SOLVERS-001/residual_history"
     },
     {
       "id": "FL-C-SOLVERS",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:24",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#24",
       "capability": "GMRES/ILU, AMG pressure, direct CHT, Cholesky FSI",
       "maps": "FEA-FLUID-SOLVERS-001/block_linear_solvers|FEA-SCALE-PARALLEL-001/parallel_solve"
     },
     {
       "id": "FL-C-SCALE",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:27",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#27",
       "capability": "Cap of 1 M cells today; tested to a few hundred cells",
       "maps": "FEA-SCALE-SIZE-001/fluid_performance_targets|FEA-SCALE-SIZE-001/million_dof_public_study"
     },
     {
       "id": "FL-C-VERIF",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:28",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#28",
       "capability": "Couette, manufactured, duct, translation, Poiseuille, moving mesh, CHT, FSI verification",
       "maps": "FEA-FLUID-ACCURACY-001/*|FEA-FLUID-VERIFICATION-001/*"
     },
     {
       "id": "FL-C-REJECTED",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:18",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#18",
       "capability": "Backflow, periodic, normal wall motion, inlet_velocity and wall_motion excitations rejected today",
       "maps": "FEA-FLUID-BOUNDARY-002/*"
     },
     {
       "id": "FL-EXCLUDED",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:50",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#50",
       "capability": "Turbulence (RANS, LES, DES)",
       "maps": "excluded:owner 2026-10-21 (no RANS, LES or DES for now); the site does not mention turbulence"
     },
     {
       "id": "FL-PAGE-HERO",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:81",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#81",
       "capability": "Cold plate: pressure drop and part temperature, streamlines, temperature on a cut",
       "maps": "FEA-FLUID-HEAT-001/two_way_cht|FEA-FLUID-OUTPUTS-001/pressure_drop_and_flow_rate|FEA-FLUID-OUTPUTS-001/vorticity_and_streamlines"
     },
     {
       "id": "FL-PAGE-ENCLOSURE",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:82",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#82",
       "capability": "Sealed enclosure natural convection with Nusselt number",
       "maps": "FEA-FLUID-HEAT-001/natural_convection"
     },
     {
       "id": "FL-PAGE-CAROTID",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:83",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#83",
       "capability": "Carotid bifurcation with Carreau blood and pulsatile inlet: TAWSS and OSI",
       "maps": "FEA-FLUID-MATERIALS-001/generalized_newtonian|FEA-FLUID-BOUNDARY-002/profiles_and_excitations|FEA-FLUID-OUTPUTS-001/wall_shear_stress_fields|FEA-FLUID-SOLVERS-001/second_order_time"
     },
     {
       "id": "FL-PAGE-MIXER",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:84",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#84",
       "capability": "Static mixer with a shear-thinning fluid: mixing index and pressure drop",
       "maps": "FEA-FLUID-MATERIALS-001/generalized_newtonian|FEA-FLUID-MATERIALS-001/species_and_scalars"
     },
     {
       "id": "FL-PAGE-BEARING",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:85",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#85",
       "capability": "Journal bearing film pressure, load and friction",
       "maps": "FEA-FLUID-PHYSICS-001/thin_film_lubrication"
     },
     {
       "id": "FL-PAGE-FILTER",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:86",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#86",
       "capability": "Filter porous zone pressure drop",
       "maps": "FEA-FLUID-MATERIALS-001/porous_zones"
     },
     {
       "id": "FL-PAGE-CHAT",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:87",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#87",
       "capability": "Sweep cold-plate flow rate and pick the lowest pump power under the module limit",
       "maps": "FEA-PUBLIC-STUDIES-001/parameter_sweeps_with_assessments"
     },
     {
       "id": "STUDY-MUFFLER",
-      "source": "oct-13-2026/website/physics/studies/acoustics/muffler.fea:1",
+      "source": "internal:site-plan/physics/studies/acoustics/muffler.fea#1",
       "capability": "Muffler harmonic study over 17 one-third-octave centers with incident wave and TL output",
       "maps": "FEA-ACOUSTIC-OUTPUTS-001/transmission_and_insertion_loss|FEA-ACOUSTIC-OUTPUTS-001/frequency_set_generation|FEA-PUBLIC-STUDIES-001/website_hero_studies_run"
     },
     {
       "id": "STUDY-CABIN",
-      "source": "oct-13-2026/website/physics/studies/acoustics/cabin-modes.fea:1",
+      "source": "internal:site-plan/physics/studies/acoustics/cabin-modes.fea#1",
       "capability": "Cabin acoustic modal study with headliner impedance",
       "maps": "FEA-ACOUSTIC-MODAL-001/*|FEA-PUBLIC-STUDIES-001/website_hero_studies_run"
     },
     {
       "id": "STUDY-SPEAKER",
-      "source": "oct-13-2026/website/physics/studies/acoustics/speaker.fea:1",
+      "source": "internal:site-plan/physics/studies/acoustics/speaker.fea#1",
       "capability": "Structural harmonic cone then acoustic harmonic with spherical radiation and SPL point",
       "maps": "FEA-ACOUSTIC-COUPLING-001/*|FEA-ACOUSTIC-BOUNDARY-002/spherical_radiation|FEA-PUBLIC-LANGUAGE-001/output_expression_forms|FEA-PUBLIC-STUDIES-001/website_hero_studies_run"
     },
     {
       "id": "STUDY-ROOM",
-      "source": "oct-13-2026/website/physics/studies/acoustics/room.fea:1",
+      "source": "internal:site-plan/physics/studies/acoustics/room.fea#1",
       "capability": "Room harmonic study with treated and bare ceilings and SPL difference",
       "maps": "FEA-ACOUSTIC-BOUNDARY-002/complex_frequency_dependent_impedance|FEA-ACOUSTIC-OUTPUTS-001/output_arithmetic_across_analyses|FEA-PUBLIC-STUDIES-001/website_hero_studies_run"
     },
     {
       "id": "STUDY-COLDPLATE",
-      "source": "oct-13-2026/website/physics/studies/fluid-flow/cold-plate.fea:1",
+      "source": "internal:site-plan/physics/studies/fluid-flow/cold-plate.fea#1",
       "capability": "Cold plate CHT study with mass flow, pressure drop and peak temperature",
       "maps": "FEA-FLUID-HEAT-001/two_way_cht|FEA-FLUID-OUTPUTS-001/pressure_drop_and_flow_rate|FEA-PUBLIC-LANGUAGE-001/output_expression_forms|FEA-PUBLIC-STUDIES-001/website_hero_studies_run"
     },
     {
       "id": "STUDY-COLDPLATE-SWEEP",
-      "source": "oct-13-2026/website/physics/studies/fluid-flow/cold-plate-sweep.fea:1",
+      "source": "internal:site-plan/physics/studies/fluid-flow/cold-plate-sweep.fea#1",
       "capability": "Cold plate sweep of mass flow with pump power and peak temperature assessment",
       "maps": "FEA-PUBLIC-STUDIES-001/parameter_sweeps_with_assessments"
     },
     {
       "id": "STUDY-ENCLOSURE",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:82",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#82",
       "capability": "Sealed enclosure natural convection study (enclosure.step)",
       "maps": "FEA-FLUID-HEAT-001/natural_convection|FEA-MESH-REALPARTS-001/website_fixture_parts_mesh"
     },
     {
       "id": "STUDY-CAROTID",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:83",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#83",
       "capability": "Carotid pulsatile Carreau study (carotid.step, inflow waveform CSV)",
       "maps": "FEA-FLUID-OUTPUTS-001/wall_shear_stress_fields|FEA-FLUID-BOUNDARY-002/profiles_and_excitations|FEA-PUBLIC-LANGUAGE-001/input_forms"
     },
     {
       "id": "STUDY-MIXER",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:84",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#84",
       "capability": "Static mixer shear-thinning with tracer (static-mixer.step)",
       "maps": "FEA-FLUID-MATERIALS-001/species_and_scalars|FEA-FLUID-MATERIALS-001/generalized_newtonian"
     },
     {
       "id": "STUDY-BEARING",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:85",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#85",
       "capability": "Journal bearing (journal-bearing.step) load capacity at 3000 rpm",
       "maps": "FEA-FLUID-PHYSICS-001/thin_film_lubrication"
     },
     {
       "id": "STUDY-FILTER",
-      "source": "oct-13-2026/website/physics/fluid-flow/end-state.md:86",
+      "source": "internal:site-plan/physics/fluid-flow/end-state#86",
       "capability": "Filter housing and cartridge pressure drop (filter.step)",
       "maps": "FEA-FLUID-MATERIALS-001/porous_zones"
     },
     {
       "id": "STUDY-INDUCTION",
-      "source": "oct-13-2026/website/physics/studies/electromagnetic/induction-hardening.fea:1",
+      "source": "internal:site-plan/physics/studies/electromagnetic/induction-hardening.fea#1",
       "capability": "Induction hardening: multi-body gear, inductor and air; harmonic at 3, 10 and 30 kHz; loss into a 3 s transient heat step",
       "maps": "FEA-MESH-GEOMETRY-001/multibody_assembly_import|FEA-EM-FREQUENCY-001/*|FEA-COUPLING-ELECTROTHERMAL-002/ac_loss_into_transient_heat"
     },
     {
       "id": "STUDY-BUSBAR",
-      "source": "oct-13-2026/website/physics/studies/electromagnetic/ev-busbar.fea:1",
+      "source": "internal:site-plan/physics/studies/electromagnetic/ev-busbar.fea#1",
       "capability": "EV busbar: current density and voltage drop",
       "maps": "FEA-EM-OUTPUTS-001/terminal_quantities|FEA-COUPLING-ELECTROTHERMAL-002/two_way_conductivity_feedback"
     },
     {
       "id": "STUDY-SENSOR",
-      "source": "oct-13-2026/website/physics/studies/electromagnetic/current-sensor.fea:1",
+      "source": "internal:site-plan/physics/studies/electromagnetic/current-sensor.fea#1",
       "capability": "Current sensor core: flux through iron and gap",
       "maps": "FEA-EM-NONLINEAR-001/saturating_toroid_reference|FEA-EM-OUTPUTS-001/vector_field_publication"
     },
     {
       "id": "STUDY-ELECTRODE",
-      "source": "oct-13-2026/website/physics/studies/electromagnetic/hv-electrode.fea:1",
+      "source": "internal:site-plan/physics/studies/electromagnetic/hv-electrode.fea#1",
       "capability": "High-voltage electrode, sharp versus rounded: field isosurfaces and assessment",
       "maps": "FEA-EM-OUTPUTS-001/terminal_quantities|FEA-EM-INPUTS-002/scalar_potential_inputs"
     },
     {
       "id": "STUDY-CANTILEVER",
-      "source": "oct-13-2026/website/physics/studies/cantilever-fine.fea:1",
+      "source": "internal:site-plan/physics/studies/cantilever-fine.fea#1",
       "capability": "Cantilever static and mesh-refinement studies",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/hand_calculation_references"
     },
     {
       "id": "STUDY-BEAMMODES",
-      "source": "oct-13-2026/website/physics/studies/beam-modes.fea:1",
+      "source": "internal:site-plan/physics/studies/beam-modes.fea#1",
       "capability": "Beam modes against Euler-Bernoulli with repeated eigenvalues",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/hand_calculation_references|FEA-PUBLIC-RESULTS-001/repeated_eigenvalue_modes"
     },
     {
       "id": "STUDY-BUCKLING",
-      "source": "oct-13-2026/website/physics/studies/buckling.fea:1",
+      "source": "internal:site-plan/physics/studies/buckling.fea#1",
       "capability": "Buckling load factor study",
       "maps": "FEA-PUBLIC-STUDIES-001/buckling_and_random_at_practical_size"
     },
     {
       "id": "STUDY-RANDOM",
-      "source": "oct-13-2026/website/physics/studies/random.fea:1",
+      "source": "internal:site-plan/physics/studies/random.fea#1",
       "capability": "Random response from a PSD",
       "maps": "FEA-PUBLIC-STUDIES-001/buckling_and_random_at_practical_size|FEA-STRUCTURAL-PUBLIC-001/vibration_qualification"
     },
     {
       "id": "STUDY-HEATSINK",
-      "source": "oct-13-2026/website/physics/studies/heatsink-steady.fea:1",
+      "source": "internal:site-plan/physics/studies/heatsink-steady.fea#1",
       "capability": "KiCad heat sink steady conduction with film coefficient",
       "maps": "FEA-THERMAL-PUBLIC-001/heat_sink_balance|FEA-MESH-DISCRETIZATION-001/sizing_controls"
     },
     {
       "id": "STUDY-CONDUCTION",
-      "source": "oct-13-2026/website/physics/studies/steady-conduction.fea:1",
+      "source": "internal:site-plan/physics/studies/steady-conduction.fea#1",
       "capability": "Steady conduction bar and its energy gate",
       "maps": "FEA-PUBLIC-STUDIES-001/published_conduction_energy_gate"
     },
     {
       "id": "STUDY-THERMOMECH",
-      "source": "oct-13-2026/website/physics/studies/heated-static.fea:1",
+      "source": "internal:site-plan/physics/studies/heated-static.fea#1",
       "capability": "Heated bar static stress and heated modal frequency ratio",
       "maps": "FEA-COUPLING-CHAIN-001/thermomechanical_references"
     },
     {
       "id": "STUDY-FLUIDDUCT",
-      "source": "oct-13-2026/website/physics/studies/fluid-duct.fea:1",
+      "source": "internal:site-plan/physics/studies/fluid-duct.fea#1",
       "capability": "Fluid duct: peak speed, pressure drop and mass balance",
       "maps": "FEA-FLUID-OUTPUTS-001/pressure_drop_and_flow_rate|FEA-PUBLIC-STUDIES-001/website_hero_studies_run"
     },
     {
       "id": "STUDY-ACOUSTICDUCT",
-      "source": "oct-13-2026/website/physics/studies/acoustic-duct.fea:1",
+      "source": "internal:site-plan/physics/studies/acoustic-duct.fea#1",
       "capability": "Acoustic duct pressure against position",
       "maps": "FEA-ACOUSTIC-NUMERICS-001/duct|FEA-PUBLIC-STUDIES-001/website_hero_studies_run"
     },
     {
       "id": "STUDY-BRACKET",
-      "source": "oct-13-2026/website/physics/runs.md:60",
+      "source": "internal:site-plan/physics/runs#60",
       "capability": "Bracket static card on the demo bracket.stp",
       "maps": "FEA-PUBLIC-STUDIES-001/bracket_static_study"
     },
     {
       "id": "PAGE-STRUCT-ANALYSES",
-      "source": "oct-13-2026/website/physics/structural/index.md:22",
+      "source": "internal:site-plan/physics/structural/index#22",
       "capability": "Structural analyses: static, preload, modal, transient, harmonic, prestressed, buckling, spectrum, random, nonlinear",
       "maps": "FEA-STRUCTURAL-SOLID-001/*|FEA-DYNAMICS-MODAL-001/*|FEA-DYNAMICS-PRESTRESS-001/*|FEA-DYNAMICS-RESPONSE-001/*|FEA-NONLINEAR-OPERATOR-001/*"
     },
     {
       "id": "PAGE-STRUCT-LOADS",
-      "source": "oct-13-2026/website/physics/structural/index.md:23",
+      "source": "internal:site-plan/physics/structural/index#23",
       "capability": "Structural load inventory",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/load_inventory_runs"
     },
     {
       "id": "PAGE-STRUCT-SUPPORTS",
-      "source": "oct-13-2026/website/physics/structural/index.md:24",
+      "source": "internal:site-plan/physics/structural/index#24",
       "capability": "Supports, connectors, bonded interfaces and contact",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/connection_inventory_runs|FEA-STRUCTURAL-CONSTRAINT-001/*|FEA-STRUCTURAL-PUBLIC-001/contact_example"
     },
     {
       "id": "PAGE-STRUCT-ELEMENTS",
-      "source": "oct-13-2026/website/physics/structural/index.md:25",
+      "source": "internal:site-plan/physics/structural/index#25",
       "capability": "Tet4/Tet10 on curved CAD, 3D beams, MITC3 shells and laminates, Rayleigh damping",
       "maps": "FEA-STRUCTURAL-BEAM-001/*|FEA-STRUCTURAL-SHELL-001/*|FEA-STRUCTURAL-PUBLIC-001/shells_and_beams_run|FEA-STRUCTURAL-SOLID-001/damping_body_loads"
     },
     {
       "id": "PAGE-STRUCT-RESULTS",
-      "source": "oct-13-2026/website/physics/structural/index.md:26",
+      "source": "internal:site-plan/physics/structural/index#26",
       "capability": "Displacement, stress, reactions; Tet10 stress within-element; assessments; results from MATLAB",
       "maps": "FEA-PUBLIC-RESULTS-001/verdicts_and_reassess|FEA-PUBLIC-RESULTS-001/scripts_run_and_read|FEA-STRUCTURAL-SOLID-001/material_recovery"
     },
     {
       "id": "PAGE-STRUCT-NOWEAK",
-      "source": "oct-13-2026/website/physics/structural/index.md:27",
+      "source": "internal:site-plan/physics/structural/index#27",
       "capability": "No silent weak springs, mass, damping, reference constraint or load case",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/connection_inventory_runs"
     },
     {
       "id": "PAGE-STRUCT-FAQ",
-      "source": "oct-13-2026/website/physics/structural/index.md:55",
+      "source": "internal:site-plan/physics/structural/index#55",
       "capability": "FAQ scope: nonlinear covers plasticity, large deformation, follower loads; hex and fatigue dropped; building-code limits as assessments",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/large_deformation|FEA-STRUCTURAL-PUBLIC-001/shells_and_beams_run|excluded:hexahedral meshing and fatigue (owner 2026-10-20)"
     },
     {
       "id": "PAGE-STRUCT-VIB",
-      "source": "oct-13-2026/website/physics/structural/index.md:50",
+      "source": "internal:site-plan/physics/structural/index#50",
       "capability": "Vibration qualification against a PSD with Miles' equation",
       "maps": "FEA-STRUCTURAL-PUBLIC-001/vibration_qualification"
     },
     {
       "id": "PAGE-THERMAL-HERO",
-      "source": "oct-13-2026/website/physics/thermal/index.md:7",
+      "source": "internal:site-plan/physics/thermal/index#7",
       "capability": "Heat sink hero with named faces and convection",
       "maps": "FEA-THERMAL-PUBLIC-001/heat_sink_balance|FEA-MESH-GEOMETRY-001/authored_names_survive_to_run"
     },
     {
       "id": "PAGE-THERMAL-SWEEP",
-      "source": "oct-13-2026/website/physics/thermal/index.md:10",
+      "source": "internal:site-plan/physics/thermal/index#10",
       "capability": "Film coefficient sweep with per-case assessment",
       "maps": "FEA-THERMAL-PUBLIC-001/cooling_requirement_sweep|FEA-THERMAL-PUBLIC-001/film_coefficient_input"
     },
     {
       "id": "PAGE-THERMAL-FAQ",
-      "source": "oct-13-2026/website/physics/thermal/index.md:12",
+      "source": "internal:site-plan/physics/thermal/index#12",
       "capability": "Radiation (surface to surroundings), fan airflow via CHT, Celsius; view-factor radiation outside the plan",
       "maps": "FEA-THERMAL-PUBLIC-001/radiation_to_ambient|FEA-PUBLIC-LANGUAGE-001/unit_prefixes|excluded:view-factor radiation (outside the plan, not mentioned on the site)"
     },
     {
       "id": "PAGE-EM-HERO",
-      "source": "oct-13-2026/website/physics/electromagnetic/index.md:7",
+      "source": "internal:site-plan/physics/electromagnetic/index#7",
       "capability": "Induction hardening hero with frequency tabs and loss into transient heat",
       "maps": "FEA-EM-FREQUENCY-001/*|FEA-COUPLING-ELECTROTHERMAL-002/ac_loss_into_transient_heat"
     },
     {
       "id": "PAGE-EM-SECTIONS",
-      "source": "oct-13-2026/website/physics/electromagnetic/index.md:9",
+      "source": "internal:site-plan/physics/electromagnetic/index#9",
       "capability": "EV busbar, current sensor core and HV electrode sections",
       "maps": "FEA-EM-OUTPUTS-001/*|FEA-EM-NONLINEAR-001/*|FEA-EM-INPUTS-002/*"
     },
     {
       "id": "PAGE-EM-FAQ",
-      "source": "oct-13-2026/website/physics/electromagnetic/index.md:10",
+      "source": "internal:site-plan/physics/electromagnetic/index#10",
       "capability": "EM FAQ: air modeling, loss heats the part; antennas and motors not mentioned",
       "maps": "FEA-EM-FREQUENCY-001/air_truncation|FEA-COUPLING-ELECTROTHERMAL-002/*|excluded:antennas and motors (outside the plan, SIM-21)"
     },
     {
       "id": "PAGE-EM-VIEWER",
-      "source": "oct-13-2026/website/physics/electromagnetic/index.md:18",
+      "source": "internal:site-plan/physics/electromagnetic/index#18",
       "capability": "Viewer: field lines, arrows, cut planes, isosurfaces, AC phasor and snapshots for EM and thermal steps",
       "maps": "FEA-PUBLIC-RESULTS-001/saved_scene_capture"
     },
     {
       "id": "PAGE-EM-DEFECTS",
-      "source": "oct-13-2026/website/physics/electromagnetic/index.md:14",
+      "source": "internal:site-plan/physics/electromagnetic/index#14",
       "capability": "DEF-280 to DEF-284: STEP names, touching bodies, units option, AC loss into heat, lenient check",
       "maps": "FEA-MESH-GEOMETRY-001/authored_names_survive_to_run|FEA-MESH-GEOMETRY-001/multibody_assembly_import|FEA-MESH-GEOMETRY-001/geometry_load_units_option|FEA-COUPLING-ELECTROTHERMAL-002/ac_loss_into_transient_heat|FEA-PUBLIC-LANGUAGE-001/check_matches_run"
     },
     {
       "id": "RUNS-BLOCKERS",
-      "source": "oct-13-2026/website/physics/runs.md:70",
+      "source": "internal:site-plan/physics/runs#70",
       "capability": "Square-section modal DEF-244, buckling DEF-242, random DEF-243, select id DEF-245, acoustic outputs DEF-253, fluid cell region DEF-254, conduction energy gate DEF-252",
       "maps": "FEA-PUBLIC-RESULTS-001/repeated_eigenvalue_modes|FEA-PUBLIC-STUDIES-001/buckling_and_random_at_practical_size|FEA-MESH-GEOMETRY-001/selectors_on_constructed_and_cell_regions|FEA-ACOUSTIC-OUTPUTS-001/sound_pressure_level|FEA-PUBLIC-STUDIES-001/published_conduction_energy_gate"
     },
     {
       "id": "RUNS-READING",
-      "source": "oct-13-2026/website/physics/runs.md:15",
+      "source": "internal:site-plan/physics/runs#15",
       "capability": "Field descriptors, node coordinates and modal frequency fields readable from MATLAB",
       "maps": "FEA-PUBLIC-RESULTS-001/scripts_run_and_read"
     },
     {
       "id": "RUNS-SNAPSHOT",
-      "source": "oct-13-2026/website/physics/runs.md:45",
+      "source": "internal:site-plan/physics/runs#45",
       "capability": "runmat snapshot captures for each hero scene",
       "maps": "FEA-PUBLIC-RESULTS-001/saved_scene_capture"
     },
     {
       "id": "RUNS-TABLE",
-      "source": "oct-13-2026/website/physics/runs.md:36",
+      "source": "internal:site-plan/physics/runs#36",
       "capability": "Run table: peak displacement, node count, von Mises; HS, IH, busbar, duct, fluid duct, thermomechanical references",
       "maps": "FEA-PUBLIC-VALIDATION-001/published_benchmark_tables|FEA-PUBLIC-STUDIES-001/website_hero_studies_run"
     },
     {
       "id": "EVD-01",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:7",
+      "source": "internal:distilled/14-claim-dependencies/evidence#7",
       "capability": "Unedited recording from sentence to verdict on a real part with wall time",
       "maps": "FEA-MESH-REALPARTS-001/original_study_meshes|FEA-PUBLIC-RESULTS-001/verdicts_and_reassess"
     },
     {
       "id": "EVD-03",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:9",
+      "source": "internal:distilled/14-claim-dependencies/evidence#9",
       "capability": "Seeded-fault table: twenty setup faults caught before solve",
       "maps": "FEA-AUTHORING-COMPILER-002/check_plan_run"
     },
     {
       "id": "EVD-04",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:10",
+      "source": "internal:distilled/14-claim-dependencies/evidence#10",
       "capability": "Formula, RunMat and an open solver on five parts; named benchmark cases",
       "maps": "FEA-PUBLIC-VALIDATION-001/open_solver_comparison|FEA-PUBLIC-VALIDATION-001/published_benchmark_tables"
     },
     {
       "id": "EVD-06",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:12",
+      "source": "internal:distilled/14-claim-dependencies/evidence#12",
       "capability": "A case that returns cannot tell",
       "maps": "FEA-PUBLIC-RESULTS-001/verdicts_and_reassess"
     },
     {
       "id": "EVD-09",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:15",
+      "source": "internal:distilled/14-claim-dependencies/evidence#15",
       "capability": "Wall time against workers with serial baseline and overhead",
       "maps": "FEA-SCALE-PARALLEL-001/strong_scaling_table"
     },
     {
       "id": "EVD-16",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:22",
+      "source": "internal:distilled/14-claim-dependencies/evidence#22",
       "capability": "Core hours a typical study takes",
       "maps": "FEA-SCALE-SIZE-001/usage_reports_and_failure_classification"
     },
     {
       "id": "EVD-15",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/evidence.md:21",
+      "source": "internal:distilled/14-claim-dependencies/evidence#21",
       "capability": "Head-to-head against a named commercial solver",
       "maps": "excluded:only if copy makes the comparison; none planned (EVD-04 uses open solvers and closed forms)"
     },
     {
       "id": "DRIFT-DOCS",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/docs-drift.md:1",
+      "source": "internal:distilled/14-claim-dependencies/docs-drift#1",
       "capability": "Simulation docs drift rows closed; branches document what they change",
       "maps": "FEA-PUBLIC-VALIDATION-001/status_and_docs_match_code"
     },
     {
       "id": "DEF-288",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/runtime-defects.md:332",
+      "source": "internal:distilled/14-claim-dependencies/runtime-defects#332",
       "capability": "Exact STEP import of curved parts exhausts its validation budget",
       "maps": "FEA-MESH-GEOMETRY-001/curved_import_validation_budget"
     },
     {
       "id": "DEF-289",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/runtime-defects.md:333",
+      "source": "internal:distilled/14-claim-dependencies/runtime-defects#333",
       "capability": "Surface meshing fails on any spherical face",
       "maps": "FEA-MESH-DISCRETIZATION-001/analytic_surface_coverage"
     },
     {
       "id": "SYNTAX-PROPOSALS",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/simulation.md:24",
+      "source": "internal:distilled/14-claim-dependencies/simulation#24",
       "capability": "Page-shown syntax: TL, sound power, impedance tables, normal velocity from state, pressure drop, buoyancy, carreau and power_law, sampled waveforms, WSS and OSI, species and transport, porous, lubrication family, heat_generation in W, rpm, fractional-power units, mass_flow_rate sweeps",
       "maps": "FEA-PUBLIC-LANGUAGE-001/output_expression_forms|FEA-PUBLIC-LANGUAGE-001/input_forms|FEA-PUBLIC-LANGUAGE-001/unit_and_source_forms"
     },
     {
       "id": "SIMPAGES-14",
-      "source": "sister-comms/2026-11-05-fea-to-private-simulation-pages-plan.md:30",
+      "source": "internal:sister-comms/2026-11-05-fea-to-private-simulation-pages-plan#30",
       "capability": "Thermal stress over a time history (thermomechanical transient, e.g. one braking stop)",
       "maps": "FEA-COUPLING-THERMOELASTIC-002/*"
     },
     {
       "id": "PCB-42",
-      "source": "oct-13-2026/distilled/14-claim-dependencies/cad-and-pcb.md:102",
+      "source": "internal:distilled/14-claim-dependencies/cad-and-pcb#102",
       "capability": "Trace impedance field-solved on the board cross-section, with solder mask and etch shape",
       "maps": "FEA-EM-LINE-001/line_parameters|FEA-EM-LINE-001/pair_parameters|FEA-EM-LINE-001/mesh_convergence|FEA-EM-LINE-001/cross_section_inputs|FEA-EM-LINE-001/public_study"
     }
@@ -22685,7 +22685,7 @@
         },
         {
           "id": "website_hero_studies_run",
-          "criterion": "Each hero study in oct-13-2026/website/physics/studies (structural cantilever and fork, heat sink, induction hardening, busbar, current sensor, electrode, muffler, cabin modes, speaker, room, cold plate and its sweep, enclosure, carotid, static mixer, journal bearing, filter) runs from its full `.fea` file, not only its `.today.fea` variant, and publishes every output its page quotes.",
+          "criterion": "Each hero study of the website physics pages (structural cantilever and fork, heat sink, induction hardening, busbar, current sensor, electrode, muffler, cabin modes, speaker, room, cold plate and its sweep, enclosure, carotid, static mixer, journal bearing, filter) runs from its full `.fea` file, not only its `.today.fea` variant, and publishes every output its page quotes.",
           "evidence_kind": "public_run",
           "envelopes": [
             {

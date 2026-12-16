@@ -65,7 +65,7 @@ Evidence kind: PublicRun. Criterion: For each physics family named on the site, 
 
 ## website_hero_studies_run
 
-Evidence kind: PublicRun. Criterion: Each hero study in oct-13-2026/website/physics/studies (structural cantilever and fork, heat sink, induction hardening, busbar, current sensor, electrode, muffler, cabin modes, speaker, room, cold plate and its sweep, enclosure, carotid, static mixer, journal bearing, filter) runs from its full `.fea` file, not only its `.today.fea` variant, and publishes every output its page quotes.
+Evidence kind: PublicRun. Criterion: Each hero study of the website physics pages (structural cantilever and fork, heat sink, induction hardening, busbar, current sensor, electrode, muffler, cabin modes, speaker, room, cold plate and its sweep, enclosure, carotid, static mixer, journal bearing, filter) runs from its full `.fea` file, not only its `.today.fea` variant, and publishes every output its page quotes.
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
