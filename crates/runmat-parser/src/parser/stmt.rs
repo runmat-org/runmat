@@ -569,16 +569,18 @@ impl Parser {
     }
 
     fn function_arguments_block_kind(attrs: &[Attr]) -> FunctionArgumentsBlockKind {
+        let flag =
+            |attr: &Attr, name: &str| attr.value.is_none() && attr.name.eq_ignore_ascii_case(name);
         match attrs {
             [] => FunctionArgumentsBlockKind::Input,
-            [attr] if attr.value.is_none() && attr.name.eq_ignore_ascii_case("Input") => {
-                FunctionArgumentsBlockKind::Input
-            }
-            [attr] if attr.value.is_none() && attr.name.eq_ignore_ascii_case("Repeating") => {
+            [attr] if flag(attr, "Input") => FunctionArgumentsBlockKind::Input,
+            [attr] if flag(attr, "Output") => FunctionArgumentsBlockKind::Output,
+            [attr] if flag(attr, "Repeating") => FunctionArgumentsBlockKind::Repeating,
+            [a, b]
+                if (flag(a, "Input") && flag(b, "Repeating"))
+                    || (flag(a, "Repeating") && flag(b, "Input")) =>
+            {
                 FunctionArgumentsBlockKind::Repeating
-            }
-            [attr] if attr.value.is_none() && attr.name.eq_ignore_ascii_case("Output") => {
-                FunctionArgumentsBlockKind::Output
             }
             _ => FunctionArgumentsBlockKind::Unsupported(attrs.to_vec()),
         }
