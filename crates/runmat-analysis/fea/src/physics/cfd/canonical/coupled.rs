@@ -537,7 +537,6 @@ fn freeze<'t>(
         p,
         &m.matrix,
         q,
-        momentum::MomentumMode::Coupled,
         time,
         &gradients,
     )?;
@@ -753,16 +752,6 @@ pub(super) fn solve_with_time(
             return Err(Error::Invalid("nonfinite coupled iterate"));
         }
         q = face_flux(p, &frozen, &u, &pressure_values)?;
-        if p.topology.faces.iter().enumerate().any(|(i, f)| {
-            f.neighbor.is_none()
-                && matches!(
-                    p.boundaries[i],
-                    super::boundary::FaceBoundary::PressureOutlet { .. }
-                )
-                && q[i] < 0.0
-        }) {
-            continue;
-        }
         let residual = recovery::evaluate_with_time(p, &u, &pressure_values, &q, time)?;
         last = [
             residual.momentum_relative,

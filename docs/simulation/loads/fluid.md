@@ -240,8 +240,15 @@ and power-balance evidence.
 
 ## How do I model backflow at a pressure outlet?
 
-An outlet-pressure boundary supplies traction, not a one-way valve. If the solved field reverses,
-the admitted formulation must define its backflow stabilization and transported-state values.
+An outlet-pressure boundary supplies traction, not a one-way valve. Flow may reverse through
+part of an outlet, for example where a recirculation zone behind an elbow reaches the outlet face.
+The steady solver accepts that state: the outlet is a directional do-nothing boundary, and fluid
+that enters through it brings in mass but no momentum (backflow stabilization with β = 1). Outflow
+keeps a zero normal velocity gradient. The solver's step log reports how many outlet faces carry
+inflow and their share of the outlet flux.
+
+Backflow at an outlet means the outlet sits close to a flow feature. If the backflow share is
+large, or the pressure drop changes when the outlet moves downstream, extend the outlet passage.
 Inspect signed flux on each outlet; do not clamp reverse flow by also prescribing velocity on the
 same face.
 

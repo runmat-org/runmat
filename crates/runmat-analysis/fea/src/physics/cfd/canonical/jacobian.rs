@@ -9,8 +9,7 @@
 //! the values, with the flux, the viscosity and the time history frozen, so the momentum
 //! block J = A − ∂b/∂u is one assembled operator with exactly the matrix-free action.
 use super::{
-    boundary::FaceBoundary, geometry_ops::*, momentum::MomentumMode, CanonicalFluidError as Error,
-    CanonicalFluidProblem,
+    boundary::FaceBoundary, geometry_ops::*, CanonicalFluidError as Error, CanonicalFluidProblem,
 };
 use crate::{algebra::RealSparseMatrix, topology::FiniteVolumeTopology};
 use runmat_sparse_solvers::csr::CsrRef;
@@ -168,12 +167,10 @@ impl MomentumJacobian {
 }
 
 /// Fill J = A − ∂b/∂u at the frozen flux `q`, time history and face viscosity.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn assemble(
     p: &CanonicalFluidProblem<'_>,
     matrix: &RealSparseMatrix,
     q: &[f64],
-    mode: MomentumMode,
     time: Option<super::transient::TimeDerivative<'_>>,
     viscosity_gradients: &[[V; 3]],
 ) -> Result<MomentumJacobian, Error> {
@@ -267,8 +264,8 @@ pub(super) fn assemble(
                 add_block(*m, block);
             }
         }
-        // Advection: the correction subtracts the linear-upwind remainder (or, for a trial
-        // outlet backflow, the full owner trace times the mass flux).
+        // Advection: the correction subtracts the linear-upwind remainder. Inflow through a
+        // pressure outlet carries a fixed state (BACKFLOW_INFLOW_VELOCITY) and adds nothing.
         let transported = q[i] - time.map_or(0.0, |t| t.mesh_flux(i));
         let mass_flux = p.density * transported;
         let backflow =
@@ -282,18 +279,7 @@ pub(super) fn assemble(
                 );
             }
         };
-        if backflow {
-            if mode == MomentumMode::Original {
-                return Err(Error::Unsupported("pressure outlet backflow"));
-            }
-            add_block(
-                f.owner,
-                std::array::from_fn(|k| {
-                    std::array::from_fn(|j| -mass_flux * f64::from(u8::from(k == j)))
-                }),
-            );
-            trace(f.owner, mass_flux, &mut add_block);
-        } else {
+        if !backflow {
             let velocity_face =
                 f.neighbor.is_none() && matches!(p.boundaries[i], FaceBoundary::Velocity { .. });
             if velocity_face {

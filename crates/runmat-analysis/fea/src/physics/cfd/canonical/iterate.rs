@@ -99,20 +99,6 @@ pub(super) fn solve_with_time(
             })
             .collect();
         q = new_q;
-        // A trial may temporarily cross the physical outlet's admissible set.
-        // Continue the bounded iteration without evaluating physical acceptance;
-        // no field with outlet backflow can be recovered or published.
-        if p.topology.faces.iter().enumerate().any(|(i, f)| {
-            f.neighbor.is_none()
-                && matches!(
-                    p.boundaries[i],
-                    super::boundary::FaceBoundary::PressureOutlet { .. }
-                )
-                && q[i] < 0.0
-        }) {
-            acceleration_history = None;
-            continue;
-        }
         let residual = recovery::evaluate_with_time(p, &u, &pressure_fluctuation, &q, time)?;
         let residual = super::acceleration::consider(
             p,

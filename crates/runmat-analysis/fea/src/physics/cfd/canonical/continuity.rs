@@ -25,9 +25,6 @@ pub(super) fn evaluate(p: &CanonicalFluidProblem<'_>, q: &[f64]) -> Result<Conti
                 FaceBoundary::Symmetry { .. } if *value != 0.0 => {
                     return Err(Error::Invalid("retained symmetry-plane flux"))
                 }
-                FaceBoundary::PressureOutlet { .. } if *value < 0.0 => {
-                    return Err(Error::Unsupported("pressure outlet backflow"))
-                }
                 _ => {}
             }
         }

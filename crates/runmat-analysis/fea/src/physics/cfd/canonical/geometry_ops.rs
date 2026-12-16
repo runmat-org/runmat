@@ -284,12 +284,21 @@ pub(super) fn face_upwind_velocity(
     if let Some(n) = f.neighbor {
         return Ok(face_velocity_trace(p, i, n, u, gu));
     }
-    if let FaceBoundary::Velocity { value, .. } = p.boundaries[i] {
-        Ok(value)
-    } else {
-        Err(Error::Unsupported("pressure outlet backflow"))
+    match p.boundaries[i] {
+        FaceBoundary::Velocity { value, .. } => Ok(value),
+        FaceBoundary::PressureOutlet { .. } => Ok(BACKFLOW_INFLOW_VELOCITY),
+        _ => Err(Error::Invalid(
+            "inflow through a face without an inflow law",
+        )),
     }
 }
+
+/// Velocity that fluid entering through a pressure outlet carries in: the outlet is a
+/// directional do-nothing boundary whose backflow stabilization (β = 1) cancels the
+/// convective inflow of momentum, so reversed flow brings in mass but no momentum. Outflow
+/// is unchanged (zero normal velocity gradient). The momentum operator, its Jacobian and the
+/// physical recovery all use this one law.
+pub(super) const BACKFLOW_INFLOW_VELOCITY: V = [0.0; 3];
 
 /// Conservative deferred linear-upwind correction; the implicit matrix retains
 /// its positive first-order upwind base. Assembly and recovery use this same law.
@@ -305,10 +314,16 @@ pub(super) fn advection_remainder(
         u[f.owner]
     } else if let Some(n) = f.neighbor {
         u[n]
-    } else if let FaceBoundary::Velocity { value, .. } = p.boundaries[i] {
-        value
     } else {
-        return Err(Error::Unsupported("pressure outlet backflow"));
+        match p.boundaries[i] {
+            FaceBoundary::Velocity { value, .. } => value,
+            FaceBoundary::PressureOutlet { .. } => BACKFLOW_INFLOW_VELOCITY,
+            _ => {
+                return Err(Error::Invalid(
+                    "inflow through a face without an inflow law",
+                ))
+            }
+        }
     };
     Ok(scale(
         sub(face_upwind_velocity(p, i, u, q, gu)?, base),

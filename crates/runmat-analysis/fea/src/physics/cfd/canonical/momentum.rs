@@ -13,12 +13,11 @@ pub(super) struct Momentum {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum MomentumMode {
-    /// Original unrelaxed equations; physical outlet backflow is unsupported.
+    /// Original unrelaxed equations.
     Original,
-    /// Bounded SIMPLE trial only, never a publishable physical boundary state.
+    /// Relaxed operator of a SIMPLE trial, never a publishable state.
     SolverTrial,
-    /// Unrelaxed operator of the coupled solve's Picard step; trial outlet backflow is
-    /// tolerated as in a SIMPLE trial and never published.
+    /// Unrelaxed operator of the coupled solve's Picard step.
     Coupled,
 }
 
@@ -139,22 +138,11 @@ fn parts(
         // Convection carries the flux relative to a moving mesh; continuity keeps q itself.
         let transported = q[i] - time.map_or(0.0, |t| t.mesh_flux(i));
         let mass_flux = p.density * transported;
-        let provisional_backflow =
+        // Inflow through a pressure outlet carries the stabilized inflow state
+        // (BACKFLOW_INFLOW_VELOCITY): no implicit term and a zero advected value.
+        let backflow =
             matches!(p.boundaries[i], FaceBoundary::PressureOutlet { .. }) && transported < 0.0;
-        let correction = if provisional_backflow {
-            if mode == MomentumMode::Original {
-                return Err(Error::Unsupported("pressure outlet backflow"));
-            }
-            // No clipped q or fabricated inlet value. The actual owner unknown
-            // and its zero-normal-gradient outlet trace supply a fully explicit
-            // signed trial transport. Original recovery never admits this branch.
-            sub(
-                correction,
-                scale(face_velocity_trace(p, i, f.owner, u, &gu), mass_flux),
-            )
-        } else {
-            sub(correction, advection_remainder(p, i, u, transported, &gu)?)
-        };
+        let correction = sub(correction, advection_remainder(p, i, u, transported, &gu)?);
         if let Some(other) = f.neighbor {
             let owner = diffusion + mass_flux.max(0.0);
             let neighbor = diffusion + (-mass_flux).max(0.0);
@@ -179,7 +167,10 @@ fn parts(
                 }
                 FaceBoundary::PressureOutlet { .. } => {
                     // Homogeneous normal velocity gradient; τ still includes transpose-gradient.
-                    if !provisional_backflow {
+                    if backflow {
+                        rhs[f.owner] =
+                            add(rhs[f.owner], scale(BACKFLOW_INFLOW_VELOCITY, -mass_flux));
+                    } else {
                         entry(f.owner, f.owner, mass_flux);
                         diagonal[f.owner] += mass_flux;
                     }
