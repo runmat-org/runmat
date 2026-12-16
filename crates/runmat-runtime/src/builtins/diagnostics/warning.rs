@@ -677,10 +677,12 @@ fn state_struct(identifier: &str, state: &str) -> StructValue {
     let mut st = runmat_value::UnboundedStructValueBuilder::new();
     st.fields.insert(
         "identifier".to_string(),
-        Value::from(identifier.to_string()),
+        Value::CharArray(runmat_value::CharArray::new_row(identifier)),
     );
-    st.fields
-        .insert("state".to_string(), Value::from(state.to_string()));
+    st.fields.insert(
+        "state".to_string(),
+        Value::CharArray(runmat_value::CharArray::new_row(state)),
+    );
     st.finish()
 }
 
@@ -910,6 +912,11 @@ pub(crate) mod tests {
         match value {
             Value::Struct(st) => {
                 let state = st.fields.get("state").unwrap();
+                assert!(matches!(state, Value::CharArray(_)));
+                assert!(matches!(
+                    st.fields.get("identifier"),
+                    Some(Value::CharArray(_))
+                ));
                 assert_eq!(String::try_from(state).unwrap(), "off".to_string());
             }
             other => panic!("expected struct, got {other:?}"),
