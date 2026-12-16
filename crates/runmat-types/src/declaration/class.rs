@@ -201,7 +201,7 @@ pub struct MethodAttributes {
     pub is_sealed: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum MemberAccess {
     #[default]
     Public,
@@ -209,4 +209,5 @@ pub enum MemberAccess {
     Protected,
     /// Only the declaring constructor may initialize the property.
     Immutable,
+    Classes(Vec<ClassIdentity>),
 }

@@ -142,6 +142,7 @@ impl SelectedReceiverView {
             MemberAccess::Public => true,
             MemberAccess::Private => caller == Some(owner),
             MemberAccess::Immutable => false,
+            MemberAccess::Classes(ref classes) => caller.is_some_and(|class| class == owner || classes.contains(class)),
             MemberAccess::Protected => {
                 caller.is_some_and(|class| self.class_is_or_subclass(class, owner))
             }
@@ -548,7 +549,7 @@ impl SelectedClassProjection {
                     owner,
                     is_abstract: method.is_abstract,
                     is_sealed: method.is_sealed,
-                    access: method.access,
+                    access: method.access.clone(),
                     standard_substruct,
                     host_builtin: (!is_constructor
                         && (name.is_selected_framework_method_base()
@@ -609,8 +610,8 @@ transient_default: if property.display.is_some_and(|d| d.is_transient) { propert
                                     is_static: property.is_static,
                                     is_constant: property.is_constant,
                                     is_dependent: property.is_dependent,
-                                    get_access: property.get_access,
-                                    set_access: property.set_access,
+                                    get_access: property.get_access.clone(),
+                                    set_access: property.set_access.clone(),
                                     constant,
                                 },
                             )
@@ -739,6 +740,7 @@ transient_default: if property.display.is_some_and(|d| d.is_transient) { propert
             MemberAccess::Public => true,
             MemberAccess::Private => caller == Some(owner),
             MemberAccess::Immutable => false,
+            MemberAccess::Classes(ref classes) => caller.is_some_and(|class| class == owner || classes.contains(class)),
             MemberAccess::Protected => {
                 caller.is_some_and(|class| self.class_is_or_subclass(class, owner))
             }
@@ -850,7 +852,7 @@ transient_default: if property.display.is_some_and(|d| d.is_transient) { propert
                             role: ClassMethodRole::Ordinary,
                         },
                         is_abstract: method.is_abstract,
-                        access: method.access,
+                        access: method.access.clone(),
                     },
                 );
             }

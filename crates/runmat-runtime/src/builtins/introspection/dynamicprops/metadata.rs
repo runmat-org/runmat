@@ -161,6 +161,7 @@ pub(super) fn access_value(access: &MemberAccess) -> Value {
         MemberAccess::Public => "public",
         MemberAccess::Private => "private",
         MemberAccess::Immutable => "immutable",
+        MemberAccess::Classes(_) => "restricted",
         MemberAccess::Protected => "protected",
     };
     Value::string(text.to_string())
@@ -437,14 +438,7 @@ pub(crate) fn dynamic_property_assignment_access(
     caller: Option<&runmat_types::ClassIdentity>,
 ) -> Option<bool> {
     let def = obj.dynamic_property(name)?;
-    Some(match def.set_access {
-        MemberAccess::Public => true,
-        MemberAccess::Private => caller == Some(def.defining_class.as_identity()),
-        MemberAccess::Immutable => false,
-        MemberAccess::Protected => caller.is_some_and(|caller| {
-            crate::class_registry::is_class_or_subclass(caller, def.defining_class.as_identity())
-        }),
-    })
+    Some(crate::call::closures::method_access_permitted_for_class(def.defining_class.as_identity(), &def.set_access, caller))
 }
 
 pub fn dynamic_property_read(obj: &ObjectInstance, name: &str) -> BuiltinResult<Option<Value>> {

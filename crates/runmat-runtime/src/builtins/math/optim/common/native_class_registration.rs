@@ -70,8 +70,8 @@ fn ensure_selected(
                     is_static: property.attributes.is_static,
                     is_constant: property.attributes.is_constant,
                     is_dependent: property.attributes.is_dependent,
-                    get_access: property.attributes.get_access,
-                    set_access: property.attributes.set_access,
+                    get_access: property.attributes.get_access.clone(),
+                    set_access: property.attributes.set_access.clone(),
                     default_value: None,
                 },
             )

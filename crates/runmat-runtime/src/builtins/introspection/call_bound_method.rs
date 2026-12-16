@@ -76,16 +76,7 @@ async fn call_bound_method_retained(
     let method_identity = runmat_types::MethodName::from(method);
     if let Some(bound) = crate::class_registry::lookup_bound_method(&class_name, &method_identity) {
         let caller = crate::class_access_context();
-        let accessible = match bound.declaration.access {
-            runmat_types::MemberAccess::Public => true,
-            runmat_types::MemberAccess::Private => {
-                caller.as_deref() == Some(&bound.declaring_class)
-            }
-            runmat_types::MemberAccess::Immutable => false,
-            runmat_types::MemberAccess::Protected => caller.as_ref().is_some_and(|caller| {
-                crate::class_registry::is_class_or_subclass(caller, &bound.declaring_class)
-            }),
-        };
+        let accessible = crate::call::closures::method_access_permitted_for_class(&bound.declaring_class, &bound.declaration.access, caller.as_deref());
         if bound.declaration.is_static {
             return Err(crate::runtime_error::semantic_error(
                 "MethodStaticOnInstance",

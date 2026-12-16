@@ -71,10 +71,10 @@ fn member_names(
     // Walk from the most derived declaration so a restricted override
     // cannot reveal an inherited name. Retained objects own their metadata.
     let mut names = std::collections::BTreeMap::new();
-    let mut record = |key: &str, access: MemberAccess, hidden: bool| {
+    let mut record = |key: &str, access: &MemberAccess, hidden: bool| {
         names
             .entry(key.to_owned())
-            .or_insert(access == MemberAccess::Public && !hidden);
+            .or_insert(access == &MemberAccess::Public && !hidden);
     };
     if let Some(facts) = crate::object::protocol::selected_graph_receiver_facts(value)? {
         let declarations = facts.declarations();
@@ -82,7 +82,7 @@ fn member_names(
             for (key, method) in declarations.methods() {
                 record(
                     key.display_name(),
-                    method.access,
+                    &method.access,
                     method
                         .display
                         .as_ref()
@@ -95,7 +95,7 @@ fn member_names(
                     for (key, property) in &definition.properties {
                         record(
                             key.display_name(),
-                            property.get_access,
+                            &property.get_access,
                             property
                                 .display
                                 .as_ref()
@@ -114,7 +114,7 @@ fn member_names(
                 for (key, method) in &definition.methods {
                     record(
                         key.display_name(),
-                        method.access,
+                        &method.access,
                         method
                             .display
                             .as_ref()
@@ -125,7 +125,7 @@ fn member_names(
                 for (key, property) in &definition.properties {
                     record(
                         key.display_name(),
-                        property.get_access,
+                        &property.get_access,
                         property
                             .display
                             .as_ref()

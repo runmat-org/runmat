@@ -14,6 +14,7 @@ fn access_name(access: MemberAccess) -> &'static str {
         MemberAccess::Public => "public",
         MemberAccess::Private => "private",
         MemberAccess::Immutable => "immutable",
+        MemberAccess::Classes(_) => "restricted",
         MemberAccess::Protected => "protected",
     }
 }

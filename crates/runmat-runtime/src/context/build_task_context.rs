@@ -1278,8 +1278,8 @@ pub(crate) fn builtin_build_plan_definition() -> RuntimeClass {
                         is_static: false,
                         is_constant: false,
                         is_dependent: false,
-                        get_access: property.attributes.get_access,
-                        set_access: property.attributes.set_access,
+                        get_access: property.attributes.get_access.clone(),
+                        set_access: property.attributes.set_access.clone(),
                         default_value: None,
                     },
                 )

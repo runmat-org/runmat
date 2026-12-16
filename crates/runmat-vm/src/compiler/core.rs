@@ -286,8 +286,8 @@ fn hir_class_registrations_for_source(
                         is_constant: attributes.is_constant,
                         is_dependent: attributes.is_dependent,
                         default_literal: default,
-                        get_access: attributes.get_access,
-                        set_access: attributes.set_access,
+                        get_access: attributes.get_access.clone(),
+                        set_access: attributes.set_access.clone(),
                     }
                 })
                 .collect();
@@ -310,7 +310,7 @@ fn hir_class_registrations_for_source(
                         is_static: method.is_static,
                         is_abstract: method.attributes.is_abstract,
                         is_sealed: method.attributes.is_sealed,
-                        access: method.attributes.access,
+                        access: method.attributes.access.clone(),
                     }
                 })
                 .collect();

@@ -269,7 +269,7 @@ fn admitted_class_declarations(
                     name: method.name.clone(),
                     is_static: method.is_static,
                     is_abstract: method.is_abstract,
-                    access: method.access,
+                    access: method.access.clone(),
                 }),
             };
             if target_declaration

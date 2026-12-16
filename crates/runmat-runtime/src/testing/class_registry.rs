@@ -166,8 +166,8 @@ fn register_standard_test_class(identity: runmat_types::StaticClassIdentity) {
                     is_static: attributes.is_static,
                     is_constant: attributes.is_constant,
                     is_dependent: attributes.is_dependent,
-                    get_access: attributes.get_access,
-                    set_access: attributes.set_access,
+                    get_access: attributes.get_access.clone(),
+                    set_access: attributes.set_access.clone(),
                     default_value: Some(Value::string(String::new())),
                 },
             )

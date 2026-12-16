@@ -944,8 +944,8 @@ pub(crate) fn checked_class_registration(
             is_constant: property.is_constant,
             is_dependent: property.is_dependent,
             default_value,
-            get_access: property.get_access,
-            set_access: property.set_access,
+            get_access: property.get_access.clone(),
+            set_access: property.set_access.clone(),
         })
     })?;
     Ok(obj_class_def::checked_class_registration(registration))

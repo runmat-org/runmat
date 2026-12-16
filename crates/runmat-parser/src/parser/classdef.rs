@@ -83,7 +83,10 @@ impl Parser {
                     );
                     let body = if attrs.iter().any(|attr| {
                         attr.name.eq_ignore_ascii_case("Abstract")
-                            && attr.value.as_deref().is_none_or(|v| v == "true" || v == "1")
+                            && attr
+                                .value
+                                .as_deref()
+                                .is_none_or(|v| v == "true" || v == "1")
                     }) {
                         self.parse_abstract_methods()
                     } else {
