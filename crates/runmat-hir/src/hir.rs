@@ -765,6 +765,9 @@ pub struct HirIndex {
     pub imports: Vec<ImportResolution>,
     pub references: Vec<ReferenceResolution>,
     pub calls: Vec<CallResolution>,
+    /// Literal class queries have no call site but still select a source.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub class_literals: Vec<(ProgramSourceId, ClassIdentity)>,
     pub function_handles: Vec<FunctionHandleResolution>,
     pub mutations: Vec<PlaceMutation>,
 }

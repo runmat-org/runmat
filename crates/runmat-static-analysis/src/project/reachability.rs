@@ -130,7 +130,7 @@ fn select_sources(
     let mut pending = Vec::new();
     let mut queued_paths = HashSet::new();
     let aliases = super::composition::project_symbol_aliases(Some(catalog));
-    for call in &lowering.hir_index.calls {
+    let calls = lowering.hir_index.calls.iter().filter_map(|call| {
         let bound_elsewhere = matches!(&call.callee,
         HirCallableRef::Function(function) if mir.functions.get(function).is_some_and(|metadata| {
             Some(metadata.source) != call.source
@@ -148,21 +148,28 @@ fn select_sources(
             // a receiver-dependent method is not a statically selected file.
             _ => None,
         };
-        let Some(name) = name else { continue };
+        let name = name?;
         let name = if owners_only {
             if !matches!(call.callee, HirCallableRef::Unresolved(_))
                 || catalog.symbols.contains(&name)
             {
-                continue;
+                return None;
             }
-            let Some((owner, _)) = name.rsplit_once('.') else {
-                continue;
-            };
+            let (owner, _) = name.rsplit_once('.')?;
             owner.to_owned()
         } else {
             name
         };
         let source = call.source.map_or(0, |source| source.0 as usize);
+        Some((source, name, bound_elsewhere))
+    });
+    let literals = lowering
+        .hir_index
+        .class_literals
+        .iter()
+        .filter(|_| !owners_only)
+        .map(|(source, name)| (source.0 as usize, name.to_string(), false));
+    for (source, name, bound_elsewhere) in calls.chain(literals) {
         let Some(&Some(caller)) = sources.get(source) else {
             continue;
         };
