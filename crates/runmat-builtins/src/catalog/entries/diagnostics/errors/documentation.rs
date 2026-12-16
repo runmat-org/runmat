@@ -18,21 +18,21 @@ const ERROR_EXAMPLES: &[BuiltinExample] = &[
     BuiltinExample {
         id: "error-2",
         title: "Format an exact typed integer",
-        program: "error('Value is %u',uint64(18446744073709551615))",
+        program: "try, error('Value is %u',uint64(18446744073709551615)); catch ex, msg = ex.message; id = ex.identifier; end",
         display_output: None,
         compatibility: BuiltinExampleCompatibility::Matlab,
         harness: BuiltinExampleHarness::Portable,
         fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
-        verification: BuiltinExampleVerification::ExpectedError {
-            identifier: "RunMat:error",
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(isempty(id) && strcmp(msg,'Value is 18446744073709551615'));",
         },
     },
 ];
 
 pub(super) const ERROR: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog, title: Some("error"), slug: Some("error"),
-    summary: "Throw an error with optional identifier and formatted message values.", description: "`error` constructs a diagnostic message and transfers control to the nearest compatible catch boundary. A one-input message is literal; multi-input forms decode documented escapes and apply sprintf-style formatting before throwing.",
+    summary: "Throw an error with optional identifier and formatted message values.", description: "`error` constructs a diagnostic message and transfers control to the nearest compatible catch boundary. A message without an identifier leaves the identifier empty. A qualified identifier requires a separate message. Multi-input forms decode escapes and apply sprintf-style formatting.",
     keywords: &["error", "exception", "identifier", "formatting", "try catch"], related: &["sprintf", "warning"],
     sections: &[BuiltinDocumentationSection { heading: "Behavior and placement",
         paragraphs: &["`error(msg)` throws the literal text scalar without converting escape or format sequences.",
