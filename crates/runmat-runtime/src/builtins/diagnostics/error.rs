@@ -6,8 +6,6 @@ use runmat_builtins::diagnostic_identifier::{
     is_error_legacy_unqualified as looks_like_unqualified_identifier,
     is_qualified as is_message_identifier,
 };
-#[cfg(test)]
-use runmat_builtins::ERROR_DESCRIPTOR;
 use runmat_builtins::{
     BuiltinErrorDescriptor, ERROR_ERROR_CORRECTION_UNSUPPORTED, ERROR_ERROR_EXTRA_ARGS_MEXCEPTION,
     ERROR_ERROR_EXTRA_ARGS_STRUCT, ERROR_ERROR_IDENTIFIER_ONLY, ERROR_ERROR_INVALID_IDENTIFIER,
@@ -17,6 +15,7 @@ use runmat_builtins::{
     MEXCEPTION_CONSTRUCTOR_DESCRIPTOR, MEXCEPTION_CONSTRUCTOR_INPUT_ERROR,
     MEXCEPTION_CONSTRUCTOR_OUTPUT_ERROR,
 };
+use runmat_builtins::{ERROR_DESCRIPTOR, ERROR_ERROR_OUTPUTS};
 use runmat_macros::runtime_builtin;
 use runmat_value::{StructValue, Value};
 
@@ -77,6 +76,12 @@ async fn error_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs_in(
+        &ERROR_DESCRIPTOR,
+        &ERROR_ERROR_OUTPUTS,
+        BUILTIN_NAME,
+        runtime.as_ref(),
+    )?;
     if args.is_empty() {
         return Err(error_error(&ERROR_ERROR_MISSING_MESSAGE));
     }
@@ -384,6 +389,11 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn error_requires_message() {
+        {
+            let _outputs = crate::output_count::push_output_count(Some(1)).unwrap();
+            let err = run_error(vec![Value::String("problem".into())]).unwrap_err();
+            assert_eq!(err.identifier(), Some("MATLAB:maxlhs"));
+        }
         let err = unwrap_error(run_error(Vec::new()).expect_err("should error"));
         assert_eq!(err.identifier(), Some(error_default_identifier()));
         assert!(err.message().contains("missing message"));
