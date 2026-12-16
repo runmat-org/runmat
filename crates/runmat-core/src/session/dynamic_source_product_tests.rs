@@ -631,7 +631,7 @@ fn ordinary_dynamic_function_preserves_unused_companion_parent_behavior() {
     let temporary = tempfile::TempDir::new().expect("source root");
     std::fs::write(
         temporary.path().join("ordinary_math.m"),
-        "function y = ordinary_math(x)\ny = x + 1;\nend\n",
+        "function y = ordinary_math(x)\ny = x + 1;\nif x < 0\ny = usejava('desktop');\nend\nend\n",
     )
     .expect("ordinary function");
     std::fs::write(
