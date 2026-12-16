@@ -76,13 +76,25 @@ fn classdef_multiple_properties_lines_and_commas() {
 classdef C
   properties
     a, b;
-    c
+    c (1,2) double {mustBeFinite} = [1 2]
   end
 end
 "#;
     let stmt = single_stmt(src);
     match stmt {
-        Stmt::ClassDef { .. } => {}
+        Stmt::ClassDef { members, .. } => {
+            let runmat_parser::ClassMember::Properties { names, .. } = &members[0] else {
+                panic!("expected properties");
+            };
+            assert_eq!(names.len(), 3);
+            assert!(names[..2].iter().all(|p| p.validation.is_none()));
+            let constraint = names[2].validation.as_ref().unwrap();
+            assert_eq!(constraint.name, "c");
+            assert!(constraint.size.is_some());
+            assert_eq!(constraint.class_name.as_deref(), Some("double"));
+            assert_eq!(constraint.validators.len(), 1);
+            assert!(names[2].default.is_some());
+        }
         _ => panic!("expected classdef"),
     }
 }
