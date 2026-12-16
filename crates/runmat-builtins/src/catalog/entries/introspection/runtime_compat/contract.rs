@@ -114,3 +114,30 @@ pub const VER_LESS_THAN_INTEGER_AUDIT: BuiltinIntegerAuditDescriptor =
         notes:
             "Only two text controls are accepted; native integers are not version-number aliases.",
     };
+
+pub(super) const COMPUTER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "[platform,maxsize,endian] = computer()",
+            inputs: &[],
+            outputs: &[
+                BuiltinParamDescriptor { name: "platform", ..TEXT_OUTPUT[0] },
+                BuiltinParamDescriptor { name: "maxsize", ty: BuiltinParamType::NumericScalar, description: "Element limit.", ..TEXT_OUTPUT[0] },
+                BuiltinParamDescriptor { name: "endian", description: "Byte order.", ..TEXT_OUTPUT[0] },
+            ],
+        },
+        BuiltinSignatureDescriptor {
+            label: "arch = computer('arch')",
+            inputs: &[BuiltinParamDescriptor {description:"Architecture selector.", ..VERSION_OPTION[0]}],
+            outputs: &TEXT_OUTPUT,
+        },
+    ],
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    errors: &[BuiltinErrorDescriptor {
+        code: "RM.COMPUTER.INVALID_INPUT",
+        identifier: Some("RunMat:computer:InvalidArgument"),
+        when: "The option or requested output count is invalid.",
+        message: "computer: expected no inputs or 'arch' with one output",
+    }],
+    ..VERSION_DESCRIPTOR
+};

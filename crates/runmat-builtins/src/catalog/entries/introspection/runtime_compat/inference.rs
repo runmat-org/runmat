@@ -39,7 +39,7 @@ pub(super) fn infer_isdeployed(
         entry,
         ValueKindFact::Logical,
         0,
-        "RM.ISDEPLOYED.INVALID_INPUT",
+        entry.descriptor.errors[0].code,
     )
 }
 pub(super) fn infer_ver_less_than(
@@ -70,4 +70,22 @@ pub(super) fn infer_version(request: &CallRequest, entry: &BuiltinCatalogEntry) 
         ));
     }
     result
+}
+
+pub(super) fn computer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    use crate::catalog::inference::{finish_fixed_outputs, default_double_scalar, known_invalid_text_scalar, literal_text};
+    let mut text = ValueFact::unknown(DynamicReason::RuntimeValue);
+    text.kind = ValueKindFact::Character;
+    text.residency = ResidencyFact::Host;
+    let mut diagnostics = Vec::new();
+    let outputs = if request.arguments.is_empty() {
+        vec![text.clone(), default_double_scalar(), text]
+    } else {
+        if request.arguments.len() != 1 || known_invalid_text_scalar(&request.arguments[0])
+            || request.literals.literal_args.first().and_then(literal_text).is_some_and(|s| !s.eq_ignore_ascii_case("arch")) {
+            diagnostics.push(argument_error("RM.COMPUTER.INVALID_INPUT", "expected 'arch'", 0));
+        }
+        vec![text]
+    };
+    finish_fixed_outputs(entry, request, outputs, diagnostics)
 }

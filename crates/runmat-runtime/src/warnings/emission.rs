@@ -18,9 +18,8 @@ pub(crate) fn emit(request: WarningRequest<'_>) -> Result<(), RuntimeError> {
     };
     let action = with_policy(|policy| {
         let action = policy.action_for(request.identifier);
-        if !matches!(action, WarningAction::Suppress) {
-            policy.record_last(warning.clone());
-        }
+        // Display policy controls output. lastwarn observes even a suppressed warning.
+        policy.record_last(warning.clone());
         action
     });
 
@@ -52,18 +51,25 @@ pub(crate) fn emit(request: WarningRequest<'_>) -> Result<(), RuntimeError> {
 fn display(warning: &RuntimeWarning, show_identifier: bool) -> Result<(), RuntimeError> {
     let (backtrace, verbose) =
         with_policy(|policy| (policy.backtrace_enabled(), policy.verbose_enabled()));
-    emit_stderr_line(format!("Warning: {}", warning.message))?;
+    emit_line(format!("Warning: {}", warning.message))?;
     if show_identifier {
-        emit_stderr_line(format!("identifier: {}", warning.identifier))?;
+        emit_line(format!("identifier: {}", warning.identifier))?;
     }
     if verbose {
-        emit_stderr_line(format!(
+        emit_line(format!(
             "(Type \"warning('off','{}')\" to suppress this warning.)",
             warning.identifier
         ))?;
     }
-    if backtrace {
-        emit_stderr_line(format!("{}", std::backtrace::Backtrace::force_capture()))?;
+    for frame in crate::debug_context::current_frames() {
+        if frame.line == 0 {
+            continue;
+        }
+        let name = if frame.function.is_empty() { frame.file } else { frame.function };
+        emit_line(format!("In {name} (line {})", frame.line))?;
+        if !backtrace {
+            break;
+        }
     }
     Ok(())
 }
@@ -76,7 +82,7 @@ fn notify_host(warning: RuntimeWarning) {
     }
 }
 
-fn emit_stderr_line(line: String) -> Result<(), RuntimeError> {
+fn emit_line(line: String) -> Result<(), RuntimeError> {
     tracing::warn!("{line}");
-    record_console_line(ConsoleStream::Stderr, line)
+    record_console_line(ConsoleStream::Stdout, line)
 }

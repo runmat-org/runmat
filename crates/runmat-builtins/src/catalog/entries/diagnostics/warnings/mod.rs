@@ -13,7 +13,7 @@ pub use contract::{
 use crate::*;
 use runmat_types::{EffectKind, ExecutionStackRequirement};
 
-pub(crate) const ENTRIES: &[&BuiltinCatalogEntry] = &[&WARNING_CATALOG_ENTRY];
+pub(crate) const ENTRIES: &[&BuiltinCatalogEntry] = &[&WARNING_CATALOG_ENTRY, &LASTWARN_CATALOG_ENTRY];
 
 pub const WARNING_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
@@ -60,4 +60,40 @@ pub const WARNING_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_capabilities: &WARNING_INTEGER_CAPABILITIES,
     integer_audit: None,
     suppress_auto_output: true,
+};
+
+const LASTWARN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "lastwarn" },
+    descriptor: &contract::LASTWARN_DESCRIPTOR,
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(inference::lastwarn)),
+        effects: &[EffectKind::EnvironmentRead, EffectKind::EnvironmentWrite, EffectKind::MayThrow],
+        ..WARNING_CATALOG_ENTRY.contract
+    },
+    documentation: BuiltinDocumentation {
+        title: Some("lastwarn"),
+        slug: Some("lastwarn"),
+        summary: "Read or replace the latest warning message and identifier.",
+        description: "Read a warning even when its display is disabled. Supply replacement text to change the stored warning without displaying it.",
+        keywords: &["lastwarn", "warning"],
+        related: &["warning"],
+        sections: &[BuiltinDocumentationSection {
+            heading: "Return values",
+            paragraphs: &["The outputs describe the previous warning. Passing only a message clears the identifier."],
+        }],
+        examples: &[BuiltinExample {
+            id: "replace",
+            title: "Read a stored warning",
+            program: "lastwarn('sample','demo:sample'); [msg,id] = lastwarn();",
+            verification: BuiltinExampleVerification::Assertions { source: "assert(strcmp(msg,'sample') && strcmp(id,'demo:sample'));" },
+            ..documentation::DOCUMENTATION.examples[0]
+        }],
+        links: &[BuiltinDocumentationLink { label:"warning", target:BuiltinDocumentationLinkTarget::Builtin("warning") }],
+        faqs: &[],
+        ..documentation::DOCUMENTATION
+    },
+    extensions: &[],
+    integer_capabilities: &[],
+    suppress_auto_output: false,
+    ..WARNING_CATALOG_ENTRY
 };
