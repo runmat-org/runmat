@@ -17,10 +17,11 @@ pub(super) async fn prepare<'a>(
     let _test_services =
         runmat_runtime::testing::install_test_services(session.builtin_test_services());
     session.configure_dynamic_function_services();
-    let companion = super::super::compile::companion_source_statements_for_input_async(
+    let companion = super::super::compile::execution_companions(
         session.current_source_fullpath_name(),
         session.compat_mode,
         session.project_handoff.as_ref(),
+        input,
     )
     .await
     .map_err(|error| {

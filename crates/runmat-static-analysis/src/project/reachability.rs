@@ -24,10 +24,57 @@ pub(super) fn private_visible(caller: &Path, definition: &Path) -> bool {
     owner.is_some() && caller.parent().map(path_key) == owner
 }
 
+/// Apply the checker's lookup and environment rules to malformed loose
+/// companions. Ignore calls in unrelated files even when they were composed.
+pub fn reached_parse_failure<'a>(
+    lowering: &runmat_hir::LoweringResult,
+    mir: &runmat_mir::MirAssembly,
+    primary: runmat_types::ProgramSourceId,
+    paths: &[Option<&Path>],
+    catalog: &DiscoveredSourceSymbols,
+    failures: &'a std::collections::HashMap<PathBuf, String>,
+) -> Option<(&'a PathBuf, &'a String)> {
+    let mut reached = HashSet::from([primary]);
+    loop {
+        let mut changed = false;
+        for call in &lowering.hir_index.calls {
+            if !reached.contains(&call.source.unwrap_or(primary)) {
+                continue;
+            }
+            if let HirCallableRef::Function(id) = &call.callee {
+                if let Some(function) = mir.functions.get(id) {
+                    changed |= reached.insert(function.source);
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let sources = paths.iter().enumerate().map(|(index, path)| {
+        path.filter(|_| reached.contains(&runmat_types::ProgramSourceId(index as u32)))
+    }).collect::<Vec<_>>();
+    select_sources(lowering, mir, &sources, Some(catalog), &HashSet::new(), &mut Vec::new())
+        .into_iter()
+        .find_map(|selected| failures.get_key_value(&selected.source_path))
+}
+
 pub(super) fn pending_sources(
     lowering: &runmat_hir::LoweringResult,
     mir: &runmat_mir::MirAssembly,
     sources: &[ProjectSource],
+    catalog: Option<&DiscoveredSourceSymbols>,
+    seen: &HashSet<PathBuf>,
+    incomplete: &mut Vec<PathBuf>,
+) -> Vec<ProjectSymbolDefinition> {
+    let paths = sources.iter().map(|source| Some(source.path.as_path())).collect::<Vec<_>>();
+    select_sources(lowering, mir, &paths, catalog, seen, incomplete)
+}
+
+fn select_sources(
+    lowering: &runmat_hir::LoweringResult,
+    mir: &runmat_mir::MirAssembly,
+    sources: &[Option<&Path>],
     catalog: Option<&DiscoveredSourceSymbols>,
     seen: &HashSet<PathBuf>,
     incomplete: &mut Vec<PathBuf>,
@@ -56,7 +103,7 @@ pub(super) fn pending_sources(
         };
         let Some(name) = name else { continue };
         let source = call.source.map_or(0, |source| source.0 as usize);
-        let Some(caller) = sources.get(source) else {
+        let Some(&Some(caller)) = sources.get(source) else {
             continue;
         };
         // One physical source can have multiple dependency-alias views. A
@@ -65,7 +112,7 @@ pub(super) fn pending_sources(
         let owners = catalog
             .definitions
             .iter()
-            .filter(|definition| path_key(&definition.source_path) == path_key(&caller.path))
+            .filter(|definition| path_key(&definition.source_path) == path_key(caller))
             .map(|definition| {
                 super::composition::function_owner_scope_from_qualified_name(
                     aliases
@@ -75,8 +122,8 @@ pub(super) fn pending_sources(
             })
             .collect::<HashSet<_>>();
         if owners.len() > 1 {
-            if !incomplete.contains(&caller.path) {
-                incomplete.push(caller.path.clone());
+            if !incomplete.iter().any(|path| path == caller) {
+                incomplete.push(caller.to_owned());
             }
             continue;
         }
@@ -121,7 +168,7 @@ pub(super) fn pending_sources(
                             )))
                     && (!bound_elsewhere || definition.is_private)
                     && (!definition.is_private
-                        || private_visible(&caller.path, &definition.source_path))
+                        || private_visible(caller, &definition.source_path))
             })
             .collect::<Vec<_>>();
         let has_private = candidates.iter().any(|definition| definition.is_private);

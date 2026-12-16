@@ -13,6 +13,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+#[path = "compile/companion_queue.rs"]
+mod companion_queue;
+use companion_queue::CompanionQueue;
 #[path = "compile/program_sources.rs"]
 pub(super) mod program_sources;
 #[path = "compile/test_source_authority.rs"]
@@ -229,6 +232,8 @@ pub(super) struct CompanionSourceDiscovery {
     pub private_function_owners: HashMap<String, String>,
     pub private_function_aliases: HashMap<String, HashMap<String, String>>,
     pub observed_sources: Vec<ObservedSourceRevision>,
+    parse_failures: HashMap<PathBuf, String>,
+    pub project_scripts: HashSet<String>,
 }
 
 pub(super) struct ObservedSourceRevision {
@@ -709,6 +714,7 @@ async fn compose_frozen_project_async(
         FrozenSourceInput::Live {
             verify_content: false,
         },
+        None,
     )
     .await
 }
@@ -721,6 +727,7 @@ async fn compose_frozen_source_view_async(
     profile: ParseProfile,
     test_authority: Option<&CapturedTestSourceAuthority<'_>>,
     input: FrozenSourceInput<'_>,
+    primary_text: Option<&str>,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
     let mut out = CompanionSourceDiscovery::default();
     out.source_catalog = context.source_catalog.clone();
@@ -732,7 +739,9 @@ async fn compose_frozen_source_view_async(
         ),
         None => frozen.visible_sources(&context.primary_source_path),
     };
-    for visible in visible_sources {
+    let mut queue = CompanionQueue::new(visible_sources.iter().map(|item| item.source.qualified_name.as_str()), primary_text);
+    while let Some(index) = queue.next() {
+        let visible = visible_sources[index];
         let source = visible.source;
         let access_path = visible.access_path;
         let verify = matches!(
@@ -857,7 +866,12 @@ async fn compose_frozen_source_view_async(
             content_revision: Some(runmat_execution::Digest::sha256(contents.as_bytes())),
             uses_pcode_reader,
         });
+        queue.observe(&contents);
         if !contents.contains("classdef") && !contents.contains("function") {
+            if primary_text.is_some() && visible.directly_visible && !source.is_private
+                && access_path.parent() == context.primary_source_path.parent() {
+                out.project_scripts.insert(source.qualified_name.clone());
+            }
             continue;
         }
         let program = runmat_parser::parse_with_profile(&contents, profile).map_err(|error| {
@@ -981,6 +995,7 @@ async fn compose_loose_project_async(
     source_index: &runmat_config::project::ProjectSourceIndex,
     profile: ParseProfile,
     selected_capture: bool,
+    primary_text: Option<&str>,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
     let mut out = CompanionSourceDiscovery {
         source_catalog: context.source_catalog.clone(),
@@ -990,7 +1005,9 @@ async fn compose_loose_project_async(
     let Some(parent) = context.primary_source_path.parent() else {
         return Ok(out);
     };
-    for source in &source_index.files {
+    let mut queue = CompanionQueue::new(source_index.files.iter().map(|item| item.qualified_name.as_str()), primary_text);
+    while let Some(index) = queue.next() {
+        let source = &source_index.files[index];
         let path = parent.join(&source.source_root).join(&source.relative_path);
         let is_primary = if selected_capture {
             is_captured_primary_alias(&path, &context.primary_source_path).await?
@@ -1046,15 +1063,20 @@ async fn compose_loose_project_async(
                 .build());
             }
         };
-        if !contents.contains("classdef") && !contents.contains("function") {
-            continue;
-        }
-        let Ok(program) = runmat_parser::parse_with_profile(&contents, profile) else {
-            continue;
+        queue.observe(&contents);
+        let program = match runmat_parser::parse_with_profile(&contents, profile) {
+            Ok(program) => program,
+            Err(error) => {
+                out.parse_failures.insert(path, error.to_string());
+                continue;
+            }
         };
         let is_class_source = is_class_source_body(&program.body);
         let is_function_source = is_function_source_body(&program.body);
         if !is_class_source && !is_function_source {
+            if path.parent() == Some(parent) && !source.is_private {
+                out.project_scripts.insert(source.qualified_name.clone());
+            }
             continue;
         }
         let mut body = program.body;
@@ -1098,15 +1120,40 @@ async fn compose_loose_project_async(
     Ok(out)
 }
 
+pub(super) async fn execution_companions(
+    primary_access_path: Option<&str>,
+    compat_mode: runmat_parser::CompatMode,
+    handoff: Option<&runmat_package::FrozenProjectHandoff>,
+    text: &str,
+) -> Result<CompanionSourceDiscovery, RuntimeError> {
+    let context = if let Some(handoff) = handoff {
+        let anchor = handoff.project.manifest_path.to_string_lossy();
+        project_compilation_context_from_handoff(primary_access_path.unwrap_or(&anchor), handoff)?
+    } else if let Some(path) = primary_access_path {
+        let Some(context) = discover_project_compilation_context_async(path).await? else {
+            return Ok(CompanionSourceDiscovery::default());
+        };
+        context
+    } else {
+        return Ok(CompanionSourceDiscovery::default());
+    };
+    compose_project_compilation_context_async(&context, compat_mode, text).await
+}
+
 pub(super) async fn compose_project_compilation_context_async(
     context: &ProjectCompilationContext,
     compat_mode: runmat_parser::CompatMode,
+    text: &str,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
-    compose_project_compilation_context_with_profile(
-        context,
-        ParserOptions::new(compat_mode).into(),
-    )
-    .await
+    let profile = ParserOptions::new(compat_mode).into();
+    if let Some(frozen) = context.frozen.as_ref() {
+        compose_frozen_source_view_async(context, frozen, profile, None,
+            FrozenSourceInput::Live { verify_content: false }, Some(text)).await
+    } else if let Some(index) = context.loose_index.as_ref() {
+        compose_loose_project_async(context, index, profile, false, Some(text)).await
+    } else {
+        Ok(CompanionSourceDiscovery::default())
+    }
 }
 
 async fn compose_project_compilation_context_with_profile(
@@ -1116,7 +1163,7 @@ async fn compose_project_compilation_context_with_profile(
     if let Some(frozen) = context.frozen.as_ref() {
         compose_frozen_project_async(context, frozen, profile, None).await
     } else if let Some(loose_index) = context.loose_index.as_ref() {
-        compose_loose_project_async(context, loose_index, profile, false).await
+        compose_loose_project_async(context, loose_index, profile, false, None).await
     } else {
         Ok(CompanionSourceDiscovery::default())
     }
@@ -1138,11 +1185,12 @@ pub(in crate::session) async fn compose_captured_build_file_context(
                 FrozenSourceInput::Live {
                     verify_content: true,
                 },
+                None,
             )
             .await
         }
         None => match context.loose_index.as_ref() {
-            Some(index) => compose_loose_project_async(context, index, profile, true).await,
+            Some(index) => compose_loose_project_async(context, index, profile, true, None).await,
             None => Ok(CompanionSourceDiscovery::default()),
         },
     }
@@ -1169,6 +1217,7 @@ async fn discover_companions_with_profile(
 /// A diagnostic name never grants filesystem access. Inline input can use an
 /// installed project's manifest as its lookup anchor; only a resolved primary
 /// path selects a source file or starts implicit project discovery.
+#[cfg(test)]
 pub(super) async fn companion_source_statements_for_input_async(
     primary_access_path: Option<&str>,
     compat_mode: runmat_parser::CompatMode,
@@ -1468,6 +1517,7 @@ impl RunMatSession {
                             parse_profile,
                             None,
                             FrozenSourceInput::Captured(captured),
+                            None,
                         )
                         .await
                     }
@@ -1891,6 +1941,8 @@ impl RunMatSession {
             private_companion_function_aliases,
             source_table,
             source_catalog,
+            parse_failures,
+            project_scripts,
             project_symbol_aliases,
             frozen_initializers,
         ) = {
@@ -2079,6 +2131,8 @@ impl RunMatSession {
                 private_companion_function_aliases,
                 source_table,
                 source_catalog,
+                companion.parse_failures,
+                companion.project_scripts,
                 project_symbol_aliases,
                 frozen_initializers,
             )
@@ -2111,6 +2165,7 @@ impl RunMatSession {
                         .with_function_output_arities(&function_output_arities)
                         .with_function_modifiers(&function_modifiers)
                         .with_known_project_symbols(&known_project_symbols)
+                        .with_project_scripts(&project_scripts)
                         .with_project_symbol_aliases(&project_symbol_aliases)
                         .with_top_level_sources(&source_table.statement_sources)
                         .with_primary_source(primary_source)
@@ -2148,6 +2203,18 @@ impl RunMatSession {
             )
         };
         let sources_span = info_span!("runtime.compile.bind_sources").entered();
+        if let Some(catalog) = source_catalog.as_ref().filter(|_| !parse_failures.is_empty()) {
+            let paths = source_table.source_map.entries().iter()
+                .map(|entry| entry.full_path.as_deref().map(Path::new))
+                .collect::<Vec<_>>();
+            if let Some((path, error)) = runmat_static_analysis::project::reached_parse_failure(
+                &lowering, &mir, source_table.primary_source(), &paths, catalog, &parse_failures,
+            ) {
+                return Err(RunError::Runtime(build_runtime_error(format!(
+                    "Could not parse function source '{}': {error}", path.display()
+                )).with_identifier("RunMat:FunctionParseError").build()));
+            }
+        }
         crate::ExecutableUnit::retain_vm_layout(&mut bytecode, &lowering.assembly, &mir).map_err(
             |error| {
                 RunError::Runtime(
@@ -2913,6 +2980,13 @@ end
         assert!(names.contains("pkg.tool"));
         assert!(names.contains("secret"));
         assert!(!names.iter().any(|name| name.ends_with("hidden")));
+
+        let selected = futures::executor::block_on(execution_companions(
+            main.to_str(), runmat_parser::CompatMode::RunMat, None, "value = helper(1);",
+        )).expect("prepare selected loose companions");
+        assert_eq!(discovered_function_names(&selected), HashSet::from(["helper".to_string()]));
+        assert_eq!(selected.observed_sources.len(), 1);
+        assert!(selected.source_catalog.unwrap().symbols.contains("pkg.tool"));
     }
 
     #[test]

@@ -106,6 +106,7 @@ struct LoweringCtx {
     output_checks: Vec<AstStmt>,
     active_class_method: Option<(FunctionId, ClassIdentity)>,
     external_function_names: HashMap<String, FunctionId>,
+    project_scripts: HashSet<String>,
     known_project_symbols: HashSet<String>,
     private_function_owners: HashMap<String, String>,
     private_function_aliases: HashMap<String, HashMap<String, String>>,
@@ -325,6 +326,7 @@ impl LoweringCtx {
             output_checks: Vec::new(),
             active_class_method: None,
             external_function_names: context.bound_functions.clone(),
+            project_scripts: context.project_scripts.clone(),
             known_project_symbols: context.known_project_symbols.clone(),
             private_function_owners: context.private_function_owners.clone(),
             private_function_aliases: context.private_function_aliases.clone(),
@@ -2413,6 +2415,24 @@ impl LoweringCtx {
         let span = stmt.span();
         let kind = match stmt {
             AstStmt::ExprStmt(expr, suppressed, _) => {
+                // A bare script uses the same caller workspace, path selection
+                // and execution policy as run. Local bindings still win.
+                let script_call;
+                let expr = match expr {
+                    AstExpr::Ident(name, _) if self.project_scripts.contains(name)
+                        && self.lookup_binding(name).is_none()
+                        && self.resolve_scoped_function_name(name).is_none()
+                        && !self.external_function_names.contains_key(name)
+                        && self.explicit_import_call_target(name).is_none()
+                        && self.plain_call_builtin_workspace_effect("run", span, true)?.is_some() =>
+                    {
+                        script_call = AstExpr::FuncCall(
+                            "run".into(), vec![AstExpr::String(format!("'{name}'"), span)], span,
+                        );
+                        &script_call
+                    }
+                    _ => expr,
+                };
                 match expr {
                     AstExpr::CommandCall(name, args, _) if name.eq_ignore_ascii_case("syms") => {
                         self.declare_syms_bindings(args, true);
