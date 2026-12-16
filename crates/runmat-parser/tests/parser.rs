@@ -1548,7 +1548,7 @@ fn parse_function_arguments_block_marks_unsupported_trailing_syntax() {
 }
 
 #[test]
-fn parse_function_arguments_block_marks_name_value_declaration_unsupported() {
+fn parse_function_arguments_block_preserves_name_value_declaration() {
     let source = r#"
         function y = typed(opts)
             arguments
@@ -1557,15 +1557,16 @@ fn parse_function_arguments_block_marks_name_value_declaration_unsupported() {
             y = opts.Name;
         end
     "#;
-    let parsed = parse(source).expect("parse function with unsupported name-value syntax");
+    let parsed = parse(source).expect("parse function with named option");
     let inputs = function_inputs(&parsed.body[0]);
     let [block] = inputs.argument_blocks.as_slice() else {
         panic!("expected one arguments block")
     };
     assert_eq!(block.kind, FunctionArgumentsBlockKind::Input);
     let validation = sole_validation(inputs);
-    assert_eq!(validation.name, "opts");
-    assert!(validation.has_unsupported_trailing);
+    assert_eq!(validation.name, "opts.Name");
+    assert!(!validation.has_unsupported_trailing);
+    assert!(validation.default_value.is_some());
 }
 
 #[test]

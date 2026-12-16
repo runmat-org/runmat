@@ -281,7 +281,7 @@ fn arguments_block_unsupported_trailing_syntax_has_stable_identifier() {
 }
 
 #[test]
-fn arguments_block_advanced_kind_has_stable_identifier() {
+fn arguments_block_advanced_kind_lowers() {
     let ast = runmat_parser::parse(
         r#"
         function y = typed(x, varargin)
@@ -293,16 +293,11 @@ fn arguments_block_advanced_kind_has_stable_identifier() {
         "#,
     )
     .unwrap();
-    let err = lower(&ast, &LoweringContext::empty()).unwrap_err();
-
-    assert_eq!(
-        err.identifier.as_deref(),
-        Some("RunMat:FunctionArgumentValidationUnsupported")
-    );
+    lower(&ast, &LoweringContext::empty()).expect("valid arguments block");
 }
 
 #[test]
-fn arguments_block_name_value_declaration_has_stable_identifier() {
+fn arguments_block_name_value_declaration_lowers() {
     let ast = runmat_parser::parse(
         r#"
         function y = typed(opts)
@@ -314,12 +309,7 @@ fn arguments_block_name_value_declaration_has_stable_identifier() {
         "#,
     )
     .unwrap();
-    let err = lower(&ast, &LoweringContext::empty()).unwrap_err();
-
-    assert_eq!(
-        err.identifier.as_deref(),
-        Some("RunMat:FunctionArgumentValidationUnsupported")
-    );
+    lower(&ast, &LoweringContext::empty()).expect("valid arguments block");
 }
 
 #[test]

@@ -402,6 +402,8 @@ pub enum FunctionArgDim {
 pub struct FunctionArgSizeSpec {
     pub rows: FunctionArgDim,
     pub cols: FunctionArgDim,
+    #[serde(default)]
+    pub trailing: Vec<FunctionArgDim>,
 }
 
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]

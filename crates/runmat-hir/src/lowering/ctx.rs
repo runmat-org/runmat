@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod static_member;
 mod subscript_chain;
+mod arguments;
 mod function_inputs;
 
 const IDENT_AWAIT_EXTENSION_DISABLED: &str = "RunMat:AwaitExtensionDisabled";
@@ -102,6 +103,7 @@ struct LoweringCtx {
     function_import_scopes: Vec<Vec<HirImport>>,
     class_names: HashMap<String, ClassId>,
     class_identities: HashMap<ClassId, ClassIdentity>,
+    output_checks: Vec<AstStmt>,
     active_class_method: Option<(FunctionId, ClassIdentity)>,
     external_function_names: HashMap<String, FunctionId>,
     known_project_symbols: HashSet<String>,
@@ -320,6 +322,7 @@ impl LoweringCtx {
             function_import_scopes: Vec::new(),
             class_names: HashMap::new(),
             class_identities: HashMap::new(),
+            output_checks: Vec::new(),
             active_class_method: None,
             external_function_names: context.bound_functions.clone(),
             known_project_symbols: context.known_project_symbols.clone(),
@@ -1243,6 +1246,8 @@ impl LoweringCtx {
             parent,
             enclosing_class,
         } = spec;
+        let plan = arguments::plan(inputs, outputs, span)?;
+        let inputs = &plan.inputs;
         let mut imports = body
             .iter()
             .filter_map(|stmt| match stmt {
@@ -1430,7 +1435,12 @@ impl LoweringCtx {
                             default_value,
                         });
                     }
-                    let hir_body = ctx.lower_stmts_semantic(body)?;
+                    let previous = std::mem::replace(&mut ctx.output_checks, plan.exit);
+                    let statements = plan.entry.iter().chain(body).collect::<Vec<_>>();
+                    let result = ctx.lower_stmt_refs(&statements);
+                    let exit = std::mem::replace(&mut ctx.output_checks, previous);
+                    let mut hir_body = result?;
+                    hir_body.statements.extend(ctx.lower_stmts_semantic(&exit)?.statements);
                     for stmt in body {
                         if let AstStmt::Function {
                             name,
@@ -2357,6 +2367,12 @@ impl LoweringCtx {
     fn lower_stmt_refs(&mut self, stmts: &[&AstStmt]) -> Result<HirBlock, HirError> {
         let mut statements = Vec::new();
         for stmt in stmts {
+            if matches!(stmt, AstStmt::Return(_)) && !self.output_checks.is_empty() {
+                let checks = std::mem::take(&mut self.output_checks);
+                let result = self.lower_stmts_semantic(&checks);
+                self.output_checks = checks;
+                statements.extend(result?.statements);
+            }
             if let Some(stmt) = self.lower_stmt_hir(stmt)? {
                 statements.push(stmt);
             }
