@@ -1171,6 +1171,63 @@ pub(crate) fn is_heatmap_property_name(value: &Value) -> bool {
     .any(|key| crate::builtins::plotting::style::value_text_equals_ascii(value, key, true))
 }
 
+pub(crate) fn set_get_members(value: &Value, writing: bool) -> BuiltinResult<Option<Vec<String>>> {
+    let Value::HandleObject(handle) = value else {
+        return Ok(None);
+    };
+    let base = runmat_types::standard::MIXIN_SET_GET.owned();
+    let supported =
+        if let Some(facts) = crate::object::protocol::selected_graph_receiver_facts(value)? {
+            facts.ancestry().iter().any(|parent| parent == &base)
+        } else {
+            crate::class_registry::is_class_or_subclass(&handle.class_name, &base)
+        };
+    if !supported {
+        return Ok(None);
+    }
+    crate::builtins::introspection::superclasses::visible_members(
+        value,
+        &runmat_builtins::PROPERTIES_CATALOG_ENTRY,
+        writing,
+    )
+    .map(Some)
+}
+
+pub(crate) fn set_get_name(
+    names: &[String],
+    value: &Value,
+    builtin: &'static str,
+) -> BuiltinResult<String> {
+    let text = property_name_text(value, builtin)?;
+    if let Some(name) = names.iter().find(|name| **name == text) {
+        return Ok(name.clone());
+    }
+    let prefix = text.to_lowercase();
+    if !prefix.is_empty() {
+        for exact in [true, false] {
+            let mut matches = names.iter().filter(|name| {
+                if exact {
+                    name.to_lowercase() == prefix
+                } else {
+                    name.to_lowercase().starts_with(&prefix)
+                }
+            });
+            if let Some(first) = matches.next() {
+                if matches.next().is_none() {
+                    return Ok(first.clone());
+                }
+                break;
+            }
+        }
+    }
+    Err(
+        crate::build_runtime_error(format!("{builtin}: unknown or ambiguous property '{text}'"))
+            .with_builtin(builtin)
+            .with_identifier("MATLAB:noSuchMethodOrField")
+            .build(),
+    )
+}
+
 pub(crate) fn property_name_text(value: &Value, builtin: &'static str) -> BuiltinResult<String> {
     if !crate::builtins::common::validation::value_is_text_scalar(value) {
         return Err(plotting_error(
