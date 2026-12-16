@@ -48,7 +48,7 @@ impl Plan {
             return Ok(None);
         }
         let root = stage(class.clone(), Location::Primary(index), &primary[index])?;
-        let framework = runmat_types::standard::UNIT_TEST_CASE;
+        use runmat_types::standard::{is_test_case_base, TEST_CASE_BASES};
         let declarations: std::collections::HashMap<_, Vec<_>> = {
             let mut index = std::collections::HashMap::new();
             for (ordinal, discovered) in companions.statements.iter().enumerate() {
@@ -61,7 +61,9 @@ impl Plan {
             }
             index
         };
-        if declarations.contains_key(framework.display_name())
+        if TEST_CASE_BASES
+            .iter()
+            .any(|base| declarations.contains_key(base.display_name()))
             || declarations.contains_key(class.display_name())
         {
             return Err("a frozen TestCase class has competing source declarations".into());
@@ -72,7 +74,7 @@ impl Plan {
         let mut authored_index = None;
         loop {
             let parent = classes.last().expect("selected class").parent.clone();
-            if parent.is(framework) {
+            if is_test_case_base(parent.display_name()) {
                 break;
             }
             if !seen.insert(parent.clone()) {

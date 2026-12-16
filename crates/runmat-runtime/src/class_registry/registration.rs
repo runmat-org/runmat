@@ -82,23 +82,29 @@ pub fn prepare_selected_class_projection(
         }))
         .map_err(|error| error.into_runtime_error())?;
     let mut proposed = BTreeMap::new();
-    let mut needs_test_case = false;
+    let mut test_bases = std::collections::BTreeSet::new();
     for registration in classes {
         let registration = registration.into_registered();
         validate_method_bindings(&registration)?;
-        let framework = runmat_types::standard::UNIT_TEST_CASE;
-        if registration.class.name.is(framework) {
+        use runmat_types::standard::{is_test_case_base, TEST_CASE_BASES, UNIT_TEST_CASE};
+        if is_test_case_base(registration.class.name.display_name()) {
             return Err(error(
                 "RunMat:ClassProductInvalid",
                 "a selected source cannot replace the framework TestCase declaration",
             ));
         }
-        needs_test_case |= registration
-            .class
-            .parent
-            .names
-            .iter()
-            .any(|parent| parent.is(framework));
+        for base in TEST_CASE_BASES {
+            if registration
+                .class
+                .parent
+                .names
+                .iter()
+                .any(|parent| parent.is(base))
+            {
+                test_bases.insert(UNIT_TEST_CASE);
+                test_bases.insert(base);
+            }
+        }
         if proposed
             .insert(registration.class.name.clone(), registration)
             .is_some()
@@ -109,8 +115,8 @@ pub fn prepare_selected_class_projection(
             ));
         }
     }
-    if needs_test_case {
-        let class = crate::testing::selected_test_case_class().into_registered();
+    for base in test_bases {
+        let class = crate::testing::selected_test_case_class(base).into_registered();
         proposed.insert(
             class.name.clone(),
             CheckedClassRegistration {

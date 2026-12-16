@@ -589,6 +589,8 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
     }
     let (parent, kind) = if identity.is(standard::HANDLE) {
         (None, ClassKind::Handle)
+    } else if identity.is(standard::MOCK_TEST_CASE) || identity.is(standard::PERF_TEST_CASE) {
+        (Some(standard::UNIT_TEST_CASE), ClassKind::Handle)
     } else if identity.is(standard::DYNAMIC_PROPERTIES)
         || identity.is(standard::EVENT_DATA)
         || identity.is(standard::METADATA_DYNAMIC_PROPERTY)
