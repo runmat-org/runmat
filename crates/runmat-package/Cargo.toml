@@ -1,6 +1,6 @@
 [package]
 name = "runmat-package"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 license-file = "../../LICENSE.md"
 description = "Package identities, dependency resolution, lockfiles and frozen graphs for RunMat projects"

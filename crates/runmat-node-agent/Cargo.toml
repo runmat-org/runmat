@@ -1,6 +1,6 @@
 [package]
 name = "runmat-node-agent"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 license-file = "../../LICENSE.md"
 description = "Execution node agent that joins a machine to a RunMat cluster and runs it as an OS service"

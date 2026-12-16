@@ -1,6 +1,6 @@
 [package]
 name = "runmat-accelerate"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 license-file = "../../LICENSE.md"
 description = "GPU acceleration for RunMat: operation fusion, device residency, automatic offload and a wgpu provider"

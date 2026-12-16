@@ -1,6 +1,6 @@
 [package]
 name = "runmat-execution"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 license-file = "../../LICENSE.md"
 description = "Portable execution contracts for RunMat: program identity, handles, resources, value payloads and protocol"
