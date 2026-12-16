@@ -25,6 +25,7 @@ pub(super) async fn execute(
             };
         }
     }
+    let value = crate::object::resolve::numeric_enumeration_operand(value);
     if !admits_preparation(&value).map_err(error)? {
         let converted = cast_value(value, target).await.map_err(error)?;
         return RootedValue::new(converted).map_err(|cause| cause.into_runtime_error());

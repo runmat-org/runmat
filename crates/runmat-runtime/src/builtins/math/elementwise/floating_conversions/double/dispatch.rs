@@ -18,15 +18,7 @@ pub(super) async fn execute(
         &runmat_builtins::DOUBLE_ERROR_INVALID_ARGUMENT,
         CONVERSION.name(),
     )?;
-    let value = match &value {
-        Value::Object(object) => crate::object::resolve::enumeration_member_name(object)
-            .and_then(|member| {
-                crate::class_registry::enumeration_number(object.class_name(), member)
-            })
-            .map(Value::Num)
-            .unwrap_or(value),
-        _ => value,
-    };
+    let value = crate::object::resolve::numeric_enumeration_operand(value);
     let template = parse_output_template(rest.view())?;
     if matches!(template, OutputTemplate::Like(_)) {
         crate::compatibility::ensure_builtin_extension_enabled(
