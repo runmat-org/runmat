@@ -316,3 +316,39 @@ pub(super) const LASTWARN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     errors: &[WARNING_ERROR_INVALID_INPUT],
     ..WARNING_DESCRIPTOR
 };
+
+const LASTERR_FIELDS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "message",
+        description: "Error message.",
+        ..WARNING_INPUTS_MESSAGE[0]
+    },
+    BuiltinParamDescriptor {
+        name: "identifier",
+        description: "Error identifier.",
+        ..WARNING_INPUTS_MESSAGE[0]
+    },
+];
+
+pub(super) const LASTERR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "[msg,id] = lasterr()",
+            inputs: &[],
+            outputs: LASTERR_FIELDS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[msg,id] = lasterr(message)",
+            inputs: &WARNING_INPUTS_MESSAGE,
+            outputs: LASTERR_FIELDS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[msg,id] = lasterr(message,identifier)",
+            inputs: LASTERR_FIELDS,
+            outputs: LASTERR_FIELDS,
+        },
+    ],
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    errors: &[WARNING_ERROR_INVALID_INPUT],
+    ..WARNING_DESCRIPTOR
+};

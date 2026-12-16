@@ -186,8 +186,12 @@ pub(super) fn lastwarn(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Ca
     for (i, arg) in request.arguments.iter().enumerate() {
         if i >= 2 || invalid_text_argument(arg) {
             diagnostics.push(argument_error(
-                "RM-CATALOG-LASTWARN-TEXT",
-                "lastwarn accepts up to two scalar text inputs",
+                if entry.identity.name == "lasterr" {
+                    "RM-CATALOG-LASTERR-TEXT"
+                } else {
+                    "RM-CATALOG-LASTWARN-TEXT"
+                },
+                "Expected at most two scalar text inputs.",
                 i,
             ));
             break;

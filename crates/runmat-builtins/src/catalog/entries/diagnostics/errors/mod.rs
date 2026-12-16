@@ -36,6 +36,8 @@ pub(crate) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &add_cause::ADD_CAUSE_CATALOG_ENTRY,
     &exception::CONSTRUCTOR_ENTRY,
     &exception::THROW_ENTRY,
+    &exception::CALLER_ENTRY,
+    &exception::REPORT_ENTRY,
 ];
 
 const PLACEMENT: BuiltinPlacementContract = BuiltinPlacementContract {

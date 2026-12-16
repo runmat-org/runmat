@@ -61,6 +61,52 @@ where
 }
 
 #[runtime_builtin(
+    name = "lasterr",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::diagnostics::warning"
+)]
+fn lasterr_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    let count = crate::output_count::current_output_count().unwrap_or(2);
+    if args.len() > 2 || count > 2 {
+        return Err(
+            crate::build_runtime_error("lasterr accepts up to two inputs and two outputs")
+                .with_builtin("lasterr")
+                .build(),
+        );
+    }
+    let runtime = runtime
+        .ok_or_else(|| crate::build_runtime_error("lasterr requires an active session").build())?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(&runtime),
+        "lasterr",
+        "stored messages require unbounded text storage",
+    )?;
+    let text = |v: &Value| match v {
+        Value::CharArray(a) if a.data().is_empty() => Ok(String::new()),
+        _ => value_to_string("lasterr", v),
+    };
+    let slot = &runtime.state().last_error;
+    let (message, id) = if args.is_empty() {
+        slot.borrow().clone()
+    } else {
+        let message = text(&args[0])?;
+        let id = args.get(1).map(text).transpose()?.unwrap_or_default();
+        slot.replace((message, id))
+    };
+    Ok(Value::output_list(
+        [message, id]
+            .into_iter()
+            .take(count)
+            .map(|s| Value::CharArray(runmat_value::CharArray::new_row(&s)))
+            .collect::<Vec<_>>(),
+    ))
+}
+
+#[runtime_builtin(
     name = "lastwarn",
     binding_variant = "default",
     builtin_path = "crate::builtins::diagnostics::warning"
@@ -581,7 +627,7 @@ fn restored_special_mode_enabled(
     }
 }
 
-fn value_to_string(context: &str, value: &Value) -> crate::BuiltinResult<String> {
+pub(super) fn value_to_string(context: &str, value: &Value) -> crate::BuiltinResult<String> {
     match value {
         Value::String(runmat_value::StringElement::Text(s)) => Ok(s.to_string()),
         Value::CharArray(ca) if ca.rows == 1 => runmat_value::decode_utf16_code_units(ca.data())
