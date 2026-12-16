@@ -88,26 +88,26 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                     } else {
                         1
                     };
-                    let selected = if let Some(method) =
-                        crate::object::protocol::resolve_declared_object_method(
+                    let selected = if let Some((method, is_static)) =
+                        crate::object::protocol::resolve_dotted_method(
                             &base,
                             &runmat_types::MethodName::from(member.as_str()),
                             request.access(),
                         )? {
                         let arguments: crate::call::BuiltinArguments =
                             call_arguments(runtime, components)?.into();
-                        let arguments = arguments.try_insert(
+                        let arguments = if is_static { arguments } else { arguments.try_insert(
                             0,
                             crate::execution::RootedValue::in_optional_context(base, runtime)?,
                             runtime,
-                        )?;
+                        )? };
                         let arguments = match authored_arguments
                             .as_ref()
                             .filter(|_| consumes_authored_arguments(&method))
                         {
                             Some(layout) => arguments
                                 .into_function_arguments()
-                                .with_authored_arguments(layout.expanded()?, 1, runtime)?
+                                .with_authored_arguments(layout.expanded()?, usize::from(!is_static), runtime)?
                                 .into(),
                             None => arguments,
                         };
