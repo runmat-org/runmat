@@ -27,7 +27,7 @@ fn infer(
     let mut diagnostics = Vec::new();
     let valid_arity = match operation {
         Operation::Construct => request.arguments.is_empty(),
-        Operation::AddParameter => request.arguments.len() == 3,
+        Operation::AddParameter => matches!(request.arguments.len(), 3 | 4),
         Operation::Parse => {
             !request.arguments.is_empty() && (request.arguments.len() - 1).is_multiple_of(2)
         }

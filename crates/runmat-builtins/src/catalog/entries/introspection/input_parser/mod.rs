@@ -27,7 +27,7 @@ const fn entry(definition: Definition) -> BuiltinCatalogEntry {
                 title: Some(definition.name),
                 slug: Some(definition.name),
                 summary: definition.summary,
-                description: "inputParser supports case-sensitive named parameters with defaults. addParameter registers a parameter and rejects duplicates. parse accepts complete name-value pairs, rejects unknown names, uses the last supplied value for duplicates, and publishes Results only after validation. The current implementation does not support validators, positional parameters, or parser configuration options.",
+                description: "inputParser supports case-sensitive named parameters with defaults. addParameter registers a parameter and rejects duplicates. parse accepts complete name-value pairs, rejects unknown names, uses the last supplied value for duplicates, and publishes Results only after validation. Use addParameter or addParamValue with a fourth argument to validate supplied values. Positional parameters and parser configuration options remain unsupported.",
                 keywords: definition.keywords,
                 related: &["inputParser", "addParameter", "parse"],
                 examples: &[BuiltinExample {
@@ -97,6 +97,14 @@ pub const ADD_PARAMETER_CATALOG_ENTRY: BuiltinCatalogEntry = entry(Definition {
     descriptor: &ADD_PARAMETER_DESCRIPTOR,
     infer: inference::add_parameter,
 });
+pub const ADD_PARAM_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(Definition {
+    name: "addParamValue",
+    documentation: None,
+    summary: "Register an inputParser name-value parameter and default.",
+    keywords: &["inputParser", "addParamValue", "name-value", "varargin"],
+    descriptor: &ADD_PARAMETER_DESCRIPTOR,
+    infer: inference::add_parameter,
+});
 pub const PARSE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(Definition {
     name: "parse",
     documentation: None,
@@ -108,5 +116,6 @@ pub const PARSE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(Definition {
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &INPUT_PARSER_CATALOG_ENTRY,
     &ADD_PARAMETER_CATALOG_ENTRY,
+    &ADD_PARAM_VALUE_CATALOG_ENTRY,
     &PARSE_CATALOG_ENTRY,
 ];

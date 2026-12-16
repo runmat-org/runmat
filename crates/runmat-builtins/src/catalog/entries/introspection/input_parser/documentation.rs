@@ -28,7 +28,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "`parse(p, name, value, ...)` starts from the registered defaults and applies exact name matches.",
                 "`p.Results.<name>` reads the parsed value for a registered parameter.",
                 "Duplicate parameter names, odd name-value argument counts, non-text names, and unknown parsed names raise stable RunMat errors.",
-                "This compatibility slice does not yet implement `addRequired`, `addOptional`, validators, `CaseSensitive`, `PartialMatching`, `KeepUnmatched`, or `StructExpand`.",
+                "RunMat does not yet implement `addRequired`, `addOptional`, `CaseSensitive`, `PartialMatching`, `KeepUnmatched`, or `StructExpand`.",
             ],
         },
         BuiltinDocumentationSection {
@@ -40,7 +40,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Supported parser contract",
             paragraphs: &[
-                "inputParser supports case-sensitive named parameters with defaults. addParameter registers a parameter and rejects duplicates. parse accepts complete name-value pairs, rejects unknown names, uses the last supplied value for duplicates, and publishes Results only after validation. The current implementation does not support validators, positional parameters, or parser configuration options.",
+                "inputParser supports case-sensitive named parameters with defaults. addParameter registers a parameter and rejects duplicates. parse accepts complete name-value pairs, rejects unknown names, uses the last supplied value for duplicates, and publishes Results only after validation. Use addParameter or addParamValue with a fourth argument to validate supplied values. Positional parameters and parser configuration options remain unsupported.",
             ],
         },
     ],
@@ -93,7 +93,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationFaq {
             question: "Does RunMat support validators or positional arguments?",
-            answer: "Not yet. The current support is intentionally limited to optional name-value parameters registered with `addParameter`.",
+            answer: "Pass a validation function as the fourth argument to `addParameter` or `addParamValue`. Positional arguments remain unsupported.",
         },
     ],
     links: &[
