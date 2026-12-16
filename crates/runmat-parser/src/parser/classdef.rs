@@ -108,7 +108,7 @@ impl Parser {
                     let block_start = self.tokens[self.pos].position;
                     self.pos += 1;
                     let attrs = self.parse_optional_attr_list();
-                    let names = self.parse_name_block()?;
+                    let names = self.parse_name_block(false)?;
                     if !self.consume(&Token::End) {
                         return Err(self.error("expected 'end' after events"));
                     }
@@ -123,7 +123,7 @@ impl Parser {
                     let block_start = self.tokens[self.pos].position;
                     self.pos += 1;
                     let attrs = self.parse_optional_attr_list();
-                    let names = self.parse_name_block()?;
+                    let names = self.parse_name_block(true)?;
                     if !self.consume(&Token::End) {
                         return Err(self.error("expected 'end' after enumeration"));
                     }
@@ -138,7 +138,7 @@ impl Parser {
                     let block_start = self.tokens[self.pos].position;
                     self.pos += 1;
                     let attrs = self.parse_optional_attr_list();
-                    let names = self.parse_name_block()?;
+                    let names = self.parse_name_block(false)?;
                     if !self.consume(&Token::End) {
                         return Err(self.error("expected 'end' after arguments"));
                     }
@@ -168,7 +168,7 @@ impl Parser {
         })
     }
 
-    fn parse_name_block(&mut self) -> Result<Vec<ClassNamedDecl>, SyntaxError> {
+    fn parse_name_block(&mut self, enumeration: bool) -> Result<Vec<ClassNamedDecl>, SyntaxError> {
         let mut names = Vec::new();
         while let Some(tok) = self.peek_token() {
             if matches!(tok, Token::End) {
@@ -183,7 +183,13 @@ impl Parser {
             if self.peek_token().is_some_and(Token::can_be_identifier) {
                 let start = self.tokens[self.pos].position;
                 let name = self.expect_ident()?;
+                let arguments = if enumeration && self.consume(&Token::LParen) {
+                    self.parse_call_arguments_until(Token::RParen, "expected ')' after enumeration arguments", ")")?
+                } else {
+                    Vec::new()
+                };
                 names.push(ClassNamedDecl {
+                    arguments,
                     name,
                     span: self.span_from(start, self.last_token_end()),
                 });

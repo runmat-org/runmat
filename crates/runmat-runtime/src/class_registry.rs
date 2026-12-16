@@ -236,7 +236,7 @@ pub(crate) struct RuntimeClassState {
     sealed: HashSet<ClassIdentity>,
     abstract_classes: HashSet<ClassIdentity>,
     static_values: HashMap<(ClassIdentity, String), Value>,
-    enumerations: HashMap<ClassIdentity, Vec<String>>,
+    enumerations: HashMap<ClassIdentity, Vec<runmat_types::EnumerationDeclaration>>,
     registrations: HashSet<StaticClassIdentity>,
     builtin_issuances: HashMap<ClassIdentity, u64>,
 }
@@ -496,6 +496,9 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RegisteredRuntimeClass> 
 /// session contents or a same-named user source file.
 pub fn has_intrinsic_implicit_constructor(name: &ClassIdentity) -> bool {
     [
+        standard::DOUBLE, standard::SINGLE, standard::INT8, standard::UINT8,
+        standard::INT16, standard::UINT16, standard::INT32, standard::UINT32,
+        standard::INT64, standard::UINT64,
         standard::HANDLE,
         standard::DYNAMIC_PROPERTIES,
         standard::EVENT_DATA,
@@ -706,45 +709,37 @@ pub fn register_class_enumerations(
     with_state_mut(|state| {
         let entry = state.enumerations.entry(class_name.clone()).or_default();
         entry.clear();
-        entry.extend(members);
+        entry.extend(members.into_iter().map(|name| runmat_types::EnumerationDeclaration {
+            name: MemberName(name),
+            numeric_initializer: None,
+            declared_attributes: Vec::new(),
+            span: Default::default(),
+        }));
     });
 }
 
-pub fn class_has_enumeration_member(class_name: &ClassIdentity, member: &str) -> bool {
+fn with_enumerations<T>(class: &ClassIdentity, query: impl FnOnce(&[runmat_types::EnumerationDeclaration]) -> T) -> T {
     if let Some(selected) = selected_projection() {
-        if selected.classes.contains_key(class_name) {
-            return selected
-                .enumerations
-                .get(class_name)
-                .is_some_and(|members| members.iter().any(|candidate| candidate == member));
+        if selected.classes.contains_key(class) {
+            return query(selected.enumerations.get(class).map(Vec::as_slice).unwrap_or_default());
         }
     }
-    with_state(|state| {
-        state
-            .enumerations
-            .get(class_name)
-            .is_some_and(|members| members.iter().any(|candidate| candidate == member))
+    with_state(|state| query(state.enumerations.get(class).map(Vec::as_slice).unwrap_or_default()))
+}
+
+pub fn class_has_enumeration_member(class: &ClassIdentity, member: &str) -> bool {
+    with_enumerations(class, |members| members.iter().any(|m| m.name.0 == member))
+}
+
+pub(crate) fn enumeration_number(class: &ClassIdentity, member: &str) -> Option<f64> {
+    with_enumerations(class, |members| {
+        members.iter().find(|m| m.name.0 == member)?.numeric_initializer.map(f64::from_bits)
     })
 }
 
-/// Enumeration members of a class in declaration order, or `None` when the
-/// class declares no enumeration block.
-pub(crate) fn class_enumeration_members(class_name: &ClassIdentity) -> Option<Vec<String>> {
-    if let Some(selected) = selected_projection() {
-        if selected.classes.contains_key(class_name) {
-            return selected
-                .enumerations
-                .get(class_name)
-                .filter(|members| !members.is_empty())
-                .cloned();
-        }
-    }
-    with_state(|state| {
-        state
-            .enumerations
-            .get(class_name)
-            .filter(|members| !members.is_empty())
-            .cloned()
+pub(crate) fn class_enumeration_members(class: &ClassIdentity) -> Option<Vec<String>> {
+    with_enumerations(class, |members| {
+        (!members.is_empty()).then(|| members.iter().map(|m| m.name.0.clone()).collect())
     })
 }
 

@@ -19,7 +19,7 @@ pub struct CheckedClassRegistration<P = Option<ClassIdentity>> {
         std::collections::HashMap<runmat_types::MethodName, runmat_value::BoundFunctionBinding>,
     pub is_sealed: bool,
     pub is_abstract: bool,
-    pub enumerations: Vec<String>,
+    pub enumerations: Vec<runmat_types::EnumerationDeclaration>,
 }
 
 impl<P: Into<DirectSuperclasses>> CheckedClassRegistration<P> {
@@ -38,7 +38,7 @@ pub fn register_checked_class(
     class: RuntimeClass,
     is_sealed: bool,
     is_abstract: bool,
-    enumerations: Vec<String>,
+    enumerations: Vec<runmat_types::EnumerationDeclaration>,
 ) -> Result<(), crate::RuntimeError> {
     register_checked_classes(vec![CheckedClassRegistration {
         class,

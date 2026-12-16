@@ -390,6 +390,8 @@ pub struct ClassPropertyDecl {
 
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]
 pub struct ClassNamedDecl {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arguments: Vec<Expr>,
     pub name: String,
     pub span: Span,
 }

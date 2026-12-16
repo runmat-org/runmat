@@ -718,6 +718,11 @@ async fn convert_to_string_array(
     value: Value,
     encoding: StringEncoding,
 ) -> BuiltinResult<StringArray> {
+    if let Value::Object(obj) = &value {
+        if let Some(name) = crate::object::resolve::enumeration_member_name(obj) {
+            return string_scalar(name.to_owned());
+        }
+    }
     if let Some(array) = crate::builtins::datetime::datetime_string_array(&value)
         .map_err(|err| string_flow(err.message().to_string()))?
     {

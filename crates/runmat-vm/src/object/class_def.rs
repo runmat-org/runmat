@@ -26,7 +26,7 @@ pub struct ClassRegistration<P> {
     pub properties: Vec<P>,
     pub methods: Vec<crate::bytecode::instr::BytecodeClassMethod>,
     pub events: Vec<runmat_types::EventDeclaration>,
-    pub enumerations: Vec<String>,
+    pub enumerations: Vec<runmat_types::EnumerationDeclaration>,
 }
 
 impl<P> ClassRegistration<P> {

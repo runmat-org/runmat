@@ -39,7 +39,7 @@ pub struct ClassRegistration {
     properties: Vec<BytecodeClassProperty>,
     methods: Vec<BytecodeClassMethod>,
     events: Vec<runmat_types::EventDeclaration>,
-    enumerations: Vec<String>,
+    enumerations: Vec<runmat_types::EnumerationDeclaration>,
 }
 
 impl ClassRegistration {
@@ -316,10 +316,7 @@ fn hir_class_registrations_for_source(
                 .collect();
             let enumerations = class
                 .declaration
-                .enumerations
-                .iter()
-                .map(|enumeration| enumeration.name.0.clone())
-                .collect();
+                .enumerations.clone();
             let events = class.declaration.events.clone();
             ClassRegistration {
                 display: Some(class.declaration.display_declaration().attributes()),

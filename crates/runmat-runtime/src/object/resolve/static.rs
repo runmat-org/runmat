@@ -129,6 +129,26 @@ pub(crate) fn enumeration_value_in(
     })
 }
 
+/// Resolve scalar conversions from the currently admitted class declaration.
+pub fn lookup_enumeration_value(
+    runtime: &crate::context::RuntimeContext,
+    class: &ClassIdentity,
+    input: &Value,
+) -> crate::BuiltinResult<Option<RootedValue>> {
+    crate::context::with_original_scope(Some(runtime), || {
+        let Some(members) = crate::class_registry::class_enumeration_members(class) else {
+            return Ok(None);
+        };
+        let member = match input {
+            Value::Num(n) => members.into_iter().find(|name| {
+                crate::class_registry::enumeration_number(class, name) == Some(*n)
+            }),
+            _ => crate::builtins::common::validation::value_text_scalar_string(input),
+        }.ok_or_else(|| mex("RunMat:EnumerationMember", "Expected a declared enumeration member"))?;
+        enumeration_value_in(Some(runtime), class, &member).map(Some)
+    })
+}
+
 pub fn load_static_member(
     class: &ClassIdentity,
     field: &str,

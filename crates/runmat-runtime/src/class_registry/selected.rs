@@ -469,7 +469,7 @@ pub struct SelectedClassProjection {
     pub(super) method_bindings: HashMap<(ClassIdentity, MethodName), BoundRuntimeMethod>,
     pub(super) sealed: HashSet<ClassIdentity>,
     pub(super) abstract_classes: HashSet<ClassIdentity>,
-    pub(super) enumerations: HashMap<ClassIdentity, Vec<String>>,
+    pub(super) enumerations: HashMap<ClassIdentity, Vec<runmat_types::EnumerationDeclaration>>,
     pub(super) generation: ClassRegistryRevision,
     /// One immutable declarative receiver view per constructor class. This
     /// contains only declaration facts and scalar constant literals, never
@@ -875,7 +875,7 @@ transient_default: if property.display.is_some_and(|d| d.is_transient) { propert
         method_bindings: HashMap<(ClassIdentity, MethodName), BoundRuntimeMethod>,
         sealed: HashSet<ClassIdentity>,
         abstract_classes: HashSet<ClassIdentity>,
-        enumerations: HashMap<ClassIdentity, Vec<String>>,
+        enumerations: HashMap<ClassIdentity, Vec<runmat_types::EnumerationDeclaration>>,
         generation: ClassRegistryRevision,
     ) -> Result<Self, crate::RuntimeError> {
         let roots =

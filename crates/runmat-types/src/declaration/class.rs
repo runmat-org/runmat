@@ -169,6 +169,9 @@ pub enum EventAccess {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnumerationDeclaration {
+    /// Exact bits of the numeric initializer, independent of the member ordinal.
+    #[serde(default)]
+    pub numeric_initializer: Option<u64>,
     pub name: MemberName,
     pub declared_attributes: Vec<SemanticAttribute>,
     pub span: Span,
