@@ -1107,6 +1107,38 @@ fn strsplit_text(
     Ok((parts, matches))
 }
 
+// Simple delimiters recognize control escapes, but neither regular
+// expression operators nor sprintf's variable-width numeric escapes.
+fn simple_strsplit_pattern(delimiter: &str) -> String {
+    if !delimiter.contains('\\') {
+        return regex::escape(delimiter);
+    }
+    let mut decoded = String::with_capacity(delimiter.len());
+    let mut chars = delimiter.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            decoded.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('\\') | None => decoded.push('\\'),
+            Some('0') => decoded.push('\0'),
+            Some('a') => decoded.push('\x07'),
+            Some('b') => decoded.push('\x08'),
+            Some('f') => decoded.push('\x0c'),
+            Some('n') => decoded.push('\n'),
+            Some('r') => decoded.push('\r'),
+            Some('t') => decoded.push('\t'),
+            Some('v') => decoded.push('\x0b'),
+            Some(other) => {
+                decoded.push('\\');
+                decoded.push(other);
+            }
+        }
+    }
+    regex::escape(&decoded)
+}
+
 fn compile_strsplit_regex(options: &StrsplitOptions) -> BuiltinResult<regex::Regex> {
     let pattern = match (&options.delimiters, options.delimiter_type) {
         (None, _) => {
@@ -1119,7 +1151,7 @@ fn compile_strsplit_regex(options: &StrsplitOptions) -> BuiltinResult<regex::Reg
         (Some(delimiters), StrsplitDelimiterType::Simple) => {
             let alternation = delimiters
                 .iter()
-                .map(|pattern| regex::escape(pattern))
+                .map(|pattern| simple_strsplit_pattern(pattern))
                 .collect::<Vec<_>>()
                 .join("|");
             if options.collapse_delimiters {
@@ -2075,23 +2107,30 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn strsplit_collapse_false_preserves_empty_segments() {
-        let result = strsplit_builtin(
-            Value::String("a,,b".into()),
-            vec![
-                Value::String(",".into()),
-                Value::String("CollapseDelimiters".into()),
-                Value::Bool(false),
-            ],
-        )
-        .expect("strsplit");
-        match result {
-            Value::StringArray(array) => {
-                assert_eq!(
-                    array.data(),
-                    vec!["a".to_string(), "".to_string(), "b".to_string()]
-                );
+        for (input, delimiter) in [
+            ("a,,b", ","),
+            ("a\t\tb", r"\t"),
+            ("a..b", "."),
+            (r"a\t\tb", r"\\t"),
+        ] {
+            let result = strsplit_builtin(
+                Value::String(input.into()),
+                vec![
+                    Value::String(delimiter.into()),
+                    Value::String("CollapseDelimiters".into()),
+                    Value::Bool(false),
+                ],
+            )
+            .expect("strsplit");
+            match result {
+                Value::StringArray(array) => {
+                    assert_eq!(
+                        array.data(),
+                        vec!["a".to_string(), "".to_string(), "b".to_string()]
+                    );
+                }
+                other => panic!("expected string array, got {other:?}"),
             }
-            other => panic!("expected string array, got {other:?}"),
         }
     }
 
