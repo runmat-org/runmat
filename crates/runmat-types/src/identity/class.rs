@@ -475,6 +475,37 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.plugins.TestRunnerPlugin");
     pub const UNIT_TEST_PARALLELIZABLE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.Parallelizable");
+    pub const MIXIN_COPYABLE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.mixin.Copyable");
+    pub const MIXIN_SET_GET: StaticClassIdentity = StaticClassIdentity::new("matlab.mixin.SetGet");
+    pub const MIXIN_HETEROGENEOUS: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.mixin.Heterogeneous");
+    pub const MIXIN_CUSTOM_DISPLAY: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.mixin.CustomDisplay");
+    pub const MIXIN_SCALAR: StaticClassIdentity = StaticClassIdentity::new("matlab.mixin.Scalar");
+    pub const MIXIN_CUSTOM_COMPACT_DISPLAY_PROVIDER: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.mixin.CustomCompactDisplayProvider");
+    pub const MIXIN_REDEFINES_PAREN: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.mixin.indexing.RedefinesParen");
+    pub const MIXIN_REDEFINES_DOT: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.mixin.indexing.RedefinesDot");
+    pub const MIXIN_REDEFINES_BRACE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.mixin.indexing.RedefinesBrace");
+    pub const CLASS_MIXINS: [StaticClassIdentity; 9] = [
+        MIXIN_COPYABLE,
+        MIXIN_SET_GET,
+        MIXIN_HETEROGENEOUS,
+        MIXIN_CUSTOM_DISPLAY,
+        MIXIN_SCALAR,
+        MIXIN_CUSTOM_COMPACT_DISPLAY_PROVIDER,
+        MIXIN_REDEFINES_PAREN,
+        MIXIN_REDEFINES_DOT,
+        MIXIN_REDEFINES_BRACE,
+    ];
+    pub fn mixin_is_handle(identity: &ClassIdentity) -> bool {
+        identity.is(MIXIN_COPYABLE) || identity.is(MIXIN_SET_GET)
+    }
+
     /// The base class of custom datastores.
     pub const IO_DATASTORE: StaticClassIdentity = StaticClassIdentity::new("matlab.io.Datastore");
     /// The mixin that gives a custom datastore subset, partition and shuffle.
@@ -486,6 +517,7 @@ pub mod standard {
     /// a custom datastore). A receiver needs no source body for them.
     pub fn hosts_receiver_methods(identity: &ClassIdentity) -> bool {
         identity.is(UNIT_TEST_CASE)
+            || mixin_is_handle(identity)
             || identity.is(IO_DATASTORE)
             || identity.is(IO_DATASTORE_SUBSETTABLE)
     }
