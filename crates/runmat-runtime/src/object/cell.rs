@@ -204,7 +204,7 @@ fn cell_assignment_index_at(value: &Value, index: usize) -> Result<usize, Runtim
     }
 }
 
-/// Same linear Cell brace-selector policy as the ordinary Value adapter,
+/// Use the same brace-selector order as reads and the ordinary Value adapter,
 /// retaining the final position table's exact admission through mutation.
 pub(crate) fn resolve_cell_assignment_components_in_context(
     context: Option<&crate::context::RuntimeContext>,
@@ -212,6 +212,24 @@ pub(crate) fn resolve_cell_assignment_components_in_context(
     components: &[crate::object::indexing::ObjectIndexComponent],
 ) -> Result<runmat_value::ExactArrayStorage<usize>, RuntimeError> {
     use crate::object::indexing::ObjectIndexComponent;
+    if components.len() > 1 {
+        let values = crate::context::host_allocation::initialize_host_array(
+            context,
+            components.len(),
+            |axis| {
+                Ok(match &components[axis] {
+                    ObjectIndexComponent::Value(value) => value.clone(),
+                    ObjectIndexComponent::Colon => Value::String(":".into()),
+                    ObjectIndexComponent::End => {
+                        Value::Num(
+                            selection::cell_selector_extent(cell, components.len(), axis)? as f64,
+                        )
+                    }
+                })
+            },
+        )?;
+        return resolve_cell_assignment_positions_in_context(context, cell, values.as_slice());
+    }
     let [component] = components else {
         return Err(mex("CellIndexType", "Unsupported cell index type"));
     };
@@ -796,9 +814,11 @@ pub fn resolve_cell_assignment_positions(
     indices: &[Value],
 ) -> Result<Vec<usize>, RuntimeError> {
     if indices.len() != 1 {
-        return Err(mex("CellIndexType", "Unsupported cell index type"));
+        let selection = selection::CellSelection::new(ca, indices)?;
+        return (0..selection.len())
+            .map(|i| selection.linear_at(i))
+            .collect();
     }
-    let _ = ca;
     parse_cell_index_values_for_assignment(&indices[0])
 }
 
@@ -810,9 +830,13 @@ pub fn resolve_cell_assignment_positions_in_context(
     indices: &[Value],
 ) -> Result<runmat_value::ExactArrayStorage<usize>, RuntimeError> {
     let [index] = indices else {
-        return Err(mex("CellIndexType", "Unsupported cell index type"));
+        let selection = selection::CellSelection::new(cell, indices)?;
+        return crate::context::host_allocation::initialize_host_array(
+            context,
+            selection.len(),
+            |i| selection.linear_at(i),
+        );
     };
-    let _ = cell;
     crate::context::host_allocation::initialize_host_array(
         context,
         cell_assignment_index_count(index),
@@ -1404,12 +1428,16 @@ mod tests {
             )
             .unwrap();
             assert_eq!(all.as_slice(), &[1, 2, 3, 4]);
-            assert!(super::resolve_cell_assignment_components_in_context(
-                Some(&runtime),
-                &original,
-                &[ObjectIndexComponent::Colon, ObjectIndexComponent::Colon]
-            )
-            .is_err());
+            assert_eq!(
+                super::resolve_cell_assignment_components_in_context(
+                    Some(&runtime),
+                    &original,
+                    &[ObjectIndexComponent::Colon, ObjectIndexComponent::Colon]
+                )
+                .unwrap()
+                .as_slice(),
+                all.as_slice()
+            );
             let denied = ManagedHostEffectLedger::new(1);
             assert!(super::expand_cell_indices_in_context(
                 &context(&denied),

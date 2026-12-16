@@ -550,6 +550,14 @@ fn first_indexing(body: &MirBody) -> &runmat_mir::MirIndexing {
                 ..
             }
             | MirStmtKind::Expr(MirRvalue::Index { indexing, .. }) => Some(indexing),
+            MirStmtKind::Assign {
+                value: MirRvalue::SubscriptChain(chain),
+                ..
+            }
+            | MirStmtKind::Expr(MirRvalue::SubscriptChain(chain)) => match chain.steps.as_slice() {
+                [runmat_mir::MirSubscriptStep::Index(indexing)] => Some(indexing),
+                _ => None,
+            },
             _ => None,
         })
         .expect("expected at least one lowered index expression")
@@ -4041,7 +4049,15 @@ fn paren_index_plan_is_slice_for_range_or_end_selectors() {
 #[test]
 fn brace_index_plan_is_cell() {
     let mir = lower_mir("function y = f(c); y = c{1}; end");
-    let body = mir.bodies.values().next().expect("body");
+    let body = mir
+        .bodies
+        .values()
+        .find(|body| {
+            mir.functions
+                .get(&body.function)
+                .is_some_and(|info| info.name.0 == "f")
+        })
+        .expect("body of f");
     assert_eq!(first_indexing(body).plan, MirIndexPlan::Cell);
     assert!(!first_indexing(body).cell_expand_all);
 }
@@ -4049,7 +4065,15 @@ fn brace_index_plan_is_cell() {
 #[test]
 fn brace_all_colon_sets_cell_expand_all_intent() {
     let mir = lower_mir("function y = f(c); y = c{:}; end");
-    let body = mir.bodies.values().next().expect("body");
+    let body = mir
+        .bodies
+        .values()
+        .find(|body| {
+            mir.functions
+                .get(&body.function)
+                .is_some_and(|info| info.name.0 == "f")
+        })
+        .expect("body of f");
     let indexing = first_indexing(body);
     assert_eq!(indexing.plan, MirIndexPlan::Cell);
     assert!(indexing.cell_expand_all);
