@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "name": "conservation-e97ea5aa28",
+ "source_revision": "e97ea5aa28",
+ "previous_accepted_revision": "41294bec7e",
+ "changed_scientific_inputs": [
+  "crates/runmat-design-tools/src/exchange.rs",
+  "crates/runmat-design-tools/tests/tools.rs"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "e97ea5aa28",
+   "host": "local (python, no build)",
+   "method": "git diff 41294bec7e e97ea5aa28 over the policy input roots: 2 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-e97ea5aa28",
+   "revision": "e97ea5aa28",
+   "result": "41294bec7e..e97ea5aa28. Build-6 Desktop fix: design.import keeps the file name's capitals in the generated part name (part Housing for Housing.part), plus a unit test for it. Design-tool naming and test code only: no assembly, meshing, solver numerics, material or study outputs change, so the fresh 4051f3aa43 measurements stand. Public CI run 49676365132 on e97ea5aa28 failed only at the scientific conservation step."
+  }
+ ],
+ "review": "41294bec7e..e97ea5aa28. Build-6 Desktop fix: design.import keeps the file name's capitals in the generated part name (part Housing for Housing.part), plus a unit test for it. Design-tool naming and test code only: no assembly, meshing, solver numerics, material or study outputs change, so the fresh 4051f3aa43 measurements stand. Public CI run 49676365132 on e97ea5aa28 failed only at the scientific conservation step."
+}
