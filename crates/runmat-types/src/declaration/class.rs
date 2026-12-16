@@ -77,6 +77,9 @@ pub struct PropertyDeclaration {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MethodDeclaration {
+    /// Only separate class-folder methods have a source distinct from their class.
+    #[serde(default)]
+    pub implementation_source: Option<ProgramSourceId>,
     pub function: FunctionId,
     pub name: MethodName,
     pub is_static: bool,
