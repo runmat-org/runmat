@@ -363,10 +363,27 @@ pub(super) async fn dispatch(
                 DispatchDecision::FallThrough,
             )))
         }
-        Instr::CallFunctionExpandMultiOutput { identity, fallback_policy, specs, out_count: count }
-        | Instr::CallFunctionExpandMultiOutputUsingOutputSlot { identity, fallback_policy, specs, out_count_slot: count } => {
-            let dynamic = matches!(instr, Instr::CallFunctionExpandMultiOutputUsingOutputSlot { .. });
-            let out_count = if dynamic { requested_outputs_from_slot(vars, *count)? } else { *count };
+        Instr::CallFunctionExpandMultiOutput {
+            identity,
+            fallback_policy,
+            specs,
+            out_count: count,
+        }
+        | Instr::CallFunctionExpandMultiOutputUsingOutputSlot {
+            identity,
+            fallback_policy,
+            specs,
+            out_count_slot: count,
+        } => {
+            let dynamic = matches!(
+                instr,
+                Instr::CallFunctionExpandMultiOutputUsingOutputSlot { .. }
+            );
+            let out_count = if dynamic {
+                requested_outputs_from_slot(vars, *count)?
+            } else {
+                *count
+            };
 
             let selected_bound = match identity {
                 runmat_hir::CallableIdentity::BoundFunction(function) if dynamic => {
@@ -541,10 +558,27 @@ pub(super) async fn dispatch(
                 DispatchDecision::FallThrough,
             )))
         }
-        Instr::CallSemanticNestedFunctionExpandMultiOutput { function, capture_slots, specs, out_count: count }
-        | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { function, capture_slots, specs, out_count_slot: count } => {
-            let dynamic = matches!(instr, Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { .. });
-            let out_count = if dynamic { requested_outputs_from_slot(vars, *count)? } else { *count };
+        Instr::CallSemanticNestedFunctionExpandMultiOutput {
+            function,
+            capture_slots,
+            specs,
+            out_count: count,
+        }
+        | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot {
+            function,
+            capture_slots,
+            specs,
+            out_count_slot: count,
+        } => {
+            let dynamic = matches!(
+                instr,
+                Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { .. }
+            );
+            let out_count = if dynamic {
+                requested_outputs_from_slot(vars, *count)?
+            } else {
+                *count
+            };
 
             let args = build_user_function_expand_multi_args(
                 stack,

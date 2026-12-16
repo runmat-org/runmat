@@ -148,7 +148,7 @@ impl Compiler {
                                 let previous =
                                     self.index_end_context.replace(IndexEndContext::Subscript {
                                         component,
-                                        component_count: arguments.len(),
+                                        component_count: arguments.len(), expansion_slots: Vec::new(),
                                     });
                                 let result = self.compile_mir_expression_region(region);
                                 self.index_end_context = previous;
@@ -164,7 +164,7 @@ impl Compiler {
                                 let previous =
                                     self.index_end_context.replace(IndexEndContext::Subscript {
                                         component,
-                                        component_count: arguments.len(),
+                                        component_count: arguments.len(), expansion_slots: Vec::new(),
                                     });
                                 let result = (|| {
                                     self.compile_mir_expression_steps(&region.steps)?;
@@ -292,16 +292,7 @@ impl Compiler {
             .components
             .iter()
             .any(|component| matches!(component, MirIndexComponent::ContextualExpr(_)));
-        if contextual
-            && indexing
-                .components
-                .iter()
-                .any(|component| matches!(component, MirIndexComponent::Expansion(_)))
-        {
-            return Err(self
-                .compile_error("receiver-relative end cannot share an index list with variable-width expansion")
-                .with_identifier(IDENT_MIR_INDEX_CONTEXT_INVALID));
-        }
+        let mut expansion_slots = Vec::new();
         if contextual {
             self.emit(Instr::BeginSubscriptEndReceiver {
                 prefix: prefix.to_vec(),
@@ -328,6 +319,12 @@ impl Compiler {
                     let (mut specs, _) =
                         self.mir_call_arg_specs(std::slice::from_ref(&region.argument))?;
                     let spec = specs.remove(0);
+                    if contextual {
+                        let runmat_runtime::call::arguments::ArgumentSpec::CapturedSequence { slot } = &spec else {
+                            return Err(self.compile_error("expanded end requires a captured selector"));
+                        };
+                        expansion_slots.push(*slot);
+                    }
                     operand_count = operand_count
                         .checked_add(spec.stack_operand_count())
                         .ok_or_else(|| {
@@ -338,7 +335,7 @@ impl Compiler {
                 MirIndexComponent::ContextualExpr(region) => {
                     let previous = self.index_end_context.replace(IndexEndContext::Subscript {
                         component,
-                        component_count: indexing.components.len(),
+                        component_count: indexing.components.len(), expansion_slots: expansion_slots.clone(),
                     });
                     let result = self.compile_mir_expression_region(region);
                     self.index_end_context = previous;

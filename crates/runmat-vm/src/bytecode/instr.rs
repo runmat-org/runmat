@@ -1022,6 +1022,11 @@ pub enum Instr {
         specs: Vec<ArgumentSpec>,
         out_count_slot: usize,
     },
+    LoadExpandedSubscriptEnd {
+        component: usize,
+        component_count: usize,
+        expansion_slots: Vec<usize>,
+    },
 }
 
 #[cfg(feature = "native-accel")]
@@ -1186,7 +1191,7 @@ impl Instr {
                 effect(1 + subscript_operand_count(steps), 0)
             }
             Instr::BeginSubscriptEndReceiver { .. } => effect(0, 1),
-            Instr::LoadSubscriptEnd { .. } => effect(0, 1),
+            Instr::LoadSubscriptEnd { .. } | Instr::LoadExpandedSubscriptEnd { .. } => effect(0, 1),
             Instr::FinishSubscriptEndReceiver {
                 selector_count,
                 prefix_operand_count,
@@ -1402,7 +1407,9 @@ impl Instr {
                 let operands: usize = specs.iter().map(ArgumentSpec::stack_operand_count).sum();
                 effect(operands, *out_count)
             }
-            Instr::CallFunctionExpandMultiOutputUsingOutputSlot { specs, .. } | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { specs, .. } | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { specs, .. } => {
+            Instr::CallFunctionExpandMultiOutputUsingOutputSlot { specs, .. }
+            | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { specs, .. }
+            | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { specs, .. } => {
                 let operands: usize = specs.iter().map(ArgumentSpec::stack_operand_count).sum();
                 effect(operands, 0)
             }

@@ -68,15 +68,24 @@ pub(super) async fn load_subscript_end(request: Request<'_>) -> Result<bool, Run
     } = request;
     let runtime = context.runtime;
     match instr {
-        crate::bytecode::Instr::LoadSubscriptEnd {
-            component,
-            component_count,
-        } => {
+        crate::bytecode::Instr::LoadExpandedSubscriptEnd {component, component_count, ..}
+        | crate::bytecode::Instr::LoadSubscriptEnd {component, component_count} => {
+            let (mut position, mut count) = (*component, *component_count);
+            if let crate::bytecode::Instr::LoadExpandedSubscriptEnd {expansion_slots, ..} = instr {
+                let invalid = || crate::interpreter::errors::mex("RunMat:SubscriptPathState", "invalid selector expansion width");
+                position = position.checked_sub(expansion_slots.len()).ok_or_else(invalid)?;
+                count = count.checked_sub(expansion_slots.len()).ok_or_else(invalid)?;
+                for slot in expansion_slots {
+                    let width = sequence_register.captures.get(slot).ok_or_else(invalid)?.len;
+                    position = position.checked_add(width).ok_or_else(invalid)?;
+                    count = count.checked_add(width).ok_or_else(invalid)?;
+                }
+            }
             let value = runmat_runtime::object::protocol::resolve_subscript_end_in_context(
                 runtime,
                 sequence_register.subscript_receiver()?,
-                *component,
-                *component_count,
+                position,
+                count,
             )
             .await?;
             value.with_owned(|value| stack.try_push(value))?;
@@ -101,35 +110,7 @@ pub(super) async fn finish_subscript_end_receiver(
             selector_count,
             prefix_operand_count,
         } => {
-            let (prepared, prefix_start, expected_receiver) =
-                sequence_register.pop_subscript_receiver()?;
-            let receiver = stack.len().checked_sub(selector_count + 1).ok_or_else(|| {
-                crate::interpreter::errors::mex(
-                    "StackUnderflow",
-                    "subscript receiver stack underflow",
-                )
-            })?;
-            if receiver != expected_receiver {
-                return Err(crate::interpreter::errors::mex(
-                    "RunMat:SubscriptPathState",
-                    "subscript receiver root moved before completion",
-                ));
-            }
-            if receiver.checked_sub(prefix_start) != Some(*prefix_operand_count + 1) {
-                return Err(crate::interpreter::errors::mex(
-                    "RunMat:SubscriptPathState",
-                    "prepared subscript prefix operand count is inconsistent",
-                ));
-            }
-            stack.remove(receiver);
-            if prefix_start > receiver {
-                return Err(crate::interpreter::errors::mex(
-                    "RunMat:SubscriptPathState",
-                    "subscript prefix root follows its prepared receiver",
-                ));
-            }
-            stack.drain(prefix_start..receiver);
-            stack.try_insert(prefix_start, prepared.receiver().clone())?;
+            sequence_register.finish_subscript_receiver(stack, *prefix_operand_count, *selector_count)?;
             Ok(true)
         }
         _ => Ok(false),
@@ -151,7 +132,7 @@ pub(super) async fn finish_dotted_invoke_receiver(
             prefix_operand_count,
             argument_operand_count,
         } => {
-            sequence_register.finish_dotted_invoke_receiver(
+            sequence_register.finish_subscript_receiver(
                 stack,
                 *prefix_operand_count,
                 *argument_operand_count,
