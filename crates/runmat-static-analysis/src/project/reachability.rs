@@ -70,6 +70,7 @@ pub fn reached_parse_failure<'a>(
         Some(catalog),
         &HashSet::new(),
         &mut Vec::new(),
+        false,
     )
     .into_iter()
     .find_map(|(caller, selected)| {
@@ -93,15 +94,24 @@ pub(super) fn pending_sources(
     sources: &[ProjectSource],
     catalog: Option<&DiscoveredSourceSymbols>,
     seen: &HashSet<PathBuf>,
+    inspected_owners: &HashSet<PathBuf>,
     incomplete: &mut Vec<PathBuf>,
-) -> Vec<ProjectSymbolDefinition> {
+) -> Vec<(ProjectSymbolDefinition, bool)> {
     let paths = sources
         .iter()
         .map(|source| Some(source.path.as_path()))
         .collect::<Vec<_>>();
-    select_sources(lowering, mir, &paths, catalog, seen, incomplete)
+    // Prefer an exact qualified function. Only inspect class owners after
+    // ordinary dependencies have resolved, including shadowing definitions.
+    let mut pending = select_sources(lowering, mir, &paths, catalog, seen, incomplete, false);
+    let owners = pending.is_empty();
+    if owners {
+        pending = select_sources(lowering, mir, &paths, catalog, seen, incomplete, true);
+        pending.retain(|(_, def)| !inspected_owners.contains(&path_key(&def.source_path)));
+    }
+    pending
         .into_iter()
-        .map(|(_, definition)| definition)
+        .map(|(_, definition)| (definition, owners))
         .collect()
 }
 
@@ -112,6 +122,7 @@ fn select_sources(
     catalog: Option<&DiscoveredSourceSymbols>,
     seen: &HashSet<PathBuf>,
     incomplete: &mut Vec<PathBuf>,
+    owners_only: bool,
 ) -> Vec<(usize, ProjectSymbolDefinition)> {
     let Some(catalog) = catalog else {
         return Vec::new();
@@ -138,6 +149,19 @@ fn select_sources(
             _ => None,
         };
         let Some(name) = name else { continue };
+        let name = if owners_only {
+            if !matches!(call.callee, HirCallableRef::Unresolved(_))
+                || catalog.symbols.contains(&name)
+            {
+                continue;
+            }
+            let Some((owner, _)) = name.rsplit_once('.') else {
+                continue;
+            };
+            owner.to_owned()
+        } else {
+            name
+        };
         let source = call.source.map_or(0, |source| source.0 as usize);
         let Some(&Some(caller)) = sources.get(source) else {
             continue;
