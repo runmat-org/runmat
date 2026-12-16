@@ -5282,6 +5282,12 @@ classdef P
     function y = twice(obj)
       y = obj.x * 2;
     end
+    function y = plusValue(obj, v)
+      y = obj.x + v;
+    end
+    function y = horzcat(a,b,c)
+      y = [a.x b.x c.x];
+    end
   end
 end
 "#,
@@ -5289,7 +5295,13 @@ end
     .expect("write class source");
     std::fs::write(
         tmp.path().join("main.m"),
-        "p = P(6); a = p.twice(); b = twice(p);",
+        r#"p = P(6); a = p.twice(); b = twice(p);
+        q=P(8); f=@p.plusValue; g=@q.plusValue;
+        assert(isequal([p q p],[6 8 6]));
+        assert(isequal(horzcat(q,p,q),[8 6 8]));
+        clear p q
+        assert(f(1)==7 && g(1)==9);
+        assert(isequal(cellfun(f,{1,2}),[7 8]));"#,
     )
     .expect("write script source");
 

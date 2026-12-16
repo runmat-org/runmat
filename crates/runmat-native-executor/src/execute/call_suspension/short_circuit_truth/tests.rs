@@ -34,7 +34,12 @@ fn exact_region_step_rejects_other_site_without_consuming_truth() {
         let request = request();
         enter_left(&mut state, request);
         assert!(matches!(
-            begin_short_circuit_truth(&mut state, ShortCircuitTruthStage::Left, true, Value::Bool(true)),
+            begin_short_circuit_truth(
+                &mut state,
+                ShortCircuitTruthStage::Left,
+                true,
+                Value::Bool(true)
+            ),
             Err(NativeExecutorError::CallSuspended)
         ));
         let pending = state.pending_call.as_ref().unwrap();

@@ -1017,6 +1017,24 @@ fn integer_matrix_from_value(target: IntegerClass, value: &Value) -> BuiltinResu
 pub async fn create_matrix_from_values(
     rows: &[Vec<Value>],
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    create_matrix_from_values_in_context(None, rows).await
+}
+
+pub async fn create_matrix_from_values_in_context(
+    runtime: Option<&crate::context::RuntimeContext>,
+    rows: &[Vec<Value>],
+) -> BuiltinResult<crate::execution::RootedValue> {
+    async fn concatenate(
+        runtime: Option<&crate::context::RuntimeContext>,
+        name: &str,
+        values: &[Value],
+    ) -> BuiltinResult<crate::execution::RootedValue> {
+        match runtime {
+            Some(context) => crate::call_builtin_async_in_context(context, name, values).await,
+            None => crate::call_builtin_async(name, values).await,
+        }
+    }
+
     let _inputs_root =
         crate::execution::RootedValueLease::for_values(rows.iter().flat_map(|row| row.iter()))
             .map_err(|error| error.into_runtime_error())?;
@@ -1036,7 +1054,7 @@ pub async fn create_matrix_from_values(
             ))
             .map_err(|error| error.into_runtime_error())?
         } else {
-            crate::call_builtin_async("horzcat", row).await?
+            concatenate(runtime, "horzcat", row).await?
         };
         row_value
             .with_owned(|value| row_matrices.push(value))
@@ -1062,7 +1080,7 @@ pub async fn create_matrix_from_values(
             crate::execution::RootedValue::new(value).map_err(|error| error.into_runtime_error())
         })
     } else {
-        crate::call_builtin_async("vertcat", row_matrices.values()).await
+        concatenate(runtime, "vertcat", row_matrices.values()).await
     }
 }
 

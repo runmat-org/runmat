@@ -3187,6 +3187,33 @@ impl LoweringCtx {
                     .collect(),
             }),
             AstExpr::FuncHandle(name, _) => {
+                // Only a lexical receiver makes this a bound handle. Package
+                // and static class names retain ordinary handle resolution.
+                if let Some((receiver, method)) = name.split_once('.') {
+                    if !method.contains('.') && self.lookup_binding(receiver).is_some() {
+                        let args = AstExpr::IndexCell(
+                            Box::new(AstExpr::Ident("varargin".into(), span)),
+                            vec![AstExpr::Colon(span)],
+                            span,
+                        );
+                        let body = AstExpr::DottedInvoke(
+                            Box::new(AstExpr::Ident(receiver.into(), span)),
+                            method.into(),
+                            vec![args],
+                            span,
+                        );
+                        return self.lower_expr_semantic_requested_in_context(
+                            &AstExpr::AnonFunc {
+                                params: vec!["varargin".into()],
+                                body: Box::new(body),
+                                text: format!("@{name}"),
+                                span,
+                            },
+                            requested_outputs,
+                            indexing_context,
+                        );
+                    }
+                }
                 let target = self.resolve_function_handle_target(name, span)?;
                 self.hir_index
                     .function_handles

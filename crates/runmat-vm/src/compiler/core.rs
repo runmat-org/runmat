@@ -3322,7 +3322,10 @@ impl Compiler {
                 right,
             } => match op {
                 MirShortCircuitOp::And | MirShortCircuitOp::Or => self.compile_mir_scalar_logical(
-                    left, right_temps, right, *op == MirShortCircuitOp::Or,
+                    left,
+                    right_temps,
+                    right,
+                    *op == MirShortCircuitOp::Or,
                 ),
                 MirShortCircuitOp::ConditionalAnd => {
                     self.compile_mir_short_circuit_and(left, right_temps, right)
