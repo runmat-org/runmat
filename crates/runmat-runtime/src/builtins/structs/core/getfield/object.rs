@@ -1,6 +1,7 @@
 mod property;
 
 fn can_read(
+    frame: Option<&crate::object::protocol::ObjectAccessContext>,
     runtime: Option<&crate::context::RuntimeContext>,
     projection: &crate::class_registry::SelectedReceiverView,
     owner: &runmat_types::ClassIdentity,
@@ -9,6 +10,11 @@ fn can_read(
     let check = |caller: Option<&runmat_types::ClassIdentity>| {
         projection.receiver_member_accessible(owner, access, caller)
     };
+    // An explicit caller frame also represents a free function when its
+    // class is absent. Never inherit an outer method's access in that case.
+    if let Some(frame) = frame {
+        return check(frame.caller_class.as_ref());
+    }
     match runtime {
         Some(runtime) => crate::dispatcher::with_selected_class_access(runtime, check),
         None => check(crate::dispatcher::class_access_context().as_deref()),
@@ -30,6 +36,7 @@ pub(super) async fn get_field_value(
     value: Value,
     name: &str,
     enforce_public_builtin_extension: bool,
+    frame: Option<&crate::object::protocol::ObjectAccessContext>,
 ) -> BuiltinResult<RootedValue> {
     let _input_root = RootedValueLease::for_values(std::iter::once(&value))
         .map_err(|error| error.into_runtime_error())?;
@@ -46,9 +53,16 @@ pub(super) async fn get_field_value(
     }
     match value {
         Value::Struct(st) => get_struct_field(&st, name),
-        Value::Object(obj) => property::get_object_field(runtime, &obj, name, None).await,
+        Value::Object(obj) => property::get_object_field(runtime, &obj, name, None, frame).await,
         Value::HandleObject(handle) => {
-            get_handle_field(runtime, &handle, name, enforce_public_builtin_extension).await
+            get_handle_field(
+                runtime,
+                &handle,
+                name,
+                enforce_public_builtin_extension,
+                frame,
+            )
+            .await
         }
         Value::Listener(listener) => {
             RootedValue::new(super::special::listener_field(&listener, name)?)
@@ -93,6 +107,7 @@ async fn get_handle_field(
     handle: &HandleRef,
     name: &str,
     enforce_public_builtin_extension: bool,
+    frame: Option<&crate::object::protocol::ObjectAccessContext>,
 ) -> BuiltinResult<RootedValue> {
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(runtime) =
@@ -122,7 +137,7 @@ async fn get_handle_field(
         Value::Object(obj) => {
             let events = crate::event_runtime::property_events(&obj, name)?;
             if !events.get_observable {
-                return property::get_object_field(runtime, &obj, name, Some(handle)).await;
+                return property::get_object_field(runtime, &obj, name, Some(handle), frame).await;
             }
             let accessible = if let Some(projection) =
                 crate::class_registry::checked_receiver_projection(&obj)?
@@ -130,7 +145,7 @@ async fn get_handle_field(
                 projection
                     .receiver_property(obj.class_name(), &name.into())
                     .is_some_and(|(p, owner)| {
-                        !p.is_static && can_read(runtime, &projection, &owner, &p.get_access)
+                        !p.is_static && can_read(frame, runtime, &projection, &owner, &p.get_access)
                     })
             } else {
                 crate::class_registry::lookup_property(obj.class_name(), &name.into()).is_some_and(
@@ -138,7 +153,7 @@ async fn get_handle_field(
                 )
             };
             if !accessible && !obj.has_dynamic_property(name) {
-                return property::get_object_field(runtime, &obj, name, Some(handle)).await;
+                return property::get_object_field(runtime, &obj, name, Some(handle), frame).await;
             }
             if obj.has_dynamic_property(name) {
                 crate::builtins::introspection::dynamicprops::dynamic_property_read(&obj, name)?;
@@ -153,10 +168,20 @@ async fn get_handle_field(
                     &GETFIELD_ERROR_INVALID_HANDLE,
                 ));
             };
-            let result = property::get_object_field(runtime, &current, name, Some(handle)).await?;
+            let result =
+                property::get_object_field(runtime, &current, name, Some(handle), frame).await?;
             crate::event_runtime::property_notification(runtime, handle, name, "PostGet").await?;
             Ok(result)
         }
-        target => get_field_value(runtime, target, name, enforce_public_builtin_extension).await,
+        target => {
+            get_field_value(
+                runtime,
+                target,
+                name,
+                enforce_public_builtin_extension,
+                frame,
+            )
+            .await
+        }
     }
 }

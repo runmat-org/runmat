@@ -452,6 +452,7 @@ async fn load_scalar_member_with_context(
                 context,
                 Value::HandleObject(handle),
                 &field,
+                Some(access.as_ref()),
             )
             .await
         }
@@ -460,6 +461,7 @@ async fn load_scalar_member_with_context(
                 context,
                 Value::Listener(listener),
                 &field,
+                None,
             )
             .await
         }
