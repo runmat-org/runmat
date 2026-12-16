@@ -39,7 +39,7 @@ use result_capture::{
 mod source_evaluation;
 pub use eval_static_selection::EvalSelectedSource;
 pub use source_evaluation::{
-    evaluate_numeric_text_source_in_context, evaluate_session_source_in_context,
+    evaluate_isolated_expression_in_context, evaluate_session_source_in_context,
     evaluate_session_source_with_dynamic_admission_in_context, DynamicSessionEvalAdmission,
 };
 

@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 #[path = "source_evaluation/numeric_text.rs"]
 mod numeric_text;
-pub use numeric_text::evaluate_numeric_text_source_in_context;
+pub use numeric_text::evaluate_isolated_expression_in_context;
 
 /// Execute executor-owned source text against the session's canonical base
 /// workspace. Asynchronous callbacks enter here without borrowing an ambient

@@ -2035,6 +2035,24 @@ roots = ["."]
 fn execute_text_request_supports_functions_metadata_builtin() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source = r#"
+        by_text = str2func("@(x)x+1");
+        assert(by_text(1)==2 && feval(by_text,4)==5);
+        hidden_value = 19;
+        captures = false;
+        try
+            detached = str2func('@(x)x+hidden_value');
+            captures = detached(1)==20;
+        catch
+            captures = false;
+        end
+        assert(~captures);
+        rejected = false;
+        try
+            bad = str2func('@(x)x; disp(1)');
+        catch
+            rejected = true;
+        end
+        assert(rejected);
         from_text = functions(str2func("sin"));
         text_name = getfield(from_text, "function");
         text_type = from_text.type;

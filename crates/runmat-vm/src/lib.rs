@@ -83,7 +83,7 @@ pub use bytecode::{
 pub use call::builtins::{
     check_dynamic_workspace_source_policy, compile_dynamic_workspace_eval_product,
     compile_script_product_with_sources, evaluate_dynamic_workspace_in_context,
-    evaluate_numeric_text_source_in_context, evaluate_session_source_in_context,
+    evaluate_isolated_expression_in_context, evaluate_session_source_in_context,
     evaluate_session_source_with_dynamic_admission_in_context, push_dynamic_eval_options,
     select_script_sources, set_dynamic_eval_options, DynamicEvalCompileProduct, DynamicEvalResult,
     DynamicSessionEvalAdmission, EvalSelectedSource, ScriptSelectedSources,

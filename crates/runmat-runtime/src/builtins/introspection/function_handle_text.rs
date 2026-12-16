@@ -8,10 +8,9 @@ pub use runmat_builtins::{
 };
 use runmat_value::Value;
 
-pub(crate) fn dispatch_str2func(value: Value) -> crate::BuiltinResult<Value> {
+fn handle_text(value: Value) -> crate::BuiltinResult<String> {
     fn normalize_handle_name(text: &str) -> Option<String> {
-        let trimmed = text.trim();
-        let name = trimmed.strip_prefix('@').unwrap_or(trimmed).trim();
+        let name = text.trim();
         (!name.is_empty()).then(|| name.to_string())
     }
 
@@ -61,6 +60,21 @@ pub(crate) fn dispatch_str2func(value: Value) -> crate::BuiltinResult<Value> {
     }
     .ok_or_else(|| crate::runtime_descriptor_error("str2func", &STR2FUNC_ERROR_NAME_INVALID))?;
 
+    Ok(name)
+}
+
+pub(crate) fn dispatch_str2func(value: Value) -> crate::BuiltinResult<Value> {
+    named_handle(handle_text(value)?)
+}
+
+fn named_handle(text: String) -> crate::BuiltinResult<Value> {
+    let name = text.strip_prefix('@').unwrap_or(&text).trim().to_owned();
+    if name.is_empty() {
+        return Err(crate::runtime_descriptor_error(
+            "str2func",
+            &STR2FUNC_ERROR_NAME_INVALID,
+        ));
+    }
     if let Some(function) = crate::user_functions::resolve_semantic_function_by_name(&name) {
         Ok(crate::user_functions::bound_function_handle(name, function))
     } else if crate::is_well_formed_qualified_name(&name) {
@@ -72,16 +86,46 @@ pub(crate) fn dispatch_str2func(value: Value) -> crate::BuiltinResult<Value> {
 
 #[runmat_macros::runtime_builtin(
     name = "str2func",
+    context = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::introspection::function_handle_text"
 )]
-pub fn str2func_builtin_registered(value: Value) -> crate::BuiltinResult<Value> {
+pub async fn str2func_builtin_registered(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
     crate::output_count::validate_bounded_outputs(
         &STR2FUNC_DESCRIPTOR,
         &STR2FUNC_ERROR_TOO_MANY_OUTPUTS,
         "str2func",
     )?;
-    dispatch_str2func(value)
+    let text = handle_text(value)?;
+    if text
+        .strip_prefix('@')
+        .is_some_and(|rest| rest.trim_start().starts_with('('))
+    {
+        let runtime = runtime.ok_or_else(|| {
+            crate::context::RuntimeCapabilityError::new(
+                crate::context::RuntimeCapability::SourceEvaluation,
+                "compile anonymous function",
+            )
+            .into_runtime_error()
+        })?;
+        let request =
+            crate::context::SessionSourceEvaluation::prepare_anonymous_function(&runtime, text)?;
+        return request.evaluate(runtime).await?.try_map_owned(
+            |sequence| match sequence.as_slice() {
+                [handle @ Value::Closure(_)] => Ok(handle.clone()),
+                _ => Err(crate::runtime_descriptor_error(
+                    "str2func",
+                    &STR2FUNC_ERROR_NAME_INVALID,
+                )),
+            },
+            |error| error.into_runtime_error(),
+        );
+    }
+    crate::execution::RootedValue::new(named_handle(text)?)
+        .map_err(|error| error.into_runtime_error())
 }
 
 /// The text func2str returns for a function handle: the name of a named,
@@ -137,7 +181,10 @@ mod tests {
         let error = dispatch_str2func(Value::CharArray(pages)).unwrap_err();
         assert_eq!(error.identifier(), Some("RunMat:Str2FuncNameShapeInvalid"));
         let _outputs = crate::output_count::push_output_count(Some(2)).unwrap();
-        let error = str2func_builtin_registered(Value::string("sin")).unwrap_err();
+        let error =
+            futures::executor::block_on(str2func_builtin_registered(None, Value::string("sin")))
+                .err()
+                .unwrap();
         assert_eq!(error.identifier(), Some("RunMat:str2func:TooManyOutputs"));
     }
 
