@@ -488,6 +488,19 @@ fn structs_and_concatenation_preserve_payload_and_shape() {
         panic!("expected struct");
     };
     assert!(updated.fields.contains_key("label"));
+    let class = ValueFact::scalar(ValueKindFact::ClassReference(
+        runmat_types::ClassReferenceFact {
+            class: None,
+            runtime_class: Some(runmat_types::ClassIdentity::new("Palette").unwrap()),
+        },
+    ));
+    let constant = infer_member_read(
+        &class,
+        &MemberName("Red".into()),
+        SequenceUse::RequireSingle,
+    );
+    assert!(constant.diagnostics.is_empty());
+    assert!(matches!(constant.fact.kind, ValueKindFact::Unknown));
     assert_eq!(
         infer_member_read(
             &numeric(NumericClass::Double, ShapeFact::Scalar),
