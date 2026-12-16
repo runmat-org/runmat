@@ -39,6 +39,7 @@ impl RunMatSession {
             }
         }
         self.set_jit_config(&config.jit)?;
+        self.defer_dependency_errors = config.language.defer_dependency_errors;
         self.set_compat_mode(match config.language.compat {
             LanguageCompatMode::RunMat => CompatMode::RunMat,
             LanguageCompatMode::Matlab => CompatMode::Matlab,

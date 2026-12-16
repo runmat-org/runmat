@@ -9,6 +9,10 @@ pub struct LanguageConfig {
     /// "strict" disables command syntax; require `hold(\"on\")` style.
     #[serde(default)]
     pub compat: LanguageCompatMode,
+    /// Defer syntax errors in loose companion files until the call runs.
+    /// The default checks statically reachable dependencies before execution.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub defer_dependency_errors: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]

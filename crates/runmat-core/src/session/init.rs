@@ -397,6 +397,7 @@ impl RunMatSession {
             telemetry_sink: None,
             workspace_preview_tokens: HashMap::new(),
             emit_fusion_plan: false,
+            defer_dependency_errors: false,
             compat_mode: CompatMode::Matlab,
             top_level_await_enabled: true,
             dynamic_eval_enabled: true,
