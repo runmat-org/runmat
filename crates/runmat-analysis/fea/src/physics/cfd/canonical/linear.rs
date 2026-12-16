@@ -93,8 +93,8 @@ pub(super) fn momentum_amg_options() -> AmgOptions {
 /// An AMG hierarchy must stay inside the admitted per-system preconditioner envelope.
 /// Rows per subdomain of the convective momentum preconditioner. The subdomain count follows
 /// the block's size alone, so the preconditioner (and the solve) is the same for every thread
-/// count; on the tetrahedral Re 40 pipe (15 067 cells, 45 201 rows, 3 subdomains) its setup
-/// takes a few tenths of a second on 32 threads.
+/// count. The tetrahedral Re 40 pipe (15 067 cells, 45 201 rows) takes 3 subdomains; one
+/// RCM-ordered ILUT of its whole block factors in 1.7 s on one thread.
 const MOMENTUM_SUBDOMAIN_ROWS: usize = 16_384;
 
 /// ILUT controls of each momentum subdomain. On the Re 40 pipe's exact momentum block (with
