@@ -1,6 +1,6 @@
 use super::{
-    idx_write_slice, map_slice_plan_error, object_slice_selector, resolve_object_index_protocol,
-    ObjectIndexOp, ObjectSubscript, ObjectSubscriptPath, RuntimeError, Value,
+    idx_write_slice, map_slice_plan_error, object_slice_selector, ObjectIndexOp, ObjectSubscript,
+    ObjectSubscriptPath, RuntimeError, Value,
 };
 use crate::interpreter::vars::InterpreterVars;
 use runmat_runtime::indexing::plan::IndexedStorePlanMode;
@@ -59,7 +59,11 @@ pub(super) async fn dispatch(
             match base {
                 base @ (Value::Object(_) | Value::ObjectArray(_) | Value::HandleObject(_)) => {
                     let resolution =
-                        resolve_object_index_protocol(&base, ObjectIndexOp::Subsasgn, None)?;
+                        runmat_runtime::object::protocol::resolve_parenthesis_protocol(
+                            &base,
+                            ObjectIndexOp::Subsasgn,
+                            delete,
+                        )?;
                     if resolution.is_some() {
                         let path = ObjectSubscriptPath::single_in_context(
                             Some(runtime),

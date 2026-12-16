@@ -283,7 +283,7 @@ pub(super) fn validate_value(
     }
     if let Value::Object(object) = value {
         if let Some(facts) = object.selected_class() {
-            if facts.class() != class_name {
+            if facts.class() != element_class {
                 return Err("object-array selected element differs from its class".into());
             }
         }

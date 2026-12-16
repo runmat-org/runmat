@@ -444,6 +444,29 @@ pub(crate) fn resolve_paren_hook(
     {
         return Ok(None);
     }
+    selected_paren_hook(base, name)
+}
+
+/// Direct scalar and slice instructions already know the selector kind.
+/// Keep brace indexing and property lookup on their own dispatch paths.
+pub fn resolve_parenthesis_protocol(
+    base: &Value,
+    op: crate::object::indexing::ObjectIndexOp,
+    delete: bool,
+) -> Result<ProtocolResolution, RuntimeError> {
+    use crate::object::indexing::ObjectIndexOp;
+    let name = match op {
+        ObjectIndexOp::Subsref => "parenReference",
+        ObjectIndexOp::Subsasgn if delete => "parenDelete",
+        ObjectIndexOp::Subsasgn => "parenAssign",
+    };
+    if let Some(method) = selected_paren_hook(base, name)? {
+        return Ok(Some(method));
+    }
+    crate::object::dispatch::resolve_object_index_protocol(base, op, None)
+}
+
+fn selected_paren_hook(base: &Value, name: &str) -> Result<ProtocolResolution, RuntimeError> {
     let Some(facts) = selected_receiver_facts(base)? else {
         return Ok(None);
     };
