@@ -1015,12 +1015,12 @@ fn dispatch_immediate(
             if matches!(instr, Instr::LoadVarForStructAssignment(_))
                 && (root_presence.is_absent() || authority.empty_global_for_field(vars, *index))
             {
-                    let empty = Value::Struct(runmat_value::StructValue::new());
-                    debug::trace_load_var(*pc, *index, &empty);
-                    stack.try_push(empty)?;
-                    return Ok(Some(DispatchHandled::Generic(
-                        DispatchDecision::FallThrough,
-                    )));
+                let empty = Value::Struct(runmat_value::StructValue::new());
+                debug::trace_load_var(*pc, *index, &empty);
+                stack.try_push(empty)?;
+                return Ok(Some(DispatchHandled::Generic(
+                    DispatchDecision::FallThrough,
+                )));
             }
             if let slot_authority::AssignmentRootPresence::Absent(slot_name) = root_presence {
                 if matches!(instr, Instr::LoadVarForCellAssignment(_)) {

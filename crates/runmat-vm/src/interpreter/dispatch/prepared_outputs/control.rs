@@ -137,13 +137,15 @@ pub(super) fn begin_sequence_output_target<'a>(
                     }
                     let root_presence = context.authority.refresh(vars, *root_slot)?;
                     let needs_seed = root_presence.is_absent()
-                        || (matches!(root_creation,
+                        || (matches!(
+                            root_creation,
                             runmat_mir::SequenceRootCreation::OrdinaryContainer(
                                 runmat_types::AssignmentChildCreation::ScalarStructure
-                                | runmat_types::AssignmentChildCreation::StructureArray
+                                    | runmat_types::AssignmentChildCreation::StructureArray
                             ) | runmat_mir::SequenceRootCreation::Ordinary(
                                 runmat_types::AssignmentCreationPolicy::CreateStructFieldPath
-                            )) && context.authority.empty_global_for_field(vars, *root_slot));
+                            )
+                        ) && context.authority.empty_global_for_field(vars, *root_slot));
                     let retained_seed = match root_creation {
                         runmat_mir::SequenceRootCreation::OrdinaryContainer(intent)
                             if needs_seed =>
