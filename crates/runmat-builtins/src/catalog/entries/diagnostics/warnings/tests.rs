@@ -28,7 +28,7 @@ fn warning_inference_keeps_option_dependent_output_facts() {
         &WARNING_CATALOG_ENTRY,
     );
     assert_eq!(query.outputs.len(), 1);
-    assert!(matches!(query.outputs[0].kind, ValueKindFact::Cell(_)));
+    assert!(matches!(query.outputs[0].kind, ValueKindFact::Struct(_)));
 
     let state = inference::infer(
         &request(text.clone(), LiteralValue::String("off".into())),
@@ -49,7 +49,7 @@ fn warning_inference_keeps_option_dependent_output_facts() {
         ),
         &WARNING_CATALOG_ENTRY,
     );
-    assert!(matches!(status.outputs[0].kind, ValueKindFact::Cell(_)));
+    assert!(matches!(status.outputs[0].kind, ValueKindFact::Struct(_)));
 
     let backtrace = inference::infer(
         &request(
@@ -86,7 +86,7 @@ fn warning_inference_keeps_option_dependent_output_facts() {
     let mut all_query = targeted_query;
     all_query.literals.literal_args[1] = LiteralValue::String("all".into());
     let all = inference::infer(&all_query, &WARNING_CATALOG_ENTRY);
-    assert!(matches!(all.outputs[0].kind, ValueKindFact::Cell(_)));
+    assert!(matches!(all.outputs[0].kind, ValueKindFact::Struct(_)));
 
     let mut extra_mode = all_query;
     extra_mode.literals.literal_args[0] = LiteralValue::String("off".into());

@@ -58,6 +58,7 @@ impl Default for WarningPolicy {
 impl WarningPolicy {
     pub(crate) fn set_global_mode(&mut self, mode: WarningMode) -> WarningMode {
         let previous = self.default_mode;
+        self.rules.clear();
         self.once_seen_default.clear();
         self.default_mode = mode;
         previous
@@ -161,7 +162,7 @@ impl WarningPolicy {
         }
     }
 
-    pub(super) fn record_last(&mut self, warning: RuntimeWarning) {
+    pub(crate) fn record_last(&mut self, warning: RuntimeWarning) {
         self.last_warning = Some(warning);
     }
 

@@ -4,7 +4,7 @@ use crate::catalog::inference::{
 use crate::warning_semantics::{WarningCommand, WarningTarget};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
-    CallInference, CallRequest, CellFact, DynamicReason, ResidencyFact, StructFact, ValueFact,
+    CallInference, CallRequest, DynamicReason, ResidencyFact, StructFact, ValueFact,
     ValueKindFact,
 };
 use std::collections::BTreeMap;
@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let output = if request.arguments.is_empty() {
-        state_cell()
+        state_array()
     } else if matches!(
         request.arguments[0].kind,
         ValueKindFact::Struct(_) | ValueKindFact::Cell(_)
@@ -74,7 +74,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                         1,
                     ));
                 }
-                state_cell()
+                state_array()
             }
             Some(WarningCommand::Default | WarningCommand::Query) => {
                 if request.arguments.len() > 2 {
@@ -85,9 +85,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     ));
                 }
                 match target.as_deref().map(WarningTarget::parse) {
-                    Some(WarningTarget::All) => state_cell(),
+                    Some(WarningTarget::All) => state_array(),
                     Some(_) => state_struct(),
-                    None if request.arguments.len() == 1 => state_cell(),
+                    None if request.arguments.len() == 1 => state_array(),
                     None => ValueFact::unknown(DynamicReason::RuntimeValue),
                 }
             }
@@ -175,13 +175,23 @@ fn state_struct() -> ValueFact {
     )))
 }
 
-fn state_cell() -> ValueFact {
+fn state_array() -> ValueFact {
     let mut fact = ValueFact::unknown(DynamicReason::RuntimeValue);
-    fact.kind = ValueKindFact::Cell(CellFact {
-        element: Box::new(state_struct()),
-        elements: Vec::new(),
-        elements_complete: false,
-    });
+    fact.kind = ValueKindFact::Struct(StructFact::array(BTreeMap::new(), false, Vec::new(), false));
     fact.residency = ResidencyFact::Host;
     fact
+}
+
+pub(super) fn lastwarn(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    for (i, arg) in request.arguments.iter().enumerate() {
+        if i >= 2 || invalid_text_argument(arg) {
+            diagnostics.push(argument_error("RM-CATALOG-LASTWARN-TEXT", "lastwarn accepts up to two scalar text inputs", i));
+            break;
+        }
+    }
+    let mut output = ValueFact::unknown(DynamicReason::RuntimeValue);
+    output.kind = ValueKindFact::Character;
+    output.residency = ResidencyFact::Host;
+    crate::catalog::inference::finish_fixed_outputs(entry, request, vec![output; 2], diagnostics)
 }

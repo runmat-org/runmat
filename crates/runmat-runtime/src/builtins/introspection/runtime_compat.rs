@@ -497,6 +497,76 @@ fn isdeployed_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Valu
     Ok(Value::Bool(false))
 }
 
+fn platform_predicate(name: &str, args: crate::call::BuiltinArguments, value: bool) -> BuiltinResult<Value> {
+    if !args.is_empty() {
+        return Err(build_runtime_error(format!("{name}: expected no input arguments"))
+            .with_builtin(name).with_identifier("RunMat:runtimeCompat:InvalidInput").build());
+    }
+    Ok(Value::Bool(value))
+}
+
+#[runtime_builtin(
+    name = "ispc",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn ispc_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    platform_predicate("ispc", args, cfg!(windows))
+}
+
+#[runtime_builtin(
+    name = "ismac",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn ismac_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    platform_predicate("ismac", args, cfg!(target_os = "macos"))
+}
+
+#[runtime_builtin(
+    name = "isunix",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn isunix_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    platform_predicate("isunix", args, cfg!(unix))
+}
+
+#[runtime_builtin(
+    name = "computer",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn computer_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    let invalid = || release_error("computer", "expected no inputs or 'arch' with one output");
+    let (platform, arch) = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => ("PCWIN64", "win64"),
+        ("linux", "x86_64") => ("GLNXA64", "glnxa64"),
+        ("macos", "aarch64") => ("MACA64", "maca64"),
+        ("macos", "x86_64") => ("MACI64", "maci64"),
+        (_, arch) => (arch, arch),
+    };
+    let chars = |s| Value::CharArray(runmat_value::CharArray::new_row(s));
+    let count = crate::output_count::current_output_count();
+    if !args.is_empty() {
+        if args.len() != 1 || count.is_some_and(|n| n > 1)
+            || !text_scalar(&args[0], CompatibilityOperation::Version).map_err(|_| invalid())?.eq_ignore_ascii_case("arch") {
+            return Err(invalid());
+        }
+        return Ok(chars(arch));
+    }
+    let count = count.unwrap_or(3);
+    if count > 3 {
+        return Err(invalid());
+    }
+    let limit = ((1u64 << 48) - 1).min(isize::MAX as u64);
+    Ok(crate::output_count::output_list_with_padding(count, vec![
+        chars(platform),
+        Value::Num(limit as f64),
+        chars(if cfg!(target_endian = "little") { "L" } else { "B" }),
+    ]))
+}
+
 fn text_scalar(value: &Value, operation: CompatibilityOperation) -> BuiltinResult<String> {
     match value {
         Value::String(runmat_value::StringElement::Text(text)) => Ok(text.as_str().to_owned()),
