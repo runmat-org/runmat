@@ -57,7 +57,7 @@ fn getfield_exception_stack_preserves_typed_sources_and_true_empty() {
                     )),
                 },
                 crate::CallFrame {
-                    function: "main".into(),
+                    function: "main.m".into(),
                     source_id: None,
                     span: None,
                     source_owner: None,

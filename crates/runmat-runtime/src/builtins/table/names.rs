@@ -64,9 +64,10 @@ pub(super) fn validate_variable_names(names: &[String]) -> BuiltinResult<()> {
             )));
         }
         if !used.insert(name.as_str()) {
-            return Err(invalid_variable(format!(
-                "table: duplicate variable name '{name}'"
-            )));
+            return Err(crate::runtime_error::matlab_error(
+                invalid_variable(format!("table: duplicate variable name '{name}'")),
+                "table:DuplicateVarNames",
+            ));
         }
     }
     Ok(())
@@ -185,9 +186,10 @@ pub(super) fn validate_unique_names(names: &[String]) -> BuiltinResult<()> {
     let mut used = HashSet::new();
     for name in names {
         if !used.insert(name.as_str()) {
-            return Err(invalid_variable(format!(
-                "table: duplicate variable name '{name}'"
-            )));
+            return Err(crate::runtime_error::matlab_error(
+                invalid_variable(format!("table: duplicate variable name '{name}'")),
+                "table:DuplicateVarNames",
+            ));
         }
     }
     Ok(())

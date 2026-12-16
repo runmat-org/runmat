@@ -523,10 +523,13 @@ where
         keys.sort_unstable();
         check()?;
         if let Some(duplicates) = keys.windows(2).find(|keys| keys[0] == keys[1]) {
-            return Err(invalid_variable(format!(
-                "table: duplicate variable name '{}'",
-                duplicates[0]
-            )));
+            return Err(crate::runtime_error::matlab_error(
+                invalid_variable(format!(
+                    "table: duplicate variable name '{}'",
+                    duplicates[0]
+                )),
+                "table:DuplicateVarNames",
+            ));
         }
     } else {
         ensure_table_class_registered();

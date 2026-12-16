@@ -59,7 +59,13 @@ pub(super) fn minus_host(lhs: Value, rhs: Value) -> BuiltinResult<Value> {
         return Err(builtin_error("complex integer arithmetic is not supported"));
     }
     if let Some(result) = try_integer_binary(&lhs, &rhs, IntegerBinaryOp::Subtract, BUILTIN_NAME)
-        .map_err(builtin_error)?
+        .map_err(|error| {
+            crate::builtins::math::elementwise::integer_arithmetic::integer_failure(
+                &lhs,
+                &rhs,
+                builtin_error(error),
+            )
+        })?
     {
         return Ok(result);
     }

@@ -1401,13 +1401,13 @@ fn concat_column_major_with_neutral<T: Clone, S: AsRef<[usize]>>(
         let reference = active_shapes[0][axis];
         for (idx, shape) in active_shapes.iter().enumerate().skip(1) {
             if shape[axis] != reference {
-                return Err(cat_err(format!(
+                return Err(crate::runtime_error::matlab_error(cat_err(format!(
                     "{context}: dimension {} mismatch between input 1 (size {}) and input {} (size {})",
                     axis + 1,
                     reference,
                     idx + 1,
                     shape[axis]
-                )));
+                )), "catenate:dimensionMismatch"));
             }
         }
     }

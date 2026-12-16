@@ -105,19 +105,35 @@ pub(super) async fn evaluate(
         )),
         (ComplexTensor(lhs), ComplexTensor(rhs)) => linalg::matmul_complex(&lhs, &rhs)
             .map(complex_tensor_into_value)
-            .map_err(errors::invalid_input),
+            .map_err(|message| if lhs.cols() != rhs.rows() {
+                errors::ProductError::InnerDimensions(message)
+            } else {
+                errors::invalid_input(message)
+            }),
         (ComplexTensor(lhs), Tensor(rhs)) => linalg::matmul_complex_real(&lhs, &rhs)
             .map(complex_tensor_into_value)
-            .map_err(errors::invalid_input),
+            .map_err(|message| if lhs.cols() != rhs.rows() {
+                errors::ProductError::InnerDimensions(message)
+            } else {
+                errors::invalid_input(message)
+            }),
         (Tensor(lhs), ComplexTensor(rhs)) => linalg::matmul_real_complex(&lhs, &rhs)
             .map(complex_tensor_into_value)
-            .map_err(errors::invalid_input),
+            .map_err(|message| if lhs.cols() != rhs.rows() {
+                errors::ProductError::InnerDimensions(message)
+            } else {
+                errors::invalid_input(message)
+            }),
         (Tensor(lhs), Tensor(rhs)) => linalg::matmul_real(&lhs, &rhs)
             .map(tensor::tensor_into_value)
-            .map_err(errors::invalid_input),
+            .map_err(|message| if lhs.cols() != rhs.rows() {
+                errors::ProductError::InnerDimensions(message)
+            } else {
+                errors::invalid_input(message)
+            }),
         (Num(lhs), Num(rhs)) => Ok(Num(lhs * rhs)),
-        _ => Err(errors::invalid_input(
-            "matrix multiplication: unsupported input types",
+        _ => Err(errors::ProductError::UnsupportedOperands(
+            "matrix multiplication: unsupported input types".into(),
         )),
     });
     if !single {

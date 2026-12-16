@@ -78,7 +78,13 @@ pub(crate) fn times_host(lhs: Value, rhs: Value) -> BuiltinResult<Value> {
         return result;
     }
     if let Some(result) = try_integer_binary(&lhs, &rhs, IntegerBinaryOp::Multiply, BUILTIN_NAME)
-        .map_err(builtin_error)?
+        .map_err(|error| {
+            crate::builtins::math::elementwise::integer_arithmetic::integer_failure(
+                &lhs,
+                &rhs,
+                builtin_error(error),
+            )
+        })?
     {
         return Ok(result);
     }

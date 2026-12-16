@@ -103,7 +103,7 @@ impl PageOperation {
             Self::Mtimes => crate::builtins::math::linalg::ops::matrix_arithmetic::product::evaluate(&args[0], &args[1]).await.map_err(pagefun_operational_error)?.map_err(|error| {
                 use crate::builtins::math::linalg::ops::matrix_arithmetic::product::ProductError;
                 match error {
-                    ProductError::InvalidInput(message) => pagefun_error_with_detail(&PAGEFUN_ERROR_INVALID_INPUT, message),
+                    ProductError::InvalidInput(message) | ProductError::InnerDimensions(message) | ProductError::UnsupportedOperands(message) => pagefun_error_with_detail(&PAGEFUN_ERROR_INVALID_INPUT, message),
                     ProductError::Internal(message) => pagefun_internal_error(message),
                 }
             }),

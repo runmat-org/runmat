@@ -421,9 +421,10 @@ pub(in crate::builtins::table) fn parse_variable_selector(
             let selected = string_list(selector)?;
             for name in &selected {
                 if !names.contains(name) {
-                    return Err(invalid_variable(format!(
-                        "table: unrecognized variable '{name}'"
-                    )));
+                    return Err(crate::runtime_error::matlab_error(
+                        invalid_variable(format!("table: unrecognized variable '{name}'")),
+                        "table:UnrecognizedVarName",
+                    ));
                 }
             }
             Ok(selected)

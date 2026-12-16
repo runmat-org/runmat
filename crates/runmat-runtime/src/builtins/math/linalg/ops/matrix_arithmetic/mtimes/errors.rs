@@ -58,6 +58,12 @@ pub(super) fn map_control_flow(error: RuntimeError) -> RuntimeError {
 pub(super) fn from_product(error: super::super::product::ProductError) -> RuntimeError {
     match error {
         super::super::product::ProductError::InvalidInput(message) => invalid_input(message),
+        super::super::product::ProductError::InnerDimensions(message) => {
+            crate::runtime_error::matlab_error(invalid_input(message), "innerdim")
+        }
+        super::super::product::ProductError::UnsupportedOperands(message) => {
+            crate::runtime_error::matlab_error(invalid_input(message), "UndefinedFunction")
+        }
         super::super::product::ProductError::Internal(message) => internal(message),
     }
 }

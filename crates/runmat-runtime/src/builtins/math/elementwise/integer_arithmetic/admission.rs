@@ -42,6 +42,19 @@ fn class(value: &Value) -> OperandClass {
     }
 }
 
+pub(crate) fn integer_failure(
+    left: &Value,
+    right: &Value,
+    error: crate::RuntimeError,
+) -> crate::RuntimeError {
+    match (class(left), class(right)) {
+        (OperandClass::Integer(a), OperandClass::Integer(b)) if a != b => {
+            crate::runtime_error::matlab_error(error, "mixedClasses")
+        }
+        _ => error,
+    }
+}
+
 pub(crate) fn validate_integer_binary_inputs(
     left: &Value,
     right: &Value,

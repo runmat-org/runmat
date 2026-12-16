@@ -16,8 +16,15 @@ pub(super) fn execute(context: DivisionContext, lhs: Value, rhs: Value) -> Built
         return Ok(result);
     }
     if let Some(result) =
-        try_integer_binary(&lhs, &rhs, IntegerBinaryOp::Divide, context.identity.name)
-            .map_err(|detail| context.internal_error(detail))?
+        try_integer_binary(&lhs, &rhs, IntegerBinaryOp::Divide, context.identity.name).map_err(
+            |error| {
+                crate::builtins::math::elementwise::integer_arithmetic::integer_failure(
+                    &lhs,
+                    &rhs,
+                    context.internal_error(error),
+                )
+            },
+        )?
     {
         return Ok(result);
     }
