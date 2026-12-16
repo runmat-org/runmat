@@ -124,6 +124,25 @@ fn member_names(
     value: &Value,
     entry: &'static runmat_builtins::BuiltinCatalogEntry,
 ) -> BuiltinResult<Value> {
+    let cells = visible_members(value, entry, false)?
+        .into_iter()
+        .map(|key| Value::CharArray(CharArray::new_row(&key)))
+        .collect::<Vec<_>>();
+    let rows = cells.len();
+    Ok(Value::Cell(CellArray::new(cells, rows, 1).map_err(
+        |message| {
+            build_runtime_error(message)
+                .with_builtin(entry.identity.name)
+                .build()
+        },
+    )?))
+}
+
+pub(crate) fn visible_members(
+    value: &Value,
+    entry: &'static runmat_builtins::BuiltinCatalogEntry,
+    writing: bool,
+) -> BuiltinResult<Vec<String>> {
     use runmat_types::MemberAccess;
     let name = entry.identity.name;
     let class = requested_class_name(value, entry)?;
@@ -155,7 +174,11 @@ fn member_names(
                     for (key, property) in &definition.properties {
                         record(
                             key.display_name(),
-                            &property.get_access,
+                            if writing {
+                                &property.set_access
+                            } else {
+                                &property.get_access
+                            },
                             property
                                 .display
                                 .as_ref()
@@ -185,7 +208,11 @@ fn member_names(
                 for (key, property) in &definition.properties {
                     record(
                         key.display_name(),
-                        &property.get_access,
+                        if writing {
+                            &property.set_access
+                        } else {
+                            &property.get_access
+                        },
                         property
                             .display
                             .as_ref()
@@ -201,19 +228,10 @@ fn member_names(
             Some(class.display_name().to_owned()),
         ));
     }
-    let cells = names
+    Ok(names
         .into_iter()
-        .filter(|(_, public)| *public)
-        .map(|(key, _)| Value::CharArray(CharArray::new_row(&key)))
-        .collect::<Vec<_>>();
-    let rows = cells.len();
-    Ok(Value::Cell(CellArray::new(cells, rows, 1).map_err(
-        |message| {
-            build_runtime_error(message)
-                .with_builtin(entry.identity.name)
-                .build()
-        },
-    )?))
+        .filter_map(|(name, public)| public.then_some(name))
+        .collect())
 }
 
 fn requested_class_name(

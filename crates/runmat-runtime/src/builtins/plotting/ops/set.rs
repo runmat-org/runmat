@@ -79,6 +79,19 @@ async fn set_builtin_with_runtime(
             "expected a plotting handle followed by property/value pairs",
         ));
     }
+    if let Some(names) = super::properties::set_get_members(&args[0], true)? {
+        use crate::object::resolve::{store_member_traced, store_member_traced_in_context};
+        for i in (1..args.len()).step_by(2) {
+            let field = super::properties::set_get_name(&names, &args[i], BUILTIN_NAME)?;
+            let rhs = args[i + 1].clone();
+            if let Some(context) = runtime {
+                store_member_traced_in_context(context, args[0].clone(), field, rhs, None).await?;
+            } else {
+                store_member_traced(args[0].clone(), field, rhs, None).await?;
+            }
+        }
+        return Ok("ok".to_owned());
+    }
     if let Some(handles) = super::op_common::handles::numeric_handle_vector(&args[0]) {
         // set(H, ...) on an array of handles sets the same values on each one.
         let rest: Vec<Value> = args.iter().skip(1).cloned().collect();

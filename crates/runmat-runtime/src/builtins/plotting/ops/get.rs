@@ -50,9 +50,53 @@ fn map_get_error(err: RuntimeError) -> RuntimeError {
 
 #[runtime_builtin(
     name = "get",
+    context = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::plotting::get"
 )]
+pub async fn get_builtin_registered(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    use crate::execution::RootedValue;
+    use crate::object::resolve::load_member_with_context;
+    if (1..=2).contains(&args.len()) {
+        if let Some(names) = super::properties::set_get_members(&args[0], false)? {
+            if let Some(key) = args.get(1) {
+                let field = super::properties::set_get_name(&names, key, BUILTIN_NAME)?;
+                return load_member_with_context(
+                    runtime.as_ref(),
+                    args[0].clone(),
+                    field,
+                    false,
+                    None,
+                )
+                .await;
+            }
+            let mut values = Vec::with_capacity(names.len());
+            for field in &names {
+                values.push(
+                    load_member_with_context(
+                        runtime.as_ref(),
+                        args[0].clone(),
+                        field.clone(),
+                        false,
+                        None,
+                    )
+                    .await?,
+                );
+            }
+            let properties = runmat_value::StructValue::from_fields_unbounded(
+                names
+                    .into_iter()
+                    .zip(values.iter().map(|v| v.value().clone())),
+            );
+            return RootedValue::in_optional_context(Value::Struct(properties), runtime.as_ref());
+        }
+    }
+    RootedValue::in_optional_context(get_builtin_async(args).await?, runtime.as_ref())
+}
+
 pub async fn get_builtin_async(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
     if args.is_empty() || args.len() > 2 {
         return Err(get_error_with_detail(
