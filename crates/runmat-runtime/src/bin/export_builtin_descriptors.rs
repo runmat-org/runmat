@@ -129,4 +129,5 @@ fn validate_unique_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Result
 }
 
 #[cfg(test)]
+#[path = "export_builtin_descriptors/tests.rs"]
 mod tests;

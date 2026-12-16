@@ -19,6 +19,11 @@ exclude = [
     "/src/**/tests.rs",
     "/src/**/tests/**",
     "/src/**/*_tests.rs",
+    # `builtins::logical::tests` holds the isnan/isfinite/... builtins, not tests.
+    "!/src/builtins/logical/tests/**",
+    "/src/builtins/logical/tests/**/tests.rs",
+    "/src/builtins/logical/tests/**/tests/**",
+    "/src/builtins/logical/tests/**/*_tests.rs",
 ]
 
 [dependencies]

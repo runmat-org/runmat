@@ -41,4 +41,5 @@ fn destination(arguments: Vec<std::ffi::OsString>) -> Result<Destination, &'stat
 }
 
 #[cfg(test)]
+#[path = "export_builtin_migration_inventory/tests.rs"]
 mod tests;
