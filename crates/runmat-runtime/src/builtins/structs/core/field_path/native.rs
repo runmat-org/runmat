@@ -63,13 +63,13 @@ pub(in crate::builtins::structs::core) fn prepare(
         return Ok(None);
     };
     let access = match protocol {
-        ObjectProtocol::Subsref => property.attributes.get_access,
-        ObjectProtocol::Subsasgn => property.attributes.set_access,
+        ObjectProtocol::Subsref => &property.attributes.get_access,
+        ObjectProtocol::Subsasgn => &property.attributes.set_access,
         _ => return Ok(None),
     };
     if !property.attributes.is_dependent
         || property.attributes.is_static
-        || access != runmat_types::MemberAccess::Public
+        || access != &runmat_types::MemberAccess::Public
         || (protocol == ObjectProtocol::Subsasgn && property.attributes.is_constant)
     {
         // Contextual protected/private/static access remains with the original
