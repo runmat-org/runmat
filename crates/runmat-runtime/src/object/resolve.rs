@@ -64,8 +64,13 @@ pub(crate) fn numeric_enumeration_operand(value: Value) -> Value {
             .and_then(|member| {
                 crate::class_registry::enumeration_number(object.class_name(), member)
             })
-            .or_else(|| object.numeric_base())
             .map(Value::Num)
+            .or_else(|| {
+                object.numeric_base().map(|x| match x.into_int_value() {
+                    Some(n) => Value::Int(n),
+                    None => Value::Num(x.materialize_f64()),
+                })
+            })
             .unwrap_or(value),
         _ => value,
     }

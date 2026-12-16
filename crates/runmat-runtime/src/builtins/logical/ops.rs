@@ -96,7 +96,10 @@ async fn logical_builtin(
         ));
     }
     let value = match &value {
-        Value::Object(object) => object.numeric_base().map(Value::Num).unwrap_or(value),
+        Value::Object(object) => object
+            .numeric_base()
+            .map(|x| Value::Num(x.materialize_f64()))
+            .unwrap_or(value),
         _ => value,
     };
     if let Value::Object(object) = &value {
