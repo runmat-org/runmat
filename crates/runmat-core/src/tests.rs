@@ -4534,7 +4534,8 @@ fn execute_path_request_supports_dependent_getter_setter_methods() {
         r#"
 classdef D
   properties
-    amount
+    amount (1,1) double {mustBeFinite}
+    pair (1,2) double {mustBeFinite} = [1 2]
     writes = 0
   end
   properties(Dependent)
@@ -4568,7 +4569,14 @@ end
     std::fs::write(
         tmp.path().join("main.m"),
         "d = D(); a = d.p; d.p = 9; b = d.p;
-         d.amount = 3;
+         d.amount = int32(3);
+         d.pair = int32([3 4]);
+         assert(isa(d.pair,'double') && isequal(d.pair,[3 4]));
+         failures=0;
+         try, d.pair=[5;6]; catch, failures=failures+1; end
+         try, d.pair=[1 Inf]; catch, failures=failures+1; end
+         try, d.amount=NaN; catch, failures=failures+1; end
+         assert(failures==3 && isequal(d.pair,[3 4]));
          rejected = false;
          try
            d.amount = -1;

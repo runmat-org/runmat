@@ -352,3 +352,64 @@ pub(super) fn plan(inputs: &Inputs, outputs: &[String], span: Span) -> Result<Pl
     }
     Ok(plan)
 }
+
+/// Run property checks inside the setter, before an authored setter can
+/// mutate its receiver. An implicit setter writes through the same backing
+/// slot as an explicit one, so failed validation never publishes a value.
+pub(super) fn property_setters(
+    members: &[runmat_parser::ClassMember],
+    handle: bool,
+) -> Result<Option<Vec<runmat_parser::ClassMember>>, HirError> {
+    use runmat_parser::{Attr, ClassMember};
+    let properties = members.iter().filter_map(|member| match member {
+        ClassMember::Properties { names, .. } => Some(names),
+        _ => None,
+    }).flatten().filter_map(|property| Some((property, property.validation.as_ref()?)));
+    let mut updated = None;
+    for (property, declaration) in properties {
+        let members = updated.get_or_insert_with(|| members.to_vec());
+        let span = property.span;
+        let n = Nodes(span);
+        let setter = format!("set.{}", property.name);
+        let existing = members.iter_mut().find_map(|member| {
+            let ClassMember::Methods { body, .. } = member else { return None };
+            body.iter_mut().find(|stmt| matches!(stmt, S::Function {name, ..} if name == &setter))
+        });
+        let input = if let Some(S::Function { inputs, .. }) = existing.as_deref() {
+            inputs.signature.get(1).and_then(Input::name)
+                .ok_or_else(|| HirError::new("a validated property setter needs a named value input").with_span(span))?.to_owned()
+        } else {
+            "value".to_owned()
+        };
+        let input = input.as_str();
+        let mut checks = Vec::new();
+        if let Some(class) = declaration.class_name.as_deref() {
+            let value = n.id(input);
+            checks.push(n.when(n.neg(n.call("isa", vec![value.clone(), n.text(class)])),
+                vec![n.assign(input, n.call(class, vec![value]))]));
+        }
+        checks.extend(n.checks(declaration, n.id(input), false));
+        if let Some(S::Function { body, .. }) = existing {
+            checks.append(body);
+            *body = checks;
+        } else {
+            checks.push(S::AssignLValue(
+                LValue::Member(Box::new(n.id("obj")), property.name.clone()), n.id(input), true, span,
+            ));
+            members.push(ClassMember::Methods {
+                attributes: vec![Attr {name: "Hidden".into(), value: None, span}],
+                body: vec![S::Function {
+                    name: setter,
+                    inputs: Inputs {
+                        signature: ["obj", input].into_iter().map(|name| Input::Named { name: name.into(), span }).collect(),
+                        argument_blocks: vec![],
+                    },
+                    outputs: if handle { vec![] } else { vec!["obj".into()] },
+                    body: checks, isolated: false, is_async: false, span,
+                }],
+                span,
+            });
+        }
+    }
+    Ok(updated)
+}

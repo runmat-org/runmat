@@ -1587,6 +1587,75 @@ impl LoweringCtx {
             .iter()
             .any(|attr| attr.name.eq_ignore_ascii_case("Abstract"));
 
+        let builtin_super_class = super_class
+            .filter(|super_name| self.external_class_declaration(super_name).is_some())
+            .map(ToOwned::to_owned);
+
+        let resolve_super = |super_name: &str| {
+            if self.external_class_declaration(super_name).is_some() {
+                None
+            } else {
+                self.class_names.get(super_name).copied().or_else(|| {
+                    self.assembly
+                        .classes
+                        .iter()
+                        .find(|candidate| {
+                            candidate.declaration.name.0.len() == 1
+                                && candidate.declaration.name.0[0].0 == super_name
+                        })
+                        .map(|candidate| candidate.declaration.id)
+                })
+            }
+        };
+        let resolved_super = super_class.and_then(&resolve_super);
+        let typed_direct = direct_superclasses
+            .map(|parents| {
+                let names = parents
+                    .names
+                    .iter()
+                    .map(|raw| {
+                        if let Some(known) =
+                            resolve_super(raw).and_then(|id| self.class_identities.get(&id))
+                        {
+                            return Ok(known.clone());
+                        }
+                        ClassIdentity::new(raw.clone())
+                            .map_err(|error| HirError::new(error.to_string()).with_span(span))
+                    })
+                    .collect::<Result<Vec<_>, HirError>>()?;
+                if names.iter().collect::<HashSet<_>>().len() != names.len() {
+                    return Err(HirError::new("class repeats a direct superclass").with_span(span));
+                }
+                Ok::<_, HirError>(runmat_types::DirectSuperclassDeclaration {
+                    names,
+                    handle_compatible: parents.handle_compatible,
+                })
+            })
+            .transpose()?;
+
+        let is_handle_parent = |name: &str| {
+            self.external_class_declaration(name)
+                .is_some_and(|declaration| matches!(declaration.kind, ClassKind::Handle))
+                || resolve_super(name)
+                    .and_then(|id| {
+                        self.assembly
+                            .classes
+                            .iter()
+                            .find(|class| class.declaration.id == id)
+                    })
+                    .is_some_and(|class| matches!(class.declaration.kind, ClassKind::Handle))
+        };
+        let kind = if super_class.is_some_and(&is_handle_parent)
+            || direct_superclasses
+                .is_some_and(|parents| parents.names.iter().any(|name| is_handle_parent(name)))
+        {
+            ClassKind::Handle
+        } else {
+            ClassKind::Value
+        };
+
+        let validated = arguments::property_setters(members, matches!(kind, ClassKind::Handle))?;
+        let members = validated.as_deref().unwrap_or(members);
         for member in members {
             match member {
                 runmat_parser::ClassMember::Properties {
@@ -1827,73 +1896,6 @@ impl LoweringCtx {
             class: class_id,
             span,
         });
-
-        let builtin_super_class = super_class
-            .filter(|super_name| self.external_class_declaration(super_name).is_some())
-            .map(ToOwned::to_owned);
-
-        let resolve_super = |super_name: &str| {
-            if self.external_class_declaration(super_name).is_some() {
-                None
-            } else {
-                self.class_names.get(super_name).copied().or_else(|| {
-                    self.assembly
-                        .classes
-                        .iter()
-                        .find(|candidate| {
-                            candidate.declaration.name.0.len() == 1
-                                && candidate.declaration.name.0[0].0 == super_name
-                        })
-                        .map(|candidate| candidate.declaration.id)
-                })
-            }
-        };
-        let resolved_super = super_class.and_then(&resolve_super);
-        let typed_direct = direct_superclasses
-            .map(|parents| {
-                let names = parents
-                    .names
-                    .iter()
-                    .map(|raw| {
-                        if let Some(known) =
-                            resolve_super(raw).and_then(|id| self.class_identities.get(&id))
-                        {
-                            return Ok(known.clone());
-                        }
-                        ClassIdentity::new(raw.clone())
-                            .map_err(|error| HirError::new(error.to_string()).with_span(span))
-                    })
-                    .collect::<Result<Vec<_>, HirError>>()?;
-                if names.iter().collect::<HashSet<_>>().len() != names.len() {
-                    return Err(HirError::new("class repeats a direct superclass").with_span(span));
-                }
-                Ok::<_, HirError>(runmat_types::DirectSuperclassDeclaration {
-                    names,
-                    handle_compatible: parents.handle_compatible,
-                })
-            })
-            .transpose()?;
-
-        let is_handle_parent = |name: &str| {
-            self.external_class_declaration(name)
-                .is_some_and(|declaration| matches!(declaration.kind, ClassKind::Handle))
-                || resolve_super(name)
-                    .and_then(|id| {
-                        self.assembly
-                            .classes
-                            .iter()
-                            .find(|class| class.declaration.id == id)
-                    })
-                    .is_some_and(|class| matches!(class.declaration.kind, ClassKind::Handle))
-        };
-        let kind = if super_class.is_some_and(&is_handle_parent)
-            || direct_superclasses
-                .is_some_and(|parents| parents.names.iter().any(|name| is_handle_parent(name)))
-        {
-            ClassKind::Handle
-        } else {
-            ClassKind::Value
-        };
 
         if !events.is_empty() && !matches!(kind, ClassKind::Handle) {
             return Err(HirError::new(format!(
