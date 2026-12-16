@@ -43,6 +43,16 @@ const WORKING_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
         source: "assert(isa(fixture, 'matlab.unittest.fixtures.WorkingFolderFixture'));\nassert(strcmp(fixture.Folder, ''));",
     },
 }];
+const WARNING_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
+    id: "construct-suppressed-warnings-fixture", title: "Create a suppressed-warnings fixture before setup",
+    program: "fixture = matlab.unittest.fixtures.SuppressedWarningsFixture('sample:notice');",
+    display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+    harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+    requirements: BuiltinExampleRequirements::NONE,
+    verification: BuiltinExampleVerification::Assertions {
+        source: "assert(isa(fixture, 'matlab.unittest.fixtures.SuppressedWarningsFixture'));\nassert(strcmp(fixture.Warnings, 'sample:notice'));",
+    },
+}];
 const CURRENT_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     id: "construct-current-folder-fixture", title: "Create a current-folder fixture before setup",
     program: "fixture = matlab.unittest.fixtures.CurrentFolderFixture('.');",
@@ -140,6 +150,18 @@ pub(super) const WORKING_FOLDER_FIXTURE: BuiltinDocumentation = BuiltinDocumenta
     media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };
 
+pub(super) const SUPPRESSED_WARNINGS_FIXTURE: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("matlab.unittest.fixtures.SuppressedWarningsFixture"), slug: Some("matlab.unittest.fixtures.SuppressedWarningsFixture"),
+    summary: "Suppress selected warnings during a test.",
+    description: "Pass a warning identifier, a string array or a cell array of character vectors. Applying the fixture disables those warnings. Teardown restores each previous warning mode.",
+    keywords: &["test", "fixture", "warning"],
+    related: &["matlab.unittest.TestCase.applyFixture"],
+    sections: &[],
+    examples: WARNING_EXAMPLES, example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB SuppressedWarningsFixture", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.fixtures.suppressedwarningsfixture-class.html") }],
+    media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
+};
 pub(super) const CURRENT_FOLDER_FIXTURE: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("matlab.unittest.fixtures.CurrentFolderFixture"), slug: Some("matlab.unittest.fixtures.CurrentFolderFixture"),
@@ -161,7 +183,7 @@ pub(super) const APPLY_FIXTURE: BuiltinDocumentation = BuiltinDocumentation {
     keywords: &["test", "fixture", "setup", "teardown"],
     related: &["matlab.unittest.fixtures.PathFixture", "matlab.unittest.fixtures.TemporaryFolderFixture"],
     sections: &[BuiltinDocumentationSection { heading: "Lifecycle and limits", paragraphs: &[
-        "An active test lifecycle is required and checked before path or filesystem mutation. PathFixture, TemporaryFolderFixture, WorkingFolderFixture and CurrentFolderFixture have concrete setup behavior. Arbitrary Fixture subclasses are not yet given user-defined setup and teardown dispatch.",
+        "An active test lifecycle is required and checked before path or filesystem mutation. PathFixture, TemporaryFolderFixture, WorkingFolderFixture, CurrentFolderFixture and SuppressedWarningsFixture have concrete setup behavior. Arbitrary Fixture subclasses are not yet given user-defined setup and teardown dispatch.",
         "Fixture teardown is recorded in the current test context. Complete exception-safe rollback after setup/registration failure, custom fixture hooks, and full MATLAB fixture-scope parity still require work.",
     ] }],
     examples: APPLY_EXAMPLES, example_exemption: None, faqs: &[],

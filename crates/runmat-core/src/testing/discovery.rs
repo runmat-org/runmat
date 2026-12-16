@@ -421,6 +421,9 @@ end"#,
   methods(Test)
     function testPlain(tc)
       assert(1 + 1 == 2);
+      tc.applyFixture(matlab.unittest.fixtures.SuppressedWarningsFixture({'sample:notice','sample:other'}));
+      state = warning('query','sample:notice');
+      assert(strcmp(state.state,'off'));
       original = pwd();
       folder = tc.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture());
       assert(strcmp(pwd(),folder.Folder));
@@ -436,6 +439,8 @@ end"#;
   end
   methods(TestClassSetup)
     function prepareClass(testCase)
+      state = warning('query','sample:notice');
+      assert(strcmp(state.state,'on'));
       testCase.Prepared = 5;
       disp('b-class-setup');
     end

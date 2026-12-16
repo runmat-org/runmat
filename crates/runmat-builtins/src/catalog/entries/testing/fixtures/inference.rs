@@ -158,6 +158,33 @@ pub(super) fn working_folder_fixture(
     )
 }
 
+pub(super) fn suppressed_warnings_fixture(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = if request.arguments.len() == 1 {
+        Vec::new()
+    } else {
+        vec![argument_error(
+            "RM-TESTING-WARNINGS-FIXTURE-ARITY",
+            "SuppressedWarningsFixture requires one list of warning identifiers",
+            0,
+        )]
+    };
+    finish_fixed(
+        entry,
+        request,
+        fixture(
+            StaticClassIdentity::new("matlab.unittest.fixtures.SuppressedWarningsFixture"),
+            [(
+                "Warnings",
+                ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+            )],
+        ),
+        diagnostics,
+    )
+}
+
 pub(super) fn current_folder_fixture(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
