@@ -1,4 +1,37 @@
 use super::super::Instr;
+use crate::bytecode::{BytecodeSubscriptSelector as Selector, BytecodeSubscriptStep as Step};
+use runmat_runtime::call::arguments::ArgumentSpec;
+
+// The widths used for end must come from the same captures, in source
+// order, as the selectors consumed by this receiver. Nested receivers
+// prepare their own end expressions.
+fn validate_expanded_end(instructions: &[Instr], pc: usize, selectors: &[Selector]) -> Result<(), String> {
+    let mut depth = 0usize;
+    for instruction in instructions[..pc - 1].iter().rev() {
+        match instruction {
+            Instr::FinishSubscriptEndReceiver { .. } | Instr::FinishDottedInvokeReceiver { .. } => depth += 1,
+            Instr::BeginSubscriptEndReceiver { .. } if depth == 0 => break,
+            Instr::BeginSubscriptEndReceiver { .. } => depth -= 1,
+            Instr::LoadSubscriptEnd { .. } if depth == 0 => {
+                return Err(format!("expanded parentheses at instruction {pc} cannot use fixed-position end preparation"));
+            }
+            Instr::LoadExpandedSubscriptEnd { component, component_count, expansion_slots } if depth == 0 => {
+                let mut slots = expansion_slots.iter();
+                if *component_count != selectors.len()
+                    || !matches!(selectors.get(*component), Some(Selector::Value))
+                    || selectors.iter().enumerate().any(|(i, selector)| match selector {
+                        Selector::Expansion(ArgumentSpec::CapturedSequence { slot }) => i >= *component || slots.next() != Some(slot),
+                        Selector::Expansion(_) => true,
+                        _ => false,
+                    }) || slots.next().is_some() {
+                    return Err(format!("expanded end captures disagree with selectors at instruction {pc}"));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
 
 pub(super) fn validate_subscript_descriptors(instructions: &[Instr]) -> Result<(), String> {
     for (pc, instruction) in instructions.iter().enumerate() {
@@ -61,20 +94,16 @@ pub(super) fn validate_subscript_descriptors(instructions: &[Instr]) -> Result<(
             ));
         }
         for step in steps {
-            match step {
-                super::super::super::BytecodeSubscriptStep::Braces { selectors }
-                    if selectors.iter().any(|selector| {
-                        matches!(
-                            selector,
-                            super::super::super::BytecodeSubscriptSelector::Expansion(_)
-                        )
-                    }) =>
-                {
-                    return Err(format!(
-                        "brace step at instruction {pc} contains an application expansion"
-                    ));
+            if let Step::Braces { selectors } = step {
+                if selectors.iter().any(|selector| matches!(selector, Selector::Expansion(_))) {
+                    return Err(format!("brace step at instruction {pc} contains an application expansion"));
                 }
-                _ => {}
+            }
+        }
+        if let Some(Step::Parentheses { selectors }) = steps.first() {
+            if selectors.iter().any(|selector| matches!(selector, Selector::Expansion(_)))
+                && pc > 0 && matches!(instructions[pc - 1], Instr::FinishSubscriptEndReceiver { .. }) {
+                validate_expanded_end(instructions, pc, selectors)?;
             }
         }
         if dotted

@@ -6,10 +6,12 @@ use parse::parse;
 #[test]
 fn command_form_basic() {
     let shell = parse("  !echo 'one' % two; three\nx=1;").unwrap();
-    assert!(matches!(&shell.body[..], [Stmt::ExprStmt(Expr::CommandCall(name, args, _), _, _), Stmt::Assign(..)]
-        if name == "system" && matches!(args.as_slice(), [Expr::String(text, _)] if text == "'echo ''one'' % two; three'")));
+    assert!(
+        matches!(&shell.body[..], [Stmt::ExprStmt(Expr::CommandCall(name, args, _), _, _), Stmt::Assign(..)]
+        if name == "system" && matches!(args.as_slice(), [Expr::String(text, _)] if text == "'echo ''one'' % two; three'"))
+    );
     assert!(parse("!  ").is_err());
-    assert!(parse("a != b").is_err());
+    assert!(parse("a!b").is_err());
     let program = parse("plot 1 2 3").unwrap();
     match &program.body[0] {
         Stmt::ExprStmt(Expr::CommandCall(name, args, _), _, _) => {
