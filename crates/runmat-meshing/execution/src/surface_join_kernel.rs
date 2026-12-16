@@ -5,10 +5,10 @@ use runmat_meshing_core::{
 };
 use runmat_meshing_curve::decode_shared_curve_mesh_with_cancellation;
 use runmat_meshing_surface::{
-    decide_exact_surface_pass_owned_admitted, decode_exact_face_partition_records_admitted,
-    ExactSurfacePassOutcome, EXACT_FACE_PARTITION_RESULT_SCHEMA_VERSION,
-    EXACT_SURFACE_MESH_SCHEMA_VERSION, EXACT_SURFACE_PASS_RESULT_SCHEMA_VERSION,
-    MAX_EXACT_FACE_PARTITIONS,
+    decide_exact_surface_pass_owned_admitted,
+    decode_exact_face_partition_records_admitted_with_boundary, ExactSurfacePassOutcome,
+    EXACT_FACE_PARTITION_RESULT_SCHEMA_VERSION, EXACT_SURFACE_MESH_SCHEMA_VERSION,
+    EXACT_SURFACE_PASS_RESULT_SCHEMA_VERSION, MAX_EXACT_FACE_PARTITIONS,
 };
 
 use crate::surface_kernel::{
@@ -72,6 +72,31 @@ impl MeshingStageKernel for ExactSurfaceJoinKernel {
         )?;
         drop(curve_bytes);
         drop(curve_reconstruction);
+        // Every partition is validated against the same face boundaries, which depend only on the
+        // topology and the shared curves; build them once for the join.
+        let boundary = {
+            let scope = runmat_geometry_core::GeometryAllocationScope::new(&reconstruction_control);
+            let codec = crate::codec_control::CodecControl::new(&scope);
+            runmat_meshing_surface::build_exact_surface_boundary_with_cancellation(
+                &geometry.topology,
+                &curves,
+                &codec,
+            )
+            .map_err(|error| {
+                surface_failure(
+                    if error.kind
+                        == runmat_meshing_surface::ExactSurfaceBoundaryErrorKind::Cancelled
+                    {
+                        MeshingFailureCategory::Cancelled
+                    } else {
+                        MeshingFailureCategory::InvalidGeometry
+                    },
+                    None,
+                    "regenerate every face partition from the same current shared curve",
+                    &error.to_string(),
+                )
+            })?
+        };
         let partitions_owner =
             runmat_geometry_core::GeometryAllocationScope::new(&reconstruction_control);
         let mut partitions = Vec::with_capacity(partition_publications.len());
@@ -97,10 +122,11 @@ impl MeshingStageKernel for ExactSurfaceJoinKernel {
                 .ok_or_else(|| invalid_input("surface partition byte count overflowed"))?;
             let partition = {
                 let codec = crate::codec_control::CodecControl::new(&partition_reconstruction);
-                decode_exact_face_partition_records_admitted(
+                decode_exact_face_partition_records_admitted_with_boundary(
                     &bytes,
                     &geometry.topology,
                     &curves,
+                    &boundary,
                     &codec,
                     &codec,
                 )

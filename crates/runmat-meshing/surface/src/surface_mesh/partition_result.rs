@@ -2,6 +2,7 @@ mod record_set;
 mod storage;
 pub use record_set::{
     decode_exact_face_partition_records, decode_exact_face_partition_records_admitted,
+    decode_exact_face_partition_records_admitted_with_boundary,
     decode_exact_face_partition_records_with_cancellation, encode_exact_face_partition_completion,
     profile_exact_face_partition_completion, EXACT_FACE_PARTITION_RECORD_SET_SCHEMA_VERSION,
 };
