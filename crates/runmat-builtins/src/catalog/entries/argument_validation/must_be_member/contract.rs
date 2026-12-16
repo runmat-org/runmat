@@ -16,7 +16,7 @@ pub const MUST_BE_MEMBER_ERROR_FAILED: BuiltinErrorDescriptor = BuiltinErrorDesc
     code: "RM.MUST_BE_MEMBER.FAILED",
     identifier: Some("RunMat:mustBeMember:ValidationFailed"),
     when: "The supplied value does not satisfy this validator.",
-    message: "mustBeMember: value does not satisfy validator",
+    message: "mustBeMember: Value must be a member of the supplied set.",
 };
 pub const MUST_BE_MEMBER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {

@@ -16,6 +16,14 @@ pub fn value_is_member(value: &Value, set: &Value) -> Result<bool, RuntimeError>
 }
 
 pub async fn value_is_member_async(value: &Value, set: &Value) -> BuiltinResult<bool> {
+    Ok(member_failure(value, set).await?.is_none())
+}
+
+/// Retain the already gathered choices only when the caller needs a diagnostic.
+pub(super) async fn member_failure(
+    value: &Value,
+    set: &Value,
+) -> BuiltinResult<Option<Vec<ValidationAtom>>> {
     admission::shape_and_kind(value)?;
     admission::shape_and_kind(set)?;
     ensure_member_class_compatibility(value, set)?;
@@ -23,7 +31,7 @@ pub async fn value_is_member_async(value: &Value, set: &Value) -> BuiltinResult<
     admission::resident_metadata(set)?;
     let values = host_atoms(value).await?;
     let allowed = host_atoms(set).await?;
-    value_is_member_atoms_inner(&values, &allowed).map_err(Into::into)
+    Ok((!value_is_member_atoms_inner(&values, &allowed)?).then_some(allowed))
 }
 
 fn ensure_member_class_compatibility(value: &Value, set: &Value) -> BuiltinResult<()> {
