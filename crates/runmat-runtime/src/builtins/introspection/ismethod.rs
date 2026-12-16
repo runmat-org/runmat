@@ -67,24 +67,37 @@ fn ismethod_builtin(receiver: Value, method_designator: Value) -> crate::Builtin
 )]
 fn isprop_builtin(receiver: Value, name: Value) -> crate::BuiltinResult<Value> {
     use runmat_builtins::{ISPROP_DESCRIPTOR, ISPROP_NAME_ERROR, ISPROP_OUTPUTS_ERROR};
-    crate::output_count::validate_bounded_outputs(&ISPROP_DESCRIPTOR, &ISPROP_OUTPUTS_ERROR, "isprop")?;
+    crate::output_count::validate_bounded_outputs(
+        &ISPROP_DESCRIPTOR,
+        &ISPROP_OUTPUTS_ERROR,
+        "isprop",
+    )?;
     let name = parse_method_name(&name).map_err(|_| {
         build_runtime_error(ISPROP_NAME_ERROR.message)
             .with_identifier(ISPROP_NAME_ERROR.identifier.expect("property name error"))
-            .with_builtin("isprop").build()
+            .with_builtin("isprop")
+            .build()
     })?;
     let dimensions = crate::builtins::common::shape::value_dimensions_borrowed(&receiver)?;
     let data = if let Value::ObjectArray(array) = &receiver {
-        array.data().iter().map(|item| has_property(item, &name).map(u8::from)).collect::<BuiltinResult<Vec<_>>>()?
+        array
+            .data()
+            .iter()
+            .map(|item| has_property(item, &name).map(u8::from))
+            .collect::<BuiltinResult<Vec<_>>>()?
     } else {
         let found = has_property(&receiver, &name)?;
         if dimensions.as_slice() == [1, 1] {
             return Ok(Value::Bool(found));
         }
-        let count = dimensions.iter().try_fold(1usize, |n,d| n.checked_mul(*d))
+        let count = dimensions
+            .iter()
+            .try_fold(1usize, |n, d| n.checked_mul(*d))
             .ok_or_else(|| build_runtime_error("isprop: result dimensions overflow").build())?;
         let mut values = Vec::new();
-        values.try_reserve_exact(count).map_err(|_| build_runtime_error("isprop: result is too large").build())?;
+        values
+            .try_reserve_exact(count)
+            .map_err(|_| build_runtime_error("isprop: result is too large").build())?;
         values.resize(count, u8::from(found));
         values
     };
@@ -96,19 +109,25 @@ fn isprop_builtin(receiver: Value, name: Value) -> crate::BuiltinResult<Value> {
 fn has_property(receiver: &Value, name: &str) -> BuiltinResult<bool> {
     let target;
     let object = match receiver {
-        Value::MException(_) => return Ok(runmat_types::ExceptionProperty::from_name(name).is_some()),
+        Value::MException(_) => {
+            return Ok(runmat_types::ExceptionProperty::from_name(name).is_some())
+        }
         Value::Object(object) => object,
         Value::HandleObject(handle) if crate::is_handle_valid(handle) => {
             target = runmat_gc::gc_clone_value(&handle.target)
                 .map_err(|_| build_runtime_error("isprop: invalid object handle").build())?;
-            let Value::Object(object) = &target else { return Ok(false) };
+            let Value::Object(object) = &target else {
+                return Ok(false);
+            };
             object
         }
         _ => return Ok(false),
     };
     let member = runmat_types::MemberName::from(name);
     let declared = match crate::class_registry::checked_receiver_projection(object)? {
-        Some(projection) => projection.receiver_property(object.class_name(), &member).is_some(),
+        Some(projection) => projection
+            .receiver_property(object.class_name(), &member)
+            .is_some(),
         None => crate::class_registry::lookup_property(object.class_name(), &member).is_some(),
     };
     Ok(declared || object.has_dynamic_property(name))
