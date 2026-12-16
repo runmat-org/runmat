@@ -24,13 +24,13 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 pub mod aggregate;
-pub mod value_text;
 pub mod analysis;
 pub mod builtin;
 pub mod dispatcher;
 pub mod geometry;
 pub mod meshing;
 pub mod operations;
+pub mod value_text;
 
 pub mod callsite;
 pub mod class_registry;
@@ -66,8 +66,8 @@ pub mod comparison;
 pub mod plotting_hooks;
 pub mod replay;
 pub mod runtime_error;
-pub mod sequence;
 pub mod scalar_double;
+pub mod sequence;
 pub mod unary_arithmetic;
 pub mod user_functions;
 pub mod warning_store;
@@ -814,7 +814,8 @@ pub use runmat_macros::{register_fusion_spec, register_gpu_spec};
 // Pruned legacy re-exports; prefer builtins::* and explicit shims only
 // Transitional root-level shims for widely used helpers
 pub use builtins::common::concatenation::{
-    create_host_matrix_from_values, create_matrix_from_values, create_matrix_from_values_in_context, host_matrix_can_run_inline,
+    create_host_matrix_from_values, create_matrix_from_values,
+    create_matrix_from_values_in_context, host_matrix_can_run_inline,
 };
 pub use builtins::common::elementwise::{
     elementwise_div, elementwise_mul, elementwise_neg, elementwise_pow, power,
