@@ -3988,6 +3988,11 @@ end
         r#"
 c = Color.Red; cls = class(c);
 assert(strcmp(char(c),'Red'));
+[members,names] = enumeration('Color');
+assert(isequal(names,{'Red';'Blue'}));
+assert(isequal(size(members),[2 1]));
+assert(members(1)==c && members(2)==Color.Blue);
+assert(Color(names{2})==members(2));
 assert(Color(string(c)) == c);
 assert(Color('Blue') ~= c);
 caught = false;

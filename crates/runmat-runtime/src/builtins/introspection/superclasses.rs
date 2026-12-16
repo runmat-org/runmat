@@ -60,6 +60,46 @@ fn methods_builtin(value: Value) -> crate::BuiltinResult<Value> {
     member_names(&value, &runmat_builtins::METHODS_CATALOG_ENTRY)
 }
 
+#[runtime_builtin(
+    name = "enumeration",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::introspection::superclasses"
+)]
+fn enumeration_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> crate::BuiltinResult<Value> {
+    let entry = &runmat_builtins::ENUMERATION_CATALOG_ENTRY;
+    let count = crate::output_count::current_output_count().unwrap_or(2);
+    if count > 2 {
+        return Err(class_error(entry, &entry.descriptor.errors[0], None));
+    }
+    let class = requested_class_name(&value, entry)?;
+    let runtime = runtime.as_ref();
+    let _scope = runtime.map(|context| context.enter());
+    let names = crate::class_registry::class_enumeration_members(&class)
+        .ok_or_else(|| class_error(entry, &entry.descriptor.errors[2], Some(class.to_string())))?;
+    if count == 0 {
+        crate::console::record_console_output(crate::console::ConsoleStream::Stdout, format!("{}\n", names.join("\n")))?;
+        return Ok(Value::output_list(Vec::new()));
+    }
+    let rows = names.len();
+    let members = names.iter().map(|name| {
+        crate::object::resolve::enumeration_value_in(runtime, &class, name)
+            .map(|member| member.value().clone())
+    }).collect::<BuiltinResult<Vec<_>>>()?;
+    let column = runmat_value::ObjectArray::new(class, members, vec![rows, 1])
+        .map_err(|message| build_runtime_error(message).with_builtin("enumeration").build())?;
+    let mut outputs = vec![Value::ObjectArray(column)];
+    if count == 2 {
+        let labels = names.iter().map(|name| Value::CharArray(CharArray::new_row(name))).collect();
+        outputs.push(Value::Cell(CellArray::new(labels, rows, 1)
+            .map_err(|message| build_runtime_error(message).with_builtin("enumeration").build())?));
+    }
+    Ok(crate::output_count::output_list_with_padding(count, outputs))
+}
+
 fn member_names(
     value: &Value,
     entry: &'static runmat_builtins::BuiltinCatalogEntry,
