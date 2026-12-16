@@ -2,7 +2,7 @@
 
 use runmat_builtins::BuiltinErrorDescriptor;
 use runmat_macros::runtime_builtin;
-use runmat_value::{HandleRef, StructValue, Value};
+use runmat_value::{CellArray, CharArray, HandleRef, StructValue, Value};
 
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
@@ -11,6 +11,7 @@ const CLASS_IDENTITY: runmat_types::StaticClassIdentity =
 const INPUT_PARSER_NAME: &str = "inputParser";
 const ADD_PARAMETER_NAME: &str = "addParameter";
 const PARSE_NAME: &str = "parse";
+const USING_DEFAULTS: &str = "UsingDefaults";
 const RESULTS_PROPERTY: &str = "Results";
 const VALIDATORS_PROPERTY: &str = "__runmat_inputParser_validators";
 const PARAMETERS_PROPERTY: &str = "__runmat_inputParser_parameters";
@@ -155,14 +156,15 @@ fn with_parser_object_mut<R>(
             ));
         }
         let result = f(obj);
-        if let Some(value) = obj.property(VALIDATORS_PROPERTY) {
-            runmat_gc::gc_record_handle_write(&handle.target, value);
-        }
-        if let Some(value) = obj.property(PARAMETERS_PROPERTY) {
-            runmat_gc::gc_record_handle_write(&handle.target, value);
-        }
-        if let Some(value) = obj.property(RESULTS_PROPERTY) {
-            runmat_gc::gc_record_handle_write(&handle.target, value);
+        for key in [
+            VALIDATORS_PROPERTY,
+            PARAMETERS_PROPERTY,
+            RESULTS_PROPERTY,
+            USING_DEFAULTS,
+        ] {
+            if let Some(value) = obj.property(key) {
+                runmat_gc::gc_record_handle_write(&handle.target, value);
+            }
         }
         result
     })
@@ -189,6 +191,17 @@ fn parameters(
     }
 }
 
+fn default_names(names: Vec<Value>) -> BuiltinResult<Value> {
+    let count = names.len();
+    CellArray::new(names, usize::from(count != 0), count)
+        .map(Value::Cell)
+        .map_err(|message| {
+            build_runtime_error(message)
+                .with_builtin(INPUT_PARSER_NAME)
+                .build()
+        })
+}
+
 #[runtime_builtin(
     name = "inputParser",
     binding_variant = "default",
@@ -200,6 +213,7 @@ async fn input_parser_builtin(
 ) -> BuiltinResult<crate::execution::RootedValue> {
     let fields = [
         (RESULTS_PROPERTY, Value::Struct(StructValue::new())),
+        (USING_DEFAULTS, default_names(Vec::new())?),
         (PARAMETERS_PROPERTY, Value::Struct(StructValue::new())),
         (VALIDATORS_PROPERTY, Value::Struct(StructValue::new())),
     ];
@@ -398,6 +412,18 @@ async fn parse_builtin(
                 ));
             }
         }
+        // Presence matters even when a supplied value equals its default.
+        let defaults = default_names(
+            parameters
+                .field_names()
+                .filter(|name| {
+                    !rest
+                        .chunks_exact(2)
+                        .any(|pair| parameter_name_matches(&pair[0], name))
+                })
+                .map(|name| Value::CharArray(CharArray::new_row(name)))
+                .collect(),
+        )?;
         let fields = parameters.fields.iter().map(|(name, default)| {
             let value = rest
                 .chunks_exact(2)
@@ -418,7 +444,11 @@ async fn parse_builtin(
         publish_parser_fields(
             runtime.as_ref(),
             obj,
-            std::iter::once((RESULTS_PROPERTY, results.value())),
+            [
+                (RESULTS_PROPERTY, results.value()),
+                (USING_DEFAULTS, &defaults),
+            ]
+            .into_iter(),
             PARSE_NAME,
         )?;
         Ok(())
@@ -454,7 +484,6 @@ fn publish_parser_fields<'a>(
 mod tests {
     use super::*;
     use futures::executor::block_on;
-    use runmat_value::CharArray;
 
     fn parser_with_root() -> (Value, runmat_gc::ExplicitRoot) {
         let parser = block_on(input_parser_builtin(None)).expect("inputParser");
@@ -550,7 +579,35 @@ mod tests {
         assert_eq!(result_number(&parser, "scale"), 4.0);
         assert_eq!(result_number(&parser, "offset"), 10.0);
 
+        let names = || {
+            let Value::Cell(cell) = property(&parser, USING_DEFAULTS) else {
+                panic!("expected default names")
+            };
+            (0..cell.cols)
+                .map(|i| cell.get(0, i).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let offset = Value::CharArray(CharArray::new_row("offset"));
+        assert_eq!(names(), vec![offset.clone()]);
+        run_parse(parser.clone(), vec![Value::from("bad"), Value::Num(1.0)])
+            .expect_err("unknown parameter");
+        assert_eq!(names(), vec![offset.clone()]);
+        run_parse(
+            parser.clone(),
+            vec![
+                Value::from("scale"),
+                Value::Num(2.0),
+                Value::from("offset"),
+                Value::Num(10.0),
+            ],
+        )
+        .unwrap();
+        assert!(names().is_empty());
         run_parse(parser.clone(), Vec::new()).expect("parse defaults");
+        assert_eq!(
+            names(),
+            vec![Value::CharArray(CharArray::new_row("scale")), offset]
+        );
         assert_eq!(result_number(&parser, "scale"), 2.0);
         assert_eq!(result_number(&parser, "offset"), 10.0);
     }
