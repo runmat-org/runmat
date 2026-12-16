@@ -477,6 +477,7 @@ impl TestDiagnosticInstructionScope {
     /// An instruction's coordinates are visible only on its own polls.
     pub async fn observe<F: std::future::Future>(
         scope: Option<&Self>,
+        runtime: &crate::context::RuntimeContext,
         source: Option<SourceId>,
         span: Option<Span>,
         mut future: std::pin::Pin<&mut F>,
@@ -488,10 +489,12 @@ impl TestDiagnosticInstructionScope {
             }
         }
         std::future::poll_fn(|context| {
+            let instruction = source.zip(span.filter(|span| span.start < span.end));
+            let _frame = crate::debug_context::instruction_scope(runtime, instruction);
             let _restore = scope.map(|scope| {
                 let previous = std::mem::replace(
                     &mut scope.0.borrow_mut().diagnostic_instruction,
-                    source.zip(span.filter(|span| span.start < span.end)),
+                    instruction,
                 );
                 Restore(&scope.0, previous)
             });
