@@ -16,6 +16,7 @@ mod intra_class;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObjectProtocolCallingConvention {
     StandardSubstruct,
+    IndexingOperations,
     DirectArguments,
 }
 
@@ -121,6 +122,7 @@ pub fn resolved_method_is_current(method: &ResolvedObjectMethod) -> bool {
                     ObjectProtocolCallingConvention::StandardSubstruct => {
                         crate::class_registry::RuntimeMethodCallingConvention::StandardSubstruct
                     }
+                    ObjectProtocolCallingConvention::IndexingOperations => return false,
                     ObjectProtocolCallingConvention::DirectArguments => {
                         crate::class_registry::RuntimeMethodCallingConvention::Direct
                     }
@@ -424,6 +426,34 @@ fn missing_selected_body() -> RuntimeError {
         "SelectedObjectMethodMissing",
         "selected class method has no admitted body",
     )
+}
+
+/// RedefinesParen owns paths beginning with parentheses. Dot and brace
+/// paths keep the ordinary protocol, including direct property access.
+pub(crate) fn resolve_paren_hook(
+    base: &Value,
+    steps: &[crate::object::indexing::ObjectSubscript],
+    name: &str,
+) -> Result<ProtocolResolution, RuntimeError> {
+    if !steps
+        .first()
+        .is_some_and(|step| step.kind() == crate::object::indexing::ObjectIndexKind::Paren)
+    {
+        return Ok(None);
+    }
+    let Some(facts) = selected_receiver_facts(base)? else {
+        return Ok(None);
+    };
+    if !crate::class_registry::checked_receiver_facts(&facts)?.class_is_or_subclass(
+        facts.class(),
+        &runmat_types::standard::MIXIN_REDEFINES_PAREN.owned(),
+    ) {
+        return Ok(None);
+    }
+    let mut method = resolve_receiver_scope_method(base, &MethodName::from(name))?
+        .ok_or_else(missing_selected_body)?;
+    method.convention = ObjectProtocolCallingConvention::IndexingOperations;
+    Ok(Some(method))
 }
 
 pub fn resolve_object_protocol(
