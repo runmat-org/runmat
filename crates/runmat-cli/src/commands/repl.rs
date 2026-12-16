@@ -100,19 +100,37 @@ pub(crate) async fn execute_repl_with_graphics(
     let mut rl = DefaultEditor::new().context("Failed to initialize line editor")?;
     print_repl_banner(config);
     let prompt = presentation::stdout().brand("runmat> ");
+    let continuation = presentation::stdout().brand("    ... ");
+    let options = runmat_parser::ParserOptions::new(crate::diagnostics::parser_compat(
+        config.language.compat,
+    ));
     let (input_sender, mut input) = futures::channel::mpsc::unbounded();
     let (continue_sender, continue_receiver) = mpsc::channel();
     let input_thread = std::thread::Builder::new()
         .name("runmat-repl-input".into())
         .spawn(move || loop {
-            let event = match rl.readline(&prompt) {
-                Ok(line) => {
-                    let _ = rl.add_history_entry(line.as_str());
-                    ReplInputEvent::Line(line)
+            let mut command = String::new();
+            let event = loop {
+                let next = if command.is_empty() {
+                    &prompt
+                } else {
+                    &continuation
+                };
+                match rl.readline(next) {
+                    Ok(line) => {
+                        if append_repl_line(&mut command, &line, options) {
+                            continue;
+                        }
+                        let _ = rl.add_history_entry(command.as_str());
+                        break ReplInputEvent::Line(command);
+                    }
+                    Err(ReadlineError::Interrupted) if !command.is_empty() => {
+                        command.clear();
+                    }
+                    Err(ReadlineError::Interrupted) => break ReplInputEvent::Interrupted,
+                    Err(ReadlineError::Eof) => break ReplInputEvent::Eof,
+                    Err(error) => break ReplInputEvent::Error(format!("{error:?}")),
                 }
-                Err(ReadlineError::Interrupted) => ReplInputEvent::Interrupted,
-                Err(ReadlineError::Eof) => ReplInputEvent::Eof,
-                Err(error) => ReplInputEvent::Error(format!("{error:?}")),
             };
             let expects_acknowledgement = matches!(event, ReplInputEvent::Line(_));
             if input_sender.unbounded_send(event).is_err() || !expects_acknowledgement {
@@ -347,6 +365,18 @@ fn gc_preset_label(preset: Option<GcPreset>) -> &'static str {
     }
 }
 
+fn append_repl_line(
+    command: &mut String,
+    line: &str,
+    options: runmat_parser::ParserOptions,
+) -> bool {
+    if !command.is_empty() {
+        command.push('\n');
+    }
+    command.push_str(line);
+    !command.trim_start().starts_with('!') && runmat_parser::needs_continuation(command, options)
+}
+
 async fn process_repl_input(
     input: &str,
     engine: &mut RunMatSession,
@@ -356,10 +386,21 @@ async fn process_repl_input(
         return process_repl_line("", engine, config).await;
     }
 
+    let options = runmat_parser::ParserOptions::new(crate::diagnostics::parser_compat(
+        config.language.compat,
+    ));
+    let mut command = String::new();
     for raw_line in input.lines() {
-        if !process_repl_line(raw_line.trim(), engine, config).await? {
+        if append_repl_line(&mut command, raw_line, options) {
+            continue;
+        }
+        if !process_repl_line(command.trim(), engine, config).await? {
             return Ok(false);
         }
+        command.clear();
+    }
+    if !command.is_empty() && !process_repl_line(command.trim(), engine, config).await? {
+        return Ok(false);
     }
 
     // Execution diagnostics/produced streams remain primary. A presentation

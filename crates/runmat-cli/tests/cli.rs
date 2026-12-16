@@ -913,10 +913,16 @@ fn test_repl_command() {
 
 #[test]
 fn test_repl_processes_piped_input() -> Result<(), Box<dyn std::error::Error>> {
-    let output = run_repl_with_piped_input("1+1\n", None)?;
+    let output = run_repl_with_piped_input(
+        "1+1\nif true\na=[1 2];\nif a(end)==2 % end\ndisp('inside');\nend\nelse\ndisp('wrong');\nend\ninvalid = );\ndisp(40 + ...\n2);\n",
+        None,
+    )?;
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("ans = 2"));
+    assert_eq!(stdout.matches("inside").count(), 1, "{stdout}");
+    assert!(!stdout.contains("wrong"));
+    assert!(stdout.contains("42"), "{stdout}");
     Ok(())
 }
 

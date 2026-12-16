@@ -25,6 +25,42 @@ pub use parser::{
 pub use runmat_types::{IntegerLiteral, IntegerLiteralClass};
 pub use span::Span;
 
+/// Request another prompt only for unfinished syntax. An invalid token
+/// already in the input must be diagnosed before reading another command.
+pub fn needs_continuation(input: &str, options: ParserOptions) -> bool {
+    use runmat_lexer::Token;
+    let mut closers = Vec::new();
+    let mut continued = false;
+    for token in runmat_lexer::tokenize_detailed(input) {
+        match token.token {
+            Token::Error => return false,
+            Token::Section | Token::LineComment | Token::BlockComment | Token::Newline => continue,
+            Token::LParen => closers.push(Token::RParen),
+            Token::LBracket => closers.push(Token::RBracket),
+            Token::LBrace => closers.push(Token::RBrace),
+            Token::RParen | Token::RBracket | Token::RBrace => {
+                if closers.pop() != Some(token.token) {
+                    return false;
+                }
+                continued = false;
+                continue;
+            }
+            _ => {}
+        }
+        continued = token.token == Token::Ellipsis;
+    }
+    if continued || !closers.is_empty() {
+        return true;
+    }
+    // Let the grammar distinguish block terminators from indexing with end,
+    // quoted keywords, comments and single-line blocks.
+    parse_with_options(input, options).is_err_and(|error| {
+        error.found_token.is_none()
+            && (error.message.starts_with("expected 'end'")
+                || error.message == "expected 'catch' after try")
+    })
+}
+
 /// Whether the complete text is one binding identifier in the selected
 /// source language. Whitespace, comments and additional tokens are not part
 /// of a portable workspace name.
