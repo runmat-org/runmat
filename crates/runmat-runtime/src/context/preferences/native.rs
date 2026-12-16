@@ -200,8 +200,11 @@ async fn observe_mutation(
 }
 
 impl RuntimePreferenceService for NativePreferenceService {
-    fn directory(&self, runtime: RuntimeContext, create: bool)
-        -> RuntimeServiceFuture<Result<Option<PathBuf>, PreferenceServiceError>> {
+    fn directory(
+        &self,
+        runtime: RuntimeContext,
+        create: bool,
+    ) -> RuntimeServiceFuture<Result<Option<PathBuf>, PreferenceServiceError>> {
         let path = self.store.directory().to_owned();
         let driver = self.driver.clone();
         Box::pin(async move {
@@ -211,11 +214,17 @@ impl RuntimePreferenceService for NativePreferenceService {
                 let directory = path.clone();
                 let work = BlockingWork::new(
                     move || std::fs::create_dir_all(directory),
-                    runtime.command_profiling().and_then(CommandProfilingReceipt::begin_deferred_work),
+                    runtime
+                        .command_profiling()
+                        .and_then(CommandProfilingReceipt::begin_deferred_work),
                 );
                 let task = driver.spawn_blocking(move || work.run());
-                budget.await_cancellable(task).await.map_err(cancelled)?
-                    .map_err(join_failed)?.map_err(PreferenceServiceError::Io)?;
+                budget
+                    .await_cancellable(task)
+                    .await
+                    .map_err(cancelled)?
+                    .map_err(join_failed)?
+                    .map_err(PreferenceServiceError::Io)?;
             }
             Ok(Some(path))
         })

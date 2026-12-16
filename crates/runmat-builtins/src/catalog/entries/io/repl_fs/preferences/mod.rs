@@ -3,8 +3,8 @@ mod prefdir;
 pub use prefdir::*;
 mod getpref;
 mod inference;
-mod secrets;
 mod ispref;
+mod secrets;
 mod setpref;
 mod settings;
 
