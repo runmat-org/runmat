@@ -15,6 +15,7 @@ mod junit;
 #[derive(Default)]
 struct MatlabRunOptions {
     coverage: Option<MatlabCoverageSelection>,
+    tap: Vec<runmat_runtime::builtins::testing::testrunner::TapFormat>,
     junit: Vec<runmat_runtime::builtins::testing::testrunner::JunitPluginSettings>,
     // An explicit suite runner may be silent or record no diagnostics.
     // Only an implicit runtests runner takes the default plugin settings.
@@ -71,7 +72,13 @@ pub(crate) fn services(
                     Err(error) => return Box::pin(async move { Err(error) }),
                 };
             let coverage = plugins.iter().find_map(coverage_plugin_selection);
+            let mut tap = Vec::new();
             let junit = match plugins.iter().try_fold(Vec::new(), |mut reports, plugin| {
+                if let Some(format) =
+                    runmat_runtime::builtins::testing::testrunner::tap_format(plugin)?
+                {
+                    tap.push(format);
+                }
                 if let Some(report) =
                     runmat_runtime::builtins::testing::testrunner::junit_plugin_settings(plugin)?
                 {
@@ -94,6 +101,7 @@ pub(crate) fn services(
                 MatlabRunOptions {
                     coverage,
                     junit,
+                    tap,
                     runner: Some(output),
                     exact_suite: Some(exact_suite),
                     suite_source_revisions,
@@ -337,6 +345,34 @@ async fn run_arguments(
     }
     let coverage = options.coverage.or(requested_coverage);
     junit::write_reports(report_targets, &run, &runtime).await?;
+    if !options.tap.is_empty() {
+        use runmat_runtime::builtins::testing::testrunner::TapFormat;
+        use runmat_test_runner::reporter::{Reporter, TapReporter};
+        let destination = caller
+            .as_ref()
+            .ok_or_else(|| runtime_error("RunMat:Testing:TapReport", "No caller console"))?;
+        let Some(runmat_test::event::TestEventPayload::RunFinished { result }) =
+            run.events.last().map(|event| &event.payload)
+        else {
+            return Err(runtime_error(
+                "RunMat:Testing:TapReport",
+                "No terminal test result",
+            ));
+        };
+        for format in options.tap {
+            let mut tap = match format {
+                TapFormat::Original => TapReporter::original_format(),
+                TapFormat::Version13 => TapReporter::default(),
+            };
+            let report = tap
+                .finish(result)
+                .map_err(|error| runtime_error("RunMat:Testing:TapReport", error.to_string()))?;
+            let text = std::str::from_utf8(&report.bytes)
+                .map_err(|error| runtime_error("RunMat:Testing:TapReport", error.to_string()))?;
+            destination
+                .record_process_console(runmat_runtime::console::ConsoleStream::Stdout, text)?;
+        }
+    }
     let value = result_value(
         &runtime,
         &run,

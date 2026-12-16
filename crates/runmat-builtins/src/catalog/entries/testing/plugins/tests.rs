@@ -44,6 +44,8 @@ fn base_plugin_is_a_scalar_host_object_without_arguments() {
         [
             "matlab.unittest.plugins.TestRunnerPlugin",
             "matlab.unittest.plugins.CodeCoveragePlugin.forFolder",
+            "matlab.unittest.plugins.TAPPlugin.producingOriginalFormat",
+            "matlab.unittest.plugins.TAPPlugin.producingVersion13",
             "matlab.unittest.plugins.XMLPlugin.producingJUnitFormat",
             "matlab.unittest.plugins.DiagnosticsRecordingPlugin",
         ]
