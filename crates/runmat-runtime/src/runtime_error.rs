@@ -342,6 +342,19 @@ pub fn replay_error_with_source(
         .build()
 }
 
+pub fn control_cancellation_error(identifier: &str, message: &str) -> RuntimeError {
+    let mut error = semantic_error_with_source(
+        identifier,
+        message,
+        crate::execution::ExecutionServiceError::Cancelled,
+    );
+    // Only the actual execution-control producer establishes this origin.
+    // A language failure retaining the same source must not be reclassified.
+    error.failure_origin = RuntimeFailureOrigin::ExecutionControlCancellation;
+    error.gpu_gather_retry = GpuGatherRetry::Never;
+    error
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

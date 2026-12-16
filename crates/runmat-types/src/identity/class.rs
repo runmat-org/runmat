@@ -505,6 +505,8 @@ pub mod standard {
     /// The mixin of custom layers that receive formatted dlarray inputs.
     pub const NNET_FORMATTABLE: StaticClassIdentity =
         StaticClassIdentity::new("nnet.layer.Formattable");
+    pub const UNIT_TEST_STOP_PLUGIN: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.plugins.StopOnFailuresPlugin");
     pub const UNIT_TEST_TAP_PLUGIN: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.TAPPlugin");
     pub const UNIT_TEST_XML_PLUGIN: StaticClassIdentity =

@@ -557,6 +557,12 @@ async fn finish_qualification(
         qualification == QualificationKind::AssumptionFailed,
     )
     .await;
+    // Aborting qualifications return an error and stop in the VM. A
+    // verification records its result and returns normally, so stop here.
+    let line = diagnostic
+        .source
+        .as_ref()
+        .map_or(0, |src| u64::from(src.span.start_line));
     let message = diagnostic.message.clone();
     let recorded = crate::testing::record_test_command(TestCommand::Qualify {
         qualification,
@@ -564,6 +570,15 @@ async fn finish_qualification(
     })
     .is_ok();
     if recorded && !qualification.aborts_test() {
+        if crate::context::legacy::active().is_some_and(|rt| rt.stops_on_test_failure()) {
+            use crate::debug_context::{request_debugger_input, DebuggerInput};
+            if matches!(request_debugger_input(line).await?, DebuggerInput::Quit) {
+                return Err(crate::runtime_error::control_cancellation_error(
+                    "ExecutionCancelled",
+                    "Execution cancelled by user",
+                ));
+            }
+        }
         return empty_value();
     }
     Err(build_runtime_error(message)

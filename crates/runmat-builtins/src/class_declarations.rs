@@ -249,6 +249,18 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             array_shape: None,
         });
     }
+    if identity.is(standard::UNIT_TEST_STOP_PLUGIN) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: Some(standard::UNIT_TEST_RUNNER_PLUGIN.owned().qualified_name()),
+            kind: ClassKind::Handle,
+            is_sealed: false,
+            is_abstract: false,
+            properties: Vec::new(),
+            methods: Vec::new(),
+            array_shape: None,
+        });
+    }
     if identity.is(standard::UNIT_TEST_TAP_PLUGIN) {
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),

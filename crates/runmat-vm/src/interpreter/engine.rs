@@ -142,19 +142,7 @@ pub(super) fn cancellation_error() -> RuntimeError {
     control_cancellation_error("ExecutionCancelled", "Execution cancelled by user")
 }
 
-fn control_cancellation_error(identifier: &str, message: &str) -> RuntimeError {
-    let mut error = runmat_runtime::runtime_error::semantic_error_with_source(
-        identifier,
-        message,
-        runmat_runtime::execution::ExecutionServiceError::Cancelled,
-    );
-    // Only the actual execution-control producer establishes this origin.
-    // A language failure retaining the same source must not be reclassified.
-    error.failure_origin =
-        runmat_runtime::runtime_error::RuntimeFailureOrigin::ExecutionControlCancellation;
-    error.gpu_gather_retry = runmat_runtime::runtime_error::GpuGatherRetry::Never;
-    error
-}
+use runmat_runtime::runtime_error::control_cancellation_error;
 
 pub fn note_pre_dispatch(
     interpreter_timing: &mut InterpreterTiming,

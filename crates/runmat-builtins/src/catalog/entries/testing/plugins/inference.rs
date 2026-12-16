@@ -209,19 +209,34 @@ pub(super) fn code_coverage_for_folder(
 }
 
 pub(super) fn tap_plugin(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    console_plugin(request, entry, runmat_types::standard::UNIT_TEST_TAP_PLUGIN)
+}
+pub(super) fn stop_plugin(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    console_plugin(
+        request,
+        entry,
+        runmat_types::standard::UNIT_TEST_STOP_PLUGIN,
+    )
+}
+fn console_plugin(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+    class: runmat_types::StaticClassIdentity,
+) -> CallInference {
     let diagnostics = if request.arguments.is_empty() {
         Vec::new()
     } else {
         vec![argument_error(
-            "RM-TESTING-TAP-PLUGIN-ARITY",
-            "Console TAP output accepts no arguments",
+            if class == runmat_types::standard::UNIT_TEST_TAP_PLUGIN {
+                "RM-TESTING-TAP-PLUGIN-ARITY"
+            } else {
+                "RM-TESTING-STOP-PLUGIN-ARITY"
+            },
+            "This plugin accepts no arguments",
             request.arguments.len(),
         )]
     };
-    let mut output = plugin(
-        runmat_types::standard::UNIT_TEST_TAP_PLUGIN,
-        BTreeMap::new(),
-    );
+    let mut output = plugin(class, BTreeMap::new());
     if let ValueKindFact::Object(object) = &mut output.kind {
         object.handle_semantics = Some(true);
     }

@@ -11274,6 +11274,8 @@ end
         &mut session,
         r#"
         reporter = testrunner("minimal");
+        debuggerRunner = testrunner("minimal");
+        debuggerRunner.addPlugin(matlab.unittest.plugins.StopOnFailuresPlugin());
         reporter.addPlugin(matlab.unittest.plugins.TAPPlugin.producingOriginalFormat());
         reporter.addPlugin(matlab.unittest.plugins.TAPPlugin.producingVersion13());
         outcome = reporter.run(suite);

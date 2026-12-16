@@ -219,6 +219,7 @@ impl RunMatSession {
             None,
             false,
             false,
+            false,
             None,
             None,
         )
@@ -233,6 +234,7 @@ impl RunMatSession {
         mut report_case: Option<&mut dyn FnMut(&TestResult)>,
         retain_exceptions: bool,
         record_passing: bool,
+        stop_on_failure: bool,
         local_artifacts: Option<runmat_runtime::testing::LocalTestArtifacts>,
         prebuilt_fixtures: Option<runmat_runtime::execution::RootedValue>,
     ) -> Result<CoreTestRun, TestDomainError> {
@@ -281,6 +283,7 @@ impl RunMatSession {
         if let Some(artifacts) = local_artifacts {
             executor.bind_local_artifacts(artifacts);
         }
+        executor.stop_on_failure = stop_on_failure;
         if record_passing {
             executor.enable_passing_diagnostics();
         }
@@ -531,6 +534,7 @@ mod tests {
             ),
             TestSelection::Filter(&TestSelector::default()),
             Some(&mut |result| reported.push((result.test_id.clone(), result.state))),
+            false,
             false,
             false,
             None,

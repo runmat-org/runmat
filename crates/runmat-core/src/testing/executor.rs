@@ -77,6 +77,7 @@ pub struct CoreTestExecutor<'a> {
     class_callbacks: Option<RetainedDiagnosticCallbacks>,
     class_scope: Option<FixtureScopeKey>,
     local_artifacts: Option<LocalTestArtifacts>,
+    pub(super) stop_on_failure: bool,
     record_passing: bool,
     shared_fixture_receivers: Rc<[RootedValue]>,
     selected_class: Option<Box<RetainedTestClassExecution>>,
@@ -103,6 +104,7 @@ impl<'a> CoreTestExecutor<'a> {
             class_callbacks: None,
             class_scope: None,
             local_artifacts: None,
+            stop_on_failure: false,
             record_passing: false,
             shared_fixture_receivers: Rc::default(),
             selected_class: None,
@@ -357,6 +359,9 @@ impl<'a> CoreTestExecutor<'a> {
             self.limits,
         );
         let handle = guard.handle();
+        if self.stop_on_failure {
+            handle.enable_failure_stops();
+        }
         if self.record_passing {
             handle.enable_passing_diagnostics();
         }
