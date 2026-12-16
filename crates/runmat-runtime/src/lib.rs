@@ -1171,7 +1171,14 @@ pub async fn call_super_constructor(
         } else {
             NumericScalar::F64(scalar.materialize_f64())
         };
-        let mut receiver = create_class_object_by_identity(class_identity).await?;
+        // An abstract intermediate constructor initializes the numeric
+        // payload of the concrete class that started the constructor chain.
+        let concrete = active_constructor_receiver_for(&class_identity)
+            .as_ref()
+            .and_then(constructor_receiver_class_name)
+            .cloned()
+            .unwrap_or(class_identity);
+        let mut receiver = create_class_object_by_identity(concrete).await?;
         if let Value::Object(obj) = &mut receiver {
             if obj.try_initialize_numeric_base(value) {
                 return crate::execution::RootedValue::new(receiver)
@@ -1360,6 +1367,8 @@ pub async fn call_super_constructor(
     }
     ctor_result.with_owned(|ctor_result| {
         let merged = match receiver {
+            Value::Object(receiver_obj) if matches!(&ctor_result, Value::Object(parent)
+                if parent.class_name() == receiver_obj.class_name() && parent.numeric_base().is_some()) => Ok(ctor_result),
             Value::Object(mut receiver_obj) => {
                 merge_parent_props_into_object(runtime, &mut receiver_obj, ctor_result, None)?;
                 Ok::<Value, RuntimeError>(Value::Object(receiver_obj))
