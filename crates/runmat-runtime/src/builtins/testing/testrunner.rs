@@ -716,7 +716,7 @@ fn select_runner_plugin(value: &Value) -> BuiltinResult<RunnerPluginRole> {
         if object.is_class(runmat_types::standard::UNIT_TEST_CODE_COVERAGE_PLUGIN)
             && object.selected_class().is_none()
             && matches!(
-                object.property("Folders"),
+                object.property("Folders").or_else(|| object.property("Files")),
                 Some(Value::StringArray(folders))
                     if !folders.data().is_empty()
                         && folders.data().iter().all(|name| name.as_str().is_some_and(|name| !name.is_empty()))
