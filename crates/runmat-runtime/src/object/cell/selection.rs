@@ -165,6 +165,11 @@ impl<'a> CellSelection<'a> {
     }
 
     pub(super) fn value_ref_at(&self, ordinal: usize) -> Result<&'a Value, RuntimeError> {
+        let linear = self.linear_at(ordinal)?;
+        Ok(&self.cell.data()[row_major_pos_from_linear(self.cell, linear)?])
+    }
+
+    pub(super) fn linear_at(&self, ordinal: usize) -> Result<usize, RuntimeError> {
         let linear = match self.indices {
             [value] if is_colon(value) => ordinal.checked_add(1).ok_or_else(index_size_error)?,
             [Value::Tensor(tensor)]
@@ -191,7 +196,7 @@ impl<'a> CellSelection<'a> {
                 })?
             }
         };
-        Ok(&self.cell.data()[row_major_pos_from_linear(self.cell, linear)?])
+        Ok(linear)
     }
 
     pub(super) fn collect(&self) -> Result<Vec<Value>, RuntimeError> {
