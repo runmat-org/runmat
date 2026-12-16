@@ -4144,6 +4144,9 @@ fn execute_path_request_rejects_instantiating_abstract_class() {
         tmp.path().join("A.m"),
         r#"
 classdef (Abstract) A
+methods (Abstract)
+    [first,second] = pair(obj,x)
+end
 end
 "#,
     )

@@ -4085,6 +4085,8 @@ fn builtin_function_handle_feval_executes() {
 fn anonymous_function_handle_feval_executes() {
     let bytecode = compile_source(
         "f = @(x) x + 1; y = feval(f, 4); g = f; h = @(x) x + 1;
+         count = @(x,varargin) x + numel(varargin);
+         assert(count(3)==3 && feval(count,3,8,9)==5);
          assert(isequal(f,g) && isequal(g,f) && ~isequal(f,h));
          assert(isequal(@sin,@sin) && ~isequal(@sin,@cos));",
     )

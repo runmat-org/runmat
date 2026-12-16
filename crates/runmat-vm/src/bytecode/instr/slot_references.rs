@@ -270,7 +270,8 @@ impl Instr {
                 specs,
                 out_count_slot,
                 ..
-            } | Instr::CallFunctionExpandMultiOutputUsingOutputSlot {
+            }
+            | Instr::CallFunctionExpandMultiOutputUsingOutputSlot {
                 specs,
                 out_count_slot,
                 ..

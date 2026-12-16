@@ -136,7 +136,7 @@ pub(super) fn plan(inputs: &Inputs, outputs: &[String], span: Span) -> Result<Pl
             if d.has_unsupported_trailing || matches!(block.kind, Kind::Unsupported(_)) {
                 return true;
             }
-            if !seen.insert((block.kind == Kind::Output, d.name.as_str().to_owned())) {
+            if !seen.insert((block.kind == Kind::Output, d.name.clone())) {
                 error = Some(
                     HirError::new(format!("duplicate declaration '{}'", d.name))
                         .with_identifier(super::IDENT_FUNCTION_ARGUMENT_VALIDATION_DUPLICATE)
@@ -221,10 +221,10 @@ pub(super) fn plan(inputs: &Inputs, outputs: &[String], span: Span) -> Result<Pl
         .iter()
         .any(|p| !p.name().is_some_and(|name| names.contains(name)))
     {
-        return Err(
-            HirError::new("repeating and named declarations must follow positional inputs")
-                .with_span(span),
-        );
+        return Err(HirError::new(
+            "repeating and named declarations must follow positional inputs",
+        )
+        .with_span(span));
     }
     plan.inputs.signature.truncate(at);
     plan.inputs.signature.push(Input::Named {
@@ -234,7 +234,7 @@ pub(super) fn plan(inputs: &Inputs, outputs: &[String], span: Span) -> Result<Pl
     let n = Nodes(span);
     let tail = n.id("varargin");
     let count = n.call("numel", vec![tail.clone()]);
-    let cursor = "__runmat_option_cursor";
+    let cursor = "__runmat$option_cursor";
     let pos = n.id(cursor);
     let mut supplied = count.clone();
     if !options.is_empty() {
@@ -262,7 +262,7 @@ pub(super) fn plan(inputs: &Inputs, outputs: &[String], span: Span) -> Result<Pl
                 span,
             });
         }
-        let last = "__runmat_positional_count";
+        let last = "__runmat$positional_count";
         plan.entry
             .push(n.assign(last, n.op(pos.clone(), Op::Sub, n.num(1))));
         supplied = n.id(last);
@@ -335,7 +335,7 @@ pub(super) fn plan(inputs: &Inputs, outputs: &[String], span: Span) -> Result<Pl
             Box::new(supplied.clone()),
             span,
         );
-        let iter = "__runmat_group_index";
+        let iter = "__runmat$group_index";
         let checks = node.checks(&d, node.cell(n.id(iter)), false);
         if !checks.is_empty() {
             plan.entry.push(S::For {
