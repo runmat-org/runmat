@@ -19,6 +19,7 @@ mod selected_source_owner;
 enum SourceSelection {
     Literal,
     BatchStatement,
+    CommandFile(Vec<String>),
     #[cfg(not(target_arch = "wasm32"))]
     CapturedProjectStartup,
 }
@@ -422,6 +423,17 @@ impl RunMatSession {
             .await
     }
 
+    /// Run the selected file as a command. A primary function receives each
+    /// positional argument as a character row, without interpreting its text.
+    pub async fn execute_file_command(
+        &mut self,
+        request: crate::abi::ExecutionRequest,
+        arguments: Vec<String>,
+    ) -> crate::abi::ExecutionResponse {
+        self.execute_request_selected(request, SourceSelection::CommandFile(arguments))
+            .await
+    }
+
     async fn execute_request_selected(
         &mut self,
         request: crate::abi::ExecutionRequest,
@@ -747,8 +759,26 @@ impl RunMatSession {
         let session = scope.session();
         let source_identity = session.active_source_identity.clone();
 
+        let arguments = if let SourceSelection::CommandFile(arguments) = selection {
+            named_function = batch_input::primary_function(
+                &resolved.text,
+                runmat_parser::ParserOptions::new(request.compatibility),
+            );
+            arguments
+        } else {
+            Vec::new()
+        };
         let result = match named_function {
-            Some(function) => session.run_batch_function(&resolved.text, function).await,
+            Some(function) => {
+                session
+                    .run_batch_function(&resolved.text, function, arguments)
+                    .await
+            }
+            None if !arguments.is_empty() => Err(RunError::Runtime(
+                build_runtime_error("Script files do not accept positional arguments")
+                    .with_identifier("RunMat:ScriptArguments")
+                    .build(),
+            )),
             None => session.run(&resolved.text, return_original_error).await,
         };
         drop(scope);

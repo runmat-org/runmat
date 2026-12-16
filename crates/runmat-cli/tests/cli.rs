@@ -393,6 +393,27 @@ fn batch_startup_runs_one_statement_without_interactive_input() {
         ),
     )
     .unwrap();
+    let direct = search_dir.join("direct.m");
+    fs::write(&direct, "function direct(varargin)\nassert(startup_private_helper()==17); disp(nargin); if nargin>0, assert(ischar(varargin{1})); disp(varargin{1}); end\nend\n").unwrap();
+    let direct_path = direct.to_str().unwrap();
+    let literal = "words 'with quotes'";
+    for (args, expected) in [
+        (vec!["--no-jit", direct_path], "0".to_owned()),
+        (
+            vec!["--no-jit", "run", direct_path, "--", literal],
+            format!("1\n{literal}"),
+        ),
+    ] {
+        let output = run_runmat(&args);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+    }
+    let script = search_dir.join("plain.m");
+    fs::write(&script, "disp('RAN_SCRIPT');").unwrap();
+    let rejected = run_runmat(&["--no-jit", script.to_str().unwrap(), "--", "input"]);
+    assert!(!rejected.status.success());
+    assert!(!String::from_utf8_lossy(&rejected.stdout).contains("RAN_SCRIPT"));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("RunMat:ScriptArguments"));
     let batch = |statement: &str| {
         run_runmat_with(&["--no-jit", "-batch", statement], |command| {
             command
