@@ -161,15 +161,15 @@ fn select_sources(
             name
         };
         let source = call.source.map_or(0, |source| source.0 as usize);
-        Some((source, name, bound_elsewhere))
+        Some((source, name, bound_elsewhere, Some(call.span.start)))
     });
     let literals = lowering
         .hir_index
         .class_literals
         .iter()
         .filter(|_| !owners_only)
-        .map(|(source, name)| (source.0 as usize, name.to_string(), false));
-    for (source, name, bound_elsewhere) in calls.chain(literals) {
+        .map(|(source, name)| (source.0 as usize, name.to_string(), false, None));
+    for (source, name, bound_elsewhere, call_start) in calls.chain(literals) {
         let Some(&Some(caller)) = sources.get(source) else {
             continue;
         };
@@ -204,19 +204,20 @@ fn select_sources(
             })
             .flatten();
         let prior_environment_change = mir.bodies.iter().any(|(function, body)| {
-            mir.functions.get(function).is_some_and(|metadata| {
-                metadata.source == call.source.unwrap_or(runmat_types::ProgramSourceId(0))
-            }) && body
-                .blocks
-                .iter()
-                .flat_map(|block| &block.statements)
-                .any(|statement| {
-                    statement.span.start < call.span.start
-                        && matches!(
-                            statement.kind,
-                            runmat_mir::MirStmtKind::EnvironmentEffect(_)
-                        )
-                })
+            mir.functions
+                .get(function)
+                .is_some_and(|metadata| metadata.source.0 as usize == source)
+                && body
+                    .blocks
+                    .iter()
+                    .flat_map(|block| &block.statements)
+                    .any(|statement| {
+                        call_start.is_some_and(|start| statement.span.start < start)
+                            && matches!(
+                                statement.kind,
+                                runmat_mir::MirStmtKind::EnvironmentEffect(_)
+                            )
+                    })
         });
         if prior_environment_change {
             continue;
