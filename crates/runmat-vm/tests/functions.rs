@@ -641,8 +641,8 @@ fn zero_requested_varargout_forwarding_still_executes_rhs_body() {
     let error = execute_source_result(
         r#"
         outer(5);
-        function varargout = outer(x)
-            [varargout{1:nargout}] = inner(x);
+        function varargout = outer(varargin)
+            [varargout{1:nargout}] = inner(varargin{:});
         end
         function varargout = inner(v)
             error('RunMat:ZeroOutputBodyReached', 'zero-output body was invoked');

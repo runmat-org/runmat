@@ -13,6 +13,10 @@ macro_rules! with_instruction_function_references {
                 function,
                 ..
             }
+            | crate::bytecode::Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot {
+                function,
+                ..
+            }
             | crate::bytecode::Instr::CallSemanticNestedFunctionExpandMultiOutput {
                 function,
                 ..
@@ -26,6 +30,7 @@ macro_rules! with_instruction_function_references {
             crate::bytecode::Instr::CallFunctionMulti { identity, .. }
             | crate::bytecode::Instr::CallAutomaticStatement { identity, .. }
             | crate::bytecode::Instr::CallFunctionMultiUsingOutputSlot { identity, .. }
+            | crate::bytecode::Instr::CallFunctionExpandMultiOutputUsingOutputSlot { identity, .. }
             | crate::bytecode::Instr::CallFunctionExpandMultiOutput { identity, .. }
             | crate::bytecode::Instr::CallWorkspaceFirstMulti { identity, .. }
             | crate::bytecode::Instr::CallWorkspaceFirstMultiUsingOutputSlot { identity, .. }

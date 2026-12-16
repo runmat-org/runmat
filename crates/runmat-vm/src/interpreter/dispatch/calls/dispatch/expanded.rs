@@ -363,13 +363,16 @@ pub(super) async fn dispatch(
                 DispatchDecision::FallThrough,
             )))
         }
-        Instr::CallFunctionExpandMultiOutput {
-            identity,
-            fallback_policy,
-            specs,
-            out_count,
-        } => {
+        Instr::CallFunctionExpandMultiOutput { identity, fallback_policy, specs, out_count: count }
+        | Instr::CallFunctionExpandMultiOutputUsingOutputSlot { identity, fallback_policy, specs, out_count_slot: count } => {
+            let dynamic = matches!(instr, Instr::CallFunctionExpandMultiOutputUsingOutputSlot { .. });
+            let out_count = if dynamic { requested_outputs_from_slot(vars, *count)? } else { *count };
+
             let selected_bound = match identity {
+                runmat_hir::CallableIdentity::BoundFunction(function) if dynamic => {
+                    calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
+                        .or_else(|| function_registry.static_binding(*function))
+                }
                 runmat_hir::CallableIdentity::BoundFunction(function)
                 | runmat_hir::CallableIdentity::AnonymousFunction(function)
                 | runmat_hir::CallableIdentity::ExternalFunction { function, .. } => {
@@ -393,7 +396,7 @@ pub(super) async fn dispatch(
                             identity: identity.clone(),
                             bound: selected_bound,
                             fallback_policy: *fallback_policy,
-                            out_count: *out_count,
+                            out_count,
                             source_id,
                             source_ref,
                             call_arg_spans: call_arg_spans.as_ref().cloned(),
@@ -404,7 +407,11 @@ pub(super) async fn dispatch(
                     )
                 })
                 .await??;
-            calls::publish_rooted_fixed_outputs(stack, sequence, out_count)?;
+            if dynamic {
+                sequence_register.stage_rooted_call_output_sequence(stack, sequence)?;
+            } else {
+                calls::publish_rooted_fixed_outputs(stack, sequence, out_count)?;
+            }
             Ok(Some(DispatchHandled::Generic(
                 DispatchDecision::FallThrough,
             )))
@@ -534,12 +541,11 @@ pub(super) async fn dispatch(
                 DispatchDecision::FallThrough,
             )))
         }
-        Instr::CallSemanticNestedFunctionExpandMultiOutput {
-            function,
-            capture_slots,
-            specs,
-            out_count,
-        } => {
+        Instr::CallSemanticNestedFunctionExpandMultiOutput { function, capture_slots, specs, out_count: count }
+        | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { function, capture_slots, specs, out_count_slot: count } => {
+            let dynamic = matches!(instr, Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { .. });
+            let out_count = if dynamic { requested_outputs_from_slot(vars, *count)? } else { *count };
+
             let args = build_user_function_expand_multi_args(
                 stack,
                 specs,
@@ -561,12 +567,12 @@ pub(super) async fn dispatch(
                 runmat_runtime::execution::RootedValues::new(call_args)
                     .map_err(|error| error.into_runtime_error())
             })??;
-            let _output_guard = runmat_runtime::output_context::push_output_count(*out_count);
+            let _output_guard = runmat_runtime::output_context::push_output_count(out_count);
             let (result, updated_captures) =
                 crate::interpreter::runner::invoke_semantic_function_value_with_capture_updates(
                     function.0,
                     call_args.values(),
-                    *out_count,
+                    out_count,
                     function_registry,
                     context.runtime.clone(),
                     context.process_driver.clone(),
@@ -585,7 +591,11 @@ pub(super) async fn dispatch(
                 }
                 Ok::<_, RuntimeError>(())
             })??;
-            calls::publish_rooted_fixed_outputs(stack, result, *out_count)?;
+            if dynamic {
+                sequence_register.stage_rooted_call_output_sequence(stack, result)?;
+            } else {
+                calls::publish_rooted_fixed_outputs(stack, result, out_count)?;
+            }
             Ok(Some(DispatchHandled::Generic(
                 DispatchDecision::FallThrough,
             )))

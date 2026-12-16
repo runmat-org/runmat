@@ -1010,6 +1010,18 @@ pub enum Instr {
         args: Vec<ArgumentSpec>,
         requested_outputs: usize,
     },
+    CallFunctionExpandMultiOutputUsingOutputSlot {
+        identity: CallableIdentity,
+        fallback_policy: CallableFallbackPolicy,
+        specs: Vec<ArgumentSpec>,
+        out_count_slot: usize,
+    },
+    CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot {
+        function: FunctionId,
+        capture_slots: Vec<usize>,
+        specs: Vec<ArgumentSpec>,
+        out_count_slot: usize,
+    },
 }
 
 #[cfg(feature = "native-accel")]
@@ -1390,7 +1402,7 @@ impl Instr {
                 let operands: usize = specs.iter().map(ArgumentSpec::stack_operand_count).sum();
                 effect(operands, *out_count)
             }
-            Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { specs, .. } => {
+            Instr::CallFunctionExpandMultiOutputUsingOutputSlot { specs, .. } | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { specs, .. } | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { specs, .. } => {
                 let operands: usize = specs.iter().map(ArgumentSpec::stack_operand_count).sum();
                 effect(operands, 0)
             }

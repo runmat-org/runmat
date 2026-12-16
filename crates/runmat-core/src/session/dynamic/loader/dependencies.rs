@@ -147,7 +147,9 @@ pub(super) async fn selected_constructor_dependencies(
             continue;
         }
         let bound = environment.source_evaluator.bind_dynamic_callable(
-            &admitted, runtime.clone(), &source_records,
+            &admitted,
+            runtime.clone(),
+            &source_records,
         )?;
         metadata_units.push(admitted);
         dependencies.push(

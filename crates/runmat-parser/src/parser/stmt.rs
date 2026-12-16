@@ -46,7 +46,13 @@ impl Parser {
             }
             Some(Token::Function) => self.parse_function(),
             Some(Token::Isolated | Token::Async)
-                if matches!(self.peek_token_at(1), Some(Token::Function | Token::Async | Token::Isolated)) => self.parse_function(),
+                if matches!(
+                    self.peek_token_at(1),
+                    Some(Token::Function | Token::Async | Token::Isolated)
+                ) =>
+            {
+                self.parse_function()
+            }
             Some(Token::LBracket) => {
                 if self.looks_like_multi_assign_lhs() {
                     self.try_parse_multi_assign()
@@ -499,9 +505,14 @@ impl Parser {
         let body = body?;
         // A standalone function file may terminate at EOF. Class methods
         // and nested functions always require explicit delimiters.
-        if !self.consume(&Token::End) && (self.peek_token().is_some()
-                || self.tokens[..header].iter().any(|t| !matches!(t.token, Token::Newline | Token::Comma | Token::Semicolon))
-                || body.iter().any(|stmt| matches!(stmt, Stmt::Function { .. })))
+        if !self.consume(&Token::End)
+            && (self.peek_token().is_some()
+                || self.tokens[..header]
+                    .iter()
+                    .any(|t| !matches!(t.token, Token::Newline | Token::Comma | Token::Semicolon))
+                || body
+                    .iter()
+                    .any(|stmt| matches!(stmt, Stmt::Function { .. })))
         {
             return Err(self.error("expected 'end'"));
         }

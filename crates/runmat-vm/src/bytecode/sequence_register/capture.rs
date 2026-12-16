@@ -108,12 +108,14 @@ fn captured_argument_specs(instruction: &Instr) -> Option<&[ArgumentSpec]> {
         | Instr::CallSemanticFunctionExpandMultiOutput(_, specs, _)
         | Instr::CallBuiltinExpandMultiOutput(_, specs, _)
         | Instr::CallBuiltinExpandMultiOutputUsingOutputSlot(_, specs, _)
-        | Instr::CallFunctionExpandMultiOutput { specs, .. }
+        | Instr::CallFunctionExpandMultiOutputUsingOutputSlot { specs, .. }
+            | Instr::CallFunctionExpandMultiOutput { specs, .. }
         | Instr::CallAutomaticStatement { specs, .. }
         | Instr::CallAuthoredFree { specs, .. }
         | Instr::CallWorkspaceFirstExpandMultiOutput { specs, .. }
         | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { specs, .. }
-        | Instr::CallSemanticNestedFunctionExpandMultiOutput { specs, .. }
+        | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { specs, .. }
+            | Instr::CallSemanticNestedFunctionExpandMultiOutput { specs, .. }
         | Instr::CallSuperConstructorExpandMultiOutput { specs, .. }
         | Instr::CallSuperMethodExpandMultiOutput { specs, .. }
         | Instr::CallMethodOrMemberIndexExpandMultiOutput { specs, .. }

@@ -21,10 +21,10 @@ pub(super) use retained_code::RetainedExecutableUnit;
 use retained_code::UnitAdmissionIdentity;
 #[path = "unit_admission/selected_interop.rs"]
 mod selected_interop;
-#[path = "unit_admission/static_import.rs"]
-mod static_import;
 #[path = "unit_admission/statement_site.rs"]
 mod statement_site;
+#[path = "unit_admission/static_import.rs"]
+mod static_import;
 pub use graph_codec::{
     selected_graph_callable_facts, selected_graph_callable_facts_for_owner, GraphCodecAdmission,
     SelectedGraphCallableFacts,
@@ -261,8 +261,10 @@ impl AdmittedExecutableUnit {
         let receipt = if unit.declares_interop || bundle.is_some() {
             SelectedUnitInteropReceipt::from_bundle(
                 bundle,
-                unit.canonical_v3().expect("bound admitted unit has canonical code"),
-                unit.selected_source_owner().expect("bound admitted unit has an owner"),
+                unit.canonical_v3()
+                    .expect("bound admitted unit has canonical code"),
+                unit.selected_source_owner()
+                    .expect("bound admitted unit has an owner"),
                 limits.unwrap_or_default(),
             )
             .map_err(ExecutableUnitAdmissionError::SourceBinding)?
@@ -281,14 +283,27 @@ impl AdmittedExecutableUnit {
         issue: impl FnOnce(
             Arc<[u8]>,
             &runmat_runtime::source_context::SelectedProgramSourceOwner,
-        ) -> Result<(runmat_execution::Digest, std::rc::Rc<SelectedUnitInteropReceipt>), String>,
+        ) -> Result<
+            (
+                runmat_execution::Digest,
+                std::rc::Rc<SelectedUnitInteropReceipt>,
+            ),
+            String,
+        >,
     ) -> Result<RuntimeBoundExecutableUnit, ExecutableUnitAdmissionError> {
         let mut unit = self.bind_sources(runtime, Some(records), false)?;
         let foreign = if unit.declares_interop {
-            Some(issue(
-                Arc::clone(unit.canonical_v3().expect("bound admitted unit has canonical code")),
-                unit.selected_source_owner().expect("bound admitted unit has an owner"),
-            ).map_err(ExecutableUnitAdmissionError::SourceBinding)?)
+            Some(
+                issue(
+                    Arc::clone(
+                        unit.canonical_v3()
+                            .expect("bound admitted unit has canonical code"),
+                    ),
+                    unit.selected_source_owner()
+                        .expect("bound admitted unit has an owner"),
+                )
+                .map_err(ExecutableUnitAdmissionError::SourceBinding)?,
+            )
         } else {
             None
         };
@@ -373,23 +388,23 @@ impl AdmittedExecutableUnit {
             }
         };
         Ok(RuntimeBoundExecutableUnit {
-                admission: Some(UnitAdmissionIdentity {
-                    revision: self.envelope.manifest.identity.program,
-                    interop: self.envelope.manifest.interop,
-                }),
-                canonical_v3: Some(self.canonical_v3),
-                staged_ordered_code,
-                selected_source_map: Some(self.source_map),
-                selected_source_owner: Some(source_owner),
-                bytecode: self.bytecode,
-                registry: self.registry,
-                layout: self.layout,
-                runtime,
-                entrypoint,
-                static_imports: self.static_imports,
-                linked_native_imports: self.linked_native_imports,
-                declares_interop: has_interop,
-            })
+            admission: Some(UnitAdmissionIdentity {
+                revision: self.envelope.manifest.identity.program,
+                interop: self.envelope.manifest.interop,
+            }),
+            canonical_v3: Some(self.canonical_v3),
+            staged_ordered_code,
+            selected_source_map: Some(self.source_map),
+            selected_source_owner: Some(source_owner),
+            bytecode: self.bytecode,
+            registry: self.registry,
+            layout: self.layout,
+            runtime,
+            entrypoint,
+            static_imports: self.static_imports,
+            linked_native_imports: self.linked_native_imports,
+            declares_interop: has_interop,
+        })
     }
 }
 
@@ -402,7 +417,10 @@ impl RuntimeBoundExecutableUnit {
 
     fn attach_selected_product(
         &mut self,
-        foreign: Option<(runmat_execution::Digest, std::rc::Rc<SelectedUnitInteropReceipt>)>,
+        foreign: Option<(
+            runmat_execution::Digest,
+            std::rc::Rc<SelectedUnitInteropReceipt>,
+        )>,
     ) -> Result<(), String> {
         let bytes = self
             .canonical_v3
@@ -426,7 +444,10 @@ impl RuntimeBoundExecutableUnit {
         } else {
             let (basis, receipt) = foreign.unzip();
             crate::SelectedExecutableProduct::admit_with_basis_and_receipt(
-                Arc::clone(bytes), owner.clone(), basis, receipt,
+                Arc::clone(bytes),
+                owner.clone(),
+                basis,
+                receipt,
             )?
         };
         let ids = self.registry.functions.keys().copied().collect::<Vec<_>>();

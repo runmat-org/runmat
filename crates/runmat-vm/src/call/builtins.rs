@@ -2623,7 +2623,7 @@ fn remap_instr_slots(instr: &mut Instr, slot_remap: &HashMap<usize, usize>) {
         | Instr::CallSemanticFunctionMultiUsingOutputSlot(_, _, slot) => {
             remap_slot(slot, slot_remap);
         }
-        Instr::CallFunctionMultiUsingOutputSlot { out_count_slot, .. } => {
+        Instr::CallFunctionExpandMultiOutputUsingOutputSlot { out_count_slot, .. } | Instr::CallFunctionMultiUsingOutputSlot { out_count_slot, .. } => {
             remap_slot(out_count_slot, slot_remap);
         }
         Instr::CallAuthoredFree {
@@ -2634,7 +2634,7 @@ fn remap_instr_slots(instr: &mut Instr, slot_remap: &HashMap<usize, usize>) {
         | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { out_count_slot, .. } => {
             remap_slot(out_count_slot, slot_remap);
         }
-        Instr::CallSemanticNestedFunctionMultiUsingOutputSlot {
+        Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { capture_slots, out_count_slot, .. } | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot {
             capture_slots,
             out_count_slot,
             ..

@@ -1439,12 +1439,14 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             | Instr::CallAutomaticStatement { .. }
             | Instr::CallAuthoredFree { .. }
             | Instr::CallFunctionMultiUsingOutputSlot { .. }
+            | Instr::CallFunctionExpandMultiOutputUsingOutputSlot { .. }
             | Instr::CallFunctionExpandMultiOutput { .. }
             | Instr::CallWorkspaceFirstMulti { .. }
             | Instr::CallWorkspaceFirstMultiUsingOutputSlot { .. }
             | Instr::CallWorkspaceFirstExpandMultiOutput { .. }
             | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { .. }
             | Instr::CallSemanticFunctionExpandMultiOutput(_, _, _)
+            | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { .. }
             | Instr::CallSemanticNestedFunctionExpandMultiOutput { .. }
             | Instr::CallBuiltinExpandMultiOutput(_, _, _)
             | Instr::CallBuiltinExpandMultiOutputUsingOutputSlot(_, _, _)

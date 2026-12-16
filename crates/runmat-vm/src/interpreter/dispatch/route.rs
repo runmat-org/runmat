@@ -88,11 +88,13 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::CallSemanticFunctionMultiUsingOutputSlot(..)
         | Instr::CallSemanticNestedFunctionMulti { .. }
         | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { .. }
-        | Instr::CallFunctionExpandMultiOutput { .. }
+        | Instr::CallFunctionExpandMultiOutputUsingOutputSlot { .. }
+            | Instr::CallFunctionExpandMultiOutput { .. }
         | Instr::CallWorkspaceFirstExpandMultiOutput { .. }
         | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { .. }
         | Instr::CallSemanticFunctionExpandMultiOutput(..)
-        | Instr::CallSemanticNestedFunctionExpandMultiOutput { .. }
+        | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { .. }
+            | Instr::CallSemanticNestedFunctionExpandMultiOutput { .. }
         | Instr::CallBuiltinExpandMultiOutput(..)
         | Instr::CallBuiltinExpandMultiOutputUsingOutputSlot(..)
         | Instr::CallSuperConstructorExpandMultiOutput { .. }
