@@ -377,6 +377,16 @@ fn check_class(value: &Value, classes: &[String], context: &Context) -> BuiltinR
             listed.push(name.as_str());
         }
     }
+    if crate::context::legacy::error_namespace().as_deref() == Some("MATLAB") {
+        return Err(context.error(
+            "invalidType",
+            format!(
+                "Expected {} to be one of these types:\n\n{}",
+                context.subject(),
+                listed.join(", ")
+            ),
+        ));
+    }
     let actual = crate::builtins::introspection::class_identity::class_name_for_value(value);
     Err(context.error(
         "invalidType",
@@ -625,11 +635,17 @@ fn check_attribute(
             if matches {
                 return Ok(());
             }
+            let matlab = crate::context::legacy::error_namespace().as_deref() == Some("MATLAB");
+            let mut wildcards = 'M'..='Z';
             let want: Vec<String> = expected
                 .iter()
                 .map(|d| {
                     if d.is_nan() {
-                        "N".to_string()
+                        if matlab {
+                            wildcards.next().unwrap_or('N').to_string()
+                        } else {
+                            "N".to_string()
+                        }
                     } else {
                         format_number(*d)
                     }
@@ -639,9 +655,14 @@ fn check_attribute(
             return Err(context.error(
                 "incorrectSize",
                 format!(
-                    "Expected {} to be of size {} when it is actually size {}.",
+                    "Expected {} to be of size {}{} {}.",
                     context.subject(),
                     format_dims(&want),
+                    if matlab {
+                        ", but it is of size"
+                    } else {
+                        " when it is actually size"
+                    },
                     format_dims(&have)
                 ),
             ));
