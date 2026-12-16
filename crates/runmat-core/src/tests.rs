@@ -1288,25 +1288,23 @@ fn execute_text_request_enforces_arguments_must_be_greater_than_and_less_than_va
 }
 
 #[test]
-fn execute_text_request_rejects_arguments_block_unknown_validator() {
+fn execute_text_request_arguments_block_runs_local_validator() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source = r#"
         function y = typed(x)
             arguments
-                x (1,1) double mustBeNope
+                x (1,1) double {checkPositive}
             end
             y = x * 2;
         end
-        r = typed(3);
+        function checkPositive(x)
+            if x<0, error('Test:Negative','negative'); end
+        end
+        assert(typed(3)==6);
+        id=''; try, typed(-1); catch e, id=e.identifier; end
+        assert(strcmp(id,'Test:Negative'));
     "#;
-    let err = execute_text_request(&mut session, source).expect_err("expected semantic failure");
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic error for unknown arguments validator");
-    };
-    assert_eq!(
-        err.identifier.as_deref(),
-        Some("RunMat:FunctionArgumentValidationUnknownValidator")
-    );
+    execute_text_request(&mut session, source).expect("argument declaration contract");
 }
 
 #[test]
@@ -1332,49 +1330,32 @@ fn execute_text_request_rejects_arguments_block_unsupported_trailing_syntax() {
 }
 
 #[test]
-fn execute_text_request_rejects_advanced_arguments_block_kinds() {
+fn execute_text_request_validates_repeating_and_output_arguments() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    let repeating_source = r#"
-        function y = typed(x, varargin)
+    let source = r#"
+        function y = typed(x,z)
             arguments (Repeating)
-                varargin double
+                x double
+                z double
             end
-            y = x;
-        end
-        r = typed(3, 4);
-    "#;
-    let err = execute_text_request(&mut session, repeating_source)
-        .expect_err("expected semantic failure for repeating arguments block");
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic error for repeating arguments block");
-    };
-    assert_eq!(
-        err.identifier.as_deref(),
-        Some("RunMat:FunctionArgumentValidationUnsupported")
-    );
-
-    let output_source = r#"
-        function y = typed(x)
             arguments (Output)
-                y double
+                y (1,1) double
             end
-            y = x;
+            y=numel(x);
+            if y>0, y=x{1}+z{1}; return; end
         end
-        r = typed(3);
+        assert(typed()==0);
+        assert(typed(3,4,5,6)==7);
+        id=''; try, typed(3); catch e, id=e.identifier; end
+        assert(strcmp(id,'RunMat:NotEnoughInputs'));
+        id=''; try, typed([1 2],4); catch e, id=e.identifier; end
+        assert(strcmp(id,'RunMat:OutputValidationSize'));
     "#;
-    let err = execute_text_request(&mut session, output_source)
-        .expect_err("expected semantic failure for output arguments block");
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic error for output arguments block");
-    };
-    assert_eq!(
-        err.identifier.as_deref(),
-        Some("RunMat:FunctionArgumentValidationUnsupported")
-    );
+    execute_text_request(&mut session, source).expect("argument declaration contract");
 }
 
 #[test]
-fn execute_text_request_rejects_arguments_block_name_value_declaration() {
+fn execute_text_request_arguments_block_binds_named_options() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source = r#"
         function y = typed(opts)
@@ -1383,17 +1364,12 @@ fn execute_text_request_rejects_arguments_block_name_value_declaration() {
             end
             y = opts.Name;
         end
-        r = typed(struct('Name', 3));
+        assert(typed()==1);
+        assert(typed(Name=3)==3);
+        id=''; try, typed(Other=2); catch e, id=e.identifier; end
+        assert(strcmp(id,'RunMat:UnknownOption'));
     "#;
-    let err = execute_text_request(&mut session, source)
-        .expect_err("expected semantic failure for unsupported name-value declaration");
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic error for unsupported name-value declaration");
-    };
-    assert_eq!(
-        err.identifier.as_deref(),
-        Some("RunMat:FunctionArgumentValidationUnsupported")
-    );
+    execute_text_request(&mut session, source).expect("argument declaration contract");
 }
 
 #[test]
@@ -1472,25 +1448,26 @@ fn execute_text_request_supports_arguments_signed_numeric_default_for_omitted_in
 }
 
 #[test]
-fn execute_text_request_rejects_arguments_default_non_literal_expression() {
+fn execute_text_request_evaluates_arguments_default_on_omission() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source = r#"
         function y = typed(x)
             arguments
-                x (1,1) double = sqrt(9)
+                x (1,1) double = nextValue()
             end
             y = x * 2;
         end
-        r = typed();
+        function v = nextValue()
+            persistent count
+            if isempty(count), count=0; end
+            count=count+1;
+            v=count;
+        end
+        assert(typed()==2);
+        assert(typed(9)==18);
+        assert(typed()==4);
     "#;
-    let err = execute_text_request(&mut session, source).expect_err("expected semantic failure");
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic error for non-literal arguments default");
-    };
-    assert_eq!(
-        err.identifier.as_deref(),
-        Some("RunMat:FunctionArgumentDefaultUnsupported")
-    );
+    execute_text_request(&mut session, source).expect("argument declaration contract");
 }
 
 #[test]
@@ -9180,7 +9157,7 @@ roots = ["."]
 }
 
 #[test]
-fn execute_path_request_rejects_package_function_with_advanced_arguments_block() {
+fn execute_path_request_executes_package_function_with_advanced_arguments_block() {
     let _guard = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     std::fs::create_dir_all(tmp.path().join("+pkg")).expect("create package dir");
@@ -9200,19 +9177,11 @@ roots = ["."]
         "function y = typed(x, varargin)\narguments (Repeating)\nvarargin double\nend\ny = x;\nend\n",
     )
     .expect("write package typed function");
-    std::fs::write(tmp.path().join("main.m"), "r = pkg.typed(3, 4);").expect("write main source");
+    std::fs::write(tmp.path().join("main.m"), "r = pkg.typed(3, 4); assert(r==3);").expect("write main source");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let _cwd = push_cwd(tmp.path());
-    let err = execute_path_request(&mut session, "main.m")
-        .expect_err("expected semantic failure for package advanced arguments block");
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic error for package advanced arguments block");
-    };
-    assert_eq!(
-        err.identifier.as_deref(),
-        Some("RunMat:FunctionArgumentValidationUnsupported")
-    );
+    execute_path_request(&mut session, "main.m").expect("package repeating arguments");
 }
 
 #[test]

@@ -549,7 +549,7 @@ impl Parser {
     pub(super) fn parse_function_argument_validation_decl(
         &mut self,
     ) -> Result<FunctionArgValidationDecl, SyntaxError> {
-        let name = self.expect_ident()?;
+        let name = self.parse_qualified_name_in_stmt()?;
         let mut size = None;
         if self.consume(&Token::LParen) {
             let rows = self.parse_function_argument_dim()?;
@@ -557,10 +557,14 @@ impl Parser {
                 return Err(self.error("expected ',' in arguments size spec"));
             }
             let cols = self.parse_function_argument_dim()?;
+            let mut trailing = Vec::new();
+            while self.consume(&Token::Comma) {
+                trailing.push(self.parse_function_argument_dim()?);
+            }
             if !self.consume(&Token::RParen) {
                 return Err(self.error("expected ')' after arguments size spec"));
             }
-            size = Some(FunctionArgSizeSpec { rows, cols });
+            size = Some(FunctionArgSizeSpec { rows, cols, trailing });
         }
 
         let mut class_name = None;
