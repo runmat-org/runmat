@@ -108,7 +108,7 @@ struct FrozenInitializerFrame {
 /// The innermost selector owns `end`, regardless of how its receiver is prepared.
 #[derive(Clone)]
 enum IndexEndContext {
-    Prepared(usize),
+    Prepared(usize, Vec<usize>),
     Contextual(usize),
     Subscript {
         component: usize,
@@ -1948,7 +1948,7 @@ impl Compiler {
                 MirIndexComponent::ContextualExpr(region) => {
                     let previous = self
                         .index_end_context
-                        .replace(IndexEndContext::Prepared(component_index));
+                        .replace(IndexEndContext::Prepared(component_index, Vec::new()));
                     let result = self.compile_mir_expression_region(region);
                     self.index_end_context = previous;
                     result?;
@@ -2747,10 +2747,23 @@ impl Compiler {
                 component,
                 region,
                 destination,
-                ..
+                path_step,
             } => {
                 let previous = self.index_end_context.take();
-                self.index_end_context = component.map(IndexEndContext::Prepared);
+                self.index_end_context = component.map(|position| {
+                    let mut slots = Vec::new();
+                    if let Some(MirPlace::Index(_, indexing)) = preparation.path_step(*path_step) {
+                        for prior in indexing.components.iter().take(position) {
+                            if let MirIndexComponent::Expansion(expansion) = prior {
+                                if let MirCallArg::CapturedSequence(sequence) = &expansion.argument
+                                {
+                                    slots.push(sequence.0);
+                                }
+                            }
+                        }
+                    }
+                    IndexEndContext::Prepared(position, slots)
+                });
                 let result = (|| -> Result<(), CompileError> {
                     self.compile_mir_expression_steps(&region.steps)?;
                     match (destination, &region.argument) {
@@ -3444,8 +3457,11 @@ impl Compiler {
                             }
                         });
                     }
-                    Some(IndexEndContext::Prepared(component)) => {
-                        self.emit(Instr::LoadPreparedIndexEnd { component });
+                    Some(IndexEndContext::Prepared(component, expansion_slots)) => {
+                        self.emit(Instr::LoadPreparedIndexEnd {
+                            component,
+                            expansion_slots,
+                        });
                     }
                     Some(IndexEndContext::Contextual(component)) => {
                         self.emit(Instr::LoadContextualIndexEnd { component });

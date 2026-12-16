@@ -46,14 +46,19 @@ pub(super) fn validate_sequence_capture_flow(instructions: &[Instr]) -> Result<(
                 return Err(format!("captured comma-separated sequence local {slot} is overwritten at instruction {pc} before consumption"));
             }
         }
-        if let Instr::LoadExpandedSubscriptEnd {
+        if let Instr::LoadPreparedIndexEnd {
+            component,
+            expansion_slots,
+        }
+        | Instr::LoadExpandedSubscriptEnd {
             component,
             expansion_slots,
             ..
         } = &instructions[pc]
         {
             if expansion_slots.len() > *component
-                || expansion_slots.is_empty()
+                || (expansion_slots.is_empty()
+                    && matches!(&instructions[pc], Instr::LoadExpandedSubscriptEnd { .. }))
                 || expansion_slots.iter().any(|slot| !outgoing.contains(slot))
                 || expansion_slots.iter().collect::<BTreeSet<_>>().len() != expansion_slots.len()
             {
@@ -187,10 +192,11 @@ fn captured_subscript_argument_slots(instruction: &Instr) -> impl Iterator<Item 
             crate::bytecode::BytecodeDottedInvokeArgument::Colon
             | crate::bytecode::BytecodeDottedInvokeArgument::Call(_) => None,
         });
-    let parentheses = steps
+    let indexed = steps
         .iter()
         .filter_map(|step| match step {
-            crate::bytecode::BytecodeSubscriptStep::Parentheses { selectors } => {
+            crate::bytecode::BytecodeSubscriptStep::Parentheses { selectors }
+            | crate::bytecode::BytecodeSubscriptStep::Braces { selectors } => {
                 Some(selectors.as_slice())
             }
             _ => None,
@@ -198,7 +204,8 @@ fn captured_subscript_argument_slots(instruction: &Instr) -> impl Iterator<Item 
         .flatten()
         .chain(
             match instruction {
-                Instr::PrepareParenthesesPathStep { selectors, .. } => selectors.as_slice(),
+                Instr::PrepareParenthesesPathStep { selectors, .. }
+                | Instr::PrepareBracesPathStep { selectors, .. } => selectors.as_slice(),
                 _ => &[],
             }
             .iter(),
@@ -209,7 +216,7 @@ fn captured_subscript_argument_slots(instruction: &Instr) -> impl Iterator<Item 
             ) => Some(*slot),
             _ => None,
         });
-    dotted.chain(parentheses)
+    dotted.chain(indexed)
 }
 
 #[cfg(test)]

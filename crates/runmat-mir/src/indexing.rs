@@ -375,7 +375,7 @@ fn validate_selector_regions(indexing: &MirIndexing) -> Result<(), MirSubscriptC
         .components
         .iter()
         .any(|component| matches!(component, MirIndexComponent::Expansion(_)));
-    if expanding && (indexing.kind != IndexKind::Paren || indexing.plan != MirIndexPlan::Slice) {
+    if expanding && indexing.plan == MirIndexPlan::Scalar {
         return Err(MirSubscriptChainError::InvalidReadContext);
     }
     // An end selector can count earlier expansions once their widths are known.
@@ -392,7 +392,7 @@ fn validate_selector_regions(indexing: &MirIndexing) -> Result<(), MirSubscriptC
     }
     if indexing.components.iter().any(|component| {
         matches!(component, MirIndexComponent::PreparedExpr(region) if region.validate().is_err())
-            || matches!(component, MirIndexComponent::Expansion(region) if indexing.kind != IndexKind::Paren || region.validate().is_err())
+            || matches!(component, MirIndexComponent::Expansion(region) if region.validate().is_err())
     }) {
         return Err(MirSubscriptChainError::InvalidPreparedRegion);
     }

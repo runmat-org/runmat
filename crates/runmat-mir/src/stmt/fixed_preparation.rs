@@ -168,7 +168,7 @@ impl MirFixedPreparation {
                 region
                     .validate_with_external_sequences(&external)
                     .map_err(str::to_owned)?;
-                if matches!(place, MirPlace::Index(_, indexing) if indexing.components.iter().any(|selector| matches!(selector, crate::MirIndexComponent::Expansion(_))))
+                if matches!((place,component), (MirPlace::Index(_, indexing), Some(index)) if indexing.components.iter().skip(*index+1).any(|selector| matches!(selector, crate::MirIndexComponent::Expansion(_))))
                     && region.contains_unscoped_end()
                 {
                     return Err("contextual end cannot share an index list with variable-width argument expansion".into());

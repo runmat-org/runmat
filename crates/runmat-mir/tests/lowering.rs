@@ -368,12 +368,10 @@ fn expanding_fixed_target_prepares_before_nested_rhs_and_retains_one_source_owne
         hostile.blocks[0].statements.insert(0, forged);
         assert!(hostile.validate_expression_regions().is_err());
     }
-    // Same-list outer End plus variable-width CSL is explicitly unsupported;
-    // the separate-index End/Await control above must remain valid.
+    // A later expansion cannot be measured without reordering selector evaluation.
     for source in [
-        "A=[1,2]; C={1}; A(C{:},end)=9;",
         "A=[1,2]; C={1}; A(end,C{:})=9;",
-        "A=[1,2]; C={1}; A(C{:},[1,end])=[];",
+        "A=[1,2]; C={1}; A([1,end],C{:})=[];",
     ] {
         let ast = runmat_parser::parse(source).expect("mixed selector syntax parses");
         let hir =

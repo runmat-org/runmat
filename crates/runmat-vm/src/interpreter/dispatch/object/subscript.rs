@@ -82,27 +82,11 @@ pub(super) async fn load_subscript_end(request: Request<'_>) -> Result<bool, Run
                 expansion_slots, ..
             } = instr
             {
-                let invalid = || {
-                    crate::interpreter::errors::mex(
-                        "RunMat:SubscriptPathState",
-                        "invalid selector expansion width",
-                    )
-                };
-                position = position
-                    .checked_sub(expansion_slots.len())
-                    .ok_or_else(invalid)?;
-                count = count
-                    .checked_sub(expansion_slots.len())
-                    .ok_or_else(invalid)?;
-                for slot in expansion_slots {
-                    let width = sequence_register
-                        .captures
-                        .get(slot)
-                        .ok_or_else(invalid)?
-                        .len;
-                    position = position.checked_add(width).ok_or_else(invalid)?;
-                    count = count.checked_add(width).ok_or_else(invalid)?;
-                }
+                (position, count) = sequence_register.expanded_selector_position(
+                    position,
+                    count,
+                    expansion_slots,
+                )?;
             }
             let value = runmat_runtime::object::protocol::resolve_subscript_end_in_context(
                 runtime,

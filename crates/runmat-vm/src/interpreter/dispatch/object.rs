@@ -361,7 +361,7 @@ async fn execute_subscript_path(
         }
         let path = ObjectSubscriptPath::from_storage(path.try_finish().map_err(|_| selector_layout_error())?)?;
         (root, Some(path), inputs)
-    } else if steps.iter().any(|step| matches!(step, Step::Parentheses { selectors }
+    } else if steps.iter().any(|step| matches!(step, Step::Parentheses { selectors } | Step::Braces {selectors}
         if selectors.iter().any(|selector| matches!(selector, crate::bytecode::BytecodeSubscriptSelector::Expansion(_))))) {
         if steps.iter().any(|step| matches!(step, Step::DottedInvoke { .. })) {
             return Err(crate::interpreter::errors::mex("RunMat:SubscriptPathState",

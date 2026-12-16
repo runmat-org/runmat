@@ -320,6 +320,32 @@ impl SequenceState {
         Ok(())
     }
 
+    pub(super) fn expanded_selector_position(
+        &self,
+        mut position: usize,
+        mut count: usize,
+        expansion_slots: &[usize],
+    ) -> Result<(usize, usize), RuntimeError> {
+        let invalid = || {
+            crate::interpreter::errors::mex(
+                "RunMat:SubscriptPathState",
+                "invalid selector expansion width",
+            )
+        };
+        position = position
+            .checked_sub(expansion_slots.len())
+            .ok_or_else(invalid)?;
+        count = count
+            .checked_sub(expansion_slots.len())
+            .ok_or_else(invalid)?;
+        for slot in expansion_slots {
+            let width = self.captures.get(slot).ok_or_else(invalid)?.len;
+            position = position.checked_add(width).ok_or_else(invalid)?;
+            count = count.checked_add(width).ok_or_else(invalid)?;
+        }
+        Ok((position, count))
+    }
+
     pub(super) fn index_selector_count(&self) -> Result<usize, RuntimeError> {
         self.prepared_index_component_count.ok_or_else(|| {
             crate::interpreter::errors::mex(
