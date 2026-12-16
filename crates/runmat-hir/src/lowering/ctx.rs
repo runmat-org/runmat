@@ -1236,6 +1236,14 @@ impl LoweringCtx {
     }
 
     fn lower_function(&mut self, spec: LowerFunctionSpec<'_>) -> Result<HirFunction, HirError> {
+        self.lower_function_with_entry(spec, Vec::new())
+    }
+
+    fn lower_function_with_entry(
+        &mut self,
+        spec: LowerFunctionSpec<'_>,
+        checks: Vec<AstStmt>,
+    ) -> Result<HirFunction, HirError> {
         let LowerFunctionSpec {
             id,
             name,
@@ -1248,7 +1256,8 @@ impl LoweringCtx {
             parent,
             enclosing_class,
         } = spec;
-        let plan = arguments::plan(inputs, outputs, span)?;
+        let mut plan = arguments::plan(inputs, outputs, span)?;
+        plan.entry.extend(checks);
         let inputs = &plan.inputs;
         let mut imports = body
             .iter()
@@ -1654,9 +1663,8 @@ impl LoweringCtx {
             ClassKind::Value
         };
 
-        let validated = arguments::property_setters(members, matches!(kind, ClassKind::Handle))?;
-        let members = validated.as_deref().unwrap_or(members);
-        for member in members {
+        let mut validated = arguments::property_setters(members, matches!(kind, ClassKind::Handle))?;
+        for member in members.iter().chain(&validated.implicit) {
             match member {
                 runmat_parser::ClassMember::Properties {
                     attributes, names, ..
@@ -1719,7 +1727,8 @@ impl LoweringCtx {
                         {
                             let function_id = self.take_function_id();
                             let qualified_method_name = format!("{name}.{method_name}");
-                            let function = self.lower_function(LowerFunctionSpec {
+                            let checks = validated.prologues.remove(method_name).unwrap_or_default();
+                            let function = self.lower_function_with_entry(LowerFunctionSpec {
                                 id: function_id,
                                 name: &qualified_method_name,
                                 inputs,
@@ -1736,7 +1745,7 @@ impl LoweringCtx {
                                 },
                                 parent: None,
                                 enclosing_class: Some(class_id),
-                            })?;
+                            }, checks)?;
                             self.assembly.functions.push(function);
                             if !method_names.insert(method_name.clone()) {
                                 return Err(HirError::new(format!(

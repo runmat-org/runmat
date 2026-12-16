@@ -353,13 +353,19 @@ pub(super) fn plan(inputs: &Inputs, outputs: &[String], span: Span) -> Result<Pl
     Ok(plan)
 }
 
+#[derive(Default)]
+pub(super) struct PropertySetters {
+    pub implicit: Vec<runmat_parser::ClassMember>,
+    pub prologues: std::collections::HashMap<String, Vec<S>>,
+}
+
 /// Run property checks inside the setter, before an authored setter can
 /// mutate its receiver. An implicit setter writes through the same backing
 /// slot as an explicit one, so failed validation never publishes a value.
 pub(super) fn property_setters(
     members: &[runmat_parser::ClassMember],
     handle: bool,
-) -> Result<Option<Vec<runmat_parser::ClassMember>>, HirError> {
+) -> Result<PropertySetters, HirError> {
     use runmat_parser::{Attr, ClassMember};
     let properties = members
         .iter()
@@ -369,20 +375,19 @@ pub(super) fn property_setters(
         })
         .flatten()
         .filter_map(|property| Some((property, property.validation.as_ref()?)));
-    let mut updated = None;
+    let mut updated = PropertySetters::default();
     for (property, declaration) in properties {
-        let members = updated.get_or_insert_with(|| members.to_vec());
         let span = property.span;
         let n = Nodes(span);
         let setter = format!("set.{}", property.name);
-        let existing = members.iter_mut().find_map(|member| {
+        let existing = members.iter().find_map(|member| {
             let ClassMember::Methods { body, .. } = member else {
                 return None;
             };
-            body.iter_mut()
+            body.iter()
                 .find(|stmt| matches!(stmt, S::Function {name, ..} if name == &setter))
         });
-        let input = if let Some(S::Function { inputs, .. }) = existing.as_deref() {
+        let input = if let Some(S::Function { inputs, .. }) = existing {
             inputs
                 .signature
                 .get(1)
@@ -405,9 +410,8 @@ pub(super) fn property_setters(
             ));
         }
         checks.extend(n.checks(declaration, n.id(input), false));
-        if let Some(S::Function { body, .. }) = existing {
-            checks.append(body);
-            *body = checks;
+        if existing.is_some() {
+            updated.prologues.insert(setter, checks);
         } else {
             checks.push(S::AssignLValue(
                 LValue::Member(Box::new(n.id("obj")), property.name.clone()),
@@ -415,7 +419,7 @@ pub(super) fn property_setters(
                 true,
                 span,
             ));
-            members.push(ClassMember::Methods {
+            updated.implicit.push(ClassMember::Methods {
                 attributes: vec![Attr {
                     name: "Hidden".into(),
                     value: None,
