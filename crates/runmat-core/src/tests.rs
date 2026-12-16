@@ -1480,6 +1480,16 @@ fn execute_text_request_supports_arguments_empty_array_default_for_omitted_input
             end
             y = isempty(x);
         end
+        function y = rowText(x)
+            arguments
+                x (1,:) string = []
+            end
+            assert(isstring(x));
+            y = size(x);
+        end
+        assert(isequal(rowText(),[1 0]));
+        assert(isequal(rowText([]),[1 0]));
+        assert(isequal(rowText('abc'),[1 1]));
         a = typed();
         b = typed(4);
     "#;
