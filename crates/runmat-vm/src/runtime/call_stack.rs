@@ -15,7 +15,7 @@ pub fn attach_call_frames(
     diagnostic_source: Option<runmat_runtime::CallFrameDiagnosticSource>,
     mut err: RuntimeError,
 ) -> RuntimeError {
-    if err.exception_stack_is_preserved()
+    if !err.permits_fallback_frame()
         || !err.context.call_frames.is_empty()
         || !err.context.call_stack.is_empty()
         || err.context.call_frames_elided != 0

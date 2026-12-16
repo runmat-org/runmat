@@ -203,6 +203,14 @@ impl ErrorContext {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FramePolicy {
+    Normal,
+    OmitThrowSite,
+    CallerOnly,
+    Preserve,
+}
+
 #[derive(Debug, Error)]
 #[error("{message}")]
 pub struct RuntimeError {
@@ -218,8 +226,7 @@ pub struct RuntimeError {
     debugger_stop_seen: bool,
     // A language rethrow keeps the original exception's trace while it
     // unwinds the current execution. It is not new transport metadata.
-    omit_throw_frame: bool,
-    preserve_exception_stack: bool,
+    frame_policy: FramePolicy,
     // Language-level causes belong to the exception value layer. Keep their
     // shared owner apart from miette/std::error provider sources.
     authored_exception_causes: Option<AuthoredExceptionCauseOwner>,
@@ -302,8 +309,7 @@ impl RuntimeError {
                 gpu_gather_retry: original.gpu_gather_retry,
                 failure_origin: original.failure_origin,
                 debugger_stop_seen: false,
-                omit_throw_frame: original.omit_throw_frame,
-                preserve_exception_stack: original.preserve_exception_stack,
+                frame_policy: original.frame_policy,
                 authored_exception_causes: original.authored_exception_causes.clone(),
                 // The source retains the original charge. These copied
                 // presentation fields require independent allocation authority.
@@ -322,8 +328,7 @@ impl RuntimeError {
             gpu_gather_retry: GpuGatherRetry::Legacy,
             failure_origin: RuntimeFailureOrigin::Unclassified,
             debugger_stop_seen: false,
-            omit_throw_frame: false,
-            preserve_exception_stack: false,
+            frame_policy: FramePolicy::Normal,
             authored_exception_causes: None,
             retained_diagnostic_allocation: None,
         }
@@ -355,21 +360,31 @@ impl RuntimeError {
     }
 
     pub fn omit_throw_frame(mut self) -> Self {
-        self.omit_throw_frame = true;
+        self.frame_policy = FramePolicy::OmitThrowSite;
         self
     }
 
     pub fn take_omitted_throw_frame(&mut self) -> bool {
-        std::mem::take(&mut self.omit_throw_frame)
+        if self.frame_policy != FramePolicy::OmitThrowSite {
+            return false;
+        }
+        self.frame_policy = FramePolicy::CallerOnly;
+        true
+    }
+
+    /// A fallback frame at the function boundary would restore the
+    /// instruction deliberately omitted by throwAsCaller.
+    pub fn permits_fallback_frame(&self) -> bool {
+        self.frame_policy == FramePolicy::Normal
     }
 
     pub fn preserve_exception_stack(mut self) -> Self {
-        self.preserve_exception_stack = true;
+        self.frame_policy = FramePolicy::Preserve;
         self
     }
 
     pub fn exception_stack_is_preserved(&self) -> bool {
-        self.preserve_exception_stack
+        self.frame_policy == FramePolicy::Preserve
     }
 
     pub fn authored_exception_causes(&self) -> Option<&AuthoredExceptionCauseOwner> {
