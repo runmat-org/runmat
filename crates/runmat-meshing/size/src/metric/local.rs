@@ -309,18 +309,35 @@ impl ResolvedMetricField {
         self.graded_in_order(constant, reach_length, order, point_m)
     }
 
-    /// Intersects `constant` with the admitted sources in `order`, nearest bounds first.
+    /// Intersects `constant` with the admitted sources in `order`, nearest bounds first (ties
+    /// in their order in `order`).
+    ///
+    /// The sources are drawn from a heap rather than sorted: a query near a field of repeated
+    /// features admits thousands of sources, and most are dominated once the nearest few have
+    /// tightened the metric. With a slope of at most one every source's graded size is at least
+    /// `slope` times its bound distance (see `lower_size`), so once `slope * distance` exceeds
+    /// the current reach every remaining source would be skipped, and the draw stops there.
     fn graded_in_order(
         &self,
         constant: MetricTensor3,
         mut reach_length: f64,
-        mut order: Vec<(f64, &LocalMetricSource)>,
+        order: Vec<(f64, &LocalMetricSource)>,
         point_m: [f64; 3],
     ) -> Result<MetricTensor3, MetricContractError> {
         let slope = self.request.maximum_grading_ratio - 1.0;
         let mut metric = constant;
-        order.sort_by(|left, right| left.0.total_cmp(&right.0));
-        for (lower_bound, source) in order {
+        let mut nearest = std::collections::BinaryHeap::from(
+            order
+                .iter()
+                .enumerate()
+                .map(|(position, (bound, _))| std::cmp::Reverse(NearestFirst(*bound, position)))
+                .collect::<Vec<_>>(),
+        );
+        while let Some(std::cmp::Reverse(NearestFirst(lower_bound, position))) = nearest.pop() {
+            if slope <= 1.0 && slope * lower_bound > reach_length {
+                break;
+            }
+            let source = order[position].1;
             if lower_size(source, slope, lower_bound) > reach_length {
                 continue;
             }
@@ -358,7 +375,34 @@ impl ResolvedMetricField {
     }
 }
 
-/// A lower bound on a source's graded size from the distance to its support's bounds.
+/// Heap key: a source's bound distance, then its position in the admitted order.
+#[derive(Clone, Copy)]
+struct NearestFirst(f64, usize);
+
+impl PartialEq for NearestFirst {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for NearestFirst {}
+
+impl PartialOrd for NearestFirst {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for NearestFirst {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.total_cmp(&other.0).then(self.1.cmp(&other.1))
+    }
+}
+
+/// A lower bound on a source's graded size from the distance to its support's bounds. With a
+/// slope of at most one it is at least `slope * distance`: an entity support gives
+/// `(1 - slope) c + slope d` beyond its length `c` and `c > d` within it, and a located support
+/// gives at least `(1 - slope) c + slope d` for its narrowest size `c`.
 fn lower_size(source: &LocalMetricSource, slope: f64, distance: f64) -> f64 {
     match source.support {
         SourceSupport::Entity(_) => {
