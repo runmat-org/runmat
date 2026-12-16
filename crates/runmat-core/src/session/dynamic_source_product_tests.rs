@@ -629,9 +629,10 @@ fn escaped_dynamic_private_callback_exports_after_source_session_closes() {
 fn ordinary_dynamic_function_preserves_unused_companion_parent_behavior() {
     let _serial = runmat_filesystem::provider_override_lock();
     let temporary = tempfile::TempDir::new().expect("source root");
+    // Keep the companion in the lexical dependency set without constructing it.
     std::fs::write(
         temporary.path().join("ordinary_math.m"),
-        "function y = ordinary_math(x)\ny = x + 1;\nif x < 0\ny = usejava('desktop');\nend\nend\n",
+        "function y = ordinary_math(x)\ny = x + 1;\nif x < 0\n unused = UnusedCompanion();\n y = usejava('desktop');\nend\nend\n",
     )
     .expect("ordinary function");
     std::fs::write(
