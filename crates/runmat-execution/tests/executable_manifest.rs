@@ -338,6 +338,31 @@ fn manifest_requires_each_component_once_with_matching_schema() {
     let mut wrong_schema = manifest();
     wrong_schema.components[0].schema_version += 1;
     assert!(wrong_schema.validate().is_err());
+
+    const LIMIT: u64 = 64 * 1024 * 1024;
+    let mut oversized = manifest();
+    oversized.components[0].encoded_length = LIMIT + 1;
+    assert!(matches!(
+        oversized.validate(),
+        Err(runmat_execution::ContractError::Limit {
+            field: "executable.components.encoded_length",
+            limit: LIMIT,
+        })
+    ));
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let payload = ExecutableComponentPayload::new(
+            ExecutableComponentKind::Bytecode,
+            vec![0; LIMIT as usize + 1],
+        );
+        assert!(matches!(
+            payload,
+            Err(runmat_execution::ContractError::Limit {
+                field: "executable.payloads.bytes",
+                limit: LIMIT,
+            })
+        ));
+    }
 }
 
 #[test]
