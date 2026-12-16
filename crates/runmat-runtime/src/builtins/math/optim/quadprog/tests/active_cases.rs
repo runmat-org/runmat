@@ -153,10 +153,10 @@ pub(super) fn check() {
         ],
     ))
     .unwrap();
-    let Value::Struct(fields) = opts.value() else {
+    let Value::Object(fields) = opts.value() else {
         panic!("typed options");
     };
-    assert!(matches!(fields.fields.get("MaxIter"),Some(Value::Tensor(t)) if t.is_empty()));
+    assert!(matches!(fields.property("MaxIter"),Some(Value::Tensor(t)) if t.is_empty()));
     let initial = block_on(crate::call_builtin_async_in_context(
         &runtime,
         "optimwarmstart",

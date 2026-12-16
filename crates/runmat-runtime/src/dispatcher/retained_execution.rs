@@ -34,6 +34,8 @@ pub(super) fn select<'a>(
         RetainedDispatchPolicy::Normal => resolved.dispatch_name(),
         RetainedDispatchPolicy::RegisteredOnly => resolved.canonical,
     };
+    let args =
+        crate::builtins::math::optim::optimoptions::solver_arguments(name, args, context.as_ref())?;
     let request = Request {
         _output_guard: crate::output_count::push_output_count(output_count)?,
         observation,

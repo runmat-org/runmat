@@ -150,16 +150,32 @@ impl OptionState {
             .unwrap_or(Solver::Generic);
         crate::execution::structure::construct_struct_from_fields_in_optional_context(
             runtime,
-            self.fields().map(|(key, value)| {
-                (
-                    match key {
-                        OptionKey::Solver => key.name(),
-                        OptionKey::Field(field) => field.name_for_solver(solver),
-                    },
-                    value,
-                )
-            }),
+            self.named_fields(solver),
         )
+    }
+
+    pub(super) fn finish_object(
+        &self,
+        runtime: Option<&crate::context::RuntimeContext>,
+        solver: Solver,
+    ) -> BuiltinResult<crate::execution::RootedValue> {
+        crate::execution::object::construct_object_from_borrowed_fields(
+            runtime,
+            super::options_class(solver),
+            self.named_fields(solver),
+        )
+    }
+
+    fn named_fields(&self, solver: Solver) -> impl Iterator<Item = (&'static str, &Value)> + Clone {
+        self.fields().map(|(key, value)| {
+            (
+                match key {
+                    OptionKey::Solver => key.name(),
+                    OptionKey::Field(field) => field.name_for_solver(solver),
+                },
+                value,
+            )
+        })
     }
 }
 

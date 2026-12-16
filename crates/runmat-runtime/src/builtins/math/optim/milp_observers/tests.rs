@@ -106,11 +106,13 @@ fn predefined_constructor_forms_validate_real_identity_without_accept_ignore() {
         1,
     ))
     .unwrap();
-    let Value::Struct(options) = prepared.value() else {
+    let Value::Object(options) = prepared.value() else {
         panic!("options");
     };
-    assert!(matches!(&options.fields["OutputFcn"],Value::String(v) if v=="savemilpsolutions"));
-    assert!(matches!(&options.fields["PlotFcn"],Value::String(v) if v=="optimplotmilp"));
+    assert!(
+        matches!(&options.properties()["OutputFcn"],Value::String(v) if v=="savemilpsolutions")
+    );
+    assert!(matches!(&options.properties()["PlotFcn"],Value::String(v) if v=="optimplotmilp"));
     let error = block_on(crate::call_builtin_async_with_outputs_in_context(
         &runtime,
         "optimoptions",

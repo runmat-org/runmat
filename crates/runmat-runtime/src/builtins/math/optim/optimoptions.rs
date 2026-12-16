@@ -1,4 +1,4 @@
-//! MATLAB-compatible `optimoptions` options struct builder.
+//! MATLAB-compatible `optimoptions` solver options.
 
 use runmat_builtins::{
     BuiltinErrorDescriptor, OptimAlgorithm, OptimDisplay, OptimOptionField, OptimSolver as Solver,
@@ -41,6 +41,106 @@ mod tolerance_pair;
 mod pattern;
 mod quadratic;
 use state::{OptionKey, OptionState};
+
+fn options_class(solver: Solver) -> &'static str {
+    match solver {
+        Solver::Coneprog => "optim.options.Coneprog",
+        Solver::Quadprog => "optim.options.Quadprog",
+        Solver::Lsqlin => "optim.options.Lsqlin",
+        Solver::Linprog => "optim.options.Linprog",
+        Solver::Intlinprog => "optim.options.Intlinprog",
+        Solver::Fminbnd => "optim.options.Fminbnd",
+        Solver::Fminunc => "optim.options.Fminunc",
+        Solver::Fmincon => "optim.options.Fmincon",
+        Solver::Fseminf => "optim.options.Fseminf",
+        Solver::Particleswarm => "optim.options.Particleswarm",
+        Solver::Ga => "optim.options.Ga",
+        Solver::Simulannealbnd => "optim.options.Simulannealbnd",
+        Solver::Surrogateopt => "optim.options.Surrogateopt",
+        Solver::Fminimax => "optim.options.Fminimax",
+        Solver::Fgoalattain => "optim.options.Fgoalattain",
+        Solver::Patternsearch => "optim.options.Patternsearch",
+        Solver::Fzero => "optim.options.Fzero",
+        Solver::Fsolve => "optim.options.Fsolve",
+        Solver::Lsqcurvefit => "optim.options.Lsqcurvefit",
+        Solver::Lsqnonlin => "optim.options.Lsqnonlin",
+        Solver::Generic => "optim.options.Generic",
+    }
+}
+
+// Solvers share a record parser with optimset. Project only built-in solver
+// options at the call boundary, retaining the original callback roots.
+pub(crate) fn solver_arguments(
+    name: &str,
+    args: crate::call::BuiltinArguments,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<crate::call::BuiltinArguments> {
+    if !matches!(
+        name,
+        "optimoptions"
+            | "optimwarmstart"
+            | "optimset"
+            | "solve"
+            | "setSolver"
+            | "coneprog"
+            | "quadprog"
+            | "lsqlin"
+            | "linprog"
+            | "intlinprog"
+            | "fminbnd"
+            | "fminunc"
+            | "fmincon"
+            | "fseminf"
+            | "particleswarm"
+            | "ga"
+            | "simulannealbnd"
+            | "surrogateopt"
+            | "fminimax"
+            | "fgoalattain"
+            | "patternsearch"
+            | "fzero"
+            | "fsolve"
+            | "lsqcurvefit"
+            | "lsqnonlin"
+    ) || !args.iter().any(is_options)
+    {
+        return Ok(args);
+    }
+    let count = args.len();
+    args.try_map_preserving_roots(count, runtime, |i, source| {
+        options_record(&source[i], runtime)
+    })
+}
+
+fn is_options(value: &Value) -> bool {
+    let Value::Object(object) = value else {
+        return false;
+    };
+    let identity = object.class_name().display_name();
+    identity
+        .strip_prefix("optim.options.")
+        .is_some_and(|suffix| {
+            suffix == "Generic"
+                || Solver::parse(suffix).is_some_and(|solver| options_class(solver) == identity)
+        })
+}
+
+pub(super) fn options_record(
+    value: &Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<Value> {
+    if let Value::Object(object) = value {
+        if is_options(value) {
+            let record =
+                crate::execution::structure::construct_struct_from_fields_in_optional_context(
+                    runtime,
+                    object.properties().iter(),
+                )?;
+            return Ok(record.value().clone());
+        }
+    }
+    Ok(value.clone())
+}
 
 pub(super) fn default_options_value(
     runtime: Option<&crate::context::RuntimeContext>,
@@ -214,7 +314,7 @@ async fn optimoptions_builtin(
     ) {
         tolerance_pair::normalize(runtime.as_ref(), solver, &mut options)?;
     }
-    options.finish(runtime.as_ref())
+    options.finish_object(runtime.as_ref(), solver)
 }
 
 fn callback_payload(value: &Value) -> bool {
@@ -581,9 +681,10 @@ mod tests {
     fn run_optimoptions(rest: Vec<Value>) -> BuiltinResult<Value> {
         let rest = crate::execution::RootedValues::new(rest)
             .map_err(|error| error.into_runtime_error())?;
-        let rooted = block_on(optimoptions_builtin(None, rest.into()))?;
-        // Normalized option output contains only scalar numeric/logical/text metadata.
-        Ok(rooted.value().clone())
+        let args = solver_arguments(NAME, rest.into(), None)?;
+        let rooted = block_on(optimoptions_builtin(None, args))?;
+        assert!(is_options(rooted.value()));
+        options_record(rooted.value(), None)
     }
 
     fn run_call_builtin(

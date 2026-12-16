@@ -464,9 +464,14 @@ fn optimoptions_long_evaluation_name_limits_lsqcurvefit_callbacks() {
     let admitted =
         block_on(runtime.scope(crate::call_builtin_async("optimoptions", &option_arguments)))
             .expect("long option name is admitted");
-    let options = admitted.value().clone();
+    assert!(matches!(admitted.value(), Value::Object(_)));
+    let options = crate::builtins::math::optim::optimoptions::options_record(
+        admitted.value(),
+        Some(&runtime),
+    )
+    .unwrap();
     let Value::Struct(fields) = &options else {
-        panic!("optimoptions must return a struct");
+        panic!("expected a solver record");
     };
     assert!(matches!(
         fields.fields.get("MaxFunEvals"),
