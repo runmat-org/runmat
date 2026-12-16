@@ -12,6 +12,7 @@ pub(super) async fn get_object_field(
     obj: &ObjectInstance,
     name: &str,
     receiver: Option<&runmat_value::HandleRef>,
+    frame: Option<&crate::object::protocol::ObjectAccessContext>,
 ) -> BuiltinResult<RootedValue> {
     if receiver.is_none() {
         if let Some(prepared) = crate::builtins::structs::core::field_path::native::prepare(
@@ -36,7 +37,7 @@ pub(super) async fn get_object_field(
                     &GETFIELD_ERROR_OBJECT_PROPERTY,
                 ));
             }
-            if !super::can_read(runtime, &projection, owner, &prop.get_access) {
+            if !super::can_read(frame, runtime, &projection, owner, &prop.get_access) {
                 return Err(private_access(format!(
                     "You cannot get the '{}' property of '{}' class.",
                     name,

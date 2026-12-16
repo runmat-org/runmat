@@ -46,6 +46,7 @@ pub(super) async fn getfield_in_scope(
             current.value().clone(),
             &step.name,
             enforce_public_builtin_extension,
+            None,
         )
         .await?;
         if let Some(index) = step.index {
@@ -116,8 +117,9 @@ pub(crate) async fn get_member_value_in_context(
     runtime: Option<&crate::context::RuntimeContext>,
     value: Value,
     name: &str,
+    frame: Option<&crate::object::protocol::ObjectAccessContext>,
 ) -> BuiltinResult<RootedValue> {
-    let work = object::get_field_value(runtime, value, name, false);
+    let work = object::get_field_value(runtime, value, name, false, frame);
     match runtime {
         Some(runtime) => runtime.scope(work).await,
         None => work.await,

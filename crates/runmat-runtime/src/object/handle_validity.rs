@@ -267,6 +267,7 @@ async fn dependent_property(
             Some(runtime),
             receiver,
             condition.name(),
+            None,
         )
     };
     let initial = read(receiver.clone()).await?;
