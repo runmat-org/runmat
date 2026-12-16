@@ -2322,7 +2322,7 @@ impl Compiler {
                         )
                         .with_identifier(IDENT_MIR_METHOD_CALL_CALLEE_INVALID));
                 }
-                MirCallee::Static(_) => return self.compile_mir_method_call(call, has_expansion),
+                MirCallee::Static(_) => return self.compile_mir_method_call(call, has_expansion, ResolvedCallOutputCount::Fixed(output_count)),
             }
         }
         if let Some(name) = call.workspace_first_name.as_ref() {
@@ -3831,7 +3831,7 @@ impl Compiler {
                         )
                         .with_identifier(IDENT_MIR_METHOD_CALL_CALLEE_INVALID));
                 }
-                MirCallee::Static(_) => return self.compile_mir_method_call(call, has_expansion),
+                MirCallee::Static(_) => return self.compile_mir_method_call(call, has_expansion, requested_outputs),
             }
         }
         if let Some(name) = call.workspace_first_name.as_ref() {
@@ -4428,6 +4428,7 @@ impl Compiler {
         &mut self,
         call: &MirCall,
         has_expansion: bool,
+        requested_outputs: ResolvedCallOutputCount,
     ) -> Result<(), CompileError> {
         let MirCallee::Static(identity) = &call.callee else {
             return Err(self
@@ -4460,12 +4461,18 @@ impl Compiler {
         for arg in &call.args {
             self.compile_mir_call_arg(arg)?;
         }
+        let output_count = match requested_outputs {
+            ResolvedCallOutputCount::Fixed(count) => count,
+            ResolvedCallOutputCount::FromSlot(out_count_slot) => {
+                let (specs, _) = self.mir_call_arg_specs(&call.args)?;
+                self.emit_call(Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot {
+                    identity, fallback_policy, specs, out_count_slot,
+                },call);
+                return Ok(());
+            }
+        };
         if has_expansion {
             let (specs, _) = self.mir_call_arg_specs(&call.args)?;
-            let output_count = self.resolved_call_output_count(call)?.require_fixed(
-                self,
-                "dynamic output count is not supported for expanded method/member calls",
-            )?;
             self.emit_call(
                 Instr::CallMethodOrMemberIndexExpandMultiOutput {
                     identity,
@@ -4478,10 +4485,6 @@ impl Compiler {
             return Ok(());
         }
         let argc = call.args.len().saturating_sub(1);
-        let output_count = self.resolved_call_output_count(call)?.require_fixed(
-            self,
-            "dynamic output count is not supported for method/member calls",
-        )?;
         self.emit_call(
             Instr::CallMethodOrMemberIndexMulti {
                 identity,

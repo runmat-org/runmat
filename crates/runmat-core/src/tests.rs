@@ -1,24 +1,36 @@
 use crate::*;
 #[cfg(not(target_arch = "wasm32"))]
-#[path = "tests/executable_roots.rs"]
-mod executable_roots;
+#[path = "tests/anonymous_text.rs"]
+mod anonymous_text;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/authored_class_values.rs"]
+mod authored_class_values;
+#[path = "tests/colon_growth.rs"]
+mod colon_growth;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/data_family_forms.rs"]
+mod data_family_forms;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/data_family_programs.rs"]
+mod data_family_programs;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/dbstop_forms.rs"]
+mod dbstop_forms;
 #[path = "tests/distributed_preview.rs"]
 mod distributed_preview;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/executable_roots.rs"]
+mod executable_roots;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/function_workspace_names.rs"]
+mod function_workspace_names;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/genetic_solver.rs"]
 mod genetic_solver;
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "tests/anonymous_text.rs"]
-mod anonymous_text;
-#[path = "tests/colon_growth.rs"]
-mod colon_growth;
 #[path = "tests/ignored_inputs.rs"]
 mod ignored_inputs;
 #[path = "tests/member_chain_indexing.rs"]
 mod member_chain_indexing;
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "tests/function_workspace_names.rs"]
-mod function_workspace_names;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_arity.rs"]
 mod native_arity;
@@ -29,18 +41,11 @@ mod native_audio;
 #[path = "tests/native_data_session.rs"]
 mod native_data_session;
 #[cfg(not(target_arch = "wasm32"))]
-#[path = "tests/native_mat_v73.rs"]
-mod native_mat_v73;
-#[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_deal.rs"]
 mod native_deal;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_debug_frames.rs"]
 mod native_debug_frames;
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "tests/dbstop_forms.rs"]
-mod dbstop_forms;
-mod product_settings;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_deep_learning.rs"]
 mod native_deep_learning;
@@ -50,6 +55,9 @@ mod native_definition_identity;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_diary.rs"]
 mod native_diary;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/native_mat_v73.rs"]
+mod native_mat_v73;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_matrix_solve.rs"]
 mod native_matrix_solve;
@@ -88,21 +96,13 @@ mod portable_entrypoint;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/private_product_attachment.rs"]
 mod private_product_attachment;
+mod product_settings;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/project_test_services.rs"]
 mod project_test_services;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/runtime_contract_transfers.rs"]
 mod runtime_contract_transfers;
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "tests/authored_class_values.rs"]
-mod authored_class_values;
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "tests/data_family_programs.rs"]
-mod data_family_programs;
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "tests/data_family_forms.rs"]
-mod data_family_forms;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/summary_forms.rs"]
 mod summary_forms;
@@ -9177,7 +9177,11 @@ roots = ["."]
         "function y = typed(x, varargin)\narguments (Repeating)\nvarargin double\nend\ny = x;\nend\n",
     )
     .expect("write package typed function");
-    std::fs::write(tmp.path().join("main.m"), "r = pkg.typed(3, 4); assert(r==3);").expect("write main source");
+    std::fs::write(
+        tmp.path().join("main.m"),
+        "r = pkg.typed(3, 4); assert(r==3);",
+    )
+    .expect("write main source");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let _cwd = push_cwd(tmp.path());

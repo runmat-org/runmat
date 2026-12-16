@@ -1777,6 +1777,7 @@ impl FunctionRegistry {
                 self.execution_stack_inner(*function, visiting)
             }
             Instr::CallMethodOrMemberIndexMulti { identity, .. }
+            | Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot { identity, .. }
             | Instr::CallMethodOrMemberIndexExpandMultiOutput { identity, .. } => identity
                 .display_name()
                 .and_then(|name| self.registered_member_or_method_execution_stack(&name, visiting))

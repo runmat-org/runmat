@@ -1397,6 +1397,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             | Instr::StoreSlice(_, _, _, _)
             | Instr::StoreSliceDelete(_, _, _, _)
             | Instr::CallMethodOrMemberIndexMulti { .. }
+            | Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot { .. }
             | Instr::CallMethodOrMemberIndexExpandMultiOutput { .. }
             | Instr::LoadMethod(_)
             | Instr::CreateFunctionHandle(_)

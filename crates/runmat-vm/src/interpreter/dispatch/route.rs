@@ -104,7 +104,8 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::CallFevalExpandMultiOutput(..)
         | Instr::CallFevalExpandMultiOutputUsingOutputSlot(..)
         | Instr::CallMethodOrMemberIndexMulti { .. }
-        | Instr::CallMethodOrMemberIndexExpandMultiOutput { .. } => Call,
+        | Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot { .. }
+            | Instr::CallMethodOrMemberIndexExpandMultiOutput { .. } => Call,
 
         Instr::Index(..)
         | Instr::IndexSlice(..)

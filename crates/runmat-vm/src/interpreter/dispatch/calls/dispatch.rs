@@ -78,7 +78,8 @@ pub(in crate::interpreter::dispatch) fn dispatch_call<'a>(
         Instr::CallAutomaticStatement { .. } => suspend_expanded(ctx),
         Instr::CallAuthoredFree { .. } => suspend_authored(ctx),
         Instr::CallMethodOrMemberIndexMulti { .. }
-        | Instr::CallMethodOrMemberIndexExpandMultiOutput { .. } => suspend_method(ctx),
+        | Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot { .. }
+            | Instr::CallMethodOrMemberIndexExpandMultiOutput { .. } => suspend_method(ctx),
         _ => unreachable!("call dispatcher received a non-call instruction"),
     }
 }

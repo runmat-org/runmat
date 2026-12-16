@@ -2623,7 +2623,7 @@ fn remap_instr_slots(instr: &mut Instr, slot_remap: &HashMap<usize, usize>) {
         | Instr::CallSemanticFunctionMultiUsingOutputSlot(_, _, slot) => {
             remap_slot(slot, slot_remap);
         }
-        Instr::CallFunctionExpandMultiOutputUsingOutputSlot { out_count_slot, .. }
+        Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot { out_count_slot, .. } | Instr::CallFunctionExpandMultiOutputUsingOutputSlot { out_count_slot, .. }
         | Instr::CallFunctionMultiUsingOutputSlot { out_count_slot, .. } => {
             remap_slot(out_count_slot, slot_remap);
         }
