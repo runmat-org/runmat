@@ -12,9 +12,12 @@ pub(super) struct Dependency {
 }
 struct Graph<'a, T: VolumeTopologyRead + ?Sized> {
     owner: &'a WorkingVolumeQuality,
-    created: &'a BTreeMap<u32, Entry>,
+    /// Raw lengths of the created cells.
+    created: &'a BTreeMap<u32, f64>,
     removed: &'a BTreeMap<u32, CellKey>,
     topology: &'a T,
+    /// Previous caps are an accepted grading (false while preparation seeds raw lengths).
+    graded: bool,
 }
 impl<T: VolumeTopologyRead + ?Sized> Graph<'_, T> {
     fn previous(&self, slot: u32) -> Option<&Entry> {
@@ -30,23 +33,38 @@ impl<T: VolumeTopologyRead + ?Sized> Graph<'_, T> {
     }
 }
 impl<T: VolumeTopologyRead + ?Sized> MetricCapGraph<u32> for Graph<'_, T> {
+    // The slot index holds the accepted owner's record at each slot, which is the previous
+    // graph's vertex there (a removed cell before the owner applies the change). An empty slot
+    // resolves through the cell map as before.
     fn previous_cap(&self, slot: u32) -> Option<f64> {
+        if let Some(record) = self.owner.slot_grading(slot) {
+            return Some(record.cap);
+        }
         self.previous(slot)
             .map(|entry| entry.grading.as_ref().unwrap().cap)
     }
     fn raw_length(&self, slot: u32) -> Result<Option<f64>, MetricContractError> {
-        if let Some(entry) = self.created.get(&slot) {
-            return Ok(Some(entry.grading.as_ref().unwrap().raw_length));
+        if let Some(raw_length) = self.created.get(&slot) {
+            return Ok(Some(*raw_length));
         }
         if self.removed.contains_key(&slot) {
             return Ok(None);
+        }
+        if let Some(record) = self.owner.slot_grading(slot) {
+            return Ok(Some(record.raw_length));
         }
         Ok(self
             .previous(slot)
             .map(|entry| entry.grading.as_ref().unwrap().raw_length))
     }
+    fn retained(&self, slot: u32) -> bool {
+        self.graded && !self.created.contains_key(&slot) && !self.removed.contains_key(&slot)
+    }
     fn neighbors(&self, slot: u32, previous: bool) -> Vec<u32> {
         if previous {
+            if let Some(record) = self.owner.slot_grading(slot) {
+                return record.neighbors().collect();
+            }
             self.previous(slot)
                 .into_iter()
                 .flat_map(|entry| {
@@ -112,6 +130,7 @@ impl PreparedLocalQuality<'_> {
                 created: &BTreeMap::new(),
                 removed: &BTreeMap::new(),
                 topology,
+                graded: false,
             },
             changed,
             || cancellation.is_cancelled(),
@@ -134,6 +153,7 @@ impl PreparedLocalQuality<'_> {
             }
             entry.grading.as_mut().unwrap().cap = cap;
         }
+        owner.reindex_grading();
         owner.reset_comparison();
         Ok(())
     }
@@ -170,14 +190,18 @@ impl PreparedLocalQuality<'_> {
                     .flatten(),
             );
         }
+        // Created cells are evaluated once, under their planned cap, below.
+        let mut pending = BTreeMap::new();
+        let mut created_raw = BTreeMap::new();
         for (position, &slot) in created.iter().enumerate() {
             checkpoint(position as u64, self.options(), cancellation)?;
-            let entry = self.evaluate(topology, slot)?;
+            let cell = self.prepare_cell(topology, slot)?;
             changed.insert(slot);
             changed.extend(topology.cell(slot).neighbors.into_iter().flatten());
-            let key = cell_key(entry.quality.node_identities);
+            let key = cell.key;
+            created_raw.insert(slot, cell.raw_length);
             if (owner.cells.contains_key(&key) && !removed.contains(&key))
-                || entries.insert(slot, entry).is_some()
+                || pending.insert(slot, cell).is_some()
             {
                 return Err(error(
                     DelaunayVolumeQualityErrorKind::InvalidQuality,
@@ -190,9 +214,10 @@ impl PreparedLocalQuality<'_> {
             self.request().maximum_grading_ratio,
             &Graph {
                 owner,
-                created: &entries,
+                created: &created_raw,
                 removed: &removed_slots,
                 topology,
+                graded: true,
             },
             changed.iter().copied(),
             || cancellation.is_cancelled(),
@@ -209,9 +234,37 @@ impl PreparedLocalQuality<'_> {
         // Its surrounding journal supplies atomic nested rollback with topology.
         for (position, (slot, cap)) in update.caps.into_iter().enumerate() {
             checkpoint(position as u64, self.options(), cancellation)?;
+            if let Some(cell) = pending.remove(&slot) {
+                let mut raw = cell.raw;
+                if cap < cell.raw_length {
+                    runmat_meshing_size::grading::apply_metric_grading_cap(&mut raw, cap)
+                        .map_err(metric_error)?;
+                }
+                let quality = self.evaluate_metric(topology, slot, cell.entities, raw)?;
+                entries.insert(
+                    slot,
+                    Entry {
+                        quality,
+                        geometry: cell.geometry,
+                        grading: Some(Dependency {
+                            slot,
+                            neighbors: topology.cell(slot).neighbors,
+                            raw_length: cell.raw_length,
+                            cap,
+                        }),
+                    },
+                );
+                continue;
+            }
             let mut entry = match entries.remove(&slot) {
                 Some(entry) => entry,
                 None => {
+                    if owner
+                        .slot_grading(slot)
+                        .is_some_and(|record| record.cap.to_bits() == cap.to_bits())
+                    {
+                        continue;
+                    }
                     let retained = &owner.cells[&topology.cell_key(slot)];
                     // A retained cell whose cap is unchanged keeps its quality: its stored
                     // quality is the evaluation of the same raw metric under the same cap. Only
@@ -240,16 +293,40 @@ impl PreparedLocalQuality<'_> {
             }
             entries.insert(slot, entry);
         }
+        // Every created cell is invalidated and so capped above; keep the raw cap otherwise.
+        for (slot, cell) in pending {
+            let quality = self.evaluate_metric(topology, slot, cell.entities, cell.raw)?;
+            entries.insert(
+                slot,
+                Entry {
+                    quality,
+                    geometry: cell.geometry,
+                    grading: Some(Dependency {
+                        slot,
+                        neighbors: topology.cell(slot).neighbors,
+                        raw_length: cell.raw_length,
+                        cap: cell.raw_length,
+                    }),
+                },
+            );
+        }
         // Edge endpoints may retain their cap but still need current adjacency.
         for slot in changed {
             if !topology.contains_cell(slot) || entries.contains_key(&slot) {
+                continue;
+            }
+            let neighbors = topology.cell(slot).neighbors;
+            // A retained slot's indexed record is that cell's; current adjacency needs no write.
+            if owner
+                .slot_grading(slot)
+                .is_some_and(|record| record.neighbor_array() == neighbors)
+            {
                 continue;
             }
             let key = topology.cell_key(slot);
             let Some(entry) = owner.cells.get(&key) else {
                 continue;
             };
-            let neighbors = topology.cell(slot).neighbors;
             if entry.grading.as_ref().unwrap().neighbors == neighbors {
                 continue;
             }

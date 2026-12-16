@@ -28,15 +28,23 @@ impl WorkingVolumeQuality {
             refinement,
             journals,
             baseline_originals,
+            new_all_boundary_violations: _,
             comparison_ready: _,
             repair_floor: _,
             last_scoped_update: _,
+            grading_slots,
             #[cfg(test)]
                 last_scoped_identical_writes: _,
         } = self;
         // Rankings, rollback originals and entry geometry cannot participate in
         // the next phase. Release them before topology and output validation.
-        drop((shape, refinement, journals, baseline_originals));
+        drop((
+            shape,
+            refinement,
+            journals,
+            baseline_originals,
+            grading_slots,
+        ));
         let mut tetrahedra = Vec::with_capacity(cells.len());
         for (index, entry) in cells.into_values().enumerate() {
             checkpoint(index as u64, options, cancellation)?;

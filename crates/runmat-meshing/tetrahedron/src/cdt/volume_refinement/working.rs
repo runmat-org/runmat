@@ -95,6 +95,8 @@ impl WorkingRefinement {
         let mut attempts = 0_u64;
         let mut rejected = 0_u64;
         let mut rejection_reasons = std::collections::BTreeMap::<&'static str, u64>::new();
+        // Planned rejections whose created cells are worse than every current cell.
+        let mut rejected_above_worst = 0_u64;
         let mut pass_constructed = false;
         let mut complete_pass = self.after.is_none();
         loop {
@@ -190,16 +192,25 @@ impl WorkingRefinement {
                     // unplanned candidate is applied below and decided as before.
                     #[cfg(test)]
                     let footprint = planned_decisions::footprint(&batch);
-                    let planned = batch
-                        .plan_prepared(&insertion, options, cancellation)
-                        .map(|progress| self.progress_policy.rejection(&progress, &parent));
+                    let plan = batch.plan_prepared(&insertion, options, cancellation);
                     #[cfg(test)]
-                    let planned = planned.filter(|_| planned_decisions::enabled());
+                    let plan = plan.filter(|_| planned_decisions::enabled());
+                    let planned = plan
+                        .as_ref()
+                        .map(|plan| self.progress_policy.rejection(&plan.progress, &parent));
                     #[cfg(test)]
                     planned_decisions::record(
                         planned,
                         footprint != planned_decisions::footprint(&batch),
                     );
+                    if let (Some(Some(_)), Some(plan)) = (planned, plan.as_ref()) {
+                        let worst = batch
+                            .quality()
+                            .worst(QualityObjective::Refinement)
+                            .map_or(0.0, |cell| cell.refinement_violation_ratio);
+                        rejected_above_worst +=
+                            u64::from(plan.progress.created_refinement_worst > worst);
+                    }
                     if let Some(Some(reason)) = planned {
                         #[cfg(test)]
                         planned_decisions::check_rejection(
@@ -218,7 +229,12 @@ impl WorkingRefinement {
                         continue;
                     }
                     let mut trial = batch.trial();
-                    if let Err(failure) = trial.insert_prepared(insertion, options, cancellation) {
+                    // An accepted plan's quality records are written as planned, not rebuilt.
+                    let inserted_trial = match plan {
+                        Some(plan) => trial.insert_planned(insertion, plan, options, cancellation),
+                        None => trial.insert_prepared(insertion, options, cancellation),
+                    };
+                    if let Err(failure) = inserted_trial {
                         if matches!(
                             failure.kind,
                             VolumeStateErrorKind::InvalidTopology
@@ -279,6 +295,7 @@ impl WorkingRefinement {
                     refinement_violations,
                     cells = state.quality().cell_count(),
                     candidate_evaluations = work.evaluations(),
+                    rejected_above_worst,
                     accepted_count = inserted.len(),
                     "local refinement batch admitted"
                 );

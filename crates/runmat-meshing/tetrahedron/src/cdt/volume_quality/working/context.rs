@@ -3,6 +3,15 @@
 use super::*;
 use runmat_meshing_size::metric::{ResolvedMetricEvaluation, ResolvedMetricField};
 
+/// A cell prepared for evaluation: its key, metric entities, raw metric and geometry key.
+pub(super) struct PendingCell {
+    pub(super) key: CellKey,
+    pub(super) entities: Vec<PersistentEntityId>,
+    pub(super) raw: ResolvedMetricEvaluation,
+    pub(super) raw_length: f64,
+    pub(super) geometry: [[u64; 3]; 4],
+}
+
 pub(in crate::cdt) struct PreparedLocalQuality<'a> {
     request: &'a MetricFieldRequest,
     #[cfg(test)]
@@ -100,6 +109,28 @@ impl<'a> PreparedLocalQuality<'a> {
         topology: &(impl VolumeTopologyRead + ?Sized),
         index: u32,
     ) -> Result<Entry, DelaunayVolumeQualityError> {
+        let pending = self.prepare_cell(topology, index)?;
+        let quality = self.evaluate_metric(topology, index, pending.entities, pending.raw)?;
+        let grading = self.metric.is_none().then_some(super::grading::Dependency {
+            slot: index,
+            neighbors: topology.cell(index).neighbors,
+            raw_length: pending.raw_length,
+            cap: pending.raw_length,
+        });
+        Ok(Entry {
+            quality,
+            geometry: pending.geometry,
+            grading,
+        })
+    }
+
+    /// A cell's raw metric and identity, everything [`Self::evaluate`] reads before the shape
+    /// evaluation. Scoped grading evaluates a created cell once, under its final cap.
+    pub(super) fn prepare_cell(
+        &self,
+        topology: &(impl VolumeTopologyRead + ?Sized),
+        index: u32,
+    ) -> Result<PendingCell, DelaunayVolumeQualityError> {
         #[cfg(test)]
         self.cell_evaluations
             .set(self.cell_evaluations.get().saturating_add(1));
@@ -115,28 +146,23 @@ impl<'a> PreparedLocalQuality<'a> {
         let identities = nodes.map(|node| node.identity);
         let context = crate::cdt::volume_provenance::derive_metric_context_for_corners(
             identities,
-            region_id.clone(),
+            region_id,
             self.provenance,
         );
-        let metric = self.resolve_raw(&context.incident_entity_ids)?;
-        let raw_length = metric
+        let raw = self.resolve_raw(&context.incident_entity_ids)?;
+        let raw_length = raw
             .metric
             .conservative_minimum_length_m()
             .map_err(metric_error)?;
-        let quality = self.evaluate_metric(topology, index, context.incident_entity_ids, metric)?;
         let mut geometry =
             nodes.map(|node| node.coordinates_m.canonical_value().map(ordered_float_key));
         geometry.sort_unstable();
-        let grading = self.metric.is_none().then_some(super::grading::Dependency {
-            slot: index,
-            neighbors: cell.neighbors,
+        Ok(PendingCell {
+            key: cell_key(identities),
+            entities: context.incident_entity_ids,
+            raw,
             raw_length,
-            cap: raw_length,
-        });
-        Ok(Entry {
-            quality,
             geometry,
-            grading,
         })
     }
 
