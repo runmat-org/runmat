@@ -46,6 +46,13 @@ pub(super) fn validate_sequence_capture_flow(instructions: &[Instr]) -> Result<(
                 return Err(format!("captured comma-separated sequence local {slot} is overwritten at instruction {pc} before consumption"));
             }
         }
+        if let Instr::LoadExpandedSubscriptEnd {component, expansion_slots, ..} = &instructions[pc] {
+            if expansion_slots.len() > *component || expansion_slots.is_empty()
+                || expansion_slots.iter().any(|slot| !outgoing.contains(slot))
+                || expansion_slots.iter().collect::<BTreeSet<_>>().len() != expansion_slots.len() {
+                return Err(format!("invalid expanded end selector captures at instruction {pc}"));
+            }
+        }
         let mut consumed = BTreeSet::new();
         if let Some(specs) = captured_argument_specs(&instructions[pc]) {
             for slot in specs.iter().filter_map(|spec| match spec {
@@ -109,13 +116,13 @@ fn captured_argument_specs(instruction: &Instr) -> Option<&[ArgumentSpec]> {
         | Instr::CallBuiltinExpandMultiOutput(_, specs, _)
         | Instr::CallBuiltinExpandMultiOutputUsingOutputSlot(_, specs, _)
         | Instr::CallFunctionExpandMultiOutputUsingOutputSlot { specs, .. }
-            | Instr::CallFunctionExpandMultiOutput { specs, .. }
+        | Instr::CallFunctionExpandMultiOutput { specs, .. }
         | Instr::CallAutomaticStatement { specs, .. }
         | Instr::CallAuthoredFree { specs, .. }
         | Instr::CallWorkspaceFirstExpandMultiOutput { specs, .. }
         | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { specs, .. }
         | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { specs, .. }
-            | Instr::CallSemanticNestedFunctionExpandMultiOutput { specs, .. }
+        | Instr::CallSemanticNestedFunctionExpandMultiOutput { specs, .. }
         | Instr::CallSuperConstructorExpandMultiOutput { specs, .. }
         | Instr::CallSuperMethodExpandMultiOutput { specs, .. }
         | Instr::CallMethodOrMemberIndexExpandMultiOutput { specs, .. }

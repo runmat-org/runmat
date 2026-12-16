@@ -412,25 +412,7 @@ impl SequenceState {
             })
     }
 
-    pub(super) fn pop_subscript_receiver(
-        &mut self,
-    ) -> Result<
-        (
-            runmat_runtime::object::protocol::PreparedSubscriptReceiver,
-            usize,
-            usize,
-        ),
-        RuntimeError,
-    > {
-        self.subscript_receivers.pop().ok_or_else(|| {
-            crate::interpreter::errors::mex(
-                "RunMat:SubscriptPathState",
-                "contextual subscript receiver was already consumed",
-            )
-        })
-    }
-
-    pub(super) fn finish_dotted_invoke_receiver(
+    pub(super) fn finish_subscript_receiver(
         &mut self,
         stack: &mut crate::interpreter::stack::InterpreterStack,
         prefix_operand_count: usize,
@@ -440,7 +422,7 @@ impl SequenceState {
             self.subscript_receivers.last().ok_or_else(|| {
                 crate::interpreter::errors::mex(
                     "RunMat:SubscriptPathState",
-                    "dotted invocation has no prepared receiver",
+                    "subscript has no prepared receiver",
                 )
             })?;
         let (prepared, prefix_start, receiver_index) =
@@ -460,7 +442,7 @@ impl SequenceState {
         {
             return Err(crate::interpreter::errors::mex(
                 "RunMat:SubscriptPathState",
-                "dotted invocation receiver or arguments moved during preparation",
+                "subscript receiver or arguments moved during preparation",
             ));
         }
         let removed = receiver_index - prefix_start;

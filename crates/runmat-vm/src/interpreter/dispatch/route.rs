@@ -89,12 +89,12 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::CallSemanticNestedFunctionMulti { .. }
         | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { .. }
         | Instr::CallFunctionExpandMultiOutputUsingOutputSlot { .. }
-            | Instr::CallFunctionExpandMultiOutput { .. }
+        | Instr::CallFunctionExpandMultiOutput { .. }
         | Instr::CallWorkspaceFirstExpandMultiOutput { .. }
         | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { .. }
         | Instr::CallSemanticFunctionExpandMultiOutput(..)
         | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { .. }
-            | Instr::CallSemanticNestedFunctionExpandMultiOutput { .. }
+        | Instr::CallSemanticNestedFunctionExpandMultiOutput { .. }
         | Instr::CallBuiltinExpandMultiOutput(..)
         | Instr::CallBuiltinExpandMultiOutputUsingOutputSlot(..)
         | Instr::CallSuperConstructorExpandMultiOutput { .. }
@@ -137,7 +137,7 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::ReadSubscriptPath { .. }
         | Instr::CaptureSubscriptPath { .. }
         | Instr::BeginSubscriptEndReceiver { .. }
-        | Instr::LoadSubscriptEnd { .. }
+        | Instr::LoadSubscriptEnd { .. } | Instr::LoadExpandedSubscriptEnd { .. }
         | Instr::FinishSubscriptEndReceiver { .. }
         | Instr::FinishDottedInvokeReceiver { .. }
         | Instr::StoreMemberSequence(..)

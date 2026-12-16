@@ -128,7 +128,7 @@ macro_rules! with_instruction_function_references {
             | crate::bytecode::Instr::CaptureCellContentsSequence { .. }
             | crate::bytecode::Instr::CaptureReturnedOutputsSequence { .. }
             | crate::bytecode::Instr::MoveCapturedSequence { .. }
-            | crate::bytecode::Instr::LoadSubscriptEnd { .. }
+            | crate::bytecode::Instr::LoadSubscriptEnd { .. } | crate::bytecode::Instr::LoadExpandedSubscriptEnd { .. }
             | crate::bytecode::Instr::FinishSubscriptEndReceiver { .. }
             | crate::bytecode::Instr::FinishDottedInvokeReceiver { .. }
             | crate::bytecode::Instr::BeginOutputAssignment { .. }

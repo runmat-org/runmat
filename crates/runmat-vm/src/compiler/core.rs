@@ -106,13 +106,14 @@ struct FrozenInitializerFrame {
 }
 
 /// The innermost selector owns `end`, regardless of how its receiver is prepared.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum IndexEndContext {
     Prepared(usize),
     Contextual(usize),
     Subscript {
         component: usize,
         component_count: usize,
+        expansion_slots: Vec<usize>,
     },
 }
 
@@ -2732,7 +2733,7 @@ impl Compiler {
                 destination,
                 ..
             } => {
-                let previous = self.index_end_context;
+                let previous = self.index_end_context.take();
                 self.index_end_context = component.map(IndexEndContext::Prepared);
                 let result = (|| -> Result<(), CompileError> {
                     self.compile_mir_expression_steps(&region.steps)?;
@@ -3402,14 +3403,15 @@ impl Compiler {
                 Ok(())
             }
             MirRvalue::End => {
-                match self.index_end_context {
+                match self.index_end_context.clone() {
                     Some(IndexEndContext::Subscript {
                         component,
-                        component_count,
+                        component_count, expansion_slots,
                     }) => {
-                        self.emit(Instr::LoadSubscriptEnd {
-                            component,
-                            component_count,
+                        self.emit(if expansion_slots.is_empty() {
+                            Instr::LoadSubscriptEnd { component, component_count }
+                        } else {
+                            Instr::LoadExpandedSubscriptEnd { component, component_count, expansion_slots }
                         });
                     }
                     Some(IndexEndContext::Prepared(component)) => {
@@ -3910,10 +3912,24 @@ impl Compiler {
                 };
                 if has_expansion {
                     let instruction = match requested_outputs {
-                    ResolvedCallOutputCount::Fixed(out_count) => Instr::CallFunctionExpandMultiOutput { identity, fallback_policy: call.fallback_policy, specs, out_count },
-                    ResolvedCallOutputCount::FromSlot(out_count_slot) => Instr::CallFunctionExpandMultiOutputUsingOutputSlot { identity, fallback_policy: call.fallback_policy, specs, out_count_slot },
-                };
-                self.emit_call(instruction, call);
+                        ResolvedCallOutputCount::Fixed(out_count) => {
+                            Instr::CallFunctionExpandMultiOutput {
+                                identity,
+                                fallback_policy: call.fallback_policy,
+                                specs,
+                                out_count,
+                            }
+                        }
+                        ResolvedCallOutputCount::FromSlot(out_count_slot) => {
+                            Instr::CallFunctionExpandMultiOutputUsingOutputSlot {
+                                identity,
+                                fallback_policy: call.fallback_policy,
+                                specs,
+                                out_count_slot,
+                            }
+                        }
+                    };
+                    self.emit_call(instruction, call);
                 } else {
                     match requested_outputs {
                         ResolvedCallOutputCount::Fixed(out_count) => {
@@ -3959,10 +3975,24 @@ impl Compiler {
                     }
                     if has_expansion {
                         let instruction = match requested_outputs {
-                    ResolvedCallOutputCount::Fixed(out_count) => Instr::CallSemanticNestedFunctionExpandMultiOutput { function: *function, capture_slots, specs, out_count },
-                    ResolvedCallOutputCount::FromSlot(out_count_slot) => Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { function: *function, capture_slots, specs, out_count_slot },
-                };
-                self.emit_call(instruction, call);
+                            ResolvedCallOutputCount::Fixed(out_count) => {
+                                Instr::CallSemanticNestedFunctionExpandMultiOutput {
+                                    function: *function,
+                                    capture_slots,
+                                    specs,
+                                    out_count,
+                                }
+                            }
+                            ResolvedCallOutputCount::FromSlot(out_count_slot) => {
+                                Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot {
+                                    function: *function,
+                                    capture_slots,
+                                    specs,
+                                    out_count_slot,
+                                }
+                            }
+                        };
+                        self.emit_call(instruction, call);
                     } else {
                         match requested_outputs {
                             ResolvedCallOutputCount::Fixed(out_count) => {
@@ -3996,10 +4026,21 @@ impl Compiler {
                 }
                 if has_expansion {
                     let instruction = match requested_outputs {
-                    ResolvedCallOutputCount::Fixed(out_count) => Instr::CallSemanticFunctionExpandMultiOutput(*function, specs, out_count),
-                    ResolvedCallOutputCount::FromSlot(out_count_slot) => Instr::CallFunctionExpandMultiOutputUsingOutputSlot { identity: CallableIdentity::BoundFunction(*function), fallback_policy: runmat_hir::CallableFallbackPolicy::None, specs, out_count_slot },
-                };
-                self.emit_call(instruction, call);
+                        ResolvedCallOutputCount::Fixed(out_count) => {
+                            Instr::CallSemanticFunctionExpandMultiOutput(
+                                *function, specs, out_count,
+                            )
+                        }
+                        ResolvedCallOutputCount::FromSlot(out_count_slot) => {
+                            Instr::CallFunctionExpandMultiOutputUsingOutputSlot {
+                                identity: CallableIdentity::BoundFunction(*function),
+                                fallback_policy: runmat_hir::CallableFallbackPolicy::None,
+                                specs,
+                                out_count_slot,
+                            }
+                        }
+                    };
+                    self.emit_call(instruction, call);
                 } else {
                     match requested_outputs {
                         ResolvedCallOutputCount::Fixed(out_count) => {
@@ -4183,10 +4224,24 @@ impl Compiler {
                 }
                 if has_expansion {
                     let instruction = match requested_outputs {
-                    ResolvedCallOutputCount::Fixed(out_count) => Instr::CallFunctionExpandMultiOutput { identity: identity.clone(), fallback_policy, specs, out_count },
-                    ResolvedCallOutputCount::FromSlot(out_count_slot) => Instr::CallFunctionExpandMultiOutputUsingOutputSlot { identity: identity.clone(), fallback_policy, specs, out_count_slot },
-                };
-                self.emit_call(instruction, call);
+                        ResolvedCallOutputCount::Fixed(out_count) => {
+                            Instr::CallFunctionExpandMultiOutput {
+                                identity: identity.clone(),
+                                fallback_policy,
+                                specs,
+                                out_count,
+                            }
+                        }
+                        ResolvedCallOutputCount::FromSlot(out_count_slot) => {
+                            Instr::CallFunctionExpandMultiOutputUsingOutputSlot {
+                                identity: identity.clone(),
+                                fallback_policy,
+                                specs,
+                                out_count_slot,
+                            }
+                        }
+                    };
+                    self.emit_call(instruction, call);
                 } else {
                     match requested_outputs {
                         ResolvedCallOutputCount::Fixed(out_count) => {

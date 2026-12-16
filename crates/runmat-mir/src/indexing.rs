@@ -378,12 +378,11 @@ fn validate_selector_regions(indexing: &MirIndexing) -> Result<(), MirSubscriptC
     if expanding && (indexing.kind != IndexKind::Paren || indexing.plan != MirIndexPlan::Slice) {
         return Err(MirSubscriptChainError::InvalidReadContext);
     }
-    if expanding
-        && indexing
-            .components
-            .iter()
-            .any(|component| matches!(component, MirIndexComponent::ContextualExpr(_)))
-    {
+    // An end selector can count earlier expansions once their widths are known.
+    // A later expansion would require evaluating arguments out of source order.
+    if expanding && indexing.components.iter().rev()
+        .skip_while(|c| !matches!(c, MirIndexComponent::Expansion(_)))
+        .any(|c| matches!(c, MirIndexComponent::ContextualExpr(_))) {
         return Err(MirSubscriptChainError::InvalidReadContext);
     }
     if indexing.components.iter().any(|component| {

@@ -17,10 +17,10 @@ use std::pin::Pin;
 #[path = "instruction_loop/fusion_publish.rs"]
 mod fusion_publish;
 use fusion_publish::after_global_store;
-#[path = "instruction_loop/stochastic_source.rs"]
-mod stochastic_source;
 #[path = "instruction_loop/nonfinite.rs"]
 mod nonfinite;
+#[path = "instruction_loop/stochastic_source.rs"]
+mod stochastic_source;
 #[cfg(feature = "native-accel")]
 use fusion_publish::{publish_fusion_stores, FusionPublicationFrame};
 #[cfg(feature = "native-accel")]
@@ -1349,7 +1349,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             | Instr::ReadSubscriptPath { .. }
             | Instr::CaptureSubscriptPath { .. }
             | Instr::BeginSubscriptEndReceiver { .. }
-            | Instr::LoadSubscriptEnd { .. }
+            | Instr::LoadSubscriptEnd { .. } | Instr::LoadExpandedSubscriptEnd { .. }
             | Instr::FinishSubscriptEndReceiver { .. }
             | Instr::FinishDottedInvokeReceiver { .. }
             | Instr::BeginOutputAssignment { .. }

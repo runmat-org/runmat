@@ -152,7 +152,12 @@ impl Instr {
                 }
                 visit(*out_count_slot, VmSlotAccess::Other);
             }
-            Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { capture_slots, specs, out_count_slot, .. } => {
+            Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot {
+                capture_slots,
+                specs,
+                out_count_slot,
+                ..
+            } => {
                 for &slot in capture_slots {
                     visit(slot, VmSlotAccess::Other);
                 }
@@ -261,7 +266,12 @@ impl Instr {
                 }
                 visit_specs(specs, &mut visit);
             }
-            Instr::CallFunctionExpandMultiOutputUsingOutputSlot { specs, out_count_slot, .. } | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot {
+            Instr::CallFunctionExpandMultiOutputUsingOutputSlot {
+                specs,
+                out_count_slot,
+                ..
+            }
+            | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot {
                 specs,
                 out_count_slot,
                 ..
@@ -337,7 +347,7 @@ impl Instr {
             | Instr::MemberSequenceCardinality
             | Instr::CaptureCallOutputSequence
             | Instr::CaptureScalarSequence
-            | Instr::LoadSubscriptEnd { .. }
+            | Instr::LoadSubscriptEnd { .. } | Instr::LoadExpandedSubscriptEnd { .. }
             | Instr::FinishSubscriptEndReceiver { .. }
             | Instr::FinishDottedInvokeReceiver { .. }
             | Instr::BeginOutputAssignment { .. }

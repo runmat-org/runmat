@@ -25,10 +25,10 @@ use super::{
 
 #[path = "program/constructor_handles.rs"]
 mod constructor_handles;
-#[path = "program/observation_names.rs"]
-mod observation_names;
 #[path = "program/definition_dependencies.rs"]
 mod definition_dependencies;
+#[path = "program/observation_names.rs"]
+mod observation_names;
 #[path = "program/owner_index.rs"]
 mod owner_index;
 #[path = "program/selected_class_product.rs"]
@@ -1770,7 +1770,9 @@ impl FunctionRegistry {
             }
             Instr::CallSemanticNestedFunctionMulti { function, .. }
             | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { function, .. }
-            | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { function, .. }
+            | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot {
+                function, ..
+            }
             | Instr::CallSemanticNestedFunctionExpandMultiOutput { function, .. } => {
                 self.execution_stack_inner(*function, visiting)
             }
