@@ -175,18 +175,16 @@ pub fn packages_to_path(packages: &[String]) -> PathBuf {
 /// Return `true` when the supplied name should be treated as a filesystem path
 /// instead of a bare MATLAB symbol.
 pub fn should_treat_as_path(name: &str) -> bool {
-    if name.starts_with('~')
+    has_path_syntax(name) || is_probable_filename(name)
+}
+
+fn has_path_syntax(name: &str) -> bool {
+    name.starts_with('~')
         || name.starts_with('@')
         || name.starts_with('+')
         || name.contains('/')
         || name.contains('\\')
-    {
-        return true;
-    }
-    if cfg!(windows) && has_windows_drive_prefix(name) {
-        return true;
-    }
-    is_probable_filename(name)
+        || (cfg!(windows) && has_windows_drive_prefix(name))
 }
 
 fn has_windows_drive_prefix(name: &str) -> bool {
@@ -261,11 +259,16 @@ pub fn file_candidates_with_origin(
     extensions: &[&str],
     error_prefix: &str,
 ) -> Result<Vec<FileCandidate>, PathSearchError> {
-    if should_treat_as_path(name) {
-        collect_direct_file_candidates(name, extensions, error_prefix)
-    } else {
-        collect_package_file_candidates(name, extensions, error_prefix)
+    if has_path_syntax(name) {
+        return collect_direct_file_candidates(name, extensions, error_prefix);
     }
+    // A dotted name may denote a package member or a literal data file.
+    // Keep executable lookup restricted to its requested extensions.
+    let filename = is_probable_filename(name);
+    if filename && !extensions.contains(&"") {
+        return collect_direct_file_candidates(name, extensions, error_prefix);
+    }
+    collect_package_file_candidates(name, extensions, error_prefix, filename)
 }
 
 fn collect_direct_file_candidates(
@@ -305,13 +308,28 @@ fn collect_package_file_candidates(
     name: &str,
     extensions: &[&str],
     error_prefix: &str,
+    filename: bool,
 ) -> Result<Vec<FileCandidate>, PathSearchError> {
     let (packages, base_name) = split_package_components(name);
     let prefix = packages_to_path(&packages);
     let mut candidates = Vec::new();
+    let literal = extensions.contains(&"") && Path::new(name).extension().is_some();
 
     for (ordinal, dir) in search_directories(error_prefix)?.into_iter().enumerate() {
         let ordinal = u32::try_from(ordinal).map_err(|_| PathSearchError::TooManyRoots)?;
+        if literal {
+            candidates.push(FileCandidate {
+                path: dir.join(name),
+                origin: FileCandidateOrigin::SearchRoot {
+                    ordinal,
+                    access_root: dir.clone(),
+                    relative: PathBuf::from(name),
+                },
+            });
+            if filename {
+                continue;
+            }
+        }
         let mut root = dir.clone();
         if !prefix.as_os_str().is_empty() {
             root.push(&prefix);
@@ -724,6 +742,29 @@ mod tests {
             all[1].origin(),
             FileCandidateOrigin::SearchRoot { ordinal: 2, .. }
         ));
+        for name in ["fields.tab", "fields.csv"] {
+            std::fs::write(second.join(name), b"header").expect("data file");
+            let file = futures::executor::block_on(find_file_with_extensions_with_origin(
+                name,
+                super::GENERAL_FILE_EXTENSIONS,
+                "test",
+            ))
+            .unwrap()
+            .expect("data file on second search root");
+            assert_eq!(file.path(), second.join(name));
+            assert!(
+                matches!(file.origin(), FileCandidateOrigin::SearchRoot { ordinal: 2, relative, .. } if relative == &PathBuf::from(name))
+            );
+            assert!(
+                futures::executor::block_on(find_file_with_extensions_with_origin(
+                    name,
+                    &[".m"],
+                    "test",
+                ))
+                .unwrap()
+                .is_none()
+            );
+        }
         let folders = directory_candidates_with_origin("__path_origin_fixture__", "test")
             .expect("directory facts");
         assert!(matches!(
