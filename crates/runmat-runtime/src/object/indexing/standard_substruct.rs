@@ -103,6 +103,21 @@ impl ObjectSubscriptPath {
         &self,
         runtime: &crate::context::RuntimeContext,
     ) -> Result<crate::execution::RootedValue, RuntimeError> {
+        self.descriptor_in_context(runtime, ["type", "subs"])
+    }
+
+    pub(crate) fn indexing_operations(
+        &self,
+        runtime: &crate::context::RuntimeContext,
+    ) -> Result<crate::execution::RootedValue, RuntimeError> {
+        self.descriptor_in_context(runtime, ["Type", "Indices"])
+    }
+
+    fn descriptor_in_context(
+        &self,
+        runtime: &crate::context::RuntimeContext,
+        fields: [&'static str; 2],
+    ) -> Result<crate::execution::RootedValue, RuntimeError> {
         let source_values = self.0.iter().flat_map(|step| {
             let components: &[ObjectIndexComponent] = match &step.selector {
                 ObjectIndexSelector::IndexValues { components } => components,
@@ -119,11 +134,11 @@ impl ObjectSubscriptPath {
         )?;
         crate::execution::structure::construct_generated_structure_owned(
             Some(runtime),
-            ["type", "subs"].into_iter(),
+            fields.into_iter(),
             &[1, self.0.len()],
             |field, index| {
                 let step = &self.0[index];
-                if field == "type" {
+                if field == fields[0] {
                     crate::call::argument_text::copy_str(
                         standard_subscript_type(step.kind),
                         Some(runtime),

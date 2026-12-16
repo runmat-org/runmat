@@ -329,7 +329,20 @@ fn assign_subscript_path_with_access<'a>(
             std::iter::once(&base).chain(values.iter()),
         )
         .map_err(|error| error.into_runtime_error())?;
-        match resolve_object_protocol(&base, ObjectProtocol::Subsasgn, access)? {
+        let delete = matches!(values.as_slice(),[Value::Tensor(t)] if t.shape()==[0,0] && t.numeric_dtype()==runmat_value::NumericDType::F64);
+        let hook = super::resolve_paren_hook(
+            &base,
+            path.steps(),
+            if delete { "parenDelete" } else { "parenAssign" },
+        )?;
+        let (resolution, values) = match hook {
+            Some(method) => (Some(method), if delete { Vec::new() } else { values }),
+            None => (
+                resolve_object_protocol(&base, ObjectProtocol::Subsasgn, access)?,
+                values,
+            ),
+        };
+        match resolution {
             Some(method) => match runtime {
                 Some(runtime) => {
                     super::invoke_resolved_object_assignment_in_context(
@@ -527,6 +540,11 @@ fn resolve_subsref_for_path(
     steps: &[ObjectSubscript],
     access: &super::ObjectAccessContext,
 ) -> Result<Option<super::ResolvedObjectMethod>, RuntimeError> {
+    if matches!(dispatch, ProtocolDispatch::Resolve) {
+        if let Some(method) = super::resolve_paren_hook(base, steps, "parenReference")? {
+            return Ok(Some(method));
+        }
+    }
     let selected = dispatch.resolve(base, ObjectProtocol::Subsref, access)?;
     Ok(selected.filter(|method| !dotted_invoke::precedes_builtin_subsref(base, steps, method)))
 }

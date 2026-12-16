@@ -781,6 +781,19 @@ fn invocation_arguments(
     path: ObjectSubscriptPath,
 ) -> Result<crate::call::BuiltinArguments, RuntimeError> {
     match method.convention {
+        ObjectProtocolCallingConvention::IndexingOperations => {
+            let runtime = runtime.ok_or_else(|| {
+                semantic_error(
+                    "InvalidObjectProtocolInvocation",
+                    "indexing operations require the issuing runtime",
+                )
+            })?;
+            let descriptor = path.indexing_operations(runtime)?;
+            crate::call::BuiltinArguments::from_borrowed(
+                &[base, descriptor.value().clone()],
+                Some(runtime),
+            )
+        }
         ObjectProtocolCallingConvention::StandardSubstruct => {
             if let Some(runtime) = runtime {
                 let descriptor = path.to_standard_substruct_value_in_context(runtime)?;
