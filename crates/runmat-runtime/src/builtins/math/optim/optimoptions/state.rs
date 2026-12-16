@@ -166,16 +166,20 @@ impl OptionState {
         )
     }
 
-    fn named_fields(&self, solver: Solver) -> impl Iterator<Item = (&'static str, &Value)> + Clone {
-        self.fields().map(move |(key, value)| {
-            (
-                match key {
-                    OptionKey::Solver => key.name(),
-                    OptionKey::Field(field) => field.name_for_solver(solver),
-                },
-                value,
-            )
-        })
+    fn named_fields<'a>(
+        &'a self,
+        solver: Solver,
+    ) -> impl Iterator<Item = (&'a str, &'a Value)> + Clone {
+        self.fields()
+            .map(move |(key, value)| -> (&'a str, &'a Value) {
+                (
+                    match key {
+                        OptionKey::Solver => key.name(),
+                        OptionKey::Field(field) => field.name_for_solver(solver),
+                    },
+                    value,
+                )
+            })
     }
 }
 
