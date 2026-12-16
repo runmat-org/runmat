@@ -213,7 +213,11 @@ impl LifecycleState {
         let (failed, disposition) = match fault {
             ExecutionFault::Uncaught(_) => (true, TerminalDisposition::Failed),
             ExecutionFault::TimedOut(_) => (true, TerminalDisposition::TimedOut),
-            ExecutionFault::Cancelled(_) => (false, TerminalDisposition::Cancelled),
+            ExecutionFault::Cancelled(_) => {
+                // Finish teardown but do not start the next method after dbquit.
+                self.abort_run = true;
+                (false, TerminalDisposition::Cancelled)
+            }
             ExecutionFault::WorkerCrashed(_) => (true, TerminalDisposition::Crashed),
         };
         self.result.failed |= failed;
