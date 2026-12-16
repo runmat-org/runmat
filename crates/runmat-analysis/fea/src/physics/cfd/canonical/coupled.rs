@@ -1,10 +1,13 @@
 //! Coupled pressure–velocity solve: Picard linearization of convection and viscosity, then
 //! the whole momentum + continuity system for (u, p) at once by flexible GMRES from the shared
-//! sparse layer, preconditioned by one SIMPLE sweep ([`simple`]: momentum solves with component
-//! AMG, a pressure Schur approximation — Rhie–Chow Laplacian plus the viscous term — by AMG,
-//! velocity correction); the outer loop is [`step`]. The discrete equations are exactly the
-//! segregated solver's: the same momentum operator, the same Rhie–Chow face flux, the same
-//! physical acceptance; only the way the fixed point is reached differs.
+//! sparse layer, preconditioned by one SIMPLE sweep (momentum predictor, a pressure Schur
+//! approximation — Rhie–Chow Laplacian plus the viscous term — by AMG, velocity correction).
+//! Pseudo-transient continuation globalizes the iteration from the Stokes start and an
+//! Eisenstat–Walker forcing term sets each linear step's tolerance ([`continuation`]).
+//! The discrete equations are exactly the segregated solver's: the same momentum operator,
+//! the same Rhie–Chow face flux, the same physical acceptance; only the way the fixed point is
+//! reached differs.
+mod continuation;
 #[cfg(test)]
 mod rayleigh;
 mod simple;

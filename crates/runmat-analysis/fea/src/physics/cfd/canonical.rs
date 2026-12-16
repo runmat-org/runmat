@@ -223,6 +223,15 @@ pub enum CanonicalFluidError {
         /// Where the largest cell momentum residual sits at the last step and how it moved.
         worst_cell: String,
     },
+    /// The iteration stopped making progress before its step limit: `reason` names the
+    /// stagnating measure (or the stalled linear step) and its values.
+    #[error("canonical fluid stagnated after outer={outer_iterations}, linear={linear_iterations}: {reason}; worst {worst_cell}")]
+    Stagnated {
+        outer_iterations: usize,
+        linear_iterations: u64,
+        reason: String,
+        worst_cell: String,
+    },
 }
 
 /// Prepared inputs are immutable after source/authority validation. The problem borrows the

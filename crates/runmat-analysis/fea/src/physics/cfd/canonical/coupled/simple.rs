@@ -8,10 +8,7 @@ use runmat_sparse_solvers::{
     csr::CsrRef, krylov::GmresWorkspace, krylov::PreconditionerSide, Preconditioner, SolverError,
     SolverResult,
 };
-
-/// Inner momentum and pressure solves of the preconditioner: loose, flexible.
-const INNER_REDUCTION: f64 = 1e-2;
-const INNER_ITERATIONS: usize = 40;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// Weight of the viscous term `diag(V_c / μ_eff,c)` in the sweep's Schur approximation.
 ///
@@ -83,37 +80,37 @@ pub(super) fn pressure_schur(
     Ok((matrix, outlets))
 }
 
-pub(super) struct SimplePreconditioner<'a, 'p> {
-    pub(super) p: &'a CanonicalFluidProblem<'p>,
-    pub(super) frozen: &'a Frozen<'a>,
-    /// The assembled momentum block and its ILU factors.
-    pub(super) momentum: &'a dyn LinearOperatorView,
-    pub(super) momentum_preconditioner: &'a dyn Preconditioner<f64>,
-    pub(super) pressure: &'a dyn LinearOperatorView,
-    pub(super) pressure_preconditioner: &'a dyn Preconditioner<f64>,
-    pub(super) base_u: &'a [V],
-    pub(super) base_p: &'a [f64],
-    pub(super) base_residual: &'a [f64],
-    /// Pressure gradient and pressure force of `base_p`, fixed per step: the sweep's continuity
-    /// of the predictor reads the flux at (base_u + z_u*, base_p).
-    pub(super) base_gradient: Vec<V>,
-    pub(super) base_force: Vec<V>,
-    /// Inner Krylov iterations of the momentum and pressure solves, over every application.
-    pub(super) momentum_iterations: std::sync::atomic::AtomicU64,
-    pub(super) pressure_iterations: std::sync::atomic::AtomicU64,
-    pub(super) applications: std::sync::atomic::AtomicU64,
-    /// Outlet couplings `(owner, rf α)` of the pressure operator.
-    pub(super) outlets: &'a [(usize, f64)],
-    /// Pressure force of a zero increment (the outlet reference constant), fixed per step.
-    pub(super) zero_force: Vec<[f64; 3]>,
-    /// Inner-solve storage reused by every application.
-    pub(super) momentum_workspace: std::sync::Mutex<GmresWorkspace<f64>>,
-    pub(super) pressure_workspace: std::sync::Mutex<GmresWorkspace<f64>>,
-}
-
 /// The shared crate's operator trait object over a borrowed CSR view.
 pub(super) trait LinearOperatorView: runmat_sparse_solvers::LinearOperator<f64> {}
 impl<T: runmat_sparse_solvers::LinearOperator<f64>> LinearOperatorView for T {}
+
+/// The momentum block of the linear step, `J + diag(s)` on every velocity component: the
+/// assembled Jacobian plus the pseudo-time shift `s` of each cell.
+pub(super) struct ShiftedMomentum<'a> {
+    pub jacobian: CsrRef<'a, f64>,
+    pub shift: &'a [f64],
+}
+
+impl runmat_sparse_solvers::LinearOperator<f64> for ShiftedMomentum<'_> {
+    fn nrows(&self) -> usize {
+        self.jacobian.nrows()
+    }
+    fn ncols(&self) -> usize {
+        self.jacobian.ncols()
+    }
+    fn apply(&self, x: &[f64], y: &mut [f64]) -> SolverResult<()> {
+        self.jacobian.spmv(x, y);
+        let n = self.shift.len();
+        if self.shift.iter().any(|s| *s != 0.0) {
+            for (y, x) in y.chunks_mut(n).zip(x.chunks(n)) {
+                for ((y, x), s) in y.iter_mut().zip(x).zip(self.shift) {
+                    *y += s * x;
+                }
+            }
+        }
+        Ok(())
+    }
+}
 
 /// One velocity component's preconditioner. Smoothed-aggregation AMG with its Chebyshev
 /// smoother suits a diffusion-dominated block; a convection-dominated block has a strongly
@@ -181,8 +178,8 @@ pub(super) fn convection_dominated(skew: f64) -> bool {
 
 /// Block-diagonal preconditioner: each velocity component by its own factors.
 pub(super) struct ComponentPreconditioner<F> {
-    pub(super) n: usize,
-    pub(super) factors: [F; 3],
+    pub n: usize,
+    pub factors: [F; 3],
 }
 
 impl<F: Preconditioner<f64>> Preconditioner<f64> for ComponentPreconditioner<F> {
@@ -201,23 +198,30 @@ impl<F: Preconditioner<f64>> Preconditioner<f64> for ComponentPreconditioner<F> 
     }
 }
 
+/// How one block of the sweep is solved: `iterations` of right-preconditioned GMRES toward
+/// `reduction`, or, with zero iterations, one application of the block's preconditioner.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct InnerSolve {
+    pub iterations: usize,
+    pub reduction: f64,
+}
+
 fn inner_solve(
     workspace: &std::sync::Mutex<GmresWorkspace<f64>>,
     operator: &dyn LinearOperatorView,
     preconditioner: &dyn Preconditioner<f64>,
     rhs: &[f64],
-    counter: &std::sync::atomic::AtomicU64,
-    iterations: usize,
-    reduction: f64,
+    counter: &AtomicU64,
+    solve: InnerSolve,
 ) -> SolverResult<Vec<f64>> {
     let mut x = vec![0.0; rhs.len()];
     if rhs.iter().all(|v| *v == 0.0) {
         return Ok(x);
     }
-    if iterations == 0 {
+    if solve.iterations == 0 {
         // One preconditioner application stands for the inner solve.
         preconditioner.apply(rhs, &mut x)?;
-        counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        counter.fetch_add(1, Relaxed);
         return Ok(x);
     }
     let mut fresh = GmresWorkspace::default();
@@ -232,35 +236,61 @@ fn inner_solve(
         Some(preconditioner),
         rhs,
         &mut x,
-        reduction,
-        iterations,
-        iterations,
+        solve.reduction,
+        solve.iterations,
+        solve.iterations,
         PreconditionerSide::Right,
     )?;
-    counter.fetch_add(
-        report.iterations as u64,
-        std::sync::atomic::Ordering::Relaxed,
-    );
+    counter.fetch_add(report.iterations as u64, Relaxed);
     Ok(x)
+}
+
+pub(super) struct SimplePreconditioner<'a, 'p> {
+    pub p: &'a CanonicalFluidProblem<'p>,
+    pub frozen: &'a Frozen<'a>,
+    /// The momentum block `J + diag(s)` and its preconditioner.
+    pub momentum: &'a dyn LinearOperatorView,
+    pub momentum_preconditioner: &'a dyn Preconditioner<f64>,
+    pub momentum_solve: InnerSolve,
+    pub pressure: &'a dyn LinearOperatorView,
+    pub pressure_preconditioner: &'a dyn Preconditioner<f64>,
+    pub pressure_solve: InnerSolve,
+    /// Pseudo-time shift of each cell's momentum rows (zero once continuation ends).
+    pub shift: &'a [f64],
+    pub base_u: &'a [V],
+    pub base_p: &'a [f64],
+    pub base_residual: &'a [f64],
+    /// Pressure gradient and pressure force of `base_p`, fixed per step: the sweep's continuity
+    /// of the predictor reads the flux at (base_u + z_u*, base_p).
+    pub base_gradient: Vec<V>,
+    pub base_force: Vec<V>,
+    /// Inner Krylov iterations of the momentum and pressure solves, over every application.
+    pub momentum_iterations: AtomicU64,
+    pub pressure_iterations: AtomicU64,
+    pub applications: AtomicU64,
+    /// Outlet couplings `(owner, rf α)` of the pressure operator.
+    pub outlets: &'a [(usize, f64)],
+    /// Pressure force of a zero increment (the outlet reference constant), fixed per step.
+    pub zero_force: Vec<[f64; 3]>,
+    /// Inner-solve storage reused by every application.
+    pub momentum_workspace: std::sync::Mutex<GmresWorkspace<f64>>,
+    pub pressure_workspace: std::sync::Mutex<GmresWorkspace<f64>>,
 }
 
 impl Preconditioner<f64> for SimplePreconditioner<'_, '_> {
     fn apply(&self, r: &[f64], z: &mut [f64]) -> SolverResult<()> {
         let n = self.base_u.len();
         let fail = |e: Error| SolverError::Breakdown(e.to_string());
-        // Momentum predictor on the assembled momentum block J (the implicit operator and
-        // the explicit terms' Jacobian): J z_u* = r_u by inner GMRES with its ILU factors.
+        // Momentum predictor on the momentum block (J + diag(s)) z_u* = r_u.
         let solution = inner_solve(
             &self.momentum_workspace,
             self.momentum,
             self.momentum_preconditioner,
             &r[..3 * n],
             &self.momentum_iterations,
-            INNER_ITERATIONS,
-            INNER_REDUCTION,
+            self.momentum_solve,
         )?;
-        self.applications
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.applications.fetch_add(1, Relaxed);
         let predicted = (0..n)
             .map(|c| [solution[c], solution[n + c], solution[2 * n + c]])
             .collect::<Vec<_>>();
@@ -292,8 +322,7 @@ impl Preconditioner<f64> for SimplePreconditioner<'_, '_> {
             self.pressure_preconditioner,
             &rhs,
             &self.pressure_iterations,
-            INNER_ITERATIONS,
-            INNER_REDUCTION,
+            self.pressure_solve,
         )?;
         // Global mass balance. With z_u = z_u* − G z_p / a_P the corrected continuity is
         // rhs − L z_p cell by cell, whose sum is Σ rhs − Σ_outlet rf α z_p (interior faces cancel).
@@ -305,7 +334,7 @@ impl Preconditioner<f64> for SimplePreconditioner<'_, '_> {
             let shift = (rhs.iter().sum::<f64>() - outflow) / outlet_weight;
             correction.iter_mut().for_each(|z| *z += shift);
         }
-        // Velocity correction z_u = z_u* − G z_p / a_P.
+        // Velocity correction z_u = z_u* − G z_p / (a_P + s).
         let force = pressure_force(
             self.p,
             &correction,
@@ -316,9 +345,9 @@ impl Preconditioner<f64> for SimplePreconditioner<'_, '_> {
         // reference, which pressure_force evaluates at the absolute value: remove it.
         let zero = &self.zero_force;
         for c in 0..n {
+            let diagonal = self.frozen.diagonal[c] + self.shift[c];
             for k in 0..3 {
-                z[k * n + c] =
-                    predicted[c][k] - (force[c][k] - zero[c][k]) / self.frozen.diagonal[c];
+                z[k * n + c] = predicted[c][k] - (force[c][k] - zero[c][k]) / diagonal;
             }
             z[3 * n + c] = correction[c];
         }

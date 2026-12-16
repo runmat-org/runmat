@@ -113,6 +113,19 @@ impl ComponentBlock {
     pub(super) fn view(&self) -> CsrRef<'_, f64> {
         CsrRef::new_unchecked(self.n, self.n, &self.row_ptr, &self.col_idx, &self.values)
     }
+
+    /// Add `shift[r]` to each row's diagonal entry.
+    pub(super) fn add_diagonal(&mut self, shift: &[f64]) {
+        for (r, s) in shift.iter().enumerate() {
+            if *s == 0.0 {
+                continue;
+            }
+            let row = &self.col_idx[self.row_ptr[r]..self.row_ptr[r + 1]];
+            if let Ok(at) = row.binary_search(&r) {
+                self.values[self.row_ptr[r] + at] += s;
+            }
+        }
+    }
 }
 
 /// Per-component preconditioning operators: the assembled implicit operator A, whose
