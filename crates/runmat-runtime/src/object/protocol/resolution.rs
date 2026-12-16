@@ -431,49 +431,120 @@ fn missing_selected_body() -> RuntimeError {
     )
 }
 
-/// RedefinesParen owns paths beginning with parentheses. Dot and brace
-/// paths keep the ordinary protocol, including direct property access.
-pub(crate) fn resolve_paren_hook(
-    base: &Value,
-    steps: &[crate::object::indexing::ObjectSubscript],
-    name: &str,
-) -> Result<ProtocolResolution, RuntimeError> {
-    if !steps
-        .first()
-        .is_some_and(|step| step.kind() == crate::object::indexing::ObjectIndexKind::Paren)
-    {
-        return Ok(None);
-    }
-    selected_paren_hook(base, name)
+#[derive(Clone, Copy)]
+pub(crate) enum IndexHook {
+    Reference,
+    Assign { delete: bool },
+    ListLength,
 }
 
-/// Direct scalar and slice instructions already know the selector kind.
-/// Keep brace indexing and property lookup on their own dispatch paths.
+/// The first selector chooses the mixin. Inside the class, use ordinary
+/// property access so the hook can read and update the backing data.
+pub(crate) fn resolve_index_hook(
+    base: &Value,
+    steps: &[crate::object::indexing::ObjectSubscript],
+    hook: IndexHook,
+    access: &ObjectAccessContext,
+) -> Result<ProtocolResolution, RuntimeError> {
+    let Some(first) = steps.first() else {
+        return Ok(None);
+    };
+    selected_index_hook(base, first.kind(), hook, access)
+}
+
 pub fn resolve_parenthesis_protocol(
     base: &Value,
     op: crate::object::indexing::ObjectIndexOp,
     delete: bool,
 ) -> Result<ProtocolResolution, RuntimeError> {
-    use crate::object::indexing::ObjectIndexOp;
-    let name = match op {
-        ObjectIndexOp::Subsref => "parenReference",
-        ObjectIndexOp::Subsasgn if delete => "parenDelete",
-        ObjectIndexOp::Subsasgn => "parenAssign",
-    };
-    if let Some(method) = selected_paren_hook(base, name)? {
-        return Ok(Some(method));
-    }
-    crate::object::dispatch::resolve_object_index_protocol(base, op, None)
+    resolve_selector_protocol(
+        base,
+        crate::object::indexing::ObjectIndexKind::Paren,
+        op,
+        delete,
+    )
 }
 
-fn selected_paren_hook(base: &Value, name: &str) -> Result<ProtocolResolution, RuntimeError> {
+pub fn resolve_brace_protocol(
+    base: &Value,
+    op: crate::object::indexing::ObjectIndexOp,
+) -> Result<ProtocolResolution, RuntimeError> {
+    resolve_selector_protocol(
+        base,
+        crate::object::indexing::ObjectIndexKind::Brace,
+        op,
+        false,
+    )
+}
+
+fn resolve_selector_protocol(
+    base: &Value,
+    kind: crate::object::indexing::ObjectIndexKind,
+    op: crate::object::indexing::ObjectIndexOp,
+    delete: bool,
+) -> Result<ProtocolResolution, RuntimeError> {
+    use crate::object::indexing::ObjectIndexOp;
+    let access = ObjectAccessContext::from_legacy_function_name(None);
+    let hook = match op {
+        ObjectIndexOp::Subsref => IndexHook::Reference,
+        ObjectIndexOp::Subsasgn => IndexHook::Assign { delete },
+    };
+    if let Some(method) = selected_index_hook(base, kind, hook, &access)? {
+        return Ok(Some(method));
+    }
+    crate::object::dispatch::resolve_object_index_protocol_with_access(
+        base,
+        op,
+        None,
+        Some(&access),
+    )
+}
+
+fn selected_index_hook(
+    base: &Value,
+    kind: crate::object::indexing::ObjectIndexKind,
+    hook: IndexHook,
+    access: &ObjectAccessContext,
+) -> Result<ProtocolResolution, RuntimeError> {
+    use crate::object::indexing::ObjectIndexKind;
+    use runmat_types::standard;
     let Some(facts) = selected_receiver_facts(base)? else {
         return Ok(None);
     };
-    if !crate::class_registry::checked_receiver_facts(&facts)?.class_is_or_subclass(
-        facts.class(),
-        &runmat_types::standard::MIXIN_REDEFINES_PAREN.owned(),
-    ) {
+    let (parent, reference, assign, length) = match kind {
+        ObjectIndexKind::Paren => (
+            standard::MIXIN_REDEFINES_PAREN,
+            "parenReference",
+            "parenAssign",
+            "parenListLength",
+        ),
+        ObjectIndexKind::Brace => (
+            standard::MIXIN_REDEFINES_BRACE,
+            "braceReference",
+            "braceAssign",
+            "braceListLength",
+        ),
+        ObjectIndexKind::Member => (
+            standard::MIXIN_REDEFINES_DOT,
+            "dotReference",
+            "dotAssign",
+            "dotListLength",
+        ),
+    };
+    if !crate::class_registry::checked_receiver_facts(&facts)?
+        .class_is_or_subclass(facts.class(), &parent.owned())
+    {
+        return Ok(None);
+    }
+    let (protocol, name) = match hook {
+        IndexHook::Reference => (ObjectProtocol::Subsref, reference),
+        IndexHook::ListLength => (ObjectProtocol::Subsref, length),
+        IndexHook::Assign { delete: true } if kind == ObjectIndexKind::Paren => {
+            (ObjectProtocol::Subsasgn, "parenDelete")
+        }
+        IndexHook::Assign { .. } => (ObjectProtocol::Subsasgn, assign),
+    };
+    if intra_class::uses_builtin_indexing(facts.class(), protocol, access, Some(&facts))? {
         return Ok(None);
     }
     let mut method = resolve_receiver_scope_method(base, &MethodName::from(name))?

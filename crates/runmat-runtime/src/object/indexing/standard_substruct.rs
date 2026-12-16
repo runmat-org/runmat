@@ -110,13 +110,13 @@ impl ObjectSubscriptPath {
         &self,
         runtime: &crate::context::RuntimeContext,
     ) -> Result<crate::execution::RootedValue, RuntimeError> {
-        self.descriptor_in_context(runtime, ["Type", "Indices"])
+        self.descriptor_in_context(runtime, ["Type", "Indices", "Name"])
     }
 
-    fn descriptor_in_context(
+    fn descriptor_in_context<const N: usize>(
         &self,
         runtime: &crate::context::RuntimeContext,
-        fields: [&'static str; 2],
+        fields: [&'static str; N],
     ) -> Result<crate::execution::RootedValue, RuntimeError> {
         let source_values = self.0.iter().flat_map(|step| {
             let components: &[ObjectIndexComponent] = match &step.selector {
@@ -144,6 +144,19 @@ impl ObjectSubscriptPath {
                         Some(runtime),
                     )
                     .map(|text| Value::String(text.into()))
+                } else if field == "Name"
+                    && !matches!(&step.selector, ObjectIndexSelector::Member(_))
+                {
+                    Ok(Value::String("".into()))
+                } else if field == "Indices"
+                    && matches!(&step.selector, ObjectIndexSelector::Member(_))
+                {
+                    crate::execution::structure::cell::from_rooted_values(
+                        runtime,
+                        &[0, 0],
+                        crate::execution::RootedValues::in_context(Vec::new(), runtime)?,
+                    )
+                    .map(|v| v.with_owned(|value| value))
                 } else {
                     step.selector_value_in_context(runtime)
                         .map(|value| value.with_owned(|value| value))

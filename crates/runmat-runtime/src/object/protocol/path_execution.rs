@@ -330,13 +330,23 @@ fn assign_subscript_path_with_access<'a>(
         )
         .map_err(|error| error.into_runtime_error())?;
         let delete = matches!(values.as_slice(),[Value::Tensor(t)] if t.shape()==[0,0] && t.numeric_dtype()==runmat_value::NumericDType::F64);
-        let hook = super::resolve_paren_hook(
+        let hook = super::resolve_index_hook(
             &base,
             path.steps(),
-            if delete { "parenDelete" } else { "parenAssign" },
+            super::IndexHook::Assign { delete },
+            access,
         )?;
         let (resolution, values) = match hook {
-            Some(method) => (Some(method), if delete { Vec::new() } else { values }),
+            Some(method) => (
+                Some(method),
+                if delete
+                    && path.steps()[0].kind() == crate::object::indexing::ObjectIndexKind::Paren
+                {
+                    Vec::new()
+                } else {
+                    values
+                },
+            ),
             None => (
                 resolve_object_protocol(&base, ObjectProtocol::Subsasgn, access)?,
                 values,
@@ -541,7 +551,9 @@ fn resolve_subsref_for_path(
     access: &super::ObjectAccessContext,
 ) -> Result<Option<super::ResolvedObjectMethod>, RuntimeError> {
     if matches!(dispatch, ProtocolDispatch::Resolve) {
-        if let Some(method) = super::resolve_paren_hook(base, steps, "parenReference")? {
+        if let Some(method) =
+            super::resolve_index_hook(base, steps, super::IndexHook::Reference, access)?
+        {
             return Ok(Some(method));
         }
     }
