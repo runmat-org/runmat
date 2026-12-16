@@ -163,6 +163,7 @@ pub(crate) struct DebugFrameProjection {
     head: Option<ExactShared<FrameNode>>,
     overlays: Vec<(u64, DebugFrame)>,
     next_overlay: u64,
+    instruction: Option<(SourceId, runmat_types::Span)>,
 }
 
 impl DebugFrameProjection {
@@ -227,6 +228,7 @@ impl DebugFrameProjection {
             head,
             overlays: Vec::new(),
             next_overlay: 0,
+            instruction: self.instruction,
         })
     }
 
@@ -235,6 +237,7 @@ impl DebugFrameProjection {
             head: self.linked_head(),
             overlays: Vec::new(),
             next_overlay: 0,
+            instruction: self.instruction,
         }
     }
 
@@ -248,6 +251,7 @@ impl DebugFrameProjection {
             })),
             overlays: Vec::new(),
             next_overlay: 0,
+            instruction: None,
         }
     }
 
@@ -309,10 +313,16 @@ impl DebugFrameProjection {
             frames.push(node.frame.clone());
             current = node.parent.as_ref().map(ExactShared::get);
         }
+        if let (Some(frame), Some((source, span))) = (frames.first_mut(), self.instruction) {
+            if frame.source_id == Some(source) {
+                frame.span = Some((span.start, span.end));
+            }
+        }
         frames
     }
 
     fn clear(&mut self) {
+        self.instruction = None;
         self.head = None;
         self.overlays.clear();
     }
@@ -369,6 +379,28 @@ pub fn push_frame(
             token,
         }
     }
+}
+
+// Keep instruction coordinates local to the poll. The linked frame is also
+// visible to suspended siblings and must retain its original span.
+pub(crate) fn instruction_scope(
+    runtime: &crate::context::RuntimeContext,
+    instruction: Option<(SourceId, runmat_types::Span)>,
+) -> impl Drop + '_ {
+    struct Restore<'a>(
+        &'a crate::context::RuntimeContext,
+        Option<(SourceId, runmat_types::Span)>,
+    );
+    impl Drop for Restore<'_> {
+        fn drop(&mut self) {
+            self.0.debug_projection().borrow_mut().instruction = self.1;
+        }
+    }
+    let previous = std::mem::replace(
+        &mut runtime.debug_projection().borrow_mut().instruction,
+        instruction,
+    );
+    Restore(runtime, previous)
 }
 
 pub fn current_frames() -> Vec<DebugFrameInfo> {

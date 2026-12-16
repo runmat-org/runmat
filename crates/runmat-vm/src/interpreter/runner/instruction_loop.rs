@@ -1058,6 +1058,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                     let mut dispatch = std::pin::pin!(dispatch_future);
                     let observed_dispatch = TestDiagnosticInstructionScope::observe(
                         test_diagnostics.as_ref(),
+                        dispatch_runtime.as_ref().unwrap_or(catch_runtime),
                         source_id,
                         bytecode.instr_spans.get(executed_pc).copied(),
                         dispatch.as_mut(),
