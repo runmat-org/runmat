@@ -133,11 +133,9 @@ pub(crate) fn selected_receiver_facts(
 ) -> Result<Option<Rc<SelectedObjectClassFacts>>, RuntimeError> {
     match base {
         Value::Object(object) => {
-            // A scalar superclass stores data, never native dispatch authority.
-            if object.selected_class().is_some()
-                && object.has_native_payload()
-                && object.numeric_base().is_none()
-            {
+            if object.selected_class().is_some_and(|facts| {
+                !crate::class_registry::compatible_payload(object, facts.declarations())
+            }) {
                 return Err(semantic_error(
                     "SelectedObjectReceiverInvalid",
                     "selected receiver also carries native object authority",

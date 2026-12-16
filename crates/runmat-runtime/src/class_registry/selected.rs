@@ -14,6 +14,28 @@ use super::{
     lineage, BoundRuntimeMethod, ClassRegistryRevision, RegisteredRuntimeClass, RuntimeProperty,
 };
 
+// Numeric subclasses store scalar data in the payload slot. The selected
+// declaration remains the sole source of dispatch authority.
+pub(crate) fn compatible_payload(
+    object: &runmat_value::ObjectInstance,
+    declarations: &runmat_value::SelectedReceiverDeclarations,
+) -> bool {
+    use runmat_types::standard::{DOUBLE, INT32, INT8, LOGICAL};
+    !object.has_native_payload()
+        || (!declarations.is_handle_class()
+            && object.numeric_base().is_some()
+            && declarations.ancestry().iter().any(|owner| {
+                declarations.class_declarations()[owner]
+                    .direct_superclasses
+                    .iter()
+                    .any(|parent| {
+                        [DOUBLE, INT8, INT32, LOGICAL]
+                            .iter()
+                            .any(|&base| parent.is(base))
+                    })
+            }))
+}
+
 /// Resolve one receiver's already-issued class product, never the mutable
 /// same-named registry entry. The source-facts port proves the constructor's
 /// counted body/source lease before this projection is used for metadata.
@@ -23,7 +45,7 @@ pub fn checked_receiver_projection(
     let Some(facts) = object.selected_class() else {
         return Ok(None);
     };
-    if object.has_native_payload() || object.class_name() != facts.class() {
+    if !compatible_payload(object, facts.declarations()) || object.class_name() != facts.class() {
         return Err(crate::build_runtime_error(
             "selected receiver has conflicting object authority",
         )
@@ -209,7 +231,7 @@ impl SelectedReceiverView {
             .selected_class()
             .is_some_and(|facts| Arc::ptr_eq(facts.declarations(), &self.declarations))
             && object.class_name() == self.declarations.class()
-            && !object.has_native_payload()
+            && compatible_payload(object, &self.declarations)
             && !object.has_dynamic_property(name.display_name())
             && !declaration.is_dependent
             && !declaration.is_static

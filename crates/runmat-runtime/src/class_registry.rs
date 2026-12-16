@@ -38,7 +38,9 @@ pub use registration::{
 pub use retained::visit_static_property_retained_values;
 pub use revision::ClassRegistryRevision;
 pub(crate) use selected::display_metadata_unavailable;
-pub(crate) use selected::{checked_receiver_facts, checked_receiver_projection};
+pub(crate) use selected::{
+    checked_receiver_facts, checked_receiver_projection, compatible_payload,
+};
 pub use selected::{
     SelectedClassProjection, SelectedReceiverMethodDeclaration, SelectedReceiverView,
 };
