@@ -1,7 +1,7 @@
 use crate::*;
 mod contract;
-mod inference;
 mod documentation;
+mod inference;
 #[cfg(test)]
 mod tests;
 pub use contract::*;
@@ -86,4 +86,5 @@ pub const ISPROP_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     }),
     ..ISMETHOD_CATALOG_ENTRY
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&ISMETHOD_CATALOG_ENTRY, &ISPROP_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&ISMETHOD_CATALOG_ENTRY, &ISPROP_CATALOG_ENTRY];

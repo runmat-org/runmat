@@ -11,11 +11,19 @@ pub(super) fn infer_property(request: &CallRequest, entry: &BuiltinCatalogEntry)
     infer_member(request, entry, true)
 }
 
-fn infer_member(request: &CallRequest, entry: &BuiltinCatalogEntry, property: bool) -> CallInference {
+fn infer_member(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+    property: bool,
+) -> CallInference {
     let mut diagnostics = Vec::new();
     if request.arguments.len() != 2 {
         diagnostics.push(argument_error(
-            if property { "RM-CATALOG-ISPROP-ARITY" } else { "RM-CATALOG-ISMETHOD-ARITY" },
+            if property {
+                "RM-CATALOG-ISPROP-ARITY"
+            } else {
+                "RM-CATALOG-ISMETHOD-ARITY"
+            },
             "unsupported number of input arguments",
             request.arguments.len(),
         ));
@@ -31,15 +39,26 @@ fn infer_member(request: &CallRequest, entry: &BuiltinCatalogEntry, property: bo
             }
         {
             diagnostics.push(argument_error(
-                if property { "RM-CATALOG-ISPROP-INPUT" } else { "RM-CATALOG-ISMETHOD-INPUT" },
-                if property { "property name requires scalar row text" } else { "method name requires scalar row text" },
+                if property {
+                    "RM-CATALOG-ISPROP-INPUT"
+                } else {
+                    "RM-CATALOG-ISMETHOD-INPUT"
+                },
+                if property {
+                    "property name requires scalar row text"
+                } else {
+                    "method name requires scalar row text"
+                },
                 1,
             ));
         }
     }
     let mut result = ValueFact::scalar(ValueKindFact::Logical);
     if property {
-        result.shape = request.arguments.first().map_or(ShapeFact::Unknown, |value| value.shape.clone());
+        result.shape = request
+            .arguments
+            .first()
+            .map_or(ShapeFact::Unknown, |value| value.shape.clone());
     }
     let outputs = vec![result];
     finish_fixed_outputs(entry, request, outputs, diagnostics)
