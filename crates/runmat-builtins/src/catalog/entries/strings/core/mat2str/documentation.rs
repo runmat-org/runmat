@@ -4,7 +4,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
         "All eight integer classes serialize directly from exact native storage without crossing binary64.",
         "The `'class'` form wraps the expression in the actual input constructor, such as `uint16([256 512])`.",
-        "Typed integer precision controls and nonnumeric text input are explicitly gated RunMat extensions.",
+        "Scalar strings are supported in all modes. Typed integer precision, character arrays and nonscalar string arrays require RunMat extensions.",
     ] },
     BuiltinDocumentationSection { heading: "Execution and placement", paragraphs: &[
         "No GPU form is documented. Automatically resident values gather transparently; explicit gpuArray input is rejected.",
