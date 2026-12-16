@@ -33,6 +33,23 @@ fn anonymous_function_and_handle_parse() {
 
 #[test]
 fn anonymous_function_accepts_ignored_inputs() {
+    let program = parse("f = @(~,e)''; g = @()'ok'; x = (1)';").unwrap();
+    assert!(matches!(
+        program.body.last(),
+        Some(Stmt::Assign(
+            _,
+            Expr::Unary(runmat_parser::UnOp::Transpose, _, _),
+            _,
+            _
+        ))
+    ));
+    for (stmt, expected) in program.body.iter().zip(["''", "'ok'"]) {
+        assert!(
+            matches!(stmt, Stmt::Assign(_, Expr::AnonFunc { body, .. }, _, _)
+            if matches!(body.as_ref(), Expr::String(text, _) if text == expected))
+        );
+    }
+
     let program = parse("f = @(~, y, ~) y + 1;").unwrap();
     match &program.body[0] {
         Stmt::Assign(_, Expr::AnonFunc { params, .. }, _, _) => {

@@ -18,6 +18,25 @@ pub fn tokenize(input: &str) -> Vec<Token> {
         .collect()
 }
 
+// The closing parenthesis of @(...) introduces an expression. A quote
+// immediately after it starts a character vector, even with no whitespace.
+fn after_anonymous_parameters(tokens: &[SpannedToken]) -> bool {
+    let Some((last, prefix)) = tokens.split_last() else {
+        return false;
+    };
+    if last.token != Token::RParen {
+        return false;
+    }
+    for (i, t) in prefix.iter().enumerate().rev() {
+        match t.token {
+            Token::LParen => return i > 0 && prefix[i - 1].token == Token::At,
+            Token::RParen => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
 pub fn tokenize_detailed(input: &str) -> Vec<SpannedToken> {
     let mut lex = Token::lexer(input);
     // We begin at the start of a (virtual) line
@@ -79,7 +98,7 @@ pub fn tokenize_detailed(input: &str) -> Vec<SpannedToken> {
                     let prev_is_value_or_dot = prev_token_opt
                         .map(|t| matches!(t, Token::Dot) || last_is_value_token(t))
                         .unwrap_or(false);
-                    if is_adjacent && prev_is_value_or_dot {
+                    if is_adjacent && prev_is_value_or_dot && !after_anonymous_parameters(&out) {
                         out.push(SpannedToken {
                             token: Token::Transpose,
                             lexeme: "'".into(),
