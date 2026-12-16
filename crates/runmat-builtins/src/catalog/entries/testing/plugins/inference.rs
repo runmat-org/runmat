@@ -208,6 +208,28 @@ pub(super) fn code_coverage_for_folder(
     )
 }
 
+pub(super) fn tap_plugin(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let diagnostics = if request.arguments.is_empty() {
+        Vec::new()
+    } else {
+        vec![argument_error(
+            "RM-TESTING-TAP-PLUGIN-ARITY",
+            "Console TAP output accepts no arguments",
+            request.arguments.len(),
+        )]
+    };
+    let mut output = plugin(
+        runmat_types::standard::UNIT_TEST_TAP_PLUGIN,
+        BTreeMap::new(),
+    );
+    if let ValueKindFact::Object(object) = &mut output.kind {
+        object.handle_semantics = Some(true);
+    }
+    output.alias = runmat_types::AliasFact::Identity;
+    output.mutation = runmat_types::MutationFact::HandleSemantics;
+    finish_fixed(entry, request, output, diagnostics)
+}
+
 pub(super) fn xml_plugin_for_junit(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,

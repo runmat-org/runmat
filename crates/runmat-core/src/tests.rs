@@ -11264,6 +11264,26 @@ end
     .expect("exec succeeds");
     assert!(junit.diagnostics.is_empty(), "{:?}", junit.diagnostics);
     assert!(junit.streams.iter().next().is_none());
+    let tap = execute_text_request(
+        &mut session,
+        r#"
+        reporter = testrunner("minimal");
+        reporter.addPlugin(matlab.unittest.plugins.TAPPlugin.producingOriginalFormat());
+        reporter.addPlugin(matlab.unittest.plugins.TAPPlugin.producingVersion13());
+        outcome = reporter.run(suite);
+        assert(outcome.Failed);
+    "#,
+    )
+    .expect("produce TAP reports");
+    assert!(tap.diagnostics.is_empty(), "{:?}", tap.diagnostics);
+    let tap: String = tap
+        .streams
+        .iter()
+        .map(|entry| entry.text.as_str())
+        .collect();
+    assert!(tap.starts_with("1..1\nnot ok 1 - "), "{tap}");
+    assert!(tap.contains("TAP version 13\n1..1\nnot ok 1 - "), "{tap}");
+    assert_eq!(tap.matches("testAlpha").count(), 2);
     let xml = std::fs::read_to_string(&report_path).expect("selected report");
     assert!(
         xml.starts_with("<?xml") && xml.contains("name=\"testAlpha\"") && xml.contains("<failure "),

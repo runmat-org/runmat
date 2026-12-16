@@ -79,6 +79,34 @@ pub(super) const CODE_COVERAGE_FOR_FOLDER: BuiltinDocumentation = BuiltinDocumen
     status: Some(BuiltinDocumentationStatus::Partial),
 };
 
+pub(super) const TAP_PLUGIN_12: BuiltinDocumentation = BuiltinDocumentation {
+    authority:BuiltinDocumentationAuthority::Catalog,
+    title:Some("matlab.unittest.plugins.TAPPlugin.producingOriginalFormat"),slug:Some("matlab.unittest.plugins.TAPPlugin.producingOriginalFormat"),
+    summary:"Report test results in TAP version 12.",
+    description:"Attach the plugin to a minimal test runner with runner.addPlugin(plugin). The runner prints the test count and each outcome in execution order. This form writes to the console and accepts no stream options.",
+    keywords:&["test","runner","TAP"],related:&["testrunner","matlab.unittest.TestRunner.addPlugin"],
+    sections:&[],examples:&[],example_exemption:Some("The runner integration test checks the console output for a selected failing method."),faqs:&[],
+    links:&[BuiltinDocumentationLink{label:"MATLAB TAPPlugin",target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.plugins.tapplugin-class.html")}],
+    media:&[],evidence:BuiltinDocumentationEvidence{
+     implementation:&[BuiltinDocumentationLink{label:"TAP reporter",target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-test-runner/src/reporter/tap.rs")}],
+     verification:&[BuiltinEvidenceReference{kind:BuiltinEvidenceKind::IntegrationTest,label:"Selected test runner output",location:"crates/runmat-core/src/tests.rs:testsuite_and_testrunner_share_semantic_core_discovery_and_selection"}],notes:&[],
+    },introduced:None,status:Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const TAP_PLUGIN_13: BuiltinDocumentation = BuiltinDocumentation {
+    authority:BuiltinDocumentationAuthority::Catalog,
+    title:Some("matlab.unittest.plugins.TAPPlugin.producingVersion13"),slug:Some("matlab.unittest.plugins.TAPPlugin.producingVersion13"),
+    summary:"Report test results in TAP version 13.",
+    description:"Attach the plugin to a minimal test runner with runner.addPlugin(plugin). The runner prints the test count and each outcome in execution order. This form writes to the console and accepts no stream options.",
+    keywords:&["test","runner","TAP"],related:&["testrunner","matlab.unittest.TestRunner.addPlugin"],
+    sections:&[],examples:&[],example_exemption:Some("The runner integration test checks the console output for a selected failing method."),faqs:&[],
+    links:&[BuiltinDocumentationLink{label:"MATLAB TAPPlugin",target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.plugins.tapplugin-class.html")}],
+    media:&[],evidence:BuiltinDocumentationEvidence{
+     implementation:&[BuiltinDocumentationLink{label:"TAP reporter",target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-test-runner/src/reporter/tap.rs")}],
+     verification:&[BuiltinEvidenceReference{kind:BuiltinEvidenceKind::IntegrationTest,label:"Selected test runner output",location:"crates/runmat-core/src/tests.rs:testsuite_and_testrunner_share_semantic_core_discovery_and_selection"}],notes:&[],
+    },introduced:None,status:Some(BuiltinDocumentationStatus::Partial),
+};
+
 pub(super) const XML_PLUGIN_FOR_JUNIT: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("matlab.unittest.plugins.XMLPlugin.producingJUnitFormat"),

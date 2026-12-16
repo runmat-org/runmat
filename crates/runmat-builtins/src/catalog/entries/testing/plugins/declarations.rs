@@ -88,6 +88,48 @@ const XML_INPUTS: &[BuiltinParamDescriptor] = &[
         description: "Optional OutputDetail name-value pair; the default level is Detailed.",
     },
 ];
+pub const TAP_PLUGIN_12_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "plugin = matlab.unittest.plugins.TAPPlugin.producingOriginalFormat()",
+        inputs: NO_INPUTS,
+        outputs: OBJECT_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[crate::TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS],
+};
+pub const TAP_PLUGIN_12_CATALOG_ENTRY: BuiltinCatalogEntry = {
+    let mut tap = entry(
+        "matlab.unittest.plugins.TAPPlugin.producingOriginalFormat",
+        documentation::TAP_PLUGIN_12,
+        &TAP_PLUGIN_12_DESCRIPTOR,
+        inference::tap_plugin,
+    );
+    tap.contract.async_behavior = BuiltinAsyncBehavior::MaySuspend;
+    tap.contract.effects = &[EffectKind::MaySuspend, EffectKind::MayThrow];
+    tap
+};
+pub const TAP_PLUGIN_13_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "plugin = matlab.unittest.plugins.TAPPlugin.producingVersion13()",
+        inputs: NO_INPUTS,
+        outputs: OBJECT_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[crate::TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS],
+};
+pub const TAP_PLUGIN_13_CATALOG_ENTRY: BuiltinCatalogEntry = {
+    let mut tap = entry(
+        "matlab.unittest.plugins.TAPPlugin.producingVersion13",
+        documentation::TAP_PLUGIN_13,
+        &TAP_PLUGIN_13_DESCRIPTOR,
+        inference::tap_plugin,
+    );
+    tap.contract.async_behavior = BuiltinAsyncBehavior::MaySuspend;
+    tap.contract.effects = &[EffectKind::MaySuspend, EffectKind::MayThrow];
+    tap
+};
 pub const XML_PLUGIN_FOR_JUNIT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat(filename, ...)",
@@ -222,6 +264,8 @@ pub const DIAGNOSTICS_RECORDING_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = {
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TEST_RUNNER_PLUGIN_CATALOG_ENTRY,
     &CODE_COVERAGE_FOR_FOLDER_CATALOG_ENTRY,
+    &TAP_PLUGIN_12_CATALOG_ENTRY,
+    &TAP_PLUGIN_13_CATALOG_ENTRY,
     &XML_PLUGIN_FOR_JUNIT_CATALOG_ENTRY,
     &DIAGNOSTICS_RECORDING_PLUGIN_CATALOG_ENTRY,
 ];

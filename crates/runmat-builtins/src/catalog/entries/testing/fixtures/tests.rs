@@ -36,6 +36,14 @@ fn constructors_infer_concrete_host_handle_fixtures() {
     for (inferred, class, property) in [
         (path, "matlab.unittest.fixtures.PathFixture", "Folders"),
         (
+            inference::suppressed_warnings_fixture(
+                &call(vec![unknown()], 1),
+                &SUPPRESSED_WARNINGS_FIXTURE_CATALOG_ENTRY,
+            ),
+            "matlab.unittest.fixtures.SuppressedWarningsFixture",
+            "Warnings",
+        ),
+        (
             temp,
             "matlab.unittest.fixtures.TemporaryFolderFixture",
             "Folder",

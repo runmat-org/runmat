@@ -6,7 +6,17 @@ use crate::RunnerResult;
 
 #[derive(Default)]
 pub struct TapReporter {
+    original: bool,
     process_output: super::process_output::ProcessOutputReports,
+}
+
+impl TapReporter {
+    pub fn original_format() -> Self {
+        Self {
+            original: true,
+            ..Self::default()
+        }
+    }
 }
 
 impl Reporter for TapReporter {
@@ -16,7 +26,12 @@ impl Reporter for TapReporter {
     }
 
     fn finish(&mut self, result: &RunResult) -> RunnerResult<RenderedReport> {
-        let mut tap = format!("TAP version 13\n1..{}\n", result.tests.len());
+        let header = if self.original {
+            ""
+        } else {
+            "TAP version 13\n"
+        };
+        let mut tap = format!("{header}1..{}\n", result.tests.len());
         for (index, test) in result.tests.iter().enumerate() {
             tap.push_str(&format!(
                 "{} {} - {}\n",
@@ -30,7 +45,7 @@ impl Reporter for TapReporter {
                     .as_ref()
                     .map(runmat_test::result::TestReportIdentity::human_label)
                     .unwrap_or_else(|| test.test_id.as_str().to_owned())
-                    .replace('\n', " ")
+                    .replace(['\n', '\r'], " ")
             ));
         }
         tap.push_str(&self.process_output.tap());
