@@ -197,12 +197,55 @@ fn cancel_target(runtime: Option<&RuntimeContext>, value: &Value) -> BuiltinResu
     Ok(())
 }
 
+/// The detached workspace keeps receivers alive during dispatch. An alias in
+/// any other root, including a cell or captured workspace, defers deletion.
+async fn delete_detached_handles(
+    runtime: &RuntimeContext,
+    detached: &crate::workspace::DetachedWorkspaceValues,
+) -> BuiltinResult<()> {
+    for (_, value) in detached.entries() {
+        let Value::HandleObject(handle) = value else {
+            continue;
+        };
+        if !crate::is_handle_valid(handle) || is_on_cleanup_handle(handle) {
+            continue;
+        }
+        // Only invoke a destructor bound to this exact authored class.
+        let has_destructor = runmat_gc::gc_with_value(&handle.target, |target| match target {
+            Value::Object(object) => object
+                .selected_class()
+                .and_then(|class| class.method_named("delete"))
+                .is_some_and(|method| method.binding.is_some()),
+            _ => false,
+        })
+        .unwrap_or(false);
+        if !has_destructor
+            || runmat_gc::gc_is_reachable_excluding(handle.target, &[detached.root_registration()])
+                != Some(false)
+        {
+            continue;
+        }
+        let args = crate::call::BuiltinArguments::from_borrowed(
+            std::slice::from_ref(value),
+            Some(runtime),
+        )?;
+        // Normal method dispatch invalidates the receiver after delete returns.
+        // The next entry may be another alias of this now-invalid handle.
+        crate::dispatcher::try_call_retained_instance_method_for_statement_in_context(
+            "delete", &args, runtime,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn run_cleanup_after_detach(
     detached: &crate::workspace::DetachedWorkspaceValues,
 ) -> BuiltinResult<()> {
     let Some(runtime) = crate::context::legacy::active() else {
         return Ok(());
     };
+    delete_detached_handles(&runtime, detached).await?;
     let Some(registry) = runtime.cleanup_registry() else {
         return Ok(());
     };

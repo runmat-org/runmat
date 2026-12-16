@@ -3660,7 +3660,10 @@ end
     .expect("write class source");
     std::fs::write(
         tmp.path().join("main.m"),
-        "h = H(); delete(h); g = H.DeletedCount; v = isvalid(h);",
+        "h = H(); delete(h); g = H.DeletedCount; v = isvalid(h);
+         clear h; assert(H.DeletedCount == 1);
+         a = H(); b = a; clear a; assert(isvalid(b) && H.DeletedCount == 1);
+         clear b; afterLast = H.DeletedCount;",
     )
     .expect("write script source");
 
@@ -3669,6 +3672,11 @@ end
     let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
         .expect("execute script");
 
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "afterLast",
+        &runmat_value::Value::Num(2.0)
+    ));
     assert!(outcome_has_named_upsert(
         &outcome,
         "g",
