@@ -47,3 +47,23 @@ async fn assume_true(
     )
     .await
 }
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.TestCase.assumeFail",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::testing::qualifications::assume"
+)]
+async fn assume_fail(
+    receiver: Value,
+    diagnostics: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    shared::qualify_logical(
+        "assumeFail",
+        QualificationKind::AssumptionFailed,
+        true,
+        receiver,
+        Value::Bool(false),
+        diagnostics,
+    )
+    .await
+}

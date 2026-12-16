@@ -276,3 +276,9 @@ selector_entry!(VERIFY_FAIL_CATALOG_ENTRY, VERIFY_FAIL_DESCRIPTOR, "matlab.unitt
     "`verifyFail(testCase)` and `verifyFail(testCase, diagnostic)` record a verification failure with the diagnostic text; the test continues to run.",
     "https://www.mathworks.com/help/matlab/ref/matlab.unittest.qualifications.verifiable.verifyfail.html",
     None, IMPURE);
+selector_entry!(ASSUME_FAIL_CATALOG_ENTRY, ASSUME_FAIL_DESCRIPTOR, "matlab.unittest.TestCase.assumeFail",
+    "assumeFail(testCase, diagnostic)",
+    "Filter the current test.",
+    "Use `assumeFail(testCase)` to stop the current test when a prerequisite is missing. An optional diagnostic explains why the test was filtered.",
+    "https://www.mathworks.com/help/matlab/ref/matlab.unittest.qualifications.assumable.assumefail.html",
+    None, IMPURE);
