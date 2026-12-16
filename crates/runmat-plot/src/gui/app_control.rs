@@ -1084,7 +1084,7 @@ pub(crate) fn paint_tree_onto(
                     painter.rect_stroke(
                         body,
                         0.0,
-                        egui::Stroke::new(1.0, colors.stroke),
+                        egui::Stroke::new(1.0_f32, colors.stroke),
                         crate::overlay::OUTLINE_STROKE_KIND,
                     );
                     self.container_input(ui, tab, body, body_clip);
@@ -1234,7 +1234,7 @@ fn paint_tooltip(
     painter.rect_stroke(
         rect,
         CONTROL_STYLE.field_radius,
-        egui::Stroke::new(1.0, colors.stroke),
+        egui::Stroke::new(1.0_f32, colors.stroke),
         crate::overlay::OUTLINE_STROKE_KIND,
     );
     painter
@@ -1640,7 +1640,7 @@ fn paint_clipped(
             painter.circle_stroke(
                 mark.center(),
                 radius - 0.5,
-                egui::Stroke::new(1.0, colors.fill),
+                egui::Stroke::new(1.0_f32, colors.fill),
             );
             if checked {
                 painter.circle_filled(mark.center(), radius * 0.45, colors.fill);
@@ -1655,7 +1655,7 @@ fn paint_clipped(
             painter.rect_stroke(
                 mark,
                 radius,
-                egui::Stroke::new(1.0, colors.fill),
+                egui::Stroke::new(1.0_f32, colors.fill),
                 crate::overlay::OUTLINE_STROKE_KIND,
             );
         }
@@ -1676,7 +1676,7 @@ fn paint_clipped(
             painter.rect_stroke(
                 rect,
                 radius,
-                egui::Stroke::new(1.0, colors.input),
+                egui::Stroke::new(1.0_f32, colors.input),
                 egui::StrokeKind::Inside,
             );
         }
@@ -2210,7 +2210,7 @@ impl ControlColors {
             &mut visuals.widgets.noninteractive,
         ] {
             widget.corner_radius = radius;
-            widget.bg_stroke = egui::Stroke::new(1.0, self.input);
+            widget.bg_stroke = egui::Stroke::new(1.0_f32, self.input);
         }
         visuals.selection.stroke = egui::Stroke::new(CONTROL_STYLE.focus_width, self.ring);
     }
@@ -2238,7 +2238,7 @@ impl ControlColors {
         visuals.menu_corner_radius = egui::CornerRadius::same(CONTROL_STYLE.field_radius as u8);
         visuals.window_fill = self.field;
         visuals.panel_fill = self.field;
-        visuals.window_stroke = egui::Stroke::new(1.0, self.stroke);
+        visuals.window_stroke = egui::Stroke::new(1.0_f32, self.stroke);
         visuals.override_text_color = Some(self.text);
         let row = egui::CornerRadius::same(CONTROL_STYLE.small_radius as u8);
         for widget in [

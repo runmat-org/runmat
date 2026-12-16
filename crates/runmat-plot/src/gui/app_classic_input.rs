@@ -154,7 +154,7 @@ fn key_character(key: Key, shift: bool) -> Option<char> {
 /// a dashed ring just outside the control, in the focus ring color.
 pub(super) fn paint_highlight(painter: &egui::Painter, rect: Rect, color: egui::Color32) {
     let ring = rect.expand(2.0);
-    let stroke = egui::Stroke::new(1.5, color);
+    let stroke = egui::Stroke::new(1.5_f32, color);
     let corners = [
         ring.left_top(),
         ring.right_top(),

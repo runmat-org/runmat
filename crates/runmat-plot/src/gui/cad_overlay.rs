@@ -176,7 +176,7 @@ impl CadOverlayState {
             painter.rect_stroke(
                 rect,
                 3.0 * scale,
-                egui::Stroke::new(1.0, color),
+                egui::Stroke::new(1.0_f32, color),
                 egui::StrokeKind::Inside,
             );
             painter.galley(rect.min + padding, galley, theme.primary_text);
@@ -294,12 +294,12 @@ impl CadOverlayState {
             painter.rect_stroke(
                 rect,
                 3.0 * scale,
-                egui::Stroke::new(1.0, color),
+                egui::Stroke::new(1.0_f32, color),
                 egui::StrokeKind::Inside,
             );
             painter.line_segment(
                 [anchor, egui::pos2(rect.left(), rect.center().y)],
-                egui::Stroke::new(1.0, color),
+                egui::Stroke::new(1.0_f32, color),
             );
             if annotation.vector_extent.is_none() {
                 painter.circle_filled(anchor, 2.0 * scale, color);

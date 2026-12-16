@@ -345,12 +345,12 @@ pub fn render_presence(
         painter.add(egui::Shape::convex_polygon(
             arrow(egui::Vec2::ZERO),
             egui::Color32::TRANSPARENT,
-            egui::Stroke::new(3.0, shade(0.45)),
+            egui::Stroke::new(3.0_f32, shade(0.45)),
         ));
         painter.add(egui::Shape::convex_polygon(
             arrow(egui::Vec2::ZERO),
             color,
-            egui::Stroke::new(1.5, egui::Color32::from_white_alpha(alpha)),
+            egui::Stroke::new(1.5_f32, egui::Color32::from_white_alpha(alpha)),
         ));
         if let Some(progress) = pointer.click_progress {
             let click = pointer.click_position.as_ref().unwrap_or(&pointer.position);
@@ -361,7 +361,7 @@ pub fn render_presence(
                 painter.circle_stroke(
                     egui::pos2(pixel[0], pixel[1]),
                     5.0 + progress * 9.0,
-                    egui::Stroke::new(1.5, color.gamma_multiply(1.0 - progress)),
+                    egui::Stroke::new(1.5_f32, color.gamma_multiply(1.0 - progress)),
                 );
             }
         }
