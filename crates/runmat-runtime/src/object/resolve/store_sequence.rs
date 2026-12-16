@@ -186,7 +186,7 @@ async fn store_member_sequence_traced_in_scope<'a, M: MemberStoreScope<'a> + 'a>
                 ));
             }
             let aggregate = Value::ObjectArray(array);
-            let resolution = dispatch.resolve(
+            let resolution = dispatch.resolve_member(
                 &aggregate,
                 crate::object::protocol::ObjectProtocol::Subsasgn,
                 &caller_function_name.protocol_access(),

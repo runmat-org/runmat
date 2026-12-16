@@ -500,6 +500,32 @@ fn resolve_selector_protocol(
     )
 }
 
+impl super::ProtocolDispatch {
+    pub(crate) fn resolve_member(
+        self,
+        base: &Value,
+        protocol: ObjectProtocol,
+        access: &ObjectAccessContext,
+    ) -> Result<ProtocolResolution, RuntimeError> {
+        if matches!(self, Self::Resolve) {
+            let hook = match protocol {
+                ObjectProtocol::Subsref => IndexHook::Reference,
+                ObjectProtocol::Subsasgn => IndexHook::Assign { delete: false },
+                _ => return self.resolve(base, protocol, access),
+            };
+            if let Some(method) = selected_index_hook(
+                base,
+                crate::object::indexing::ObjectIndexKind::Member,
+                hook,
+                access,
+            )? {
+                return Ok(Some(method));
+            }
+        }
+        self.resolve(base, protocol, access)
+    }
+}
+
 fn selected_index_hook(
     base: &Value,
     kind: crate::object::indexing::ObjectIndexKind,

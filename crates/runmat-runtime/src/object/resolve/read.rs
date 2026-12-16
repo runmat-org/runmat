@@ -254,7 +254,7 @@ async fn load_scalar_member_with_context(
                 };
             let base = Value::Object(obj.clone());
             let access = caller_function_name.protocol_access();
-            if let Some(method) = dispatch.resolve(
+            if let Some(method) = dispatch.resolve_member(
                 &base,
                 crate::object::protocol::ObjectProtocol::Subsref,
                 &access,
@@ -418,7 +418,7 @@ async fn load_scalar_member_with_context(
                 return super::graphics::load_graphics_member(context, base, &field).await;
             }
             let access = caller_function_name.protocol_access();
-            if let Some(method) = dispatch.resolve(
+            if let Some(method) = dispatch.resolve_member(
                 &base,
                 crate::object::protocol::ObjectProtocol::Subsref,
                 &access,
