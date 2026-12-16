@@ -203,6 +203,11 @@ async fn run_arguments(
         .filter(|runner| runner.execution == TestRunnerExecution::SelectedLocalProcessPool)
     {
         use super::run_parallel::parallel_failure;
+        if runner.stop_on_failure {
+            return Err(parallel_failure(
+                "StopOnFailuresPlugin requires a serial test runner",
+            ));
+        }
         let caller = caller
             .as_ref()
             .filter(|caller| caller.execution().supports_test_parallel_waves())
@@ -329,6 +334,7 @@ async fn run_arguments(
                     case_reporter,
                     retain_exceptions,
                     record_passing,
+                    runner.stop_on_failure,
                     selected_artifacts,
                     selected_prebuilt,
                 )

@@ -88,6 +88,27 @@ const XML_INPUTS: &[BuiltinParamDescriptor] = &[
         description: "Optional OutputDetail name-value pair; the default level is Detailed.",
     },
 ];
+pub const STOP_PLUGIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "plugin = matlab.unittest.plugins.StopOnFailuresPlugin()",
+        inputs: NO_INPUTS,
+        outputs: OBJECT_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[crate::TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS],
+};
+pub const STOP_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = {
+    let mut stop = entry(
+        "matlab.unittest.plugins.StopOnFailuresPlugin",
+        documentation::STOP_PLUGIN,
+        &STOP_PLUGIN_DESCRIPTOR,
+        inference::stop_plugin,
+    );
+    stop.contract.async_behavior = BuiltinAsyncBehavior::MaySuspend;
+    stop.contract.effects = &[EffectKind::MaySuspend, EffectKind::MayThrow];
+    stop
+};
 pub const TAP_PLUGIN_12_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "plugin = matlab.unittest.plugins.TAPPlugin.producingOriginalFormat()",
@@ -264,6 +285,7 @@ pub const DIAGNOSTICS_RECORDING_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = {
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TEST_RUNNER_PLUGIN_CATALOG_ENTRY,
     &CODE_COVERAGE_FOR_FOLDER_CATALOG_ENTRY,
+    &STOP_PLUGIN_CATALOG_ENTRY,
     &TAP_PLUGIN_12_CATALOG_ENTRY,
     &TAP_PLUGIN_13_CATALOG_ENTRY,
     &XML_PLUGIN_FOR_JUNIT_CATALOG_ENTRY,

@@ -71,6 +71,7 @@ pub(crate) struct ContextState {
     shared_fixture_receivers: Rc<[crate::execution::RootedValue]>,
     failure_callbacks: Option<super::FailureCallbackRegistry>,
     local_artifacts: Option<super::LocalTestArtifacts>,
+    stop_on_failure: bool,
     record_passing: bool,
     passing_commands: usize,
     diagnostic_instruction: Option<(SourceId, Span)>,
@@ -107,6 +108,9 @@ impl TestContextHandle {
         self.state.borrow_mut().local_artifacts = Some(artifacts);
     }
 
+    pub fn enable_failure_stops(&self) {
+        self.state.borrow_mut().stop_on_failure = true;
+    }
     pub fn enable_passing_diagnostics(&self) {
         self.state.borrow_mut().record_passing = true;
     }
@@ -199,6 +203,7 @@ fn install_test_context_for_state(
         shared_fixture_receivers: Rc::default(),
         failure_callbacks: None,
         local_artifacts: None,
+        stop_on_failure: false,
         record_passing: false,
         passing_commands: 0,
         diagnostic_instruction: None,
@@ -422,6 +427,16 @@ fn validate_runtime_teardown_state(state: &ContextState) -> Result<(), &'static 
         return Err("testing command limit exceeded");
     }
     Ok(())
+}
+
+impl crate::context::RuntimeContext {
+    pub fn stops_on_test_failure(&self) -> bool {
+        self.state()
+            .test_contexts
+            .borrow()
+            .last()
+            .is_some_and(|state| state.borrow().stop_on_failure)
+    }
 }
 
 pub fn active_test_context() -> Option<ActiveTestContext> {

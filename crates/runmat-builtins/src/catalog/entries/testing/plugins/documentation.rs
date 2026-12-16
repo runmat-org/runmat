@@ -79,6 +79,20 @@ pub(super) const CODE_COVERAGE_FOR_FOLDER: BuiltinDocumentation = BuiltinDocumen
     status: Some(BuiltinDocumentationStatus::Partial),
 };
 
+pub(super) const STOP_PLUGIN: BuiltinDocumentation = BuiltinDocumentation {
+    authority:BuiltinDocumentationAuthority::Catalog,
+    title:Some("matlab.unittest.plugins.StopOnFailuresPlugin"),slug:Some("matlab.unittest.plugins.StopOnFailuresPlugin"),
+    summary:"Pause a serial test run on a failed verification or uncaught error.",
+    description:"Attach the plugin with runner.addPlugin(plugin) on an interactive host. Enter dbcont to continue or dbquit to cancel. Parallel workers cannot pause for input.",
+    keywords:&["test","runner","debugging"],related:&["testrunner","matlab.unittest.TestRunner.addPlugin"],
+    sections:&[],examples:&[],example_exemption:Some("The runner integration test checks plugin registration."),faqs:&[],
+    links:&[BuiltinDocumentationLink{label:"MATLAB StopOnFailuresPlugin",target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.plugins.stoponfailuresplugin-class.html")}],
+    media:&[],evidence:BuiltinDocumentationEvidence{
+     implementation:&[BuiltinDocumentationLink{label:"Test runner",target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/testing/testrunner.rs")}],
+     verification:&[BuiltinEvidenceReference{kind:BuiltinEvidenceKind::IntegrationTest,label:"Selected test runner output",location:"crates/runmat-core/src/tests.rs:testsuite_and_testrunner_share_semantic_core_discovery_and_selection"}],notes:&[],
+    },introduced:None,status:Some(BuiltinDocumentationStatus::Partial),
+};
+
 pub(super) const TAP_PLUGIN_12: BuiltinDocumentation = BuiltinDocumentation {
     authority:BuiltinDocumentationAuthority::Catalog,
     title:Some("matlab.unittest.plugins.TAPPlugin.producingOriginalFormat"),slug:Some("matlab.unittest.plugins.TAPPlugin.producingOriginalFormat"),

@@ -1114,7 +1114,9 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             Err(mut err) => {
                 // Calls return their failure here too. Keep one owner for
                 // retiring operands and entering the enclosing catch.
-                if context.runtime.has_debugger_error_breakpoints() {
+                if context.runtime.has_debugger_error_breakpoints()
+                    || context.runtime.stops_on_test_failure()
+                {
                     crate::interpreter::statement_stop::pause_on_exception(
                         &context.runtime,
                         bytecode,

@@ -138,6 +138,7 @@ pub struct RunnerTextOutput {
 
 #[derive(Clone, Debug, Default)]
 pub struct TestRunnerOutput {
+    pub stop_on_failure: bool,
     pub execution: TestRunnerExecution,
     pub text: Option<RunnerTextOutput>,
     pub recording: Option<DiagnosticRecordingSettings>,
@@ -174,6 +175,7 @@ impl TestRunnerOutput {
     /// even when its console output is disabled.
     pub fn with_default_plugins(settings: RunnerTextOutput) -> Self {
         Self {
+            stop_on_failure: false,
             execution: TestRunnerExecution::Serial,
             text: Some(settings),
             recording: Some(DiagnosticRecordingSettings {
