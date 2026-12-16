@@ -234,28 +234,16 @@ impl ResolvedMetricField {
             );
         };
         // Same result as `graded` over the chained sources: the tree only skips request-wide
-        // sources that the dominance test below would drop, and the candidates keep their
-        // canonical order ahead of the scope's own sources before the stable distance sort.
+        // sources that the dominance test would drop, and `graded_nearest_first` draws the rest
+        // in the same order: request-wide sources by canonical index ahead of the scope's own.
         if point_m.iter().any(|value| !value.is_finite()) {
             return Err(MetricContractError::invalid(
                 "graded metric query",
                 "point must be finite",
             ));
         }
-        let slope = self.request.maximum_grading_ratio - 1.0;
         let reach_length = coarsest_length_bound(constant)?;
-        let candidates = tree.candidates(point_m, reach_length);
-        let order = candidates
-            .into_iter()
-            .map(|index| &self.entity_local[index])
-            .chain(scope_sources)
-            .filter_map(|source| {
-                let lower_bound = bounds_distance(source.bounds, point_m);
-                (lower_size(source, slope, lower_bound) <= reach_length)
-                    .then_some((lower_bound, source))
-            })
-            .collect::<Vec<_>>();
-        self.graded_in_order(constant, reach_length, order, point_m)
+        self.graded_nearest_first(tree, constant, reach_length, scope_sources, point_m)
     }
 
     /// Evaluate `constant` intersected with every local source graded to `point_m`.
@@ -337,41 +325,164 @@ impl ResolvedMetricField {
             if slope <= 1.0 && slope * lower_bound > reach_length {
                 break;
             }
-            let source = order[position].1;
-            if lower_size(source, slope, lower_bound) > reach_length {
-                continue;
-            }
-            // Full strength across the element layer touching the support: the volume applies
-            // an entity's sizing to every cell with a corner on it, so boundary facets touching
-            // the entity must already satisfy it. Grading starts one characteristic length out.
-            let size = match source.support {
-                SourceSupport::Entity(support) => {
-                    let distance =
-                        polyline_distance(&self.request.entity_supports[support].points_m, point_m);
-                    source.characteristic_length_m
-                        + slope * (distance - source.characteristic_length_m).max(0.0)
-                }
-                SourceSupport::Located { index, .. } => located::located_size_within(
-                    &self.request.located_sources[index].samples,
-                    &self.located_chunks[index],
-                    source.characteristic_length_m,
-                    slope,
-                    point_m,
-                    reach_length,
-                ),
-            };
-            if size > reach_length {
-                continue;
-            }
-            let graded = scaled(source.metric, size / source.characteristic_length_m)?;
-            let tightened = intersection::intersect(metric, graded)?;
-            if tightened != metric {
+            if let Some(tightened) = self.tighten(
+                metric,
+                reach_length,
+                order[position].1,
+                lower_bound,
+                point_m,
+            )? {
                 metric = tightened;
                 reach_length = coarsest_length_bound(metric)?;
             }
         }
         metric.validate()?;
         Ok(metric)
+    }
+
+    /// [`Self::graded_in_order`] over the request-wide sources the tree may admit at `point_m`
+    /// followed by `scope_sources`, without gathering them first.
+    ///
+    /// One heap holds tree nodes and sources by bound distance; a node goes before a source at
+    /// the same distance, and sources keep their order in the gathered list (request-wide
+    /// indices ascending, then the scope's sources). Sources therefore leave the heap in exactly
+    /// the order `graded_in_order` draws them, and a node is opened only when a source below it
+    /// could be drawn next. The draw stops at the same point, so the nodes beyond the reach of
+    /// the tightened metric are never opened. Near a field of repeated features, gathering every
+    /// source within the reach of the uniform metric dominated a query.
+    fn graded_nearest_first(
+        &self,
+        tree: &source_tree::SourceTree,
+        constant: MetricTensor3,
+        admitted_reach: f64,
+        scope_sources: &[LocalMetricSource],
+        point_m: [f64; 3],
+    ) -> Result<MetricTensor3, MetricContractError> {
+        use source_tree::TreeEntry;
+        let slope = self.request.maximum_grading_ratio - 1.0;
+        let request_wide = self.entity_local.len();
+        let admitted = |source: &LocalMetricSource| {
+            let lower_bound = bounds_distance(source.bounds, point_m);
+            (lower_size(source, slope, lower_bound) <= admitted_reach).then_some(lower_bound)
+        };
+        let mut pending = std::collections::BinaryHeap::new();
+        let push = |pending: &mut std::collections::BinaryHeap<_>, entry| match entry {
+            TreeEntry::Node(distance, node) => {
+                pending.push(std::cmp::Reverse(Pending(distance, false, node)));
+            }
+            TreeEntry::Source(index) => {
+                if let Some(bound) = admitted(&self.entity_local[index]) {
+                    pending.push(std::cmp::Reverse(Pending(bound, true, index)));
+                }
+            }
+        };
+        if let Some(root) = tree.root(point_m, admitted_reach) {
+            push(&mut pending, root);
+        }
+        for (offset, source) in scope_sources.iter().enumerate() {
+            if let Some(bound) = admitted(source) {
+                pending.push(std::cmp::Reverse(Pending(
+                    bound,
+                    true,
+                    request_wide + offset,
+                )));
+            }
+        }
+        let mut metric = constant;
+        let mut reach_length = admitted_reach;
+        while let Some(std::cmp::Reverse(Pending(lower_bound, is_source, key))) = pending.pop() {
+            // Every entry left is at least this far away: the same stop as `graded_in_order`.
+            if slope <= 1.0 && slope * lower_bound > reach_length {
+                break;
+            }
+            if !is_source {
+                tree.expand(key, point_m, admitted_reach, &mut |entry| {
+                    push(&mut pending, entry)
+                });
+                continue;
+            }
+            let source = match key.checked_sub(request_wide) {
+                None => &self.entity_local[key],
+                Some(offset) => &scope_sources[offset],
+            };
+            if let Some(tightened) =
+                self.tighten(metric, reach_length, source, lower_bound, point_m)?
+            {
+                metric = tightened;
+                reach_length = coarsest_length_bound(metric)?;
+            }
+        }
+        metric.validate()?;
+        Ok(metric)
+    }
+
+    /// `metric` intersected with `source` graded to `point_m`, when the source is within
+    /// `reach_length` there and tightens it.
+    fn tighten(
+        &self,
+        metric: MetricTensor3,
+        reach_length: f64,
+        source: &LocalMetricSource,
+        lower_bound: f64,
+        point_m: [f64; 3],
+    ) -> Result<Option<MetricTensor3>, MetricContractError> {
+        let slope = self.request.maximum_grading_ratio - 1.0;
+        if lower_size(source, slope, lower_bound) > reach_length {
+            return Ok(None);
+        }
+        // Full strength across the element layer touching the support: the volume applies
+        // an entity's sizing to every cell with a corner on it, so boundary facets touching
+        // the entity must already satisfy it. Grading starts one characteristic length out.
+        let size = match source.support {
+            SourceSupport::Entity(support) => {
+                let distance =
+                    polyline_distance(&self.request.entity_supports[support].points_m, point_m);
+                source.characteristic_length_m
+                    + slope * (distance - source.characteristic_length_m).max(0.0)
+            }
+            SourceSupport::Located { index, .. } => located::located_size_within(
+                &self.request.located_sources[index].samples,
+                &self.located_chunks[index],
+                source.characteristic_length_m,
+                slope,
+                point_m,
+                reach_length,
+            ),
+        };
+        if size > reach_length {
+            return Ok(None);
+        }
+        let graded = scaled(source.metric, size / source.characteristic_length_m)?;
+        let tightened = intersection::intersect(metric, graded)?;
+        Ok((tightened != metric).then_some(tightened))
+    }
+}
+
+/// Heap key of a nearest-first draw: bound distance, then nodes before sources, then the
+/// node index or the source's position in the gathered order.
+#[derive(Clone, Copy)]
+struct Pending(f64, bool, usize);
+
+impl PartialEq for Pending {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Pending {}
+
+impl PartialOrd for Pending {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Pending {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0
+            .total_cmp(&other.0)
+            .then(self.1.cmp(&other.1))
+            .then(self.2.cmp(&other.2))
     }
 }
 

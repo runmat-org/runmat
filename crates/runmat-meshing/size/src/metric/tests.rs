@@ -623,6 +623,33 @@ fn indexed_evaluation_matches_the_full_scan_bit_for_bit() {
     }
 }
 
+// A dense field of repeated features: most queries lie inside many sources' bounds (bound
+// distance zero), so ties between equal bounds decide the draw order. The nearest-first draw
+// must still return the tensor of the full scan bit for bit.
+#[test]
+fn nearest_first_draw_matches_the_full_scan_in_a_dense_field() {
+    let request = scattered_request(4_000, 400, 1.3, 0.2);
+    let resolver = ResolvedMetricField::new(&request).unwrap();
+    let all = resolver.all_local_sources().unwrap();
+    let mut random = Lcg(23);
+    let mut tightened = 0;
+    for _ in 0..1500 {
+        let point = random.point(0.25);
+        for constant in [
+            request.global_metric,
+            MetricTensor3::isotropic_length_m(0.03).unwrap(),
+        ] {
+            let indexed = resolver.evaluate_at(constant, &[], point).unwrap();
+            assert_eq!(
+                indexed,
+                resolver.evaluate_graded(constant, &all, point).unwrap()
+            );
+            tightened += usize::from(indexed != constant);
+        }
+    }
+    assert!(tightened > 1000, "the fixture must exercise local sizing");
+}
+
 #[test]
 fn chunked_located_size_equals_the_segment_scan() {
     let request = scattered_request(0, 40, 1.3, 1.0);
