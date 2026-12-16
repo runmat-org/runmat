@@ -151,7 +151,7 @@ pub enum Token {
     #[token("~")]
     Tilde,
     // Shell text has its own quoting and comment rules.
-    #[regex(r"![^\r\n]*")]
+    #[token("!", crate::callbacks::shell_command)]
     ShellCommand,
     #[token("@")]
     At,

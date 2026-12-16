@@ -1016,11 +1016,14 @@ fn spaced_parenthesis_starts_next_matrix_element_after_computed_value() {
     assert!(parse("B = [x(1)(2)];").is_err());
     assert!(parse("v = foo(x){1};").is_err());
     assert!(parse("tmp = foo(x); v = tmp(1); w = foo(x).field;").is_ok());
-    let ast = runmat_parser::parse_with_options(concat!(
-        "A = [ones(4,1) (1:4)']; B = [x(1)(2)]; p = 2; ",
-        "C = [1 p (3)]; D = [-180 (-180 + Pm)]; ",
-        "E = [0 -(I+m*l^2)*b/p (m^2*g*l^2)/p 0];"
-    ), runmat_parser::ParserOptions::new(runmat_parser::CompatMode::RunMat))
+    let ast = runmat_parser::parse_with_options(
+        concat!(
+            "A = [ones(4,1) (1:4)']; B = [x(1)(2)]; p = 2; ",
+            "C = [1 p (3)]; D = [-180 (-180 + Pm)]; ",
+            "E = [0 -(I+m*l^2)*b/p (m^2*g*l^2)/p 0];"
+        ),
+        runmat_parser::ParserOptions::new(runmat_parser::CompatMode::RunMat),
+    )
     .unwrap();
     let Stmt::Assign(_, Expr::Tensor(rows, _), _, _) = &ast.body[0] else {
         panic!("expected matrix assignment");

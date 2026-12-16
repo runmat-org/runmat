@@ -20,6 +20,15 @@ pub(crate) fn ellipsis_emit_and_skip_to_eol(lex: &mut Lexer<Token>) -> Filter<()
     Filter::Emit(())
 }
 
+pub(crate) fn shell_command(lex: &mut Lexer<Token>) -> bool {
+    if !lex.extras.line_start {
+        return false;
+    }
+    let rest = lex.remainder();
+    lex.bump(find_line_terminator(rest).map_or(rest.len(), |(end, _)| end));
+    true
+}
+
 pub(crate) fn newline_skip(lex: &mut Lexer<Token>) -> Filter<()> {
     lex.extras.line_start = true;
     lex.extras.last_was_value = false;
