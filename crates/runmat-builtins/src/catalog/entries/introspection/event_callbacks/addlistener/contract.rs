@@ -6,30 +6,43 @@ const OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Registered listener value.",
 }];
-const INPUTS: [BuiltinParamDescriptor; 3] = [
+const TARGET: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "target",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Live handle-object event source.",
+};
+const EVENT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "event_name",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Case-sensitive event name.",
+};
+const CALLBACK: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "callback",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Function handle or textual callback reference.",
+};
+const INPUTS: [BuiltinParamDescriptor; 3] = [TARGET, EVENT, CALLBACK];
+const PROPERTY_INPUTS: [BuiltinParamDescriptor; 4] = [
+    TARGET,
     BuiltinParamDescriptor {
-        name: "target",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Live handle-object event source.",
+        name: "property",
+        description: "Observable property name.",
+        ..EVENT
     },
     BuiltinParamDescriptor {
-        name: "event_name",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Case-sensitive event name.",
+        name: "phase",
+        description: "PreGet, PostGet, PreSet or PostSet.",
+        ..EVENT
     },
-    BuiltinParamDescriptor {
-        name: "callback",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Function handle or textual callback reference.",
-    },
+    CALLBACK,
 ];
-const SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "listener = addlistener(target, event_name, callback)",
         inputs: &INPUTS,
@@ -38,6 +51,16 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
     BuiltinSignatureDescriptor {
         label: "addlistener(target, event_name, callback)",
         inputs: &INPUTS,
+        outputs: &[],
+    },
+    BuiltinSignatureDescriptor {
+        label: "listener = addlistener(target, property, phase, callback)",
+        inputs: &PROPERTY_INPUTS,
+        outputs: &OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "addlistener(target, property, phase, callback)",
+        inputs: &PROPERTY_INPUTS,
         outputs: &[],
     },
 ];

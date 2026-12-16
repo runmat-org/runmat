@@ -108,6 +108,7 @@ fn selected_receiver_with_handle_base(
                     SelectedReceiverPropertyDeclaration {
                         transient_default: None,
                         display: Some(PropertyDisplayFacts {
+                            events: Default::default(),
                             is_transient: false,
                             declaration_index,
                             is_hidden,
@@ -131,6 +132,7 @@ fn selected_receiver_with_handle_base(
             SelectedReceiverPropertyDeclaration {
                 transient_default: None,
                 display: Some(PropertyDisplayFacts {
+                    events: Default::default(),
                     is_transient: false,
                     declaration_index,
                     is_hidden: Some(false),

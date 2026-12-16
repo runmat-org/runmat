@@ -10,14 +10,29 @@ use runmat_value::Value;
 pub async fn addlistener_builtin(
     target: Value,
     event_name: runmat_value::Utf8Text,
-    callback: Value,
+    rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
     crate::output_count::validate_fixed_outputs(
         &runmat_builtins::ADDLISTENER_DESCRIPTOR,
         &runmat_builtins::ADDLISTENER_ERROR_OUTPUTS,
         "addlistener",
     )?;
-    // The persistent event registry still owns String keys. This is that
-    // explicit metadata boundary, not a general argument detachment.
-    crate::addlistener_builtin(target, event_name.as_str().to_owned(), callback).await
+    let name = event_name.as_str().to_owned();
+    match rest.len() {
+        1 => crate::addlistener_builtin(target, name, rest[0].clone()).await,
+        2 => {
+            let phase = match &rest[0] {
+                Value::CharArray(chars) if chars.rows == 1 => chars.row_string(),
+                Value::StringArray(array) if array.data().len() == 1 => {
+                    array.data()[0].as_str().map(str::to_owned)
+                }
+                value => value.string_text().map(str::to_owned),
+            }
+            .ok_or_else(|| {
+                crate::build_runtime_error("addlistener: expected a property event name").build()
+            })?;
+            crate::event_runtime::register_listener(target, name, Some(&phase), rest[1].clone())
+        }
+        _ => Err(crate::build_runtime_error("addlistener: expected three or four inputs").build()),
+    }
 }

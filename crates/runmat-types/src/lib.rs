@@ -41,7 +41,7 @@ pub use declaration::{
     FunctionInputLayoutError, FunctionInputTarget, FunctionKind, FunctionModifiers,
     InheritanceDeclaration, MemberAccess, MethodAttributes, MethodDeclaration,
     OrderedFunctionInputs, PropertyAttributes, PropertyDeclaration, PropertyDisplayFacts,
-    SemanticAttribute, StringLiteral, WorkspaceEffect,
+    PropertyEvents, SemanticAttribute, StringLiteral, WorkspaceEffect,
 };
 pub use dimension::{decode_shape_dimension, dimension_fits_platform, DimensionValueError};
 pub use fact::*;

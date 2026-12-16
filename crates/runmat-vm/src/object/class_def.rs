@@ -5,6 +5,7 @@ use runmat_value::Value;
 use crate::bytecode::instr::{BytecodeClassProperty, Instr};
 
 pub struct RuntimeClassPropertyRegistration {
+    pub events: runmat_types::PropertyEvents,
     pub is_transient: bool,
     pub is_hidden: Option<bool>,
     pub is_abstract: Option<bool>,
@@ -114,6 +115,7 @@ pub(crate) fn checked_class_registration(
             property.name.clone(),
             runmat_runtime::class_registry::RuntimeProperty {
                 display: Some(runmat_types::PropertyDisplayFacts {
+                    events: property.events,
                     is_transient: property.is_transient,
                     declaration_index,
                     is_hidden: property.is_hidden,

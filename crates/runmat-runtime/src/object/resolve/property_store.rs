@@ -313,16 +313,27 @@ pub(super) async fn store_handle(
         drop(old);
         return Ok(receiver);
     }
-    let action = runmat_gc::gc_with_value(&handle.target, |target| {
-        admit(
-            context,
-            target_object(&handle, target)?,
-            Some(&handle),
-            &field,
-            caller,
-        )
+    let (action, events, unchanged) = runmat_gc::gc_with_value(&handle.target, |target| {
+        let obj = target_object(&handle, target)?;
+        let action = admit(context, obj, Some(&handle), &field, caller)?;
+        let events = crate::event_runtime::property_events(obj, &field)?;
+        let unchanged = events.abort_set
+            && obj.property(&field).is_some_and(|old| {
+                crate::builtins::logical::rel::isequal::values_equal(old, &rhs, false)
+            });
+        Ok::<_, RuntimeError>((action, events, unchanged))
     })
     .map_err(|_| invalid_handle())??;
+    if unchanged {
+        return RootedValue::in_optional_context(Value::HandleObject(handle), context);
+    }
+    if events.set_observable {
+        // Listeners may mutate the target. Capture its publication state only
+        // after PreSet has run, and retain the RHS through callback reentry.
+        let _rhs = RootedValue::in_optional_context(rhs.clone(), context)?;
+        crate::event_runtime::property_notification(context, &handle, &field, "PreSet").await?;
+        require_valid_handle(&handle)?;
+    }
     match action {
         Store::Setter => {
             // Existing rooted-sequence owner keeps receiver and RHS managed
@@ -368,6 +379,10 @@ pub(super) async fn store_handle(
                 target_object(&handle, target).map(|_| ())
             })
             .map_err(|_| invalid_handle())??;
+            if events.set_observable {
+                crate::event_runtime::property_notification(context, &handle, &field, "PostSet")
+                    .await?;
+            }
             let result = RootedValue::new(Value::HandleObject(handle))
                 .map_err(|error| error.into_runtime_error())?;
             drop(roots);
@@ -447,6 +462,9 @@ pub(super) async fn store_handle(
                 })
                 .map_err(publication_error)?;
         }
+    }
+    if events.set_observable {
+        crate::event_runtime::property_notification(context, &handle, &field, "PostSet").await?;
     }
     RootedValue::in_optional_context(Value::HandleObject(handle), context)
 }

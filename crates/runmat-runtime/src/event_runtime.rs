@@ -167,6 +167,36 @@ pub(crate) async fn addlistener_builtin(
     event_name: String,
     callback: Value,
 ) -> crate::BuiltinResult<Value> {
+    register_listener(target, event_name, None, callback)
+}
+
+pub(crate) fn property_events(
+    obj: &runmat_value::ObjectInstance,
+    field: &str,
+) -> crate::BuiltinResult<runmat_types::PropertyEvents> {
+    if let Some(property) = obj.dynamic_property(field) {
+        return Ok(runmat_types::PropertyEvents {
+            get_observable: property.get_observable,
+            set_observable: property.set_observable,
+            abort_set: property.abort_set,
+        });
+    }
+    let property = match crate::class_registry::checked_receiver_projection(obj)? {
+        Some(projection) => projection.receiver_property(obj.class_name(), &field.into()),
+        None => crate::class_registry::lookup_value_receiver_property(obj, &field.into()),
+    };
+    Ok(property
+        .and_then(|(p, _)| p.display)
+        .map(|d| d.events)
+        .unwrap_or_default())
+}
+
+pub(crate) fn register_listener(
+    target: Value,
+    event_name: String,
+    phase: Option<&str>,
+    callback: Value,
+) -> crate::BuiltinResult<Value> {
     let key_ptr: usize = match &target {
         Value::HandleObject(h) => {
             if !crate::is_handle_valid(h) {
@@ -196,7 +226,35 @@ pub(crate) async fn addlistener_builtin(
     let Value::HandleObject(target_handle) = &target else {
         unreachable!("validated listener target is a handle object")
     };
-    let admission = EventAdmission::for_target(target_handle, &event_name, EventOperation::Listen)?;
+    let (key, admission) = if let Some(phase) = phase {
+        let flags = runmat_gc::gc_with_value(&target_handle.target, |value| match value {
+            Value::Object(obj) => property_events(obj, &event_name),
+            _ => Ok(Default::default()),
+        })
+        .map_err(|_| build_runtime_error("addlistener: invalid property target").build())??;
+        let observable = match phase {
+            "PreGet" | "PostGet" => flags.get_observable,
+            "PreSet" | "PostSet" => flags.set_observable,
+            _ => false,
+        };
+        if !observable {
+            return Err(build_runtime_error(format!(
+                "addlistener: property '{event_name}' does not support '{phase}'"
+            ))
+            .with_identifier("RunMat:PropertyNotObservable")
+            .build());
+        }
+        (format!("{event_name}.{phase}"), None)
+    } else {
+        (
+            event_name.clone(),
+            Some(EventAdmission::for_target(
+                target_handle,
+                &event_name,
+                EventOperation::Listen,
+            )?),
+        )
+    };
     let (target_root, target_class_name) = match &target {
         Value::HandleObject(h) => {
             let class_name = h.class_name.clone();
@@ -250,7 +308,9 @@ pub(crate) async fn addlistener_builtin(
             source,
         )
     })?;
-    admission.recheck(target_handle)?;
+    if let Some(admission) = &admission {
+        admission.recheck(target_handle)?;
+    }
     let id = with_event_registry_mut(|registry| {
         registry.next_id += 1;
         registry.next_id
@@ -267,7 +327,7 @@ pub(crate) async fn addlistener_builtin(
     with_event_registry_mut(|registry| {
         registry
             .listeners
-            .entry((key_ptr, event_name))
+            .entry((key_ptr, key))
             .or_default()
             .push(listener.clone());
         registry.listener_roots.insert(
@@ -287,11 +347,34 @@ pub(crate) async fn notify_builtin(
     event_name: String,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    let notification = notify_inner(runtime, target, event_name, rest);
+    let notification = notify_inner(runtime, target, event_name, rest, None);
     match runtime {
         Some(runtime) => runtime.scope(notification).await,
         None => notification.await,
     }
+}
+
+pub(crate) async fn property_notification(
+    runtime: Option<&crate::context::RuntimeContext>,
+    handle: &runmat_value::HandleRef,
+    field: &str,
+    phase: &str,
+) -> crate::BuiltinResult<()> {
+    let key = format!("{field}.{phase}");
+    let address = runmat_gc::gc_handle_addr(&handle.target);
+    if !with_event_registry(|registry| registry.listeners.contains_key(&(address, key.clone()))) {
+        return Ok(());
+    }
+    let rest = crate::call::BuiltinArguments::from_borrowed(&[], runtime)?;
+    Box::pin(notify_inner(
+        runtime,
+        Value::HandleObject(handle.clone()),
+        phase.to_owned(),
+        rest,
+        Some(key),
+    ))
+    .await?;
+    Ok(())
 }
 
 async fn notify_inner(
@@ -299,6 +382,7 @@ async fn notify_inner(
     target: Value,
     event_name: String,
     rest: crate::call::BuiltinArguments,
+    property_key: Option<String>,
 ) -> crate::BuiltinResult<Value> {
     let key_ptr: usize = match &target {
         Value::HandleObject(h) => {
@@ -329,7 +413,15 @@ async fn notify_inner(
     let Value::HandleObject(target_handle) = &target else {
         unreachable!("validated notification target is a handle object")
     };
-    let admission = EventAdmission::for_target(target_handle, &event_name, EventOperation::Notify)?;
+    let admission = if property_key.is_some() {
+        None
+    } else {
+        Some(EventAdmission::for_target(
+            target_handle,
+            &event_name,
+            EventOperation::Notify,
+        )?)
+    };
     let prepared = if rest.len() <= 1 {
         Some(
             crate::class_registry::prepare_event_data(&target, &event_name, rest.first().cloned())
@@ -344,7 +436,10 @@ async fn notify_inner(
     };
     let mut to_call: Vec<runmat_value::Listener> = Vec::new();
     with_event_registry(|registry| {
-        if let Some(list) = registry.listeners.get(&(key_ptr, event_name.clone())) {
+        if let Some(list) = registry
+            .listeners
+            .get(&(key_ptr, property_key.unwrap_or(event_name)))
+        {
             for l in list {
                 if l.valid && l.enabled {
                     to_call.push(l.clone());
@@ -395,7 +490,12 @@ async fn notify_inner(
             .prepend_routing(target.clone(), runtime)?,
     );
     for l in to_call {
-        admission.recheck(target_handle)?;
+        if !listener_is_valid(&l) {
+            continue;
+        }
+        if let Some(admission) = &admission {
+            admission.recheck(target_handle)?;
+        }
         // Call callback via feval-like protocol.
         let cbv: Value = runmat_gc::gc_clone_value(&l.callback).map_err(|source| {
             event_descriptor_error_with_source(

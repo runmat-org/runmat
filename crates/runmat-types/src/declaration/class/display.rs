@@ -63,6 +63,7 @@ impl super::ExternalMethodDeclaration {
 /// establish visibility: older canonical declarations may omit Hidden.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PropertyDisplayFacts {
+    pub events: super::PropertyEvents,
     pub is_transient: bool,
     pub declaration_index: usize,
     pub is_hidden: Option<bool>,

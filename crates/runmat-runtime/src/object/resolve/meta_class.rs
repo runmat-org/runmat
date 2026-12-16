@@ -284,11 +284,23 @@ fn property_list(class: &ClassIdentity) -> Result<Value, String> {
                     ("Dependent", Value::Bool(property.is_dependent)),
                     ("Constant", Value::Bool(property.is_constant)),
                     ("Abstract", Value::Bool(is_abstract)),
-                    ("Transient", Value::Bool(false)),
+                    (
+                        "Transient",
+                        Value::Bool(display.is_some_and(|d| d.is_transient)),
+                    ),
                     ("Hidden", Value::Bool(hidden)),
-                    ("GetObservable", Value::Bool(false)),
-                    ("SetObservable", Value::Bool(false)),
-                    ("AbortSet", Value::Bool(false)),
+                    (
+                        "GetObservable",
+                        Value::Bool(display.is_some_and(|d| d.events.get_observable)),
+                    ),
+                    (
+                        "SetObservable",
+                        Value::Bool(display.is_some_and(|d| d.events.set_observable)),
+                    ),
+                    (
+                        "AbortSet",
+                        Value::Bool(display.is_some_and(|d| d.events.abort_set)),
+                    ),
                     ("NonCopyable", Value::Bool(false)),
                     ("HasDefault", Value::Bool(default.is_some())),
                     (

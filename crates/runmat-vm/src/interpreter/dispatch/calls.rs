@@ -936,6 +936,7 @@ pub(crate) fn checked_class_registration(
             .map(property_default_value)
             .transpose()?;
         Ok(crate::object::class_def::RuntimeClassPropertyRegistration {
+            events: property.events,
             is_transient: property.is_transient,
             is_hidden: property.is_hidden,
             is_abstract: property.is_abstract,
