@@ -148,7 +148,7 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                     {
                         if crate::object::protocol::selected_receiver_has_authority(&base)? {
                             return Err(semantic_error(
-                                "UndefinedFunction",
+                                "noSuchMethodOrField",
                                 "selected class has no admitted method for this member",
                             ));
                         }

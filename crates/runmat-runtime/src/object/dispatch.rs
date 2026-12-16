@@ -247,7 +247,7 @@ async fn call_member_index_on_object_like(
                 .try_into_sequence();
             }
             return Err(semantic_error(
-                "UndefinedFunction",
+                "noSuchMethodOrField",
                 "selected class has no admitted method for this member",
             ));
         };

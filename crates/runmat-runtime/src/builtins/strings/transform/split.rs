@@ -1168,7 +1168,7 @@ fn make_strsplit_output(
         StrsplitInputKind::Char => {
             let values: Vec<Value> = tokens
                 .into_iter()
-                .map(|s| Value::CharArray(CharArray::new_row(s.as_str().unwrap_or_default())))
+                .map(|s| Value::CharArray(CharArray::literal(s.as_str().unwrap_or_default())))
                 .collect();
             let len = values.len();
             make_cell(values, 1, len).map_err(|err| {
@@ -2049,6 +2049,19 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn strsplit_collapse_false_preserves_empty_segments() {
+        let result = strsplit_builtin(
+            Value::CharArray(CharArray::literal("a,,b")),
+            vec![
+                Value::from(","),
+                Value::from("CollapseDelimiters"),
+                Value::Num(0.0),
+            ],
+        )
+        .expect("empty character token");
+        let Value::Cell(tokens) = result else {
+            panic!("expected cell output")
+        };
+        assert_eq!(tokens.data()[1], Value::CharArray(CharArray::literal("")));
         for option in [Value::Bool(false), Value::Num(0.0), Value::from(" OFF ")] {
             for (input, delimiter) in [
                 ("a,,b", ","),
