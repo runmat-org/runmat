@@ -41,6 +41,9 @@ struct LinearStep {
     applications: u64,
     momentum_iterations: u64,
     pressure_iterations: u64,
+    /// The linear residual of the momentum rows and of the continuity rows after the step,
+    /// each relative to that block of the right-hand side.
+    block_residuals: [f64; 2],
 }
 
 /// Solve `(J_c + diag(s)) δ = −R(u, p)` for the coupled increment δ = (δu, δp) to the relative
@@ -163,6 +166,19 @@ fn linear_step(
             p.policy.gmres_restart,
             PreconditionerSide::Flexible,
         )?;
+        // The true residual of each block, so a step that met its tolerance through one
+        // block alone shows in the log.
+        let mut action = vec![0.0; 4 * n];
+        runmat_sparse_solvers::LinearOperator::apply(&operator, &increment, &mut action)?;
+        let block = |range: std::ops::Range<usize>| {
+            let residual = range
+                .clone()
+                .map(|i| rhs[i] - action[i])
+                .fold(0.0f64, f64::hypot);
+            let scale = range.map(|i| rhs[i]).fold(0.0f64, f64::hypot);
+            recovery::relative(residual, scale)
+        };
+        let block_residuals = [block(0..3 * n), block(3 * n..4 * n)];
         let load = |c: &std::sync::atomic::AtomicU64| c.load(std::sync::atomic::Ordering::Relaxed);
         Ok::<_, SolverError>(LinearStep {
             increment,
@@ -171,6 +187,7 @@ fn linear_step(
             applications: load(&preconditioner.applications),
             momentum_iterations: load(&preconditioner.momentum_iterations),
             pressure_iterations: load(&preconditioner.pressure_iterations),
+            block_residuals,
         })
     });
     solved.map_err(|error| match error {
@@ -319,6 +336,8 @@ pub(in super::super) fn solve_with_time(
             maximum_cell_momentum = last[4],
             backflow_faces,
             backflow_share,
+            linear_momentum_residual = step.block_residuals[0],
+            linear_continuity_residual = step.block_residuals[1],
             skew = step.skew,
             preconditioner_applications = step.applications,
             momentum_inner_iterations = step.momentum_iterations,
