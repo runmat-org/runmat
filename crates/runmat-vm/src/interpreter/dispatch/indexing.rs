@@ -9,9 +9,7 @@ use runmat_runtime::indexing::selectors::{
 };
 use runmat_runtime::indexing::write_linear as idx_write_linear;
 use runmat_runtime::indexing::write_slice as idx_write_slice;
-use runmat_runtime::object::dispatch::{
-    invoke_resolved_object_index_path_method_in_context, resolve_object_index_protocol,
-};
+use runmat_runtime::object::dispatch::invoke_resolved_object_index_path_method_in_context;
 use runmat_runtime::object::indexing::{
     ObjectIndexComponent, ObjectIndexOp, ObjectIndexSelector, ObjectSubscript, ObjectSubscriptPath,
 };
@@ -337,7 +335,8 @@ async fn invoke_object_brace_read(
     requested_outputs: usize,
 ) -> Result<RootedValue, RuntimeError> {
     let _roots = crate::call::root_values(indices.iter().chain(std::iter::once(&base)))?;
-    let resolution = resolve_object_index_protocol(&base, ObjectIndexOp::Subsref, None)?;
+    let resolution =
+        runmat_runtime::object::protocol::resolve_brace_protocol(&base, ObjectIndexOp::Subsref)?;
     let path = ObjectSubscriptPath::single_in_context(
         Some(runtime),
         ObjectSubscript::braces(ObjectIndexSelector::IndexValues {
@@ -362,7 +361,8 @@ async fn invoke_object_brace_assignment(
     rhs: Value,
 ) -> Result<RootedValue, RuntimeError> {
     let _roots = crate::call::root_values(indices.iter().chain([&base, &rhs]))?;
-    let resolution = resolve_object_index_protocol(&base, ObjectIndexOp::Subsasgn, None)?;
+    let resolution =
+        runmat_runtime::object::protocol::resolve_brace_protocol(&base, ObjectIndexOp::Subsasgn)?;
     let Some(method) = resolution else {
         return Err(crate::interpreter::errors::mex(
             "MissingSubsasgn",

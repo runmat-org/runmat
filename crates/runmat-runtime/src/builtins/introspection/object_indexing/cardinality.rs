@@ -141,16 +141,19 @@ async fn object_path_cardinality_with_context(
     let owner = crate::context::host_allocation::HostAllocationReceipt::capture_owner(runtime)
         .map_err(|source| crate::object::indexing::allocation_error(runtime, source))?;
     ensure_indexing_context_classes_registered();
-    let resolution =
-        match crate::object::protocol::resolve_paren_hook(target, path.steps(), "parenListLength")?
-        {
-            Some(method) => Some(method),
-            None => crate::object::protocol::resolve_object_protocol(
-                target,
-                crate::object::protocol::ObjectProtocol::NumArgumentsFromSubscript,
-                access,
-            )?,
-        };
+    let resolution = match crate::object::protocol::resolve_index_hook(
+        target,
+        path.steps(),
+        crate::object::protocol::IndexHook::ListLength,
+        access,
+    )? {
+        Some(method) => Some(method),
+        None => crate::object::protocol::resolve_object_protocol(
+            target,
+            crate::object::protocol::ObjectProtocol::NumArgumentsFromSubscript,
+            access,
+        )?,
+    };
     if let Some(method) = resolution {
         // The language descriptor is needed only by the overload. The default
         // path below consumes its original verified typed levels directly.

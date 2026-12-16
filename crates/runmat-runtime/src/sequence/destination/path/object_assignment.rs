@@ -101,10 +101,20 @@ async fn assign_object_leaf(
         ));
     }
     let delete = matches!(values.as_slice(),[Value::Tensor(t)] if t.shape()==[0,0] && t.numeric_dtype()==runmat_value::NumericDType::F64);
-    let hook = crate::object::protocol::resolve_paren_hook(
+    let fallback;
+    let hook_access = match access {
+        Some(access) => access,
+        None => {
+            fallback =
+                crate::object::protocol::ObjectAccessContext::from_legacy_function_name(caller);
+            &fallback
+        }
+    };
+    let hook = crate::object::protocol::resolve_index_hook(
         &current,
         path.steps(),
-        if delete { "parenDelete" } else { "parenAssign" },
+        crate::object::protocol::IndexHook::Assign { delete },
+        hook_access,
     )?;
     let resolution = match hook {
         Some(method) => Some(method),
