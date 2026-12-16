@@ -1,4 +1,6 @@
 mod contract;
+mod prefdir;
+pub use prefdir::*;
 mod getpref;
 mod inference;
 mod secrets;
@@ -37,6 +39,7 @@ pub use settings::{
 };
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &PREFDIR_CATALOG_ENTRY,
     &GETPREF_CATALOG_ENTRY,
     &ISPREF_CATALOG_ENTRY,
     &SETPREF_CATALOG_ENTRY,

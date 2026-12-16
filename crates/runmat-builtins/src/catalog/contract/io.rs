@@ -106,6 +106,7 @@ pub enum EnvironmentInferenceRule {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum PreferenceInferenceRule {
+    Directory,
     Read,
     Exists,
     Set,

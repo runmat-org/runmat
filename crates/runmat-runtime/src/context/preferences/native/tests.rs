@@ -570,7 +570,8 @@ fn new_sessions_observe_atomic_multi_name_commits_without_project_filesystem() {
 #[test]
 fn missing_without_default_does_not_create_a_settings_file() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("preferences.json");
+    let folder = directory.path().join("settings");
+    let path = folder.join("preferences.json");
     let driver = driver();
     let service = NativePreferenceService::new(path.clone(), driver.handle().clone()).unwrap();
     let error = block_on(service.read_or_create_many(
@@ -581,6 +582,12 @@ fn missing_without_default_does_not_create_a_settings_file() {
     ))
     .unwrap_err();
     assert!(matches!(error, PreferenceServiceError::Missing { .. }));
+    assert_eq!(block_on(service.directory(runtime(), false)).unwrap().as_ref(), Some(&folder));
+    assert!(!folder.exists());
+    for _ in 0..2 {
+        assert_eq!(block_on(service.directory(runtime(), true)).unwrap().as_ref(), Some(&folder));
+        assert!(folder.is_dir());
+    }
     assert!(!path.exists());
 }
 
