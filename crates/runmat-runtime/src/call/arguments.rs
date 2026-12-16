@@ -293,7 +293,7 @@ pub async fn materialize_expansion(
                             .await?
                             .with_owned_output_storage(rooted_sequence_from_storage);
                     }
-                    base @ (Value::Object(_) | Value::HandleObject(_)) => {
+                    base @ (Value::Object(_) | Value::HandleObject(_) | Value::String(_) | Value::StringArray(_)) => {
                         return expand_brace_values(base, &[], None)
                             .await?
                             .with_owned_output_storage(rooted_sequence_from_storage);
@@ -301,7 +301,7 @@ pub async fn materialize_expansion(
                     _ => {
                         return Err(semantic_error(
                             "InvalidExpandAllTarget",
-                            "Comma-separated-list expansion requires a cell array or object",
+                            "Comma-separated-list expansion requires a cell array, string or object",
                         ));
                     }
                 }
@@ -315,7 +315,7 @@ pub async fn materialize_expansion(
                             .await?
                             .with_owned_output_storage(rooted_sequence_from_storage);
                     }
-                    (base @ (Value::Object(_) | Value::HandleObject(_)), _) => {
+                    (base @ (Value::Object(_) | Value::HandleObject(_) | Value::String(_) | Value::StringArray(_)), _) => {
                         return expand_brace_values(base, &indices, None)
                             .await?
                             .with_owned_output_storage(rooted_sequence_from_storage);
@@ -323,7 +323,7 @@ pub async fn materialize_expansion(
                     _ => {
                         return Err(semantic_error(
                             "InvalidExpandTarget",
-                            "Indexed comma-separated-list expansion requires a cell array or object",
+                            "Indexed comma-separated-list expansion requires a cell array, string or object",
                         ));
                     }
                 }
@@ -359,6 +359,12 @@ pub async fn materialize_expansion(
 
 fn rooted_sequence_from_values(values: Vec<Value>) -> Result<RootedValueSequence, RuntimeError> {
     rooted_sequence_from_storage(OutputListStorage::unbounded(values))
+}
+
+pub async fn read_string_brace(base: Value, indices: &[Value]) -> Result<crate::execution::RootedValue, RuntimeError> {
+    expand_brace_values(base, indices, None).await?
+        .with_owned_output_storage(rooted_sequence_from_storage)?
+        .try_into_single()
 }
 
 fn rooted_sequence_from_storage(
@@ -461,6 +467,24 @@ pub async fn expand_brace_values(
     let input_roots = roots::ExpansionRoots::new()?;
     input_roots.retain_iter(std::iter::once(&base).chain(indices.iter()));
     let mut values = match base {
+        text @ (Value::String(_) | Value::StringArray(_)) => {
+            use crate::builtins::strings::core::conversion::string_scalar_to_chars;
+            use crate::object::indexing::{ObjectIndexComponent, plan_for_components};
+            let selected = if indices.is_empty() {
+                text
+            } else {
+                let shape = crate::indexing::value::shape(&text).expect("string shape");
+                let components: Vec<_> = indices.iter().cloned().map(ObjectIndexComponent::from_protocol_value).collect();
+                let plan = plan_for_components(&shape, &components, false).await?;
+                crate::indexing::value::read_with_plan(text, &plan)?
+            };
+            let elements = match &selected {
+                Value::String(value) => std::slice::from_ref(value),
+                Value::StringArray(array) => array.data(),
+                _ => return Err(semantic_error("InvalidStringSelection", "Expected a string selection")),
+            };
+            elements.iter().map(|text| Value::CharArray(string_scalar_to_chars(text))).collect()
+        }
         Value::Cell(cell) => {
             if indices.is_empty() {
                 if let Some(output_count) = pad_to_outputs {

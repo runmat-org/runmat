@@ -251,8 +251,8 @@ pub(super) fn dynamic_def_from_class_property(
     };
     let mut def = DynamicPropertyDef::new(String::new(), class_name);
     def.name = name.clone();
-    def.get_access = prop.get_access;
-    def.set_access = prop.set_access;
+    def.get_access = prop.get_access.clone();
+    def.set_access = prop.set_access.clone();
     def.dependent = prop.is_dependent;
     Ok(def)
 }

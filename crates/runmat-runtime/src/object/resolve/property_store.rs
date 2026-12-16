@@ -23,7 +23,7 @@ fn admit(
             context,
             layout,
             field,
-            |property| property.map(|property| property.set_access),
+            |property| property.map(|property| property.set_access.clone()),
         )?;
         return match access {
             Some(runmat_types::MemberAccess::Public) => Ok(Store::Stored),

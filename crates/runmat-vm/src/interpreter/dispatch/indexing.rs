@@ -509,6 +509,9 @@ async fn execute_brace_operation(
     match operation {
         BraceIndexOperation::ReadSingle => {
             let value = match base {
+                text @ (Value::String(_) | Value::StringArray(_)) => {
+                    runmat_runtime::call::arguments::read_string_brace(text, raw_indices).await?
+                }
                 Value::Object(obj) => {
                     if let Some(err) = missing_member_index_overload_error(
                         &Value::Object(obj.clone()),
@@ -602,7 +605,7 @@ async fn execute_brace_operation(
             }
             if !matches!(
                 base,
-                Value::Cell(_) | Value::Object(_) | Value::HandleObject(_)
+                Value::Cell(_) | Value::String(_) | Value::StringArray(_) | Value::Object(_) | Value::HandleObject(_)
             ) {
                 return Err(crate::interpreter::errors::mex(
                     "CellIndexingOnNonCell",

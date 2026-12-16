@@ -5859,6 +5859,12 @@ fn mixed_cell_colon_expansion_in_call_args() {
         C = {1,2;3,4};
         [a,b] = deal(C{:,2});
         z = a + b;
+        S = ["first","second"];
+        assert(ischar(S{2}) && strcmp(S{2},'second'));
+        [left,right] = deal(S{:});
+        assert(strcmp(left,'first') && strcmp(right,'second'));
+        [right,left] = deal(S{[2 1]});
+        assert(strcmp(left,'first') && strcmp(right,'second'));
     "#;
     let vars = execute_source(program);
     assert!(vars
