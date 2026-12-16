@@ -67,7 +67,7 @@ fn end_arithmetic_range_store_linear_and_subscripted() {
     execute_source("x=reshape(1:12,2,3,2); c={1}; x(c{:},end)=81; c={1,2}; x(c{:},end)=82; c={}; x(c{:},end)=83; assert(x(11)==81 && x(9)==82 && x(12)==83);").expect("stores use the expanded selector width");
     execute_source("s=struct(); s.x=zeros(2,3); c={2}; s.x(c{:},end)=42; assert(s.x(2,3)==42);")
         .expect("nested prepared destination");
-    execute_source("x=reshape(1:12,2,3,2); c={1}; assert(x(c{:},end)==11); c={1,2}; assert(x(c{:},end)==9); c={}; assert(x(c{:},end)==12);").expect("end follows the expanded selector width");
+    execute_source("x=reshape(1:12,2,3,2); c={1}; assert(x(c{:},end)==11); c={1,2}; assert(x(c{:},end)==9); c={}; assert(x(c{:},end)==12); assert(x(end,c{:})==12); c={2,1}; assert(x(end,c{:})==4); c={2}; d={1}; assert(x(c{:},end,d{:})==6);").expect("end follows the expanded selector width");
     execute_source("c={}; c(2)={5}; c([4 5])={6,7}; assert(isempty(c{1}) && c{2}==5 && isempty(c{3}) && c{5}==7); a=[1 2;3 4]; assert(isequal(a(':'),a(:))); a(2)=missing; assert(isnan(a(2)) && a(3)==2);").expect("linear growth, full selection and numeric missing assignment");
     // Linear: vector with end arithmetic step
     let src = "A = 1:10; A(2:2:end-1) = [99 98 97 96];";

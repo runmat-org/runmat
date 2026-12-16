@@ -324,6 +324,7 @@ impl SequenceState {
         &self,
         mut position: usize,
         mut count: usize,
+        preceding: usize,
         expansion_slots: &[usize],
     ) -> Result<(usize, usize), RuntimeError> {
         let invalid = || {
@@ -332,15 +333,15 @@ impl SequenceState {
                 "invalid selector expansion width",
             )
         };
-        position = position
-            .checked_sub(expansion_slots.len())
-            .ok_or_else(invalid)?;
+        position = position.checked_sub(preceding).ok_or_else(invalid)?;
         count = count
             .checked_sub(expansion_slots.len())
             .ok_or_else(invalid)?;
-        for slot in expansion_slots {
+        for (index, slot) in expansion_slots.iter().enumerate() {
             let width = self.captures.get(slot).ok_or_else(invalid)?.len;
-            position = position.checked_add(width).ok_or_else(invalid)?;
+            if index < preceding {
+                position = position.checked_add(width).ok_or_else(invalid)?;
+            }
             count = count.checked_add(width).ok_or_else(invalid)?;
         }
         Ok((position, count))
