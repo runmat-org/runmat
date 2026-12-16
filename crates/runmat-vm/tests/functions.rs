@@ -3719,7 +3719,20 @@ fn statement_method_calls_run_at_nargout_zero() {
 
 #[test]
 fn implicit_struct_creation_for_root_variable_assignment() {
-    let input = "s.x = 10; s.y = 20; v = getfield(s, 'x') + getfield(s, 'y');";
+    let input = "s.x = 10; s.y = 20; v = getfield(s, 'x') + getfield(s, 'y');
+        function setup_fields()
+            global shared_fields
+            assert(isempty(shared_fields));
+            shared_fields.status = 0;
+            shared_fields.('level') = 3;
+        end
+        setup_fields();
+        global shared_fields
+        assert(shared_fields.status == 0 && shared_fields.level == 3);
+        shared_fields = 42;
+        denied = false;
+        try, shared_fields.status = 1; catch, denied = true; end
+        assert(denied && shared_fields == 42);";
     let vars = execute_source(input);
     assert!(vars
         .iter()
