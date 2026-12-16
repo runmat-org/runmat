@@ -91,11 +91,55 @@ pub async fn display_builtin(
     Ok(empty_return_value())
 }
 
+/// Select a protected CustomDisplay override only for a declared mixin receiver.
+pub(crate) async fn try_custom_display_hook(
+    value: &Value,
+    runtime: &crate::context::RuntimeContext,
+) -> crate::BuiltinResult<bool> {
+    let hook = match value {
+        Value::Object(_) | Value::HandleObject(_) => "displayScalarObject",
+        Value::ObjectArray(a) if a.builtin_family_for_projection().is_none() => match a.len() {
+            0 => "displayEmptyObject",
+            1 => "displayScalarObject",
+            _ => "displayNonScalarObject",
+        },
+        _ => return Ok(false),
+    };
+    let Some(facts) = crate::object::protocol::selected_receiver_facts(value)? else {
+        return Ok(false);
+    };
+    let Some(method) = facts.method_named(hook) else {
+        return Ok(false);
+    };
+    if !matches!(
+        method.access,
+        runmat_types::MemberAccess::Protected | runmat_types::MemberAccess::Public
+    ) || !crate::class_registry::checked_receiver_facts(&facts)?.class_is_or_subclass(
+        facts.class(),
+        &runmat_types::standard::MIXIN_CUSTOM_DISPLAY.owned(),
+    ) {
+        return Ok(false);
+    }
+    crate::object::dispatch::call_receiver_method_from_base_in_context(
+        runtime,
+        value.clone(),
+        hook,
+        Vec::new(),
+        0,
+        None,
+    )
+    .await?;
+    Ok(true)
+}
+
 pub(crate) async fn dispatch_custom_display(
     value: &Value,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> crate::BuiltinResult<bool> {
-    if !matches!(value, Value::Object(_) | Value::HandleObject(_)) {
+    if !matches!(
+        value,
+        Value::Object(_) | Value::HandleObject(_) | Value::ObjectArray(_)
+    ) {
         return Ok(false);
     }
     for name in ["display", "disp"] {
@@ -110,6 +154,9 @@ pub(crate) async fn dispatch_custom_display(
         {
             return Ok(true);
         }
+    }
+    if let Some(runtime) = runtime.cloned().or_else(crate::context::legacy::active) {
+        return try_custom_display_hook(value, &runtime).await;
     }
     Ok(false)
 }
