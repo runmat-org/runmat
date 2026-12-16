@@ -1,0 +1,34 @@
+use super::*;
+
+#[test]
+fn retained_input_handoff_is_scoped_and_does_not_release_commit_reservation() {
+    let input = vec![1.25_f64; 4096];
+    let definition = Digest::sha256(b"retained-input-handoff");
+    let maximum = 2 << 20;
+    let mut builder = AnalysisPublicationBuilder::new(definition, maximum).unwrap();
+    let token = builder
+        .admit_preparation(&(&input, "original metadata"))
+        .unwrap();
+    let charged = builder.preparation_resident_bytes;
+    let available = builder.source_workspace_limit().unwrap();
+    let candidate_bytes = super::super::typed_resident(&input, maximum).unwrap();
+    let inclusive = builder
+        .source_workspace_with_preparation(&token, &input)
+        .unwrap();
+    assert_eq!(inclusive - candidate_bytes, available);
+    assert!(inclusive <= maximum);
+    assert_eq!(builder.preparation_resident_bytes, charged);
+    assert_eq!(builder.source_workspace_limit().unwrap(), available);
+
+    // Same definition/ceiling does not grant access to another builder's charge.
+    let foreign = AnalysisPublicationBuilder::new(definition, maximum).unwrap();
+    assert!(foreign
+        .source_workspace_with_preparation(&token, &input)
+        .is_err());
+    assert!(matches!(
+        builder.source_workspace_with_preparation(&token, &vec![1.25_f64; 8192]),
+        Err(AnalysisPublicationError::ResourceLimit { .. })
+    ));
+    assert_eq!(builder.preparation_resident_bytes, charged);
+    assert_eq!(builder.source_workspace_limit().unwrap(), available);
+}

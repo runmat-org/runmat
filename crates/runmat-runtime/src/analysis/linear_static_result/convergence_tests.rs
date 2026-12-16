@@ -1,0 +1,84 @@
+use super::*;
+#[test]
+fn static_admission_uses_original_typed_convergence_without_diagnostic_text() {
+    let mut model = runmat_analysis_fea::fixtures::fixture_model(
+        runmat_analysis_fea::fixtures::FixtureId::CantileverLinearStatic,
+    );
+    let mesh = runmat_meshing_core::fixtures::canonical_tetrahedron_solver_mesh(
+        runmat_meshing_core::ElementOrder::Tet4,
+    );
+    model.signals.clear();
+    model.excitations.clear();
+    model.excitation_cases.clear();
+    model.constraints = mesh
+        .topology
+        .nodes
+        .iter()
+        .map(|node| {
+            runmat_analysis_core::AnalysisConstraint::Structural(
+                runmat_analysis_core::StructuralConstraint {
+                    constraint_id: format!("fixed_{}", node.node_id),
+                    frame: runmat_analysis_core::CoordinateFrame::Global,
+                    kind: runmat_analysis_core::StructuralConstraintKind::Fixed {
+                        target: runmat_analysis_core::RegionTarget::point(format!(
+                            "node:{}",
+                            node.node_id
+                        )),
+                    },
+                },
+            )
+        })
+        .collect();
+    let mut run = runmat_analysis_fea::run_linear_static_with_options(
+        &model,
+        ComputeBackend::Cpu,
+        runmat_analysis_fea::LinearStaticSolveOptions {
+            solver_mesh: Some(mesh.clone()),
+            require_solver_mesh_for_solid: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let options = AnalysisRunOptions {
+        quality_policy: QualityPolicy::Exploratory,
+        ..Default::default()
+    };
+    let input = || LinearStaticResultInput {
+        model: &model,
+        solver_mesh: Some(&mesh),
+        requested_backend: ComputeBackend::Cpu,
+        options: &options,
+        assigned_run_id: Some("typed-convergence"),
+        placement: Default::default(),
+    };
+    run.diagnostics.clear();
+    assert_eq!(
+        admit_linear_static_result(input(), run.clone())
+            .unwrap()
+            .solver_convergence,
+        QualityGate::Pass
+    );
+    run.structural_static_convergence
+        .as_mut()
+        .unwrap()
+        .converged = false;
+    run.diagnostics
+        .push(runmat_analysis_fea::diagnostics::FeaDiagnostic {
+            code: "FEA_CONVERGENCE".into(),
+            severity: runmat_analysis_fea::diagnostics::FeaDiagnosticSeverity::Info,
+            message: "converged=true".into(),
+        });
+    assert_eq!(
+        admit_linear_static_result(input(), run.clone())
+            .unwrap()
+            .solver_convergence,
+        QualityGate::Warn
+    );
+    assert!(
+        !admit_linear_static_result(input(), run.clone())
+            .unwrap()
+            .numerically_acceptable
+    );
+    run.structural_static_convergence = None;
+    assert!(admit_linear_static_result(input(), run).is_err());
+}
