@@ -13016,7 +13016,7 @@ roots = ["src"]
     .expect("write manifest");
     std::fs::write(
         sources.join("changing_value.m"),
-        "function y = changing_value()\n  y = helper_value();\nend\n",
+        "function y = changing_value()\n  assert(isempty(str2num('unknown_dimension')));\n  y = helper_value() + str2num('2+3');\nend\n",
     )
     .expect("write function");
     let draft = sources.join("unrelated_draft.m");
@@ -13033,7 +13033,7 @@ roots = ["src"]
     assert!(outcome_has_named_upsert(
         &first,
         "y",
-        &runmat_value::Value::Num(1.0)
+        &runmat_value::Value::Num(6.0)
     ));
     let prepared = session.cached_source_count();
     assert!(prepared > 0);
@@ -13042,7 +13042,7 @@ roots = ["src"]
     assert!(outcome_has_named_upsert(
         &repeat,
         "z",
-        &runmat_value::Value::Num(1.0)
+        &runmat_value::Value::Num(6.0)
     ));
     assert_eq!(session.cached_source_count(), prepared);
     std::fs::write(&helper, "function y = helper_value()\n  y = 2;\nend\n").expect("update helper");
@@ -13052,7 +13052,7 @@ roots = ["src"]
     assert!(outcome_has_named_upsert(
         &outcome,
         "y",
-        &runmat_value::Value::Num(2.0)
+        &runmat_value::Value::Num(7.0)
     ));
 }
 

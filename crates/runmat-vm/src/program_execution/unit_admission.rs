@@ -280,6 +280,7 @@ impl AdmittedExecutableUnit {
         self,
         runtime: runmat_runtime::context::RuntimeContext,
         records: Vec<runmat_runtime::source_context::ProgramSourceRecord>,
+        dynamic_admission: crate::DynamicEvalAdmissionPort,
         issue: impl FnOnce(
             Arc<[u8]>,
             &runmat_runtime::source_context::SelectedProgramSourceOwner,
@@ -307,7 +308,7 @@ impl AdmittedExecutableUnit {
         } else {
             None
         };
-        unit.attach_selected_product(foreign)
+        unit.attach_selected_product(foreign, Some(dynamic_admission))
             .map_err(ExecutableUnitAdmissionError::SourceBinding)?;
         Ok(unit)
     }
@@ -412,7 +413,7 @@ impl RuntimeBoundExecutableUnit {
     /// Pin the checked code/source product on every body before retained
     /// staging remaps those bodies into the destination's retired registry.
     pub fn attach_local_selected_product(&mut self) -> Result<(), String> {
-        self.attach_selected_product(None)
+        self.attach_selected_product(None, None)
     }
 
     fn attach_selected_product(
@@ -421,6 +422,7 @@ impl RuntimeBoundExecutableUnit {
             runmat_execution::Digest,
             std::rc::Rc<SelectedUnitInteropReceipt>,
         )>,
+        dynamic_admission: Option<crate::DynamicEvalAdmissionPort>,
     ) -> Result<(), String> {
         let bytes = self
             .canonical_v3
@@ -439,15 +441,16 @@ impl RuntimeBoundExecutableUnit {
                 owner.clone(),
                 None,
                 None,
-                None,
+                dynamic_admission,
             )?
         } else {
             let (basis, receipt) = foreign.unzip();
-            crate::SelectedExecutableProduct::admit_with_basis_and_receipt(
+            crate::SelectedExecutableProduct::admit_with_basis_receipt_and_dynamic_admission(
                 Arc::clone(bytes),
                 owner.clone(),
                 basis,
                 receipt,
+                dynamic_admission,
             )?
         };
         let ids = self.registry.functions.keys().copied().collect::<Vec<_>>();
