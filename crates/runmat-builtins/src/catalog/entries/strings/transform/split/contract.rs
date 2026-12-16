@@ -291,3 +291,21 @@ pub const SPLIT_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 1] =
         overload: BuiltinIntegerOverloadKind::StructuralParameter,
         notes: "The typed dimension is a gated RunMat extension whose exact one-based value controls only output orientation. Explicit resident dimensions are separately gated before gather; automatic residency may gather transparently.",
     }];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SplitOption {
+    CollapseDelimiters,
+    IncludeDelimiters,
+}
+
+impl SplitOption {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "collapsedelimiters" => Some(Self::CollapseDelimiters),
+            "includedelimiters" => Some(Self::IncludeDelimiters),
+            _ => None,
+        }
+    }
+}
+
+pub const MAX_SPLIT_DIMENSION: usize = 1024;

@@ -53,23 +53,23 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         },
         None => unknown(),
     };
-    use super::{
-        bind_strsplit_controls, StrsplitControl, StrsplitDelimiterType, StrsplitFormError,
+    use crate::{
+        bind_optional_then_pairs, OptionLayoutError, OptionSlot, StrsplitDelimiterType,
         StrsplitOption,
     };
-    let controls = bind_strsplit_controls(
+    let controls = bind_optional_then_pairs(
         request.arguments.len().saturating_sub(1),
         |i| {
             let index = i + 1;
             if let Some(key) = request.literals.literal_string_at(index) {
-                return Ok(StrsplitOption::parse(&key).map(StrsplitControl::Option));
+                return Ok(StrsplitOption::parse(&key).map(OptionSlot::Option));
             }
             let value = &request.arguments[index];
             match value.kind {
                 ValueKindFact::Unknown
                 | ValueKindFact::String
                 | ValueKindFact::Character
-                | ValueKindFact::Cell(_) => Ok(Some(StrsplitControl::Deferred)),
+                | ValueKindFact::Cell(_) => Ok(Some(OptionSlot::Deferred)),
                 _ => Err(index),
             }
         },
@@ -79,25 +79,29 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             let text = request.literals.literal_string_at(index);
             let valid = match value.kind {
                 ValueKindFact::Unknown => true,
-                ValueKindFact::Logical => {
+                ValueKindFact::Logical
+                | ValueKindFact::Numeric(NumericFact {
+                    domain: NumericDomain::Real,
+                    ..
+                }) => {
                     matches!(
                         control,
-                        StrsplitControl::Deferred
-                            | StrsplitControl::Option(StrsplitOption::CollapseDelimiters)
+                        OptionSlot::Deferred
+                            | OptionSlot::Option(StrsplitOption::CollapseDelimiters)
                     ) && !value.shape.is_definitely_nonscalar()
                 }
                 ValueKindFact::Cell(_) => {
                     !value.shape.is_definitely_nonscalar()
-                        || matches!(control, StrsplitControl::Delimiter)
+                        || matches!(control, OptionSlot::Positional)
                 }
                 ValueKindFact::String if value.shape.is_definitely_nonscalar() => {
-                    matches!(control, StrsplitControl::Delimiter)
+                    matches!(control, OptionSlot::Positional)
                 }
                 ValueKindFact::Character | ValueKindFact::String => match control {
-                    StrsplitControl::Option(StrsplitOption::DelimiterType) => text
+                    OptionSlot::Option(StrsplitOption::DelimiterType) => text
                         .as_deref()
                         .is_none_or(|mode| StrsplitDelimiterType::parse(mode).is_some()),
-                    StrsplitControl::Option(StrsplitOption::CollapseDelimiters) => text
+                    OptionSlot::Option(StrsplitOption::CollapseDelimiters) => text
                         .as_deref()
                         .is_none_or(|v| super::parse_split_logical(v).is_some()),
                     _ => true,
@@ -111,7 +115,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
         },
         |error| match error {
-            StrsplitFormError::UnknownName(i) | StrsplitFormError::MissingValue(i) => i + 1,
+            OptionLayoutError::UnknownName(i) | OptionLayoutError::MissingValue(i) => i + 1,
         },
     );
     if let Err(index) = controls {
@@ -184,8 +188,13 @@ mod tests {
         assert!(infer(&request, entry).diagnostics.is_empty());
         request.literals.literal_args[2] = LiteralValue::Character("sometimes".into());
         assert!(!infer(&request, entry).diagnostics.is_empty());
-        request.arguments.pop();
+        request.arguments[2] = ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+            class: NumericClass::UInt64,
+            domain: NumericDomain::Real,
+        }));
         request.literals.literal_args.pop();
+        assert!(infer(&request, entry).diagnostics.is_empty());
+        request.arguments.pop();
         assert!(!infer(&request, entry).diagnostics.is_empty());
         request.literals = LiteralContext::default();
         assert!(infer(&request, entry).diagnostics.is_empty());
