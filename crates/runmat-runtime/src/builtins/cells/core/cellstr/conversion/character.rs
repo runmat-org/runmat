@@ -27,5 +27,6 @@ fn trimmed_row(characters: &[Utf16CodeUnit]) -> &[Utf16CodeUnit] {
 }
 
 fn trimmable_whitespace(character: Utf16CodeUnit) -> bool {
-    character.is_whitespace() && character.raw() != 0x00A0
+    // Indexed growth fills unused columns with NULs. Only trim the row suffix.
+    character.raw() == 0 || (character.is_whitespace() && character.raw() != 0x00A0)
 }
