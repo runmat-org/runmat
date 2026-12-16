@@ -342,23 +342,30 @@ impl SessionSourceEvaluator {
     ) -> Result<runmat_vm::RuntimeBoundExecutableUnit, runmat_runtime::RuntimeError> {
         admitted
             .clone()
-            .bind_dynamic_callable(runtime, records.to_vec(), |bytes, owner| {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let source = self
-                        .foreign_issuance_source()
-                        .ok_or("dynamic callable requires a captured foreign configuration")?;
-                    source
-                        .prepare_for(&admitted.envelope().manifest.interop)
-                        .and_then(|prepared| prepared.issue_for_compiled_unit(bytes, owner))
-                        .map_err(|error| error.to_string())
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let _ = (bytes, owner);
-                    Err("dynamic foreign adapters are unavailable on WebAssembly".into())
-                }
-            })
+            // Capture the loader's own project and foreign configuration. A later
+            // invocation must not borrow dynamic evaluation from its caller.
+            .bind_dynamic_callable(
+                runtime,
+                records.to_vec(),
+                self.dynamic_admission_port(),
+                |bytes, owner| {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        let source = self
+                            .foreign_issuance_source()
+                            .ok_or("dynamic callable requires a captured foreign configuration")?;
+                        source
+                            .prepare_for(&admitted.envelope().manifest.interop)
+                            .and_then(|prepared| prepared.issue_for_compiled_unit(bytes, owner))
+                            .map_err(|error| error.to_string())
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        let _ = (bytes, owner);
+                        Err("dynamic foreign adapters are unavailable on WebAssembly".into())
+                    }
+                },
+            )
             .map_err(|error| {
                 runmat_runtime::build_runtime_error(error.to_string())
                     .with_identifier("RunMat:ExecutableSourceIdentity")
