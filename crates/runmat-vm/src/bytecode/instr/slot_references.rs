@@ -266,7 +266,11 @@ impl Instr {
                 }
                 visit_specs(specs, &mut visit);
             }
-            Instr::CallFunctionExpandMultiOutputUsingOutputSlot {
+            Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot {
+                specs,
+                out_count_slot,
+                ..
+            } | Instr::CallFunctionExpandMultiOutputUsingOutputSlot {
                 specs,
                 out_count_slot,
                 ..

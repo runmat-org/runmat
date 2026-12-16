@@ -119,11 +119,24 @@ impl FunctionInputDeclarations {
 
     /// Check every ignored input position against its argument blocks.
     pub(super) fn require_executable_inputs(&self) -> Result<(), SyntaxError> {
-        if let Some(index) = self.signature.iter().position(|arg| arg.name() == Some("varargin")) {
-            for arg in &self.signature[index+1..] {
-                if !arg.name().is_some_and(|name| self.named_argument_validations().any(|decl|
-                    decl.name.split_once('.').is_some_and(|(group, _)| group == name))) {
-                    return Err(input_error(arg.span(), arg.name(), "'varargin' must be the last positional input parameter"));
+        if let Some(index) = self
+            .signature
+            .iter()
+            .position(|arg| arg.name() == Some("varargin"))
+        {
+            for arg in &self.signature[index + 1..] {
+                if !arg.name().is_some_and(|name| {
+                    self.named_argument_validations().any(|decl| {
+                        decl.name
+                            .split_once('.')
+                            .is_some_and(|(group, _)| group == name)
+                    })
+                }) {
+                    return Err(input_error(
+                        arg.span(),
+                        arg.name(),
+                        "'varargin' must be the last positional input parameter",
+                    ));
                 }
             }
         }

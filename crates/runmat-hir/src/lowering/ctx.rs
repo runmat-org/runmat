@@ -24,10 +24,10 @@ use runmat_types::{
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-mod static_member;
-mod subscript_chain;
 mod arguments;
 mod function_inputs;
+mod static_member;
+mod subscript_chain;
 
 const IDENT_AWAIT_EXTENSION_DISABLED: &str = "RunMat:AwaitExtensionDisabled";
 const IDENT_AWAIT_CONTEXT_INVALID: &str = "RunMat:AwaitContextInvalid";
@@ -1440,7 +1440,9 @@ impl LoweringCtx {
                     let result = ctx.lower_stmt_refs(&statements);
                     let exit = std::mem::replace(&mut ctx.output_checks, previous);
                     let mut hir_body = result?;
-                    hir_body.statements.extend(ctx.lower_stmts_semantic(&exit)?.statements);
+                    hir_body
+                        .statements
+                        .extend(ctx.lower_stmts_semantic(&exit)?.statements);
                     for stmt in body {
                         if let AstStmt::Function {
                             name,

@@ -564,7 +564,11 @@ impl Parser {
             if !self.consume(&Token::RParen) {
                 return Err(self.error("expected ')' after arguments size spec"));
             }
-            size = Some(FunctionArgSizeSpec { rows, cols, trailing });
+            size = Some(FunctionArgSizeSpec {
+                rows,
+                cols,
+                trailing,
+            });
         }
 
         let mut class_name = None;

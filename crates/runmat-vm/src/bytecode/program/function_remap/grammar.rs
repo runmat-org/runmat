@@ -40,6 +40,9 @@ macro_rules! with_instruction_function_references {
                 ..
             }
             | crate::bytecode::Instr::CallMethodOrMemberIndexMulti { identity, .. }
+            | crate::bytecode::Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot {
+                identity, ..
+            }
             | crate::bytecode::Instr::CallMethodOrMemberIndexExpandMultiOutput {
                 identity, ..
             } => {

@@ -20,165 +20,335 @@ pub(super) struct Plan {
 #[derive(Clone, Copy)]
 struct Nodes(Span);
 impl Nodes {
-    fn id(self, name:&str)->E { E::Ident(name.into(),self.0) }
-    fn num(self, n:usize)->E { E::Number(n.to_string(),self.0) }
-    fn text(self, name:&str)->E { E::String(format!("'{name}'"),self.0) }
-    fn call(self, name:&str, args: Vec<E>)->E { E::FuncCall(name.into(),args,self.0) }
-    fn op(self,a:E,op:Op,b:E)->E { E::Binary(Box::new(a),op,Box::new(b),self.0) }
-    fn neg(self,v:E)->E { E::Unary(UnOp::Not,Box::new(v),self.0) }
-    fn assign(self,name:&str,value:E)->S { S::Assign(name.into(), value,true,self.0) }
-    fn when(self,cond:E,then_body:Vec<S>)->S {
-        S::If{cond,then_body,elseif_blocks:vec![],else_body:None,span:self.0}
+    fn id(self, name: &str) -> E {
+        E::Ident(name.into(), self.0)
     }
-    fn fail(self,id:&str,message:&str)->S {
-        S::ExprStmt(self.call("error",vec![self.text(id),self.text(message)]),true,self.0)
+    fn num(self, n: usize) -> E {
+        E::Number(n.to_string(), self.0)
     }
-    fn cell(self,i:E)->E { E::IndexCell(Box::new(self.id("varargin")),vec![i],self.0) }
-
-    fn checks(self,d:&Decl,value:E,output:bool)->Vec<S>{
-        let mut checks=Vec::new();
-        if let Some(class)=&d.class_name {
-            let is_class=self.call("isa",vec![value.clone(),self.text(class)]);
-            let bad=self.fail(if output {"RunMat:OutputValidationClass"} else {"RunMat:ArgumentValidationClass"},"Argument class does not match declaration");
-            checks.push(self.when(self.neg(is_class),vec![bad]));
+    fn text(self, name: &str) -> E {
+        E::String(format!("'{name}'"), self.0)
+    }
+    fn call(self, name: &str, args: Vec<E>) -> E {
+        E::FuncCall(name.into(), args, self.0)
+    }
+    fn op(self, a: E, op: Op, b: E) -> E {
+        E::Binary(Box::new(a), op, Box::new(b), self.0)
+    }
+    fn neg(self, v: E) -> E {
+        E::Unary(UnOp::Not, Box::new(v), self.0)
+    }
+    fn assign(self, name: &str, value: E) -> S {
+        S::Assign(name.into(), value, true, self.0)
+    }
+    fn when(self, cond: E, then_body: Vec<S>) -> S {
+        S::If {
+            cond,
+            then_body,
+            elseif_blocks: vec![],
+            else_body: None,
+            span: self.0,
         }
-        if let Some(size)=&d.size {
-            let dims=[&size.rows,&size.cols].into_iter().chain(&size.trailing);
-            let mut invalid=self.op(self.call("ndims",vec![value.clone()]),Op::Greater,self.num(2+size.trailing.len()));
-            for (axis,dim) in dims.enumerate() {
-                if let FunctionArgDim::Exact(n)=dim {
-                    let actual=self.call("size",vec![value.clone(),self.num(axis+1)]);
-                    invalid=self.op(invalid,Op::OrOr,self.op(actual,Op::NotEqual,self.num(*n)));
+    }
+    fn fail(self, id: &str, message: &str) -> S {
+        S::ExprStmt(
+            self.call("error", vec![self.text(id), self.text(message)]),
+            true,
+            self.0,
+        )
+    }
+    fn cell(self, i: E) -> E {
+        E::IndexCell(Box::new(self.id("varargin")), vec![i], self.0)
+    }
+
+    fn checks(self, d: &Decl, value: E, output: bool) -> Vec<S> {
+        let mut checks = Vec::new();
+        if let Some(class) = &d.class_name {
+            let is_class = self.call("isa", vec![value.clone(), self.text(class)]);
+            let bad = self.fail(
+                if output {
+                    "RunMat:OutputValidationClass"
+                } else {
+                    "RunMat:ArgumentValidationClass"
+                },
+                "Argument class does not match declaration",
+            );
+            checks.push(self.when(self.neg(is_class), vec![bad]));
+        }
+        if let Some(size) = &d.size {
+            let dims = [&size.rows, &size.cols].into_iter().chain(&size.trailing);
+            let mut invalid = self.op(
+                self.call("ndims", vec![value.clone()]),
+                Op::Greater,
+                self.num(2 + size.trailing.len()),
+            );
+            for (axis, dim) in dims.enumerate() {
+                if let FunctionArgDim::Exact(n) = dim {
+                    let actual = self.call("size", vec![value.clone(), self.num(axis + 1)]);
+                    invalid = self.op(
+                        invalid,
+                        Op::OrOr,
+                        self.op(actual, Op::NotEqual, self.num(*n)),
+                    );
                 }
             }
-            let bad=self.fail(if output {"RunMat:OutputValidationSize"} else {"RunMat:ArgumentValidationSize"},"Argument dimensions do not match declaration");
-            checks.push(self.when(invalid,vec![bad]));
+            let bad = self.fail(
+                if output {
+                    "RunMat:OutputValidationSize"
+                } else {
+                    "RunMat:ArgumentValidationSize"
+                },
+                "Argument dimensions do not match declaration",
+            );
+            checks.push(self.when(invalid, vec![bad]));
         }
         for validator in &d.validators {
-            let mut args=validator.args.clone();
-            if !args.iter().any(|arg|matches!(arg,E::Ident(name,_) if name==&d.name)){
-                args.insert(0,value.clone());
+            let mut args = validator.args.clone();
+            if !args
+                .iter()
+                .any(|arg| matches!(arg,E::Ident(name,_) if name==&d.name))
+            {
+                args.insert(0, value.clone());
             }
-            checks.push(S::ExprStmt(self.call(&validator.name,args),true,self.0));
+            checks.push(S::ExprStmt(self.call(&validator.name, args), true, self.0));
         }
         checks
     }
 }
 
-pub(super) fn plan(inputs:&Inputs,outputs:&[String],span:Span)->Result<Plan,HirError>{
-    let mut plan=Plan { inputs: inputs.clone(), ..Plan::default() };
-    let mut options=Vec::new();
-    let mut repeating=Vec::new();
-    let mut names=HashSet::new();
-    let mut seen=HashSet::new();
-    let mut fixed=Vec::new();
-    let mut error=None;
+pub(super) fn plan(inputs: &Inputs, outputs: &[String], span: Span) -> Result<Plan, HirError> {
+    let mut plan = Plan {
+        inputs: inputs.clone(),
+        ..Plan::default()
+    };
+    let mut options = Vec::new();
+    let mut repeating = Vec::new();
+    let mut names = HashSet::new();
+    let mut seen = HashSet::new();
+    let mut fixed = Vec::new();
+    let mut error = None;
     for block in &mut plan.inputs.argument_blocks {
-        block.declarations.retain(|arg|{
-            let Some(d)=arg.validation() else {return true};
-            let n=Nodes(arg.span());
-            if d.has_unsupported_trailing || matches!(block.kind,Kind::Unsupported(_)) {return true}
-            if !seen.insert((block.kind==Kind::Output,d.name.as_str().to_owned())){
-                error=Some(HirError::new(format!("duplicate declaration '{}'",d.name)).with_identifier(super::IDENT_FUNCTION_ARGUMENT_VALIDATION_DUPLICATE).with_span(n.0));
-                return true
+        block.declarations.retain(|arg| {
+            let Some(d) = arg.validation() else {
+                return true;
+            };
+            let n = Nodes(arg.span());
+            if d.has_unsupported_trailing || matches!(block.kind, Kind::Unsupported(_)) {
+                return true;
             }
-            if block.kind==Kind::Output {
+            if !seen.insert((block.kind == Kind::Output, d.name.as_str().to_owned())) {
+                error = Some(
+                    HirError::new(format!("duplicate declaration '{}'", d.name))
+                        .with_identifier(super::IDENT_FUNCTION_ARGUMENT_VALIDATION_DUPLICATE)
+                        .with_span(n.0),
+                );
+                return true;
+            }
+            if block.kind == Kind::Output {
                 if !outputs.contains(&d.name) || d.default_value.is_some() {
-                    error=Some(HirError::new("output declaration must name a function result without a default").with_span(n.0));
+                    error = Some(
+                        HirError::new(
+                            "output declaration must name a function result without a default",
+                        )
+                        .with_span(n.0),
+                    );
                 }
-                plan.exit.extend(n.checks(d,n.id(&d.name),true));
-                return false
+                plan.exit.extend(n.checks(d, n.id(&d.name), true));
+                return false;
             }
-            let (name,field)=d.name.split_once('.').map_or((d.name.as_str(),None),|(name,field)|(name,Some(field)));
-            let Some(index)=inputs.signature.iter().position(|p|p.name()==Some(name)) else {return true};
-            if block.kind==Kind::Repeating {
+            let (name, field) = d
+                .name
+                .split_once('.')
+                .map_or((d.name.as_str(), None), |(name, field)| (name, Some(field)));
+            let Some(index) = inputs.signature.iter().position(|p| p.name() == Some(name)) else {
+                return true;
+            };
+            if block.kind == Kind::Repeating {
                 names.insert(name.to_owned());
-                repeating.push((n,d.clone()));
-                return false
+                repeating.push((n, d.clone()));
+                return false;
             }
-            if let Some(field)=field {
+            if let Some(field) = field {
                 names.insert(name.to_owned());
-                options.push((n,name.to_owned(),field.to_owned(),d.clone()));
-                return false
+                options.push((n, name.to_owned(), field.to_owned(), d.clone()));
+                return false;
             }
-            let computed=d.default_value.as_ref().is_some_and(|v| LoweringCtx::lower_function_argument_default(v,n.0).is_err());
-            let custom=d.validators.iter().any(|v|!LoweringCtx::is_builtin_function_argument_validator(&v.name));
-            let convert=d.class_name.as_deref()==Some("string");
-            if computed || custom || convert || d.size.as_ref().is_some_and(|s|!s.trailing.is_empty()){
-                if let Some(default)=&d.default_value{
-                    fixed.push(n.when(n.op(n.id("nargin"),Op::Less,n.num(index+1)),vec![n.assign(name,default.clone())]));
+            let computed = d
+                .default_value
+                .as_ref()
+                .is_some_and(|v| LoweringCtx::lower_function_argument_default(v, n.0).is_err());
+            let custom = d
+                .validators
+                .iter()
+                .any(|v| !LoweringCtx::is_builtin_function_argument_validator(&v.name));
+            let convert = d.class_name.as_deref() == Some("string");
+            if computed
+                || custom
+                || convert
+                || d.size.as_ref().is_some_and(|s| !s.trailing.is_empty())
+            {
+                if let Some(default) = &d.default_value {
+                    fixed.push(n.when(
+                        n.op(n.id("nargin"), Op::Less, n.num(index + 1)),
+                        vec![n.assign(name, default.clone())],
+                    ));
                 }
                 if convert {
-                    fixed.push(n.assign(name,n.call("string",vec![n.id(name)])));
+                    fixed.push(n.assign(name, n.call("string", vec![n.id(name)])));
                 }
-                fixed.extend(n.checks(d,n.id(name),false));
-                return false
+                fixed.extend(n.checks(d, n.id(name), false));
+                return false;
             }
             true
         });
     }
-    if let Some(err)=error{return Err(err)}
-    plan.inputs.argument_blocks.retain(|b|!b.declarations.is_empty() || matches!(b.kind,Kind::Unsupported(_)));
-    plan.entry=fixed;
-    if names.is_empty(){return Ok(plan)}
-    let at=inputs.signature.iter().position(|p|p.name().is_some_and(|name|names.contains(name))).unwrap();
-    if inputs.signature[at..].iter().any(|p|!p.name().is_some_and(|name|names.contains(name))) {
-        return Err(HirError::new("repeating and named declarations must follow positional inputs").with_span(span))
+    if let Some(err) = error {
+        return Err(err);
+    }
+    plan.inputs
+        .argument_blocks
+        .retain(|b| !b.declarations.is_empty() || matches!(b.kind, Kind::Unsupported(_)));
+    plan.entry = fixed;
+    if names.is_empty() {
+        return Ok(plan);
+    }
+    let at = inputs
+        .signature
+        .iter()
+        .position(|p| p.name().is_some_and(|name| names.contains(name)))
+        .unwrap();
+    if inputs.signature[at..]
+        .iter()
+        .any(|p| !p.name().is_some_and(|name| names.contains(name)))
+    {
+        return Err(
+            HirError::new("repeating and named declarations must follow positional inputs")
+                .with_span(span),
+        );
     }
     plan.inputs.signature.truncate(at);
-    plan.inputs.signature.push(Input::Named{name:"varargin".into(),span});
-    let n=Nodes(span);
-    let tail=n.id("varargin");
-    let count=n.call("numel",vec![tail.clone()]);
-    let cursor="__runmat_option_cursor";
-    let pos=n.id(cursor);
-    let mut supplied=count.clone();
-    if !options.is_empty(){
-        let mut roots=HashSet::new();
-        for (node,group,_,_) in &options{
-            if roots.insert(group) {plan.entry.push(node.assign(group,node.call("struct",vec![])));}
+    plan.inputs.signature.push(Input::Named {
+        name: "varargin".into(),
+        span,
+    });
+    let n = Nodes(span);
+    let tail = n.id("varargin");
+    let count = n.call("numel", vec![tail.clone()]);
+    let cursor = "__runmat_option_cursor";
+    let pos = n.id(cursor);
+    let mut supplied = count.clone();
+    if !options.is_empty() {
+        let mut roots = HashSet::new();
+        for (node, group, _, _) in &options {
+            if roots.insert(group) {
+                plan.entry
+                    .push(node.assign(group, node.call("struct", vec![])));
+            }
         }
-        plan.entry.push(n.assign(cursor,n.num(1)));
-        if !repeating.is_empty(){
-            let is_text=n.op(n.call("ischar",vec![n.cell(pos.clone())]),Op::OrOr,n.call("isstring",vec![n.cell(pos.clone())]));
-            plan.entry.push(S::While{cond:n.op(n.op(pos.clone(),Op::LessEqual,count.clone()),Op::AndAnd,n.neg(is_text)),body:vec![n.assign(cursor,n.op(pos.clone(),Op::Add,n.num(repeating.len())))],span});
+        plan.entry.push(n.assign(cursor, n.num(1)));
+        if !repeating.is_empty() {
+            let is_text = n.op(
+                n.call("ischar", vec![n.cell(pos.clone())]),
+                Op::OrOr,
+                n.call("isstring", vec![n.cell(pos.clone())]),
+            );
+            plan.entry.push(S::While {
+                cond: n.op(
+                    n.op(pos.clone(), Op::LessEqual, count.clone()),
+                    Op::AndAnd,
+                    n.neg(is_text),
+                ),
+                body: vec![n.assign(cursor, n.op(pos.clone(), Op::Add, n.num(repeating.len())))],
+                span,
+            });
         }
-        let last="__runmat_positional_count";
-        plan.entry.push(n.assign(last,n.op(pos.clone(),Op::Sub,n.num(1))));
-        supplied=n.id(last);
-        let mut choose=vec![n.fail("RunMat:UnknownOption","Unknown named argument")];
-        for (node,group,field,_) in options.iter().rev() {
-            let store=S::AssignLValue(LValue::Member(Box::new(node.id(group)),field.clone()),n.cell(n.op(pos.clone(),Op::Add,n.num(1))),true,node.0);
-            choose=vec![S::If{cond:n.call("strcmpi",vec![n.cell(pos.clone()),node.text(field)]),then_body:vec![store],elseif_blocks:vec![],else_body:Some(choose),span:node.0}];
+        let last = "__runmat_positional_count";
+        plan.entry
+            .push(n.assign(last, n.op(pos.clone(), Op::Sub, n.num(1))));
+        supplied = n.id(last);
+        let mut choose = vec![n.fail("RunMat:UnknownOption", "Unknown named argument")];
+        for (node, group, field, _) in options.iter().rev() {
+            let store = S::AssignLValue(
+                LValue::Member(Box::new(node.id(group)), field.clone()),
+                n.cell(n.op(pos.clone(), Op::Add, n.num(1))),
+                true,
+                node.0,
+            );
+            choose = vec![S::If {
+                cond: n.call("strcmpi", vec![n.cell(pos.clone()), node.text(field)]),
+                then_body: vec![store],
+                elseif_blocks: vec![],
+                else_body: Some(choose),
+                span: node.0,
+            }];
         }
-        let mut body=vec![n.when(n.op(pos.clone(),Op::Equal,count.clone()),vec![n.fail("RunMat:MissingOptionValue","Named argument requires a value")])];
+        let mut body = vec![n.when(
+            n.op(pos.clone(), Op::Equal, count.clone()),
+            vec![n.fail(
+                "RunMat:MissingOptionValue",
+                "Named argument requires a value",
+            )],
+        )];
         body.extend(choose);
-        body.push(n.assign(cursor,n.op(pos.clone(),Op::Add,n.num(2))));
-        plan.entry.push(S::While{cond:n.op(pos,Op::LessEqual,count),body,span});
-        for (node,group,field,d) in options{
-            let present=node.call("isfield",vec![node.id(&group),node.text(&field)]);
-            let mut checks=node.checks(&d,E::Member(Box::new(node.id(&group)),field.clone(),node.0),false);
-            if let Some(default)=d.default_value{
-                let store=S::AssignLValue(LValue::Member(Box::new(node.id(&group)),field),default,true,node.0);
-                plan.entry.push(node.when(node.neg(present),vec![store]));
+        body.push(n.assign(cursor, n.op(pos.clone(), Op::Add, n.num(2))));
+        plan.entry.push(S::While {
+            cond: n.op(pos, Op::LessEqual, count),
+            body,
+            span,
+        });
+        for (node, group, field, d) in options {
+            let present = node.call("isfield", vec![node.id(&group), node.text(&field)]);
+            let mut checks = node.checks(
+                &d,
+                E::Member(Box::new(node.id(&group)), field.clone(), node.0),
+                false,
+            );
+            if let Some(default) = d.default_value {
+                let store = S::AssignLValue(
+                    LValue::Member(Box::new(node.id(&group)), field),
+                    default,
+                    true,
+                    node.0,
+                );
+                plan.entry.push(node.when(node.neg(present), vec![store]));
                 plan.entry.append(&mut checks);
-            } else if !checks.is_empty(){plan.entry.push(node.when(present,checks));}
+            } else if !checks.is_empty() {
+                plan.entry.push(node.when(present, checks));
+            }
         }
     }
-    let width=repeating.len();
-    if width>1 {
-        let remainder=n.call("mod",vec![supplied.clone(),n.num(width)]);
-        plan.entry.push(n.when(n.op(remainder,Op::NotEqual,n.num(0)),vec![n.fail("RunMat:NotEnoughInputs","Incomplete repeating argument group")]));
+    let width = repeating.len();
+    if width > 1 {
+        let remainder = n.call("mod", vec![supplied.clone(), n.num(width)]);
+        plan.entry.push(n.when(
+            n.op(remainder, Op::NotEqual, n.num(0)),
+            vec![n.fail(
+                "RunMat:NotEnoughInputs",
+                "Incomplete repeating argument group",
+            )],
+        ));
     }
-    for (index,(node,d)) in repeating.into_iter().enumerate(){
-        let range=E::Range(Box::new(n.num(index+1)),Some(Box::new(n.num(width))),Box::new(supplied.clone()),span);
-        let iter="__runmat_group_index";
-        let checks=node.checks(&d,node.cell(n.id(iter)),false);
-        if !checks.is_empty(){
-            plan.entry.push(S::For{var:iter.into(),expr:range.clone(),body:checks,span:node.0});
+    for (index, (node, d)) in repeating.into_iter().enumerate() {
+        let range = E::Range(
+            Box::new(n.num(index + 1)),
+            Some(Box::new(n.num(width))),
+            Box::new(supplied.clone()),
+            span,
+        );
+        let iter = "__runmat_group_index";
+        let checks = node.checks(&d, node.cell(n.id(iter)), false);
+        if !checks.is_empty() {
+            plan.entry.push(S::For {
+                var: iter.into(),
+                expr: range.clone(),
+                body: checks,
+                span: node.0,
+            });
         }
-        plan.entry.push(node.assign(&d.name,E::Index(Box::new(tail.clone()),vec![range],node.0)));
+        plan.entry.push(node.assign(
+            &d.name,
+            E::Index(Box::new(tail.clone()), vec![range], node.0),
+        ));
     }
     Ok(plan)
 }
-

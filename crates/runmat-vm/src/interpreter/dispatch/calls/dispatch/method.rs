@@ -6,6 +6,7 @@ pub(super) async fn dispatch(
     let CallDispatchContext {
         instr,
         stack,
+        vars,
         sequence_register,
         context,
         current_function_name,
@@ -40,7 +41,11 @@ pub(super) async fn dispatch(
             fallback_policy,
             specs,
             out_count,
+        } | Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot {
+            identity, fallback_policy, specs, out_count_slot: out_count,
         } => {
+            let dynamic = matches!(instr, Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot { .. });
+            let requested_outputs = if dynamic {requested_outputs_from_slot(vars,*out_count)?} else {*out_count};
             let handling = handle_method_or_member_index_expand_multi_call(
                 stack,
                 sequence_register,
@@ -48,14 +53,18 @@ pub(super) async fn dispatch(
                     identity: identity.clone(),
                     fallback_policy: *fallback_policy,
                     specs,
-                    requested_outputs: *out_count,
+                    requested_outputs,
                     current_function_name,
                     runtime: &context.runtime,
                 },
             )
             .await?;
             if let Some(sequence) = handling {
-                calls::publish_rooted_fixed_outputs(stack, sequence, *out_count)?;
+                if dynamic {
+                    sequence_register.stage_rooted_call_output_sequence(stack,sequence)?;
+                } else {
+                    calls::publish_rooted_fixed_outputs(stack, sequence, requested_outputs)?;
+                }
             }
             Ok(Some(DispatchHandled::Generic(
                 DispatchDecision::FallThrough,
