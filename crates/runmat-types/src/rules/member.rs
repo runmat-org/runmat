@@ -105,7 +105,11 @@ pub fn infer_member_sequence(base: &ValueFact, member: &MemberName) -> SequenceF
             };
             SequenceFactInference::exact(ValueSequenceFact::single(fact))
         }
-        ValueKindFact::Unknown => SequenceFactInference::exact(ValueSequenceFact::dynamic()),
+        // A class reference can select a constant or enumeration member.
+        // Its identity alone does not describe the available declarations.
+        ValueKindFact::ClassReference(_) | ValueKindFact::Unknown => {
+            SequenceFactInference::exact(ValueSequenceFact::dynamic())
+        }
         _ => SequenceFactInference {
             sequence: ValueSequenceFact::dynamic(),
             diagnostics: vec![InferenceDiagnostic::error(
