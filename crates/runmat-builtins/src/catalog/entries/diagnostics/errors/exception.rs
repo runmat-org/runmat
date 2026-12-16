@@ -34,6 +34,12 @@ const EXCEPTION: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "A scalar MException.",
 };
 
+pub const MEXCEPTION_BAD_IDENTIFIER: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.MEXCEPTION.BAD_IDENTIFIER",
+    identifier: Some("MATLAB:MException:badIdentifier"),
+    when: "The exception identifier is not a qualified identifier.",
+    message: "Invalid exception identifier.",
+};
 pub const MEXCEPTION_CONSTRUCTOR_INPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.MEXCEPTION.CONSTRUCTOR_INPUT",
     identifier: Some("RunMat:MException:InvalidInput"),
@@ -76,6 +82,7 @@ pub const MEXCEPTION_CONSTRUCTOR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescript
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[
+        MEXCEPTION_BAD_IDENTIFIER,
         MEXCEPTION_CONSTRUCTOR_INPUT_ERROR,
         MEXCEPTION_CONSTRUCTOR_OUTPUT_ERROR,
     ],
@@ -221,8 +228,8 @@ fn infer_constructor(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Call
         }
         Some(LiteralValue::Character(_) | LiteralValue::String(_)) => {
             diagnostics.push(argument_error(
-                error.code,
-                "invalid exception identifier",
+                MEXCEPTION_BAD_IDENTIFIER.code,
+                MEXCEPTION_BAD_IDENTIFIER.message,
                 0,
             ));
             None

@@ -10,11 +10,12 @@ use runmat_builtins::diagnostic_identifier::{
 use runmat_builtins::ERROR_DESCRIPTOR;
 use runmat_builtins::{
     BuiltinErrorDescriptor, ERROR_ERROR_CORRECTION_UNSUPPORTED, ERROR_ERROR_EXTRA_ARGS_MEXCEPTION,
-    ERROR_ERROR_EXTRA_ARGS_STRUCT, ERROR_ERROR_INVALID_IDENTIFIER, ERROR_ERROR_INVALID_INPUT,
-    ERROR_ERROR_MISSING_MESSAGE, ERROR_ERROR_STRUCT_NO_FIELDS,
+    ERROR_ERROR_EXTRA_ARGS_STRUCT, ERROR_ERROR_IDENTIFIER_ONLY, ERROR_ERROR_INVALID_IDENTIFIER,
+    ERROR_ERROR_INVALID_INPUT, ERROR_ERROR_MISSING_MESSAGE, ERROR_ERROR_STRUCT_NO_FIELDS,
     ERROR_ERROR_STRUCT_STACK_UNSUPPORTED, ERROR_MEXCEPTION_EXTENSION, ERROR_STRUCT_ALIAS_EXTENSION,
-    ERROR_UNQUALIFIED_IDENTIFIER_EXTENSION, MEXCEPTION_CONSTRUCTOR_DESCRIPTOR,
-    MEXCEPTION_CONSTRUCTOR_INPUT_ERROR, MEXCEPTION_CONSTRUCTOR_OUTPUT_ERROR,
+    ERROR_UNQUALIFIED_IDENTIFIER_EXTENSION, MEXCEPTION_BAD_IDENTIFIER,
+    MEXCEPTION_CONSTRUCTOR_DESCRIPTOR, MEXCEPTION_CONSTRUCTOR_INPUT_ERROR,
+    MEXCEPTION_CONSTRUCTOR_OUTPUT_ERROR,
 };
 use runmat_macros::runtime_builtin;
 use runmat_value::{StructValue, Value};
@@ -31,7 +32,7 @@ const CONSTRUCTOR_NAME: &str = "MException";
 fn error_flow(identifier: &str, message: impl Into<String>) -> RuntimeError {
     build_runtime_error(message)
         .with_builtin(BUILTIN_NAME)
-        .with_identifier(normalize_identifier(identifier))
+        .with_identifier(identifier)
         .build()
 }
 
@@ -123,10 +124,13 @@ async fn handle_message_arguments(
     let first_string = value_to_string("error", &first)?;
 
     if rest.is_empty() {
-        return Err(error_flow(error_default_identifier(), first_string));
+        if is_message_identifier(&first_string) {
+            return Err(error_error(&ERROR_ERROR_IDENTIFIER_ONLY));
+        }
+        return Err(error_flow("", first_string));
     }
 
-    let mut identifier = error_default_identifier().to_string();
+    let mut identifier = String::new();
     let mut format_string = first_string;
     let mut format_args = rest.view();
 
@@ -213,7 +217,11 @@ async fn mexception_constructor(
     let identifier = constructor_text(identifier, runtime)?;
     let identifier = identifier.as_str();
     if identifier.trim() != identifier || !is_message_identifier(identifier) {
-        return Err(constructor_input("invalid exception identifier"));
+        return Err(build_runtime_error(MEXCEPTION_BAD_IDENTIFIER.message)
+            .with_builtin(CONSTRUCTOR_NAME)
+            .with_identifier(MEXCEPTION_BAD_IDENTIFIER.identifier.expect("identifier"))
+            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+            .build());
     }
     let template = constructor_text(template, runtime)?;
     if replacements
@@ -380,10 +388,20 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn default_identifier_is_applied() {
+    fn plain_message_preserves_empty_identifier() {
         let err = unwrap_error(run_error(vec![Value::from("Failure!")]).expect_err("should error"));
-        assert_eq!(err.identifier(), Some(error_default_identifier()));
+        assert_eq!(err.identifier(), Some(""));
         assert_eq!(err.message(), "Failure!");
+        let caught = crate::runtime_error::exception_from_error(err);
+        assert_eq!(
+            crate::runtime_error::error_from_exception(caught).identifier(),
+            Some("")
+        );
+        let missing = run_error(vec![Value::from("sample:failure")]).expect_err("message required");
+        assert_eq!(
+            missing.identifier(),
+            Some("MATLAB:error:missingMessageArgument")
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -426,7 +444,7 @@ pub(crate) mod tests {
             ])
             .expect_err("should error"),
         );
-        assert_eq!(err.identifier(), Some(error_default_identifier()));
+        assert_eq!(err.identifier(), Some(""));
         assert_eq!(err.message(), "Value: 7.");
     }
 
