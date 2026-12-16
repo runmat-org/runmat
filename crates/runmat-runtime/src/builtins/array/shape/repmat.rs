@@ -205,6 +205,9 @@ fn repmat_object(object: Value, reps: &[usize]) -> crate::BuiltinResult<Value> {
             "repmat: objects of class {class} cannot be replicated"
         )));
     }
+    if reps.iter().any(|&count| count != 1) {
+        crate::execution::object_array::require_array_class(&object)?;
+    }
     let (copies, shape) = repmat_column_major(&[()], &[1, 1], reps, "repmat")?;
     if shape == [1, 1] {
         return Ok(object);

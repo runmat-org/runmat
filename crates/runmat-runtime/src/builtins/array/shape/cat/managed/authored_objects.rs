@@ -102,6 +102,7 @@ pub(in crate::builtins::array::shape::cat) fn authored_objects(
         if is_empty_double(value) {
             continue;
         }
+        crate::execution::object_array::require_array_class(value)?;
         match object_class(value) {
             Some(other) if other == class => {
                 if class_owner.is_none() {
