@@ -165,15 +165,15 @@ pub(in crate::session) fn lower_authored_default_constructor(
     let Ok(class) = runmat_types::ClassIdentity::new(name.as_str()) else {
         return false;
     };
+    // Numeric enumeration classes have no authored body for their
+    // intrinsic parent. Emit the same constructor used by named members so
+    // a conversion reaches the admitted enumeration table.
+    let numeric_enum = matches!(&*declaration, runmat_parser::Stmt::ClassDef { members,.. } if members.iter().any(|m|matches!(m,runmat_parser::ClassMember::Enumeration {..})));
     let parents: Vec<&str> = match direct_superclasses {
         Some(parents) => parents.names.iter().map(String::as_str).collect(),
         None => super_class.as_deref().into_iter().collect(),
     };
     let framework = runmat_types::standard::UNIT_TEST_CASE.display_name();
-    // Numeric enumeration classes have no authored body for their
-    // intrinsic parent. Emit the same constructor used by named members so
-    // a conversion reaches the admitted enumeration table.
-    let numeric_enum = matches!(&*declaration, runmat_parser::Stmt::ClassDef { members,.. } if members.iter().any(|m|matches!(m,runmat_parser::ClassMember::Enumeration {..})));
     let parent = match parents.as_slice() {
         [] => None,
         [parent] if *parent == framework => return false,
