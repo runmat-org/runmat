@@ -60,6 +60,12 @@ impl WorkingTrial<'_, '_> {
         )
         .map_err(insertion_error)?;
         let (removed, created) = self.insertion_changes(trace_start)?;
+        // The plan follows the applied legalization exactly; a test build requires that.
+        #[cfg(test)]
+        assert!(
+            removed == planned.removed && created == planned.created,
+            "planned and applied insertion changes differ"
+        );
         if removed == planned.removed && created == planned.created {
             #[cfg(test)]
             {
@@ -138,9 +144,10 @@ impl WorkingTrial<'_, '_> {
 
     /// The progress facts [`Self::insert_prepared`] would leave for `insertion`, computed from the
     /// planned cavity replacement and the planned quality records without changing a cell or a
-    /// quality record. `Unplanned` when the plan is not exact (a legalization flip may follow, the
-    /// admitted-repair step would run, or the application or quality update would fail or has
-    /// no comparison target); the caller then applies the trial. `AboveCeiling` when a planned
+    /// quality record, including the legalization flips that follow the cavity replacement.
+    /// `Unplanned` when the plan is not exact (the admitted-repair step would run, a flip limit
+    /// would be reached, or the application or quality update would fail or has no comparison
+    /// target); the caller then applies the trial. `AboveCeiling` when a planned
     /// created cell's refinement violation ratio exceeds `ceiling`, decided before the
     /// grading-cap closure (see `PreparedLocalQuality::refinement_exceeds`). The node is appended
     /// inside a nested trial for the planned topology to read, and removed again.
