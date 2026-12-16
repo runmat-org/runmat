@@ -119,6 +119,10 @@ pub fn format_runtime_diagnostic(
     source_name: Option<&str>,
     source: Option<&str>,
 ) -> String {
+    let (source_name, source) = match &diagnostic.source {
+        Some(origin) => (Some(origin.0.display_name()), origin.text()),
+        None => (source_name, source),
+    };
     let styles = presentation::stderr();
     let span = diagnostic.span.as_ref().map(|span| {
         SourceSpan::new(
@@ -322,7 +326,7 @@ fn render_runtime_error(
 }
 
 fn render_span(source: &str, span: &SourceSpan) -> (usize, usize, String, String) {
-    let offset = span.offset();
+    let offset = span.offset().min(source.len());
     let len = span.len();
     let mut line = 1;
     let mut line_start = 0;
@@ -382,7 +386,8 @@ mod compat_tests {
 
     #[test]
     fn runtime_diagnostic_render_includes_source_and_callstack() {
-        let diagnostic = RuntimeDiagnostic {
+        let mut diagnostic = RuntimeDiagnostic {
+            source: None,
             code: "RunMat:UndefinedFunction".to_string(),
             severity: DiagnosticSeverity::Error,
             message: "Undefined function: butter".to_string(),
@@ -399,11 +404,21 @@ mod compat_tests {
             assert!(rendered.contains("callstack:\n  main"));
             assert!(!rendered.contains('\r'));
         }
+        diagnostic.source = Some(runmat_core::abi::DiagnosticSource(
+            runmat_runtime::CallFrameDiagnosticSource::new(
+                "helper.m".into(),
+                "a=1;butter(4);".into(),
+            ),
+        ));
+        let rendered = format_runtime_diagnostic(&diagnostic, Some("main.m"), Some("f"));
+        assert!(rendered.contains("--> helper.m:1:5"));
+        assert!(!rendered.contains("main.m"));
     }
 
     #[test]
     fn runtime_diagnostic_render_preserves_warning_severity() {
         let diagnostic = RuntimeDiagnostic {
+            source: None,
             code: "RunMat:Warning".to_string(),
             severity: DiagnosticSeverity::Warning,
             message: "careful".to_string(),

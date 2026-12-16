@@ -1124,6 +1124,12 @@ impl RunMatSession {
             self.normalize_error_namespace(&mut error);
             self.populate_callstack(&mut error, runtime);
             diagnostics.push(crate::abi::RuntimeDiagnostic {
+                source: error
+                    .context
+                    .call_frames
+                    .first()
+                    .and_then(|frame| frame.diagnostic_source.clone())
+                    .map(crate::abi::DiagnosticSource),
                 code: error
                     .identifier()
                     .unwrap_or("RunMat:RuntimeError")
@@ -1148,6 +1154,7 @@ impl RunMatSession {
             warnings
                 .iter()
                 .map(|warning| crate::abi::RuntimeDiagnostic {
+                    source: None,
                     code: warning.identifier.clone(),
                     severity: crate::abi::DiagnosticSeverity::Warning,
                     message: warning.message.clone(),

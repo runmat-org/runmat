@@ -336,6 +336,17 @@ fn dynamic_cache_hit_preserves_private_companion_source_attribution() {
             .any(|frame| frame.contains("private/secret.m")),
         "private source must own the failure: {first:?}"
     );
+    let origin = first.source.as_ref().expect("failing companion source");
+    assert!(origin.0.display_name().ends_with("secret.m"));
+    let location = first.span.expect("companion span");
+    assert_eq!(
+        origin
+            .0
+            .line_column(Some((location.start, location.end)))
+            .unwrap()
+            .0,
+        3
+    );
     let expected_private_path = temporary.path().join("private/secret.m");
     let (admitted, unit_bytes, entrypoint_origin, private_fullpath) = {
         let cache = session.dynamic_function_cache.snapshot();
