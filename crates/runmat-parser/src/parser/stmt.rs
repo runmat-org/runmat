@@ -44,7 +44,9 @@ impl Parser {
                 self.pos += 1;
                 Ok(Stmt::Return(self.span_from(token.position, token.end)))
             }
-            Some(Token::Function | Token::Isolated | Token::Async) => self.parse_function(),
+            Some(Token::Function) => self.parse_function(),
+            Some(Token::Isolated | Token::Async)
+                if matches!(self.peek_token_at(1), Some(Token::Function | Token::Async | Token::Isolated)) => self.parse_function(),
             Some(Token::LBracket) => {
                 if self.looks_like_multi_assign_lhs() {
                     self.try_parse_multi_assign()
@@ -300,12 +302,7 @@ impl Parser {
             return Err(self.error("expected '='"));
         }
         let expr = self.parse_expr()?;
-        let maximum_workers = if self.consume(&Token::Comma) {
-            if !parenthesized {
-                return Err(
-                    self.error("parfor maximum workers requires parenthesized control syntax")
-                );
-            }
+        let maximum_workers = if parenthesized && self.consume(&Token::Comma) {
             Some(self.parse_expr()?)
         } else {
             None
@@ -375,6 +372,7 @@ impl Parser {
     }
 
     fn parse_function(&mut self) -> Result<Stmt, SyntaxError> {
+        let header = self.pos;
         let start = self.tokens[self.pos].position;
         let mut isolated = false;
         let mut is_async = false;
@@ -399,9 +397,11 @@ impl Parser {
         self.consume(&Token::Function);
         let mut outputs = Vec::new();
         if self.consume(&Token::LBracket) {
-            outputs.push(self.expect_ident_or_tilde()?);
-            while self.consume(&Token::Comma) {
+            if self.peek_token() != Some(&Token::RBracket) {
                 outputs.push(self.expect_ident_or_tilde()?);
+                while self.consume(&Token::Comma) {
+                    outputs.push(self.expect_ident_or_tilde()?);
+                }
             }
             if !self.consume(&Token::RBracket) {
                 return Err(self.error("expected ']'"));
@@ -497,7 +497,12 @@ impl Parser {
         self.superclass_constructor_output = previous_output;
         self.direct_instance_method = direct_instance_method;
         let body = body?;
-        if !self.consume(&Token::End) {
+        // A standalone function file may terminate at EOF. Class methods
+        // and nested functions always require explicit delimiters.
+        if !self.consume(&Token::End) && (self.peek_token().is_some()
+                || self.tokens[..header].iter().any(|t| !matches!(t.token, Token::Newline | Token::Comma | Token::Semicolon))
+                || body.iter().any(|stmt| matches!(stmt, Stmt::Function { .. })))
+        {
             return Err(self.error("expected 'end'"));
         }
         let end = self.last_token_end();
@@ -701,11 +706,7 @@ impl Parser {
             {
                 continue;
             }
-            let stmt = if self.peek_token() == Some(&Token::LBracket) {
-                self.try_parse_multi_assign()?
-            } else {
-                self.parse_stmt()?
-            };
+            let stmt = self.parse_stmt()?;
             let is_semicolon_terminated = self.consume(&Token::Semicolon);
             body.push(self.finalize_stmt(stmt, is_semicolon_terminated));
         }
