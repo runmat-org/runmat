@@ -328,6 +328,25 @@ pub(in super::super) fn solve_with_time(
             total_seconds = solve_clock.elapsed().as_secs_f64(),
             "fluid coupled step"
         );
+        crate::progress::report_logged_step(
+            "fluid_flow",
+            iteration,
+            p.policy.maximum_outer_iterations,
+            format!(
+                "flow step {iteration}: {} Krylov iterations to {:.1e} (target {eta:.0e}), CFL \
+                 {}, momentum {:.2e}, continuity {:.2e}, flux {:.2e}, global momentum {:.2e}, \
+                 cell momentum {:.2e} (tolerance {tolerance:.0e}), {backflow_faces} outlet faces \
+                 in backflow, {seconds:.1} s",
+                step.report.iterations,
+                step.report.relative_residual,
+                cfl.map_or("off".into(), |c| format!("{c:.3e}")),
+                last[0],
+                last[1],
+                last[2],
+                last[3],
+                last[4],
+            ),
+        );
         let (worst_relative, description) = recovery::describe_worst_cell(p, &residual);
         let first = *first_worst.get_or_insert(worst_relative);
         worst = format!("{description}; it was {first:e} at the first evaluated step");
