@@ -13019,14 +13019,32 @@ roots = ["src"]
         "function y = changing_value()\n  y = helper_value();\nend\n",
     )
     .expect("write function");
+    let draft = sources.join("unrelated_draft.m");
+    std::fs::write(&draft, "function y = unrelated_draft()\n  y = ;\nend\n")
+        .expect("write malformed draft");
     let helper = sources.join("helper_value.m");
     std::fs::write(&helper, "function y = helper_value()\n  y = 1;\nend\n").expect("write helper");
     let _cwd = push_cwd(temp.path());
     let _path = push_path_state("");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    execute_text_request(&mut session, "addpath('src'); y = changing_value();")
-        .expect("initial call");
+    let first = execute_text_request(&mut session, "addpath('src'); y = changing_value();")
+        .expect("unreferenced draft must not block project startup");
+    assert!(outcome_has_named_upsert(
+        &first,
+        "y",
+        &runmat_value::Value::Num(1.0)
+    ));
+    let prepared = session.cached_source_count();
+    assert!(prepared > 0);
+    std::fs::write(&draft, "function y = unrelated_draft()\n  y = ( ;\nend\n").expect("edit draft");
+    let repeat = execute_text_request(&mut session, "z = changing_value();").expect("repeat call");
+    assert!(outcome_has_named_upsert(
+        &repeat,
+        "z",
+        &runmat_value::Value::Num(1.0)
+    ));
+    assert_eq!(session.cached_source_count(), prepared);
     std::fs::write(&helper, "function y = helper_value()\n  y = 2;\nend\n").expect("update helper");
     let outcome =
         execute_text_request(&mut session, "y = changing_value();").expect("updated call");
