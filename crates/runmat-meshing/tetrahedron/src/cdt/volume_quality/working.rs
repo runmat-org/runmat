@@ -51,8 +51,6 @@ struct ScopedUpdate {
 pub(in crate::cdt) struct PlannedProgress {
     after: SpectrumDelta,
     creates_all_boundary_refinement_violation: bool,
-    /// Largest refinement violation ratio among the cells the change creates (zero if none).
-    pub(in crate::cdt) created_refinement_worst: f64,
 }
 
 /// The facts a refinement progress policy reads after a change: the owner after an applied
@@ -330,13 +328,8 @@ impl WorkingVolumeQuality {
         }
         let mut delta = self.capture_spectrum();
         let mut creates = false;
-        let mut created_refinement_worst = 0.0_f64;
         for (key, new) in &after {
             let old = self.cells.get(key);
-            if let (None, Some(entry)) = (old, new) {
-                created_refinement_worst =
-                    created_refinement_worst.max(entry.quality.refinement_violation_ratio);
-            }
             for (ranking, objective) in [
                 (&mut delta.shape, QualityObjective::Shape),
                 (&mut delta.refinement, QualityObjective::Refinement),
@@ -375,7 +368,6 @@ impl WorkingVolumeQuality {
         Some(PlannedProgress {
             after: delta,
             creates_all_boundary_refinement_violation: creates,
-            created_refinement_worst,
         })
     }
 

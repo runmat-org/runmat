@@ -286,6 +286,46 @@ impl<'a> PreparedLocalQuality<'a> {
         Ok(())
     }
 
+    /// Whether a cell of `created` has a refinement violation ratio above `ceiling`, read before
+    /// the grading-cap closure. The ratio is the larger of the size ratio, which reads node sizes,
+    /// and the radius-edge ratio under the cell's metric. A grading cap multiplies that metric by
+    /// a positive scalar, which leaves the radius-edge ratio unchanged up to rounding, so the
+    /// record [`Self::plan_quality`] writes exceeds the ceiling as well. Callers keep a margin far
+    /// above that rounding. `topology` is the topology after the change.
+    pub(in crate::cdt) fn refinement_exceeds(
+        &self,
+        topology: &(impl VolumeTopologyRead + ?Sized),
+        created: &[u32],
+        ceiling: f64,
+        cancellation: &dyn MeshingCancellationSignal,
+    ) -> Result<bool, DelaunayVolumeQualityError> {
+        for (position, &slot) in created.iter().enumerate() {
+            checkpoint(position as u64, self.options, cancellation)?;
+            let cell = topology.cell(slot);
+            let region_id = cell.region_id.clone().ok_or_else(|| {
+                error(
+                    DelaunayVolumeQualityErrorKind::InvalidTopology,
+                    Some(slot as usize),
+                    "every working cell must have one assigned region",
+                )
+            })?;
+            let identities = cell
+                .vertex_indices
+                .map(|vertex| topology.node(vertex).identity);
+            let context = crate::cdt::volume_provenance::derive_metric_context_for_corners(
+                identities,
+                region_id,
+                self.provenance,
+            );
+            let raw = self.resolve_raw(&context.incident_entity_ids)?;
+            let quality = self.evaluate_metric(topology, slot, context.incident_entity_ids, raw)?;
+            if quality.refinement_violation_ratio > ceiling {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Every record [`Self::replace_quality`] would write for the same arguments, built without
     /// changing the owner. `topology` is the topology after the change.
     pub(in crate::cdt) fn plan_quality(

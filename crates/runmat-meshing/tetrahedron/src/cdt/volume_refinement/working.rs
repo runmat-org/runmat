@@ -5,12 +5,29 @@ use crate::cdt::insertion::prepare_delaunay_volume_node_insertion_with_prepared_
 use crate::cdt::insertion::topology_access::TetrahedralTopology;
 use crate::cdt::volume_quality::{working::QualityCursor, QualityObjective};
 use crate::cdt::volume_state::{
-    SearchState, VolumeStateError, VolumeStateErrorKind, VolumeStateOptions, WorkingState,
+    InsertionPlan, SearchState, VolumeStateError, VolumeStateErrorKind, VolumeStateOptions,
+    WorkingState,
 };
 use std::collections::BTreeSet;
 
 const MAXIMUM_BATCH_SIZE: usize = 128;
+/// A created cell above the ceiling fails the first progress clause.
+const ABOVE_CEILING_REJECTION: &str = super::admission::REFINEMENT_REJECTION;
+/// Relative margin of the ceiling over the current worst refinement ratio. It is far above the
+/// rounding of a scaled metric and the width of a violation bin, so a created cell above the
+/// ceiling lands in a bin higher than every current cell.
+const CEILING_MARGIN: f64 = 1.0 / 65_536.0;
+
 const CANDIDATES_PER_SOURCE_WINDOW: usize = 16;
+
+/// The refinement violation ratio above which a created cell is worse than every current cell.
+fn ceiling(quality: &crate::cdt::volume_quality::working::WorkingVolumeQuality) -> f64 {
+    quality
+        .worst(QualityObjective::Refinement)
+        .map_or(f64::INFINITY, |cell| {
+            cell.refinement_violation_ratio * (1.0 + CEILING_MARGIN)
+        })
+}
 #[derive(Default)]
 pub(in crate::cdt) struct WorkingRefinement {
     after: Option<QualityCursor>,
@@ -71,11 +88,20 @@ impl WorkingRefinement {
             exhausted: Default::default(),
         }
     }
-    /// An accepted repair changes candidate geometry and invalidates the cursor.
-    pub(in crate::cdt) fn repaired(&mut self) {
+    /// An accepted repair changes candidate geometry and invalidates the cursor. Its changes,
+    /// the boxes `changes` of every accepted repair on `topology`, reach remembered sources
+    /// near them; sources elsewhere stay remembered.
+    pub(in crate::cdt) fn repaired(
+        &mut self,
+        changes: &[crate::cdt::mutation::Bounds],
+        topology: &crate::cdt::mutation::TopologyMutation,
+    ) {
         self.after = None;
         self.probe_before_repair = true;
-        self.exhausted.clear();
+        for bounds in changes {
+            self.exhausted
+                .changed(*bounds, || super::rejection_memo::domain(topology));
+        }
     }
     pub(in crate::cdt) fn step(
         &mut self,
@@ -99,9 +125,11 @@ impl WorkingRefinement {
         let mut attempts = 0_u64;
         let mut rejected = 0_u64;
         let mut rejection_reasons = std::collections::BTreeMap::<&'static str, u64>::new();
-        // Planned rejections whose created cells are worse than every current cell.
+        // Rejections decided by a created cell above the ceiling, before the closure.
         let mut rejected_above_worst = 0_u64;
         let mut replayed = 0_u64;
+        // Candidates whose insertion could not be planned and was applied as a trial.
+        let mut unplanned = 0_u64;
         let mut pass_constructed = false;
         let mut complete_pass = self.after.is_none();
         loop {
@@ -155,18 +183,11 @@ impl WorkingRefinement {
                     replayed += source_attempts;
                     // A replay constructs nothing new. A complete pass of replays would repeat
                     // itself, so it is blocked instead of rebuilding the same rejections until the
-                    // candidate budget runs out.
+                    // candidate budget runs out. A replay is not the probe that yields to shape
+                    // repair either: nothing near the source changed, so the next source is
+                    // tried. Otherwise every repair would rescan the same exhausted sources at
+                    // the top of the spectrum and hand straight back.
                     excluded.extend(source_identities);
-                    if inserted.is_empty() && yield_after_source && work.can_construct() {
-                        drop(batch);
-                        self.probe_before_repair = false;
-                        tracing::info!(
-                            attempts,
-                            rejected,
-                            "size frontier yielded to coupled repair"
-                        );
-                        return Ok(WorkingRefinementProgress::Yielded);
-                    }
                     continue;
                 }
                 let mut source_bounds = super::rejection_memo::empty_bounds();
@@ -257,28 +278,46 @@ impl WorkingRefinement {
                     let parent = batch.quality().capture_spectrum();
                     // Decide a rejection from the planned cavity and quality records before
                     // changing either owner. The plan is exact or absent; an accepted or
-                    // unplanned candidate is applied below and decided as before.
+                    // unplanned candidate is applied below and decided as before. A created cell worse than every current cell by the margin puts a new
+                    // highest bin into the refinement spectrum, which fails the first progress
+                    // clause. That is decided from the created cells alone, before the
+                    // grading-cap closure and, for an applied trial, before the quality update.
+                    let ceiling = ceiling(batch.quality());
+                    #[cfg(test)]
+                    let ceiling = if planned_decisions::enabled() {
+                        ceiling
+                    } else {
+                        f64::INFINITY
+                    };
                     #[cfg(test)]
                     let footprint = planned_decisions::footprint(&batch);
-                    let plan = batch.plan_prepared(&insertion, options, cancellation);
+                    let plan = batch.plan_prepared(&insertion, options, ceiling, cancellation);
                     #[cfg(test)]
-                    let plan = plan.filter(|_| planned_decisions::enabled());
-                    let planned = plan
-                        .as_ref()
-                        .map(|plan| self.progress_policy.rejection(&plan.progress, &parent));
+                    let plan = match plan {
+                        InsertionPlan::Planned(_) if !planned_decisions::enabled() => {
+                            InsertionPlan::Unplanned
+                        }
+                        plan => plan,
+                    };
+                    let (planned, plan) = match plan {
+                        InsertionPlan::Planned(plan) => (
+                            Some(self.progress_policy.rejection(&plan.progress, &parent)),
+                            Some(plan),
+                        ),
+                        InsertionPlan::AboveCeiling => {
+                            rejected_above_worst += 1;
+                            (Some(Some(ABOVE_CEILING_REJECTION)), None)
+                        }
+                        InsertionPlan::Unplanned => {
+                            unplanned += 1;
+                            (None, None)
+                        }
+                    };
                     #[cfg(test)]
                     planned_decisions::record(
                         planned,
                         footprint != planned_decisions::footprint(&batch),
                     );
-                    if let (Some(Some(_)), Some(plan)) = (planned, plan.as_ref()) {
-                        let worst = batch
-                            .quality()
-                            .worst(QualityObjective::Refinement)
-                            .map_or(0.0, |cell| cell.refinement_violation_ratio);
-                        rejected_above_worst +=
-                            u64::from(plan.progress.created_refinement_worst > worst);
-                    }
                     if let Some(Some(reason)) = planned {
                         source_local &= reason != super::admission::NONLOCAL_REJECTION;
                         #[cfg(test)]
@@ -301,23 +340,60 @@ impl WorkingRefinement {
                     let trace_start = trial.topology().active_edits().len();
                     // An accepted plan's quality records are written as planned, not rebuilt.
                     let inserted_trial = match plan {
-                        Some(plan) => trial.insert_planned(insertion, plan, options, cancellation),
-                        None => trial.insert_prepared(insertion, options, cancellation),
-                    };
-                    if let Err(failure) = inserted_trial {
-                        if matches!(
-                            failure.kind,
-                            VolumeStateErrorKind::InvalidTopology
-                                | VolumeStateErrorKind::InvalidInput
-                                | VolumeStateErrorKind::InvalidQuality
-                        ) {
-                            excluded.insert(candidate.node.identity);
-                            rejected += 1;
-                            *rejection_reasons.entry("trial rejected").or_default() += 1;
-                            report_rejection(attempts, rejected, "trial", &failure.reason, &source);
-                            continue;
+                        Some(plan) => trial
+                            .insert_planned(insertion, plan, options, cancellation)
+                            .map(|()| true),
+                        None => {
+                            trial.insert_prepared_within(insertion, options, ceiling, cancellation)
                         }
-                        return Err(failure.into());
+                    };
+                    let within = match inserted_trial {
+                        Ok(within) => within,
+                        Err(failure) => {
+                            if matches!(
+                                failure.kind,
+                                VolumeStateErrorKind::InvalidTopology
+                                    | VolumeStateErrorKind::InvalidInput
+                                    | VolumeStateErrorKind::InvalidQuality
+                            ) {
+                                excluded.insert(candidate.node.identity);
+                                rejected += 1;
+                                *rejection_reasons.entry("trial rejected").or_default() += 1;
+                                report_rejection(
+                                    attempts,
+                                    rejected,
+                                    "trial",
+                                    &failure.reason,
+                                    &source,
+                                );
+                                continue;
+                            }
+                            return Err(failure.into());
+                        }
+                    };
+                    if !within {
+                        // Test builds completed the quality update; check the skipped decision.
+                        #[cfg(test)]
+                        assert_eq!(
+                            self.progress_policy.rejection(trial.quality(), &parent),
+                            Some(ABOVE_CEILING_REJECTION),
+                            "a created cell above the ceiling must fail refinement progress"
+                        );
+                        drop(trial);
+                        rejected_above_worst += 1;
+                        excluded.insert(candidate.node.identity);
+                        rejected += 1;
+                        *rejection_reasons
+                            .entry(ABOVE_CEILING_REJECTION)
+                            .or_default() += 1;
+                        report_rejection(
+                            attempts,
+                            rejected,
+                            "quality_spectrum",
+                            ABOVE_CEILING_REJECTION,
+                            &source,
+                        );
+                        continue;
                     }
                     let applied = self.progress_policy.rejection(trial.quality(), &parent);
                     #[cfg(test)]
@@ -332,8 +408,7 @@ impl WorkingRefinement {
                         report_rejection(attempts, rejected, "quality_spectrum", reason, &source);
                         continue;
                     }
-                    let changed =
-                        super::rejection_memo::changed_bounds(trial.topology(), trace_start);
+                    let changed = trial.topology().edit_bounds(trace_start);
                     trial.commit();
                     self.exhausted
                         .changed(changed, || super::rejection_memo::domain(batch.topology()));
@@ -381,6 +456,7 @@ impl WorkingRefinement {
                     candidate_evaluations = work.evaluations(),
                     rejected_above_worst,
                     replayed_rejections = replayed,
+                    unplanned,
                     remembered_sources = self.exhausted.len(),
                     accepted_count = inserted.len(),
                     "local refinement batch admitted"

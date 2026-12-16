@@ -92,18 +92,76 @@ impl WorkingTrial<'_, '_> {
             .map_err(quality_error)
     }
 
+    /// [`Self::insert_prepared`], except that when a created cell's refinement violation ratio
+    /// exceeds `ceiling` (see `PreparedLocalQuality::refinement_exceeds`) it returns `false`
+    /// before the quality update. The topology is then changed and its quality is not, so the
+    /// caller drops the trial. Test builds complete the update either way, so the caller can
+    /// check the decision it skipped.
+    pub(in crate::cdt) fn insert_prepared_within(
+        &mut self,
+        insertion: crate::cdt::insertion::PreparedInsertion,
+        options: impl Into<VolumeStateOptions>,
+        ceiling: f64,
+        cancellation: &dyn MeshingCancellationSignal,
+    ) -> Result<bool, VolumeStateError> {
+        let options = options.into();
+        let trace_start = self.topology.active_edits().len();
+        crate::cdt::insertion::apply_prepared_delaunay_volume_node_insertion(
+            &mut self.topology,
+            insertion,
+            self.prepared.protected_facets(),
+            true,
+            options.insertion,
+            cancellation,
+        )
+        .map_err(insertion_error)?;
+        let (removed, created) = self.insertion_changes(trace_start)?;
+        let exceeds = ceiling.is_finite()
+            && self
+                .prepared
+                .refinement_exceeds(&*self.topology, &created, ceiling, cancellation)
+                .map_err(quality_error)?;
+        if exceeds && !cfg!(test) {
+            return Ok(false);
+        }
+        self.prepared
+            .replace_quality(
+                &mut self.quality,
+                &removed,
+                &created,
+                &*self.topology,
+                cancellation,
+            )
+            .map_err(quality_error)?;
+        Ok(!exceeds)
+    }
+
     /// The progress facts [`Self::insert_prepared`] would leave for `insertion`, computed from the
     /// planned cavity replacement and the planned quality records without changing a cell or a
-    /// quality record. `None` when the plan is not exact (a legalization flip may follow, the
+    /// quality record. `Unplanned` when the plan is not exact (a legalization flip may follow, the
     /// admitted-repair step would run, or the application or quality update would fail or has
-    /// no comparison target); the caller then applies the trial. The node is appended inside a
-    /// nested trial for the planned topology to read, and removed again.
+    /// no comparison target); the caller then applies the trial. `AboveCeiling` when a planned
+    /// created cell's refinement violation ratio exceeds `ceiling`, decided before the
+    /// grading-cap closure (see `PreparedLocalQuality::refinement_exceeds`). The node is appended
+    /// inside a nested trial for the planned topology to read, and removed again.
     pub(in crate::cdt) fn plan_prepared(
         &mut self,
         insertion: &crate::cdt::insertion::PreparedInsertion,
         options: impl Into<VolumeStateOptions>,
+        ceiling: f64,
         cancellation: &dyn MeshingCancellationSignal,
-    ) -> Option<PlannedInsertion> {
+    ) -> InsertionPlan {
+        self.plan_prepared_within(insertion, options, ceiling, cancellation)
+            .unwrap_or(InsertionPlan::Unplanned)
+    }
+
+    fn plan_prepared_within(
+        &mut self,
+        insertion: &crate::cdt::insertion::PreparedInsertion,
+        options: impl Into<VolumeStateOptions>,
+        ceiling: f64,
+        cancellation: &dyn MeshingCancellationSignal,
+    ) -> Option<InsertionPlan> {
         let options = options.into();
         let protected = self.prepared.protected_facets();
         crate::cdt::insertion::check_prepared_delaunay_volume_node_insertion(
@@ -142,17 +200,25 @@ impl WorkingTrial<'_, '_> {
             .collect::<std::collections::BTreeMap<_, _>>()
             .into_values()
             .collect::<Vec<_>>();
+        if ceiling.is_finite()
+            && self
+                .prepared
+                .refinement_exceeds(&view, &created, ceiling, cancellation)
+                .ok()?
+        {
+            return Some(InsertionPlan::AboveCeiling);
+        }
         let quality = self
             .prepared
             .plan_quality(&self.quality, &removed, &created, &view, cancellation)
             .ok()?;
         let progress = self.quality.planned_progress(&quality)?;
-        Some(PlannedInsertion {
+        Some(InsertionPlan::Planned(PlannedInsertion {
             progress,
             removed,
             created,
             quality,
-        })
+        }))
     }
 
     fn update_insertion_quality(
@@ -219,6 +285,15 @@ impl WorkingTrial<'_, '_> {
             .collect::<Result<Vec<_>, _>>()?;
         Ok((removed.into_iter().collect(), created))
     }
+}
+
+/// The outcome of [`WorkingTrial::plan_prepared`].
+pub(in crate::cdt) enum InsertionPlan {
+    Planned(PlannedInsertion),
+    /// A planned created cell's refinement violation ratio exceeds the ceiling.
+    AboveCeiling,
+    /// The plan would not be exact; apply the trial instead.
+    Unplanned,
 }
 
 /// A planned insertion's progress facts, and the quality records and cavity they were read from.

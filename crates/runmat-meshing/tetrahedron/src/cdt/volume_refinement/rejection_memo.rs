@@ -12,11 +12,12 @@
 //! of change epochs. A remembered source is replayed as rejected only while no grid bin its box
 //! overlaps changed since it was remembered. Cells sharing a vertex have intersecting closed
 //! boxes, so any accepted change to a cavity cell, a created cell's neighbour or a cell on the
-//! location walk is seen. A repair or a restarted search forgets every source.
+//! location walk is seen. Accepted shape repairs stamp the boxes of their edits the same way
+//! (see `TopologyMutation::edit_bounds`).
 use runmat_meshing_core::StableDigest;
 use std::collections::BTreeMap;
 
-pub(super) type Bounds = ([f64; 3], [f64; 3]);
+pub(super) use crate::cdt::mutation::Bounds;
 type CellKey = [StableDigest; 4];
 
 /// Largest grid side; 64^3 epochs is 2 MiB.
@@ -25,12 +26,7 @@ const MAXIMUM_GRID_SIDE: usize = 64;
 pub(super) fn empty_bounds() -> Bounds {
     ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3])
 }
-pub(super) fn include(bounds: &mut Bounds, point: [f64; 3]) {
-    for axis in 0..3 {
-        bounds.0[axis] = bounds.0[axis].min(point[axis]);
-        bounds.1[axis] = bounds.1[axis].max(point[axis]);
-    }
-}
+pub(super) use crate::cdt::mutation::include_point as include;
 
 pub(super) struct Exhausted {
     epoch: u64,
@@ -94,11 +90,6 @@ pub(super) struct RejectionMemo {
 }
 
 impl RejectionMemo {
-    /// Forget every source; the next use lays a new grid over `domain`.
-    pub(super) fn clear(&mut self) {
-        self.grid = None;
-        self.exhausted.clear();
-    }
     fn grid(&mut self, domain: impl FnOnce() -> (Bounds, usize)) -> &mut ChangeGrid {
         self.grid.get_or_insert_with(|| {
             let (bounds, cells) = domain();
@@ -137,8 +128,13 @@ impl RejectionMemo {
             },
         );
     }
-    /// Stamp an accepted change's neighbourhood.
+    /// Stamp an accepted change's neighbourhood. With nothing remembered the grid is dropped, so
+    /// the next use lays it at the mesh's current resolution.
     pub(super) fn changed(&mut self, bounds: Bounds, domain: impl FnOnce() -> (Bounds, usize)) {
+        if self.exhausted.is_empty() {
+            self.grid = None;
+            return;
+        }
         self.epoch += 1;
         let epoch = self.epoch;
         let grid = self.grid(domain);
@@ -153,7 +149,7 @@ impl RejectionMemo {
 }
 
 use crate::cdt::insertion::topology_access::TetrahedralTopology;
-use crate::cdt::mutation::{TopologyEdit, TopologyMutation};
+use crate::cdt::mutation::TopologyMutation;
 
 /// Include every corner of `cell` and of its face neighbours.
 pub(super) fn include_cell_ring(bounds: &mut Bounds, topology: &TopologyMutation, cell: u32) {
@@ -173,41 +169,6 @@ pub(super) fn include_cell_ring(bounds: &mut Bounds, topology: &TopologyMutation
             );
         }
     }
-}
-
-/// The box of every node of the cells an edit trace removed or created since `start`.
-pub(super) fn changed_bounds(topology: &TopologyMutation, start: usize) -> Bounds {
-    let mut bounds = empty_bounds();
-    let corner = |identity: StableDigest, bounds: &mut Bounds| {
-        if let Some(index) = TetrahedralTopology::node_index(topology, identity) {
-            include(
-                bounds,
-                topology.nodes()[index as usize]
-                    .coordinates_m
-                    .canonical_value(),
-            );
-        }
-    };
-    for edit in topology.active_edits().iter().skip(start) {
-        match edit {
-            TopologyEdit::ReplaceCavity { removed, created } => {
-                for key in removed.iter().chain(created.iter().map(|(key, _)| key)) {
-                    for identity in key {
-                        corner(*identity, &mut bounds);
-                    }
-                }
-            }
-            TopologyEdit::AppendNode(node) => {
-                include(&mut bounds, node.coordinates_m.canonical_value());
-            }
-            _ => {
-                // Any other edit kind is not produced by a refinement insertion; treat it as a
-                // change everywhere so no remembered source survives it.
-                return ([f64::NEG_INFINITY; 3], [f64::INFINITY; 3]);
-            }
-        }
-    }
-    bounds
 }
 
 /// The bounding box of every node and the cell count of `topology`.
@@ -250,7 +211,7 @@ mod tests {
         memo.changed(([0.1; 3], [0.2; 3]), unit);
         memo.remember(key(2), ([0.1; 3], [0.2; 3]), vec![], 1);
         assert!(memo.replay(&key(2), unit).is_some());
-        memo.clear();
+        memo.changed(([0.15; 3], [0.16; 3]), unit);
         assert!(memo.replay(&key(2), unit).is_none());
     }
 }
