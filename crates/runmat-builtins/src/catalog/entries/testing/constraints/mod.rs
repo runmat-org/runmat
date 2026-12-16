@@ -139,8 +139,127 @@ pub const IS_FALSE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     inference::is_false,
 );
 
+pub const IS_FINITE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
+    "matlab.unittest.constraints.IsFinite",
+    documentation::IS_FINITE,
+    &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "constraint = matlab.unittest.constraints.IsFinite()",
+            inputs: NO_INPUTS,
+            outputs: OBJECT_OUTPUT,
+        }],
+        output_mode: BuiltinOutputMode::Fixed,
+        completion_policy: BuiltinCompletionPolicy::Public,
+        errors: &[BuiltinErrorDescriptor {
+            code: "RM.TESTING.IS_FINITE_INPUT",
+            identifier: Some("RunMat:Testing:InvalidConstraint"),
+            when: "The constructor arguments do not match its signature.",
+            message: "Invalid IsFinite arguments",
+        }],
+    },
+    inference::is_finite,
+);
+pub const IS_OF_CLASS_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
+    "matlab.unittest.constraints.IsOfClass",
+    documentation::IS_OF_CLASS,
+    &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "constraint = matlab.unittest.constraints.IsOfClass(class)",
+            inputs: &[BuiltinParamDescriptor {
+                name: "class",
+                ty: BuiltinParamType::Any,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "Name to match.",
+            }],
+            outputs: OBJECT_OUTPUT,
+        }],
+        output_mode: BuiltinOutputMode::Fixed,
+        completion_policy: BuiltinCompletionPolicy::Public,
+        errors: &[BuiltinErrorDescriptor {
+            code: "RM.TESTING.IS_OF_CLASS_INPUT",
+            identifier: Some("RunMat:Testing:InvalidConstraint"),
+            when: "The constructor arguments do not match its signature.",
+            message: "Invalid IsOfClass arguments",
+        }],
+    },
+    inference::is_of_class,
+);
+pub const HAS_FIELD_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
+    "matlab.unittest.constraints.HasField",
+    documentation::HAS_FIELD,
+    &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "constraint = matlab.unittest.constraints.HasField(field)",
+            inputs: &[BuiltinParamDescriptor {
+                name: "field",
+                ty: BuiltinParamType::Any,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "Name to match.",
+            }],
+            outputs: OBJECT_OUTPUT,
+        }],
+        output_mode: BuiltinOutputMode::Fixed,
+        completion_policy: BuiltinCompletionPolicy::Public,
+        errors: &[BuiltinErrorDescriptor {
+            code: "RM.TESTING.HAS_FIELD_INPUT",
+            identifier: Some("RunMat:Testing:InvalidConstraint"),
+            when: "The constructor arguments do not match its signature.",
+            message: "Invalid HasField arguments",
+        }],
+    },
+    inference::has_field,
+);
+pub const EVENTUALLY_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
+    "matlab.unittest.constraints.Eventually",
+    documentation::EVENTUALLY,
+    &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label:
+                "c = matlab.unittest.constraints.Eventually(constraint, 'WithTimeoutOf', seconds)",
+            inputs: &[
+                BuiltinParamDescriptor {
+                    name: "constraint",
+                    ty: BuiltinParamType::Any,
+                    arity: BuiltinParamArity::Required,
+                    default: None,
+                    description: "Constraint to apply to each return value.",
+                },
+                BuiltinParamDescriptor {
+                    name: "option",
+                    ty: BuiltinParamType::Any,
+                    arity: BuiltinParamArity::Optional,
+                    default: None,
+                    description: "WithTimeoutOf",
+                },
+                BuiltinParamDescriptor {
+                    name: "seconds",
+                    ty: BuiltinParamType::Any,
+                    arity: BuiltinParamArity::Optional,
+                    default: None,
+                    description: "Nonnegative timeout in seconds.",
+                },
+            ],
+            outputs: OBJECT_OUTPUT,
+        }],
+        output_mode: BuiltinOutputMode::Fixed,
+        completion_policy: BuiltinCompletionPolicy::Public,
+        errors: &[BuiltinErrorDescriptor {
+            code: "RM.TESTING.EVENTUALLY_INPUT",
+            identifier: Some("RunMat:Testing:InvalidConstraint"),
+            when: "The constraint or timeout is invalid.",
+            message: "Invalid Eventually arguments",
+        }],
+    },
+    inference::eventually,
+);
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &IS_EQUAL_TO_CATALOG_ENTRY,
     &IS_TRUE_CATALOG_ENTRY,
+    &EVENTUALLY_CATALOG_ENTRY,
     &IS_FALSE_CATALOG_ENTRY,
+    &HAS_FIELD_CATALOG_ENTRY,
+    &IS_OF_CLASS_CATALOG_ENTRY,
+    &IS_FINITE_CATALOG_ENTRY,
 ];

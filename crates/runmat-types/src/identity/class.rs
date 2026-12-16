@@ -515,6 +515,14 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.plugins.CodeCoveragePlugin");
     pub const UNIT_TEST_IS_EQUAL_TO: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.constraints.IsEqualTo");
+    pub const UNIT_TEST_IS_FINITE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.constraints.IsFinite");
+    pub const UNIT_TEST_IS_OF_CLASS: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.constraints.IsOfClass");
+    pub const UNIT_TEST_HAS_FIELD: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.constraints.HasField");
+    pub const UNIT_TEST_EVENTUALLY: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.constraints.Eventually");
     pub const UNIT_TEST_IS_TRUE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.constraints.IsTrue");
     pub const UNIT_TEST_IS_FALSE: StaticClassIdentity =

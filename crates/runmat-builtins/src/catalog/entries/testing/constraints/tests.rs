@@ -23,7 +23,10 @@ fn assert_object_class(result: CallInference, class: runmat_types::StaticClassId
         panic!("constraint constructor must infer an object");
     };
     assert_eq!(object.runtime_class, Some(class.owned()));
-    assert_eq!(object.handle_semantics, None);
+    assert_eq!(
+        object.handle_semantics,
+        (class == runmat_types::standard::UNIT_TEST_EVENTUALLY).then_some(true)
+    );
 }
 
 #[test]
@@ -36,6 +39,22 @@ fn constructors_infer_concrete_scalar_host_objects() {
     };
     assert_eq!(object.properties.get("Expected"), Some(&expected));
     assert_object_class(inferred, runmat_types::standard::UNIT_TEST_IS_EQUAL_TO);
+    assert_object_class(
+        inference::is_finite(&call(vec![], 1), &IS_FINITE_CATALOG_ENTRY),
+        runmat_types::standard::UNIT_TEST_IS_FINITE,
+    );
+    assert_object_class(
+        inference::is_of_class(&call(vec![expected.clone()], 1), &IS_OF_CLASS_CATALOG_ENTRY),
+        runmat_types::standard::UNIT_TEST_IS_OF_CLASS,
+    );
+    assert_object_class(
+        inference::has_field(&call(vec![expected.clone()], 1), &HAS_FIELD_CATALOG_ENTRY),
+        runmat_types::standard::UNIT_TEST_HAS_FIELD,
+    );
+    assert_object_class(
+        inference::eventually(&call(vec![expected], 1), &EVENTUALLY_CATALOG_ENTRY),
+        runmat_types::standard::UNIT_TEST_EVENTUALLY,
+    );
     assert_object_class(
         inference::is_true(&call(vec![], 1), &IS_TRUE_CATALOG_ENTRY),
         runmat_types::standard::UNIT_TEST_IS_TRUE,
