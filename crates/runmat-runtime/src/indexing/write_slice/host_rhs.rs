@@ -24,6 +24,9 @@ impl<'a> HostRhs<'a> {
         logical: bool,
     ) -> Result<(Source<'a>, &'a [usize], usize), RuntimeError> {
         Ok(match rhs {
+            Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING) => {
+                (Source::Scalar(NumericScalar::F64(f64::NAN)), &[1, 1], 1)
+            }
             Value::Num(value) => (Source::Scalar(NumericScalar::F64(*value)), &[1, 1], 1),
             Value::Int(value) => (
                 Source::Scalar(NumericScalar::from(value.clone())),

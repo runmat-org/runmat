@@ -541,7 +541,7 @@ fn linear_cell_growth_shape(cell: &CellArray, maximum: usize) -> Result<[usize; 
     if !(cell.data().is_empty() || cell.rows <= 1 || cell.cols <= 1) {
         return Err(mex(
             "UnsupportedCellGrowth",
-            "Cell growth via linear brace assignment is only supported for vectors",
+            "Cell growth via linear assignment is only supported for vectors",
         ));
     }
     Ok(if cell.data().is_empty() || cell.rows <= 1 {
@@ -596,7 +596,7 @@ where
                 if !(ca.data().is_empty() || ca.rows <= 1 || ca.cols <= 1) {
                     return Err(mex(
                         "UnsupportedCellGrowth",
-                        "Cell growth via linear brace assignment is only supported for vectors",
+                        "Cell growth via linear assignment is only supported for vectors",
                     ));
                 }
                 let filler = empty_numeric_cell_value(context)?;
@@ -1126,20 +1126,11 @@ pub fn assign_cell_paren_linear_indices_with_policy_in_context(
             "Cell RHS must be scalar or match assignment size",
         ));
     }
-    for &idx in indices {
-        row_major_pos_from_linear(&ca, idx)?;
-    }
-    let (mut ca, _roots) = writable_cell(ca, context)?;
-    for (k, &idx) in indices.iter().enumerate() {
-        let pos = row_major_pos_from_linear(&ca, idx)?;
-        let rhs_pos = if rhs_cell.data().len() == 1 { 0 } else { k };
-        let newv = rhs_cell.data()[rhs_pos].clone();
-        if let Some(oldv) = ca.data().get(pos) {
-            runmat_gc::gc_record_write(oldv, &newv);
-        }
-        writable_cell_data(&mut ca)?[pos] = newv;
-    }
-    Ok(Value::Cell(ca))
+    let source = match rhs_cell.data() {
+        [value] => CellAssignmentSource::Replicate(value),
+        values => CellAssignmentSource::Elements(values),
+    };
+    assign_cell_values_in_context(context, ca, indices, source, runmat_gc::gc_record_write)
 }
 
 fn assign_cell_paren_from_cell(
@@ -1153,6 +1144,15 @@ fn assign_cell_paren_from_cell(
             "UnsupportedCellParenAssignment",
             "Only scalar cell paren assignment is supported",
         ));
+    }
+    if indices.len() == 1 {
+        return assign_cell_value_scalar_in_context(
+            context,
+            ca,
+            indices,
+            &rhs.data()[0],
+            runmat_gc::gc_record_write,
+        );
     }
     let newv = rhs.data()[0].clone();
     // Subscripts past the end grow the cell (c(3,3) = {x}); existing elements
@@ -1175,10 +1175,6 @@ fn assign_cell_paren_from_cell(
         ca
     };
     let lin = match indices.len() {
-        1 => {
-            let i = indices[0];
-            row_major_pos_from_linear(&ca, i)?
-        }
         2 => {
             let i = indices[0];
             let j = indices[1];

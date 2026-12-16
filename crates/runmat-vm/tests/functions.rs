@@ -5840,23 +5840,23 @@ fn expand_all_elements_in_args() {
 }
 
 #[test]
-fn scalar_brace_read_requires_exactly_one_cell_value() {
-    let single = execute_source_result("C = {42}; x = C{:};")
-        .expect("one selected cell value is valid in a scalar RHS");
-    assert!(has_num(&single, 42.0));
-
-    for source in [
-        "C = {}; x = C{:};",
-        "C = {1, 2}; x = C{:};",
-        "C = {1, 2}; x = C{1:2};",
+fn scalar_brace_read_distinguishes_assignment_from_nested_expression() {
+    execute_source_result(
+        "C={42}; x=C{:}; assert(x==42); C={1,2}; y=C{:}; z=C{[2 1]}; assert(y==1 && z==2);",
+    )
+    .expect("assign the first selected cell value");
+    for (source, identifier) in [
+        (
+            "C = {}; x = C{:};",
+            "RunMat:CommaSeparatedListOutputShortage",
+        ),
+        (
+            "C = {1, 2}; x = C{1:2} + 1;",
+            "RunMat:CommaSeparatedListRequiresSingleValue",
+        ),
     ] {
-        let error = execute_source_result(source)
-            .expect_err("scalar RHS must reject non-singleton cell contents");
-        assert_eq!(
-            error.identifier(),
-            Some("RunMat:CommaSeparatedListRequiresSingleValue"),
-            "{source}: {error}"
-        );
+        let error = execute_source_result(source).expect_err("invalid cell expansion");
+        assert_eq!(error.identifier(), Some(identifier), "{source}: {error}");
     }
 }
 

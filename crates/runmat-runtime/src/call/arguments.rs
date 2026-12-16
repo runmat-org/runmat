@@ -511,15 +511,19 @@ pub async fn expand_brace_values(
                 .collect()
         }
         Value::Cell(cell) => {
-            if indices.is_empty() {
-                if let Some(output_count) = pad_to_outputs {
-                    crate::object::cell::expand_cell_values(&cell, &[], output_count)?
-                } else {
-                    crate::object::cell::expand_all_cell_values(&cell)?
-                }
+            let values = if indices.is_empty() {
+                crate::object::cell::expand_all_cell_values(&cell)?
             } else {
                 crate::object::cell::expand_cell_indices(&cell, indices)?
+            };
+            if let Some(count) = pad_to_outputs {
+                crate::sequence::resolved_output_count(
+                    values.len(),
+                    runmat_types::SequenceUse::SelectPrefix { count },
+                    crate::sequence::SequenceResolutionContext::default(),
+                )?;
             }
+            values
         }
         base @ (Value::Object(_) | Value::HandleObject(_)) => {
             let path = ObjectSubscriptPath::single(ObjectSubscript::braces(

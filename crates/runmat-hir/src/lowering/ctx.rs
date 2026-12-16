@@ -2669,11 +2669,25 @@ impl LoweringCtx {
                     AssignmentCreationPolicy::CreateBinding,
                     AssignmentShapePolicy::Exact,
                 );
-                HirStmtKind::Assign(
-                    place,
-                    self.lower_statement_value_expr(expr, RequestedOutputCount::One)?,
-                    *suppressed,
-                )
+                // A direct brace RHS supplies the first requested output. Nested
+                // expressions still require exactly one value.
+                if matches!(expr, AstExpr::IndexCell(..)) {
+                    let requested_outputs = RequestedOutputCount::Exactly(1);
+                    HirStmtKind::MultiAssign(
+                        crate::OutputTargetList {
+                            requested_outputs,
+                            targets: vec![crate::OutputTarget::Place(place)],
+                        },
+                        self.lower_statement_value_expr(expr, requested_outputs)?,
+                        *suppressed,
+                    )
+                } else {
+                    HirStmtKind::Assign(
+                        place,
+                        self.lower_statement_value_expr(expr, RequestedOutputCount::One)?,
+                        *suppressed,
+                    )
+                }
             }
             AstStmt::MultiAssign(targets, expr, suppressed, _) => {
                 if let [runmat_parser::MultiAssignTarget::LValue(lvalue)] = targets.as_slice() {

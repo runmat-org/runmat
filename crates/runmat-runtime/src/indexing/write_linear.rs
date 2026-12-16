@@ -183,6 +183,9 @@ async fn rhs_to_real_numeric_scalar(
 
 fn rhs_to_real_numeric_scalar_host(rhs: &Value) -> Result<NumericScalar, RuntimeError> {
     match rhs {
+        Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING) => {
+            Ok(NumericScalar::F64(f64::NAN))
+        }
         Value::Num(x) => Ok(NumericScalar::F64(*x)),
         Value::Int(value) => Ok(NumericScalar::from(value.clone())),
         Value::Tensor(t2) => {
