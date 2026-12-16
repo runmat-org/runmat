@@ -209,6 +209,8 @@ pub type SourceEvaluationPolicy = RuntimeLanguagePolicy;
 pub enum SessionSourcePurpose {
     WorkspaceCallback,
     NumericText(NumericTextEvaluation),
+    /// Compile one anonymous function expression without caller bindings.
+    AnonymousFunction,
     /// A RunMat-owned `bench` recipe. The executor runs it as a script in a
     /// fresh private workspace that it discards afterwards, so caller and
     /// base-workspace variables neither shadow nor receive its names.
@@ -332,6 +334,19 @@ impl SessionSourceEvaluation {
             Arc::from("<str2num>"),
             1,
             SessionSourcePurpose::NumericText(method),
+        )
+    }
+
+    pub(crate) fn prepare_anonymous_function(
+        runtime: &RuntimeContext,
+        text: String,
+    ) -> Result<Self, RuntimeError> {
+        Self::prepare_for_purpose(
+            runtime,
+            text.into(),
+            Arc::from("<str2func>"),
+            1,
+            SessionSourcePurpose::AnonymousFunction,
         )
     }
 

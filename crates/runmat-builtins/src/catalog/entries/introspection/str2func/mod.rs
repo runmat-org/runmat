@@ -18,7 +18,7 @@ pub const STR2FUNC_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             inference::infer,
         )),
         compatibility: BuiltinCompatibility::Matlab,
-        async_behavior: BuiltinAsyncBehavior::NeverSuspends,
+        async_behavior: BuiltinAsyncBehavior::MaySuspend,
         purity: BuiltinPurity::DeterministicReadOnly,
         semantic_kind: BuiltinSemanticKind::General,
         workspace_effect: None,
@@ -26,6 +26,7 @@ pub const STR2FUNC_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         effects: &[
             runmat_types::EffectKind::EnvironmentRead,
             runmat_types::EffectKind::MayThrow,
+            runmat_types::EffectKind::MaySuspend,
         ],
         capabilities: &[runmat_types::CapabilityRequirement::HostRuntime],
     },

@@ -106,31 +106,53 @@ fn restricted_program(program: &Program, functions: &FunctionRegistry) -> bool {
     matches!(program.body.as_slice(), [Stmt::ExprStmt(expr, _, _)] if restricted_expression(expr, functions))
 }
 
-pub async fn evaluate_numeric_text_source_in_context(
+pub async fn evaluate_isolated_expression_in_context(
     runtime: runmat_runtime::context::RuntimeContext,
     source: String,
     source_label: String,
     source_ref: runmat_runtime::source_context::RuntimeSourceRef,
-    method: NumericTextEvaluation,
+    purpose: runmat_runtime::context::SessionSourcePurpose,
     function_registry: &FunctionRegistry,
     selected: DynamicSessionEvalAdmission,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
     if selected.source_lease.source_ref() != source_ref {
         return Err(runmat_runtime::build_runtime_error(
-            "numeric text source differs from its captured source lease",
+            "isolated expression source differs from its captured source lease",
         )
         .with_identifier("RunMat:SourceEvaluation:SourceMismatch")
         .build());
     }
-    // The source lease contains the exact matrix-expression text. Syntax
-    // failure is a failed conversion; source/capability failures are not.
-    let ast = match parse_dynamic_eval("str2num", &source) {
-        Ok(ast) => ast,
-        Err(_) => return empty_result(),
+    use runmat_runtime::context::SessionSourcePurpose;
+    let (builtin, method, ast) = match purpose {
+        SessionSourcePurpose::AnonymousFunction => {
+            let ast = parse_dynamic_eval("str2func", &source)?;
+            if !matches!(
+                ast.body.as_slice(),
+                [Stmt::ExprStmt(Expr::AnonFunc { .. }, _, _)]
+            ) {
+                return Err(runmat_runtime::build_runtime_error(
+                    "str2func expects one anonymous function expression",
+                )
+                .with_identifier("RunMat:str2func:InvalidExpression")
+                .build());
+            }
+            ("str2func", None, ast)
+        }
+        SessionSourcePurpose::NumericText(method) => {
+            let Ok(ast) = parse_dynamic_eval("str2num", &source) else {
+                return empty_result();
+            };
+            if method == NumericTextEvaluation::Restricted
+                && !restricted_program(&ast, function_registry)
+            {
+                return empty_result();
+            }
+            ("str2num", Some(method), ast)
+        }
+        _ => {
+            return Err(runmat_runtime::build_runtime_error("expected isolated expression").build())
+        }
     };
-    if method == NumericTextEvaluation::Restricted && !restricted_program(&ast, function_registry) {
-        return empty_result();
-    }
     let names = HashMap::new();
     let assigned = HashSet::new();
     let requires_product = |canonical: &crate::bytecode::Bytecode, inherited: &FunctionRegistry| {
@@ -140,7 +162,7 @@ pub async fn evaluate_numeric_text_source_in_context(
             .requires_selected_product(canonical, inherited)
     };
     let compiled = compile_dynamic_workspace_eval_inner_typed(DynamicEvalCompileRequest {
-        builtin: "str2num",
+        builtin,
         ast: &ast,
         workspace_bindings: &names,
         workspace_value_count: 0,
@@ -155,7 +177,8 @@ pub async fn evaluate_numeric_text_source_in_context(
     let Some(mut compiled) = (match compiled {
         Ok(compiled) => compiled,
         Err(failure)
-            if failure.source_kind == Some(runmat_hir::HirErrorKind::UndefinedVariable) =>
+            if method.is_some()
+                && failure.source_kind == Some(runmat_hir::HirErrorKind::UndefinedVariable) =>
         {
             return empty_result();
         }
@@ -168,7 +191,7 @@ pub async fn evaluate_numeric_text_source_in_context(
     // a wider expression keeps ordinary dynamic resolution because earlier
     // elements or arguments may change path/source state. Selection itself is
     // the shared live observer and Core still seals the resulting import.
-    if method == NumericTextEvaluation::All {
+    if method == Some(NumericTextEvaluation::All) {
         if let DynamicEvalCompiled::Selected(provisional) = &compiled {
             let sites = provisional
                 .hir
@@ -262,11 +285,9 @@ pub async fn evaluate_numeric_text_source_in_context(
         }
     };
     let result = result.ok_or_else(|| {
-        runmat_runtime::build_runtime_error(
-            "numeric-text expression has no compiler-owned result slot",
-        )
-        .with_identifier("RunMat:SourceEvaluation:MissingNumericResult")
-        .build()
+        runmat_runtime::build_runtime_error("isolated expression has no compiler-owned result slot")
+            .with_identifier("RunMat:SourceEvaluation:MissingNumericResult")
+            .build()
     })?;
     // No base-workspace snapshot or projection is created here. Ordinary
     // local expression slots live only for this interpreter invocation.
@@ -287,29 +308,32 @@ pub async fn evaluate_numeric_text_source_in_context(
     .await;
     let InterpreterOutcome::Completed(completion) = match execution.outcome {
         Err(error)
-            if error
-                .source
-                .as_deref()
-                .and_then(|source| source.downcast_ref::<MatrixConstructionAtSource>())
-                .is_some_and(|cause| cause.in_source_script(source_ref)) =>
+            if method.is_some()
+                && error
+                    .source
+                    .as_deref()
+                    .and_then(|source| source.downcast_ref::<MatrixConstructionAtSource>())
+                    .is_some_and(|cause| cause.in_source_script(source_ref)) =>
         {
             return empty_result();
         }
         Err(error)
-            if error
-                .source
-                .as_deref()
-                .and_then(|source| source.downcast_ref::<MissingCallableTarget>())
-                .is_some_and(|cause| cause.in_source_script(source_ref)) =>
+            if method.is_some()
+                && error
+                    .source
+                    .as_deref()
+                    .and_then(|source| source.downcast_ref::<MissingCallableTarget>())
+                    .is_some_and(|cause| cause.in_source_script(source_ref)) =>
         {
             return empty_result();
         }
         Err(error)
-            if error
-                .source
-                .as_deref()
-                .and_then(|source| source.downcast_ref::<BuiltinArityAtSource>())
-                .is_some_and(|cause| cause.0 == source_ref) =>
+            if method.is_some()
+                && error
+                    .source
+                    .as_deref()
+                    .and_then(|source| source.downcast_ref::<BuiltinArityAtSource>())
+                    .is_some_and(|cause| cause.0 == source_ref) =>
         {
             return empty_result();
         }
@@ -323,12 +347,12 @@ pub async fn evaluate_numeric_text_source_in_context(
                 .map(|value| value.clone())
                 .ok_or_else(|| {
                     runmat_runtime::build_runtime_error(
-                        "numeric-text result slot was not populated by its compiled expression",
+                        "isolated expression result slot was not populated by its compiled expression",
                     )
                     .with_identifier("RunMat:SourceEvaluation:MissingNumericResult")
                     .build()
                 })?;
-            if method == NumericTextEvaluation::Restricted
+            if method == Some(NumericTextEvaluation::Restricted)
                 && !runmat_runtime::builtins::common::validation::value_is_numeric_or_logical(
                     &value,
                 )
