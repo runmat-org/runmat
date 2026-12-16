@@ -59,3 +59,32 @@ pub const ISMETHOD_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinError
 };
 const ISMETHOD_PUBLIC_ERRORS: [BuiltinErrorDescriptor; 2] =
     [ISMETHOD_ERROR_NAME_INVALID, ISMETHOD_ERROR_TOO_MANY_OUTPUTS];
+
+pub const ISPROP_OUTPUTS_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.ISPROP.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:isprop:TooManyOutputs"),
+    message: "isprop: too many output arguments",
+    ..ISMETHOD_ERROR_TOO_MANY_OUTPUTS
+};
+pub const ISPROP_NAME_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.ISPROP.NAME_INVALID",
+    identifier: Some("RunMat:IsPropNameInvalid"),
+    when: "The property name is not scalar text.",
+    message: "isprop: expected a string scalar or character vector for the property name",
+};
+pub const ISPROP_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "tf = isprop(obj, propertyName)",
+        inputs: &[ISMETHOD_INPUTS[0], BuiltinParamDescriptor {
+            name: "propertyName",
+            description: "Property name as a string scalar or character vector.",
+            ..ISMETHOD_INPUTS[1]
+        }],
+        outputs: &[BuiltinParamDescriptor {
+            description: "Logical array indicating which objects define the property.",
+            ..ISMETHOD_OUTPUT[0]
+        }],
+    }],
+    errors: &[ISPROP_NAME_ERROR, ISPROP_OUTPUTS_ERROR],
+    ..ISMETHOD_DESCRIPTOR
+};
