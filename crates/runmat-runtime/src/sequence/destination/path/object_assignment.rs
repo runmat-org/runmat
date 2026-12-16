@@ -100,12 +100,22 @@ async fn assign_object_leaf(
             ),
         ));
     }
-    match resolve_object_index_protocol_with_access(
+    let delete = matches!(values.as_slice(),[Value::Tensor(t)] if t.shape()==[0,0] && t.numeric_dtype()==runmat_value::NumericDType::F64);
+    let hook = crate::object::protocol::resolve_paren_hook(
         &current,
-        ObjectIndexOp::Subsasgn,
-        caller,
-        access,
-    )? {
+        path.steps(),
+        if delete { "parenDelete" } else { "parenAssign" },
+    )?;
+    let resolution = match hook {
+        Some(method) => Some(method),
+        None => resolve_object_index_protocol_with_access(
+            &current,
+            ObjectIndexOp::Subsasgn,
+            caller,
+            access,
+        )?,
+    };
+    match resolution {
         Some(method) => {
             let result = match context {
                 Some(context) => {

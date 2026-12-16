@@ -172,6 +172,13 @@ fn invoke_resolved_object_assignment_with_runtime<'method>(
     path: ObjectSubscriptPath,
     values: runmat_value::ValueSequence,
 ) -> impl Future<Output = Result<RootedValue, RuntimeError>> + use<'method> {
+    let values = if method.convention == super::ObjectProtocolCallingConvention::IndexingOperations
+        && method.method == runmat_types::MethodName::from("parenDelete")
+    {
+        runmat_value::ValueSequence::empty()
+    } else {
+        values
+    };
     invoke_resolved_object_assignment_result(runtime, method, base, path, Ok(values))
 }
 fn invoke_resolved_object_assignment_result<'method>(

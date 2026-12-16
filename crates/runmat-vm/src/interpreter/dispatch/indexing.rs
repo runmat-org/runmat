@@ -281,7 +281,11 @@ async fn assign_object_scalar_indices(
         [&base, &rhs].into_iter(),
         runtime,
     )?;
-    let resolution = resolve_object_index_protocol(&base, ObjectIndexOp::Subsasgn, None)?;
+    let resolution = runmat_runtime::object::protocol::resolve_parenthesis_protocol(
+        &base,
+        ObjectIndexOp::Subsasgn,
+        delete,
+    )?;
     if let Some(method) = resolution {
         let components = runmat_runtime::context::host_allocation::initialize_host_array(
             Some(runtime),
@@ -784,7 +788,11 @@ pub async fn paren_index_sequence(
         &base,
         Value::ObjectArray(_) | Value::Object(_) | Value::HandleObject(_)
     ) {
-        let resolution = resolve_object_index_protocol(&base, ObjectIndexOp::Subsref, None)?;
+        let resolution = runmat_runtime::object::protocol::resolve_parenthesis_protocol(
+            &base,
+            ObjectIndexOp::Subsref,
+            false,
+        )?;
         if resolution.is_some() {
             let path = ObjectSubscriptPath::single_in_context(
                 Some(runtime),

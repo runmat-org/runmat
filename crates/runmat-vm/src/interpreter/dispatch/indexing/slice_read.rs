@@ -1,7 +1,7 @@
 use super::{
     idx_read_slice, invoke_resolved_object_index_path_method_in_context, object_slice_selector,
-    read_scalar_like_slice, resolve_object_index_protocol, resolve_single_sequence, ObjectIndexOp,
-    ObjectSubscript, ObjectSubscriptPath, RuntimeError, Value,
+    read_scalar_like_slice, resolve_single_sequence, ObjectIndexOp, ObjectSubscript,
+    ObjectSubscriptPath, RuntimeError, Value,
 };
 use crate::interpreter::vars::InterpreterVars;
 use runmat_runtime::indexing::symbolic::apply_function_reference as apply_symbolic_function_reference;
@@ -61,7 +61,11 @@ pub(super) async fn dispatch(
                 }
                 base @ (Value::Object(_) | Value::ObjectArray(_) | Value::HandleObject(_)) => {
                     let resolution =
-                        resolve_object_index_protocol(&base, ObjectIndexOp::Subsref, None)?;
+                        runmat_runtime::object::protocol::resolve_parenthesis_protocol(
+                            &base,
+                            ObjectIndexOp::Subsref,
+                            false,
+                        )?;
                     if resolution.is_some() {
                         let path = ObjectSubscriptPath::single_in_context(
                             Some(runtime),
