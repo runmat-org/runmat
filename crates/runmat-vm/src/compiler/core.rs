@@ -3277,10 +3277,10 @@ impl Compiler {
             MirRvalue::Binary(left, op, right) => {
                 match op {
                     OperatorKind::ShortCircuitAnd => {
-                        return self.compile_mir_short_circuit_and(left, &[], right);
+                        return self.compile_mir_scalar_logical(left, &[], right, false);
                     }
                     OperatorKind::ShortCircuitOr => {
-                        return self.compile_mir_short_circuit_or(left, &[], right);
+                        return self.compile_mir_scalar_logical(left, &[], right, true);
                     }
                     _ => {}
                 }
@@ -3321,10 +3321,13 @@ impl Compiler {
                 right_temps,
                 right,
             } => match op {
-                MirShortCircuitOp::And => {
+                MirShortCircuitOp::And | MirShortCircuitOp::Or => self.compile_mir_scalar_logical(
+                    left, right_temps, right, *op == MirShortCircuitOp::Or,
+                ),
+                MirShortCircuitOp::ConditionalAnd => {
                     self.compile_mir_short_circuit_and(left, right_temps, right)
                 }
-                MirShortCircuitOp::Or => {
+                MirShortCircuitOp::ConditionalOr => {
                     self.compile_mir_short_circuit_or(left, right_temps, right)
                 }
             },
@@ -3683,6 +3686,32 @@ impl Compiler {
                 Ok(())
             }
         }
+    }
+
+    fn compile_mir_scalar_logical(
+        &mut self,
+        left: &MirOperand,
+        right_temps: &[MirStmt],
+        right: &MirOperand,
+        is_or: bool,
+    ) -> Result<(), CompileError> {
+        let branch = if is_or { Instr::OrOr } else { Instr::AndAnd };
+        self.compile_mir_operand(left)?;
+        let lhs = self.emit(branch(usize::MAX));
+        for (index, stmt) in right_temps.iter().enumerate() {
+            let next = right_temps.get(index + 1).map(|statement| &statement.kind);
+            self.compile_mir_stmt(stmt, next)?;
+        }
+        self.compile_mir_operand(right)?;
+        let rhs = self.emit(branch(usize::MAX));
+        self.emit(Instr::LoadBool(!is_or));
+        let end = self.emit(Instr::Jump(usize::MAX));
+        let determined = self.instructions.len();
+        self.emit(Instr::LoadBool(is_or));
+        self.patch(lhs, branch(determined));
+        self.patch(rhs, branch(determined));
+        self.patch(end, Instr::Jump(self.instructions.len()));
+        Ok(())
     }
 
     fn compile_mir_short_circuit_and(

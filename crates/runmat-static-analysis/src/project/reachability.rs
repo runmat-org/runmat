@@ -51,12 +51,23 @@ pub fn reached_parse_failure<'a>(
             break;
         }
     }
-    let sources = paths.iter().enumerate().map(|(index, path)| {
-        path.filter(|_| reached.contains(&runmat_types::ProgramSourceId(index as u32)))
-    }).collect::<Vec<_>>();
-    select_sources(lowering, mir, &sources, Some(catalog), &HashSet::new(), &mut Vec::new())
-        .into_iter()
-        .find_map(|selected| failures.get_key_value(&selected.source_path))
+    let sources = paths
+        .iter()
+        .enumerate()
+        .map(|(index, path)| {
+            path.filter(|_| reached.contains(&runmat_types::ProgramSourceId(index as u32)))
+        })
+        .collect::<Vec<_>>();
+    select_sources(
+        lowering,
+        mir,
+        &sources,
+        Some(catalog),
+        &HashSet::new(),
+        &mut Vec::new(),
+    )
+    .into_iter()
+    .find_map(|selected| failures.get_key_value(&selected.source_path))
 }
 
 pub(super) fn pending_sources(
@@ -67,7 +78,10 @@ pub(super) fn pending_sources(
     seen: &HashSet<PathBuf>,
     incomplete: &mut Vec<PathBuf>,
 ) -> Vec<ProjectSymbolDefinition> {
-    let paths = sources.iter().map(|source| Some(source.path.as_path())).collect::<Vec<_>>();
+    let paths = sources
+        .iter()
+        .map(|source| Some(source.path.as_path()))
+        .collect::<Vec<_>>();
     select_sources(lowering, mir, &paths, catalog, seen, incomplete)
 }
 
@@ -167,8 +181,7 @@ fn select_sources(
                                     .unwrap_or(&definition.qualified_name),
                             )))
                     && (!bound_elsewhere || definition.is_private)
-                    && (!definition.is_private
-                        || private_visible(caller, &definition.source_path))
+                    && (!definition.is_private || private_visible(caller, &definition.source_path))
             })
             .collect::<Vec<_>>();
         let has_private = candidates.iter().any(|definition| definition.is_private);

@@ -34,7 +34,7 @@ fn exact_region_step_rejects_other_site_without_consuming_truth() {
         let request = request();
         enter_left(&mut state, request);
         assert!(matches!(
-            begin_short_circuit_truth(&mut state, ShortCircuitTruthStage::Left, Value::Bool(true)),
+            begin_short_circuit_truth(&mut state, ShortCircuitTruthStage::Left, true, Value::Bool(true)),
             Err(NativeExecutorError::CallSuspended)
         ));
         let pending = state.pending_call.as_ref().unwrap();
@@ -122,7 +122,7 @@ fn unpolled_truth_input_keeps_managed_target_until_abandonment() {
             valid: true,
         });
         assert!(matches!(
-            begin_short_circuit_truth(&mut state, ShortCircuitTruthStage::Left, input),
+            begin_short_circuit_truth(&mut state, ShortCircuitTruthStage::Left, true, input),
             Err(NativeExecutorError::CallSuspended)
         ));
         allocation.unroot().unwrap();
@@ -147,6 +147,7 @@ fn invalid_truth_preserves_runtime_identifier_without_advancing_checkpoint() {
             begin_short_circuit_truth(
                 &mut state,
                 ShortCircuitTruthStage::Left,
+                true,
                 Value::String("invalid condition".into()),
             ),
             Err(NativeExecutorError::CallSuspended)

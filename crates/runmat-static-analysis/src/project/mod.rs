@@ -1,7 +1,7 @@
 //! Project checking composes only statically reached source units. Source bytes
 //! and filesystem/revision admission remain explicit adapter inputs.
-pub mod composition;
 pub mod check_report;
+pub mod composition;
 mod reachability;
 pub use reachability::reached_parse_failure;
 

@@ -16,7 +16,11 @@ impl<'a> CompanionQueue<'a> {
         };
         for (index, name) in names.enumerate() {
             if primary.is_some() {
-                queue.by_name.entry(super::function_leaf_name(name)).or_default().push(index);
+                queue
+                    .by_name
+                    .entry(super::function_leaf_name(name))
+                    .or_default()
+                    .push(index);
             } else {
                 queue.pending.insert(index);
             }
@@ -37,9 +41,14 @@ impl<'a> CompanionQueue<'a> {
                 continue;
             }
             // Dynamic names can select a file absent from the lexical set.
-            if matches!(token.lexeme.as_str(), "eval" | "evalin" | "feval" | "str2func" | "run" | "load" | "superclasses" | "meta")
-                || (matches!(token.lexeme.as_str(), "methods" | "properties")
-                    && tokens.get(i + 1).is_some_and(|next| next.token == runmat_lexer::Token::LParen)) {
+            if matches!(
+                token.lexeme.as_str(),
+                "eval" | "evalin" | "feval" | "str2func" | "run" | "load" | "superclasses" | "meta"
+            ) || (matches!(token.lexeme.as_str(), "methods" | "properties")
+                && tokens
+                    .get(i + 1)
+                    .is_some_and(|next| next.token == runmat_lexer::Token::LParen))
+            {
                 for indices in self.by_name.drain().map(|(_, indices)| indices) {
                     self.pending.extend(indices);
                 }

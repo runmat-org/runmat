@@ -245,7 +245,8 @@ async fn compile_dynamic_source(
             session_compile::compose_captured_build_file_context(context, compat).await
         }
         (_, Some(context)) => {
-            session_compile::compose_project_compilation_context_async(context, compat, source_text).await
+            session_compile::compose_project_compilation_context_async(context, compat, source_text)
+                .await
         }
         (_, None) => Ok(session_compile::CompanionSourceDiscovery::default()),
     }

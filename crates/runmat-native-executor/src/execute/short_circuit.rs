@@ -24,13 +24,14 @@ pub(super) fn evaluate(
     }
     // The owning site clears region state and captured sequences on errors or
     // cancellation. Suspension retains both until the exact site is resumed.
+    let scalar = matches!(operator, MirShortCircuitOp::And | MirShortCircuitOp::Or);
     if next_step == 0 {
         state.enter_contextual_step(region, 0)?;
-        let truth = logical_truth(state, left, call_suspension::ShortCircuitTruthStage::Left)?;
+        let truth = logical_truth(state, left, scalar, call_suspension::ShortCircuitTruthStage::Left)?;
         state.finish_contextual_step(region, 0, 1)?;
         let skipped = match operator {
-            MirShortCircuitOp::And => !truth,
-            MirShortCircuitOp::Or => truth,
+            MirShortCircuitOp::And | MirShortCircuitOp::ConditionalAnd => !truth,
+            MirShortCircuitOp::Or | MirShortCircuitOp::ConditionalOr => truth,
         };
         if skipped {
             let result = state
@@ -57,6 +58,7 @@ pub(super) fn evaluate(
     let truth = logical_truth(
         state,
         right,
+        scalar,
         call_suspension::ShortCircuitTruthStage::Right { step },
     )?;
     state.finish_contextual_step(region, step, step + 1)?;
@@ -103,11 +105,12 @@ fn execute_statement(state: &mut HostState, statement: &MirStmtKind) -> NativeEx
 fn logical_truth(
     state: &mut HostState,
     operand: &MirOperand,
+    scalar: bool,
     stage: call_suspension::ShortCircuitTruthStage,
 ) -> NativeExecutorResult<bool> {
     if let Some(truth) = call_suspension::take_completed_short_circuit_truth(state, stage)? {
         return Ok(truth);
     }
     let value = operand::materialize_operand(state, operand)?;
-    call_suspension::begin_short_circuit_truth(state, stage, value)
+    call_suspension::begin_short_circuit_truth(state, stage, scalar, value)
 }

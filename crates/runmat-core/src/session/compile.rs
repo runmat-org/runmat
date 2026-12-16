@@ -739,7 +739,12 @@ async fn compose_frozen_source_view_async(
         ),
         None => frozen.visible_sources(&context.primary_source_path),
     };
-    let mut queue = CompanionQueue::new(visible_sources.iter().map(|item| item.source.qualified_name.as_str()), primary_text);
+    let mut queue = CompanionQueue::new(
+        visible_sources
+            .iter()
+            .map(|item| item.source.qualified_name.as_str()),
+        primary_text,
+    );
     while let Some(index) = queue.next() {
         let visible = visible_sources[index];
         let source = visible.source;
@@ -868,8 +873,11 @@ async fn compose_frozen_source_view_async(
         });
         queue.observe(&contents);
         if !contents.contains("classdef") && !contents.contains("function") {
-            if primary_text.is_some() && visible.directly_visible && !source.is_private
-                && access_path.parent() == context.primary_source_path.parent() {
+            if primary_text.is_some()
+                && visible.directly_visible
+                && !source.is_private
+                && access_path.parent() == context.primary_source_path.parent()
+            {
                 out.project_scripts.insert(source.qualified_name.clone());
             }
             continue;
@@ -1005,7 +1013,13 @@ async fn compose_loose_project_async(
     let Some(parent) = context.primary_source_path.parent() else {
         return Ok(out);
     };
-    let mut queue = CompanionQueue::new(source_index.files.iter().map(|item| item.qualified_name.as_str()), primary_text);
+    let mut queue = CompanionQueue::new(
+        source_index
+            .files
+            .iter()
+            .map(|item| item.qualified_name.as_str()),
+        primary_text,
+    );
     while let Some(index) = queue.next() {
         let source = &source_index.files[index];
         let path = parent.join(&source.source_root).join(&source.relative_path);
@@ -1147,8 +1161,17 @@ pub(super) async fn compose_project_compilation_context_async(
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
     let profile = ParserOptions::new(compat_mode).into();
     if let Some(frozen) = context.frozen.as_ref() {
-        compose_frozen_source_view_async(context, frozen, profile, None,
-            FrozenSourceInput::Live { verify_content: false }, Some(text)).await
+        compose_frozen_source_view_async(
+            context,
+            frozen,
+            profile,
+            None,
+            FrozenSourceInput::Live {
+                verify_content: false,
+            },
+            Some(text),
+        )
+        .await
     } else if let Some(index) = context.loose_index.as_ref() {
         compose_loose_project_async(context, index, profile, false, Some(text)).await
     } else {
@@ -2203,16 +2226,32 @@ impl RunMatSession {
             )
         };
         let sources_span = info_span!("runtime.compile.bind_sources").entered();
-        if let Some(catalog) = source_catalog.as_ref().filter(|_| !parse_failures.is_empty()) {
-            let paths = source_table.source_map.entries().iter()
+        if let Some(catalog) = source_catalog
+            .as_ref()
+            .filter(|_| !parse_failures.is_empty())
+        {
+            let paths = source_table
+                .source_map
+                .entries()
+                .iter()
                 .map(|entry| entry.full_path.as_deref().map(Path::new))
                 .collect::<Vec<_>>();
             if let Some((path, error)) = runmat_static_analysis::project::reached_parse_failure(
-                &lowering, &mir, source_table.primary_source(), &paths, catalog, &parse_failures,
+                &lowering,
+                &mir,
+                source_table.primary_source(),
+                &paths,
+                catalog,
+                &parse_failures,
             ) {
-                return Err(RunError::Runtime(build_runtime_error(format!(
-                    "Could not parse function source '{}': {error}", path.display()
-                )).with_identifier("RunMat:FunctionParseError").build()));
+                return Err(RunError::Runtime(
+                    build_runtime_error(format!(
+                        "Could not parse function source '{}': {error}",
+                        path.display()
+                    ))
+                    .with_identifier("RunMat:FunctionParseError")
+                    .build(),
+                ));
             }
         }
         crate::ExecutableUnit::retain_vm_layout(&mut bytecode, &lowering.assembly, &mir).map_err(
@@ -2982,11 +3021,22 @@ end
         assert!(!names.iter().any(|name| name.ends_with("hidden")));
 
         let selected = futures::executor::block_on(execution_companions(
-            main.to_str(), runmat_parser::CompatMode::RunMat, None, "value = helper(1);",
-        )).expect("prepare selected loose companions");
-        assert_eq!(discovered_function_names(&selected), HashSet::from(["helper".to_string()]));
+            main.to_str(),
+            runmat_parser::CompatMode::RunMat,
+            None,
+            "value = helper(1);",
+        ))
+        .expect("prepare selected loose companions");
+        assert_eq!(
+            discovered_function_names(&selected),
+            HashSet::from(["helper".to_string()])
+        );
         assert_eq!(selected.observed_sources.len(), 1);
-        assert!(selected.source_catalog.unwrap().symbols.contains("pkg.tool"));
+        assert!(selected
+            .source_catalog
+            .unwrap()
+            .symbols
+            .contains("pkg.tool"));
     }
 
     #[test]

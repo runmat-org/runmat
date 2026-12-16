@@ -62,6 +62,7 @@ pub(in crate::execute) fn take_completed_short_circuit_truth(
 pub(in crate::execute) fn begin_short_circuit_truth(
     state: &mut HostState,
     stage: ShortCircuitTruthStage,
+    scalar: bool,
     value: Value,
 ) -> NativeExecutorResult<bool> {
     let request = state.current_request.ok_or_else(|| {
@@ -79,12 +80,11 @@ pub(in crate::execute) fn begin_short_circuit_truth(
         ShortCircuitTruthStage::Right { .. } => "short-circuit right operand",
     };
     let future = super::admit_completion_with(state, move || async move {
-        let truth = runtime
-            .scope(runmat_runtime::condition::logical_truth_from_value(
-                value.value(),
-                label,
-            ))
-            .await?;
+        let truth = if scalar {
+            runtime.scope(runmat_runtime::condition::logical_truth_from_value(value.value(), label)).await?
+        } else {
+            runtime.scope(runmat_runtime::condition::control_flow_truth_from_value(&runtime, value.value(), label)).await?
+        };
         Ok(CallCompletion::ShortCircuitTruth(ShortCircuitTruthReady {
             stage,
             truth,
