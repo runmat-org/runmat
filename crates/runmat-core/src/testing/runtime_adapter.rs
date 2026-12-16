@@ -882,14 +882,21 @@ fn coverage_plugin_selection(value: &Value) -> Option<MatlabCoverageSelection> {
     {
         return None;
     }
-    let folders = match object.properties().get("Folders") {
-        Some(Value::StringArray(folders)) => folders
-            .data()
-            .iter()
-            .map(|text| text.as_str().map(str::to_owned))
-            .collect::<Option<Vec<_>>>()?,
-        _ => Vec::new(),
+    let paths = |key: &str| -> Option<Vec<String>> {
+        match object.properties().get(key) {
+            Some(Value::StringArray(folders)) => folders
+                .data()
+                .iter()
+                .map(|text| text.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>(),
+            _ => Some(Vec::new()),
+        }
     };
+    let folders = paths("Folders")?;
+    let sources = paths("Files")?;
+    if folders.is_empty() && sources.is_empty() {
+        return None;
+    }
     let including_subfolders = matches!(
         object.properties().get("IncludingSubfolders"),
         Some(Value::Bool(true))
@@ -897,7 +904,7 @@ fn coverage_plugin_selection(value: &Value) -> Option<MatlabCoverageSelection> {
     Some(MatlabCoverageSelection {
         folders,
         including_subfolders,
-        sources: Vec::new(),
+        sources,
     })
 }
 

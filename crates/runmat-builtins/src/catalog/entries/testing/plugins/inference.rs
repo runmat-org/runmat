@@ -107,6 +107,44 @@ fn coverage_option(literal: Option<&LiteralValue>) -> Option<CoverageOption> {
     }
 }
 
+pub(super) fn code_coverage_for_file(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if !matches!(request.arguments.as_slice(), [file] if (is_host_folder(file) || matches!(file.kind,ValueKindFact::Cell(_))) && file.shape.element_count()!=Some(0))
+        || matches!(request.literals.literal_args.first(),Some(LiteralValue::String(s)|LiteralValue::Character(s)) if s.trim().is_empty() || s.contains(['*','?']))
+    {
+        diagnostics.push(argument_error(
+            "RM-TESTING-COVERAGE-FILES",
+            "Expected a nonempty list of file names",
+            0,
+        ));
+    }
+    finish_fixed(
+        entry,
+        request,
+        plugin(
+            runmat_types::standard::UNIT_TEST_CODE_COVERAGE_PLUGIN,
+            BTreeMap::from([
+                (
+                    "Files".into(),
+                    ValueFact::proven(
+                        ValueKindFact::String,
+                        ShapeFact::from(vec![Some(1), None]),
+                        StorageFact::Dense,
+                    ),
+                ),
+                (
+                    "IncludingSubfolders".into(),
+                    ValueFact::scalar(ValueKindFact::Logical),
+                ),
+            ]),
+        ),
+        diagnostics,
+    )
+}
+
 pub(super) fn code_coverage_for_folder(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,

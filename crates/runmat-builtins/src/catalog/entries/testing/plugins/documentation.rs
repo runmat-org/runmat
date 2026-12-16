@@ -59,6 +59,16 @@ pub(super) const TEST_RUNNER_PLUGIN: BuiltinDocumentation = BuiltinDocumentation
     status: Some(BuiltinDocumentationStatus::Partial),
 };
 
+pub(super) const CODE_COVERAGE_FOR_FILE: BuiltinDocumentation = BuiltinDocumentation {
+    title:Some("matlab.unittest.plugins.CodeCoveragePlugin.forFile"),
+    slug:Some("matlab.unittest.plugins.CodeCoveragePlugin.forFile"),
+    summary:"Collect test coverage for selected source files.",
+    description:"Pass a file name, string array or cell array of character vectors. Add the plugin to the runner and read Coverage on the results. Report options and HTML generation are unavailable.",
+    keywords:&["test","coverage","files"],sections:&[],examples:&[],
+    example_exemption:Some("Coverage collection requires a test suite and source files."),
+    links:&[BuiltinDocumentationLink{label:"MATLAB CodeCoveragePlugin.forFile",target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.plugins.codecoverageplugin.forfile.html")}],
+    ..CODE_COVERAGE_FOR_FOLDER
+};
 pub(super) const CODE_COVERAGE_FOR_FOLDER: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("matlab.unittest.plugins.CodeCoveragePlugin.forFolder"),

@@ -141,7 +141,7 @@ pub fn ensure_testing_classes() {
         register_plain_class(
             "matlab.unittest.plugins.CodeCoveragePlugin",
             Some("matlab.unittest.plugins.TestRunnerPlugin"),
-            &["Folders", "IncludingSubfolders"],
+            &["Folders", "Files", "IncludingSubfolders"],
         );
         for class in [
             super::suite_plugin_data::WORKER_DATA,

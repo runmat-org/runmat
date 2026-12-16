@@ -252,6 +252,32 @@ pub const TEST_RUNNER_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     &TEST_RUNNER_PLUGIN_DESCRIPTOR,
     inference::test_runner_plugin,
 );
+pub const CODE_COVERAGE_FOR_FILE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
+    "matlab.unittest.plugins.CodeCoveragePlugin.forFile",
+    documentation::CODE_COVERAGE_FOR_FILE,
+    &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "plugin = matlab.unittest.plugins.CodeCoveragePlugin.forFile(file)",
+            inputs: &[BuiltinParamDescriptor {
+                name: "file",
+                ty: BuiltinParamType::Any,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "File name, string array or cell array of character vectors.",
+            }],
+            outputs: OBJECT_OUTPUT,
+        }],
+        output_mode: BuiltinOutputMode::Fixed,
+        completion_policy: BuiltinCompletionPolicy::Public,
+        errors: &[BuiltinErrorDescriptor {
+            code: "RM.TESTING.COVERAGE_FILES",
+            identifier: Some("RunMat:Testing:InvalidPlugin"),
+            when: "The file list is empty or invalid.",
+            message: "Expected source file names.",
+        }],
+    },
+    inference::code_coverage_for_file,
+);
 pub const CODE_COVERAGE_FOR_FOLDER_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.unittest.plugins.CodeCoveragePlugin.forFolder",
     documentation::CODE_COVERAGE_FOR_FOLDER,
@@ -285,6 +311,7 @@ pub const DIAGNOSTICS_RECORDING_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = {
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TEST_RUNNER_PLUGIN_CATALOG_ENTRY,
     &CODE_COVERAGE_FOR_FOLDER_CATALOG_ENTRY,
+    &CODE_COVERAGE_FOR_FILE_CATALOG_ENTRY,
     &STOP_PLUGIN_CATALOG_ENTRY,
     &TAP_PLUGIN_12_CATALOG_ENTRY,
     &TAP_PLUGIN_13_CATALOG_ENTRY,

@@ -106,6 +106,75 @@ fn code_coverage_plugin_for_folder(
     )
 }
 
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.plugins.CodeCoveragePlugin.forFile",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::plugins"
+)]
+fn code_coverage_plugin_for_file(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    crate::testing::ensure_testing_classes();
+    let invalid =
+        || plugin_error("CodeCoveragePlugin.forFile requires a nonempty list of source files");
+    if args.len() != 1 {
+        return Err(invalid());
+    }
+    let mut files: Vec<String> = match &args[0] {
+        Value::CharArray(row) => vec![row.row_string().ok_or_else(invalid)?],
+        Value::String(text) => vec![text.as_str().ok_or_else(invalid)?.to_owned()],
+        Value::StringArray(array) => array
+            .data()
+            .iter()
+            .map(|text| text.as_str().map(str::to_owned))
+            .collect::<Option<_>>()
+            .ok_or_else(invalid)?,
+        Value::Cell(cell) => cell
+            .data()
+            .iter()
+            .map(|item| match item {
+                Value::CharArray(row) => row.row_string(),
+                _ => None,
+            })
+            .collect::<Option<_>>()
+            .ok_or_else(invalid)?,
+        _ => return Err(invalid()),
+    };
+    if files.is_empty()
+        || files
+            .iter()
+            .any(|path| path.trim().is_empty() || path.contains(['*', '?']))
+    {
+        return Err(invalid());
+    }
+    let cwd = runmat_filesystem::current_dir().map_err(|_| invalid())?;
+    for path in &mut files {
+        let absolute = cwd.join(&*path);
+        if !matches!(
+            absolute.extension().and_then(|s| s.to_str()),
+            Some("m" | "mlx" | "mlapp")
+        ) {
+            return Err(invalid());
+        }
+        *path = absolute.to_string_lossy().into_owned();
+    }
+    let count = files.len();
+    let files = Value::StringArray(
+        runmat_value::StringArray::new(files, vec![1, count]).map_err(|_| invalid())?,
+    );
+    crate::execution::object::construct_object_from_borrowed_fields(
+        runtime.as_ref(),
+        runmat_types::standard::UNIT_TEST_CODE_COVERAGE_PLUGIN.display_name(),
+        [
+            ("Files", &files),
+            ("IncludingSubfolders", &Value::Bool(false)),
+        ]
+        .into_iter(),
+    )
+}
+
 #[derive(Clone, Copy)]
 enum CoverageOption {
     IncludingSubfolders,
