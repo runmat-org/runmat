@@ -12,6 +12,9 @@ pub(super) const PATH_FIXTURE_CLASS: runmat_types::StaticClassIdentity =
 const WORKING_FOLDER_FIXTURE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.fixtures.WorkingFolderFixture");
 
+const SUPPRESSED_WARNINGS_FIXTURE_CLASS: runmat_types::StaticClassIdentity =
+    runmat_types::StaticClassIdentity::new("matlab.unittest.fixtures.SuppressedWarningsFixture");
+
 const CURRENT_FOLDER_FIXTURE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.fixtures.CurrentFolderFixture");
 
@@ -79,6 +82,51 @@ async fn working_folder_fixture(
 }
 
 #[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.fixtures.SuppressedWarningsFixture",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::fixtures::fixture"
+)]
+async fn suppressed_warnings_fixture(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    crate::testing::ensure_testing_classes();
+    if args.len() != 1 {
+        return Err(testing_error(
+            "SuppressedWarningsFixture",
+            "Expected one list of warning identifiers",
+        ));
+    }
+    warning_ids(&args[0])?;
+    named_fixture(
+        runtime,
+        SUPPRESSED_WARNINGS_FIXTURE_CLASS,
+        "Warnings",
+        args[0].clone(),
+    )
+    .await
+}
+
+fn warning_ids(value: &Value) -> BuiltinResult<Vec<String>> {
+    use runmat_builtins::warning_semantics::WarningTarget;
+    let bad = || {
+        testing_error(
+            "SuppressedWarningsFixture",
+            "Expected nonempty warning identifiers",
+        )
+    };
+    let ids = super::path_fixture::text_list(value, bad)?;
+    for id in &ids {
+        if !matches!(WarningTarget::parse(id),WarningTarget::Identifier(parsed) if parsed==id && !parsed.is_empty())
+        {
+            return Err(bad());
+        }
+    }
+    Ok(ids)
+}
+
+#[runmat_macros::runtime_builtin(
     name = "matlab.unittest.fixtures.CurrentFolderFixture",
     binding_variant = "default",
     context = true,
@@ -123,6 +171,16 @@ async fn folder_fixture(
             format!("{name}: invalid number of arguments"),
         ));
     };
+    named_fixture(runtime, class, "Folder", Value::string(folder)).await
+}
+
+async fn named_fixture(
+    runtime: Option<crate::context::RuntimeContext>,
+    class: runmat_types::StaticClassIdentity,
+    property: &str,
+    value: Value,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    let name = class.display_name().rsplit('.').next().unwrap();
     let create = crate::new_handle_object_builtin(class.into());
     let fixture = match &runtime {
         Some(runtime) => runtime.scope(create).await?,
@@ -135,12 +193,7 @@ async fn folder_fixture(
         "Name",
         Value::String(name.into()),
     )?;
-    set_handle_property(
-        runtime.as_ref(),
-        fixture.value(),
-        "Folder",
-        Value::string(folder),
-    )?;
+    set_handle_property(runtime.as_ref(), fixture.value(), property, value)?;
     Ok(fixture)
 }
 
@@ -180,6 +233,29 @@ async fn apply_fixture(
             })??;
             let scope = path.setup(runtime).await?;
             crate::testing::record_runtime_path_restore(runtime, scope)?;
+        }
+        FixtureKind::SuppressedWarnings => {
+            let ids = runmat_gc::gc_with_value(&handle.target, |value| match value {
+                Value::Object(object) => object.property("Warnings").map(warning_ids),
+                _ => None,
+            })
+            .map_err(|e| testing_error("applyFixture", e.to_string()))?
+            .ok_or_else(|| testing_error("applyFixture", "Invalid warning fixture"))??;
+            for id in ids {
+                let previous = crate::warnings::with_policy(|policy| policy.lookup_mode(&id));
+                let args = crate::call::BuiltinArguments::from_borrowed(
+                    &[Value::string(previous.keyword()), Value::string(id.clone())],
+                    runtime.as_ref(),
+                )?;
+                crate::testing::record_runtime_teardown(
+                    runtime.as_ref(),
+                    Value::FunctionHandle("warning".into()),
+                    args,
+                )?;
+                crate::warnings::with_policy(|policy| {
+                    policy.set_identifier_mode(&id, crate::warnings::WarningMode::Off)
+                });
+            }
         }
         FixtureKind::CurrentFolder => {
             let folder = runmat_gc::gc_with_value(&handle.target, |value| match value {
@@ -258,6 +334,7 @@ async fn enter_folder(
 
 #[derive(Clone, Copy)]
 enum FixtureKind {
+    SuppressedWarnings,
     CurrentFolder,
     WorkingFolder,
     Path,
@@ -288,6 +365,13 @@ fn fixture_kind(handle: &HandleRef) -> BuiltinResult<FixtureKind> {
         .is(CURRENT_FOLDER_FIXTURE_CLASS)
     {
         return Ok(FixtureKind::CurrentFolder);
+    }
+    if handle
+        .class_name
+        .as_identity()
+        .is(SUPPRESSED_WARNINGS_FIXTURE_CLASS)
+    {
+        return Ok(FixtureKind::SuppressedWarnings);
     }
     let message = if crate::class_registry::is_class_or_subclass(
         &handle.class_name,

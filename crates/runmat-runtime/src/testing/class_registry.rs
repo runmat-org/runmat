@@ -38,6 +38,11 @@ pub fn ensure_testing_classes() {
             Some("handle"),
             &["Name"],
         );
+        register_plain_class(
+            "matlab.unittest.fixtures.SuppressedWarningsFixture",
+            Some("matlab.unittest.fixtures.Fixture"),
+            &["Warnings"],
+        );
         for name in [
             "matlab.unittest.fixtures.TemporaryFolderFixture",
             "matlab.unittest.fixtures.WorkingFolderFixture",
