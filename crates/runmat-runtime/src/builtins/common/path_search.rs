@@ -313,12 +313,19 @@ fn collect_package_file_candidates(
     let (packages, base_name) = split_package_components(name);
     let prefix = packages_to_path(&packages);
     let mut candidates = Vec::new();
+    // Keep the first origin without scanning all previous roots for every extension.
+    let mut seen = HashSet::new();
+    let mut push = |candidate: FileCandidate| {
+        if seen.insert(candidate.path.clone()) {
+            candidates.push(candidate);
+        }
+    };
     let literal = extensions.contains(&"") && Path::new(name).extension().is_some();
 
     for (ordinal, dir) in search_directories(error_prefix)?.into_iter().enumerate() {
         let ordinal = u32::try_from(ordinal).map_err(|_| PathSearchError::TooManyRoots)?;
         if literal {
-            candidates.push(FileCandidate {
+            push(FileCandidate {
                 path: dir.join(name),
                 origin: FileCandidateOrigin::SearchRoot {
                     ordinal,
@@ -337,46 +344,31 @@ fn collect_package_file_candidates(
         let base_path = root.join(&base_name);
         let relative_base = prefix.join(&base_name);
         if matches_extension(&base_path, extensions) {
-            push_unique_candidate(
-                &mut candidates,
-                FileCandidate {
-                    path: base_path.clone(),
-                    origin: FileCandidateOrigin::SearchRoot {
-                        ordinal,
-                        access_root: dir.clone(),
-                        relative: relative_base.clone(),
-                    },
+            push(FileCandidate {
+                path: base_path.clone(),
+                origin: FileCandidateOrigin::SearchRoot {
+                    ordinal,
+                    access_root: dir.clone(),
+                    relative: relative_base.clone(),
                 },
-            );
+            });
         }
         for &ext in extensions {
             if ext.is_empty() {
                 continue;
             }
-            push_unique_candidate(
-                &mut candidates,
-                FileCandidate {
-                    path: append_extension(&base_path, ext),
-                    origin: FileCandidateOrigin::SearchRoot {
-                        ordinal,
-                        access_root: dir.clone(),
-                        relative: append_extension(&relative_base, ext),
-                    },
+            push(FileCandidate {
+                path: append_extension(&base_path, ext),
+                origin: FileCandidateOrigin::SearchRoot {
+                    ordinal,
+                    access_root: dir.clone(),
+                    relative: append_extension(&relative_base, ext),
                 },
-            );
+            });
         }
     }
 
     Ok(candidates)
-}
-
-fn push_unique_candidate(candidates: &mut Vec<FileCandidate>, candidate: FileCandidate) {
-    if !candidates
-        .iter()
-        .any(|existing| existing.path == candidate.path)
-    {
-        candidates.push(candidate);
-    }
 }
 
 fn matches_extension(path: &Path, extensions: &[&str]) -> bool {
@@ -804,7 +796,7 @@ mod tests {
 
     #[test]
     fn package_candidate_keeps_selected_root_ordinal_and_relative_spelling() {
-        let candidates = file_candidates_with_origin("pkg.leaf", &[".m"], "test")
+        let candidates = file_candidates_with_origin("pkg.leaf", &[".m", ".m", ".p"], "test")
             .expect("captured search-path candidates");
         let first = candidates.first().expect("current directory search root");
         assert!(matches!(
@@ -816,5 +808,13 @@ mod tests {
             } if relative == &PathBuf::from("+pkg/leaf.m")
         ));
         assert!(first.path.ends_with("+pkg/leaf.m"));
+        assert!(candidates[1].path.ends_with("+pkg/leaf.p"));
+        assert_eq!(
+            candidates
+                .iter()
+                .filter(|candidate| candidate.path == first.path)
+                .count(),
+            1
+        );
     }
 }
