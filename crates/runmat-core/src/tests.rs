@@ -4211,7 +4211,7 @@ fn execute_path_request_rejects_concrete_subclass_missing_abstract_method() {
         r#"
 classdef (Abstract) A
   methods (Abstract)
-    y = f(obj)
+    [a,b] = f(~,x)
   end
 end
 "#,

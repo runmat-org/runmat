@@ -20,12 +20,12 @@ use runmat_value::Value;
 pub mod default_literal;
 mod event_data;
 mod lineage;
+pub(crate) mod model_class;
 mod object_literal;
 mod registration;
 mod retained;
 mod revision;
 mod selected;
-pub(crate) mod model_class;
 pub use object_literal::construct_class_literal_in_context;
 pub mod declaration;
 pub use event_data::{
@@ -771,9 +771,11 @@ pub(crate) fn construction_classes(
             };
             for (method, declaration) in &definition.methods {
                 if declaration.is_abstract
-                    && branch.ordered.iter().find_map(|candidate| {
-                        lookup(candidate)?.methods.get(method)
-                    }).is_some_and(|effective| effective.is_abstract)
+                    && branch
+                        .ordered
+                        .iter()
+                        .find_map(|candidate| lookup(candidate)?.methods.get(method))
+                        .is_some_and(|effective| effective.is_abstract)
                 {
                     return Err(crate::runtime_error::semantic_error(
                         "AbstractMethodMissing",

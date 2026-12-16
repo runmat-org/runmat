@@ -1,7 +1,7 @@
 //! Class ancestry and public member queries backed by RunMat class metadata.
-use runmat_builtins::{BuiltinCatalogEntry, BuiltinErrorDescriptor};
 use crate::builtins::introspection::class_identity::class_identity_for_value;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
+use runmat_builtins::{BuiltinCatalogEntry, BuiltinErrorDescriptor};
 use runmat_macros::runtime_builtin;
 use runmat_value::{CellArray, CharArray, Value};
 
@@ -21,8 +21,10 @@ fn superclasses_builtin(value: Value) -> crate::BuiltinResult<Value> {
         } else if known_leaf_class_without_registered_metadata(&class_name) {
             Vec::new()
         } else {
-            return Err(class_error(entry, &entry.descriptor.errors[2], Some(
-                class_name.display_name().to_owned()),
+            return Err(class_error(
+                entry,
+                &entry.descriptor.errors[2],
+                Some(class_name.display_name().to_owned()),
             ));
         };
 
@@ -31,9 +33,13 @@ fn superclasses_builtin(value: Value) -> crate::BuiltinResult<Value> {
         .into_iter()
         .map(|name| Value::CharArray(CharArray::new_row(name.display_name())))
         .collect::<Vec<_>>();
-    Ok(Value::Cell(
-        CellArray::new(cells, 1, cols).map_err(|message| build_runtime_error(message).with_builtin(entry.identity.name).build())?,
-    ))
+    Ok(Value::Cell(CellArray::new(cells, 1, cols).map_err(
+        |message| {
+            build_runtime_error(message)
+                .with_builtin(entry.identity.name)
+                .build()
+        },
+    )?))
 }
 
 #[runtime_builtin(
@@ -129,8 +135,10 @@ fn member_names(
             }
         }
     } else if !known_leaf_class_without_registered_metadata(&class) {
-        return Err(class_error(entry, &entry.descriptor.errors[2], Some(
-            class.display_name().to_owned()),
+        return Err(class_error(
+            entry,
+            &entry.descriptor.errors[2],
+            Some(class.display_name().to_owned()),
         ));
     }
     let cells = names
@@ -139,14 +147,23 @@ fn member_names(
         .map(|(key, _)| Value::CharArray(CharArray::new_row(&key)))
         .collect::<Vec<_>>();
     let rows = cells.len();
-    Ok(Value::Cell(
-        CellArray::new(cells, rows, 1).map_err(|message| build_runtime_error(message).with_builtin(entry.identity.name).build())?,
-    ))
+    Ok(Value::Cell(CellArray::new(cells, rows, 1).map_err(
+        |message| {
+            build_runtime_error(message)
+                .with_builtin(entry.identity.name)
+                .build()
+        },
+    )?))
 }
 
-fn requested_class_name(value: &Value, entry: &'static BuiltinCatalogEntry) -> BuiltinResult<runmat_types::ClassIdentity> {
+fn requested_class_name(
+    value: &Value,
+    entry: &'static BuiltinCatalogEntry,
+) -> BuiltinResult<runmat_types::ClassIdentity> {
     crate::output_count::validate_fixed_outputs(
-        entry.descriptor, &entry.descriptor.errors[0], entry.identity.name,
+        entry.descriptor,
+        &entry.descriptor.errors[0],
+        entry.identity.name,
     )?;
     let invalid = || class_error(entry, &entry.descriptor.errors[1], None);
     let source = match value {
@@ -175,9 +192,8 @@ fn requested_class_name(value: &Value, entry: &'static BuiltinCatalogEntry) -> B
         | Value::Job(_) => return Ok(class_identity_for_value(value)),
         _ => return Err(invalid()),
     };
-    runmat_types::ClassIdentity::new(source).map_err(|error| {
-        class_error(entry, &entry.descriptor.errors[2], Some(error.to_string()))
-    })
+    runmat_types::ClassIdentity::new(source)
+        .map_err(|error| class_error(entry, &entry.descriptor.errors[2], Some(error.to_string())))
 }
 
 fn known_leaf_class_without_registered_metadata(class_name: &runmat_types::ClassIdentity) -> bool {
@@ -211,7 +227,11 @@ fn known_leaf_class_without_registered_metadata(class_name: &runmat_types::Class
     .any(|identity| class_name.is(identity))
 }
 
-fn class_error(entry: &'static BuiltinCatalogEntry, error: &'static BuiltinErrorDescriptor, detail: Option<String>) -> RuntimeError {
+fn class_error(
+    entry: &'static BuiltinCatalogEntry,
+    error: &'static BuiltinErrorDescriptor,
+    detail: Option<String>,
+) -> RuntimeError {
     let message = match detail {
         Some(detail) => format!("{}: {detail}", error.message),
         None => error.message.to_owned(),
