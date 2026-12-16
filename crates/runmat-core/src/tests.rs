@@ -6386,14 +6386,17 @@ classdef Report
       obj.Name = name;
       obj.Total = total;
     end
-    function value = title(obj)
-      value = obj.Name;
-    end
+    value = title(obj)
   end
 end
 "#,
     )
     .expect("write class constructor");
+    std::fs::write(
+        root.join("src/@Report/title.m"),
+        "function value = title(obj)\nvalue = obj.Name;\nend\n",
+    )
+    .expect("write separate method");
     let main = root.join("src/analyze_sales.m");
     std::fs::write(
         &main,

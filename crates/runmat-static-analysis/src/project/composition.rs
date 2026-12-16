@@ -2,6 +2,43 @@
 //! Filesystem/revision admission and executable source tables remain adapter-owned.
 use std::collections::HashMap;
 
+/// Join only admitted entry points in the same physical @Class directory.
+/// Keep both source statements so each file retains its own source identity.
+pub fn class_folder_methods<'a>(
+    statements: impl Iterator<Item = (usize, &'a std::path::Path, &'a runmat_parser::Stmt, bool)>,
+) -> Vec<(usize, usize)> {
+    let mut classes = HashMap::new();
+    let mut functions = Vec::new();
+    for (idx, path, stmt, entry) in statements {
+        let Some(dir) = path.parent() else { continue };
+        let Some(owner) = dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.strip_prefix('@'))
+        else {
+            continue;
+        };
+        let leaf = path.file_stem().and_then(|s| s.to_str());
+        match stmt {
+            runmat_parser::Stmt::ClassDef { name, .. }
+                if leaf == Some(owner) && function_leaf_name(name) == owner =>
+            {
+                classes.insert(dir, idx);
+            }
+            runmat_parser::Stmt::Function { name, .. }
+                if entry && leaf == Some(function_leaf_name(name)) && leaf != Some(owner) =>
+            {
+                functions.push((dir, idx));
+            }
+            _ => {}
+        }
+    }
+    functions
+        .into_iter()
+        .filter_map(|(dir, i)| Some((*classes.get(dir)?, i)))
+        .collect()
+}
+
 pub fn is_class_source_body(stmts: &[runmat_parser::Stmt]) -> bool {
     let has_classdef = stmts
         .iter()

@@ -190,12 +190,19 @@ where
     let mut scope_paths = HashMap::from([(String::new(), HashSet::from([primary_directory]))]);
     let mut private_scope_paths = HashMap::new();
     loop {
+        let folder_methods =
+            composition::class_folder_methods(program.body.iter().enumerate().map(|(i, stmt)| {
+                let source = statement_sources[i];
+                let entry = i == 0 || statement_sources[i - 1] != source;
+                (i, sources[source.0 as usize].path.as_path(), stmt, entry)
+            }));
         let pending = {
             let context = LoweringContext::empty()
                 .with_known_project_symbols(&symbols)
                 .with_project_symbol_aliases(&project_aliases)
                 .with_private_functions(&private_owners, &private_aliases)
                 .with_top_level_sources(&statement_sources)
+                .with_class_folder_methods(&folder_methods)
                 .with_primary_source(ProgramSourceId(0))
                 .with_runmat_extensions_enabled(compat.allows_runmat_extensions());
             // Closure discovery needs identities and typed environment effects,
@@ -247,6 +254,7 @@ where
                 .with_project_symbol_aliases(&project_aliases)
                 .with_private_functions(&private_owners, &private_aliases)
                 .with_top_level_sources(&statement_sources)
+                .with_class_folder_methods(&folder_methods)
                 .with_primary_source(ProgramSourceId(0))
                 .with_runmat_extensions_enabled(compat.allows_runmat_extensions());
             let mut analysis = frontend::analyze_program_with_catalog(&program, &context, catalog);
