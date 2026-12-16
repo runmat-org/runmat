@@ -4,14 +4,14 @@ use runmat_value::CharArray;
 #[test]
 fn converts_character_rows_and_removes_trailing_spaces() {
     let input = CharArray::from_unicode_scalars(
-        vec!['c', 'a', 't', ' ', 'd', 'o', 'g', ' ', 'f', 'o', 'x', ' '],
+        vec!['c', 'a', 't', ' ', 'd', 'o', 'g', '\0', 'f', '\0', 'x', ' '],
         3,
         4,
     )
     .unwrap();
     let output = cell(call(Value::CharArray(input)).unwrap());
     assert_eq!(output.shape, vec![3, 1]);
-    assert_eq!(strings(&output), vec!["cat", "dog", "fox"]);
+    assert_eq!(strings(&output), vec!["cat", "dog", "f\0x"]);
 }
 
 #[test]
