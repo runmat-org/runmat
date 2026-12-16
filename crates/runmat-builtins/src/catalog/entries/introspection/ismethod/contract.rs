@@ -76,16 +76,27 @@ pub const ISPROP_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "tf = isprop(obj, propertyName)",
         inputs: &[
-            ISMETHOD_INPUTS[0],
+            BuiltinParamDescriptor {
+                name: "obj",
+                ty: BuiltinParamType::Any,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "Object or object array to inspect.",
+            },
             BuiltinParamDescriptor {
                 name: "propertyName",
                 description: "Property name as a string scalar or character vector.",
-                ..ISMETHOD_INPUTS[1]
+                ty: BuiltinParamType::StringScalar,
+                arity: BuiltinParamArity::Required,
+                default: None,
             },
         ],
         outputs: &[BuiltinParamDescriptor {
             description: "Logical array indicating which objects define the property.",
-            ..ISMETHOD_OUTPUT[0]
+            name: "tf",
+            ty: BuiltinParamType::LogicalArray,
+            arity: BuiltinParamArity::Required,
+            default: None,
         }],
     }],
     errors: &[ISPROP_NAME_ERROR, ISPROP_OUTPUTS_ERROR],
