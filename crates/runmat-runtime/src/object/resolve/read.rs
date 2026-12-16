@@ -288,7 +288,7 @@ async fn load_scalar_member_with_context(
             if let Some((p, owner)) =
                 lookup_property(&runmat_types::MemberName::from(field.as_str()))
             {
-                if p.is_static {
+                if p.is_static && !p.is_constant {
                     return Err(mex(
                         "RunMat:PropertyStaticAccess",
                         &format!(
@@ -304,6 +304,21 @@ async fn load_scalar_member_with_context(
                         IDENT_PROPERTY_PRIVATE_ACCESS,
                         &format!("Property '{}' is private", field),
                     ));
+                }
+                if p.is_constant {
+                    // A retained instance must not read a replacement class's initializer.
+                    let value = if selected.is_some() {
+                        p.constant.as_ref().map(|value| value.to_value()).ok_or_else(|| {
+                            mex("RunMat:PropertyStaticAccess", "Constant unavailable on this class revision")
+                        })?
+                    } else {
+                        super::static_member::load_static_member_with_caller(
+                            &owner,
+                            &field,
+                            caller_function_name,
+                        )?
+                    };
+                    return RootedValue::in_optional_context(value, context);
                 }
                 if p.is_dependent {
                     let getter = crate::object_property_getter_name(&field);

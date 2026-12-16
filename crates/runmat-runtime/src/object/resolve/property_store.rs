@@ -65,8 +65,10 @@ fn admit(
         if property.set_access == runmat_types::MemberAccess::Immutable {
             let access = caller.protocol_access();
             let in_constructor = match &access.selected_active_owner {
-                Some(method) => method.declaring_class == owner
-                    && method.role == runmat_types::ClassMethodRole::Constructor,
+                Some(method) => {
+                    method.declaring_class == owner
+                        && method.role == runmat_types::ClassMethodRole::Constructor
+                }
                 None => access.active_method.as_ref().is_some_and(|method| {
                     method.declaring_class == owner
                         && Some(method.method.0.as_str()) == owner.display_name().rsplit('.').next()
@@ -302,7 +304,13 @@ pub(super) async fn store_handle(
         return Ok(receiver);
     }
     let action = runmat_gc::gc_with_value(&handle.target, |target| {
-        admit(context, target_object(&handle, target)?, Some(&handle), &field, caller)
+        admit(
+            context,
+            target_object(&handle, target)?,
+            Some(&handle),
+            &field,
+            caller,
+        )
     })
     .map_err(|_| invalid_handle())??;
     match action {
@@ -373,7 +381,10 @@ pub(super) async fn store_handle(
                 fence.check()?;
                 selected
                     .publish(replacement, |live| {
-                        if !matches!(admit(context, live, Some(&handle), &field, caller)?, Store::Stored) {
+                        if !matches!(
+                            admit(context, live, Some(&handle), &field, caller)?,
+                            Store::Stored
+                        ) {
                             return Err(mex(
                                 "RunMat:PropertyChanged",
                                 "Property changed before assignment",
@@ -408,7 +419,10 @@ pub(super) async fn store_handle(
             )?;
             selected
                 .publish_object(replacement, |live| {
-                    if !matches!(admit(context, live, Some(&handle), &field, caller)?, Store::Stored) {
+                    if !matches!(
+                        admit(context, live, Some(&handle), &field, caller)?,
+                        Store::Stored
+                    ) {
                         return Err(mex(
                             "RunMat:PropertyChanged",
                             "Property changed before assignment",

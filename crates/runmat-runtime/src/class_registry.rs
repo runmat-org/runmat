@@ -763,6 +763,25 @@ pub(crate) fn construction_classes(
             return Ok(None);
         }
         let branch = object_literal::construction_lineage(name, lookup)?;
+        // A dynamically selected subclass can join a parent admitted in
+        // another unit. Check the effective methods after joining the lineage.
+        for class in &branch.ordered {
+            let Some(definition) = lookup(class) else {
+                continue;
+            };
+            for (method, declaration) in &definition.methods {
+                if declaration.is_abstract
+                    && branch.ordered.iter().find_map(|candidate| {
+                        lookup(candidate)?.methods.get(method)
+                    }).is_some_and(|effective| effective.is_abstract)
+                {
+                    return Err(crate::runtime_error::semantic_error(
+                        "AbstractMethodMissing",
+                        format!("Class '{name}' must implement abstract method '{method}'."),
+                    ));
+                }
+            }
+        }
         let is_handle = branch
             .ordered
             .iter()

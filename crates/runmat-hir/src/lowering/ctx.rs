@@ -4697,7 +4697,11 @@ fn property_attributes(
                     "SetAccess requires value in class '{class_name}' properties block",
                 ))
             })?;
-            result.set_access = if raw.trim().trim_matches('\'').eq_ignore_ascii_case("immutable") {
+            result.set_access = if raw
+                .trim()
+                .trim_matches('\'')
+                .eq_ignore_ascii_case("immutable")
+            {
                 MemberAccess::Immutable
             } else {
                 parse_member_access_value(class_name, "properties", raw)?

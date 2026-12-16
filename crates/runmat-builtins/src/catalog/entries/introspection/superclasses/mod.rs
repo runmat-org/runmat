@@ -50,7 +50,7 @@ pub const SUPERCLASSES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry 
 };
 
 macro_rules! member_query {
-    ($entry:ident, $name:literal, $summary:literal, $signature:literal, $example:literal) => {
+    ($entry:ident, $name:literal, $code:literal, $summary:literal, $signature:literal, $example:literal) => {
         pub const $entry: BuiltinCatalogEntry = BuiltinCatalogEntry {
             identity: BuiltinCatalogIdentity { name: $name },
             descriptor: &BuiltinDescriptor {
@@ -62,6 +62,26 @@ macro_rules! member_query {
                         ..contract::SUPERCLASSES_OUTPUT[0]
                     }],
                 }],
+                errors: &[
+                    BuiltinErrorDescriptor {
+                        code: concat!("RM.", $code, ".TOO_MANY_OUTPUTS"),
+                        identifier: Some(concat!("RunMat:", $name, ":TooManyOutputs")),
+                        message: concat!($name, ": expected at most one output"),
+                        ..contract::SUPERCLASSES_ERROR_OUTPUTS
+                    },
+                    BuiltinErrorDescriptor {
+                        code: concat!("RM.", $code, ".CLASS_INVALID"),
+                        identifier: Some(concat!("RunMat:", $name, ":ClassInvalid")),
+                        message: concat!($name, ": input must be an object or class name"),
+                        ..contract::SUPERCLASSES_ERROR_CLASS_INVALID
+                    },
+                    BuiltinErrorDescriptor {
+                        code: concat!("RM.", $code, ".CLASS_UNKNOWN"),
+                        identifier: Some(concat!("RunMat:", $name, ":ClassUnknown")),
+                        message: concat!($name, ": class metadata not found"),
+                        ..contract::SUPERCLASSES_ERROR_CLASS_UNKNOWN
+                    },
+                ],
                 ..SUPERCLASSES_DESCRIPTOR
             },
             documentation: BuiltinDocumentation {
@@ -96,6 +116,7 @@ macro_rules! member_query {
 member_query!(
     PROPERTIES_CATALOG_ENTRY,
     "properties",
+    "PROPERTIES",
     "List publicly readable properties as a cell column of character vectors.",
     "s = properties(obj_or_class)",
     "s = properties('MException');"
@@ -103,6 +124,7 @@ member_query!(
 member_query!(
     METHODS_CATALOG_ENTRY,
     "methods",
+    "METHODS",
     "List public methods as a cell column of character vectors.",
     "s = methods(obj_or_class)",
     "s = methods('MException');"

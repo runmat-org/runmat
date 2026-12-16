@@ -4754,7 +4754,8 @@ fn classes_constructor_and_overloaded_indexing() {
 #[cfg(any(feature = "test-classes", test))]
 #[test]
 fn classes_property_access_attributes() {
-    execute_source(r#"
+    execute_source(
+        r#"
         classdef FixedProperty
             properties (SetAccess=immutable)
                 x
@@ -4774,7 +4775,8 @@ fn classes_property_access_attributes() {
         try, obj.x = 8; catch, denied = denied + 1; end
         try, obj = obj.change(); catch, denied = denied + 1; end
         assert(denied == 2 && obj.x == 7);
-    "#);
+    "#,
+    );
     // Private get already covered by existing test; ensure private set is rejected with
     // an access-control diagnostic.
     let err = execute_source_result_with_extensions(
