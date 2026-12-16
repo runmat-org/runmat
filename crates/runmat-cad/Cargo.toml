@@ -26,9 +26,9 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 thiserror = { workspace = true }
 # A1's solver (itself dependency-free). Used only behind the `SketchSolver` seam.
-runmat-constraint = { path = "../runmat-constraint" }
+runmat-constraint = { path = "../runmat-constraint", version = "=0.7.4" }
 # Selector, precedence and explain engine for `check` packs (dependency-free).
-runmat-rules = { path = "../runmat-rules" }
+runmat-rules = { path = "../runmat-rules", version = "=0.7.4" }
 # The kernel contract (kernel-neutral: serde and thiserror only). `regen::kernel`,
 # `refs::history` and the analysis seam re-export it; K1's OCCT backend implements it.
 runmat-geometry-kernel = { workspace = true }

@@ -2,6 +2,8 @@
 name = "runmat-meshing"
 version = "0.7.4"
 edition = "2021"
+# Repository-only crate: nothing publishable depends on it, so it stays off crates.io.
+publish = false
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
 description = "Layout and source-policy checks for the RunPhysics meshing crates"

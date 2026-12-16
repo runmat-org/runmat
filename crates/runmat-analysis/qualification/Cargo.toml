@@ -2,6 +2,8 @@
 name = "runmat-analysis-qualification"
 version = "0.7.4"
 edition = "2021"
+# Repository-only crate: nothing publishable depends on it, so it stays off crates.io.
+publish = false
 authors = ["Dystr Team"]
 license-file = "../../../LICENSE.md"
 description = "FEA requirement register from the RunPhysics capability ledger, with witness-tag scanning and evidence reports"
