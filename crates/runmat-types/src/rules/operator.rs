@@ -32,10 +32,10 @@ pub fn infer_unary(operator: OperatorKind, operand: &ValueFact) -> FactInference
             ))
         }
         OperatorKind::Transpose | OperatorKind::ConjugateTranspose => {
-            if is_known_unsupported_numeric(operand) {
+            if operand.kind != ValueKindFact::String && is_known_unsupported_numeric(operand) {
                 return unsupported(
                     "RM-TYPE-TRANSPOSE",
-                    "transpose requires a numeric, logical, or character value",
+                    "transpose requires a numeric, logical, character, or string value",
                 );
             }
             if let Err(diagnostic) =

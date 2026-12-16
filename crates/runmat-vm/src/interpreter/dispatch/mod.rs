@@ -1003,24 +1003,26 @@ fn dispatch_immediate(
         Instr::LoadVarForIndexAssignment(index)
         | Instr::LoadVarForCellAssignment(index)
         | Instr::LoadVarForStructAssignment(index) => {
-            let root_presence = slot_authority::AssignmentSlotAuthority {
+            let authority = slot_authority::AssignmentSlotAuthority {
                 context,
                 global_aliases,
                 persistent_aliases,
                 missing_input_slots,
                 var_names,
                 current_function_name,
-            }
-            .refresh(vars, *index)?;
-            if let slot_authority::AssignmentRootPresence::Absent(slot_name) = root_presence {
-                if matches!(instr, Instr::LoadVarForStructAssignment(_)) {
+            };
+            let root_presence = authority.refresh(vars, *index)?;
+            if matches!(instr, Instr::LoadVarForStructAssignment(_))
+                && (root_presence.is_absent() || authority.empty_global_for_field(vars, *index))
+            {
                     let empty = Value::Struct(runmat_value::StructValue::new());
                     debug::trace_load_var(*pc, *index, &empty);
                     stack.try_push(empty)?;
                     return Ok(Some(DispatchHandled::Generic(
                         DispatchDecision::FallThrough,
                     )));
-                }
+            }
+            if let slot_authority::AssignmentRootPresence::Absent(slot_name) = root_presence {
                 if matches!(instr, Instr::LoadVarForCellAssignment(_)) {
                     let empty = slot_authority::empty_cell_root();
                     debug::trace_load_var(*pc, *index, &empty);

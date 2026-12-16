@@ -136,9 +136,17 @@ pub(super) fn begin_sequence_output_target<'a>(
                         }
                     }
                     let root_presence = context.authority.refresh(vars, *root_slot)?;
+                    let needs_seed = root_presence.is_absent()
+                        || (matches!(root_creation,
+                            runmat_mir::SequenceRootCreation::OrdinaryContainer(
+                                runmat_types::AssignmentChildCreation::ScalarStructure
+                                | runmat_types::AssignmentChildCreation::StructureArray
+                            ) | runmat_mir::SequenceRootCreation::Ordinary(
+                                runmat_types::AssignmentCreationPolicy::CreateStructFieldPath
+                            )) && context.authority.empty_global_for_field(vars, *root_slot));
                     let retained_seed = match root_creation {
                         runmat_mir::SequenceRootCreation::OrdinaryContainer(intent)
-                            if root_presence.is_absent() =>
+                            if needs_seed =>
                         {
                             Some(runmat_runtime::sequence::assignment_container_in_context(
                                 Some(&context.authority.context.runtime),
@@ -147,7 +155,7 @@ pub(super) fn begin_sequence_output_target<'a>(
                         }
                         _ => None,
                     };
-                    let absent_root = if root_presence.is_absent() {
+                    let absent_root = if needs_seed {
                         use runmat_mir::SequenceRootCreation as Creation;
                         use runmat_types::AssignmentCreationPolicy as Policy;
                         match root_creation {

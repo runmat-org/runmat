@@ -86,6 +86,14 @@ fn comparisons_and_transpose_preserve_shape_but_change_kind() {
     assert_eq!(compared.fact.shape, matrix.shape);
     let transposed = infer_unary(OperatorKind::Transpose, &matrix);
     assert_eq!(transposed.fact.shape, shaped(&[5, 2]));
+    let mut strings = ValueFact::scalar(ValueKindFact::String);
+    strings.shape = shaped(&[1, 2]);
+    for op in [OperatorKind::Transpose, OperatorKind::ConjugateTranspose] {
+        let result = infer_unary(op, &strings);
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.fact.kind, ValueKindFact::String);
+        assert_eq!(result.fact.shape, shaped(&[2, 1]));
+    }
 }
 
 #[test]

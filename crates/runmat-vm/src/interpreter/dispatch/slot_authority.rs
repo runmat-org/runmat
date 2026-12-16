@@ -43,6 +43,14 @@ pub(super) struct AssignmentSlotAuthority<'a> {
 }
 
 impl AssignmentSlotAuthority<'_> {
+    /// A declared global starts as a 0-by-0 double. Seed a structure only
+    /// for a field write, without publishing anything before the RHS succeeds.
+    pub fn empty_global_for_field(&self, vars: &InterpreterVars, slot: usize) -> bool {
+        self.global_aliases.binding_handle_for_slot(slot).is_some()
+            && matches!(vars.get(slot).as_deref(), Some(Value::Tensor(t))
+                if t.shape() == [0, 0] && t.numeric_dtype() == runmat_value::NumericDType::F64)
+    }
+
     pub fn refresh(
         &self,
         vars: &mut InterpreterVars,
