@@ -169,7 +169,7 @@ pub const STRSPLIT_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinError
 pub const STRSPLIT_INTEGER_AUDIT: BuiltinIntegerAuditDescriptor = BuiltinIntegerAuditDescriptor {
     kind: BuiltinIntegerAuditKind::NotApplicable,
     canonical_builtin: None,
-    notes: "strsplit accepts scalar text, text delimiters, and textual or logical options. Integer and provider-resident numeric values have no documented role and reject before provider access without implicit character conversion.",
+    notes: "strsplit accepts scalar text, text delimiters, and textual or logical options. The CollapseDelimiters extension reads integer scalar truth directly without converting through double.",
 };
 
 /// Both inference and execution consume the same optional delimiter and
@@ -215,48 +215,4 @@ impl StrsplitOption {
             _ => None,
         }
     }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub enum StrsplitControl {
-    Delimiter,
-    Option(StrsplitOption),
-    Deferred,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub enum StrsplitFormError {
-    UnknownName(usize),
-    MissingValue(usize),
-}
-
-/// Return each value's index in the controls after the subject. A known
-/// option in the first slot always starts a pair. For unknown first arguments
-/// only one of the two layouts can consume every pair.
-pub fn bind_strsplit_controls<E>(
-    count: usize,
-    mut key: impl FnMut(usize) -> Result<Option<StrsplitControl>, E>,
-    mut bind: impl FnMut(usize, StrsplitControl) -> Result<(), E>,
-    error: impl Fn(StrsplitFormError) -> E,
-) -> Result<(), E> {
-    let mut i = 0;
-    while i < count {
-        let control = match key(i)? {
-            None if i == 0 => StrsplitControl::Delimiter,
-            Some(StrsplitControl::Deferred) if i == 0 && count % 2 == 1 => {
-                StrsplitControl::Delimiter
-            }
-            Some(c @ (StrsplitControl::Option(_) | StrsplitControl::Deferred)) => c,
-            _ => return Err(error(StrsplitFormError::UnknownName(i))),
-        };
-        if !matches!(control, StrsplitControl::Delimiter) {
-            if i + 1 == count {
-                return Err(error(StrsplitFormError::MissingValue(i)));
-            }
-            i += 1;
-        }
-        bind(i, control)?;
-        i += 1;
-    }
-    Ok(())
 }

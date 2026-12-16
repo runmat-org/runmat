@@ -56,7 +56,7 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
 
 const BUILTIN_NAME: &str = "split";
 const STRSPLIT_BUILTIN_NAME: &str = "strsplit";
-const MAX_SPLIT_DIMENSION: usize = 1024;
+use runmat_builtins::MAX_SPLIT_DIMENSION;
 
 fn map_flow(err: RuntimeError) -> RuntimeError {
     map_control_flow_with_builtin(err, BUILTIN_NAME)
@@ -349,58 +349,48 @@ struct SplitOptions {
 
 impl SplitOptions {
     fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<Self> {
-        let mut index = 0usize;
         let mut delimiters = DelimiterSpec::Whitespace;
-
-        if index < args.len() && !is_name_key(&args[index])? {
-            let list = extract_delimiters(&args[index])?;
-            if list.is_empty() {
-                return Err(split_error(&SPLIT_ERROR_EMPTY_DELIMITER));
-            }
-            let mut seen = HashSet::new();
-            let mut patterns: Vec<String> = Vec::new();
-            for pattern in list {
-                if pattern.is_empty() {
-                    return Err(split_error(&SPLIT_ERROR_EMPTY_DELIMITER));
-                }
-                if seen.insert(pattern.clone()) {
-                    patterns.push(pattern);
-                }
-            }
-            patterns.sort_by_key(|pat| std::cmp::Reverse(pat.len()));
-            delimiters = DelimiterSpec::Patterns(patterns);
-            index += 1;
-        }
-
-        let mut collapse = match delimiters {
-            DelimiterSpec::Whitespace => true,
-            DelimiterSpec::Patterns(_) => false,
-        };
+        let mut collapse = true;
         let mut include = false;
-
-        while index < args.len() {
-            let name = match name_key(&args[index])? {
-                Some(NameKey::CollapseDelimiters) => NameKey::CollapseDelimiters,
-                Some(NameKey::IncludeDelimiters) => NameKey::IncludeDelimiters,
-                None => return Err(split_error(&SPLIT_ERROR_UNKNOWN_NAME)),
-            };
-            index += 1;
-            if index >= args.len() {
-                return Err(split_error(&SPLIT_ERROR_NAME_VALUE_PAIR));
-            }
-            let value = &args[index];
-            index += 1;
-
-            match name {
-                NameKey::CollapseDelimiters => {
-                    collapse = parse_bool(value, "CollapseDelimiters")?;
+        bind_optional_then_pairs(
+            args.len(),
+            |index| Ok(name_key(&args[index])?.map(OptionSlot::Option)),
+            |index, slot| {
+                match slot {
+                    OptionSlot::Positional => {
+                        let list = extract_delimiters(&args[index])?;
+                        if list.is_empty() {
+                            return Err(split_error(&SPLIT_ERROR_EMPTY_DELIMITER));
+                        }
+                        let mut seen = HashSet::new();
+                        let mut patterns: Vec<String> = Vec::new();
+                        for pattern in list {
+                            if pattern.is_empty() {
+                                return Err(split_error(&SPLIT_ERROR_EMPTY_DELIMITER));
+                            }
+                            if seen.insert(pattern.clone()) {
+                                patterns.push(pattern);
+                            }
+                        }
+                        patterns.sort_by_key(|pat| std::cmp::Reverse(pat.len()));
+                        delimiters = DelimiterSpec::Patterns(patterns);
+                        collapse = false;
+                    }
+                    OptionSlot::Option(SplitOption::CollapseDelimiters) => {
+                        collapse = parse_bool(&args[index], "CollapseDelimiters")?
+                    }
+                    OptionSlot::Option(SplitOption::IncludeDelimiters) => {
+                        include = parse_bool(&args[index], "IncludeDelimiters")?
+                    }
+                    OptionSlot::Deferred => return Err(split_error(&SPLIT_ERROR_UNKNOWN_NAME)),
                 }
-                NameKey::IncludeDelimiters => {
-                    include = parse_bool(value, "IncludeDelimiters")?;
-                }
-            }
-        }
-
+                Ok(())
+            },
+            |error| match error {
+                OptionLayoutError::UnknownName(_) => split_error(&SPLIT_ERROR_UNKNOWN_NAME),
+                OptionLayoutError::MissingValue(_) => split_error(&SPLIT_ERROR_NAME_VALUE_PAIR),
+            },
+        )?;
         Ok(Self {
             delimiters,
             collapse_delimiters: collapse,
@@ -1198,12 +1188,6 @@ fn make_strsplit_output(
     }
 }
 
-#[derive(PartialEq, Eq)]
-enum NameKey {
-    CollapseDelimiters,
-    IncludeDelimiters,
-}
-
 #[derive(Clone, Copy)]
 enum StrsplitInputKind {
     Char,
@@ -1211,7 +1195,7 @@ enum StrsplitInputKind {
 }
 
 use runmat_builtins::{
-    bind_strsplit_controls, StrsplitControl, StrsplitDelimiterType, StrsplitFormError,
+    bind_optional_then_pairs, OptionLayoutError, OptionSlot, SplitOption, StrsplitDelimiterType,
     StrsplitOption,
 };
 
@@ -1227,7 +1211,7 @@ impl StrsplitOptions {
         let mut delimiters = None;
         let mut collapse_delimiters = runmat_builtins::STRSPLIT_DEFAULT_COLLAPSE;
         let mut delimiter_type = runmat_builtins::STRSPLIT_DEFAULT_DELIMITER_TYPE;
-        bind_strsplit_controls(
+        bind_optional_then_pairs(
             args.len(),
             |i| {
                 Ok(value_to_scalar_string(
@@ -1237,12 +1221,12 @@ impl StrsplitOptions {
                 )?
                 .as_deref()
                 .and_then(StrsplitOption::parse)
-                .map(StrsplitControl::Option))
+                .map(OptionSlot::Option))
             },
             |i, control| {
                 let value = &args[i];
                 match control {
-                    StrsplitControl::Delimiter => {
+                    OptionSlot::Positional => {
                         delimiters = Some(extract_delimiters_for_builtin(
                             value,
                             STRSPLIT_BUILTIN_NAME,
@@ -1250,7 +1234,7 @@ impl StrsplitOptions {
                             &STRSPLIT_ERROR_DELIMITER_TYPE,
                         )?);
                     }
-                    StrsplitControl::Option(StrsplitOption::CollapseDelimiters) => {
+                    OptionSlot::Option(StrsplitOption::CollapseDelimiters) => {
                         collapse_delimiters = parse_bool_for_builtin(
                             value,
                             "CollapseDelimiters",
@@ -1258,7 +1242,7 @@ impl StrsplitOptions {
                             &STRSPLIT_ERROR_OPTION_VALUE,
                         )?;
                     }
-                    StrsplitControl::Option(StrsplitOption::DelimiterType) => {
+                    OptionSlot::Option(StrsplitOption::DelimiterType) => {
                         delimiter_type = value_to_scalar_string(
                             value,
                             STRSPLIT_BUILTIN_NAME,
@@ -1268,15 +1252,15 @@ impl StrsplitOptions {
                         .and_then(StrsplitDelimiterType::parse)
                         .ok_or_else(|| strsplit_error(&STRSPLIT_ERROR_DELIMITER_MODE))?;
                     }
-                    StrsplitControl::Deferred => {
+                    OptionSlot::Deferred => {
                         return Err(strsplit_error(&STRSPLIT_ERROR_UNKNOWN_NAME))
                     }
                 }
                 Ok(())
             },
             |error| match error {
-                StrsplitFormError::UnknownName(_) => strsplit_error(&STRSPLIT_ERROR_UNKNOWN_NAME),
-                StrsplitFormError::MissingValue(_) => {
+                OptionLayoutError::UnknownName(_) => strsplit_error(&STRSPLIT_ERROR_UNKNOWN_NAME),
+                OptionLayoutError::MissingValue(_) => {
                     strsplit_error(&STRSPLIT_ERROR_NAME_VALUE_PAIR)
                 }
             },
@@ -1305,16 +1289,11 @@ fn is_name_key(value: &Value) -> BuiltinResult<bool> {
     Ok(name_key(value)?.is_some())
 }
 
-fn name_key(value: &Value) -> BuiltinResult<Option<NameKey>> {
+fn name_key(value: &Value) -> BuiltinResult<Option<SplitOption>> {
     Ok(
-        value_to_scalar_string(value, BUILTIN_NAME, &SPLIT_ERROR_UNKNOWN_NAME)?.and_then(|text| {
-            let lowered = text.trim().to_ascii_lowercase();
-            match lowered.as_str() {
-                "collapsedelimiters" => Some(NameKey::CollapseDelimiters),
-                "includedelimiters" => Some(NameKey::IncludeDelimiters),
-                _ => None,
-            }
-        }),
+        value_to_scalar_string(value, BUILTIN_NAME, &SPLIT_ERROR_UNKNOWN_NAME)?
+            .as_deref()
+            .and_then(SplitOption::parse),
     )
 }
 
