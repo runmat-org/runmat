@@ -57,7 +57,14 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    let mut contract = CallContract::fixed(vec![output]);
+    let mut contract = if entry.identity.name == "enumeration" {
+        let mut members = ValueFact::unknown(DynamicReason::RuntimeValue);
+        members.shape = output.shape.clone();
+        members.invalidation = output.invalidation.clone();
+        CallContract::fixed(vec![members, output])
+    } else {
+        CallContract::fixed(vec![output])
+    };
 
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();

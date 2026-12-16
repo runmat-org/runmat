@@ -51,22 +51,29 @@ pub const SUPERCLASSES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry 
 
 macro_rules! member_query {
     ($entry:ident, $name:literal, $code:literal, $summary:literal, $signature:literal, $example:literal) => {
+        member_query!($entry, $name, $code, $summary, $signature, $example,
+            Fixed, "one output", "Inherited members",
+            "The result includes inherited public names. An override appears once. Pass an object or the name of a loaded class.");
+    };
+    ($entry:ident, $name:literal, $code:literal, $summary:literal, $signature:literal, $example:literal,
+     $mode:ident, $maximum:literal, $heading:literal, $details:literal $(, $first:expr)?) => {
         pub const $entry: BuiltinCatalogEntry = BuiltinCatalogEntry {
             identity: BuiltinCatalogIdentity { name: $name },
             descriptor: &BuiltinDescriptor {
                 signatures: &[BuiltinSignatureDescriptor {
                     label: $signature,
                     inputs: &contract::SUPERCLASSES_INPUTS,
-                    outputs: &[BuiltinParamDescriptor {
+                    outputs: &[$($first,)? BuiltinParamDescriptor {
                         description: "Cell column of names as character vectors.",
                         ..contract::SUPERCLASSES_OUTPUT[0]
                     }],
                 }],
+                output_mode: BuiltinOutputMode::$mode,
                 errors: &[
                     BuiltinErrorDescriptor {
                         code: concat!("RM.", $code, ".TOO_MANY_OUTPUTS"),
                         identifier: Some(concat!("RunMat:", $name, ":TooManyOutputs")),
-                        message: concat!($name, ": expected at most one output"),
+                        message: concat!($name, ": expected at most ", $maximum),
                         ..contract::SUPERCLASSES_ERROR_OUTPUTS
                     },
                     BuiltinErrorDescriptor {
@@ -91,8 +98,8 @@ macro_rules! member_query {
                 description: $summary,
                 keywords: &[$name, "classdef", "introspection"],
                 sections: &[BuiltinDocumentationSection {
-                    heading: "Inherited members",
-                    paragraphs: &["The result includes inherited public names. An override appears once. Pass an object or the name of a loaded class."],
+                    heading: $heading,
+                    paragraphs: &[$details],
                 }],
                 examples: &[BuiltinExample {
                     id: "names",
@@ -130,8 +137,36 @@ member_query!(
     "s = methods('MException');"
 );
 
+member_query!(
+    ENUMERATION_QUERY,
+    "enumeration",
+    "ENUMERATION",
+    "Return enumeration members and their names in declaration order.",
+    "[m,s] = enumeration(obj_or_class)",
+    "[m,s] = enumeration('matlab.unittest.Scope');",
+    ByRequestedOutputCount,
+    "two outputs",
+    "Member names",
+    "Pass an enumeration object or its class name. Each name in the second output identifies the member in the same row of the first output.",
+    BuiltinParamDescriptor {
+        name: "m",
+        description: "Column of enumeration members.",
+        ..contract::SUPERCLASSES_OUTPUT[0]
+    }
+);
+
+pub const ENUMERATION_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    contract: BuiltinContractDeclaration {
+        purity: BuiltinPurity::Impure,
+        effects: &[runmat_types::EffectKind::UserInterface, runmat_types::EffectKind::MayThrow],
+        ..ENUMERATION_QUERY.contract
+    },
+    ..ENUMERATION_QUERY
+};
+
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &SUPERCLASSES_CATALOG_ENTRY,
     &PROPERTIES_CATALOG_ENTRY,
     &METHODS_CATALOG_ENTRY,
+    &ENUMERATION_CATALOG_ENTRY,
 ];
