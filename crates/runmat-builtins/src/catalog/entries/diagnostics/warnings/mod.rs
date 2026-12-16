@@ -13,8 +13,11 @@ pub use contract::{
 use crate::*;
 use runmat_types::{EffectKind, ExecutionStackRequirement};
 
-pub(crate) const ENTRIES: &[&BuiltinCatalogEntry] =
-    &[&WARNING_CATALOG_ENTRY, &LASTWARN_CATALOG_ENTRY];
+pub(crate) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &WARNING_CATALOG_ENTRY,
+    &LASTWARN_CATALOG_ENTRY,
+    &LASTERR_CATALOG_ENTRY,
+];
 
 pub const WARNING_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
@@ -97,4 +100,24 @@ const LASTWARN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_capabilities: &[],
     suppress_auto_output: false,
     ..WARNING_CATALOG_ENTRY
+};
+
+const LASTERR_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+ identity:BuiltinCatalogIdentity{name:"lasterr"},
+ descriptor:&contract::LASTERR_DESCRIPTOR,
+ documentation:BuiltinDocumentation{
+ title:Some("lasterr"),slug:Some("lasterr"),
+ summary:"Read or replace the last error message and identifier.",
+ description:"Use [message,id] = lasterr() to read the last error in the session. Supplying a new message and optional identifier replaces the stored pair and returns the previous values.",
+ keywords:&["lasterr","error"],related:&["error","MException"],
+ examples:&[BuiltinExample{
+ id:"replace",title:"Read the stored error",
+ program:"lasterr('sample','demo:sample'); [msg,id] = lasterr();",
+ verification:BuiltinExampleVerification::Assertions{source:"assert(strcmp(msg,'sample') && strcmp(id,'demo:sample'));"},
+ ..documentation::DOCUMENTATION.examples[0]
+ }],
+ links:&[],sections:&[],
+ ..LASTWARN_CATALOG_ENTRY.documentation
+ },
+ ..LASTWARN_CATALOG_ENTRY
 };

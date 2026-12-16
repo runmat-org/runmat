@@ -187,6 +187,12 @@ pub fn exception_from_error(error: impl Into<RuntimeErrorOwner>) -> runmat_value
     } else {
         error.context.call_stack.clone()
     };
+    if let Some(runtime) = crate::context::legacy::active() {
+        runtime
+            .state()
+            .last_error
+            .replace((message.clone(), identifier.clone()));
+    }
     runmat_value::MException::from_runtime_error(identifier, message, stack, original)
 }
 
@@ -210,6 +216,9 @@ pub fn record_selected_exception_frame(
             Ok(HostAllocationPolicy::Unbounded)
         )
     {
+        return;
+    }
+    if error.take_omitted_throw_frame() {
         return;
     }
     let context = &mut error.context;
@@ -480,11 +489,15 @@ mod tests {
             authored.identifier()
         );
         context.set_error_namespace("Acme");
-        let _scope = RuntimeContextGuard::enter(context);
+        let _scope = RuntimeContextGuard::enter(context.clone());
         let legacy = crate::build_runtime_error("legacy detail").build();
         let exception = exception_from_error(legacy);
         assert_eq!(exception.identifier, "Acme:error");
         assert_eq!(exception.message, "legacy detail");
+        assert_eq!(
+            *context.state().last_error.borrow(),
+            ("legacy detail".to_string(), "Acme:error".to_string())
+        );
     }
 
     #[test]

@@ -75,6 +75,7 @@ pub struct RuntimeContextState {
     /// outside the RefCell so cancellation/drop can release it during reads.
     pub(crate) session_global_mutation: crate::workspace::session::SessionMutationGate,
     pub(crate) warnings: RefCell<Vec<crate::warning_store::RuntimeWarning>>,
+    pub(crate) last_error: RefCell<(String, String)>,
     pub(crate) warning_policy: RefCell<crate::warnings::WarningPolicy>,
     pub(crate) timing: RefCell<super::timing::TimingSessionState>,
     pub(crate) profiler: RefCell<super::profiler::ProfilerSessionState>,
@@ -159,6 +160,7 @@ impl RuntimeContextState {
             ),
             session_global_mutation: crate::workspace::session::SessionMutationGate::default(),
             warnings: RefCell::new(Vec::new()),
+            last_error: RefCell::default(),
             warning_policy: RefCell::new(crate::warnings::WarningPolicy::default()),
             timing: RefCell::new(super::timing::TimingSessionState::default()),
             profiler: RefCell::new(super::profiler::ProfilerSessionState::default()),

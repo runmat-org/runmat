@@ -258,3 +258,68 @@ fn infer_throw(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInfere
     };
     finish_fixed_outputs(entry, request, Vec::new(), diagnostics)
 }
+
+pub(super) const CALLER_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {
+        name: "MException.throwAsCaller",
+    },
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("MException.throwAsCaller"),
+        summary: "Raise an exception at the caller's location.",
+        description:
+            "Call `throwAsCaller(e)` to omit the function raising the exception from its stack.",
+        status: Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    descriptor: &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "throwAsCaller(exception)",
+            inputs: &[EXCEPTION],
+            outputs: &[],
+        }],
+        ..MEXCEPTION_THROW_DESCRIPTOR
+    },
+    ..THROW_ENTRY
+};
+
+pub(super) const REPORT_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {name:"MException.getReport"},
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title:Some("MException.getReport"),
+        summary:"Format a caught exception as text.",
+        description:"Use `getReport(e, 'basic')` for the message or `getReport(e, 'extended')` for stack frames and causes. The text renderer accepts the Hyperlinks option and emits plain text.",
+        status:Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    descriptor: &BuiltinDescriptor {
+        signatures:&[BuiltinSignatureDescriptor {
+            label:"report = getReport(exception, ...)",
+            inputs:&[EXCEPTION,BuiltinParamDescriptor {name:"options",description:"Report style and optional Hyperlinks setting.",..REPLACEMENTS}],
+            outputs:&[BuiltinParamDescriptor {name:"report",ty:BuiltinParamType::Any,description:"Character row containing the report.",..MESSAGE}],
+        }],
+        errors:&[],
+        ..MEXCEPTION_THROW_DESCRIPTOR
+    },
+    contract:BuiltinContractDeclaration {
+        inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_report)),
+        ..THROW_ENTRY.contract
+    },
+    suppress_auto_output:false,
+    ..THROW_ENTRY
+};
+
+fn infer_report(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut output = ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue);
+    output.kind = ValueKindFact::Character;
+    let diagnostics = if matches!(request.arguments.len(), 1..=4) {
+        vec![]
+    } else {
+        vec![InferenceDiagnostic::error(
+            "RM-CATALOG-GETREPORT-ARGS",
+            "Expected an exception and optional report settings.",
+        )]
+    };
+    finish_fixed_outputs(entry, request, vec![output], diagnostics)
+}

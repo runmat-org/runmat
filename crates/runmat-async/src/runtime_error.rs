@@ -218,6 +218,7 @@ pub struct RuntimeError {
     debugger_stop_seen: bool,
     // A language rethrow keeps the original exception's trace while it
     // unwinds the current execution. It is not new transport metadata.
+    omit_throw_frame: bool,
     preserve_exception_stack: bool,
     // Language-level causes belong to the exception value layer. Keep their
     // shared owner apart from miette/std::error provider sources.
@@ -301,6 +302,7 @@ impl RuntimeError {
                 gpu_gather_retry: original.gpu_gather_retry,
                 failure_origin: original.failure_origin,
                 debugger_stop_seen: false,
+                omit_throw_frame: original.omit_throw_frame,
                 preserve_exception_stack: original.preserve_exception_stack,
                 authored_exception_causes: original.authored_exception_causes.clone(),
                 // The source retains the original charge. These copied
@@ -320,6 +322,7 @@ impl RuntimeError {
             gpu_gather_retry: GpuGatherRetry::Legacy,
             failure_origin: RuntimeFailureOrigin::Unclassified,
             debugger_stop_seen: false,
+            omit_throw_frame: false,
             preserve_exception_stack: false,
             authored_exception_causes: None,
             retained_diagnostic_allocation: None,
@@ -349,6 +352,15 @@ impl RuntimeError {
 
     pub fn note_debugger_stop(&mut self) {
         self.debugger_stop_seen = true;
+    }
+
+    pub fn omit_throw_frame(mut self) -> Self {
+        self.omit_throw_frame = true;
+        self
+    }
+
+    pub fn take_omitted_throw_frame(&mut self) -> bool {
+        std::mem::take(&mut self.omit_throw_frame)
     }
 
     pub fn preserve_exception_stack(mut self) -> Self {
