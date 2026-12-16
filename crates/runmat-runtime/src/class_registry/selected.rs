@@ -141,6 +141,7 @@ impl SelectedReceiverView {
         match access {
             MemberAccess::Public => true,
             MemberAccess::Private => caller == Some(owner),
+            MemberAccess::Immutable => false,
             MemberAccess::Protected => {
                 caller.is_some_and(|class| self.class_is_or_subclass(class, owner))
             }
@@ -737,6 +738,7 @@ transient_default: if property.display.is_some_and(|d| d.is_transient) { propert
         match access {
             MemberAccess::Public => true,
             MemberAccess::Private => caller == Some(owner),
+            MemberAccess::Immutable => false,
             MemberAccess::Protected => {
                 caller.is_some_and(|class| self.class_is_or_subclass(class, owner))
             }

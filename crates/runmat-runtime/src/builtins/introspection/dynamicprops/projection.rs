@@ -13,6 +13,7 @@ fn access_name(access: MemberAccess) -> &'static str {
     match access {
         MemberAccess::Public => "public",
         MemberAccess::Private => "private",
+        MemberAccess::Immutable => "immutable",
         MemberAccess::Protected => "protected",
     }
 }

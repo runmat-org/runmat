@@ -61,6 +61,7 @@ pub(super) fn access_permitted(
     match access {
         runmat_types::MemberAccess::Public => true,
         runmat_types::MemberAccess::Private => caller.class().as_ref() == Some(owner),
+        runmat_types::MemberAccess::Immutable => false,
         runmat_types::MemberAccess::Protected => caller.class().is_some_and(|caller_class| {
             crate::class_registry::is_class_or_subclass(&caller_class, owner)
         }),

@@ -13,6 +13,7 @@ enum Store {
 fn admit(
     context: Option<&crate::context::RuntimeContext>,
     obj: &ObjectInstance,
+    handle: Option<&HandleRef>,
     field: &str,
     caller: MemberCaller<'_>,
 ) -> Result<Store, RuntimeError> {
@@ -60,6 +61,28 @@ fn admit(
                 IDENT_PROPERTY_READ_ONLY,
                 &format!("Property '{field}' is constant"),
             ));
+        }
+        if property.set_access == runmat_types::MemberAccess::Immutable {
+            let access = caller.protocol_access();
+            let in_constructor = match &access.selected_active_owner {
+                Some(method) => method.declaring_class == owner
+                    && method.role == runmat_types::ClassMethodRole::Constructor,
+                None => access.active_method.as_ref().is_some_and(|method| {
+                    method.declaring_class == owner
+                        && Some(method.method.0.as_str()) == owner.display_name().rsplit('.').next()
+                }),
+            };
+            let same_target = handle.is_none_or(|target| {
+                matches!(context.and_then(|ctx| ctx.captured_constructor_receiver()),
+                    Some(Value::HandleObject(receiver)) if receiver == target)
+            });
+            if !in_constructor || !same_target {
+                return Err(mex(
+                    IDENT_PROPERTY_READ_ONLY,
+                    &format!("Property '{field}' can only be set by its constructor"),
+                ));
+            }
+            return Ok(Store::Stored);
         }
         let permitted = match &selected {
             Some(projection) => projection.receiver_member_accessible(
@@ -140,7 +163,7 @@ pub(super) async fn store_value(
     caller: MemberCaller<'_>,
     on_write: &mut impl FnMut(&Value, &Value),
 ) -> Result<RootedValue, RuntimeError> {
-    match admit(context, &obj, &field, caller)? {
+    match admit(context, &obj, None, &field, caller)? {
         Store::Setter => {
             let outputs = match context {
                 Some(context) => {
@@ -279,7 +302,7 @@ pub(super) async fn store_handle(
         return Ok(receiver);
     }
     let action = runmat_gc::gc_with_value(&handle.target, |target| {
-        admit(context, target_object(&handle, target)?, &field, caller)
+        admit(context, target_object(&handle, target)?, Some(&handle), &field, caller)
     })
     .map_err(|_| invalid_handle())??;
     match action {
@@ -350,7 +373,7 @@ pub(super) async fn store_handle(
                 fence.check()?;
                 selected
                     .publish(replacement, |live| {
-                        if !matches!(admit(context, live, &field, caller)?, Store::Stored) {
+                        if !matches!(admit(context, live, Some(&handle), &field, caller)?, Store::Stored) {
                             return Err(mex(
                                 "RunMat:PropertyChanged",
                                 "Property changed before assignment",
@@ -385,7 +408,7 @@ pub(super) async fn store_handle(
             )?;
             selected
                 .publish_object(replacement, |live| {
-                    if !matches!(admit(context, live, &field, caller)?, Store::Stored) {
+                    if !matches!(admit(context, live, Some(&handle), &field, caller)?, Store::Stored) {
                         return Err(mex(
                             "RunMat:PropertyChanged",
                             "Property changed before assignment",

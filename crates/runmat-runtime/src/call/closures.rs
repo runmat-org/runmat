@@ -56,6 +56,7 @@ pub fn method_access_permitted(
         MemberAccess::Private => {
             caller_class_for_function(caller_function_name).as_ref() == Some(owner)
         }
+        MemberAccess::Immutable => false,
         MemberAccess::Protected => {
             caller_class_for_function(caller_function_name).is_some_and(|caller_class| {
                 crate::class_registry::is_class_or_subclass(&caller_class, owner)
@@ -72,6 +73,7 @@ pub fn method_access_permitted_for_class(
     match access {
         MemberAccess::Public => true,
         MemberAccess::Private => caller_class == Some(owner),
+        MemberAccess::Immutable => false,
         MemberAccess::Protected => caller_class
             .is_some_and(|caller| crate::class_registry::is_class_or_subclass(caller, owner)),
     }

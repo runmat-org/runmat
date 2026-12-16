@@ -4697,8 +4697,11 @@ fn property_attributes(
                     "SetAccess requires value in class '{class_name}' properties block",
                 ))
             })?;
-            let access = parse_member_access_value(class_name, "properties", raw)?;
-            result.set_access = access;
+            result.set_access = if raw.trim().trim_matches('\'').eq_ignore_ascii_case("immutable") {
+                MemberAccess::Immutable
+            } else {
+                parse_member_access_value(class_name, "properties", raw)?
+            };
         }
     }
     if has_static && has_dependent {

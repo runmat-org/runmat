@@ -160,6 +160,7 @@ pub(super) fn access_value(access: &MemberAccess) -> Value {
     let text = match access {
         MemberAccess::Public => "public",
         MemberAccess::Private => "private",
+        MemberAccess::Immutable => "immutable",
         MemberAccess::Protected => "protected",
     };
     Value::string(text.to_string())
@@ -439,6 +440,7 @@ pub(crate) fn dynamic_property_assignment_access(
     Some(match def.set_access {
         MemberAccess::Public => true,
         MemberAccess::Private => caller == Some(def.defining_class.as_identity()),
+        MemberAccess::Immutable => false,
         MemberAccess::Protected => caller.is_some_and(|caller| {
             crate::class_registry::is_class_or_subclass(caller, def.defining_class.as_identity())
         }),
