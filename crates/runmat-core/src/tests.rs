@@ -4898,6 +4898,9 @@ end
     for (name, base) in [
         ("Reading", "double"),
         ("Tiny", "int8"),
+        ("ByteValue", "uint8"),
+        ("LargeCount", "uint64"),
+        ("Reading32", "single"),
         ("Counted", "int32"),
         ("Flag", "logical"),
     ] {
@@ -4922,7 +4925,7 @@ end
     }
     std::fs::write(
         tmp.path().join("main.m"),
-        "assert(double(Tiny(140))==127); assert(double(Counted(-1.6))==-2); flag=Flag(4); other=flag; other.tag=5; assert(logical(flag) && logical(other) && flag.tag==0 && other.tag==5); r=Reading(3); copy=r; copy.tag=9; assert(strcmp(class(r),'Reading')); assert(double(r)==3 && double(copy)==3 && r.tag==0 && copy.tag==9);\nb = B(1); cls = class(b); isaA = isa(b,'A'); b2 = b; b = b.setX(9); y = b2.x;",
+        "assert(uint8(ByteValue(300))==255); assert(single(Reading32(single(1.5)))==single(1.5)); n=intmax('uint64')-uint64(1); assert(uint64(LargeCount(n))==n); assert(double(Tiny(140))==127); assert(double(Counted(-1.6))==-2); flag=Flag(4); other=flag; other.tag=5; assert(logical(flag) && logical(other) && flag.tag==0 && other.tag==5); r=Reading(3); copy=r; copy.tag=9; assert(strcmp(class(r),'Reading')); assert(double(r)==3 && double(copy)==3 && r.tag==0 && copy.tag==9);\nb = B(1); cls = class(b); isaA = isa(b,'A'); b2 = b; b = b.setX(9); y = b2.x;",
     )
     .expect("write script source");
 

@@ -1130,35 +1130,46 @@ pub async fn call_super_constructor(
         }
     }
     let base_name = super_class_identity.display_name();
-    if matches!(base_name, "double" | "int8" | "int32" | "logical")
+    if runmat_types::standard::NUMERIC_AND_LOGICAL_CLASSES
+        .iter()
+        .any(|&class| super_class_identity.is(class))
         && crate::class_registry::is_class_or_subclass(&class_identity, &super_class_identity)
     {
         use crate::builtins::common::integer_conversion::{IntegerClass, IntegerClassExt};
-        let value = match args.as_slice() {
-            [Value::Num(x)] => *x,
-            [Value::Int(x)] => x.to_f64(),
-            [Value::Bool(x)] => f64::from(*x),
-            _ => {
-                return Err(build_runtime_error(
-                    "The numeric superclass constructor requires one real scalar",
-                )
+        use runmat_value::NumericScalar;
+        let scalar = match args.as_slice() {
+            [Value::Num(x)] => Some(NumericScalar::F64(*x)),
+            [Value::Int(x)] => Some(NumericScalar::from(x.clone())),
+            [Value::Bool(x)] => Some(NumericScalar::F64(f64::from(*x))),
+            [Value::Tensor(t)] if t.len() == 1 => t.numeric_value_at(0),
+            _ => None,
+        }
+        .ok_or_else(|| {
+            build_runtime_error("The numeric superclass constructor requires one real scalar")
                 .with_identifier("RunMat:InvalidSuperConstructorInput")
-                .build())
+                .build()
+        })?;
+        // Keep integer inputs exact, including values beyond flintmax.
+        let value = if let Some(class) = IntegerClass::from_class_name(base_name) {
+            match scalar.into_int_value() {
+                Some(x) => class.cast_int(&x),
+                None => class.cast_scalar(scalar.materialize_f64()),
             }
-        };
-        // All supported base values fit exactly in the scalar payload.
-        let value = match base_name {
-            "int8" => IntegerClass::Int8.cast_scalar(value).to_f64(),
-            "int32" => IntegerClass::Int32.cast_scalar(value).to_f64(),
-            "logical" if value.is_nan() => {
+            .into()
+        } else if base_name == "single" {
+            NumericScalar::F32(crate::builtins::math::elementwise::floating_conversions::single::numeric_scalar_to_f32(scalar))
+        } else if base_name == "logical" {
+            let x = scalar.materialize_f64();
+            if x.is_nan() {
                 return Err(runtime_descriptor_error_with_detail(
                     "logical",
                     &runmat_builtins::LOGICAL_ERROR_CONVERSION_NOT_POSSIBLE,
                     "NaN",
-                ))
+                ));
             }
-            "logical" => f64::from(value != 0.0),
-            _ => value,
+            NumericScalar::F64(f64::from(x != 0.0))
+        } else {
+            NumericScalar::F64(scalar.materialize_f64())
         };
         let mut receiver = create_class_object_by_identity(class_identity).await?;
         if let Value::Object(obj) = &mut receiver {

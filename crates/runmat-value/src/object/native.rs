@@ -117,7 +117,7 @@ impl<T> Backing for SharedNativeState<T> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum NativeObjectPayload {
-    NumericBase(f64),
+    NumericBase(crate::NumericScalar),
     ContainersMap(SharedNativeState<ContainersMapStorage>),
     ForeignHostControl(ForeignRef),
     DatasetAuthority(ForeignRef),
@@ -633,7 +633,7 @@ impl ObjectInstance {
 
     /// The scalar occupies the existing payload slot. Only a newly allocated
     /// receiver may acquire a base value, before any alias is published.
-    pub fn try_initialize_numeric_base(&mut self, value: f64) -> bool {
+    pub fn try_initialize_numeric_base(&mut self, value: crate::NumericScalar) -> bool {
         let Some(payload) = self.generation_mut_unique() else {
             return false;
         };
@@ -644,7 +644,7 @@ impl ObjectInstance {
         true
     }
 
-    pub fn numeric_base(&self) -> Option<f64> {
+    pub fn numeric_base(&self) -> Option<crate::NumericScalar> {
         match self.generation().native_payload.as_ref()? {
             NativeObjectPayload::NumericBase(value) => Some(*value),
             _ => None,

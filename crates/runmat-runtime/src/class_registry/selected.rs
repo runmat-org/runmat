@@ -20,7 +20,7 @@ pub(crate) fn compatible_payload(
     object: &runmat_value::ObjectInstance,
     declarations: &runmat_value::SelectedReceiverDeclarations,
 ) -> bool {
-    use runmat_types::standard::{DOUBLE, INT32, INT8, LOGICAL};
+    use runmat_types::standard::NUMERIC_AND_LOGICAL_CLASSES;
     !object.has_native_payload()
         || (!declarations.is_handle_class()
             && object.numeric_base().is_some()
@@ -29,7 +29,7 @@ pub(crate) fn compatible_payload(
                     .direct_superclasses
                     .iter()
                     .any(|parent| {
-                        [DOUBLE, INT8, INT32, LOGICAL]
+                        NUMERIC_AND_LOGICAL_CLASSES
                             .iter()
                             .any(|&base| parent.is(base))
                     })
