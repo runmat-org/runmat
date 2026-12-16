@@ -90,9 +90,10 @@ pub(super) fn evaluate(
                 realized_rows.iter().flat_map(|row| row.iter()),
             )
             .map_err(|error| NativeExecutorError::from(error.into_runtime_error()))?;
+            let runtime = state.runtime.clone();
             let future = async move {
                 let _input_roots = input_roots;
-                runmat_runtime::create_matrix_from_values(&realized_rows)
+                runmat_runtime::create_matrix_from_values_in_context(Some(&runtime), &realized_rows)
                     .await
                     .map_err(NativeExecutorError::from)
             };

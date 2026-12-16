@@ -601,7 +601,7 @@ async fn dispatch_aggregate(
         } => {
             let rows = materialize_aggregate_rows(stack, sequence_register, row_lengths, elements)?;
             let _rows_roots = crate::call::root_values(rows.iter().flatten())?;
-            runmat_runtime::create_matrix_from_values(&rows)
+            runmat_runtime::create_matrix_from_values_in_context(Some(&context.runtime), &rows)
                 .await
                 .map_err(|error| {
                     arrays::qualify_matrix_construction_shape(error, source_ref, invocation_arity)

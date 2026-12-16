@@ -27,7 +27,12 @@ pub(super) fn evaluate(
     let scalar = matches!(operator, MirShortCircuitOp::And | MirShortCircuitOp::Or);
     if next_step == 0 {
         state.enter_contextual_step(region, 0)?;
-        let truth = logical_truth(state, left, scalar, call_suspension::ShortCircuitTruthStage::Left)?;
+        let truth = logical_truth(
+            state,
+            left,
+            scalar,
+            call_suspension::ShortCircuitTruthStage::Left,
+        )?;
         state.finish_contextual_step(region, 0, 1)?;
         let skipped = match operator {
             MirShortCircuitOp::And | MirShortCircuitOp::ConditionalAnd => !truth,

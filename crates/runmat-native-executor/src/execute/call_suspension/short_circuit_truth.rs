@@ -81,9 +81,20 @@ pub(in crate::execute) fn begin_short_circuit_truth(
     };
     let future = super::admit_completion_with(state, move || async move {
         let truth = if scalar {
-            runtime.scope(runmat_runtime::condition::logical_truth_from_value(value.value(), label)).await?
+            runtime
+                .scope(runmat_runtime::condition::logical_truth_from_value(
+                    value.value(),
+                    label,
+                ))
+                .await?
         } else {
-            runtime.scope(runmat_runtime::condition::control_flow_truth_from_value(&runtime, value.value(), label)).await?
+            runtime
+                .scope(runmat_runtime::condition::control_flow_truth_from_value(
+                    &runtime,
+                    value.value(),
+                    label,
+                ))
+                .await?
         };
         Ok(CallCompletion::ShortCircuitTruth(ShortCircuitTruthReady {
             stage,
