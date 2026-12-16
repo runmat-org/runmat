@@ -2322,7 +2322,13 @@ impl Compiler {
                         )
                         .with_identifier(IDENT_MIR_METHOD_CALL_CALLEE_INVALID));
                 }
-                MirCallee::Static(_) => return self.compile_mir_method_call(call, has_expansion, ResolvedCallOutputCount::Fixed(output_count)),
+                MirCallee::Static(_) => {
+                    return self.compile_mir_method_call(
+                        call,
+                        has_expansion,
+                        ResolvedCallOutputCount::Fixed(output_count),
+                    )
+                }
             }
         }
         if let Some(name) = call.workspace_first_name.as_ref() {
@@ -3831,7 +3837,9 @@ impl Compiler {
                         )
                         .with_identifier(IDENT_MIR_METHOD_CALL_CALLEE_INVALID));
                 }
-                MirCallee::Static(_) => return self.compile_mir_method_call(call, has_expansion, requested_outputs),
+                MirCallee::Static(_) => {
+                    return self.compile_mir_method_call(call, has_expansion, requested_outputs)
+                }
             }
         }
         if let Some(name) = call.workspace_first_name.as_ref() {
@@ -4465,9 +4473,15 @@ impl Compiler {
             ResolvedCallOutputCount::Fixed(count) => count,
             ResolvedCallOutputCount::FromSlot(out_count_slot) => {
                 let (specs, _) = self.mir_call_arg_specs(&call.args)?;
-                self.emit_call(Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot {
-                    identity, fallback_policy, specs, out_count_slot,
-                },call);
+                self.emit_call(
+                    Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot {
+                        identity,
+                        fallback_policy,
+                        specs,
+                        out_count_slot,
+                    },
+                    call,
+                );
                 return Ok(());
             }
         };

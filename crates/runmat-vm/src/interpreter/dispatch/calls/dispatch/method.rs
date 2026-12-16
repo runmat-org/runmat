@@ -41,11 +41,22 @@ pub(super) async fn dispatch(
             fallback_policy,
             specs,
             out_count,
-        } | Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot {
-            identity, fallback_policy, specs, out_count_slot: out_count,
+        }
+        | Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot {
+            identity,
+            fallback_policy,
+            specs,
+            out_count_slot: out_count,
         } => {
-            let dynamic = matches!(instr, Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot { .. });
-            let requested_outputs = if dynamic {requested_outputs_from_slot(vars,*out_count)?} else {*out_count};
+            let dynamic = matches!(
+                instr,
+                Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot { .. }
+            );
+            let requested_outputs = if dynamic {
+                requested_outputs_from_slot(vars, *out_count)?
+            } else {
+                *out_count
+            };
             let handling = handle_method_or_member_index_expand_multi_call(
                 stack,
                 sequence_register,
@@ -61,7 +72,7 @@ pub(super) async fn dispatch(
             .await?;
             if let Some(sequence) = handling {
                 if dynamic {
-                    sequence_register.stage_rooted_call_output_sequence(stack,sequence)?;
+                    sequence_register.stage_rooted_call_output_sequence(stack, sequence)?;
                 } else {
                     calls::publish_rooted_fixed_outputs(stack, sequence, requested_outputs)?;
                 }

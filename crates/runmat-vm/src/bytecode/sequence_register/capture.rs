@@ -135,7 +135,7 @@ fn captured_argument_specs(instruction: &Instr) -> Option<&[ArgumentSpec]> {
         | Instr::CallSuperConstructorExpandMultiOutput { specs, .. }
         | Instr::CallSuperMethodExpandMultiOutput { specs, .. }
         | Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot { specs, .. }
-            | Instr::CallMethodOrMemberIndexExpandMultiOutput { specs, .. }
+        | Instr::CallMethodOrMemberIndexExpandMultiOutput { specs, .. }
         | Instr::ScheduleFeval { args: specs, .. }
         | Instr::SubmitBatch { args: specs }
         | Instr::SubmitJob { args: specs }

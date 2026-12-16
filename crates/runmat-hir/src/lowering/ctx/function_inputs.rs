@@ -165,6 +165,13 @@ pub(super) fn abstract_method_signature(
         Stmt::Assign(output, Expr::FuncCall(name, args, _), _, span) => {
             (name, args, vec![output.clone()], *span)
         }
+        Stmt::MultiAssign(targets, Expr::FuncCall(name, args, _), _, span) => {
+            let outputs = targets.iter().map(|target| match target {
+                runmat_parser::MultiAssignTarget::LValue(runmat_parser::LValue::Var(output)) => Some(output.clone()),
+                _ => None,
+            }).collect::<Option<Vec<_>>>()?;
+            (name, args, outputs, *span)
+        }
         Stmt::ExprStmt(Expr::FuncCall(name, args, _), _, span) => (name, args, Vec::new(), *span),
         _ => return None,
     };

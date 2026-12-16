@@ -1413,7 +1413,8 @@ impl Instr {
                 let operands: usize = specs.iter().map(ArgumentSpec::stack_operand_count).sum();
                 effect(operands, *out_count)
             }
-            Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot { specs, .. } | Instr::CallFunctionExpandMultiOutputUsingOutputSlot { specs, .. }
+            Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot { specs, .. }
+            | Instr::CallFunctionExpandMultiOutputUsingOutputSlot { specs, .. }
             | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot { specs, .. }
             | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { specs, .. } => {
                 let operands: usize = specs.iter().map(ArgumentSpec::stack_operand_count).sum();
