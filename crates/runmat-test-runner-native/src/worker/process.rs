@@ -122,6 +122,10 @@ impl ProcessSession {
 impl WorkerBackend for ProcessBackend {
     type Session = ProcessSession;
 
+    fn owns_class_fixtures(&self) -> bool {
+        true
+    }
+
     fn capabilities(&self) -> BackendCapabilities {
         self.capabilities.clone()
     }

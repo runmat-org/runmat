@@ -11,6 +11,10 @@ pub type BackendFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, BackendErr
 pub trait WorkerBackend {
     type Session: Clone + std::fmt::Debug + Eq;
 
+    /// A single worker owns setup, all selected methods and teardown.
+    fn owns_class_fixtures(&self) -> bool {
+        false
+    }
     fn capabilities(&self) -> BackendCapabilities;
     fn spawn<'a>(&'a self, request: SpawnRequest) -> BackendFuture<'a, Self::Session>;
     fn execute<'a>(
