@@ -614,6 +614,12 @@ jobs:
           cmp openapi/runmat-public.yaml crates/runmat-server-client/openapi/runmat-public.yaml
           cargo package -p runmat-server-client --allow-dirty --list | tee /tmp/runmat-server-client-package.txt
           grep -Fx 'openapi/runmat-public.yaml' /tmp/runmat-server-client-package.txt
+          python3 scripts/distribution/sync-analysis-crate-docs.py --check
+          cargo package -p runmat-analysis-core --allow-dirty --list | tee /tmp/runmat-analysis-core-package.txt
+          grep -Fx 'simulation/ledger.json' /tmp/runmat-analysis-core-package.txt
+          cargo package -p runmat-analysis-language --allow-dirty --list | tee /tmp/runmat-analysis-language-package.txt
+          grep -Fx 'simulation/ledger.json' /tmp/runmat-analysis-language-package.txt
+          grep -Fx 'simulation/index.md' /tmp/runmat-analysis-language-package.txt
           cargo package -p runmat-clarabel --allow-dirty --list | tee /tmp/runmat-clarabel-package.txt
           grep -Fx 'LICENSE.md' /tmp/runmat-clarabel-package.txt
           grep -Fx 'UPSTREAM.md' /tmp/runmat-clarabel-package.txt
