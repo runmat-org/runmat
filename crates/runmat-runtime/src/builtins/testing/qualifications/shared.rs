@@ -9,7 +9,15 @@ use crate::{build_runtime_error, BuiltinResult};
 pub enum BinaryPredicate {
     Equal,
     NotEqual,
-    NumElements, Length, InstanceOf, Substring, Matches, GreaterThanOrEqual, LessThanOrEqual, WarningFree, ReturnsTrue,
+    NumElements,
+    Length,
+    InstanceOf,
+    Substring,
+    Matches,
+    GreaterThanOrEqual,
+    LessThanOrEqual,
+    WarningFree,
+    ReturnsTrue,
     Size,
     Class,
     Error,
@@ -96,32 +104,68 @@ pub async fn qualify_binary(
             let size = crate::builtins::common::shape::value_dimensions(&actual).await?;
             let count = if matches!(predicate, BinaryPredicate::NumElements) {
                 crate::builtins::common::shape::value_numel(&actual).await?
-            } else if size.contains(&0) { 0 } else { size.into_iter().max().unwrap_or(0) };
+            } else if size.contains(&0) {
+                0
+            } else {
+                size.into_iter().max().unwrap_or(0)
+            };
             numeric_scalar(&expected) == Some(count as f64)
         }
-        BinaryPredicate::InstanceOf => crate::builtins::common::validation::value_text_scalar_string(&expected)
-            .and_then(|name| runmat_types::ClassIdentity::new(name).ok())
-            .is_some_and(|name| crate::builtins::introspection::class_identity::value_is_instance_of(&actual, &name)),
+        BinaryPredicate::InstanceOf => {
+            crate::builtins::common::validation::value_text_scalar_string(&expected)
+                .and_then(|name| runmat_types::ClassIdentity::new(name).ok())
+                .is_some_and(|name| {
+                    crate::builtins::introspection::class_identity::value_is_instance_of(
+                        &actual, &name,
+                    )
+                })
+        }
         BinaryPredicate::Substring | BinaryPredicate::Matches => {
             use crate::builtins::common::validation::value_text_scalar_string;
-            match (value_text_scalar_string(&actual), value_text_scalar_string(&expected)) {
-                (Some(text),Some(pattern)) if matches!(predicate, BinaryPredicate::Matches) => {
-                    let re = fancy_regex::Regex::new(&pattern).map_err(|e| build_runtime_error(e.to_string()).with_builtin(builtin).build())?;
-                    re.is_match(&text).map_err(|e| build_runtime_error(e.to_string()).with_builtin(builtin).build())?
+            match (
+                value_text_scalar_string(&actual),
+                value_text_scalar_string(&expected),
+            ) {
+                (Some(text), Some(pattern)) if matches!(predicate, BinaryPredicate::Matches) => {
+                    let re = fancy_regex::Regex::new(&pattern).map_err(|e| {
+                        build_runtime_error(e.to_string())
+                            .with_builtin(builtin)
+                            .build()
+                    })?;
+                    re.is_match(&text).map_err(|e| {
+                        build_runtime_error(e.to_string())
+                            .with_builtin(builtin)
+                            .build()
+                    })?
                 }
-                (Some(text),Some(pattern)) => text.contains(&pattern),
+                (Some(text), Some(pattern)) => text.contains(&pattern),
                 _ => false,
             }
         }
         BinaryPredicate::GreaterThanOrEqual => compare_numeric(&actual, &expected, |a, b| a >= b),
         BinaryPredicate::LessThanOrEqual => compare_numeric(&actual, &expected, |a, b| a <= b),
-        BinaryPredicate::Error | BinaryPredicate::Warning | BinaryPredicate::WarningFree | BinaryPredicate::ReturnsTrue => {
-            let invalid = || build_runtime_error("Expected a function handle and, when required, a text identifier")
-                .with_builtin(builtin).with_identifier("RunMat:Testing:InvalidQualification").build();
-            if !actual.is_function_handle() {return Err(invalid());}
-            let identifier = if matches!(predicate, BinaryPredicate::Error | BinaryPredicate::Warning) {
-                crate::builtins::common::validation::value_text_scalar_string(&expected).ok_or_else(invalid)?
-            } else {String::new()};
+        BinaryPredicate::Error
+        | BinaryPredicate::Warning
+        | BinaryPredicate::WarningFree
+        | BinaryPredicate::ReturnsTrue => {
+            let invalid = || {
+                build_runtime_error(
+                    "Expected a function handle and, when required, a text identifier",
+                )
+                .with_builtin(builtin)
+                .with_identifier("RunMat:Testing:InvalidQualification")
+                .build()
+            };
+            if !actual.is_function_handle() {
+                return Err(invalid());
+            }
+            let identifier =
+                if matches!(predicate, BinaryPredicate::Error | BinaryPredicate::Warning) {
+                    crate::builtins::common::validation::value_text_scalar_string(&expected)
+                        .ok_or_else(invalid)?
+                } else {
+                    String::new()
+                };
             let runtime = crate::context::legacy::active();
             let target = crate::execution::RootedValue::new(actual.clone())
                 .map_err(|e| e.into_runtime_error())?;
@@ -131,7 +175,7 @@ pub async fn qualify_binary(
                 runtime.as_ref(),
                 target,
                 arguments,
-                usize::from(matches!(predicate,BinaryPredicate::ReturnsTrue)),
+                usize::from(matches!(predicate, BinaryPredicate::ReturnsTrue)),
                 None,
             ))
             .await;
@@ -150,8 +194,12 @@ pub async fn qualify_binary(
                 Ok(_) if matches!(predicate, BinaryPredicate::Warning) => {
                     crate::warning_store::observed_since(start, &identifier)
                 }
-                Ok(result) if matches!(predicate, BinaryPredicate::ReturnsTrue) => logical_scalar(result.try_into_single()?.value()) == Some(true),
-                Ok(_) if matches!(predicate, BinaryPredicate::WarningFree) => crate::warning_store::position() == start,
+                Ok(result) if matches!(predicate, BinaryPredicate::ReturnsTrue) => {
+                    logical_scalar(result.try_into_single()?.value()) == Some(true)
+                }
+                Ok(_) if matches!(predicate, BinaryPredicate::WarningFree) => {
+                    crate::warning_store::position() == start
+                }
                 Ok(_) => false,
             }
         }
