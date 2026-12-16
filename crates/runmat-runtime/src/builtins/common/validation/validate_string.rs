@@ -168,6 +168,10 @@ fn valid_values(value: &Value) -> BuiltinResult<(Vec<String>, bool)> {
     }
 }
 
+pub(super) fn quoted_choice(name: &str) -> String {
+    format!("'{}'", name.replace('\'', "''"))
+}
+
 /// The matched valid value: exact (ignoring case), the only partial match, or
 /// the shortest partial match when every partial match contains it.
 fn choose<'v>(text: &str, valid: &'v [String]) -> Result<&'v str, bool> {
@@ -238,13 +242,13 @@ pub(super) async fn evaluate(args: crate::call::BuiltinArguments) -> BuiltinResu
         ));
     };
     let shown = if matches!(input, Value::CharArray(_)) {
-        format!("'{text}'")
+        quoted_choice(&text)
     } else {
         text.clone()
     };
     let listed = valid
         .iter()
-        .map(|value| format!("'{value}'"))
+        .map(|name| quoted_choice(name))
         .collect::<Vec<_>>()
         .join(", ");
     match choose(&text, &valid) {
