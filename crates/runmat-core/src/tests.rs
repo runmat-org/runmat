@@ -18068,6 +18068,21 @@ fn overlapping_companion_fetch_next_compile_error_keeps_its_source() {
     );
     assert!(!temp.path().join("marker").exists());
 
+    std::fs::write(
+        temp.path().join("Broken.m"),
+        "classdef Broken\nmethods\nfunction y=bad(obj)\ny=;\nend\nend\nend",
+    )
+    .unwrap();
+    std::fs::write(temp.path().join("inspect.m"), "disp(methods('Broken'));").unwrap();
+    let Err(failure) = execute_path_request(&mut execution, "inspect.m") else {
+        panic!("malformed class metadata query ran");
+    };
+    let diagnostic = failure.to_string();
+    assert!(
+        diagnostic.contains("inspect.m -> ") && diagnostic.contains("Broken.m:4:"),
+        "{diagnostic}"
+    );
+
     let mut migration = RunMatSession::with_options(false, false).unwrap();
     let mut config = runmat_config::runtime::RunMatRuntimeConfig::default();
     config.language.defer_dependency_errors = true;

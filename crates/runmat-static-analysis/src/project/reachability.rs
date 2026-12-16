@@ -125,6 +125,7 @@ fn select_sources(
             Some(metadata.source) != call.source
         }));
         let name = match &call.callee {
+            HirCallableRef::Builtin(_) => call.queried_class.as_ref().map(ToString::to_string),
             HirCallableRef::Imported(path) => path.module.display_name(),
             HirCallableRef::Unresolved(name)
                 if matches!(call.syntax, CallSyntax::Plain | CallSyntax::Command) =>
