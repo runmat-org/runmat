@@ -4,6 +4,7 @@ mod acceleration;
 mod authority;
 mod boundary_balances;
 mod closed_reference;
+mod continuity_floor;
 mod kinematic;
 use super::qualification::fixture;
 mod linear_correction;

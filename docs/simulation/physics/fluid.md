@@ -42,6 +42,14 @@ acts on current velocity and pressure fluctuations;
 the pressure reference is retained separately, avoiding an absolute-pressure round trip. Acceptance
 checks momentum, continuity, constitutive flux and local/global physical balance.
 
+Continuity is checked cell by cell. Each cell's net face flux $|\sum_f q_f|$ is divided by
+$\max\left(\sum_f |q_f|,\ Q_{in} V_c / V\right)$, where $Q_{in}$ is the volume flux entering
+through the domain boundary, $V_c$ the cell volume and $V$ the domain volume. The largest ratio
+over all cells must meet the physical tolerance. A cell that carries flux is measured against its
+own flux. A near-stagnant cell, such as one in a closed manifold end, is measured against its
+volume share of the inflow: its own flux there is near round-off, and no solve could meet a
+relative tolerance against it. A domain without boundary inflow uses the cell's own flux alone.
+
 Reduced channel/correlation operators still used by coupled paths are separate from this
 canonical route. They do not establish 3D CFD, CHT or FSI qualification. Arbitrary turbulence,
 separation and boundary-layer accuracy require their own independent evidence and supported operators.
