@@ -371,10 +371,8 @@ pub(super) async fn dispatch(
                         .await?
                     })?;
                 }
-                base @ (Value::StringArray(_) | Value::CharArray(_) | Value::String(_))
-                    if delete || !matches!(base, Value::StringArray(_)) =>
-                {
-                    // Character assignment and text deletion use the runtime's
+                base @ (Value::StringArray(_) | Value::CharArray(_) | Value::String(_)) => {
+                    // Text assignment and deletion use the runtime's
                     // indexed-mutation owner.
                     let shape = runmat_runtime::indexing::value::shape_borrowed(&base)
                         .map(|shape| shape.as_slice().to_vec())
@@ -403,41 +401,6 @@ pub(super) async fn dispatch(
                             mutation,
                         )
                         .await?,
-                    )?;
-                }
-                Value::StringArray(sa) => {
-                    let selectors =
-                        runmat_runtime::indexing::selectors::build_slice_selectors_in_context(
-                            runtime,
-                            *dims,
-                            *colon_mask,
-                            *end_mask,
-                            numeric,
-                            &sa.shape,
-                        )
-                        .await
-                        .map_err(|e| map_slice_plan_error("slice assign", e))?;
-                    let plan = runmat_runtime::indexing::plan::build_index_plan_in_context(
-                        runtime, &selectors, *dims, &sa.shape,
-                    )
-                    .map_err(|e| map_slice_plan_error("slice assign", e))?;
-                    if plan.indices.is_empty() {
-                        idx_write_slice::validate_string_rhs_for_plan(
-                            &rhs,
-                            &plan.selection_lengths,
-                        )
-                        .map_err(|e| map_slice_plan_error("slice assign", e))?;
-                        stack.try_push(Value::StringArray(sa))?;
-                        return Ok(true);
-                    }
-                    stack.try_push(
-                        idx_write_slice::assign_string_with_plan_in_context(
-                            Some(runtime),
-                            sa,
-                            &plan,
-                            &rhs,
-                        )
-                        .map_err(|e| map_slice_plan_error("slice assign", e))?,
                     )?;
                 }
                 other => {

@@ -106,8 +106,13 @@ pub(super) async fn dispatch(
                 )?;
                 return Ok(true);
             }
-            if !delete && matches!(base, Value::CharArray(_) | Value::String(_)) {
-                // Character and string-scalar assignment grow through the
+            if !delete
+                && matches!(
+                    base,
+                    Value::CharArray(_) | Value::String(_) | Value::StringArray(_)
+                )
+            {
+                // Character and string assignment grow through the
                 // runtime's indexed-mutation owner.
                 let shape = index_value::shape_borrowed(&base)
                     .map(|shape| shape.as_slice().to_vec())
@@ -299,36 +304,6 @@ pub(super) async fn dispatch(
                         )
                         .await?,
                     )?;
-                }
-                Value::StringArray(sa) => {
-                    if delete {
-                        return Err(crate::interpreter::errors::mex(
-                            "UnsupportedSliceDeletion",
-                            "Slice deletion currently supports cell arrays only",
-                        ));
-                    }
-                    let selectors =
-                        runmat_runtime::context::host_allocation::initialize_host_array(
-                            Some(runtime),
-                            indices.len(),
-                            |ordinal| Ok(SliceSelector::Scalar(indices[ordinal])),
-                        )?;
-                    let plan = runmat_runtime::indexing::plan::build_index_plan_in_context(
-                        runtime,
-                        &selectors,
-                        indices.len(),
-                        &sa.shape,
-                    )?;
-                    if !plan.indices.is_empty() {
-                        stack.try_push(idx_write_slice::assign_string_with_plan_in_context(
-                            Some(runtime),
-                            sa,
-                            &plan,
-                            &rhs,
-                        )?)?;
-                    } else {
-                        stack.try_push(Value::StringArray(sa))?;
-                    }
                 }
                 Value::Cell(ca) => stack.try_push(
                     runmat_runtime::object::cell::assign_cell_paren_with_policy_in_context(

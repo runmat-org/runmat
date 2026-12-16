@@ -277,15 +277,27 @@ pub fn assign(
             &value.shape
         },
     )?;
+    use crate::indexing::write_slice::growth::Relocation;
+    let relocation = if target > value.data().len() {
+        Relocation::new(context, &value.shape, value.data().len(), &plan.base_shape)?
+    } else {
+        Relocation::Linear
+    };
+    let owner = Owner::new(context)?;
     construct(
         context,
         shape,
         count,
-        |index| match value.data().get(index) {
-            Some(text) => retain(text, context),
-            None => Ok(StringElement::Missing),
+        |_| Ok(StringElement::Missing),
+        |data| {
+            for (index, text) in value.data().iter().enumerate() {
+                if index % 4096 == 0 {
+                    owner.check()?;
+                }
+                data[relocation.position(index)] = retain(text, context)?;
+            }
+            scatter(context, data, plan, &view)
         },
-        |data| scatter(context, data, plan, &view),
     )
     .map(Value::StringArray)
 }
