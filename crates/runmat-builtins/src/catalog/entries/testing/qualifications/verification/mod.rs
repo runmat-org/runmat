@@ -205,3 +205,75 @@ pub const VERIFY_TRUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     inference::verify_true,
     BuiltinAsyncBehavior::MaySuspend,
 );
+
+pub const VERIFY_SIZE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "verifySize(testCase, actual, expected, diagnostic...)",
+        inputs: EQUAL_INPUTS,
+        outputs: EMPTY_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[RECEIVER_ERROR, VERIFICATION_ERROR],
+};
+pub const VERIFY_SIZE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
+    "matlab.unittest.TestCase.verifySize",
+    documentation::VERIFY_SIZE,
+    &VERIFY_SIZE_DESCRIPTOR,
+    inference::verify_equal,
+    BuiltinAsyncBehavior::MaySuspend,
+);
+
+pub const VERIFY_CLASS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "verifyClass(testCase, actual, expected, diagnostic...)",
+        inputs: EQUAL_INPUTS,
+        outputs: EMPTY_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[RECEIVER_ERROR, VERIFICATION_ERROR],
+};
+pub const VERIFY_CLASS_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
+    "matlab.unittest.TestCase.verifyClass",
+    documentation::VERIFY_CLASS,
+    &VERIFY_CLASS_DESCRIPTOR,
+    inference::verify_equal,
+    BuiltinAsyncBehavior::MaySuspend,
+);
+
+pub const VERIFY_ERROR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "verifyError(testCase, actual, expected, diagnostic...)",
+        inputs: EQUAL_INPUTS,
+        outputs: EMPTY_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[RECEIVER_ERROR, VERIFICATION_ERROR],
+};
+pub const VERIFY_ERROR_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
+    "matlab.unittest.TestCase.verifyError",
+    documentation::VERIFY_ERROR,
+    &VERIFY_ERROR_DESCRIPTOR,
+    inference::verify_equal,
+    BuiltinAsyncBehavior::MaySuspend,
+);
+
+pub const VERIFY_WARNING_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "verifyWarning(testCase, actual, expected, diagnostic...)",
+        inputs: EQUAL_INPUTS,
+        outputs: EMPTY_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[RECEIVER_ERROR, VERIFICATION_ERROR],
+};
+pub const VERIFY_WARNING_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
+    "matlab.unittest.TestCase.verifyWarning",
+    documentation::VERIFY_WARNING,
+    &VERIFY_WARNING_DESCRIPTOR,
+    inference::verify_equal,
+    BuiltinAsyncBehavior::MaySuspend,
+);

@@ -9,6 +9,10 @@ use crate::{build_runtime_error, BuiltinResult};
 pub enum BinaryPredicate {
     Equal,
     NotEqual,
+    Size,
+    Class,
+    Error,
+    Warning,
     GreaterThan,
     LessThan,
 }
@@ -58,6 +62,41 @@ pub async fn qualify_binary(
                 crate::testing::constraint_values_equal(&actual, &expected)
             };
             equal == matches!(predicate, BinaryPredicate::Equal)
+        }
+        BinaryPredicate::Size => {
+            let size = crate::builtins::common::shape::value_dimensions(&actual).await?;
+            match &expected {
+                Value::Tensor(dims) if dims.shape() == [1, size.len()] => {
+                    size.iter().enumerate().all(|(i, n)| dims.numeric_value_at(i)
+                        .is_some_and(|dim| dim.materialize_f64() == *n as f64))
+                }
+                _ => false,
+            }
+        }
+        BinaryPredicate::Class => {
+            crate::builtins::common::validation::value_text_scalar_string(&expected)
+                .is_some_and(|class| class == crate::builtins::introspection::class_identity::class_name_for_value(&actual))
+        }
+        BinaryPredicate::Error | BinaryPredicate::Warning => {
+            let identifier = crate::builtins::common::validation::value_text_scalar_string(&expected)
+                .filter(|_| actual.is_function_handle())
+                .ok_or_else(|| build_runtime_error("Expected a function handle and a text identifier")
+                    .with_builtin(builtin).with_identifier("RunMat:Testing:InvalidQualification").build())?;
+            let runtime = crate::context::legacy::active();
+            let target = crate::execution::RootedValue::new(actual.clone()).map_err(|e| e.into_runtime_error())?;
+            let arguments = crate::call::BuiltinArguments::from_borrowed(&[], runtime.as_ref())?;
+            let start = crate::warning_store::position();
+            let result = Box::pin(crate::call::feval::invoke_rooted_target(runtime.as_ref(), target, arguments, 0, None)).await;
+            match result {
+                Err(error) if runtime.as_ref().is_some_and(|rt| rt.is_cancelled()) => return Err(error),
+                Err(error) if matches!(predicate, BinaryPredicate::Error) => {
+                    mismatch = Some(format!("Received error {}", error.identifier().unwrap_or("<unidentified>")));
+                    error.identifier() == Some(identifier.as_str())
+                }
+                Err(error) => return Err(error),
+                Ok(_) if matches!(predicate, BinaryPredicate::Warning) => crate::warning_store::observed_since(start, &identifier),
+                Ok(_) => false,
+            }
         }
         BinaryPredicate::GreaterThan => compare_numeric(&actual, &expected, |a, b| a > b),
         BinaryPredicate::LessThan => compare_numeric(&actual, &expected, |a, b| a < b),
