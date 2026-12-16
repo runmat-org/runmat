@@ -13719,7 +13719,8 @@ fn short_circuit_logical_ops_use_semantic_vm() {
 #[test]
 fn metaclass_literal_uses_semantic_vm() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    let source = "c = ?handle;";
+    let source =
+        "c = ?handle; lookup = meta.class.fromName('handle'); assert(strcmp(lookup.Name,c.Name));";
     let prepared = session
         .compile_input(source)
         .expect("compile metaclass literal");
@@ -13756,7 +13757,7 @@ fn metaclass_literal_uses_semantic_vm() {
     // MATLAB answers an empty meta.class array for a name that is not a class.
     let outcome = execute_text_request(
         &mut session,
-        "u = ?NoSuchMetaClassLiteral; ue = isempty(u); uk = class(u); us = size(u);",
+        "u = ?NoSuchMetaClassLiteral; ue = isempty(u) && isempty(meta.class.fromName('NoSuchMetaClassLiteral')); uk = class(u); us = size(u);",
     )
     .expect("unknown class literal");
     assert!(outcome_has_named_upsert(
@@ -13800,7 +13801,7 @@ end
     std::fs::write(
         tmp.path().join("main.m"),
         concat!(
-            "s = MetaShape(); mc = metaclass(s);\n",
+            "byName = meta.class.fromName('MetaShape'); assert(strcmp(byName.SuperclassList.Name,'handle')); s = MetaShape(); mc = metaclass(s);\n",
             "p = mc.PropertyList; pk = class(p); np = numel(p);\n",
             "names = strjoin(sort({p.Name}), ',');\n",
             "w = p(strcmp({p.Name}, 'Width'));\n",

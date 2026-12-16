@@ -4147,7 +4147,11 @@ impl LoweringCtx {
                 if !method_like_syntax
                     && matches!(
                         id.0.as_str(),
-                        "methods" | "properties" | "superclasses" | "enumeration"
+                        "methods"
+                            | "properties"
+                            | "superclasses"
+                            | "enumeration"
+                            | "metaclass_literal"
                     ) =>
             {
                 match &arg.kind {
