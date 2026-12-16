@@ -14,6 +14,7 @@ use runmat_types::InteropManifest;
 #[derive(Clone)]
 pub struct SelectedUnitInteropReceipt {
     archive: Arc<[u8]>,
+    limits: ArchiveLimits,
     canonical_v3: Arc<[u8]>,
     source_owner: SelectedProgramSourceOwner,
     foreign_policy: ForeignPolicyRef,
@@ -123,10 +124,16 @@ impl SelectedUnitInteropReceipt {
         }
         Ok(Some(std::rc::Rc::new(Self {
             archive: Arc::from(archive.bytes),
+            limits,
             canonical_v3: Arc::clone(canonical_v3),
             source_owner: source_owner.clone(),
             foreign_policy,
         })))
+    }
+
+    /// Decode the immutable archive under the same bounds used at issuance.
+    pub fn read_bundle(&self) -> Result<ExecutionBundle, runmat_execution_artifact::ArtifactError> {
+        read_bundle(self.archive.as_ref(), self.limits)
     }
 
     pub fn archive(&self) -> &Arc<[u8]> {

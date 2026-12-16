@@ -60,7 +60,11 @@ pub(super) fn selected_unit_interop_receipt_with_parts(
     if &admitted.envelope().manifest.interop != expected_interop {
         return Err("selected V3 interop differs from its prepared foreign selection".into());
     }
-    let limits = ArchiveLimits::default();
+    // This local manifest embeds the already admitted executable verbatim.
+    // Charge its exact length separately from the metadata allowance. Keep
+    // object, aggregate and external archive limits unchanged.
+    let mut limits = ArchiveLimits::default();
+    limits.max_manifest_bytes += canonical_v3.len() as u64;
     let foreign_bytes = objects.iter().try_fold(0usize, |total, object| {
         object.validate().map_err(|error| error.to_string())?;
         total
