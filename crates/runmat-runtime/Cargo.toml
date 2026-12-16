@@ -198,7 +198,9 @@ web-sys = { version = "0.3", features = ["Blob", "Url", "XmlHttpRequest", "XmlHt
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 tokio = { version = "1.36", default-features = false, features = ["macros", "rt"] }
 wgpu = { workspace = true }
-runmat-accelerate = { workspace = true, features = ["wgpu"] }
+# Path-only: this dev-dependency depends on this crate, so cargo drops it from the
+# published package (a versioned edge would form a packaging cycle).
+runmat-accelerate = { path = "../runmat-accelerate", features = ["wgpu"] }
 
 [features]
 default = ["plot-core"]
@@ -272,7 +274,9 @@ wasm-bindgen-test = "0.3"
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 axum = "0.7"
 tokio = { version = "1.36", features = ["macros", "rt-multi-thread"] }
-runmat-accelerate = { workspace = true, features = ["wgpu"] }
+# Path-only: this dev-dependency depends on this crate, so cargo drops it from the
+# published package (a versioned edge would form a packaging cycle).
+runmat-accelerate = { path = "../runmat-accelerate", features = ["wgpu"] }
 wgpu = { workspace = true }
 
 [dependencies.serde_json]

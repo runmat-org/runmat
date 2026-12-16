@@ -61,7 +61,9 @@ naga = { version = "24.0.0", features = ["wgsl-in"], optional = true }
 
 [dev-dependencies]
 runmat-accelerate-api = { workspace = true, features = ["test-support"] }
-runmat-vm = { workspace = true }
+# Path-only: this dev-dependency depends on this crate, so cargo drops it from the
+# published package (a versioned edge would form a packaging cycle).
+runmat-vm = { path = "../runmat-vm" }
 runmat-parser = { workspace = true }
 runmat-hir = { workspace = true }
 runmat-mir = { workspace = true, features = ["compiler"] }

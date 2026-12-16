@@ -18,4 +18,6 @@ runmat-accelerate-api = { workspace = true }
 pollster = "0.3"
 
 [dev-dependencies]
-runmat-accelerate = { workspace = true, features = ["wgpu"] }
+# Path-only: this dev-dependency depends on this crate, so cargo drops it from the
+# published package (a versioned edge would form a packaging cycle).
+runmat-accelerate = { path = "../runmat-accelerate", features = ["wgpu"] }

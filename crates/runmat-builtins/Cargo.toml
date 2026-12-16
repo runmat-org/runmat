@@ -25,7 +25,9 @@ runmat-types = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
-runmat-macros = { workspace = true }
+# Path-only: this dev-dependency depends on this crate, so cargo drops it from the
+# published package (a versioned edge would form a packaging cycle).
+runmat-macros = { path = "../runmat-macros" }
 syn = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
