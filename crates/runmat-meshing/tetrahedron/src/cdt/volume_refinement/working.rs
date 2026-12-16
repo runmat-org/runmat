@@ -16,6 +16,8 @@ pub(in crate::cdt) struct WorkingRefinement {
     after: Option<QualityCursor>,
     progress_policy: super::admission::RefinementProgressPolicy,
     probe_before_repair: bool,
+    /// Sources whose every candidate was rejected, until a change reaches them.
+    exhausted: super::rejection_memo::RejectionMemo,
 }
 pub(in crate::cdt) enum WorkingRefinementProgress {
     Accepted(Vec<DelaunayVolumeNode>),
@@ -66,12 +68,14 @@ impl WorkingRefinement {
             after: None,
             progress_policy: super::admission::RefinementProgressPolicy::Coupled,
             probe_before_repair: true,
+            exhausted: Default::default(),
         }
     }
     /// An accepted repair changes candidate geometry and invalidates the cursor.
     pub(in crate::cdt) fn repaired(&mut self) {
         self.after = None;
         self.probe_before_repair = true;
+        self.exhausted.clear();
     }
     pub(in crate::cdt) fn step(
         &mut self,
@@ -97,6 +101,7 @@ impl WorkingRefinement {
         let mut rejection_reasons = std::collections::BTreeMap::<&'static str, u64>::new();
         // Planned rejections whose created cells are worse than every current cell.
         let mut rejected_above_worst = 0_u64;
+        let mut replayed = 0_u64;
         let mut pass_constructed = false;
         let mut complete_pass = self.after.is_none();
         loop {
@@ -134,6 +139,56 @@ impl WorkingRefinement {
                 let Some(source) = batch.quality().quality_for_cell(identities).cloned() else {
                     continue;
                 };
+                let mut source_key = identities;
+                source_key.sort_unstable();
+                // A source whose candidates were all rejected for local reasons is rejected again
+                // while nothing near it changed; replay that outcome instead of rebuilding it.
+                let remembered = self
+                    .exhausted
+                    .replay(&source_key, || {
+                        super::rejection_memo::domain(batch.topology())
+                    })
+                    .map(|memo| (memo.attempts, memo.identities.clone()));
+                if let Some((source_attempts, source_identities)) = remembered {
+                    attempts += source_attempts;
+                    rejected += source_attempts;
+                    replayed += source_attempts;
+                    // A replay constructs nothing new. A complete pass of replays would repeat
+                    // itself, so it is blocked instead of rebuilding the same rejections until the
+                    // candidate budget runs out.
+                    excluded.extend(source_identities);
+                    if inserted.is_empty() && yield_after_source && work.can_construct() {
+                        drop(batch);
+                        self.probe_before_repair = false;
+                        tracing::info!(
+                            attempts,
+                            rejected,
+                            "size frontier yielded to coupled repair"
+                        );
+                        return Ok(WorkingRefinementProgress::Yielded);
+                    }
+                    continue;
+                }
+                let mut source_bounds = super::rejection_memo::empty_bounds();
+                let mut source_identities = Vec::new();
+                let mut source_attempts = 0_u64;
+                let mut source_local = true;
+                let mut source_accepted = false;
+                if let Some(cell) = batch
+                    .topology()
+                    .tetrahedron_index(source.node_identities.map(|id| {
+                        batch
+                            .topology()
+                            .node_index(id)
+                            .expect("current quality corner")
+                    }))
+                {
+                    super::rejection_memo::include_cell_ring(
+                        &mut source_bounds,
+                        batch.topology(),
+                        cell,
+                    );
+                }
                 for _ in 0..CANDIDATES_PER_SOURCE_WINDOW {
                     if !work.can_construct() {
                         break;
@@ -159,6 +214,12 @@ impl WorkingRefinement {
                         };
                     pass_constructed = true;
                     attempts += 1;
+                    source_attempts += 1;
+                    source_identities.push(candidate.node.identity);
+                    super::rejection_memo::include(
+                        &mut source_bounds,
+                        candidate.node.coordinates_m.canonical_value(),
+                    );
                     let vertices = source.node_identities.map(|id| {
                         batch
                             .topology()
@@ -183,6 +244,13 @@ impl WorkingRefinement {
                         Err(failure) => return Err(super::insertion::insertion_error(failure)),
                     };
                     let node = insertion.node;
+                    for &cell in &insertion.removed {
+                        super::rejection_memo::include_cell_ring(
+                            &mut source_bounds,
+                            batch.topology(),
+                            cell,
+                        );
+                    }
                     // This snapshots changed priority bins, not the mesh/field.
                     // The nested transaction includes complete grading support
                     // and legalization edits, and rolls both owners back on reject.
@@ -212,6 +280,7 @@ impl WorkingRefinement {
                             u64::from(plan.progress.created_refinement_worst > worst);
                     }
                     if let Some(Some(reason)) = planned {
+                        source_local &= reason != super::admission::NONLOCAL_REJECTION;
                         #[cfg(test)]
                         planned_decisions::check_rejection(
                             &mut batch,
@@ -229,6 +298,7 @@ impl WorkingRefinement {
                         continue;
                     }
                     let mut trial = batch.trial();
+                    let trace_start = trial.topology().active_edits().len();
                     // An accepted plan's quality records are written as planned, not rebuilt.
                     let inserted_trial = match plan {
                         Some(plan) => trial.insert_planned(insertion, plan, options, cancellation),
@@ -255,19 +325,33 @@ impl WorkingRefinement {
                         assert_eq!(planned, applied, "planned and applied decisions differ");
                     }
                     if let Some(reason) = applied {
+                        source_local &= reason != super::admission::NONLOCAL_REJECTION;
                         excluded.insert(candidate.node.identity);
                         rejected += 1;
                         *rejection_reasons.entry(reason).or_default() += 1;
                         report_rejection(attempts, rejected, "quality_spectrum", reason, &source);
                         continue;
                     }
+                    let changed =
+                        super::rejection_memo::changed_bounds(trial.topology(), trace_start);
                     trial.commit();
+                    self.exhausted
+                        .changed(changed, || super::rejection_memo::domain(batch.topology()));
+                    source_accepted = true;
                     inserted.push(node);
                     tracing::debug!(target:"runmat_meshing_tetrahedron::refinement::provisional",
                         accepted_count=inserted.len(), "local refinement provisional point admitted");
                     // Rejection facts only describe the preceding unchanged state.
                     excluded.clear();
                     break;
+                }
+                if !source_accepted && source_local && work.can_construct() {
+                    self.exhausted.remember(
+                        source_key,
+                        source_bounds,
+                        source_identities,
+                        source_attempts,
+                    );
                 }
                 // One existing source window is enough to expose a shape
                 // dependency. Preserve the admitted work limit: exhaustion
@@ -296,6 +380,8 @@ impl WorkingRefinement {
                     cells = state.quality().cell_count(),
                     candidate_evaluations = work.evaluations(),
                     rejected_above_worst,
+                    replayed_rejections = replayed,
+                    remembered_sources = self.exhausted.len(),
                     accepted_count = inserted.len(),
                     "local refinement batch admitted"
                 );
