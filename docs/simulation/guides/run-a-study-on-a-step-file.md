@@ -170,8 +170,8 @@ runs from the editor, and the published fields open in the 3D viewer. In `.m` co
 
 ## Internal flow: build the fluid volume
 
-**Preview:** the `fluid_volume` feature and steady flow studies on large assemblies are not ready in
-0.7.5. They land in a following 0.7.x release.
+**Preview:** `fluid_volume` is a preview feature in 0.7.5, and steady flow studies on large
+assemblies are not ready yet. They land in a following 0.7.x release.
 
 A STEP assembly holds the solids. The fluid in its passages fills the cavity between them, and the
 file has no body for it. In the part, you cap the openings, extract the fluid volume, name its ports
