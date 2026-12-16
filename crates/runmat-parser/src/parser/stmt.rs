@@ -18,6 +18,21 @@ impl Parser {
 
     fn parse_stmt(&mut self) -> Result<Stmt, SyntaxError> {
         match self.peek_token() {
+            Some(Token::ShellCommand) => {
+                let token = &self.tokens[self.pos];
+                let line = self.input[..token.position].rsplit(['\r', '\n']).next().unwrap_or_default();
+                if !line.trim().is_empty() {
+                    return Err(self.error("shell commands must start on a new line"));
+                }
+                let command = token.lexeme[1..].trim_start();
+                if command.is_empty() {
+                    return Err(self.error("expected shell command after '!'"));
+                }
+                let span = self.span_from(token.position, token.end);
+                let text = Expr::String(format!("'{}'", command.replace('\'', "''")), span);
+                self.pos += 1;
+                Ok(Stmt::ExprStmt(Expr::CommandCall("system".into(), vec![text], span), false, span))
+            }
             Some(Token::If) => self.parse_if(),
             Some(Token::For) => self.parse_for(),
             Some(Token::ParFor) => self.parse_parfor(),

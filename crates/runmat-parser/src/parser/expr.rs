@@ -213,6 +213,12 @@ impl Parser {
             {
                 break;
             }
+            if self.options.compat_mode != crate::CompatMode::RunMat
+                && matches!(expr, Expr::FuncCall(..) | Expr::Index(..))
+                && matches!(self.peek_token(), Some(Token::LParen | Token::LBrace))
+            {
+                return Err(self.error("assign the result to a variable before indexing it"));
+            }
             if self.consume(&Token::LParen) {
                 let start = expr.span().start;
                 let args = self.parse_call_arguments_until(

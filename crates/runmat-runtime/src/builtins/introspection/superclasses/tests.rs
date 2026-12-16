@@ -70,10 +70,13 @@ fn register_hierarchy(label: &str) -> (String, String, String) {
         properties: HashMap::new(),
         methods: HashMap::from([
             ("mid".into(), method("mid")),
-            ("secret".into(), crate::class_registry::RuntimeMethod {
-                access: MemberAccess::Protected,
-                ..method("secret")
-            }),
+            (
+                "secret".into(),
+                crate::class_registry::RuntimeMethod {
+                    access: MemberAccess::Protected,
+                    ..method("secret")
+                },
+            ),
         ]),
     });
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
