@@ -59,7 +59,7 @@ pub(in crate::session) fn admit_dynamic_callable(
     let mut units = Vec::with_capacity(unit_count);
     units.push(unit);
     units.extend(dependencies.into_iter().map(|dependency| dependency.unit));
-    for (index, selected) in units.iter_mut().enumerate() {
+    for (index, selected) in units.iter().enumerate() {
         let expected_bytes = if index == 0 {
             unit_bytes
         } else {
@@ -75,13 +75,6 @@ pub(in crate::session) fn admit_dynamic_callable(
                     .build(),
             );
         }
-        selected
-            .attach_local_selected_product()
-            .map_err(|message| {
-                build_runtime_error(message)
-                    .with_identifier("RunMat:CallableArtifact:SelectedProduct")
-                    .build()
-            })?;
     }
     let prepared = runmat_vm::prepare_retained_callable_units(
         runtime,

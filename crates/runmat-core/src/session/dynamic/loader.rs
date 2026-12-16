@@ -217,8 +217,7 @@ pub(in crate::session) async fn load_dynamic_function(
                 )?;
                 let (super_dependencies, super_dependency_origins, metadata_units) = if let Some(owner) = constructor_owner.as_ref() {
                     runtime.scope(selected_constructor_dependencies(
-                        cache, entry.admitted.as_ref(), &runtime, owner,
-                        compat, top_level_await_enabled, project_handoff.as_ref(),
+                        &environment, entry.admitted.as_ref(), &runtime, owner,
                     )).await?
                 } else {
                     (Vec::new(), HashSet::new(), Vec::new())
@@ -227,7 +226,9 @@ pub(in crate::session) async fn load_dynamic_function(
                     cache = "hit",
                     "reusing dynamically compiled function source"
                 );
-                if entry.super_dependency_origins == super_dependency_origins
+                if entry.admitted.envelope().manifest.interop == runmat_types::InteropManifest::empty()
+                    && super_dependencies.iter().all(|dep| !dep.unit.declares_interop())
+                    && entry.super_dependency_origins == super_dependency_origins
                     && source_evaluator.retains_binding(&entry.binding)?
                 {
                     let selected_runtime = runtime
@@ -244,17 +245,9 @@ pub(in crate::session) async fn load_dynamic_function(
                         metadata_units,
                     )
                 } else {
-                    let bound = entry
-                        .admitted
-                        .as_ref()
-                        .clone()
-                        .bind_runtime_sources_with_records(runtime, entry.source_records.to_vec())
-                        .map_err(|error| {
-                            build_runtime_error(error.to_string())
-                                .with_identifier("RunMat:ExecutableSourceIdentity")
-                                .with_source(error)
-                                .build()
-                        })?;
+                    let bound = source_evaluator.bind_dynamic_callable(
+                    &entry.admitted, runtime, &entry.source_records,
+                )?;
                     let selected_runtime = bound.runtime().clone();
                     let admission = super::super::source_evaluation::admit_dynamic_callable(
                         source_evaluator,
@@ -316,16 +309,9 @@ pub(in crate::session) async fn load_dynamic_function(
                         .build());
                     }
                 };
-                let bound = admitted
-                    .as_ref()
-                    .clone()
-                    .bind_runtime_sources_with_records(runtime, source_records.to_vec())
-                    .map_err(|error| {
-                        build_runtime_error(error.to_string())
-                            .with_identifier("RunMat:ExecutableSourceIdentity")
-                            .with_source(error)
-                            .build()
-                    })?;
+                let bound = source_evaluator.bind_dynamic_callable(
+                    &admitted, runtime, &source_records,
+                )?;
                 let constructor_owner = super::constructor::admitted_constructor_owner(
                     &unit,
                     &bound,
@@ -338,8 +324,7 @@ pub(in crate::session) async fn load_dynamic_function(
                 let selected_runtime = bound.runtime().clone();
                 let (super_dependencies, super_dependency_origins, metadata_units) = if let Some(owner) = constructor_owner.as_ref() {
                     selected_runtime.scope(selected_constructor_dependencies(
-                        cache, admitted.as_ref(), &selected_runtime, owner,
-                        compat, top_level_await_enabled, project_handoff.as_ref(),
+                        &environment, admitted.as_ref(), &selected_runtime, owner,
                     )).await?
                 } else {
                     (Vec::new(), HashSet::new(), Vec::new())

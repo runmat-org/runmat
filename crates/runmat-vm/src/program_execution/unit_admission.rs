@@ -245,7 +245,7 @@ impl AdmittedExecutableUnit {
     }
 
     fn bind_runtime_sources_with_optional_records(
-        mut self,
+        self,
         runtime: runmat_runtime::context::RuntimeContext,
         records: Option<Vec<runmat_runtime::source_context::ProgramSourceRecord>>,
         bundle: Option<runmat_execution_artifact::ExecutionBundle>,
@@ -257,11 +257,57 @@ impl AdmittedExecutableUnit {
         ),
         ExecutableUnitAdmissionError,
     > {
+        let unit = self.bind_sources(runtime, records, bundle.is_some())?;
+        let receipt = if unit.declares_interop || bundle.is_some() {
+            SelectedUnitInteropReceipt::from_bundle(
+                bundle,
+                unit.canonical_v3().expect("bound admitted unit has canonical code"),
+                unit.selected_source_owner().expect("bound admitted unit has an owner"),
+                limits.unwrap_or_default(),
+            )
+            .map_err(ExecutableUnitAdmissionError::SourceBinding)?
+        } else {
+            None
+        };
+        Ok((unit, receipt))
+    }
+
+    /// Bind dynamic sources and authenticate any foreign material against the
+    /// new owner before exposing the unit to retained-callable staging.
+    pub fn bind_dynamic_callable(
+        self,
+        runtime: runmat_runtime::context::RuntimeContext,
+        records: Vec<runmat_runtime::source_context::ProgramSourceRecord>,
+        issue: impl FnOnce(
+            Arc<[u8]>,
+            &runmat_runtime::source_context::SelectedProgramSourceOwner,
+        ) -> Result<(runmat_execution::Digest, std::rc::Rc<SelectedUnitInteropReceipt>), String>,
+    ) -> Result<RuntimeBoundExecutableUnit, ExecutableUnitAdmissionError> {
+        let mut unit = self.bind_sources(runtime, Some(records), false)?;
+        let foreign = if unit.declares_interop {
+            Some(issue(
+                Arc::clone(unit.canonical_v3().expect("bound admitted unit has canonical code")),
+                unit.selected_source_owner().expect("bound admitted unit has an owner"),
+            ).map_err(ExecutableUnitAdmissionError::SourceBinding)?)
+        } else {
+            None
+        };
+        unit.attach_selected_product(foreign)
+            .map_err(ExecutableUnitAdmissionError::SourceBinding)?;
+        Ok(unit)
+    }
+
+    fn bind_sources(
+        mut self,
+        runtime: runmat_runtime::context::RuntimeContext,
+        records: Option<Vec<runmat_runtime::source_context::ProgramSourceRecord>>,
+        has_bundle: bool,
+    ) -> Result<RuntimeBoundExecutableUnit, ExecutableUnitAdmissionError> {
         let staged_ordered_code = if self.registry.artifact_revision
             >= crate::InstructionWireRevision::OrderedInputs
         {
             if self.envelope.manifest.interop != runmat_types::InteropManifest::empty()
-                || bundle.is_some()
+                || has_bundle
             {
                 return Err(ExecutableUnitAdmissionError::SourceBinding(
                     "staged ordered compiler products do not yet admit a foreign archive".into(),
@@ -292,17 +338,6 @@ impl AdmittedExecutableUnit {
         let has_interop = !interop.foreign_types.is_empty()
             || !interop.adapters.is_empty()
             || !interop.adapter_contracts.is_empty();
-        let interop_receipt = if has_interop || bundle.is_some() {
-            crate::SelectedUnitInteropReceipt::from_bundle(
-                bundle,
-                &self.canonical_v3,
-                &source_owner,
-                limits.unwrap_or_default(),
-            )
-            .map_err(ExecutableUnitAdmissionError::SourceBinding)?
-        } else {
-            None
-        };
         let program = self
             .envelope
             .manifest
@@ -337,8 +372,7 @@ impl AdmittedExecutableUnit {
                 RuntimeBoundEntrypoint::DeclarationOnly(class)
             }
         };
-        Ok((
-            RuntimeBoundExecutableUnit {
+        Ok(RuntimeBoundExecutableUnit {
                 admission: Some(UnitAdmissionIdentity {
                     revision: self.envelope.manifest.identity.program,
                     interop: self.envelope.manifest.interop,
@@ -355,18 +389,21 @@ impl AdmittedExecutableUnit {
                 static_imports: self.static_imports,
                 linked_native_imports: self.linked_native_imports,
                 declares_interop: has_interop,
-            },
-            interop_receipt,
-        ))
+            })
     }
 }
 
 impl RuntimeBoundExecutableUnit {
     /// Pin the checked code/source product on every body before retained
     /// staging remaps those bodies into the destination's retired registry.
-    /// Dynamic source loading currently admits only units without foreign
-    /// artifacts; a foreign-bearing unit needs its checked archive receipt.
     pub fn attach_local_selected_product(&mut self) -> Result<(), String> {
+        self.attach_selected_product(None)
+    }
+
+    fn attach_selected_product(
+        &mut self,
+        foreign: Option<(runmat_execution::Digest, std::rc::Rc<SelectedUnitInteropReceipt>)>,
+    ) -> Result<(), String> {
         let bytes = self
             .canonical_v3
             .as_ref()
@@ -375,7 +412,7 @@ impl RuntimeBoundExecutableUnit {
             .selected_source_owner
             .as_ref()
             .ok_or("selected unit has no issued source owner")?;
-        if self.declares_interop {
+        if self.declares_interop != foreign.is_some() {
             return Err("dynamic selected foreign unit needs its checked archive receipt".into());
         }
         let product = if let Some(code) = &self.staged_ordered_code {
@@ -387,7 +424,10 @@ impl RuntimeBoundExecutableUnit {
                 None,
             )?
         } else {
-            crate::SelectedExecutableProduct::admit(Arc::clone(bytes), owner.clone())?
+            let (basis, receipt) = foreign.unzip();
+            crate::SelectedExecutableProduct::admit_with_basis_and_receipt(
+                Arc::clone(bytes), owner.clone(), basis, receipt,
+            )?
         };
         let ids = self.registry.functions.keys().copied().collect::<Vec<_>>();
         self.registry

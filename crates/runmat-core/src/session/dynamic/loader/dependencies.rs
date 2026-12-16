@@ -2,13 +2,10 @@ use super::super::super::*;
 use std::rc::Rc;
 
 pub(super) async fn selected_constructor_dependencies(
-    cache: &super::super::super::dynamic_cache::DynamicFunctionCache,
+    environment: &super::DynamicFunctionEnvironment,
     selected_unit: &runmat_vm::AdmittedExecutableUnit,
     runtime: &runmat_runtime::context::RuntimeContext,
     owner: &runmat_types::ClassMethodOwner,
-    compat: CompatMode,
-    top_level_await_enabled: bool,
-    project_handoff: Option<&runmat_package::FrozenProjectHandoff>,
 ) -> Result<
     (
         Vec<super::super::super::source_evaluation::DynamicCallableDependency>,
@@ -17,6 +14,10 @@ pub(super) async fn selected_constructor_dependencies(
     ),
     RuntimeError,
 > {
+    let cache = &environment.cache;
+    let compat = environment.compat;
+    let top_level_await_enabled = environment.top_level_await_enabled;
+    let project_handoff = environment.project_handoff.as_ref();
     let mut parents =
         runmat_vm::unresolved_admitted_class_parents_for(selected_unit, &owner.declaring_class)?;
     let mut origins = HashSet::new();
@@ -145,16 +146,9 @@ pub(super) async fn selected_constructor_dependencies(
         if !origins.insert(selection) {
             continue;
         }
-        let bound = admitted
-            .as_ref()
-            .clone()
-            .bind_runtime_sources_with_records(runtime.clone(), source_records.to_vec())
-            .map_err(|error| {
-                build_runtime_error(error.to_string())
-                    .with_identifier("RunMat:ExecutableSourceIdentity")
-                    .with_source(error)
-                    .build()
-            })?;
+        let bound = environment.source_evaluator.bind_dynamic_callable(
+            &admitted, runtime.clone(), &source_records,
+        )?;
         metadata_units.push(admitted);
         dependencies.push(
             super::super::super::source_evaluation::DynamicCallableDependency {
