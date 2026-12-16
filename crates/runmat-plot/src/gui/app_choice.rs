@@ -230,7 +230,7 @@ fn slider(
         thumb_center,
         radius - 0.5,
         Stroke::new(
-            1.0,
+            1.0_f32,
             mix(colors.field, colors.fill, if hovered { 0.8 } else { 0.5 }),
         ),
     );
@@ -278,7 +278,7 @@ fn list_box(
     painter.rect_stroke(
         rect,
         CONTROL_STYLE.field_radius,
-        Stroke::new(1.0, colors.input),
+        Stroke::new(1.0_f32, colors.input),
         egui::StrokeKind::Inside,
     );
     let body = rect.shrink(inset);
@@ -381,7 +381,7 @@ fn list_box(
 }
 
 fn chevron(painter: &egui::Painter, center: egui::Pos2, size: f32, color: Color32) {
-    let stroke = Stroke::new(1.5, color);
+    let stroke = Stroke::new(1.5_f32, color);
     let half = size * 0.5;
     painter.line_segment(
         [
@@ -421,7 +421,7 @@ fn popup_menu(
     painter.rect_stroke(
         rect,
         CONTROL_STYLE.field_radius,
-        Stroke::new(1.0, colors.input),
+        Stroke::new(1.0_f32, colors.input),
         egui::StrokeKind::Inside,
     );
     let text_color = item_text_color(frame, colors);
@@ -493,7 +493,7 @@ fn popup_menu(
         list_painter.rect_stroke(
             list,
             CONTROL_STYLE.field_radius,
-            Stroke::new(1.0, colors.stroke),
+            Stroke::new(1.0_f32, colors.stroke),
             egui::StrokeKind::Inside,
         );
         let list_response = egui::Area::new(id.with("popup-area"))
@@ -532,7 +532,7 @@ fn popup_menu(
                         row_rect.center().y - 5.0 + y * 10.0,
                     )
                 };
-                let stroke = Stroke::new(1.5, text_color);
+                let stroke = Stroke::new(1.5_f32, text_color);
                 rows_painter.line_segment([at(0.1, 0.5), at(0.4, 0.8)], stroke);
                 rows_painter.line_segment([at(0.4, 0.8), at(0.9, 0.2)], stroke);
             }

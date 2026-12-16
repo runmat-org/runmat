@@ -224,7 +224,7 @@ fn paint_marker(
             let arms = if stroke.is_some() {
                 outline
             } else {
-                egui::Stroke::new(1.5, fill)
+                egui::Stroke::new(1.5_f32, fill)
             };
             let d = if shape == ViewOverlayMarkerShape::Cross {
                 [egui::vec2(r, r), egui::vec2(r, -r)]
