@@ -11352,7 +11352,7 @@ end
         results = runner.run(suite);
         assert(results.Passed);
         records = results.Details.DiagnosticRecord;
-        assert(numel(records) == 2);
+        assert(numel(records) == 2, sprintf('Expected logged and passing events, got %d records', numel(records)));
         assert(strcmp(records(1).Event, 'DiagnosticLogged'));
         assert(strcmp(records(2).Event, 'VerificationPassed'));
         passing = records.selectPassed();
@@ -18186,8 +18186,6 @@ fn overlapping_companion_fetch_next_compile_error_keeps_its_source() {
     let primary = "function y = entry_a(); y = fetchNext(1); end";
     let companion = "function y = entry_b(); y = fetchNext(); end";
     assert_eq!(primary.find("fetchNext"), companion.find("fetchNext"));
-    std::fs::write(temp.path().join("entry_a.m"), primary).expect("write primary source");
-    std::fs::write(temp.path().join("entry_b.m"), companion).expect("write companion source");
     let _cwd = push_cwd(temp.path());
 
     let malformed = temp.path().join("bad.m");
@@ -18211,25 +18209,30 @@ fn overlapping_companion_fetch_next_compile_error_keeps_its_source() {
     );
     assert!(!temp.path().join("marker").exists());
 
-    std::fs::write(
-        temp.path().join("Broken.m"),
-        "classdef Broken\nmethods\nfunction y=bad(obj)\ny=;\nend\nend\nend",
-    )
-    .unwrap();
-    for query in [
-        "disp(methods('Broken'));",
-        "m=?Broken;",
-        "m=meta.class.fromName('Broken');",
-    ] {
-        std::fs::write(temp.path().join("inspect.m"), query).unwrap();
-        let Err(failure) = execute_path_request(&mut execution, "inspect.m") else {
-            panic!("malformed class metadata query ran");
-        };
-        let diagnostic = failure.to_string();
-        assert!(
-            diagnostic.contains("inspect.m -> ") && diagnostic.contains("Broken.m:4:"),
-            "{diagnostic}"
-        );
+    {
+        let temp = tempfile::TempDir::new().expect("isolated metadata directory");
+        let _metadata_cwd = push_cwd(temp.path());
+        let mut execution = RunMatSession::with_options(false, false).unwrap();
+        std::fs::write(
+            temp.path().join("Broken.m"),
+            "classdef Broken\nmethods\nfunction y=bad(obj)\ny=;\nend\nend\nend",
+        )
+        .unwrap();
+        for query in [
+            "disp(methods('Broken'));",
+            "m=?Broken;",
+            "m=meta.class.fromName('Broken');",
+        ] {
+            std::fs::write(temp.path().join("inspect.m"), query).unwrap();
+            let Err(failure) = execute_path_request(&mut execution, "inspect.m") else {
+                panic!("malformed class metadata query ran");
+            };
+            let diagnostic = failure.to_string();
+            assert!(
+                diagnostic.contains("inspect.m -> ") && diagnostic.contains("Broken.m:4:"),
+                "{diagnostic}"
+            );
+        }
     }
     let mut migration = RunMatSession::with_options(false, false).unwrap();
     let mut config = runmat_config::runtime::RunMatRuntimeConfig::default();
@@ -18256,6 +18259,12 @@ fn overlapping_companion_fetch_next_compile_error_keeps_its_source() {
     execute_path_request(&mut execution, "start.m").expect("repaired dependency");
     assert_eq!(std::fs::read(temp.path().join("marker")).unwrap(), b"x");
 
+    // Isolate the deliberately invalid companion from project-wide discovery
+    // in the dependency and class metadata checks above.
+    let temp = tempfile::TempDir::new().expect("isolated companion directory");
+    let _companion_cwd = push_cwd(temp.path());
+    std::fs::write(temp.path().join("entry_a.m"), primary).expect("write primary source");
+    std::fs::write(temp.path().join("entry_b.m"), companion).expect("write companion source");
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let error = block_on(session.compile_executable_unit(
         ExecutableSource::frozen(

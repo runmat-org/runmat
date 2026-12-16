@@ -545,6 +545,10 @@ fn first_indexing(body: &MirBody) -> &runmat_mir::MirIndexing {
         .iter()
         .flat_map(|block| block.statements.iter())
         .find_map(|stmt| match &stmt.kind {
+            MirStmtKind::CaptureSequence {
+                source: MirExpansionSource::CellContents { indexing, .. },
+                ..
+            } => Some(indexing),
             MirStmtKind::Assign {
                 value: MirRvalue::Index { indexing, .. },
                 ..
@@ -552,6 +556,10 @@ fn first_indexing(body: &MirBody) -> &runmat_mir::MirIndexing {
             | MirStmtKind::Expr(MirRvalue::Index { indexing, .. }) => Some(indexing),
             MirStmtKind::Assign {
                 value: MirRvalue::SubscriptChain(chain),
+                ..
+            }
+            | MirStmtKind::CaptureSequence {
+                source: MirExpansionSource::SubscriptChain(chain),
                 ..
             }
             | MirStmtKind::Expr(MirRvalue::SubscriptChain(chain)) => match chain.steps.as_slice() {
