@@ -33,7 +33,7 @@ impl SelectedClassProduct {
                 facts.ancestry(),
                 facts.is_handle_class(),
                 owner,
-                method.access,
+                method.access.clone(),
                 method.is_abstract,
                 method.standard_substruct,
             )
