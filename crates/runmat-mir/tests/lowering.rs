@@ -4627,6 +4627,15 @@ fn parfor_analysis_rejects_iteration_escape_and_suspension() {
 
 #[test]
 fn parfor_analysis_requires_safe_private_and_sliced_classification() {
+    for source in ["parfor i=1:3, x(i)=i, end", "parfor i=1:3\nx(i)=i;\nend"] {
+        let store = analyze_assembly(&lower_mir(source));
+        assert_eq!(
+            store.parallel.parfor_regions.len(),
+            1,
+            "{:?}",
+            store.diagnostics
+        );
+    }
     for source in [
         "a = ones(1, 2); parfor i = 1:2; a(1) = i; end;",
         "y = zeros(2, 2); parfor i = 1:2; y(i, 1) = i; y(1, i) = i; end;",

@@ -27,7 +27,26 @@ pub(super) fn sliced_access(
         .iter()
         .filter(|block| blocks.contains(&block.id))
     {
+        let mut echoed_slice = None;
         for statement in &block.statements {
+            // An unsuppressed indexed assignment emits a display of its root.
+            // Only pair that output with the immediately preceding slice store.
+            if let MirStmtKind::StatementOutput(output) = &statement.kind {
+                if echoed_slice.take() == Some(statement.span)
+                    && matches!(output.source, crate::MirStatementOutputSource::Local(id) if id == local)
+                {
+                    continue;
+                }
+            }
+            echoed_slice = match &statement.kind {
+                MirStmtKind::Assign {
+                    place: MirPlace::Index(base, _),
+                    ..
+                } if matches!(base.as_ref(), MirPlace::Local(id) if *id == local) => {
+                    Some(statement.span)
+                }
+                _ => None,
+            };
             if !statement_preserves_slice_pattern(statement, &context, &mut access, &mut writes) {
                 return None;
             }
