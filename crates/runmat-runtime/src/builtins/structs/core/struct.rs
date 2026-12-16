@@ -93,7 +93,24 @@ fn object_fields(value: &Value) -> BuiltinResult<StructValue> {
         Value::Object(object) => {
             let mut fields =
                 runmat_value::UnboundedStructValueBuilder::with_capacity(object.property_count());
-            for (name, value) in object.properties().iter() {
+            let mut stored = object.properties().iter().collect::<Vec<_>>();
+            if let Some(facts) = object.selected_class() {
+                // Match metadata order, independent of hash-map initialization.
+                // Dynamic fields follow declared fields in their insertion order.
+                let declarations = facts.declarations().class_declarations();
+                stored.sort_by_key(|(name, _)| {
+                    facts
+                        .ancestry()
+                        .iter()
+                        .enumerate()
+                        .find_map(|(depth, class)| {
+                            let property = declarations.get(class)?.properties.get(*name)?;
+                            Some((depth, property.display?.declaration_index))
+                        })
+                        .unwrap_or((usize::MAX, usize::MAX))
+                });
+            }
+            for (name, value) in stored {
                 fields.fields.insert(name.to_owned(), value.clone());
             }
             Ok(fields.finish())
