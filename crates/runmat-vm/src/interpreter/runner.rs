@@ -520,7 +520,7 @@ async fn invoke_semantic_function_with_captures_inner(
         .transpose()?;
     let function_id = runmat_hir::FunctionId(function);
     let func = function_registry.get(function_id).ok_or_else(|| {
-        let message = format!("Undefined semantic function: {function}");
+        let message = format!("Undefined semantic function: {function} (current={}, retained root={:?}, published={})",function_registry.get_current(function_id).is_some(),function_registry.static_root_binding().map(|root|root.function),function_registry.functions.len());
         mex("UndefinedSemanticFunction", &message)
     })?;
     func.verify_ordered_inputs()

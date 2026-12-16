@@ -50,8 +50,11 @@ pub(super) async fn dispatch(
             out_count,
         } => {
             let bound = match identity {
-                runmat_hir::CallableIdentity::BoundFunction(function)
-                | runmat_hir::CallableIdentity::AnonymousFunction(function)
+                runmat_hir::CallableIdentity::BoundFunction(function) => {
+                    calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
+                        .or_else(|| function_registry.static_binding(*function))
+                }
+                runmat_hir::CallableIdentity::AnonymousFunction(function)
                 | runmat_hir::CallableIdentity::ExternalFunction { function, .. } => {
                     calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
                 }
@@ -76,8 +79,11 @@ pub(super) async fn dispatch(
             (
                 identity.clone(),
                 match identity {
-                    runmat_hir::CallableIdentity::BoundFunction(function)
-                    | runmat_hir::CallableIdentity::AnonymousFunction(function)
+                    runmat_hir::CallableIdentity::BoundFunction(function) => {
+                        calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
+                            .or_else(|| function_registry.static_binding(*function))
+                    }
+                    runmat_hir::CallableIdentity::AnonymousFunction(function)
                     | runmat_hir::CallableIdentity::ExternalFunction { function, .. } => {
                         calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
                     }
