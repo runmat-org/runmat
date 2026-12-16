@@ -105,7 +105,7 @@ struct LoweringCtx {
     class_names: HashMap<String, ClassId>,
     class_identities: HashMap<ClassId, ClassIdentity>,
     output_checks: Vec<AstStmt>,
-    active_class_method: Option<(FunctionId, ClassIdentity)>,
+    active_class_method: Option<(FunctionId, ClassIdentity, Option<String>)>,
     external_function_names: HashMap<String, FunctionId>,
     project_scripts: HashSet<String>,
     known_project_symbols: HashSet<String>,
@@ -861,7 +861,7 @@ impl LoweringCtx {
     }
 
     fn bound_super_caller(&self, parsed: &str, span: Span) -> Result<ClassIdentity, HirError> {
-        let Some((function, declared)) = &self.active_class_method else {
+        let Some((function, declared, _)) = &self.active_class_method else {
             return Err(HirError::new("super call has no enclosing class method").with_span(span));
         };
         if !self.scopes.last().is_some_and(
@@ -1387,7 +1387,17 @@ impl LoweringCtx {
                 .and_then(|class| self.class_identities.get(&class))
                 .cloned()
                 .ok_or_else(|| HirError::new("class method lacks its declared class identity"))?;
-            Some((id, class))
+            let receiver = match (&kind, outputs) {
+                (
+                    FunctionKind::ClassMethod {
+                        role: runmat_types::ClassMethodRole::Constructor,
+                        ..
+                    },
+                    [output],
+                ) => Some(output.clone()),
+                _ => None,
+            };
+            Some((id, class, receiver))
         } else {
             None
         };
@@ -3217,48 +3227,53 @@ impl LoweringCtx {
                 super_class,
                 args,
                 ..
-            } => {
-                let lowered_args = self.lower_call_arguments(args)?;
-                HirExprKind::Call(HirCall {
-                    callee: HirCallableRef::SuperConstructor {
-                        current_class: self.bound_super_caller(current_class, span)?,
-                        super_class: qualified_name(
-                            &super_class
-                                .split('.')
-                                .map(|segment| segment.to_string())
-                                .collect::<Vec<_>>(),
-                        ),
-                    },
-                    args: lowered_args,
-                    authored_arguments: None,
-                    syntax: CallSyntax::Plain,
-                    requested_outputs,
-                    workspace_first_name: None,
-                    bare_identifier: false,
-                })
             }
-            AstExpr::SuperMethodCall {
+            | AstExpr::SuperMethodCall {
                 current_class,
                 super_class,
-                method,
                 args,
                 ..
             } => {
                 let lowered_args = self.lower_call_arguments(args)?;
+                let current_class = self.bound_super_caller(current_class, span)?;
+                let super_class = qualified_name(
+                    &super_class
+                        .split('.')
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>(),
+                );
+                // In an assignment the parser sees receiver@Parent(...) as a
+                // method call. Only a constructor's output names its receiver.
+                let (callee, syntax) = match expr {
+                    AstExpr::SuperMethodCall { method, .. }
+                        if self
+                            .active_class_method
+                            .as_ref()
+                            .and_then(|(_, _, out)| out.as_ref())
+                            != Some(method) =>
+                    {
+                        (
+                            HirCallableRef::SuperMethod {
+                                current_class,
+                                super_class,
+                                method: SymbolName(method.clone()),
+                            },
+                            CallSyntax::Method,
+                        )
+                    }
+                    _ => (
+                        HirCallableRef::SuperConstructor {
+                            current_class,
+                            super_class,
+                        },
+                        CallSyntax::Plain,
+                    ),
+                };
                 HirExprKind::Call(HirCall {
-                    callee: HirCallableRef::SuperMethod {
-                        current_class: self.bound_super_caller(current_class, span)?,
-                        super_class: qualified_name(
-                            &super_class
-                                .split('.')
-                                .map(|segment| segment.to_string())
-                                .collect::<Vec<_>>(),
-                        ),
-                        method: SymbolName(method.clone()),
-                    },
+                    callee,
                     args: lowered_args,
                     authored_arguments: None,
-                    syntax: CallSyntax::Method,
+                    syntax,
                     requested_outputs,
                     workspace_first_name: None,
                     bare_identifier: false,

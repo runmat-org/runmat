@@ -1129,6 +1129,34 @@ pub async fn call_super_constructor(
                 .build());
         }
     }
+    if super_class_identity.display_name() == "double"
+        && crate::class_registry::is_class_or_subclass(&class_identity, &super_class_identity)
+    {
+        let value = match args.as_slice() {
+            [Value::Num(x)] => *x,
+            [Value::Int(x)] => x.to_f64(),
+            [Value::Bool(x)] => f64::from(*x),
+            _ => {
+                return Err(build_runtime_error(
+                    "The double superclass constructor requires one real scalar",
+                )
+                .with_identifier("RunMat:InvalidSuperConstructorInput")
+                .build())
+            }
+        };
+        let mut receiver = create_class_object_by_identity(class_identity).await?;
+        if let Value::Object(obj) = &mut receiver {
+            if obj.try_initialize_double_base(value) {
+                return crate::execution::RootedValue::new(receiver)
+                    .map_err(|error| error.into_runtime_error());
+            }
+        }
+        return Err(
+            build_runtime_error("Expected a fresh double subclass value")
+                .with_identifier("RunMat:ConstructorOwnerInvalid")
+                .build(),
+        );
+    }
     let receiver = if let Some(active) = active_constructor_receiver_for(&class_identity) {
         active
     } else {
