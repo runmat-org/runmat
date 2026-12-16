@@ -12956,6 +12956,14 @@ fn run_preserves_script_source_context() {
     .expect("write context worker");
     let _cwd = push_cwd(temp.path());
 
+    std::fs::write(temp.path().join("caller.m"),
+        "a=7; increment; assert(a==8); outer(); assert(a==8);").unwrap();
+    std::fs::write(temp.path().join("outer.m"),
+        "function outer()\na=1; increment; assert(a==2); run('increment'); assert(a==3);\nend").unwrap();
+    std::fs::write(temp.path().join("increment.m"), "a=a+1;").unwrap();
+    let mut caller = RunMatSession::with_options(false, false).unwrap();
+    execute_path_request(&mut caller, "caller.m").expect("bare scripts update only the calling workspace");
+
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let outcome =
         execute_text_request(&mut session, "run('context_worker');").expect("run context worker");
@@ -17860,6 +17868,19 @@ fn overlapping_companion_fetch_next_compile_error_keeps_its_source() {
     std::fs::write(temp.path().join("entry_a.m"), primary).expect("write primary source");
     std::fs::write(temp.path().join("entry_b.m"), companion).expect("write companion source");
     let _cwd = push_cwd(temp.path());
+
+    let malformed = temp.path().join("bad.m");
+    std::fs::write(&malformed, "function bad()\nx=;\nend").unwrap();
+    std::fs::write(temp.path().join("via.m"), "function via()\nbad();\nend").unwrap();
+    std::fs::write(temp.path().join("start.m"),
+        "fid=fopen('marker','a'); fprintf(fid,'x'); fclose(fid); via();").unwrap();
+    let mut execution = RunMatSession::with_options(false, false).unwrap();
+    let Err(failure) = execute_path_request(&mut execution, "start.m") else { panic!("malformed transitive source ran"); };
+    assert!(failure.to_string().contains("bad.m"), "{failure}");
+    assert!(!temp.path().join("marker").exists());
+    std::fs::write(&malformed, "function bad()\nend").unwrap();
+    execute_path_request(&mut execution, "start.m").expect("repaired dependency");
+    assert_eq!(std::fs::read(temp.path().join("marker")).unwrap(), b"x");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let error = block_on(session.compile_executable_unit(

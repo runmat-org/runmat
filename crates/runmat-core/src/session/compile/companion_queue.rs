@@ -1,0 +1,57 @@
+use std::collections::{BTreeSet, HashMap};
+
+/// Limit ordinary preparation to candidate files named by the current
+/// source closure. The full symbol inventory still owns resolution. Keep
+/// every same-leaf candidate for package, private and class precedence.
+pub(super) struct CompanionQueue<'a> {
+    by_name: HashMap<&'a str, Vec<usize>>,
+    pending: BTreeSet<usize>,
+}
+
+impl<'a> CompanionQueue<'a> {
+    pub(super) fn new(names: impl Iterator<Item = &'a str>, primary: Option<&str>) -> Self {
+        let mut queue = Self {
+            by_name: HashMap::new(),
+            pending: BTreeSet::new(),
+        };
+        for (index, name) in names.enumerate() {
+            if primary.is_some() {
+                queue.by_name.entry(super::function_leaf_name(name)).or_default().push(index);
+            } else {
+                queue.pending.insert(index);
+            }
+        }
+        if let Some(text) = primary {
+            queue.observe(text);
+        }
+        queue
+    }
+
+    pub(super) fn observe(&mut self, text: &str) {
+        if self.by_name.is_empty() {
+            return;
+        }
+        let tokens = runmat_lexer::tokenize_detailed(text);
+        for (i, token) in tokens.iter().enumerate() {
+            if !token.token.can_be_identifier() {
+                continue;
+            }
+            // Dynamic names can select a file absent from the lexical set.
+            if matches!(token.lexeme.as_str(), "eval" | "evalin" | "feval" | "str2func" | "run" | "load" | "superclasses" | "meta")
+                || (matches!(token.lexeme.as_str(), "methods" | "properties")
+                    && tokens.get(i + 1).is_some_and(|next| next.token == runmat_lexer::Token::LParen)) {
+                for indices in self.by_name.drain().map(|(_, indices)| indices) {
+                    self.pending.extend(indices);
+                }
+                break;
+            }
+            if let Some(indices) = self.by_name.remove(token.lexeme.as_str()) {
+                self.pending.extend(indices);
+            }
+        }
+    }
+
+    pub(super) fn next(&mut self) -> Option<usize> {
+        self.pending.pop_first()
+    }
+}

@@ -3,6 +3,7 @@
 pub mod composition;
 pub mod check_report;
 mod reachability;
+pub use reachability::reached_parse_failure;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;

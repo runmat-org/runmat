@@ -245,7 +245,7 @@ async fn compile_dynamic_source(
             session_compile::compose_captured_build_file_context(context, compat).await
         }
         (_, Some(context)) => {
-            session_compile::compose_project_compilation_context_async(context, compat).await
+            session_compile::compose_project_compilation_context_async(context, compat, source_text).await
         }
         (_, None) => Ok(session_compile::CompanionSourceDiscovery::default()),
     }
@@ -372,6 +372,7 @@ async fn compile_dynamic_source(
         &ast,
         &LoweringContext::new(&HashMap::new())
             .with_known_project_symbols(&known_project_symbols)
+            .with_project_scripts(&companion.project_scripts)
             .with_project_symbol_aliases(&companion.project_symbol_aliases)
             .with_private_functions(
                 &companion.private_function_owners,

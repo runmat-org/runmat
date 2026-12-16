@@ -84,6 +84,7 @@ pub struct LoweringContext<'a> {
     pub function_modifiers: &'a HashMap<FunctionId, FunctionModifiers>,
     pub bound_functions: &'a HashMap<String, FunctionId>,
     pub function_output_arities: &'a HashMap<FunctionId, FunctionOutputArity>,
+    pub project_scripts: &'a HashSet<String>,
     pub known_project_symbols: &'a HashSet<String>,
     pub project_symbol_aliases: &'a HashMap<String, String>,
     pub private_function_owners: &'a HashMap<String, String>,
@@ -112,6 +113,7 @@ impl<'a> LoweringContext<'a> {
             function_modifiers: empty_function_modifiers(),
             bound_functions: empty_bound_functions(),
             function_output_arities: empty_function_output_arities(),
+            project_scripts: empty_project_symbols(),
             known_project_symbols: empty_project_symbols(),
             project_symbol_aliases: empty_project_symbol_aliases(),
             private_function_owners: empty_private_function_owners(),
@@ -147,6 +149,11 @@ impl<'a> LoweringContext<'a> {
         arities: &'a HashMap<FunctionId, FunctionOutputArity>,
     ) -> Self {
         self.function_output_arities = arities;
+        self
+    }
+
+    pub fn with_project_scripts(mut self, scripts: &'a HashSet<String>) -> Self {
+        self.project_scripts = scripts;
         self
     }
 
@@ -218,6 +225,7 @@ impl<'a> LoweringContext<'a> {
             function_modifiers: empty_function_modifiers(),
             bound_functions: empty_bound_functions(),
             function_output_arities: empty_function_output_arities(),
+            project_scripts: empty_project_symbols(),
             known_project_symbols: empty_project_symbols(),
             project_symbol_aliases: empty_project_symbol_aliases(),
             private_function_owners: empty_private_function_owners(),
