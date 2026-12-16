@@ -907,9 +907,7 @@ async fn forward_named_fallback(
         None => invoke.await??,
     }
     .ok_or_else(|| {
-        let builder = crate::build_runtime_error(format!("Undefined function: {name}"))
-            .with_identifier("RunMat:UndefinedFunction")
-            .with_failure_origin(crate::runtime_error::RuntimeFailureOrigin::LanguageEvaluation);
+        let builder = crate::dispatcher::missing_callable(name);
         match (source_ref, source_invocation) {
             (Some(source), Some(invocation_arity)) => builder
                 .with_source(MissingCallableTarget {

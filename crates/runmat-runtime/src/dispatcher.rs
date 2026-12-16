@@ -527,11 +527,25 @@ async fn call_builtin_sequence_async_impl(
 
 /// The language diagnostic for a name that had no selected builtin target.
 pub fn undefined_builtin_error(name: &str) -> RuntimeError {
-    let resolved_name = ResolvedBuiltinName::resolve(name);
-    build_runtime_error(format!("Undefined function: {}", resolved_name.requested))
+    missing_callable(name).build()
+}
+
+pub(crate) fn missing_callable(name: &str) -> crate::RuntimeErrorBuilder {
+    let origin = crate::runtime_error::RuntimeFailureOrigin::LanguageEvaluation;
+    if let Some((owner, method)) = name.rsplit_once('.') {
+        if let Ok(class) = runmat_types::ClassIdentity::new(owner) {
+            if crate::class_registry::get_class(&class).is_some()
+                && crate::class_registry::lookup_method(&class, &method.into()).is_none()
+            {
+                return build_runtime_error(format!("Class '{owner}' has no method '{method}'"))
+                    .with_identifier("MATLAB:noSuchMethodOrField")
+                    .with_failure_origin(origin);
+            }
+        }
+    }
+    build_runtime_error(format!("Undefined function: {name}"))
         .with_identifier("RunMat:UndefinedFunction")
-        .with_failure_origin(crate::runtime_error::RuntimeFailureOrigin::LanguageEvaluation)
-        .build()
+        .with_failure_origin(origin)
 }
 
 #[async_recursion::async_recursion(?Send)]

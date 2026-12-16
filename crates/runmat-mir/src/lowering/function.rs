@@ -140,17 +140,26 @@ fn class_method_owner(
         .iter()
         .find(|class| class.declaration.id == class_id)
         .ok_or_else(|| HirError::new("class method references a missing class declaration"))?;
-    if function.module != class.module {
-        return Err(HirError::new(
-            "class method source module differs from its declaration",
-        ));
-    }
     let method = class
         .declaration
         .methods
         .iter()
         .find(|method| method.function == function.id)
         .ok_or_else(|| HirError::new("class method is absent from its class declaration"))?;
+    // An @Class method has its own source module. Require the linked
+    // declaration and qualified method name to agree across that boundary.
+    if function.module != class.module {
+        let owner = class
+            .declaration
+            .name
+            .display_name()
+            .ok_or_else(|| HirError::new("invalid class name"))?;
+        if function.name.0 != format!("{owner}.{}", method.name) || function.parent.is_some() {
+            return Err(HirError::new(
+                "class method source differs from its declaration",
+            ));
+        }
+    }
     if method.is_static != is_static {
         return Err(HirError::new(
             "class method static ownership disagrees with its function kind",

@@ -88,6 +88,27 @@ impl ControlFlowBuilder {
         final_terminator: MirTerminator,
         env: BlockLoweringEnv<'_>,
     ) -> Result<BasicBlock, HirError> {
+        // Sequential handlers share the same lexical environment. Lower their
+        // continuations iteratively so stack depth follows nesting only.
+        let mut next = None;
+        let first =
+            self.lower_block_segment(id, start, final_terminator.clone(), env, &mut next)?;
+        while let Some((target, offset)) = next.take() {
+            let block =
+                self.lower_block_segment(target, offset, final_terminator.clone(), env, &mut next)?;
+            self.blocks.push(block);
+        }
+        Ok(first)
+    }
+
+    fn lower_block_segment(
+        &mut self,
+        id: BasicBlockId,
+        start: usize,
+        final_terminator: MirTerminator,
+        env: BlockLoweringEnv<'_>,
+        next: &mut Option<(BasicBlockId, usize)>,
+    ) -> Result<BasicBlock, HirError> {
         self.catch_scopes.insert(id, self.active_catches.clone());
         let BlockLoweringEnv {
             fixed_preparation,
@@ -822,18 +843,8 @@ impl ControlFlowBuilder {
             {
                 let try_id = self.fresh_block();
                 let catch_id = self.fresh_block();
-                let merge_id = self.lower_continuation_target(
-                    idx + 1,
-                    final_terminator,
-                    BlockLoweringEnv {
-                        fixed_preparation,
-                        ctx,
-                        body,
-                        return_terminator,
-                        loop_targets,
-                        await_replacements,
-                    },
-                )?;
+                let merge_id = self.fresh_block();
+                *next = Some((merge_id, idx + 1));
                 let merge_terminator = MirTerminator {
                     kind: MirTerminatorKind::Goto(merge_id),
                     span: stmt.span,
