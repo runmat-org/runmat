@@ -135,6 +135,14 @@ impl SelectedReceiverView {
         if access == &MemberAccess::Public {
             return true;
         }
+        // A named external class runs in its own class product. Only an
+        // explicitly listed caller can cross that boundary. The declaring
+        // class must still match the receiver's exact declaration.
+        if let (MemberAccess::Classes(classes), Some(class)) = (access, caller) {
+            if class != owner && classes.contains(class) {
+                return true;
+            }
+        }
         if !self.active_product_matches() {
             return false;
         }
@@ -142,9 +150,7 @@ impl SelectedReceiverView {
             MemberAccess::Public => true,
             MemberAccess::Private => caller == Some(owner),
             MemberAccess::Immutable => false,
-            MemberAccess::Classes(classes) => {
-                caller.is_some_and(|class| class == owner || classes.contains(class))
-            }
+            MemberAccess::Classes(_) => caller == Some(owner),
             MemberAccess::Protected => {
                 caller.is_some_and(|class| self.class_is_or_subclass(class, owner))
             }
