@@ -419,8 +419,14 @@ end"#,
         ));
         let plain = r#"classdef APlainTest < matlab.unittest.TestCase
   methods(Test)
-    function testPlain(~)
+    function testPlain(tc)
       assert(1 + 1 == 2);
+      original = pwd();
+      folder = tc.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture());
+      assert(strcmp(pwd(),folder.Folder));
+      assert(~strcmp(pwd(),original));
+      tc.applyFixture(matlab.unittest.fixtures.CurrentFolderFixture(original));
+      assert(strcmp(pwd(),original));
     end
   end
 end"#;
@@ -502,6 +508,10 @@ end"#;
         )
         .expect("run all classes");
         assert_eq!(run.results.len(), sources.len());
+        assert_eq!(
+            runmat_filesystem::current_dir().unwrap(),
+            std::path::Path::new("/suite")
+        );
         assert!(
             run.results.iter().all(|result| result.state.is_success()),
             "{:?}",
