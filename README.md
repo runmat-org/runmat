@@ -133,13 +133,13 @@ File functions read and write `s3://`, `gs://`, `wasbs://` and `runmat-server://
 
 Cloud projects open in RunMat Desktop, the browser and the CLI. Sign in with `runmat login`, pick a project with `runmat project select`, and `runmat remote run` runs a script locally against the project's files. The CLI also covers file history, snapshots you can restore, and git-style project sync. See [the command-line guide](https://runmat.com/docs/runtime/getting-started/cli).
 
-## CAD, PCB design and FEA simulation
+## CAD, PCB design and simulation
 
-Projects also hold engineering models as text files in [EML](https://runmat.com/docs/eml), and those files can call your MATLAB-syntax functions:
+Projects also hold engineering models as text files in [EML](https://runmat.com/docs/eml), and those files can call your MATLAB-syntax functions. The same runtime powers three products:
 
-- **[MCAD](https://runmat.com/cad):** parametric parts, assemblies and drawings (`.part`, `.assembly`, `.drawing`).
-- **[ECAD](https://runmat.com/pcb-design):** schematics, board layouts and circuit simulation (`.circuit`, `.circuit.layout`).
-- **[Simulation](https://runmat.com/simulation):** stress, heat, vibration and flow studies on your parts (`.fea`).
+- **[RunMat](https://runmat.com):** math and code: MATLAB-syntax scripts, functions, plots and tests (`.m`).
+- **[CompileCAD](https://compilecad.com):** parametric parts, assemblies and drawings (`.part`, `.assembly`, `.drawing`), and schematics, board layouts and circuit simulation (`.circuit`, `.circuit.layout`).
+- **[RunPhysics](https://runphysics.com):** stress, heat, vibration and flow studies on your parts (`.fea`).
 
 A part is a short text file:
 
