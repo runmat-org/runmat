@@ -12,7 +12,7 @@ use super::simple::{
     convection_dominated, pressure_schur, skew_fraction, ComponentPreconditioner, InnerSolve,
     MomentumFactors, ShiftedMomentum, SimplePreconditioner,
 };
-use super::{face_flux, freeze, residual, split, Frozen};
+use super::{face_flux, face_flux_with, freeze, linear_action, residual, split, Frozen};
 use crate::solve::shared_sparse::{ambient_plan, control, with_plan, CsrArrays};
 use runmat_sparse_solvers::{
     krylov::{GmresWorkspace, KrylovReport, PreconditionerSide},
@@ -32,6 +32,44 @@ const INNER_SOLVE: InnerSolve = InnerSolve {
     iterations: 5,
     reduction: 1e-2,
 };
+
+/// Factor on the continuity rows that gives them the momentum rows' right-hand-side norm
+/// (1 when either block is zero).
+fn block_scale(rhs: &[f64], n: usize) -> f64 {
+    let norm = |values: &[f64]| values.iter().fold(0.0f64, |s, v| s.hypot(*v));
+    let (momentum, continuity) = (norm(&rhs[..3 * n]), norm(&rhs[3 * n..]));
+    if momentum > 0.0 && continuity > 0.0 && (momentum / continuity).is_finite() {
+        momentum / continuity
+    } else {
+        1.0
+    }
+}
+
+/// The sweep preconditioner on the block-scaled system: undo the continuity rows' scale on
+/// the residual before the sweep reads it.
+struct BlockScaled<'a, P> {
+    inner: &'a P,
+    n: usize,
+    continuity_scale: f64,
+}
+
+impl<P: runmat_sparse_solvers::Preconditioner<f64>> runmat_sparse_solvers::Preconditioner<f64>
+    for BlockScaled<'_, P>
+{
+    fn apply(&self, r: &[f64], z: &mut [f64]) -> runmat_sparse_solvers::SolverResult<()> {
+        let mut unscaled = r.to_vec();
+        unscaled[3 * self.n..]
+            .iter_mut()
+            .for_each(|v| *v /= self.continuity_scale);
+        self.inner.apply(&unscaled, z)
+    }
+    fn label(&self) -> &'static str {
+        "block-scaled-simple"
+    }
+    fn is_symmetric_positive_definite(&self) -> bool {
+        false
+    }
+}
 
 /// What one linear step did, for the step's log line.
 struct LinearStep {
@@ -62,6 +100,9 @@ fn linear_step(
     let n = u.len();
     let base_gradient = pressure_gradient(p, pressure_values)?;
     let base_force = pressure_force(p, pressure_values, &base_gradient)?;
+    // The flux at the iterate under this step's Rhie–Chow coefficients: the origin of the flux
+    // change in the Newton part of the convection linearization.
+    let base_flux = face_flux_with(p, frozen, u, pressure_values, &base_gradient, &base_force)?;
     let mut blocks = super::super::jacobian::component_operators(
         p,
         &frozen.matrix,
@@ -135,16 +176,10 @@ fn linear_step(
             nrows: 4 * n,
             ncols: 4 * n,
             apply: |x: &[f64], y: &mut [f64]| {
-                let (du, dp) = split(x, n);
-                let trial_u = (0..n).map(|c| add(u[c], du[c])).collect::<Vec<_>>();
-                let trial_p = (0..n)
-                    .map(|c| pressure_values[c] + dp[c])
-                    .collect::<Vec<_>>();
-                let shifted = residual(p, frozen, &trial_u, &trial_p)
-                    .map_err(|e| SolverError::Breakdown(e.to_string()))?;
-                for (y, (s, b)) in y.iter_mut().zip(shifted.iter().zip(base_residual)) {
-                    *y = s - b;
-                }
+                let action =
+                    linear_action(p, frozen, u, pressure_values, base_residual, &base_flux, x)
+                        .map_err(|e| SolverError::Breakdown(e.to_string()))?;
+                y.copy_from_slice(&action);
                 for k in 0..3 {
                     for c in 0..n {
                         y[k * n + c] += shift[c] * x[k * n + c];
@@ -154,12 +189,35 @@ fn linear_step(
             },
         };
         let rhs = base_residual.iter().map(|v| -v).collect::<Vec<_>>();
+        // Equilibrate the two blocks inside the linear solve: the continuity rows are scaled so
+        // their right-hand side has the momentum rows' norm, and the Krylov tolerance then binds
+        // on both blocks. Unscaled, a step meets its tolerance through the momentum rows alone
+        // and leaves the continuity rows unsolved (relative residual near 1).
+        let continuity_scale = block_scale(&rhs, n);
+        let scaled_operator = FnOperator {
+            nrows: 4 * n,
+            ncols: 4 * n,
+            apply: |x: &[f64], y: &mut [f64]| {
+                runmat_sparse_solvers::LinearOperator::apply(&operator, x, y)?;
+                y[3 * n..].iter_mut().for_each(|v| *v *= continuity_scale);
+                Ok(())
+            },
+        };
+        let scaled_preconditioner = BlockScaled {
+            inner: &preconditioner,
+            n,
+            continuity_scale,
+        };
+        let mut scaled_rhs = rhs.clone();
+        scaled_rhs[3 * n..]
+            .iter_mut()
+            .for_each(|v| *v *= continuity_scale);
         let mut increment = vec![0.0; 4 * n];
         let report = linear::restarted_gmres(
             &mut GmresWorkspace::default(),
-            &operator,
-            Some(&preconditioner),
-            &rhs,
+            &scaled_operator,
+            Some(&scaled_preconditioner),
+            &scaled_rhs,
             &mut increment,
             eta,
             p.policy.maximum_linear_iterations,
@@ -328,6 +386,7 @@ pub(in super::super) fn solve_with_time(
             krylov_iterations = step.report.iterations,
             linear_relative_residual = step.report.relative_residual,
             linear_target = eta,
+            residual_norm = norm,
             cfl = cfl.unwrap_or(f64::INFINITY),
             momentum = last[0],
             continuity = last[1],

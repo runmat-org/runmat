@@ -1,7 +1,9 @@
-//! Coupled pressure–velocity solve: Picard linearization of convection and viscosity, then
-//! the whole momentum + continuity system for (u, p) at once by flexible GMRES from the shared
-//! sparse layer, preconditioned by one SIMPLE sweep (momentum predictor, a pressure Schur
-//! approximation — Rhie–Chow Laplacian plus the viscous term — by AMG, velocity correction).
+//! Coupled pressure–velocity solve: convection linearized in both the convected velocity and
+//! the convecting face flux (Newton in the flux, see [`convection_newton_rows`]), viscosity
+//! Picard-lagged, then the whole momentum + continuity system for (u, p) at once by flexible
+//! GMRES from the shared sparse layer, preconditioned by one SIMPLE sweep (momentum predictor,
+//! a pressure Schur approximation — Rhie–Chow Laplacian plus the viscous term — by AMG,
+//! velocity correction).
 //! Pseudo-transient continuation globalizes the iteration from the Stokes start and an
 //! Eisenstat–Walker forcing term sets each linear step's tolerance ([`continuation`]).
 //! The discrete equations are exactly the segregated solver's: the same momentum operator,
@@ -12,6 +14,8 @@ mod continuation;
 mod rayleigh;
 mod simple;
 mod step;
+#[cfg(test)]
+mod tests;
 
 #[cfg(test)]
 pub(super) use rayleigh::schur_rayleigh_quotients;
@@ -49,6 +53,9 @@ struct Frozen<'t> {
     /// origin_rows + J (u − origin).
     origin: Vec<V>,
     origin_rows: Vec<f64>,
+    /// Upwind face velocity of each face at the frozen iterate and flux, the coefficient of
+    /// the flux change in the Newton part of the convection linearization.
+    upwind: Vec<V>,
 }
 
 fn face_flux(
@@ -77,6 +84,48 @@ fn face_flux_with(
         .collect::<Vec<_>>();
     let qh = pressure::h_flux(p, u, &term)?;
     pressure::corrected_flux_with(p, &qh, &frozen.rf, pressure_values, gradient)
+}
+
+fn upwind_face_velocities(
+    p: &CanonicalFluidProblem<'_>,
+    u: &[V],
+    q: &[f64],
+    time: Option<super::transient::TimeDerivative<'_>>,
+    gradients: &[[V; 3]],
+) -> Result<Vec<V>, Error> {
+    indexed(p.topology.faces.len(), |i| {
+        if let super::boundary::FaceBoundary::Symmetry { .. } = p.boundaries[i] {
+            return Ok([0.0; 3]);
+        }
+        let transported = q[i] - time.map_or(0.0, |t| t.mesh_flux(i));
+        face_upwind_velocity(p, i, u, transported, gradients)
+    })
+}
+
+/// Newton part of the convection linearization: the momentum rows `ρ u_f δq_f` of a face
+/// flux change `δq` at the frozen upwind face velocities `u_f`. The Picard rows hold the
+/// convecting flux fixed; without this part a face whose flux changes sign between steps
+/// flips its upwind cell every step and the fixed-point iteration cycles there.
+fn convection_newton_rows(
+    p: &CanonicalFluidProblem<'_>,
+    frozen: &Frozen<'_>,
+    dq: &[f64],
+) -> Vec<f64> {
+    let n = p.topology.cells.len();
+    let mut out = vec![0.0; 3 * n];
+    for (i, f) in p.topology.faces.iter().enumerate() {
+        if dq[i] == 0.0 {
+            continue;
+        }
+        let force = scale(frozen.upwind[i], p.density * dq[i]);
+        for k in 0..3 {
+            out[k * n + f.owner] += force[k];
+            if let Some(other) = f.neighbor {
+                out[k * n + other] -= force[k];
+            }
+        }
+    }
+    out
 }
 
 /// Weighted continuity rows `w·div q` of the face flux `q`, in face order.
@@ -151,6 +200,16 @@ fn residual(
     u: &[V],
     pressure_values: &[f64],
 ) -> Result<Vec<f64>, Error> {
+    Ok(residual_and_flux(p, frozen, u, pressure_values)?.0)
+}
+
+/// [`residual`] and the face flux `q` at (u, p) it was evaluated with.
+fn residual_and_flux(
+    p: &CanonicalFluidProblem<'_>,
+    frozen: &Frozen<'_>,
+    u: &[V],
+    pressure_values: &[f64],
+) -> Result<(Vec<f64>, Vec<f64>), Error> {
     let n = u.len();
     let mut out = vec![0.0; 4 * n];
     let gradient = pressure_gradient(p, pressure_values)?;
@@ -165,6 +224,42 @@ fn residual(
     out[3 * n..].copy_from_slice(&continuity_rows(p, frozen, &q));
     if out.iter().any(|v| !v.is_finite()) {
         return Err(Error::Invalid("nonfinite coupled residual"));
+    }
+    Ok((out, q))
+}
+
+/// Action of the coupled linearization at the frozen iterate (u, p) on the increment
+/// `x = (δu, δp)`: the affine difference of the frozen residual plus the Newton part of the
+/// convection, from the flux change against `base_flux`, the flux at (u, p).
+fn linear_action(
+    p: &CanonicalFluidProblem<'_>,
+    frozen: &Frozen<'_>,
+    u: &[V],
+    pressure_values: &[f64],
+    base_residual: &[f64],
+    base_flux: &[f64],
+    x: &[f64],
+) -> Result<Vec<f64>, Error> {
+    let n = u.len();
+    let (du, dp) = split(x, n);
+    let trial_u = (0..n).map(|c| add(u[c], du[c])).collect::<Vec<_>>();
+    let trial_p = (0..n)
+        .map(|c| pressure_values[c] + dp[c])
+        .collect::<Vec<_>>();
+    let (trial, flux) = residual_and_flux(p, frozen, &trial_u, &trial_p)?;
+    let change = flux
+        .iter()
+        .zip(base_flux)
+        .map(|(a, b)| a - b)
+        .collect::<Vec<_>>();
+    let newton = convection_newton_rows(p, frozen, &change);
+    let mut out = trial
+        .iter()
+        .zip(base_residual)
+        .map(|(t, b)| t - b)
+        .collect::<Vec<_>>();
+    for (y, extra) in out.iter_mut().zip(newton) {
+        *y += extra;
     }
     Ok(out)
 }
@@ -220,7 +315,9 @@ fn freeze<'t>(
         jacobian,
         origin: u.to_vec(),
         origin_rows: Vec::new(),
+        upwind: Vec::new(),
     };
+    frozen.upwind = upwind_face_velocities(p, u, q, time, &frozen.viscosity_gradients)?;
     frozen.origin_rows = momentum_rows(p, &frozen, u)?;
     Ok(frozen)
 }
