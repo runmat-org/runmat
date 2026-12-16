@@ -262,7 +262,15 @@ pub(super) fn validate_value(
         }
         _ => return Err("object array elements must be value or handle objects".into()),
     };
-    if element_class != class_name {
+    if element_class != class_name
+        && !matches!(value,Value::Object(obj)
+        if obj.selected_class().is_some_and(|facts| {
+            let declarations=facts.declarations();
+            facts.class()==element_class && declarations.inherits_from(element_class,class_name)
+            && !class_name.is(runmat_types::standard::MIXIN_HETEROGENEOUS)
+            && declarations.inherits_from(class_name,&runmat_types::standard::MIXIN_HETEROGENEOUS.owned())
+        }))
+    {
         return Err(format!(
             "object array element class '{element_class}' does not match '{class_name}'"
         ));

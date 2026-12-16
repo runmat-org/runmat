@@ -254,7 +254,7 @@ pub(super) fn select_instance_method(
         Value::ObjectArray(array)
             if array.builtin_family_for_projection().is_none()
                 && !array.data().is_empty()
-                && crate::object::protocol::selected_receiver_facts(receiver)?.is_some() =>
+                && crate::object::protocol::selected_receiver_has_authority(receiver)? =>
         {
             Some(array.class_name())
         }

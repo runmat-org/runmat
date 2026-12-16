@@ -190,6 +190,7 @@ pub(crate) fn selected_receiver_facts(
             "SelectedObjectReceiverInvalid",
             "object handle is invalid",
         )),
+        Value::ObjectArray(array) if array.has_subclass_elements() => Ok(None),
         Value::ObjectArray(array) => {
             if array.data().is_empty() {
                 return match (
@@ -237,7 +238,9 @@ pub(crate) fn selected_receiver_facts(
 /// An issued receiver's absent method cannot be filled by a later ambient
 /// same-named class publication. Stored properties remain a separate route.
 pub fn selected_receiver_has_authority(base: &Value) -> Result<bool, RuntimeError> {
-    Ok(is_deferred_tall_receiver(base) || selected_receiver_facts(base)?.is_some())
+    Ok(is_deferred_tall_receiver(base)
+        || matches!(base,Value::ObjectArray(a) if a.has_subclass_elements())
+        || selected_receiver_facts(base)?.is_some())
 }
 
 pub(crate) fn is_deferred_tall_receiver(value: &Value) -> bool {
@@ -478,6 +481,11 @@ pub fn resolve_object_protocol(
         return Ok(None);
     };
     let method_name = protocol.method();
+    if let Value::ObjectArray(array) = base {
+        if array.has_subclass_elements() {
+            return shared_array_method(array, &method_name, access, DeclaredMethodKind::Instance);
+        }
+    }
     let selected = selected_receiver_facts(base)?;
     if intra_class::uses_builtin_indexing(&class, protocol, access, selected.as_deref())? {
         return Ok(None);
@@ -618,6 +626,46 @@ pub(crate) fn resolve_dotted_method(
     resolve_declared_object_method_kind(base, method_name, access, DeclaredMethodKind::Dotted)
 }
 
+/// Array calls are limited to sealed methods with the same declaration
+/// and issued body on every element. Scalar indexing retains the leaf.
+fn shared_array_method(
+    array: &runmat_value::ObjectArray,
+    name: &MethodName,
+    access: &ObjectAccessContext,
+    kind: DeclaredMethodKind,
+) -> Result<ProtocolResolution, RuntimeError> {
+    let mut selected: Option<Rc<SelectedObjectClassFacts>> = None;
+    for element in array.data() {
+        let Some(facts) = selected_receiver_facts(element)? else {
+            return Ok(None);
+        };
+        let view = crate::class_registry::checked_receiver_facts(&facts)?;
+        let Some(entry) = facts.method(name) else {
+            return Ok(None);
+        };
+        if entry.owner.is_static
+            || !entry.is_sealed
+            || !view.class_is_or_subclass(array.class_name(), &entry.owner.declaring_class)
+        {
+            return Ok(None);
+        }
+        if let Some(previous) = &selected {
+            if previous.method(name) != Some(entry) {
+                return Err(semantic_error(
+                    "SelectedObjectReceiverInvalid",
+                    "array elements disagree on the shared method definition",
+                ));
+            }
+        } else {
+            selected = Some(facts)
+        }
+    }
+    match selected {
+        Some(facts) => selected_method_kind(&facts, name, access, kind),
+        None => Ok(None),
+    }
+}
+
 fn resolve_declared_object_method_kind(
     base: &Value,
     method_name: &MethodName,
@@ -637,6 +685,12 @@ fn resolve_declared_object_method_kind(
     let Some(class) = crate::object::indexing::class_name_from_base(base).cloned() else {
         return Ok(None);
     };
+    if let Value::ObjectArray(array) = base {
+        if array.has_subclass_elements() {
+            return shared_array_method(array, method_name, access, kind)
+                .map(|result| result.map(|method| (method, false)));
+        }
+    }
     if let Some(facts) = selected_receiver_facts(base)? {
         let is_static = facts
             .method(method_name)
