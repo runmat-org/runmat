@@ -1,0 +1,23 @@
+{
+ "schema_version": 1,
+ "name": "conservation-075-status",
+ "source_revision": "f131dd5cac",
+ "previous_accepted_revision": "c01c8e113f",
+ "changed_scientific_inputs": [
+  "crates/runmat-analysis/language/simulation/validation/status.md"
+ ],
+ "checks": [
+  {
+   "name": "input-diff",
+   "revision": "f131dd5cac",
+   "host": "local (python, no build)",
+   "method": "git diff c01c8e113f f131dd5cac over the policy input roots: 1 files, each with a reviewed reason (design-coord/release/qual073/conserve-073-extend.py refuses any other)."
+  },
+  {
+   "name": "fea-review-conservation-075-status",
+   "revision": "f131dd5cac",
+   "result": "c01c8e113f..f131dd5cac. The validation status page regenerated for 0.7.5 by generate-pages (2dc8e359f1: release 0.7.4 to 0.7.5 and the automated-test counts, 683 to 693 structural and 16 to 17 thermomechanical, re-counted after the runtime test modules moved to files) and its crate copy (f131dd5cac). Documentation only, never read by assembly, meshing, solvers or study outputs, so the fresh 4051f3aa43 measurements stand."
+  }
+ ],
+ "review": "c01c8e113f..f131dd5cac. The validation status page regenerated for 0.7.5 by generate-pages (2dc8e359f1: release 0.7.4 to 0.7.5 and the automated-test counts, 683 to 693 structural and 16 to 17 thermomechanical, re-counted after the runtime test modules moved to files) and its crate copy (f131dd5cac). Documentation only, never read by assembly, meshing, solvers or study outputs, so the fresh 4051f3aa43 measurements stand."
+}
