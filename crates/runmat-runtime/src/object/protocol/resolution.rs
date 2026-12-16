@@ -744,7 +744,18 @@ fn shared_array_method(
             return Ok(None);
         }
         if let Some(previous) = &selected {
-            if previous.method(name) != Some(entry) {
+            let same_body = previous.method(name).is_some_and(|prior| {
+                if prior == entry { return true; }
+                // Sibling constructors retain different dependency graphs.
+                // Require the same sealed declaration and its exact live
+                // definition lease, never a match on function number alone.
+                if prior.declaration != entry.declaration { return false; }
+                use runmat_value::BoundFunctionAuthority::Local;
+                matches!((prior.binding.as_ref().map(|b| &b.authority), entry.binding.as_ref().map(|b| &b.authority)),
+                    (Some(Local { issuer: left, definition: a, .. }), Some(Local { issuer: right, definition: b, .. }))
+                        if left.ptr_eq(right) && left.strong_count() > 0 && a == b)
+            });
+            if !same_body {
                 return Err(semantic_error(
                     "SelectedObjectReceiverInvalid",
                     "array elements disagree on the shared method definition",
