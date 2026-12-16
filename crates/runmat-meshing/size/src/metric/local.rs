@@ -347,9 +347,10 @@ impl ResolvedMetricField {
     /// the same distance, and sources keep their order in the gathered list (request-wide
     /// indices ascending, then the scope's sources). Sources therefore leave the heap in exactly
     /// the order `graded_in_order` draws them, and a node is opened only when a source below it
-    /// could be drawn next. The draw stops at the same point, so the nodes beyond the reach of
-    /// the tightened metric are never opened. Near a field of repeated features, gathering every
-    /// source within the reach of the uniform metric dominated a query.
+    /// could be drawn next. It skips and stops by [`dominated_reach`], so it passes over only
+    /// sources whose intersection leaves the metric unchanged, and nodes beyond that reach are
+    /// never opened. Near a field of repeated features, gathering every source within the reach
+    /// of the uniform metric dominated a query.
     fn graded_nearest_first(
         &self,
         tree: &source_tree::SourceTree,
@@ -361,26 +362,29 @@ impl ResolvedMetricField {
         use source_tree::TreeEntry;
         let slope = self.request.maximum_grading_ratio - 1.0;
         let request_wide = self.entity_local.len();
-        let admitted = |source: &LocalMetricSource| {
+        // The draw may stop and skip by a tighter reach than `graded_in_order` uses, because
+        // the sources it then skips leave the metric unchanged there too (see `dominated_reach`).
+        let initial_reach = dominated_reach(constant, admitted_reach);
+        let admitted = |source: &LocalMetricSource, reach: f64| {
             let lower_bound = bounds_distance(source.bounds, point_m);
-            (lower_size(source, slope, lower_bound) <= admitted_reach).then_some(lower_bound)
+            (lower_size(source, slope, lower_bound) <= reach).then_some(lower_bound)
         };
         let mut pending = std::collections::BinaryHeap::new();
-        let push = |pending: &mut std::collections::BinaryHeap<_>, entry| match entry {
+        let push = |pending: &mut std::collections::BinaryHeap<_>, entry, reach: f64| match entry {
             TreeEntry::Node(distance, node) => {
                 pending.push(std::cmp::Reverse(Pending(distance, false, node)));
             }
             TreeEntry::Source(index) => {
-                if let Some(bound) = admitted(&self.entity_local[index]) {
+                if let Some(bound) = admitted(&self.entity_local[index], reach) {
                     pending.push(std::cmp::Reverse(Pending(bound, true, index)));
                 }
             }
         };
-        if let Some(root) = tree.root(point_m, admitted_reach) {
-            push(&mut pending, root);
+        if let Some(root) = tree.root(point_m, initial_reach) {
+            push(&mut pending, root, initial_reach);
         }
         for (offset, source) in scope_sources.iter().enumerate() {
-            if let Some(bound) = admitted(source) {
+            if let Some(bound) = admitted(source, initial_reach) {
                 pending.push(std::cmp::Reverse(Pending(
                     bound,
                     true,
@@ -389,15 +393,15 @@ impl ResolvedMetricField {
             }
         }
         let mut metric = constant;
-        let mut reach_length = admitted_reach;
+        let mut reach_length = initial_reach;
         while let Some(std::cmp::Reverse(Pending(lower_bound, is_source, key))) = pending.pop() {
-            // Every entry left is at least this far away: the same stop as `graded_in_order`.
+            // Every entry left is at least this far away, so every source left is dominated.
             if slope <= 1.0 && slope * lower_bound > reach_length {
                 break;
             }
             if !is_source {
-                tree.expand(key, point_m, admitted_reach, &mut |entry| {
-                    push(&mut pending, entry)
+                tree.expand(key, point_m, reach_length, &mut |entry| {
+                    push(&mut pending, entry, reach_length)
                 });
                 continue;
             }
@@ -409,7 +413,7 @@ impl ResolvedMetricField {
                 self.tighten(metric, reach_length, source, lower_bound, point_m)?
             {
                 metric = tightened;
-                reach_length = coarsest_length_bound(metric)?;
+                reach_length = dominated_reach(metric, coarsest_length_bound(metric)?);
             }
         }
         metric.validate()?;
@@ -528,6 +532,55 @@ fn lower_size(source: &LocalMetricSource, slope: f64, distance: f64) -> f64 {
         ),
     }
 }
+
+/// A length beyond which every isotropic size leaves `metric` unchanged when intersected: the
+/// smaller of `bound` (from [`coarsest_length_bound`]) and the tensor's coarsest length from its
+/// smallest eigenvalue, widened by [`DOMINATED_REACH_MARGIN`].
+///
+/// A source whose graded size `h` exceeds the coarsest length `1 / sqrt(lambda_min)` grades to
+/// a tensor below `lambda_min * I`, which `metric` dominates, and `intersect` then returns
+/// `metric` itself. The margin keeps that dominance clear of rounding in `dominates`, so a
+/// source skipped here is one `graded_in_order` intersects without effect, and the result is
+/// unchanged bit for bit. The row-sum bound alone can exceed the coarsest length many times
+/// over for an anisotropic metric, which kept thousands of dominated sources in each draw.
+fn dominated_reach(metric: MetricTensor3, bound: f64) -> f64 {
+    let MetricTensor3 {
+        xx,
+        yy,
+        zz,
+        xy,
+        xz,
+        yz,
+    } = metric;
+    let trace = xx + yy + zz;
+    let off = xy * xy + xz * xz + yz * yz;
+    let mean = trace / 3.0;
+    let spread = (xx - mean).powi(2) + (yy - mean).powi(2) + (zz - mean).powi(2) + 2.0 * off;
+    let smallest = if spread == 0.0 {
+        mean
+    } else {
+        // Smallest eigenvalue of a symmetric 3x3 matrix by the trigonometric method.
+        let p = (spread / 6.0).sqrt();
+        let [bxx, byy, bzz, bxy, bxz, byz] =
+            [xx - mean, yy - mean, zz - mean, xy, xz, yz].map(|value| value / p);
+        let determinant = bxx * (byy * bzz - byz * byz) - bxy * (bxy * bzz - byz * bxz)
+            + bxz * (bxy * byz - byy * bxz);
+        let angle = (determinant / 2.0).clamp(-1.0, 1.0).acos() / 3.0;
+        mean + 2.0 * p * (angle + 2.0 * std::f64::consts::PI / 3.0).cos()
+    };
+    // Below the eigenvalue by far more than the method's rounding.
+    let lower = smallest - DOMINATED_EIGENVALUE_SLACK * trace.abs();
+    if !(lower.is_finite() && lower > 0.0) {
+        return bound;
+    }
+    bound.min(lower.sqrt().recip() * DOMINATED_REACH_MARGIN)
+}
+
+/// Relative widening of the eigenvalue reach in [`dominated_reach`].
+const DOMINATED_REACH_MARGIN: f64 = 1.0001;
+
+/// Absolute slack, relative to the trace, below the computed smallest eigenvalue.
+const DOMINATED_EIGENVALUE_SLACK: f64 = 1.0e-9;
 
 /// Upper bound on the coarsest directional length of a tensor: its smallest eigenvalue is at
 /// least `det / lambda_max^2`, and a row-sum bound dominates `lambda_max`.

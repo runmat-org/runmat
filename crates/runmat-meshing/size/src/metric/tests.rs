@@ -635,9 +635,20 @@ fn nearest_first_draw_matches_the_full_scan_in_a_dense_field() {
     let mut tightened = 0;
     for _ in 0..1500 {
         let point = random.point(0.25);
+        // A rotated anisotropic tensor (lengths about 3.5, 7.4 and 38 mm), whose row-sum reach
+        // (88 mm) is more than twice its coarsest length.
+        let anisotropic = MetricTensor3 {
+            xx: 6.0e4,
+            yy: 4.0e4,
+            zz: 7.0e2,
+            xy: 3.0e4,
+            xz: 1.0e2,
+            yz: -1.0e2,
+        };
         for constant in [
             request.global_metric,
             MetricTensor3::isotropic_length_m(0.03).unwrap(),
+            anisotropic,
         ] {
             let indexed = resolver.evaluate_at(constant, &[], point).unwrap();
             assert_eq!(
