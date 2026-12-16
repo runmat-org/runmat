@@ -3807,6 +3807,11 @@ impl LoweringCtx {
                 )?)
             }
             AstExpr::MetaClass(name, _) => {
+                if let Ok(identity) = ClassIdentity::new(name.as_str()) {
+                    self.hir_index
+                        .class_literals
+                        .push((self.assembly.modules[self.module.0].source_id, identity));
+                }
                 HirExprKind::MetaClass(QualifiedName(vec![SymbolName(name.clone())]))
             }
         };
