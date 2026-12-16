@@ -41,7 +41,7 @@ pub(super) enum DynamicTerminalOutput {
     /// capture-aware provider after earlier source effects have replayed.
     Capture,
     /// Suppress inline output because the retained value is returned as an
-    /// additional evalc output rather than displayed.
+    /// eval or evalc output rather than displayed.
     Suppress,
 }
 

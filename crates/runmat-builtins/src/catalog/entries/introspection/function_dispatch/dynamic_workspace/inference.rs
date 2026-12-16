@@ -7,7 +7,13 @@ use runmat_types::{
 };
 
 pub(super) fn infer_eval(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    infer_source_call(request, entry, 1, &[0], false)
+    infer_source_call(
+        request,
+        entry,
+        request.arguments.len().clamp(1, 2),
+        &[0, 1],
+        false,
+    )
 }
 
 pub(super) fn infer_evalc(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {

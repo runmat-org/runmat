@@ -7,13 +7,24 @@ const DYNAMIC_WORKSPACE_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescr
     default: None,
     description: "Value(s) produced by evaluated source text.",
 }];
-const EVAL_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+const SOURCE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "source",
     ty: BuiltinParamType::StringScalar,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "Source text to evaluate in the current workspace.",
-}];
+};
+const EVAL_INPUTS: [BuiltinParamDescriptor; 1] = [SOURCE];
+const EVAL_FALLBACK_INPUTS: [BuiltinParamDescriptor; 2] = [
+    SOURCE,
+    BuiltinParamDescriptor {
+        name: "fallback",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Source to evaluate if the first expression raises an error.",
+    },
+];
 const EVALIN_INPUTS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {
         name: "workspace",
@@ -77,11 +88,18 @@ const ASSIGNIN_INPUTS: [BuiltinParamDescriptor; 3] = [
     },
 ];
 
-const EVAL_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
-    label: "[varargout] = eval(source)",
-    inputs: &EVAL_INPUTS,
-    outputs: &DYNAMIC_WORKSPACE_OUTPUT,
-}];
+const EVAL_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+    BuiltinSignatureDescriptor {
+        label: "[varargout] = eval(source)",
+        inputs: &EVAL_INPUTS,
+        outputs: &DYNAMIC_WORKSPACE_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[varargout] = eval(source, fallback)",
+        inputs: &EVAL_FALLBACK_INPUTS,
+        outputs: &DYNAMIC_WORKSPACE_OUTPUT,
+    },
+];
 const EVALC_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
     BuiltinSignatureDescriptor {
         label: "results = evalc(expression)",
