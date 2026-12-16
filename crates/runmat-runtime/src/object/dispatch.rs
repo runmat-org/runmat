@@ -35,7 +35,7 @@ pub(super) fn unavailable_method(
         .map(|class| format!("class '{class}'"))
         .unwrap_or_else(|| "the selected class".into());
     semantic_error(
-        "UndefinedFunction",
+        "noSuchMethodOrField",
         format!("Method '{member}' is not supported by {class}."),
     )
 }
