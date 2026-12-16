@@ -334,6 +334,7 @@ pub(crate) fn resolve_receiver_scope_method(
     }
     let permitted = match method.access {
         runmat_types::MemberAccess::Public => true,
+        runmat_types::MemberAccess::Immutable => false,
         runmat_types::MemberAccess::Protected => {
             projection.class_is_or_subclass(facts.class(), &method.owner.declaring_class)
         }
@@ -402,6 +403,7 @@ fn resolve_receiver_method<'a>(
         caller_class,
     ) {
         let (identifier, visibility) = match method.access {
+            MemberAccess::Immutable => ("MethodPrivate", "immutable"),
             MemberAccess::Protected => ("MethodProtected", "protected"),
             _ => ("MethodPrivate", "private"),
         };
@@ -503,6 +505,7 @@ pub fn resolve_object_protocol(
             access.caller_class.as_ref(),
         ) {
             let (identifier, visibility) = match method.access {
+                MemberAccess::Immutable => ("MethodPrivate", "immutable"),
                 MemberAccess::Protected => ("MethodProtected", "protected"),
                 _ => ("MethodPrivate", "private"),
             };
@@ -623,6 +626,7 @@ fn resolve_declared_object_method_kind(
         access.caller_class.as_ref(),
     ) {
         let (identifier, visibility) = match method.access {
+            MemberAccess::Immutable => ("MethodPrivate", "immutable"),
             MemberAccess::Protected => ("MethodProtected", "protected"),
             _ => ("MethodPrivate", "private"),
         };

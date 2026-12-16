@@ -193,6 +193,7 @@ fn access_text(access: &runmat_types::MemberAccess) -> Value {
     text(match access {
         runmat_types::MemberAccess::Public => "public",
         runmat_types::MemberAccess::Private => "private",
+        runmat_types::MemberAccess::Immutable => "immutable",
         runmat_types::MemberAccess::Protected => "protected",
     })
 }

@@ -207,4 +207,6 @@ pub enum MemberAccess {
     Public,
     Private,
     Protected,
+    /// Only the declaring constructor may initialize the property.
+    Immutable,
 }

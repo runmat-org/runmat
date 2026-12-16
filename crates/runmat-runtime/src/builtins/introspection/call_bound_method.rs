@@ -81,6 +81,7 @@ async fn call_bound_method_retained(
             runmat_types::MemberAccess::Private => {
                 caller.as_deref() == Some(&bound.declaring_class)
             }
+            runmat_types::MemberAccess::Immutable => false,
             runmat_types::MemberAccess::Protected => caller.as_ref().is_some_and(|caller| {
                 crate::class_registry::is_class_or_subclass(caller, &bound.declaring_class)
             }),

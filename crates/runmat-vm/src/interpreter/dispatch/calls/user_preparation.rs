@@ -160,6 +160,7 @@ fn checked_method(
     let allowed = match method.access {
         MemberAccess::Public => true,
         MemberAccess::Private => caller_class == Some(&owner),
+        MemberAccess::Immutable => false,
         MemberAccess::Protected => caller_class.is_some_and(|caller_class| {
             runmat_runtime::class_registry::is_class_or_subclass(caller_class, &owner)
         }),

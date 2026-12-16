@@ -1114,7 +1114,7 @@ pub async fn call_super_constructor(
             crate::context::RetainedSuperConstructorTarget::Implicit { .. } => true,
             crate::context::RetainedSuperConstructorTarget::Bound { access, .. } => match access {
                 runmat_types::MemberAccess::Public => true,
-                runmat_types::MemberAccess::Private => false,
+                runmat_types::MemberAccess::Private | runmat_types::MemberAccess::Immutable => false,
                 // The admitted caller body and immutable parent declaration
                 // prove the lexical subclass for this exact call.
                 runmat_types::MemberAccess::Protected => true,
@@ -1189,6 +1189,7 @@ pub async fn call_super_constructor(
             runmat_types::MemberAccess::Private => {
                 caller_class.as_deref() == Some(&registered_owner)
             }
+            runmat_types::MemberAccess::Immutable => false,
             runmat_types::MemberAccess::Protected => {
                 caller_class.as_deref().is_some_and(|caller| {
                     crate::class_registry::is_class_or_subclass(caller, &registered_owner)
@@ -1451,6 +1452,7 @@ async fn call_super_method_with_selected_runtime(
     }
     let access_allowed = match method.access {
         runmat_types::MemberAccess::Public => true,
+        runmat_types::MemberAccess::Immutable => false,
         runmat_types::MemberAccess::Protected => {
             crate::class_registry::is_class_or_subclass(&class_identity, &owner)
         }
