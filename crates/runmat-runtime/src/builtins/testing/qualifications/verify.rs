@@ -223,3 +223,98 @@ async fn verify_that(
     )
     .await
 }
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.TestCase.verifySize",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::testing::qualifications::verify"
+)]
+async fn verify_size(
+    receiver: Value,
+    actual: Value,
+    expected: Value,
+    diagnostics: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    shared::qualify_binary(
+        "verifySize",
+        QualificationKind::VerificationFailed,
+        BinaryPredicate::Size,
+        receiver,
+        actual,
+        expected,
+        diagnostics,
+    )
+    .await
+}
+
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.TestCase.verifyClass",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::testing::qualifications::verify"
+)]
+async fn verify_class(
+    receiver: Value,
+    actual: Value,
+    expected: Value,
+    diagnostics: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    shared::qualify_binary(
+        "verifyClass",
+        QualificationKind::VerificationFailed,
+        BinaryPredicate::Class,
+        receiver,
+        actual,
+        expected,
+        diagnostics,
+    )
+    .await
+}
+
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.TestCase.verifyError",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::testing::qualifications::verify"
+)]
+async fn verify_error(
+    receiver: Value,
+    actual: Value,
+    expected: Value,
+    diagnostics: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    shared::qualify_binary(
+        "verifyError",
+        QualificationKind::VerificationFailed,
+        BinaryPredicate::Error,
+        receiver,
+        actual,
+        expected,
+        diagnostics,
+    )
+    .await
+}
+
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.TestCase.verifyWarning",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::testing::qualifications::verify"
+)]
+async fn verify_warning(
+    receiver: Value,
+    actual: Value,
+    expected: Value,
+    diagnostics: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    shared::qualify_binary(
+        "verifyWarning",
+        QualificationKind::VerificationFailed,
+        BinaryPredicate::Warning,
+        receiver,
+        actual,
+        expected,
+        diagnostics,
+    )
+    .await
+}

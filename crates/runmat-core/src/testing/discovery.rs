@@ -437,6 +437,11 @@ end"#;
   methods(Test)
     function testPrepared(testCase)
       testCase.verifyEqual(testCase.Prepared, 5);
+      testCase.verifySize(ones(2,3), [2 3]);
+      testCase.verifyClass(testCase.Prepared, 'double');
+      testCase.verifyEqual([0.25 9], [0 8], 'AbsTol', 0.25, 'RelTol', 0.125);
+      testCase.verifyError(@() error('Example:Bad','bad input'), 'Example:Bad');
+      testCase.verifyWarning(@() warning('Example:Notice','notice'), 'Example:Notice');
     end
   end
 end"#;
