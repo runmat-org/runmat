@@ -41,6 +41,7 @@ pub(in crate::cdt::volume_sliver::relocation::cavity) fn search<'ctx>(
             work,
             policy,
             &seed.mutations,
+            None,
         )? {
             WorkingSeed::retain_better(&mut best, candidate, policy);
         }

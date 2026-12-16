@@ -4,22 +4,23 @@ use super::super::working::{CaptureSeed, WorkingSeed};
 use super::*;
 use crate::cdt::{mutation::CavityRelocation, volume_state::SearchState};
 
-pub(super) fn candidate<'ctx>(
-    state: &mut impl SearchState<'ctx>,
+/// The cluster a block candidate optimizes: its free vertices, their cells, and the prepared
+/// geometry, read from one unchanged state.
+pub(super) struct BlockCluster {
+    vertices: Vec<u32>,
+    cells: BTreeSet<u32>,
+    prepared: Result<geometry::block::PreparedBlock, DelaunayVolumeSliverError>,
+}
+
+/// The block cluster of `source`, or `None` when it has no free vertex.
+pub(super) fn cluster<'ctx>(
+    state: &impl SearchState<'ctx>,
     source: &DelaunayTetrahedronQuality,
-    cancellation: &dyn MeshingCancellationSignal,
-    work: &mut OptimizationWork<'_>,
-    policy: SliverSearchPolicy,
-    prefix: &[DelaunayVolumeSliverMutation],
-) -> Result<Option<WorkingSeed>, DelaunayVolumeSliverError> {
+) -> Option<BlockCluster> {
     let vertices = super::neighborhood::vertices(state, source);
     if vertices.is_empty() {
-        return Ok(None);
+        return None;
     }
-    let baseline = state.quality().capture_spectrum();
-    // A single prepared cluster replaces repeated pair optimizations. The
-    // source and its bounded incidence neighborhood are the only inventory read.
-    work.evaluate()?;
     let topology = state.topology();
     let cells = vertices
         .iter()
@@ -37,8 +38,71 @@ pub(super) fn candidate<'ctx>(
             )
             .expect("current star quality")
             .resolved_metric
-    })?;
-    let Some(points) = prepared.optimize(cancellation)? else {
+    });
+    Some(BlockCluster {
+        vertices,
+        cells,
+        prepared,
+    })
+}
+
+/// A cluster's optimized points, computed ahead from the same state the candidate reads.
+pub(super) struct OptimizedCluster {
+    vertices: Vec<u32>,
+    cells: BTreeSet<u32>,
+    points: Result<Option<Vec<[f64; 3]>>, DelaunayVolumeSliverError>,
+}
+
+impl BlockCluster {
+    /// Pure geometry: it reads only the prepared cluster, so it can run beside other searches.
+    pub(super) fn optimize(self, cancellation: &dyn MeshingCancellationSignal) -> OptimizedCluster {
+        OptimizedCluster {
+            points: self
+                .prepared
+                .and_then(|prepared| prepared.optimize(cancellation)),
+            vertices: self.vertices,
+            cells: self.cells,
+        }
+    }
+}
+
+/// `optimized`, when given, holds the optimization of this state's cluster made ahead; it is
+/// used only when its vertices and cells are the ones read here, so the result is the same.
+pub(super) fn candidate<'ctx>(
+    state: &mut impl SearchState<'ctx>,
+    source: &DelaunayTetrahedronQuality,
+    cancellation: &dyn MeshingCancellationSignal,
+    work: &mut OptimizationWork<'_>,
+    policy: SliverSearchPolicy,
+    prefix: &[DelaunayVolumeSliverMutation],
+    optimized: Option<OptimizedCluster>,
+) -> Result<Option<WorkingSeed>, DelaunayVolumeSliverError> {
+    let vertices = super::neighborhood::vertices(state, source);
+    if vertices.is_empty() {
+        return Ok(None);
+    }
+    let baseline = state.quality().capture_spectrum();
+    // A single prepared cluster replaces repeated pair optimizations. The
+    // source and its bounded incidence neighborhood are the only inventory read.
+    work.evaluate()?;
+    let topology = state.topology();
+    let cells = vertices
+        .iter()
+        .copied()
+        .flat_map(|vertex| topology.ordered_vertex_star(vertex))
+        .collect::<BTreeSet<_>>();
+    let points = match optimized {
+        Some(optimized) if optimized.vertices == vertices && optimized.cells == cells => {
+            optimized.points?
+        }
+        _ => {
+            cluster(state, source)
+                .expect("a cluster with free vertices")
+                .optimize(cancellation)
+                .points?
+        }
+    };
+    let Some(points) = points else {
         return Ok(None);
     };
     let replacements = vertices

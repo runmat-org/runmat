@@ -63,6 +63,28 @@ fn persistent_workers_ordered_results_and_explicit_budgets() {
 }
 
 #[test]
+fn overlap_returns_both_results_with_a_foreground_that_stays_on_the_caller() {
+    let _owner = TEST_OWNER.lock().unwrap();
+    let run = || {
+        // A foreground borrow that cannot cross threads.
+        let local = std::cell::RefCell::new(0_u64);
+        let caller = std::thread::current().id();
+        let (background, foreground) = overlap(
+            || (0..10_000_u64).map(|value| value * value).sum::<u64>(),
+            || {
+                *local.borrow_mut() += 1;
+                std::thread::current().id()
+            },
+        );
+        assert_eq!(foreground, caller);
+        assert_eq!(*local.borrow(), 1);
+        background
+    };
+    let serial = run();
+    assert_eq!(with_cpu_pool(4, run).unwrap(), serial);
+}
+
+#[test]
 fn borrowed_disjoint_outputs_and_panics_release_owner() {
     let _owner = TEST_OWNER.lock().unwrap();
     let mut output = vec![0; 4096];

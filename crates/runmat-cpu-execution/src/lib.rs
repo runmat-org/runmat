@@ -15,7 +15,7 @@ pub mod machine_memory;
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{
-    current_threads, for_each_mut, for_each_mut_indexed, ordered_map, with_cpu_pool,
+    current_threads, for_each_mut, for_each_mut_indexed, ordered_map, overlap, with_cpu_pool,
     with_cpu_pool_cancellable,
 };
 
@@ -73,6 +73,14 @@ pub fn with_cpu_pool_cancellable<T: Send>(
 #[cfg(target_arch = "wasm32")]
 pub fn ordered_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
     items.iter().map(work).collect()
+}
+#[cfg(target_arch = "wasm32")]
+pub fn overlap<B: Send, F>(
+    background: impl FnOnce() -> B + Send,
+    foreground: impl FnOnce() -> F,
+) -> (B, F) {
+    let background = background();
+    (background, foreground())
 }
 #[cfg(target_arch = "wasm32")]
 pub fn for_each_mut<T: Send>(items: &mut [T], work: impl Fn(&mut T) + Sync + Send) {
