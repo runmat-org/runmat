@@ -117,6 +117,7 @@ impl<T> Backing for SharedNativeState<T> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum NativeObjectPayload {
+    DoubleBase(f64),
     ContainersMap(SharedNativeState<ContainersMapStorage>),
     ForeignHostControl(ForeignRef),
     DatasetAuthority(ForeignRef),
@@ -292,6 +293,7 @@ impl NativeObjectPayload {
             Self::FileSet(value) => Self::FileSet(value.clone()),
             Self::ParquetDatastore(value) => Self::ParquetDatastore(value.clone()),
             Self::RowFilter(value) => Self::RowFilter(value.clone()),
+            Self::DoubleBase(x) => Self::DoubleBase(*x),
             Self::Half(value) => Self::Half(value.clone()),
             Self::MatFileAuthority(value) => Self::MatFileAuthority(value.clone()),
             Self::TcpAuthority(value) => Self::TcpAuthority(value.clone()),
@@ -315,6 +317,7 @@ impl NativeObjectPayload {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectPersistencePayloadKind {
     PlainValue,
+    DoubleBase,
     SelectedClass,
     MixedSelectedNative,
     ContainersMap,
@@ -363,6 +366,7 @@ impl Trace for NativeObjectPayload {
             | Self::WebViewerReceiver => {}
             Self::NumericFactor(_)
             | Self::AnalyzerReport(_)
+            | Self::DoubleBase(_)
             | Self::Half(_)
             | Self::FeaMeshLocations(_) => {}
             Self::DeferredTall(value) => value
@@ -565,6 +569,7 @@ impl ObjectInstance {
         }
         match payload.native_payload.as_ref() {
             None => ObjectPersistencePayloadKind::PlainValue,
+            Some(NativeObjectPayload::DoubleBase(_)) => ObjectPersistencePayloadKind::DoubleBase,
             Some(NativeObjectPayload::ContainersMap(_)) => {
                 ObjectPersistencePayloadKind::ContainersMap
             }
@@ -623,6 +628,26 @@ impl ObjectInstance {
                 | NativeObjectPayload::ActiveSetWarmStart(_)
                 | NativeObjectPayload::EquationProblem(_),
             ) => ObjectPersistencePayloadKind::OptimizationModel,
+        }
+    }
+
+    /// The scalar occupies the existing payload slot. Only a newly allocated
+    /// receiver may acquire a base value, before any alias is published.
+    pub fn try_initialize_double_base(&mut self, value: f64) -> bool {
+        let Some(payload) = self.generation_mut_unique() else {
+            return false;
+        };
+        if payload.native_payload.is_some() || payload.bootstrapped_value_class.is_some() {
+            return false;
+        }
+        payload.native_payload = Some(NativeObjectPayload::DoubleBase(value));
+        true
+    }
+
+    pub fn double_base(&self) -> Option<f64> {
+        match self.generation().native_payload.as_ref()? {
+            NativeObjectPayload::DoubleBase(value) => Some(*value),
+            _ => None,
         }
     }
 

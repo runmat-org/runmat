@@ -4853,8 +4853,24 @@ end
     )
     .expect("write subclass source");
     std::fs::write(
+        tmp.path().join("Reading.m"),
+        r#"
+classdef Reading < double
+  properties
+    tag = 0
+  end
+  methods
+    function obj = Reading(v)
+      obj = obj@double(v);
+    end
+  end
+end
+"#,
+    )
+    .expect("write numeric subclass");
+    std::fs::write(
         tmp.path().join("main.m"),
-        "b = B(1); cls = class(b); isaA = isa(b,'A'); b2 = b; b = b.setX(9); y = b2.x;",
+        "r=Reading(3); copy=r; copy.tag=9; assert(strcmp(class(r),'Reading')); assert(double(r)==3 && double(copy)==3 && r.tag==0 && copy.tag==9);\nb = B(1); cls = class(b); isaA = isa(b,'A'); b2 = b; b = b.setX(9); y = b2.x;",
     )
     .expect("write script source");
 
