@@ -6,9 +6,9 @@ use runmat_types::{CallInference, CallRequest, EffectKind, ExecutionStackRequire
 mod documentation;
 mod fatal;
 mod inference;
-mod verification;
 #[cfg(test)]
 mod tests;
+mod verification;
 
 pub use self::fatal::*;
 pub use self::verification::*;

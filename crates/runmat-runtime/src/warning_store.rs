@@ -35,7 +35,8 @@ pub(crate) fn position() -> usize {
 }
 
 pub(crate) fn observed_since(start: usize, identifier: &str) -> bool {
-    let matches = |log: &[RuntimeWarning]| log.iter().skip(start).any(|w| w.identifier == identifier);
+    let matches =
+        |log: &[RuntimeWarning]| log.iter().skip(start).any(|w| w.identifier == identifier);
     if let Some(context) = crate::context::legacy::active() {
         return matches(&context.state().warnings.borrow());
     }
