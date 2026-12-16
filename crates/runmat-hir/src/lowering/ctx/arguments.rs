@@ -195,6 +195,26 @@ pub(super) fn plan(inputs: &Inputs, outputs: &[String], span: Span) -> Result<Pl
                 }
                 if convert {
                     fixed.push(n.assign(name, n.call("string", vec![n.id(name)])));
+                    // [] converts to a 0-by-0 string array. A declared vector
+                    // gives it an orientation before size checks and validators.
+                    if let Some(shape) = d.size.as_ref().filter(|s| s.trailing.is_empty()) {
+                        let orientation = match (&shape.rows, &shape.cols) {
+                            (FunctionArgDim::Exact(1), FunctionArgDim::Any) => Some((1, 0)),
+                            (FunctionArgDim::Any, FunctionArgDim::Exact(1)) => Some((0, 1)),
+                            _ => None,
+                        };
+                        if let Some((rows, cols)) = orientation {
+                            let dims = n.call("size", vec![n.id(name)]);
+                            let empty = E::Tensor(vec![vec![n.num(0), n.num(0)]], n.0);
+                            fixed.push(n.when(
+                                n.call("isequal", vec![dims, empty]),
+                                vec![n.assign(
+                                    name,
+                                    n.call("reshape", vec![n.id(name), n.num(rows), n.num(cols)]),
+                                )],
+                            ));
+                        }
+                    }
                 }
                 fixed.extend(n.checks(d, n.id(name), false));
                 return false;
