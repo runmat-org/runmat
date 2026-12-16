@@ -3,7 +3,11 @@ use futures::executor::block_on;
 
 fn options(args: Vec<Value>) -> crate::execution::RootedValue {
     let args = crate::execution::RootedValues::new(args).unwrap();
-    block_on(optimoptions_builtin(None, args.into())).unwrap()
+    block_on(optimoptions_builtin(
+        None,
+        solver_arguments(NAME, args.into(), None).unwrap(),
+    ))
+    .unwrap()
 }
 
 #[test]
@@ -26,20 +30,23 @@ fn typed_constructor_preserves_observers_and_gradient_and_drives_actual_lp_itera
         Value::from("OutputFcn"),
         observers.clone(),
     ]);
-    let Value::Struct(ref fields) = built.value() else {
+    let Value::Object(ref fields) = built.value() else {
         panic!("options")
     };
-    assert_eq!(fields.fields["MaxIter"], Value::Num(7.0));
-    assert_eq!(fields.fields["OutputFcn"], observers);
+    assert_eq!(fields.properties()["MaxIter"], Value::Num(7.0));
+    assert_eq!(fields.properties()["OutputFcn"], observers);
     let built = options(vec![
         Value::from("fsolve"),
         Value::from("SpecifyObjectiveGradient"),
         Value::Bool(true),
     ]);
-    let Value::Struct(ref fields) = built.value() else {
+    let Value::Object(ref fields) = built.value() else {
         panic!("options")
     };
-    assert_eq!(fields.fields["SpecifyObjectiveGradient"], Value::Bool(true));
+    assert_eq!(
+        fields.properties()["SpecifyObjectiveGradient"],
+        Value::Bool(true)
+    );
 
     let built = options(vec![
         Value::from("linprog"),
@@ -121,27 +128,30 @@ fn trust_region_controls_keep_semantic_tolerances_and_supplied_origins() {
         Value::from("OptimalityTolerance"),
         Value::Num(2e-7),
     ]);
-    let Value::Struct(fields) = built.value() else {
+    let Value::Object(fields) = built.value() else {
         panic!("options")
     };
-    assert_eq!(fields.fields["FunctionTolerance"], Value::Num(0.0));
-    assert_eq!(fields.fields["OptimalityTolerance"], Value::Num(2e-7));
-    assert_eq!(fields.fields["TolPCG"], Value::Num(0.1));
-    assert_eq!(fields.fields["PrecondBandWidth"], Value::Num(0.0));
-    assert_eq!(fields.fields["SubproblemAlgorithm"], Value::from("cg"));
-    assert!(matches!(&fields.fields["MaxFunEvals"], Value::Tensor(t) if t.is_empty()));
-    assert!(!fields.fields.contains_key("TolFun"));
+    assert_eq!(fields.properties()["FunctionTolerance"], Value::Num(0.0));
+    assert_eq!(fields.properties()["OptimalityTolerance"], Value::Num(2e-7));
+    assert_eq!(fields.properties()["TolPCG"], Value::Num(0.1));
+    assert_eq!(fields.properties()["PrecondBandWidth"], Value::Num(0.0));
+    assert_eq!(
+        fields.properties()["SubproblemAlgorithm"],
+        Value::from("cg")
+    );
+    assert!(matches!(&fields.properties()["MaxFunEvals"], Value::Tensor(t) if t.is_empty()));
+    assert!(!fields.properties().contains_key("TolFun"));
     let overridden = options(vec![
         built.value().clone(),
         Value::from("MaxFunctionEvaluations"),
         Value::Num(40000.0),
     ]);
     let rebuilt = options(vec![overridden.value().clone()]);
-    let Value::Struct(fields) = rebuilt.value() else {
+    let Value::Object(fields) = rebuilt.value() else {
         panic!("options")
     };
     assert_eq!(
-        fields.fields["MaxFunEvals"],
+        fields.properties()["MaxFunEvals"],
         Value::Num(40000.0),
         "an imported value equal to the QN default remains supplied"
     );
@@ -161,8 +171,8 @@ fn trust_region_controls_keep_semantic_tolerances_and_supplied_origins() {
         Value::from("FunctionTolerance"),
         Value::Num(3e-7),
     ]);
-    let Value::Struct(fields) = inactive.value() else {
+    let Value::Object(fields) = inactive.value() else {
         panic!("options")
     };
-    assert_eq!(fields.fields["FunctionTolerance"], Value::Num(3e-7));
+    assert_eq!(fields.properties()["FunctionTolerance"], Value::Num(3e-7));
 }

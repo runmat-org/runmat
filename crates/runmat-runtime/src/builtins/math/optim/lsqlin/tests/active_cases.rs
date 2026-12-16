@@ -38,7 +38,11 @@ pub(super) fn check() {
             matrix(vec![0., 0.], 2, 1),
             matrix(vec![1., 10.], 2, 1),
             matrix(vec![-100., 0.], 2, 1),
-            selected.value().clone(),
+            crate::builtins::math::optim::optimoptions::options_record(
+                selected.value(),
+                Some(&runtime),
+            )
+            .unwrap(),
         ],
     );
     assert_eq!(values(&result[3]), vec![1.]);

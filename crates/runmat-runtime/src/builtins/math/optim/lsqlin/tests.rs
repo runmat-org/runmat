@@ -47,6 +47,9 @@ fn values(value: &Value) -> Vec<f64> {
     }
 }
 fn field<'a>(value: &'a Value, name: &str) -> &'a Value {
+    if let Value::Object(o) = value {
+        return o.property(name).unwrap();
+    }
     let Value::Struct(value) = value else {
         panic!("struct")
     };
