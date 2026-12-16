@@ -308,9 +308,15 @@ async fn load_scalar_member_with_context(
                 if p.is_constant {
                     // A retained instance must not read a replacement class's initializer.
                     let value = if selected.is_some() {
-                        p.constant.as_ref().map(|value| value.to_value()).ok_or_else(|| {
-                            mex("RunMat:PropertyStaticAccess", "Constant unavailable on this class revision")
-                        })?
+                        p.constant
+                            .as_ref()
+                            .map(|value| value.to_value())
+                            .ok_or_else(|| {
+                                mex(
+                                    "RunMat:PropertyStaticAccess",
+                                    "Constant unavailable on this class revision",
+                                )
+                            })?
                     } else {
                         super::static_member::load_static_member_with_caller(
                             &owner,
