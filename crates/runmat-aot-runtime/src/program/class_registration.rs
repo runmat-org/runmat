@@ -210,11 +210,7 @@ fn registration(
         method_bindings,
         is_sealed: class.is_sealed,
         is_abstract: class.is_abstract,
-        enumerations: class
-            .enumerations
-            .iter()
-            .map(|name| name.display_name().to_string())
-            .collect(),
+        enumerations: class.enumerations.clone(),
     })
 }
 

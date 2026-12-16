@@ -743,7 +743,7 @@ pub enum Instr {
         methods: Vec<BytecodeClassMethod>,
         #[serde(default)]
         events: Vec<runmat_types::EventDeclaration>,
-        enumerations: Vec<String>,
+        enumerations: Vec<runmat_types::EnumerationDeclaration>,
     },
 
     // `feval` keeps the callable value on the stack instead of naming the target statically.

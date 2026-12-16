@@ -40,7 +40,7 @@ pub struct NativeClassDeclaration {
     pub properties: Vec<NativeClassProperty>,
     pub methods: Vec<NativeClassMethod>,
     pub events: Vec<EventDeclaration>,
-    pub enumerations: Vec<MemberName>,
+    pub enumerations: Vec<runmat_types::EnumerationDeclaration>,
     pub constructor: Option<NativeConstructorMethod>,
 }
 

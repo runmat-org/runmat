@@ -161,6 +161,11 @@ async fn char_builtin(rest: crate::call::BuiltinArguments) -> crate::BuiltinResu
 }
 
 fn value_to_char_rows(value: &Value) -> BuiltinResult<Vec<Vec<Utf16CodeUnit>>> {
+    if let Value::Object(object) = value {
+        if let Some(name) = crate::object::resolve::enumeration_member_name(object) {
+            return Ok(char_array_rows(&CharArray::new_row(name)));
+        }
+    }
     if let Some(array) = crate::builtins::datetime::datetime_char_array(value)
         .map_err(|err| char_flow(err.message().to_string()))?
     {

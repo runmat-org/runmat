@@ -141,11 +141,7 @@ pub(super) fn lower(
             properties,
             methods,
             events: class.events.clone(),
-            enumerations: class
-                .enumerations
-                .iter()
-                .map(|enumeration| enumeration.name.clone())
-                .collect(),
+            enumerations: class.enumerations.clone(),
             constructor,
         });
     }

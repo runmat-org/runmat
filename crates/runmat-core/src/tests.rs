@@ -3971,8 +3971,29 @@ end
 "#,
     )
     .expect("write class source");
-    std::fs::write(tmp.path().join("main.m"), "c = Color.Red; cls = class(c);")
-        .expect("write script source");
+    std::fs::write(tmp.path().join("Level.m"), r#"
+classdef Level < int32
+  enumeration
+    Low(-3)
+    High(8)
+  end
+end
+"#).expect("write numeric enumeration");
+    std::fs::write(tmp.path().join("main.m"), r#"
+c = Color.Red; cls = class(c);
+assert(strcmp(char(c),'Red'));
+assert(Color(string(c)) == c);
+assert(Color('Blue') ~= c);
+caught = false;
+try
+    bad = Color("Missing");
+catch ex
+    caught = strcmp(ex.identifier,'RunMat:EnumerationMember');
+end
+assert(caught);
+assert(double(Level.Low) == -3 && double(Level.High) == 8);
+assert(Level(8) == Level.High);
+"#).expect("write script source");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source_path = tmp.path().join("main.m");

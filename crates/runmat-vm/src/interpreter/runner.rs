@@ -685,6 +685,19 @@ async fn invoke_semantic_function_with_owned_inputs(
         lexical_environment,
         statement_stop,
     } = entry;
+    if supplied.len() == 1 && requested_outputs <= 1 && func.capture_slots.is_empty() {
+        if let Some(owner) = func.class_method_owner.as_ref().filter(|owner| {
+            owner.role == runmat_types::ClassMethodRole::Constructor
+        }) {
+            if let Some(member) = runmat_runtime::object::resolve::lookup_enumeration_value(
+                &runtime, &owner.declaring_class, &supplied[0],
+            )? {
+                let captures = runmat_runtime::execution::RootedValues::new(Vec::new())
+                    .map_err(|error| error.into_runtime_error())?;
+                return Ok((member.try_into_sequence()?, captures));
+            }
+        }
+    }
     let ordered_inputs = func.ordered_inputs.as_deref();
     let mut constructor_instance_slot = None;
     if let Some(receiver) = runtime.captured_constructor_receiver().filter(|_| {

@@ -119,7 +119,7 @@ pub(super) fn verify(
         if declaration
             .enumerations
             .iter()
-            .any(|name| !enumerations.insert(name))
+            .any(|name| !enumerations.insert(&name.name))
         {
             return Err(error("class repeats an enumeration"));
         }

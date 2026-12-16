@@ -35,7 +35,7 @@ fn class_member_words_remain_identifiers_outside_block_position() {
 #[test]
 fn class_block_dispatch_is_still_contextual() {
     let program = parse(
-        "classdef C\nproperties\n p\nend\nmethods\n function y = events(obj)\n y = properties(obj);\n end\nend\nevents\n E\nend\nenumeration\n A\nend\nend",
+        "classdef C\nproperties\n p\nend\nmethods\n function y = events(obj)\n y = properties(obj);\n end\nend\nevents\n E\nend\nenumeration\n A(1), B(-2)\nend\nend",
     )
     .unwrap();
     let [Stmt::ClassDef { members, .. }] = program.body.as_slice() else {
@@ -47,8 +47,8 @@ fn class_block_dispatch_is_still_contextual() {
             ClassMember::Properties { .. },
             ClassMember::Methods { .. },
             ClassMember::Events { .. },
-            ClassMember::Enumeration { .. }
-        ]
+            ClassMember::Enumeration { names, .. }
+        ] if names.len() == 2 && names.iter().all(|name| name.arguments.len() == 1)
     ));
 }
 
