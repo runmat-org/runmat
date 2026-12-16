@@ -55,3 +55,19 @@ fn only_typed_constructor_instance_is_assigned_at_entry() {
         .iter()
         .any(|diagnostic| diagnostic.code == "RM-MIR0001"));
 }
+
+#[test]
+fn only_concrete_methods_must_assign_outputs() {
+    let assembly = lower(
+        "classdef (Abstract) Base\n methods (Abstract)\n [p,q]=pair(obj,x)\n end\n methods\n function y=read(obj)\n end\n end\nend",
+    );
+    let diagnostics = crate::analysis::analyze_assembly(&assembly).diagnostics;
+    assert_eq!(
+        diagnostics
+            .iter()
+            .filter(|d| d.code == "RM-MIR0001")
+            .count(),
+        1,
+        "{diagnostics:#?}"
+    );
+}

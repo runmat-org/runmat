@@ -514,7 +514,19 @@ fn dynamic_value() -> ValueFact {
 
 pub(crate) fn diagnostics_for_assembly(assembly: &MirAssembly) -> Vec<MirDiagnostic> {
     let mut diagnostics = Vec::new();
+    // Abstract signatures retain an ABI for dispatch. Their synthetic return
+    // has no implementation in which the output bindings can be assigned.
+    let signatures: std::collections::HashSet<_> = assembly
+        .classes
+        .iter()
+        .flat_map(|class| &class.methods)
+        .filter(|method| method.attributes.is_abstract)
+        .map(|method| method.function)
+        .collect();
     for (function, body) in &assembly.bodies {
+        if signatures.contains(function) {
+            continue;
+        }
         let source = assembly
             .functions
             .get(function)
