@@ -212,7 +212,10 @@ the global `target_size`. Without it, edge gaps get two elements and face gaps g
 sizing measures two kinds of material gap:
 
 - between two boundary edges that share no vertex, where the size across the gap is the gap
-  divided by N, along the gap direction;
+  divided by N, along the gap direction. When a third edge lies inside the sphere whose diameter
+  joins the two edges' closest points, it splits the gap into two narrower gaps, and only those
+  are measured. In a pin or fin array each feature is then measured against its neighbors, and
+  the gaps that look past a neighbor add no sizing;
 - between two faces that share no vertex and face each other across the gap: the two sides of a
   thin wall or plate, or the inner and outer surfaces of a tube. Both faces get an isotropic
   size that fits N elements across the gap, so their triangles and every cell touching them

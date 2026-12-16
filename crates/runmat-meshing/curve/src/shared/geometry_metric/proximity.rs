@@ -8,9 +8,12 @@ use runmat_meshing_core::{
 };
 
 use super::{SharedCurveError, SharedCurveErrorKind};
+use blockers::GapBlockers;
 use runmat_meshing_size::metric::{
     DirectionalMetricEnvelope, LocatedMetricSample, LocatedMetricSource,
 };
+
+mod blockers;
 
 #[derive(Clone, Debug)]
 pub(super) struct EdgeWitness {
@@ -78,6 +81,10 @@ pub(super) struct ContactProximityPairs {
 ///   about `rho / 2` and leaves the tetrahedra on them room inside the bound. A 0.25 mm chamfer
 ///   along a 35 mm fin edge then takes 3.5 mm elements, where two cells across its 0.35 mm
 ///   width took 0.18 mm elements and 200 segments per edge.
+///
+/// A pair whose gap a third edge splits into two narrower gaps is not emitted: those two pairs
+/// already size it (see `blockers`). Without this, a field of repeated features pairs nearly
+/// every edge with every other.
 pub(super) fn derive_proximity_contributions(
     mut witnesses: Vec<EdgeWitness>,
     contact_pairs: &ContactProximityPairs,
@@ -144,6 +151,7 @@ pub(super) fn derive_proximity_contributions(
     let base = DirectionalMetricEnvelope::new(base_metric).map_err(|error| {
         SharedCurveError::invalid_request("proximity metric baseline", error.to_string())
     })?;
+    let blockers = GapBlockers::new(&witnesses, search_radius_m);
     let mut located = Vec::new();
     for left_index in 0..witnesses.len() {
         let left = &witnesses[left_index];
@@ -257,6 +265,14 @@ pub(super) fn derive_proximity_contributions(
                     )
                 })?
             };
+            if source == MetricSourceKind::Proximity
+                && blockers
+                    .blocks(&witnesses, (left_index, right_index), closest, control)
+                    .map_err(|error| geometry_error(&left.edge_id, error))?
+            {
+                // A third edge splits this gap into two narrower ones, which size it.
+                continue;
+            }
             for (index, separations) in [
                 (left_index, &left_separations),
                 (right_index, &right_separations),
@@ -1845,6 +1861,56 @@ mod tests {
                 .iter()
                 .all(|sample| (sample.size_scale - 1.0).abs() < 1e-9));
         }
+    }
+
+    /// Three parallel 10 mm edges of one solid, 1 mm apart in a row, with no face in common.
+    /// The middle edge splits the 2 mm gap between the outer two into two 1 mm gaps, so only
+    /// those two pairs are sized. Moved off the line between them, the third edge leaves the
+    /// outer pair's diametral ball empty, and all three pairs are sized.
+    #[test]
+    fn an_edge_between_two_others_splits_their_gap() {
+        let line = |seed: u8, y: f64, z: f64| {
+            let mut witness = witness(seed, 0.0);
+            witness.points_m = (0..9).map(|i| [0.01 * f64::from(i) / 8.0, y, z]).collect();
+            witness.solid_ids = BTreeSet::from([id(PersistentEntityKind::Solid, 30)]);
+            witness
+        };
+        let derive = |witnesses: Vec<EdgeWitness>| {
+            derive_proximity_contributions(
+                witnesses,
+                &ContactProximityPairs::default(),
+                MetricTensor3::isotropic_length_m(0.004).unwrap(),
+                0.008,
+                2,
+                TEN_RADIUS_EDGE,
+                &Control,
+            )
+            .unwrap()
+        };
+        let split = derive(vec![
+            line(1, 0.0, 0.0),
+            line(2, 0.001, 0.0),
+            line(3, 0.002, 0.0),
+        ]);
+        assert_eq!(split.len(), 4);
+        assert!(split.iter().all(|located| located
+            .metric
+            .conservative_minimum_length_m()
+            .unwrap()
+            < 0.0006));
+        let beside = derive(vec![
+            line(1, 0.0, 0.0),
+            line(2, 0.001, 0.0015),
+            line(3, 0.002, 0.0),
+        ]);
+        assert_eq!(beside.len(), 6);
+        // A third edge that shares a face with one of the pair would size its own pair by the
+        // narrow-face law, so it does not split the gap.
+        let mut shared = line(2, 0.001, 0.0);
+        let mut outer = line(1, 0.0, 0.0);
+        shared.face_ids.insert(id(PersistentEntityKind::Face, 40));
+        outer.face_ids.insert(id(PersistentEntityKind::Face, 40));
+        assert_eq!(derive(vec![outer, shared, line(3, 0.002, 0.0)]).len(), 6);
     }
 
     fn witness(seed: u8, x: f64) -> EdgeWitness {
