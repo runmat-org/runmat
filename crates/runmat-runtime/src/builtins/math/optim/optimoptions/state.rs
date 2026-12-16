@@ -1,4 +1,4 @@
-//! Ordered normalized scalar metadata, before its one final Struct publication.
+//! Ordered normalized scalar metadata, before publication as solver options or an internal record.
 use super::*;
 
 /// Validated controls before contextual text publication. Preflight can use
@@ -167,7 +167,7 @@ impl OptionState {
     }
 
     fn named_fields(&self, solver: Solver) -> impl Iterator<Item = (&'static str, &Value)> + Clone {
-        self.fields().map(|(key, value)| {
+        self.fields().map(move |(key, value)| {
             (
                 match key {
                     OptionKey::Solver => key.name(),
