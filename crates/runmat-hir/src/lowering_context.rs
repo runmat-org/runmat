@@ -95,6 +95,8 @@ pub struct LoweringContext<'a> {
     /// Callable names supplied by the selected frontend. A name is only a
     /// zero-argument syntax hint; execution still selects its normal binding.
     pub selected_bare_calls: &'a [runmat_builtins::BuiltinCatalogIdentity],
+    /// Top-level statement ordinals for each class and its separate method file.
+    pub class_folder_methods: &'a [(usize, usize)],
     /// Deterministic source ordinal for each top-level statement. Empty uses
     /// the ordinary single-source lowering contract.
     pub top_level_sources: &'a [ProgramSourceId],
@@ -123,6 +125,7 @@ impl<'a> LoweringContext<'a> {
             external_class_declarations: &[],
             selected_bare_calls: &[],
             top_level_sources: &[],
+            class_folder_methods: &[],
             primary_source: None,
             repl_submission: false,
         }
@@ -203,6 +206,11 @@ impl<'a> LoweringContext<'a> {
         self
     }
 
+    pub fn with_class_folder_methods(mut self, pairs: &'a [(usize, usize)]) -> Self {
+        self.class_folder_methods = pairs;
+        self
+    }
+
     pub fn with_top_level_sources(mut self, sources: &'a [ProgramSourceId]) -> Self {
         self.top_level_sources = sources;
         self
@@ -235,6 +243,7 @@ impl<'a> LoweringContext<'a> {
             external_class_declarations: &[],
             selected_bare_calls: &[],
             top_level_sources: &[],
+            class_folder_methods: &[],
             primary_source: None,
             repl_submission: false,
         }

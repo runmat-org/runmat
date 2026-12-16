@@ -87,6 +87,7 @@ struct LoweringCtx {
     assembly: HirAssembly,
     hir_index: HirIndex,
     module: ModuleId,
+    method_modules: HashMap<String, ModuleId>,
     next_expr: usize,
     next_stmt: usize,
     next_function: usize,
@@ -307,6 +308,7 @@ impl LoweringCtx {
             },
             hir_index: HirIndex::default(),
             module: ModuleId(0),
+            method_modules: HashMap::new(),
             next_expr: 0,
             next_stmt: 0,
             next_function: 0,
@@ -369,7 +371,86 @@ impl LoweringCtx {
         }
         let module_for = |ordinal: usize| modules_by_source[&source_for(ordinal)];
 
+        let mut bound_methods = HashSet::new();
+        let mut linked_classes = HashMap::new();
+        for &(class, method) in context.class_folder_methods {
+            let (
+                Some(AstStmt::ClassDef { name, members, .. }),
+                Some(
+                    file @ AstStmt::Function {
+                        name: qualified,
+                        inputs,
+                        outputs,
+                        ..
+                    },
+                ),
+            ) = (prog.body.get(class), prog.body.get(method))
+            else {
+                return Err(HirError::new("Invalid class folder method binding"));
+            };
+            let leaf = qualified.rsplit('.').next().unwrap_or(qualified);
+            let linked = linked_classes
+                .entry(class)
+                .or_insert_with(|| members.clone());
+            for member in linked {
+                let runmat_parser::ClassMember::Methods {
+                    attributes, body, ..
+                } = member
+                else {
+                    continue;
+                };
+                if attributes
+                    .iter()
+                    .any(|a| a.name.eq_ignore_ascii_case("Abstract"))
+                {
+                    continue;
+                }
+                for decl in body {
+                    let (expr, nout) = match decl {
+                        AstStmt::Assign(_, expr, ..) => (expr, 1),
+                        AstStmt::MultiAssign(lhs, expr, ..) => (expr, lhs.len()),
+                        AstStmt::ExprStmt(expr, ..) => (expr, 0),
+                        _ => continue,
+                    };
+                    let (called, args) = match expr {
+                        AstExpr::FuncCall(called, args, _) => (called, args),
+                        AstExpr::Index(base, args, _) => {
+                            let AstExpr::Ident(called, _) = base.as_ref() else {
+                                continue;
+                            };
+                            (called, args)
+                        }
+                        _ => continue,
+                    };
+                    if called != leaf {
+                        continue;
+                    }
+                    if inputs.len() != args.len()
+                        || outputs.len() != nout
+                        || !args.iter().all(|arg| matches!(arg, AstExpr::Ident(..)))
+                    {
+                        return Err(HirError::new(format!(
+                            "Method signature disagrees with {name}.{leaf}"
+                        ))
+                        .with_span(decl.span()));
+                    }
+                    *decl = file.clone();
+                    if let AstStmt::Function { name, .. } = decl {
+                        *name = leaf.to_owned();
+                    }
+                    bound_methods.insert(method);
+                    ctx.method_modules
+                        .insert(format!("{name}.{leaf}"), module_for(method));
+                    ctx.assembly.modules[module_for(method).0].source_unit =
+                        SourceUnitKind::ClassFolderMethodFile;
+                }
+            }
+        }
+
         for (ordinal, stmt) in prog.body.iter().enumerate() {
+            if bound_methods.contains(&ordinal) {
+                continue;
+            }
             ctx.module = module_for(ordinal);
             if let AstStmt::Function {
                 name,
@@ -402,6 +483,9 @@ impl LoweringCtx {
         }
 
         for (ordinal, stmt) in prog.body.iter().enumerate() {
+            if bound_methods.contains(&ordinal) {
+                continue;
+            }
             ctx.module = module_for(ordinal);
             if let AstStmt::Import { path, wildcard, .. } = stmt {
                 let import = HirImport {
@@ -420,6 +504,9 @@ impl LoweringCtx {
         }
 
         for (ordinal, stmt) in prog.body.iter().enumerate() {
+            if bound_methods.contains(&ordinal) {
+                continue;
+            }
             ctx.module = module_for(ordinal);
             match stmt {
                 AstStmt::Function {
@@ -462,7 +549,7 @@ impl LoweringCtx {
                         name,
                         super_class.as_deref(),
                         direct_superclasses.as_ref(),
-                        members,
+                        linked_classes.get(&ordinal).unwrap_or(members),
                         *span,
                     )?;
                     ctx.assembly.classes.push(class);
@@ -1730,6 +1817,10 @@ impl LoweringCtx {
                             let qualified_method_name = format!("{name}.{method_name}");
                             let checks =
                                 validated.prologues.remove(method_name).unwrap_or_default();
+                            let class_module = self.module;
+                            if let Some(module) = self.method_modules.get(&qualified_method_name) {
+                                self.module = *module;
+                            }
                             let function = self.lower_function_with_entry(
                                 LowerFunctionSpec {
                                     id: function_id,
@@ -1751,6 +1842,7 @@ impl LoweringCtx {
                                 },
                                 checks,
                             )?;
+                            self.module = class_module;
                             self.assembly.functions.push(function);
                             if !method_names.insert(method_name.clone()) {
                                 return Err(HirError::new(format!(

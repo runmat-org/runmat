@@ -1973,6 +1973,7 @@ impl RunMatSession {
             project_scripts,
             project_symbol_aliases,
             frozen_initializers,
+            folder_methods,
         ) = {
             let _span = info_span!("runtime.parse").entered();
             let profile = frontend.parse_profile(ParserOptions::new(self.compat_mode));
@@ -2130,6 +2131,21 @@ impl RunMatSession {
                 std::mem::take(&mut companion.private_function_aliases);
             let source_catalog = companion.source_catalog.take();
             let project_symbol_aliases = std::mem::take(&mut companion.project_symbol_aliases);
+            let folder_methods = runmat_static_analysis::project::composition::class_folder_methods(
+                companion
+                    .statements
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, stmt)| {
+                        let path = stmt.source.as_ref()?.fullpath_name.as_deref()?;
+                        Some((
+                            ast.body.len() + i,
+                            std::path::Path::new(path),
+                            &stmt.statement,
+                            stmt.is_entry_function && !stmt.is_private,
+                        ))
+                    }),
+            );
             if !companion.statements.is_empty() {
                 let authored = companion
                     .statements
@@ -2163,6 +2179,7 @@ impl RunMatSession {
                 companion.project_scripts,
                 project_symbol_aliases,
                 frozen_initializers,
+                folder_methods,
             )
         };
         let (lowering, mut mir, mut bytecode) = {
@@ -2196,6 +2213,7 @@ impl RunMatSession {
                         .with_project_scripts(&project_scripts)
                         .with_project_symbol_aliases(&project_symbol_aliases)
                         .with_top_level_sources(&source_table.statement_sources)
+                        .with_class_folder_methods(&folder_methods)
                         .with_primary_source(primary_source)
                         .with_selected_bare_calls(selected_grid_call.as_slice())
                         .with_repl_submission(repl_submission)
