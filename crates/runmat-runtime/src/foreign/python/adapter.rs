@@ -1550,11 +1550,17 @@ fn python_runtime_error(error: PythonError) -> RuntimeError {
             error.type_name, error.message, error.formatted_traceback
         )
     };
-    build_runtime_error(message)
+    let from_interpreter = error.from_interpreter;
+    let diagnostic = build_runtime_error(message)
         .with_builtin("python")
         .with_identifier(format!("RunMat:Python:{type_name}"))
         .with_source(error)
-        .build()
+        .build();
+    if from_interpreter {
+        crate::runtime_error::matlab_error(diagnostic, "Python:PyException")
+    } else {
+        diagnostic
+    }
 }
 
 fn python_artifact_error(error: runmat_python::PythonArtifactError) -> RuntimeError {

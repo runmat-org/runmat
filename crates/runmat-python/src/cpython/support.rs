@@ -182,6 +182,7 @@ pub(super) unsafe fn capture_error(api: &CpythonApi, operation: &str) -> PythonE
     PythonError {
         type_name,
         message,
+        from_interpreter: true,
         traceback: frames,
         formatted_traceback,
         cause,
@@ -257,6 +258,7 @@ unsafe fn error_from_exception_value(
     Some(PythonError {
         type_name,
         message,
+        from_interpreter: true,
         traceback: frames,
         formatted_traceback,
         cause: unsafe { exception_cause(api, exception, seen, depth) },
