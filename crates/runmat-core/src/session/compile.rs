@@ -1082,9 +1082,11 @@ async fn compose_loose_project_async(
             Ok(program) => program,
             Err(error) => {
                 let (line, column) = runmat_static_analysis::project::check_report::source_position(
-                    &contents, error.position,
+                    &contents,
+                    error.position,
                 );
-                out.parse_failures.insert(path, format!("{line}:{column}: {error}"));
+                out.parse_failures
+                    .insert(path, format!("{line}:{column}: {error}"));
                 continue;
             }
         };
@@ -2250,7 +2252,11 @@ impl RunMatSession {
                 return Err(RunError::Runtime(
                     build_runtime_error(format!(
                         "Could not parse function source {}:{error}",
-                        chain.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join(" -> ")
+                        chain
+                            .iter()
+                            .map(|path| path.display().to_string())
+                            .collect::<Vec<_>>()
+                            .join(" -> ")
                     ))
                     .with_identifier("RunMat:FunctionParseError")
                     .build(),

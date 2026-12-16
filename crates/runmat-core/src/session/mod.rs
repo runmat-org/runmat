@@ -52,16 +52,16 @@ mod command_profiling;
 mod compile;
 pub(crate) use compile::program_sources::SourceCompileProjection;
 mod config;
-mod settings;
 mod dynamic;
 mod dynamic_cache;
 mod error_conversion;
 mod executable;
+mod settings;
 mod test_runner;
 pub(crate) use executable::RetainedTestClassExecution;
 pub use executable::{CompiledNumericalBenchmark, NUMERICAL_BENCHMARK_RECIPE_V1};
-mod fea_source;
 mod fea_duration;
+mod fea_source;
 pub use fea_duration::{
     FeaExecutionTimingKey, FeaExecutionTimingObservation, FeaExecutionTimingProfile, FeaTimingRoute,
 };
@@ -103,19 +103,19 @@ pub use host_services::WebAppExecutionInput;
 pub use host_services::WebAppInputEffect;
 mod http_host;
 mod init;
-mod pinned;
-mod portable;
-mod program;
 mod input;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod local_tasks_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod mex_close_tests;
+mod pinned;
+mod portable;
 mod private_source_owner;
 #[cfg(not(target_arch = "wasm32"))]
 mod process_host;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod profiling_tests;
+mod program;
 mod project;
 mod retirement;
 mod run;
