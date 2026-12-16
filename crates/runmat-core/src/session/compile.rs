@@ -1081,7 +1081,10 @@ async fn compose_loose_project_async(
         let program = match runmat_parser::parse_with_profile(&contents, profile) {
             Ok(program) => program,
             Err(error) => {
-                out.parse_failures.insert(path, error.to_string());
+                let (line, column) = runmat_static_analysis::project::check_report::source_position(
+                    &contents, error.position,
+                );
+                out.parse_failures.insert(path, format!("{line}:{column}: {error}"));
                 continue;
             }
         };
@@ -2228,7 +2231,7 @@ impl RunMatSession {
         let sources_span = info_span!("runtime.compile.bind_sources").entered();
         if let Some(catalog) = source_catalog
             .as_ref()
-            .filter(|_| !parse_failures.is_empty())
+            .filter(|_| !self.defer_dependency_errors && !parse_failures.is_empty())
         {
             let paths = source_table
                 .source_map
@@ -2236,7 +2239,7 @@ impl RunMatSession {
                 .iter()
                 .map(|entry| entry.full_path.as_deref().map(Path::new))
                 .collect::<Vec<_>>();
-            if let Some((path, error)) = runmat_static_analysis::project::reached_parse_failure(
+            if let Some((chain, error)) = runmat_static_analysis::project::reached_parse_failure(
                 &lowering,
                 &mir,
                 source_table.primary_source(),
@@ -2246,8 +2249,8 @@ impl RunMatSession {
             ) {
                 return Err(RunError::Runtime(
                     build_runtime_error(format!(
-                        "Could not parse function source '{}': {error}",
-                        path.display()
+                        "Could not parse function source {}:{error}",
+                        chain.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join(" -> ")
                     ))
                     .with_identifier("RunMat:FunctionParseError")
                     .build(),

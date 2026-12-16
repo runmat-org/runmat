@@ -260,6 +260,7 @@ pub struct RunMatSession {
     pub(crate) telemetry_sink: Option<Arc<dyn TelemetrySink>>,
     workspace_preview_tokens: HashMap<Uuid, WorkspaceMaterializeTicket>,
     emit_fusion_plan: bool,
+    defer_dependency_errors: bool,
     compat_mode: CompatMode,
     top_level_await_enabled: bool,
     dynamic_eval_enabled: bool,

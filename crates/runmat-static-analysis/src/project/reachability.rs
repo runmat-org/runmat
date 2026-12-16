@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Component, Path, PathBuf};
 
 use runmat_hir::{CallSyntax, HirCallableRef};
@@ -30,32 +30,34 @@ pub fn reached_parse_failure<'a>(
     lowering: &runmat_hir::LoweringResult,
     mir: &runmat_mir::MirAssembly,
     primary: runmat_types::ProgramSourceId,
-    paths: &[Option<&Path>],
+    paths: &[Option<&'a Path>],
     catalog: &DiscoveredSourceSymbols,
-    failures: &'a std::collections::HashMap<PathBuf, String>,
-) -> Option<(&'a PathBuf, &'a String)> {
-    let mut reached = HashSet::from([primary]);
-    loop {
-        let mut changed = false;
-        for call in &lowering.hir_index.calls {
-            if !reached.contains(&call.source.unwrap_or(primary)) {
-                continue;
-            }
-            if let HirCallableRef::Function(id) = &call.callee {
-                if let Some(function) = mir.functions.get(id) {
-                    changed |= reached.insert(function.source);
-                }
-            }
+    failures: &'a HashMap<PathBuf, String>,
+) -> Option<(Vec<&'a Path>, &'a String)> {
+    let mut edges = HashMap::new();
+    for call in &lowering.hir_index.calls {
+        let HirCallableRef::Function(id) = &call.callee else {
+            continue;
+        };
+        if let Some(function) = mir.functions.get(id) {
+            edges.entry(call.source.unwrap_or(primary)).or_insert_with(Vec::new).push(function.source);
         }
-        if !changed {
-            break;
+    }
+    let mut reached = HashMap::from([(primary, None)]);
+    let mut queue = VecDeque::from([primary]);
+    while let Some(caller) = queue.pop_front() {
+        for target in edges.remove(&caller).unwrap_or_default() {
+            if let std::collections::hash_map::Entry::Vacant(entry) = reached.entry(target) {
+                entry.insert(Some(caller));
+                queue.push_back(target);
+            }
         }
     }
     let sources = paths
         .iter()
         .enumerate()
         .map(|(index, path)| {
-            path.filter(|_| reached.contains(&runmat_types::ProgramSourceId(index as u32)))
+            path.filter(|_| reached.contains_key(&runmat_types::ProgramSourceId(index as u32)))
         })
         .collect::<Vec<_>>();
     select_sources(
@@ -67,7 +69,19 @@ pub fn reached_parse_failure<'a>(
         &mut Vec::new(),
     )
     .into_iter()
-    .find_map(|selected| failures.get_key_value(&selected.source_path))
+    .find_map(|(caller, selected)| {
+        let (path, error) = failures.get_key_value(&selected.source_path)?;
+        let mut chain = vec![path.as_path()];
+        let mut current = Some(runmat_types::ProgramSourceId(caller as u32));
+        while let Some(id) = current {
+            if let Some(Some(source)) = paths.get(id.0 as usize) {
+                chain.push(*source);
+            }
+            current = reached.get(&id).copied().flatten();
+        }
+        chain.reverse();
+        Some((chain, error))
+    })
 }
 
 pub(super) fn pending_sources(
@@ -83,6 +97,7 @@ pub(super) fn pending_sources(
         .map(|source| Some(source.path.as_path()))
         .collect::<Vec<_>>();
     select_sources(lowering, mir, &paths, catalog, seen, incomplete)
+        .into_iter().map(|(_, definition)| definition).collect()
 }
 
 fn select_sources(
@@ -92,11 +107,12 @@ fn select_sources(
     catalog: Option<&DiscoveredSourceSymbols>,
     seen: &HashSet<PathBuf>,
     incomplete: &mut Vec<PathBuf>,
-) -> Vec<ProjectSymbolDefinition> {
+) -> Vec<(usize, ProjectSymbolDefinition)> {
     let Some(catalog) = catalog else {
         return Vec::new();
     };
     let mut pending = Vec::new();
+    let mut queued_paths = HashSet::new();
     let aliases = super::composition::project_symbol_aliases(Some(catalog));
     for call in &lowering.hir_index.calls {
         let bound_elsewhere = matches!(&call.callee,
@@ -206,12 +222,8 @@ fn select_sources(
         }
         if let Some(definition) = selected.filter(|_| !ambiguous) {
             let key = path_key(&definition.source_path);
-            if !seen.contains(&key)
-                && !pending
-                    .iter()
-                    .any(|queued: &ProjectSymbolDefinition| path_key(&queued.source_path) == key)
-            {
-                pending.push(definition.clone());
+            if !seen.contains(&key) && queued_paths.insert(key) {
+                pending.push((source, definition.clone()));
             }
         }
     }
