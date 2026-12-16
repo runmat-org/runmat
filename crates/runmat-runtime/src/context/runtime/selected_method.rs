@@ -17,15 +17,11 @@ pub enum SelectedMethodDispatch {
 }
 
 impl SelectedMethodDispatch {
-    /// The static restoration hook takes a payload instead of a receiver.
-    /// Its class product must still own the declared method and exact body.
+    /// Dotted calls may select a static method without passing the receiver.
+    /// Superclass dispatch still requires an instance method.
     pub fn admits_method_owner(self, owner: &runmat_types::ClassMethodOwner) -> bool {
         owner.role == runmat_types::ClassMethodRole::Ordinary
-            && (!owner.is_static
-                || (self == Self::Virtual
-                    && owner.method
-                        == crate::builtins::introspection::object_serialization::LOADOBJ_METHOD
-                            .owned()))
+            && (!owner.is_static || self == Self::Virtual)
     }
 }
 
