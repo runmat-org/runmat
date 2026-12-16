@@ -2,7 +2,7 @@
 use super::*;
 use crate::codec_control::CodecControl;
 use crate::{
-    subtask_cache::{identity, record},
+    subtask_cache::{face_records, identity, record},
     MeshingSubtaskCacheError, MeshingSubtaskCacheStore,
 };
 use runmat_canonical_codec::{CanonicalCodecErrorKind, CanonicalLimits};
@@ -24,11 +24,11 @@ fn store_error(error: MeshingSubtaskCacheError) -> SharedCurveError {
         MeshingSubtaskCacheError::Storage(reason) => invalid(reason),
     }
 }
-fn limits(store: &dyn MeshingSubtaskCacheStore) -> CanonicalLimits {
+/// A prepared sizing of a large assembly exceeds one cache entry, so it is retained through
+/// the chunked keyed-record transport, whose framed records reach `MAXIMUM_RECORD_BYTES`.
+fn limits() -> CanonicalLimits {
     CanonicalLimits::new(
-        usize::try_from(store.maximum_entry_bytes())
-            .unwrap_or(usize::MAX)
-            .saturating_sub(record::HEADER_BYTES),
+        face_records::MAXIMUM_RECORD_BYTES.saturating_sub(record::HEADER_BYTES),
         1_000_000,
         1_048_576,
         64,
@@ -71,10 +71,19 @@ pub(super) fn restore<'a>(
         control,
     )
     .map_err(store_error)?;
-    let Some(entry) = store.read(key, control).map_err(store_error)? else {
+    let inventory_codec = CodecControl::new(control);
+    let Some(entry) = face_records::read_sizing(store, key, control, |body| {
+        runmat_canonical_codec::canonical_chunked_payload_materialization_resident_bytes_estimate(
+            std::iter::once(body),
+            &inventory_codec,
+        )
+        .map_err(|e| inventory_codec.error(e))
+    })
+    .map_err(store_error)?
+    else {
         return Ok(None);
     };
-    if entry.bytes.len() as u64 > store.maximum_entry_bytes() {
+    if entry.bytes.len() > face_records::MAXIMUM_RECORD_BYTES {
         return Err(invalid("cached sizing exceeds byte limit".into()));
     }
     let bytes = record::body(&entry.bytes, key).map_err(store_error)?;
@@ -94,7 +103,7 @@ pub(super) fn restore<'a>(
         PREFIX,
         DOMAIN,
         bytes,
-        limits(store),
+        limits(),
         &codec,
     )
     .map_err(|e| store_error(codec.error(e)))?;
@@ -123,16 +132,24 @@ pub(super) fn retain(
     let Some(store) = admitted(store, control)? else {
         return Ok(());
     };
-    runmat_meshing_curve::ResolvedCurveMetricField::new(&geometry.topology, metric)?;
+    // The sizing was just prepared from this geometry; every worker that restores it resolves
+    // it against the topology before use, so retaining it does not resolve it again.
     control.checkpoint().map_err(control_error)?;
     let codec = CodecControl::new(control);
     let profile = match runmat_canonical_codec::profile_canonical_encoding_with_control(
         metric,
-        limits(store),
+        limits(),
         &codec,
     ) {
         Ok(value) => value,
-        Err(error) if error.kind == CanonicalCodecErrorKind::ResourceLimit => return Ok(()),
+        Err(error) if error.kind == CanonicalCodecErrorKind::ResourceLimit => {
+            tracing::info!(
+                event_code = "meshing.geometry_metric.not_persisted",
+                reason = %error,
+                "prepared geometry sizing exceeds the cache record limits"
+            );
+            return Ok(());
+        }
         Err(error) => return Err(store_error(codec.error(error))),
     };
     control.checkpoint().map_err(control_error)?;
@@ -145,7 +162,12 @@ pub(super) fn retain(
             if error.kind
                 == runmat_geometry_core::GeometryEvaluationErrorKind::AllocationBudgetExceeded =>
         {
-            return Ok(())
+            tracing::info!(
+                event_code = "meshing.geometry_metric.not_persisted",
+                encoding_bytes = profile.resident_workspace_bytes_estimate,
+                "the allocation budget does not admit encoding the prepared geometry sizing"
+            );
+            return Ok(());
         }
         Err(error) => return Err(control_error(error)),
     };
@@ -161,7 +183,7 @@ pub(super) fn retain(
         PREFIX,
         DOMAIN,
         metric,
-        limits(store),
+        limits(),
         &codec,
     )
     .map_err(|e| store_error(codec.error(e)))?;
@@ -172,14 +194,17 @@ pub(super) fn retain(
         )
         .map_err(|e| store_error(codec.error(e)))?;
     record::frame(&mut bytes, key);
-    if store
-        .write(key, &bytes, workspace, control)
-        .map_err(store_error)?
-    {
+    if face_records::retain_sizing(store, key, &bytes, workspace, control).map_err(store_error)? {
         tracing::info!(
             event_code = "meshing.geometry_metric.persisted",
             encoded_bytes = bytes.len(),
             "retained prepared geometry sizing for current implementation and inputs"
+        );
+    } else {
+        tracing::info!(
+            event_code = "meshing.geometry_metric.not_persisted",
+            encoded_bytes = bytes.len(),
+            "the subtask cache declined the prepared geometry sizing"
         );
     }
     Ok(())

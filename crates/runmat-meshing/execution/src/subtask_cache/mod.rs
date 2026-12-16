@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 mod codec_error;
 pub(crate) mod diagnostic_chunks;
-mod face_records;
+pub(crate) mod face_records;
 pub(crate) mod identity;
 pub(crate) mod record;
 mod record_chunks;
