@@ -1018,19 +1018,13 @@ fn parse_bool_for_builtin(
         }
         _ => {
             if let Some(text) = value_to_scalar_string(value, builtin_name, error)? {
-                let lowered = text.trim().to_ascii_lowercase();
-                match lowered.as_str() {
-                    "true" | "on" | "yes" => Ok(true),
-                    "false" | "off" | "no" => Ok(false),
-                    _ => Err(builtin_error_with_descriptor(
+                runmat_builtins::parse_split_logical(&text).ok_or_else(|| {
+                    builtin_error_with_descriptor(
                         builtin_name,
-                        format!(
-                            "{builtin_name}: value for '{}' must be logical true or false",
-                            name
-                        ),
+                        format!("{builtin_name}: value for '{name}' must be logical true or false"),
                         error,
-                    )),
-                }
+                    )
+                })
             } else {
                 Err(builtin_error_with_descriptor(
                     builtin_name,
@@ -1231,8 +1225,8 @@ struct StrsplitOptions {
 impl StrsplitOptions {
     fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<Self> {
         let mut delimiters = None;
-        let mut collapse_delimiters = true;
-        let mut delimiter_type = StrsplitDelimiterType::Simple;
+        let mut collapse_delimiters = runmat_builtins::STRSPLIT_DEFAULT_COLLAPSE;
+        let mut delimiter_type = runmat_builtins::STRSPLIT_DEFAULT_DELIMITER_TYPE;
         bind_strsplit_controls(
             args.len(),
             |i| {
@@ -2086,29 +2080,31 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn strsplit_collapse_false_preserves_empty_segments() {
-        for (input, delimiter) in [
-            ("a,,b", ","),
-            ("a\t\tb", r"\t"),
-            ("a..b", "."),
-            (r"a\t\tb", r"\\t"),
-        ] {
-            let result = strsplit_builtin(
-                Value::String(input.into()),
-                vec![
-                    Value::String(delimiter.into()),
-                    Value::String("CollapseDelimiters".into()),
-                    Value::Bool(false),
-                ],
-            )
-            .expect("strsplit");
-            match result {
-                Value::StringArray(array) => {
-                    assert_eq!(
-                        array.data(),
-                        vec!["a".to_string(), "".to_string(), "b".to_string()]
-                    );
+        for option in [Value::Bool(false), Value::from(" OFF ")] {
+            for (input, delimiter) in [
+                ("a,,b", ","),
+                ("a\t\tb", r"\t"),
+                ("a..b", "."),
+                (r"a\t\tb", r"\\t"),
+            ] {
+                let result = strsplit_builtin(
+                    Value::String(input.into()),
+                    vec![
+                        Value::String(delimiter.into()),
+                        Value::String("CollapseDelimiters".into()),
+                        option.clone(),
+                    ],
+                )
+                .expect("strsplit");
+                match result {
+                    Value::StringArray(array) => {
+                        assert_eq!(
+                            array.data(),
+                            vec!["a".to_string(), "".to_string(), "b".to_string()]
+                        );
+                    }
+                    other => panic!("expected string array, got {other:?}"),
                 }
-                other => panic!("expected string array, got {other:?}"),
             }
         }
     }
