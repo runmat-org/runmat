@@ -496,9 +496,16 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RegisteredRuntimeClass> 
 /// session contents or a same-named user source file.
 pub fn has_intrinsic_implicit_constructor(name: &ClassIdentity) -> bool {
     [
-        standard::DOUBLE, standard::SINGLE, standard::INT8, standard::UINT8,
-        standard::INT16, standard::UINT16, standard::INT32, standard::UINT32,
-        standard::INT64, standard::UINT64,
+        standard::DOUBLE,
+        standard::SINGLE,
+        standard::INT8,
+        standard::UINT8,
+        standard::INT16,
+        standard::UINT16,
+        standard::INT32,
+        standard::UINT32,
+        standard::INT64,
+        standard::UINT64,
         standard::HANDLE,
         standard::DYNAMIC_PROPERTIES,
         standard::EVENT_DATA,
@@ -709,22 +716,43 @@ pub fn register_class_enumerations(
     with_state_mut(|state| {
         let entry = state.enumerations.entry(class_name.clone()).or_default();
         entry.clear();
-        entry.extend(members.into_iter().map(|name| runmat_types::EnumerationDeclaration {
-            name: MemberName(name),
-            numeric_initializer: None,
-            declared_attributes: Vec::new(),
-            span: Default::default(),
-        }));
+        entry.extend(
+            members
+                .into_iter()
+                .map(|name| runmat_types::EnumerationDeclaration {
+                    name: MemberName(name),
+                    numeric_initializer: None,
+                    declared_attributes: Vec::new(),
+                    span: Default::default(),
+                }),
+        );
     });
 }
 
-fn with_enumerations<T>(class: &ClassIdentity, query: impl FnOnce(&[runmat_types::EnumerationDeclaration]) -> T) -> T {
+fn with_enumerations<T>(
+    class: &ClassIdentity,
+    query: impl FnOnce(&[runmat_types::EnumerationDeclaration]) -> T,
+) -> T {
     if let Some(selected) = selected_projection() {
         if selected.classes.contains_key(class) {
-            return query(selected.enumerations.get(class).map(Vec::as_slice).unwrap_or_default());
+            return query(
+                selected
+                    .enumerations
+                    .get(class)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default(),
+            );
         }
     }
-    with_state(|state| query(state.enumerations.get(class).map(Vec::as_slice).unwrap_or_default()))
+    with_state(|state| {
+        query(
+            state
+                .enumerations
+                .get(class)
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+        )
+    })
 }
 
 pub fn class_has_enumeration_member(class: &ClassIdentity, member: &str) -> bool {
@@ -733,7 +761,11 @@ pub fn class_has_enumeration_member(class: &ClassIdentity, member: &str) -> bool
 
 pub(crate) fn enumeration_number(class: &ClassIdentity, member: &str) -> Option<f64> {
     with_enumerations(class, |members| {
-        members.iter().find(|m| m.name.0 == member)?.numeric_initializer.map(f64::from_bits)
+        members
+            .iter()
+            .find(|m| m.name.0 == member)?
+            .numeric_initializer
+            .map(f64::from_bits)
     })
 }
 

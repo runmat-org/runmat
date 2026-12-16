@@ -19,9 +19,9 @@ use runmat_runtime::sequence::ResolveValueSequence;
 use runmat_runtime::{build_runtime_error, RuntimeError};
 use runmat_value::{CellArray, Value};
 
+mod dispatch;
 mod scalar_read_and_cell;
 mod scalar_store;
-mod dispatch;
 pub use dispatch::dispatch_indexing;
 
 /// Admit the exact selector window while every source operand is still on
@@ -605,7 +605,11 @@ async fn execute_brace_operation(
             }
             if !matches!(
                 base,
-                Value::Cell(_) | Value::String(_) | Value::StringArray(_) | Value::Object(_) | Value::HandleObject(_)
+                Value::Cell(_)
+                    | Value::String(_)
+                    | Value::StringArray(_)
+                    | Value::Object(_)
+                    | Value::HandleObject(_)
             ) {
                 return Err(crate::interpreter::errors::mex(
                     "CellIndexingOnNonCell",

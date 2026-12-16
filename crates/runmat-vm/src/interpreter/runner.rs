@@ -36,12 +36,12 @@ mod bound_invocation;
 pub(crate) use bound_invocation::Invocation as BoundInvocation;
 #[path = "runner/instruction_loop.rs"]
 mod instruction_loop;
+#[path = "runner/profiler.rs"]
+mod profiler;
 #[path = "runner/super_constructor.rs"]
 mod super_constructor;
 #[path = "runner/workspace_execution.rs"]
 mod workspace_execution;
-#[path = "runner/profiler.rs"]
-mod profiler;
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::future::Future;
@@ -686,11 +686,15 @@ async fn invoke_semantic_function_with_owned_inputs(
         statement_stop,
     } = entry;
     if supplied.len() == 1 && requested_outputs <= 1 && func.capture_slots.is_empty() {
-        if let Some(owner) = func.class_method_owner.as_ref().filter(|owner| {
-            owner.role == runmat_types::ClassMethodRole::Constructor
-        }) {
+        if let Some(owner) = func
+            .class_method_owner
+            .as_ref()
+            .filter(|owner| owner.role == runmat_types::ClassMethodRole::Constructor)
+        {
             if let Some(member) = runmat_runtime::object::resolve::lookup_enumeration_value(
-                &runtime, &owner.declaring_class, &supplied[0],
+                &runtime,
+                &owner.declaring_class,
+                &supplied[0],
             )? {
                 let captures = runmat_runtime::execution::RootedValues::new(Vec::new())
                     .map_err(|error| error.into_runtime_error())?;

@@ -314,9 +314,7 @@ fn hir_class_registrations_for_source(
                     }
                 })
                 .collect();
-            let enumerations = class
-                .declaration
-                .enumerations.clone();
+            let enumerations = class.declaration.enumerations.clone();
             let events = class.declaration.events.clone();
             ClassRegistration {
                 display: Some(class.declaration.display_declaration().attributes()),

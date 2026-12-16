@@ -243,14 +243,15 @@ async fn load_scalar_member_with_context(
                 Some(projection) => projection.receiver_property(obj.class_name(), name),
                 None => crate::class_registry::lookup_value_receiver_property(&obj, name),
             };
-            let property_accessible = |owner: &ClassIdentity, access: &runmat_types::MemberAccess| match &selected {
-                Some(projection) => projection.receiver_member_accessible(
-                    owner,
-                    access,
-                    caller_function_name.class().as_ref(),
-                ),
-                None => access_permitted(owner, access, caller_function_name),
-            };
+            let property_accessible =
+                |owner: &ClassIdentity, access: &runmat_types::MemberAccess| match &selected {
+                    Some(projection) => projection.receiver_member_accessible(
+                        owner,
+                        access,
+                        caller_function_name.class().as_ref(),
+                    ),
+                    None => access_permitted(owner, access, caller_function_name),
+                };
             let base = Value::Object(obj.clone());
             let access = caller_function_name.protocol_access();
             if let Some(method) = dispatch.resolve(
