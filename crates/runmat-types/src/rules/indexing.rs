@@ -92,7 +92,11 @@ pub fn infer_index(
             return FactInference::exact(result);
         }
         (ValueKindFact::String, IndexKind::Brace) => {
-            return contents_result(string_contents_sequence(&base.shape, selectors), context, character_row)
+            return contents_result(
+                string_contents_sequence(&base.shape, selectors),
+                context,
+                character_row,
+            )
         }
         (ValueKindFact::Unknown, IndexKind::Brace) => {
             return FactInference::exact(ValueFact::unknown(dynamic_reason(base)))
@@ -181,7 +185,11 @@ fn infer_cell_contents(
     selectors: &[IndexSelectorFact],
     context: IndexResultContext,
 ) -> FactInference {
-    contents_result(infer_cell_contents_sequence(cell, shape, selectors), context, || (*cell.element).clone())
+    contents_result(
+        infer_cell_contents_sequence(cell, shape, selectors),
+        context,
+        || (*cell.element).clone(),
+    )
 }
 
 fn character_row() -> ValueFact {
@@ -190,7 +198,10 @@ fn character_row() -> ValueFact {
     row
 }
 
-fn string_contents_sequence(shape: &ShapeFact, selectors: &[IndexSelectorFact]) -> SequenceFactInference {
+fn string_contents_sequence(
+    shape: &ShapeFact,
+    selectors: &[IndexSelectorFact],
+) -> SequenceFactInference {
     // Avoid materializing an arbitrary user-supplied array size in the checker.
     let sequence = match index_shape(shape, selectors).element_count() {
         Some(count) if count <= 1024 => ValueSequenceFact {
@@ -202,7 +213,11 @@ fn string_contents_sequence(shape: &ShapeFact, selectors: &[IndexSelectorFact]) 
     SequenceFactInference::exact(sequence)
 }
 
-fn contents_result(inference: SequenceFactInference, context: IndexResultContext, fallback: impl FnOnce() -> ValueFact) -> FactInference {
+fn contents_result(
+    inference: SequenceFactInference,
+    context: IndexResultContext,
+    fallback: impl FnOnce() -> ValueFact,
+) -> FactInference {
     if matches!(
         context,
         IndexResultContext::ReadCommaList | IndexResultContext::FunctionArgumentExpansion
