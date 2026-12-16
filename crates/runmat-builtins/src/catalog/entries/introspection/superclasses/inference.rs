@@ -26,7 +26,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             elements: Vec::new(),
             elements_complete: false,
         }),
-        ShapeFact::from(vec![Some(1), None]),
+        if entry.identity.name == "superclasses" {
+            ShapeFact::from(vec![Some(1), None])
+        } else {
+            ShapeFact::from(vec![None, Some(1)])
+        },
         StorageFact::Dense,
     );
     output

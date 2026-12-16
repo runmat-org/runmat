@@ -48,4 +48,56 @@ pub const SUPERCLASSES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry 
     integer_audit: Some(&SUPERCLASSES_INTEGER_AUDIT),
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&SUPERCLASSES_CATALOG_ENTRY];
+
+macro_rules! member_query {
+    ($entry:ident, $name:literal, $summary:literal, $signature:literal, $example:literal) => {
+        pub const $entry: BuiltinCatalogEntry = BuiltinCatalogEntry {
+            identity: BuiltinCatalogIdentity { name: $name },
+            descriptor: &BuiltinDescriptor {
+                signatures: &[BuiltinSignatureDescriptor {
+                    label: $signature,
+                    inputs: &contract::SUPERCLASSES_INPUTS,
+                    outputs: &[BuiltinParamDescriptor {
+                        description: "Cell column of names as character vectors.",
+                        ..contract::SUPERCLASSES_OUTPUT[0]
+                    }],
+                }],
+                ..SUPERCLASSES_DESCRIPTOR
+            },
+            documentation: BuiltinDocumentation {
+                title: Some($name),
+                slug: Some($name),
+                summary: $summary,
+                description: $summary,
+                keywords: &[$name, "classdef", "introspection"],
+                sections: &[BuiltinDocumentationSection {
+                    heading: "Inherited members",
+                    paragraphs: &["The result includes inherited public names. An override appears once. Pass an object or the name of a loaded class."],
+                }],
+                examples: &[BuiltinExample {
+                    id: "names",
+                    title: "Inspect a class",
+                    program: $example,
+                    verification: BuiltinExampleVerification::Assertions { source: "assert(iscell(s)); assert(size(s,2)==1);" },
+                    ..documentation::DOCUMENTATION.examples[0]
+                }],
+                faqs: &[],
+                ..documentation::DOCUMENTATION
+            },
+            integer_audit: Some(&BuiltinIntegerAuditDescriptor {
+                notes: "The query accepts objects or class names and rejects integer inputs without conversion.",
+                ..SUPERCLASSES_INTEGER_AUDIT
+            }),
+            ..SUPERCLASSES_CATALOG_ENTRY
+        };
+    };
+}
+
+member_query!(PROPERTIES_CATALOG_ENTRY, "properties", "List publicly readable properties as a cell column of character vectors.", "s = properties(obj_or_class)", "s = properties('MException');");
+member_query!(METHODS_CATALOG_ENTRY, "methods", "List public methods as a cell column of character vectors.", "s = methods(obj_or_class)", "s = methods('MException');");
+
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &SUPERCLASSES_CATALOG_ENTRY,
+    &PROPERTIES_CATALOG_ENTRY,
+    &METHODS_CATALOG_ENTRY,
+];

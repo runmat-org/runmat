@@ -20,7 +20,9 @@ fn superclasses_builtin(value: Value) -> crate::BuiltinResult<Value> {
         "superclasses",
     )?;
     let class_name = requested_class_name(&value)?;
-    let supers = if let Some(chain) = crate::class_registry::superclass_chain(&class_name) {
+    let supers = if let Some(facts) = crate::object::protocol::selected_graph_receiver_facts(&value)? {
+        facts.ancestry().iter().skip(1).cloned().collect()
+    } else if let Some(chain) = crate::class_registry::superclass_chain(&class_name) {
         chain
     } else if known_leaf_class_without_registered_metadata(&class_name) {
         Vec::new()
@@ -39,6 +41,75 @@ fn superclasses_builtin(value: Value) -> crate::BuiltinResult<Value> {
     Ok(Value::Cell(
         CellArray::new(cells, 1, cols).map_err(superclasses_message_error)?,
     ))
+}
+
+#[runtime_builtin(
+    name = "properties",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::superclasses"
+)]
+fn properties_builtin(value: Value) -> crate::BuiltinResult<Value> {
+    member_names(&value, &runmat_builtins::PROPERTIES_CATALOG_ENTRY)
+}
+
+#[runtime_builtin(
+    name = "methods",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::superclasses"
+)]
+fn methods_builtin(value: Value) -> crate::BuiltinResult<Value> {
+    member_names(&value, &runmat_builtins::METHODS_CATALOG_ENTRY)
+}
+
+fn member_names(value: &Value, entry: &'static runmat_builtins::BuiltinCatalogEntry) -> BuiltinResult<Value> {
+    use runmat_types::MemberAccess;
+    let name = entry.identity.name;
+    crate::output_count::validate_fixed_outputs(
+        entry.descriptor, &runmat_builtins::SUPERCLASSES_ERROR_OUTPUTS, name,
+    )?;
+    let class = requested_class_name(value)?;
+    let methods = name == "methods";
+    // Walk from the most derived declaration so a restricted override
+    // cannot reveal an inherited name. Retained objects own their metadata.
+    let mut names = std::collections::BTreeMap::new();
+    let mut record = |key: &str, access: MemberAccess, hidden: bool| {
+        names.entry(key.to_owned()).or_insert(access == MemberAccess::Public && !hidden);
+    };
+    if let Some(facts) = crate::object::protocol::selected_graph_receiver_facts(value)? {
+        let declarations = facts.declarations();
+        if methods {
+            for (key, method) in declarations.methods() {
+                record(key.display_name(), method.access, method.display.as_ref().is_some_and(|d| d.is_hidden == Some(true)));
+            }
+        } else {
+            for owner in facts.ancestry() {
+                if let Some(definition) = declarations.class_declarations().get(owner) {
+                    for (key, property) in &definition.properties {
+                        record(key.display_name(), property.get_access, property.display.as_ref().is_some_and(|d| d.is_hidden == Some(true)));
+                    }
+                }
+            }
+        }
+    } else if let Some(parents) = crate::class_registry::superclass_chain(&class) {
+        for owner in std::iter::once(&class).chain(&parents) {
+            let Some(definition) = crate::class_registry::get_class(owner) else { continue };
+            if methods {
+                for (key, method) in &definition.methods {
+                    record(key.display_name(), method.access, method.display.as_ref().is_some_and(|d| d.is_hidden == Some(true)));
+                }
+            } else {
+                for (key, property) in &definition.properties {
+                    record(key.display_name(), property.get_access, property.display.as_ref().is_some_and(|d| d.is_hidden == Some(true)));
+                }
+            }
+        }
+    } else if !known_leaf_class_without_registered_metadata(&class) {
+        return Err(superclasses_error_with_detail(&SUPERCLASSES_ERROR_CLASS_UNKNOWN, class.display_name().to_owned()));
+    }
+    let cells = names.into_iter().filter(|(_, public)| *public)
+        .map(|(key, _)| Value::CharArray(CharArray::new_row(&key))).collect::<Vec<_>>();
+    let rows = cells.len();
+    Ok(Value::Cell(CellArray::new(cells, rows, 1).map_err(superclasses_message_error)?))
 }
 
 fn requested_class_name(value: &Value) -> BuiltinResult<runmat_types::ClassIdentity> {

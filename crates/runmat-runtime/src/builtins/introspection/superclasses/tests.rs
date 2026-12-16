@@ -68,7 +68,13 @@ fn register_hierarchy(label: &str) -> (String, String, String) {
         name: parent.clone().into(),
         parent: Some(grand.clone().into()),
         properties: HashMap::new(),
-        methods: HashMap::from([("mid".into(), method("mid"))]),
+        methods: HashMap::from([
+            ("mid".into(), method("mid")),
+            ("secret".into(), crate::class_registry::RuntimeMethod {
+                access: MemberAccess::Protected,
+                ..method("secret")
+            }),
+        ]),
     });
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
         display: None,
@@ -105,6 +111,10 @@ fn call(value: Value) -> Vec<String> {
 #[test]
 fn superclasses_returns_parent_chain_for_class_name_text() {
     let (grand, parent, child) = register_hierarchy("ClassName");
+    assert_eq!(
+        cell_strings(methods_builtin(Value::String(child.clone().into())).unwrap()),
+        ["leaf", "mid", "root"]
+    );
 
     assert_eq!(
         call(Value::String(child.clone().into())),

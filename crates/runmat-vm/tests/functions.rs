@@ -5350,6 +5350,8 @@ fn superclasses_script_surface_reports_registered_parent_chain() {
         s_name = superclasses('Circle');
         s_ref = superclasses(classref('Circle'));
         s_none = superclasses('Point');
+        assert(isequal(properties(new_object('Point')), {'staticValue'; 'x'; 'y'}));
+        assert(isequal(methods("Point"), {'move'; 'origin'}));
     "#;
     let vars = execute_source(program);
     assert!(has_cell_char_row(&vars, &["Shape"]));

@@ -251,7 +251,11 @@ async fn call_member_index_on_object_like(
                 "selected class has no admitted method for this member",
             ));
         };
-        let full_args = if is_static { args } else { prepend_argument(runtime, args, receiver)? };
+        let full_args = if is_static {
+            args
+        } else {
+            prepend_argument(runtime, args, receiver)?
+        };
         return crate::object::protocol::invoke_resolved_object_method_retained(
             runtime,
             &method,
@@ -268,7 +272,11 @@ async fn call_member_index_on_object_like(
                 format!("Method '{}' is private", name),
             ));
         }
-        let full_args = if m.is_static { args } else { prepend_argument(runtime, args, receiver)? };
+        let full_args = if m.is_static {
+            args
+        } else {
+            prepend_argument(runtime, args, receiver)?
+        };
         return call_registered_method(runtime, bound, full_args, requested_outputs).await;
     }
 
