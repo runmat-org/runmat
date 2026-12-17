@@ -113,6 +113,11 @@ fn step() -> (Fixture, f64) {
     policy.maximum_operator_work = None;
     policy.maximum_authority_items = 1_000_000;
     policy.gmres_restart = 128;
+    policy.linear_relative_tolerance = 1e-9;
+    if super::tests::driver() == PressureVelocityCoupling::Segregated {
+        policy.pressure_velocity_coupling = PressureVelocityCoupling::Segregated;
+        policy.maximum_outer_iterations = 20_000;
+    }
     let fixture = Fixture {
         mesh,
         source,
@@ -184,8 +189,9 @@ fn backward_facing_step_reattaches_at_driver_seegmiller_length() {
     let x_r = reattachment(&fixture, result.velocity_m_per_s.canonical_values()) / H;
     let fields = result.turbulence.as_ref().unwrap();
     eprintln!(
-        "backward-facing step Re_h {RE_H}: x_r/h = {x_r:.3} (measured 6.26, {:+.1} %), U = {speed:.2} m/s, \
+        "backward-facing step Re_h {RE_H} ({:?} driver): x_r/h = {x_r:.3} (measured 6.26, {:+.1} %), U = {speed:.2} m/s, \
          y+ {:.2}..{:.2}, cells {}, outer {}",
+        super::tests::driver(),
         100.0 * (x_r / 6.26 - 1.0),
         fields.wall_y_plus_range[0],
         fields.wall_y_plus_range[1],

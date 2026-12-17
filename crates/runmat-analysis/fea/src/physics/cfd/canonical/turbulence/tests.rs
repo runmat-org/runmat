@@ -41,6 +41,15 @@ pub(super) fn parallel<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     .unwrap()
 }
 
+/// The pressure-velocity driver of the validation runs: `TURBULENCE_DRIVER=segregated` selects
+/// relaxed SIMPLE, anything else the coupled solve. Every result line names it.
+pub(super) fn driver() -> PressureVelocityCoupling {
+    match std::env::var("TURBULENCE_DRIVER").as_deref() {
+        Ok("segregated") => PressureVelocityCoupling::Segregated,
+        _ => PressureVelocityCoupling::Coupled,
+    }
+}
+
 const DENSITY: f64 = 1000.0;
 const VISCOSITY: f64 = 1e-3;
 const DIAMETER: f64 = 0.05;
@@ -158,6 +167,13 @@ fn pipe(
     policy.maximum_operator_work = None;
     policy.maximum_authority_items = 1_000_000;
     policy.gmres_restart = 128;
+    // Each linear step only needs to undercut the 1e-8 physical acceptance, which is checked
+    // on its own.
+    policy.linear_relative_tolerance = 1e-9;
+    if driver() == PressureVelocityCoupling::Segregated {
+        policy.pressure_velocity_coupling = PressureVelocityCoupling::Segregated;
+        policy.maximum_outer_iterations = 20_000;
+    }
     Pipe {
         fixture: Fixture {
             mesh,
@@ -237,8 +253,9 @@ fn check_pipe_friction(re: f64, rings: usize, wall_fraction: f64) {
     let [low, high] = turbulence.wall_y_plus_range;
     let (b, pk) = (blasius(re), petukhov(re));
     eprintln!(
-        "pipe Re {re}: f = {f:.5}, Blasius {b:.5} ({:+.1} %), Petukhov {pk:.5} ({:+.1} %), \
+        "pipe Re {re} ({:?} driver): f = {f:.5}, Blasius {b:.5} ({:+.1} %), Petukhov {pk:.5} ({:+.1} %), \
          y+ {low:.2}..{high:.2}, cells {}, outer {}, k/omega residuals {:?}",
+        driver(),
         100.0 * (f / b - 1.0),
         100.0 * (f / pk - 1.0),
         pipe.fixture.topology.cells.len(),
@@ -345,7 +362,7 @@ fn small_turbulent_pipe_converges_with_positive_k_and_omega() {
 }
 
 /// Diagnostic: one pipe solve configured from the environment (`PROBE_RE`, `PROBE_RINGS`,
-/// `PROBE_WALL`, `PROBE_LENGTH`, `PROBE_LAYERS`, `PROBE_TURBULENT`, `PROBE_SEGREGATED`), for
+/// `PROBE_WALL`, `PROBE_LENGTH`, `PROBE_LAYERS`, `PROBE_TURBULENT`, `TURBULENCE_DRIVER`), for
 /// isolating flow-solver and closure behaviour on one mesh.
 #[test]
 #[ignore = "diagnostic; configured from the environment"]
@@ -362,7 +379,7 @@ fn probe_pipe() {
     let length = env("PROBE_LENGTH", 4.0);
     let layers = env("PROBE_LAYERS", 2.0) as usize;
     let turbulent = env("PROBE_TURBULENT", 0.0) > 0.0;
-    let mut pipe = pipe(
+    let pipe = pipe(
         re,
         rings,
         wall,
@@ -370,10 +387,6 @@ fn probe_pipe() {
         layers,
         turbulent.then(|| sst(0.05)),
     );
-    if env("PROBE_SEGREGATED", 0.0) > 0.0 {
-        pipe.fixture.policy.pressure_velocity_coupling = PressureVelocityCoupling::Segregated;
-        pipe.fixture.policy.maximum_outer_iterations = 20_000;
-    }
     eprintln!("probe cells {}", pipe.fixture.topology.cells.len());
     let (f, result) = friction_factor(&pipe);
     eprintln!(
