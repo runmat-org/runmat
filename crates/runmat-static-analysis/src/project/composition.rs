@@ -71,6 +71,20 @@ pub fn qualify_companion_classdefs(stmts: &mut [runmat_parser::Stmt], qualified_
     }
 }
 
+/// A selected MATLAB function file publishes its filename. A copied
+/// declaration must not shadow the file that still owns the old name.
+pub fn bind_function_filename(path: &std::path::Path, body: &mut [runmat_parser::Stmt]) {
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("m"))
+        && is_function_source_body(body)
+    {
+        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+            qualify_companion_functions(body, stem);
+        }
+    }
+}
+
 pub fn qualify_companion_functions(stmts: &mut [runmat_parser::Stmt], qualified_name: &str) {
     // Only the entry function carries the file's public name. Trailing
     // declarations keep their spelling and are resolved by their module.

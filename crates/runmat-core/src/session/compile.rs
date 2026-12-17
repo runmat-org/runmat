@@ -893,6 +893,10 @@ async fn compose_frozen_source_view_async(
             &file_path,
             &mut program.body,
         );
+        runmat_static_analysis::project::composition::bind_function_filename(
+            &file_path,
+            &mut program.body,
+        );
         let is_class_source = is_class_source_body(&program.body);
         let is_function_source = is_function_source_body(&program.body);
         if !is_class_source && !is_function_source {
@@ -1096,6 +1100,10 @@ async fn compose_loose_project_async(
             }
         };
         runmat_static_analysis::project::composition::normalize_class_constructor(
+            &path,
+            &mut program.body,
+        );
+        runmat_static_analysis::project::composition::bind_function_filename(
             &path,
             &mut program.body,
         );
@@ -3030,6 +3038,11 @@ end
         )
         .unwrap();
         fs::write(
+            temp.path().join("alternate.m"),
+            "function y = helper(x)\ny = x+1;\nend",
+        )
+        .unwrap();
+        fs::write(
             temp.path().join("+pkg/tool.m"),
             "function y = tool(x)\ny = x;\nend",
         )
@@ -3052,6 +3065,7 @@ end
         .expect("discover loose companion sources");
         let names = discovered_function_names(&discovery);
         assert!(names.contains("helper"));
+        assert!(names.contains("alternate"));
         assert!(names.contains("pkg.tool"));
         assert!(names.contains("secret"));
         assert!(!names.iter().any(|name| name.ends_with("hidden")));
