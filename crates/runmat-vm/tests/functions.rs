@@ -7740,7 +7740,7 @@ fn compiled_half_concatenation_and_double_owner_functions() {
         R = chol(half([4 2; 2 3]));
         assert(isa(R, 'half') && isequal(double(R), double(half(chol([4 2; 2 3])))));
         [R, p] = chol(half([1 2; 2 1]));
-        assert(isa(R, 'half') && isa(p, 'double') && p == 2);
+        assert(isa(R, 'half') && isequal(size(R), [1 1]) && double(R) == 1 && isa(p, 'double') && p == 2);
         [L, U, P] = lu(half([1 2; 3 4]));
         assert(isa(L, 'half') && isa(U, 'half') && max(max(abs(double(L) * double(U) - double(P) * [1 2; 3 4]))) < 1e-2);
 

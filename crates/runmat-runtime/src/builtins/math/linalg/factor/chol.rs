@@ -409,7 +409,7 @@ async fn evaluate_in_context(
                 chol_internal_error("chol: no exact owner for resident input")
             })?;
             if !integer_input {
-                if let Some(eval) = evaluate_gpu(&handle, triangle).await? {
+                if let Some(eval) = evaluate_gpu(runtime, &handle, triangle).await? {
                     return Ok(eval);
                 }
             }
@@ -530,6 +530,7 @@ fn floating_output_dtype(value: &Value) -> NumericDType {
 }
 
 async fn evaluate_gpu(
+    runtime: Option<&crate::context::RuntimeContext>,
     handle: &GpuTensorHandle,
     triangle: CholTriangle,
 ) -> BuiltinResult<Option<CholEval>> {
@@ -562,6 +563,38 @@ async fn evaluate_gpu(
                     ));
                 }
                 gpu_helpers::propagate_output_provenance(&mut result.factor, [handle])?;
+                if result.info != 0 {
+                    use crate::indexing::{plan, read_slice, selectors::SliceSelector};
+                    let q = result.info as usize - 1;
+                    let indices =
+                        crate::context::host_allocation::initialize_host_array(runtime, q, |i| {
+                            Ok(i + 1)
+                        })?;
+                    let selectors = [
+                        SliceSelector::Indices(indices.clone()),
+                        SliceSelector::Indices(indices),
+                    ];
+                    let plan = match runtime {
+                        Some(context) => plan::build_index_plan_in_context(
+                            context,
+                            &selectors,
+                            2,
+                            handle.shape(),
+                        )?,
+                        None => plan::build_index_plan(&selectors, 2, handle.shape())?,
+                    };
+                    let factor = read_slice::read_gpu_slice_from_plan_in_context(
+                        runtime,
+                        &result.factor,
+                        &plan,
+                    )?;
+                    return Ok(Some(CholEval {
+                        factor,
+                        flag: result.info as usize,
+                        triangle,
+                        permutation: None,
+                    }));
+                }
                 return Ok(Some(CholEval::from_provider(result, triangle)));
             }
             Err(error) if error.is_unsupported() => {}
@@ -625,11 +658,26 @@ fn chol_factor(matrix: RowMajorMatrix) -> BuiltinResult<CholComponents> {
         .map_err(|error| {
             chol_internal_error(format!("chol: factor allocation failed: {error:?}"))
         })?;
+    // Dense factors contain only the completed leading square. Sparse factors
+    // have a separate rectangular result contract.
+    let mut upper = factor.upper;
+    let order = if factor.info == 0 {
+        matrix.rows
+    } else {
+        factor.info - 1
+    };
+    if order < matrix.rows {
+        for row in 1..order {
+            let start = row * matrix.cols;
+            upper.copy_within(start..start + order, row * order);
+        }
+        upper.truncate(order * order);
+    }
     Ok(CholComponents {
         upper: RowMajorMatrix {
-            rows: matrix.rows,
-            cols: matrix.cols,
-            data: factor.upper,
+            rows: order,
+            cols: order,
+            data: upper,
         },
         info: factor.info,
     })
@@ -1160,11 +1208,17 @@ pub(crate) mod tests {
         let eval = evaluate(Value::Tensor(a), &[]).expect("chol eval");
         assert_eq!(eval.flag_index(), 2);
         let factor = tensor_from_value(eval.factor());
+        assert_eq!(factor.shape(), [1, 1]);
+        assert_eq!(factor.materialize_f64(), [1.0]);
+        let a = Matrix::new(vec![4., 2., 0., 2., 5., 0., 0., 0., -1.], vec![3, 3]).unwrap();
+        let eval = evaluate(Value::Tensor(a), &[Value::from("lower")]).unwrap();
+        assert_eq!(eval.flag_index(), 3);
+        let factor = tensor_from_value(eval.factor());
         assert_eq!(factor.shape(), [2, 2]);
-        assert!((factor.materialize_f64()[0] - 1.0).abs() < 1e-12);
-        assert!((factor.materialize_f64()[1] - 0.0).abs() < 1e-12);
-        assert!((factor.materialize_f64()[2] - 2.0).abs() < 1e-12);
-        assert!((factor.materialize_f64()[3] - 0.0).abs() < 1e-12);
+        assert_eq!(factor.materialize_f64(), [2., 1., 0., 2.]);
+        let first = evaluate(Value::Num(-1.), &[]).unwrap();
+        assert_eq!(first.flag_index(), 1);
+        assert_eq!(tensor_from_value(first.factor()).shape(), [0, 0]);
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1389,10 +1443,8 @@ pub(crate) mod tests {
             let factor = eval.factor();
             assert!(matches!(factor, Value::GpuTensor(_)));
             let gathered = test_support::gather(factor).expect("gather factor");
-            assert!((gathered.materialize_f64()[0] - 1.0).abs() < 1e-12);
-            assert!((gathered.materialize_f64()[1] - 0.0).abs() < 1e-12);
-            assert!((gathered.materialize_f64()[2] - 2.0).abs() < 1e-12);
-            assert!((gathered.materialize_f64()[3] - 0.0).abs() < 1e-12);
+            assert_eq!(gathered.shape(), [1, 1]);
+            assert_eq!(gathered.materialize_f64(), [1.0]);
         });
     }
 
