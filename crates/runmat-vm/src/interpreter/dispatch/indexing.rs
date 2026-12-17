@@ -149,13 +149,13 @@ async fn read_scalar_like_slice(
     end_mask: u32,
     numeric: &[Value],
 ) -> Result<Value, RuntimeError> {
-    // Primitive scalars have a canonical 1-by-1 indexed shape, including
+    // Scalar values have a canonical 1-by-1 indexed shape, including
     // trailing singleton dimensions. The shared plan validates all selectors
     // and preserves empty and repeated selections.
     if dims > 0
         && matches!(
             base,
-            Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::String(_)
+            Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::String(_) | Value::Struct(_)
         )
     {
         let selectors = runmat_runtime::indexing::selectors::build_slice_selectors_in_context(
