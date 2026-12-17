@@ -77,6 +77,14 @@ pub(in crate::session) async fn load_dynamic_function(
         }
         _ => None,
     };
+    if name.contains('.') {
+        eprintln!(
+            "qualified lookup {name} caller {:?} facts {:?} active {:?}",
+            runmat_runtime::dispatcher::class_access_context().as_deref(),
+            runtime.selected_object_class().map(|f| f.class()),
+            runmat_runtime::user_functions::current_active_semantic_function()
+        );
+    }
     let resolve_span = info_span!(
         "runtime.callable.resolve",
         call_kind = "runtime-name",
