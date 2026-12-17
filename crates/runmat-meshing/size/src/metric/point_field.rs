@@ -18,7 +18,54 @@ use super::*;
 pub struct SurfaceMetricSource {
     metric: MetricTensor3,
     characteristic_length_m: f64,
+    /// The wall-layer law grading this source; `None` grades by the request's ratio.
+    wall: Option<super::wall_layer::WallLayerLaw>,
     tree: TriangleTree,
+}
+
+impl SurfaceMetricSource {
+    pub(super) fn graded(
+        metric: MetricTensor3,
+        wall: Option<super::wall_layer::WallLayerLaw>,
+        triangles: Vec<[[f64; 3]; 3]>,
+    ) -> Result<Option<Self>, MetricContractError> {
+        if triangles.is_empty() {
+            return Ok(None);
+        }
+        if triangles.iter().flatten().flatten().any(|v| !v.is_finite()) {
+            return Err(MetricContractError::invalid(
+                "surface metric support",
+                "triangle coordinates must be finite",
+            ));
+        }
+        Ok(Some(Self {
+            metric,
+            characteristic_length_m: metric.conservative_minimum_length_m()?,
+            wall,
+            tree: TriangleTree::new(triangles),
+        }))
+    }
+
+    /// Distance beyond which this source is coarser than `length`.
+    fn reach(&self, length: f64, slope: f64) -> f64 {
+        match self.wall {
+            Some(law) => law.reach(length),
+            None if slope <= 0.0 => f64::INFINITY,
+            None => self.characteristic_length_m + (length - self.characteristic_length_m) / slope,
+        }
+    }
+
+    /// Size scale of this source at `distance` from its triangles.
+    fn scale(&self, distance: f64, slope: f64) -> f64 {
+        match self.wall {
+            Some(law) => law.size_at(distance) / law.first_m(),
+            None if slope <= 0.0 => 1.0,
+            None => {
+                let graded_distance = (distance - self.characteristic_length_m).max(0.0);
+                1.0 + slope * graded_distance / self.characteristic_length_m
+            }
+        }
+    }
 }
 
 impl ResolvedMetricField {
@@ -36,21 +83,12 @@ impl ResolvedMetricField {
         baseline: MetricTensor3,
         triangles: Vec<[[f64; 3]; 3]>,
     ) -> Result<Option<SurfaceMetricSource>, MetricContractError> {
-        let metric = self.resolve_constant(incident_entities)?.metric;
-        if triangles.is_empty() || intersection::dominates(baseline, metric) {
+        // A wall face's first-layer size grades by its own law (`wall_layer_source`).
+        let metric = self.resolve_constant_with(incident_entities, false)?.metric;
+        if intersection::dominates(baseline, metric) {
             return Ok(None);
         }
-        if triangles.iter().flatten().flatten().any(|v| !v.is_finite()) {
-            return Err(MetricContractError::invalid(
-                "surface metric support",
-                "triangle coordinates must be finite",
-            ));
-        }
-        Ok(Some(SurfaceMetricSource {
-            metric,
-            characteristic_length_m: metric.conservative_minimum_length_m()?,
-            tree: TriangleTree::new(triangles),
-        }))
+        SurfaceMetricSource::graded(metric, None, triangles)
     }
 
     /// `constant` intersected with every entity-local source and every face-supported source,
@@ -80,7 +118,7 @@ impl ResolvedMetricField {
         self.grade_surfaces(metric, surfaces, point_m)
     }
 
-    fn grade_surfaces(
+    pub(super) fn grade_surfaces(
         &self,
         mut metric: MetricTensor3,
         surfaces: &[SurfaceMetricSource],
@@ -90,7 +128,7 @@ impl ResolvedMetricField {
             return Ok(metric);
         }
         let slope = self.request.maximum_grading_ratio - 1.0;
-        if slope <= 0.0 {
+        if slope <= 0.0 && surfaces.iter().all(|source| source.wall.is_none()) {
             for source in surfaces {
                 metric = intersection::intersect(metric, source.metric)?;
             }
@@ -106,16 +144,14 @@ impl ResolvedMetricField {
         for (lower_bound, source) in order {
             // Beyond this distance the graded source is coarser than the current metric's
             // coarsest direction, so it cannot tighten it.
-            let reach = source.characteristic_length_m
-                + (reach_length - source.characteristic_length_m) / slope;
+            let reach = source.reach(reach_length, slope);
             if lower_bound > reach {
                 continue;
             }
             let Some(distance) = source.tree.distance_within(point_m, reach) else {
                 continue;
             };
-            let graded_distance = (distance - source.characteristic_length_m).max(0.0);
-            let scale = 1.0 + slope * graded_distance / source.characteristic_length_m;
+            let scale = source.scale(distance, slope);
             let tightened = intersection::intersect(metric, scaled(source.metric, scale)?)?;
             if tightened != metric {
                 metric = tightened;
@@ -434,6 +470,7 @@ mod tests {
             entity_supports: Vec::new(),
             located_sources: Vec::new(),
             cells_across_gap: None,
+            wall_layers: Vec::new(),
         };
         let field = ResolvedMetricField::new(&request).unwrap();
         let baseline = field.resolve(&BTreeSet::new()).unwrap().metric;

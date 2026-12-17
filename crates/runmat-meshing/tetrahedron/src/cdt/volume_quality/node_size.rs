@@ -38,6 +38,8 @@ pub(in crate::cdt) struct NodeSizeField {
     face_triangles: BTreeMap<PersistentEntityId, Vec<[StableDigest; 3]>>,
     node_faces: BTreeMap<StableDigest, Vec<PersistentEntityId>>,
     surfaces: RefCell<Option<Vec<SurfaceMetricSource>>>,
+    /// The wall-layer sources among `surfaces`, which boundary nodes also take.
+    walls: RefCell<Vec<SurfaceMetricSource>>,
     regions: RefCell<BTreeMap<PersistentEntityId, MetricTensor3>>,
     cache: RefCell<HashMap<NodeMetricKey, MetricTensor3>>,
 }
@@ -60,6 +62,7 @@ impl NodeSizeField {
             face_triangles: BTreeMap::new(),
             node_faces: BTreeMap::new(),
             surfaces: RefCell::new(None),
+            walls: RefCell::new(Vec::new()),
             regions: RefCell::new(BTreeMap::new()),
             cache: RefCell::new(HashMap::new()),
         };
@@ -193,13 +196,23 @@ impl NodeSizeField {
                         Some(previous) => intersect(previous, at_face)?,
                     });
                 }
-                metric.ok_or_else(|| {
+                let metric = metric.ok_or_else(|| {
                     error(
                         DelaunayVolumeQualityErrorKind::InvalidMetricContext,
                         None,
                         "boundary node has no incident face",
                     )
-                })?
+                })?;
+                if self.field.has_wall_layers() {
+                    // A boundary node near a layered wall (an inlet face meeting it) carries
+                    // the layers' graded sizing, as an interior node there would.
+                    self.prepare_surfaces(nodes)?;
+                    self.field
+                        .evaluate_wall_layers(metric, &self.walls.borrow(), point)
+                        .map_err(metric_error)?
+                } else {
+                    metric
+                }
             }
             None => {
                 self.prepare_surfaces(nodes)?;
@@ -255,6 +268,7 @@ impl NodeSizeField {
             .map_err(metric_error)?
             .metric;
         let mut surfaces = Vec::new();
+        let mut walls = Vec::new();
         for (face, incident) in &self.face_incidence {
             let triangles = self.face_triangles[face]
                 .iter()
@@ -273,6 +287,15 @@ impl NodeSizeField {
                 .filter(|entity| entity.kind != PersistentEntityKind::Region)
                 .cloned()
                 .collect();
+            if self.field.has_wall_layers() {
+                if let Some(wall) = self
+                    .field
+                    .wall_layer_source(face, triangles.clone())
+                    .map_err(metric_error)?
+                {
+                    walls.push(wall);
+                }
+            }
             if let Some(source) = self
                 .field
                 .surface_source(&scope, baseline, triangles)
@@ -281,6 +304,8 @@ impl NodeSizeField {
                 surfaces.push(source);
             }
         }
+        surfaces.extend(walls.iter().cloned());
+        *self.walls.borrow_mut() = walls;
         *self.surfaces.borrow_mut() = Some(surfaces);
         Ok(())
     }

@@ -365,6 +365,13 @@
           "target": "MeshingRequest.size_controls",
           "validation": "validate_size_controls and resolved canonical request validation"
         },
+        "boundary_layers": {
+          "default": "empty wall-layer control list",
+          "target": "MeshingRequest.boundary_layers, resolved to MeshingRequest.metric.wall_layers per face",
+          "validation": "validate_boundary_layers, MetricWallLayer::validate and resolved canonical request validation",
+          "positive_coverage": "language.tests.mesh_size_controls.boundary_layer_blocks_lower_to_ordered_face_controls_with_a_default_growth",
+          "negative_coverage": "language.tests.mesh_size_controls.boundary_layer_blocks_reject_non_face_regions_bad_values_and_conflicts"
+        },
         "cancellation": {
           "disposition": "execution_policy",
           "identity": "physical attempt identity"

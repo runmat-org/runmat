@@ -629,6 +629,7 @@ fn resolved_curve_metric_grades_fine_edge_constraints_across_topology_adjacency(
     let (_, base, _) = runmat_geometry_fixtures::exact_circle();
     let topology = repeated_circle_topology(&base, 2);
     let request = runmat_meshing_core::MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: runmat_meshing_core::MetricCombinationRule::MostRestrictiveIntersection,
@@ -676,6 +677,7 @@ fn exact_curve_curvature_becomes_a_typed_cancellable_metric_source() {
     let evaluator =
         runmat_geometry_core::PortableExactEvaluator::new(&registry, &topology, model).unwrap();
     let request = runmat_meshing_core::MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: runmat_meshing_core::MetricCombinationRule::MostRestrictiveIntersection,
@@ -934,6 +936,7 @@ fn resolved_metric_request(
 ) -> runmat_meshing_core::MetricFieldRequest {
     let unit = runmat_meshing_core::MetricTensor3::isotropic_length_m(1.0).unwrap();
     runmat_meshing_core::MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: runmat_meshing_core::MetricCombinationRule::MostRestrictiveIntersection,

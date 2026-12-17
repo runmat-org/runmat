@@ -7,6 +7,7 @@ fn resolver_conservatively_intersects_only_incident_contributions() {
     let region = id(PersistentEntityKind::Region, "region");
     let unit = MetricTensor3::isotropic_length_m(1.0).unwrap();
     let request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -71,6 +72,7 @@ fn contract_rejects_duplicate_and_ambiguous_global_contributions() {
         metric: unit,
     };
     let mut request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -103,6 +105,7 @@ fn request_intersects_and_canonicalizes_derived_contributions() {
     let edge_b = id(PersistentEntityKind::Edge, "edge-b");
     let unit = MetricTensor3::isotropic_length_m(1.0).unwrap();
     let request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -144,6 +147,7 @@ fn id(kind: PersistentEntityKind, source: &str) -> PersistentEntityId {
 #[test]
 fn uniform_resolution_is_entity_independent_and_scoped_requests_cannot_claim_it() {
     let mut request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -198,6 +202,7 @@ fn topology_multiplicity_preserves_density_and_all_constraint_provenance() {
         },
     ] {
         let mut request = MetricFieldRequest {
+            wall_layers: Vec::new(),
             entity_supports: Vec::new(),
             located_sources: Vec::new(),
             combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -296,6 +301,7 @@ fn tensor_intersection_preserves_each_direction_and_equal_cross_terms() {
 fn compact_scope_index_matches_exhaustive_incident_selection() {
     let unit = MetricTensor3::isotropic_length_m(1.0).unwrap();
     let mut request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -348,6 +354,7 @@ fn graded_request(
     let edge = id(PersistentEntityKind::Edge, "edge");
     let face = id(PersistentEntityKind::Face, "face");
     let request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
         global_metric: MetricTensor3::isotropic_length_m(10.0).unwrap(),
         maximum_grading_ratio: ratio,
@@ -563,6 +570,7 @@ fn scattered_request(edges: usize, located: usize, ratio: f64, span: f64) -> Met
     canonicalize_located(&mut located_sources);
     contributions.sort_by(compare_contributions);
     MetricFieldRequest {
+        wall_layers: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
         global_metric: MetricTensor3::isotropic_length_m(0.05 * span).unwrap(),
         maximum_grading_ratio: ratio,

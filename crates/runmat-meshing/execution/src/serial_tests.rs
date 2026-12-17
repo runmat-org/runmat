@@ -1632,6 +1632,7 @@ fn chunk_policy(maximum_chunk_bytes: u64) -> MeshingChunkPolicy {
 
 pub(crate) fn request() -> MeshingRequest {
     MeshingRequest {
+        boundary_layers: Vec::new(),
         schema_version: MESHING_REQUEST_SCHEMA_VERSION,
         element_order: ElementOrder::Tet4,
         dimension: runmat_meshing_core::MeshDimension::Solid,
@@ -1653,6 +1654,7 @@ pub(crate) fn request() -> MeshingRequest {
             maximum_healing_displacement_m: runmat_types::physical::Length::new(1.0e-6),
         },
         metric: MetricFieldRequest {
+            wall_layers: Vec::new(),
             entity_supports: Vec::new(),
             located_sources: Vec::new(),
             combination: MetricCombinationRule::MostRestrictiveIntersection,

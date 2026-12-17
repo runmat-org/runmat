@@ -111,15 +111,24 @@ impl ResolvedMetricField {
         &self,
         incident_entities: &BTreeSet<PersistentEntityId>,
     ) -> Result<ResolvedMetricEvaluation, MetricContractError> {
+        self.resolve_constant_with(incident_entities, true)
+    }
+
+    /// [`Self::resolve_constant`], with or without the first-layer size of wall faces.
+    pub(super) fn resolve_constant_with(
+        &self,
+        incident_entities: &BTreeSet<PersistentEntityId>,
+        wall_layers: bool,
+    ) -> Result<ResolvedMetricEvaluation, MetricContractError> {
         if self.request.entity_supports.is_empty() {
-            return self.resolve(incident_entities);
+            return self.resolve_with(incident_entities, wall_layers);
         }
         let constant = incident_entities
             .iter()
             .filter(|entity| !self.is_local(entity))
             .cloned()
             .collect();
-        self.resolve(&constant)
+        self.resolve_with(&constant, wall_layers)
     }
 
     /// Entity-local sources among `incident_entities`, in canonical entity order.

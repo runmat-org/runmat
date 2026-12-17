@@ -16,11 +16,16 @@ mod local;
 mod located;
 mod point_field;
 mod source_tree;
+mod wall_layer;
 pub use local::{LocalMetricSource, MetricEntitySupport};
 pub use located::{
     canonicalize_located, compare_located, LocatedMetricSample, LocatedMetricSource,
 };
 pub use point_field::{integrated_edge_length, intersect_metrics, SurfaceMetricSource};
+pub use wall_layer::{
+    MetricWallLayer, MAXIMUM_WALL_LAYERS, MAXIMUM_WALL_LAYER_GROWTH,
+    WALL_CELL_HEIGHT_PER_EDGE_LENGTH,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MetricContractError {
@@ -240,6 +245,10 @@ pub struct MetricFieldRequest {
     /// layer across gaps between facing faces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cells_across_gap: Option<u32>,
+    /// Graded wall layers on faces, ordered by face identity. Empty keeps existing request
+    /// identities.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wall_layers: Vec<MetricWallLayer>,
 }
 
 impl MetricFieldRequest {
@@ -287,6 +296,7 @@ impl MetricFieldRequest {
         }
         local::validate_supports(&self.entity_supports)?;
         located::validate_located(&self.located_sources)?;
+        wall_layer::validate_wall_layers(&self.wall_layers)?;
         if self
             .cells_across_gap
             .is_some_and(|cells| !(1..=64).contains(&cells))
@@ -401,9 +411,19 @@ impl ResolvedMetricField {
         Ok(field)
     }
 
+    /// The sizing over a scope: every contribution applicable to `incident_entities`, and the
+    /// first-layer size of every wall face among them.
     pub fn resolve(
         &self,
         incident_entities: &BTreeSet<PersistentEntityId>,
+    ) -> Result<ResolvedMetricEvaluation, MetricContractError> {
+        self.resolve_with(incident_entities, true)
+    }
+
+    pub(super) fn resolve_with(
+        &self,
+        incident_entities: &BTreeSet<PersistentEntityId>,
+        wall_layers: bool,
     ) -> Result<ResolvedMetricEvaluation, MetricContractError> {
         let mut applicable = self.index.applicable(&self.request, incident_entities);
         let mut sources = BTreeMap::from([(
@@ -417,7 +437,15 @@ impl ResolvedMetricField {
             applied_contribution_count = applied_contribution_count.saturating_add(1);
         }
         intersection::deduplicate(&self.request, &mut applicable);
-        let metric = intersection::combine(&self.request, &applicable)?;
+        let mut metric = intersection::combine(&self.request, &applicable)?;
+        if wall_layers {
+            metric = self.intersect_wall_faces(
+                metric,
+                incident_entities,
+                &mut sources,
+                &mut applied_contribution_count,
+            )?;
+        }
         metric.validate()?;
         Ok(ResolvedMetricEvaluation {
             metric,

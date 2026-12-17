@@ -6,15 +6,11 @@ use crate::{
     BoundFeaProgram, FeaDiagnostic, FeaDiagnosticLocation, FeaDiagnosticPhase, FeaSymbolKey,
     FeaSymbolKind, FeaSymbolOrigin, LogicalSourcePath,
 };
-use runmat_analysis_core::AuthoredRegionSource;
 use runmat_geometry_core::GeometryDefinitionRef;
-use runmat_geometry_core::GeometryRegionRole;
-use runmat_meshing_core::{
-    ElementOrder, MeshDefinition, MeshDimension, MeshSizeControl, MeshSizeControlTarget,
-    MeshingRequestSettings,
-};
+use runmat_meshing_core::{ElementOrder, MeshDefinition, MeshDimension, MeshingRequestSettings};
 use std::collections::{BTreeMap, BTreeSet};
 mod coded_diagnostic;
+mod controls;
 use coded_diagnostic::coded;
 
 pub fn lower_mesh_definitions(
@@ -167,7 +163,15 @@ fn definition(
                 }
             },
         );
-    let size_controls = size_controls(
+    let size_controls = controls::size_controls(
+        bound,
+        declaration,
+        &geometry,
+        settings_block,
+        target_edge_length_m,
+        diagnostics,
+    );
+    let boundary_layers = controls::boundary_layers(
         bound,
         declaration,
         &geometry,
@@ -186,6 +190,7 @@ fn definition(
         maximum_grading_ratio,
         cells_across_gap,
         size_controls,
+        boundary_layers,
         ..defaults
     };
 
@@ -438,7 +443,9 @@ fn reject_unsupported_settings(
     let mut seen = BTreeSet::new();
     for statement in statements {
         if matches!(&statement.kind, CheckedFeaStatementKind::Block { header, .. }
-            if block == "tetrahedra" && refine_name(header).is_some())
+            if block == "tetrahedra"
+                && (controls::refine_name(header).is_some()
+                    || controls::boundary_layer_name(header).is_some()))
         {
             continue;
         }
@@ -487,174 +494,6 @@ fn reject_unsupported_settings(
             );
         }
     }
-}
-
-/// `refine <name> { on = geometry.<g>.region.<r>  target_size = <length> }` blocks of a
-/// `tetrahedra` request: one local size control per named solid, face or edge region.
-fn refine_name(header: &str) -> Option<&str> {
-    let mut words = header.split_whitespace();
-    match (words.next(), words.next(), words.next()) {
-        (Some("refine"), Some(name), None) => Some(name),
-        _ => None,
-    }
-}
-
-fn size_controls(
-    bound: &BoundFeaProgram,
-    declaration: &CheckedFeaDeclaration,
-    geometry: &GeometryDefinitionRef,
-    statements: &[CheckedFeaStatement],
-    global_size_m: Option<f64>,
-    diagnostics: &mut Vec<FeaDiagnostic>,
-) -> Vec<MeshSizeControl> {
-    let mut controls = BTreeMap::<String, MeshSizeControl>::new();
-    let mut regions = BTreeMap::<String, String>::new();
-    for statement in statements {
-        let CheckedFeaStatementKind::Block {
-            header,
-            statements: body,
-            ..
-        } = &statement.kind
-        else {
-            continue;
-        };
-        let Some(name) = refine_name(header) else {
-            continue;
-        };
-        let errors = diagnostics.len();
-        for member in body {
-            match &member.kind {
-                CheckedFeaStatementKind::Assignment { target, .. }
-                    if target.len() == 1 && ["on", "target_size"].contains(&target[0].as_str()) => {
-                }
-                _ => coded(
-                    declaration,
-                    member.span,
-                    "fea.semantic.mesh.control_setting",
-                    format!("refine `{name}` accepts only `on` and `target_size`"),
-                    diagnostics,
-                ),
-            }
-        }
-        let Some(on) = assignment(body, "on") else {
-            missing(declaration, &format!("on` in `refine {name}"), diagnostics);
-            continue;
-        };
-        let target = match super::model::region_source(bound, declaration, on, diagnostics) {
-            Some(AuthoredRegionSource::Geometry(region)) => {
-                if region.module_path != geometry.module_path
-                    || region.geometry_id != geometry.geometry_id
-                {
-                    coded(
-                        declaration,
-                        on.span,
-                        "fea.semantic.mesh.control_region",
-                        format!(
-                            "refine `{name}` selects a region of geometry `{}`, not the meshed geometry `{}`",
-                            region.geometry_id, geometry.geometry_id
-                        ),
-                        diagnostics,
-                    );
-                    None
-                } else {
-                    match region.role {
-                        GeometryRegionRole::Solid => {
-                            Some((region.region_id, MeshSizeControlTarget::Solid))
-                        }
-                        GeometryRegionRole::Face => {
-                            Some((region.region_id, MeshSizeControlTarget::Face))
-                        }
-                        GeometryRegionRole::Edge => {
-                            Some((region.region_id, MeshSizeControlTarget::Edge))
-                        }
-                        role => {
-                            coded(
-                                declaration,
-                                on.span,
-                                "fea.semantic.mesh.control_region",
-                                format!("refine `{name}` requires a solid, face or edge region, not a {role:?} region"),
-                                diagnostics,
-                            );
-                            None
-                        }
-                    }
-                }
-            }
-            Some(AuthoredRegionSource::ModelInput(_)) => {
-                coded(
-                    declaration,
-                    on.span,
-                    "fea.semantic.mesh.control_region",
-                    format!("refine `{name}` requires a geometry region, not an input"),
-                    diagnostics,
-                );
-                None
-            }
-            None => None,
-        };
-        let size = required_length(declaration, body, "target_size", diagnostics);
-        let (Some((region_id, target)), Some(size)) = (target, size) else {
-            continue;
-        };
-        if diagnostics.len() != errors {
-            continue;
-        }
-        if !size.is_finite() || size <= 0.0 {
-            coded(
-                declaration,
-                statement.span,
-                "fea.semantic.mesh.control_size",
-                format!("refine `{name}` target_size must be positive"),
-                diagnostics,
-            );
-            continue;
-        }
-        if global_size_m.is_some_and(|global| size >= global) {
-            coded(
-                declaration,
-                statement.span,
-                "fea.semantic.mesh.control_size",
-                format!(
-                    "refine `{name}` target_size must be smaller than the mesh target_size; \
-                     local controls refine, and the smallest requested size wins where controls meet"
-                ),
-                diagnostics,
-            );
-            continue;
-        }
-        if let Some(previous) = regions.insert(region_id.clone(), name.to_string()) {
-            coded(
-                declaration,
-                statement.span,
-                "fea.semantic.mesh.control_conflict",
-                format!(
-                    "refine `{name}` and refine `{previous}` both control region `{region_id}`"
-                ),
-                diagnostics,
-            );
-            continue;
-        }
-        if controls.contains_key(name) {
-            coded(
-                declaration,
-                statement.span,
-                "fea.semantic.mesh.control_conflict",
-                format!("duplicate refine `{name}`"),
-                diagnostics,
-            );
-            continue;
-        }
-        controls.insert(
-            name.to_string(),
-            MeshSizeControl {
-                control_id: name.to_string(),
-                region_id,
-                target,
-                target_size_m: size,
-            },
-        );
-    }
-    controls.into_values().collect()
 }
 
 fn assignment<'a>(

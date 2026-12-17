@@ -134,6 +134,7 @@ fn sliver_topology() -> DelaunayVolumeTopology {
 
 pub(super) fn metric_request() -> MetricFieldRequest {
     MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -270,6 +271,7 @@ fn anisotropic_metric_reports_a_sliver_without_scheduling_size_refinement() {
         facets: Vec::new(),
     };
     let request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -357,6 +359,7 @@ fn constrained_boundary_radius_edge_is_reported_but_shape_drives_admission() {
     let quality = evaluate_delaunay_volume_quality(
         &topology,
         &MetricFieldRequest {
+            wall_layers: Vec::new(),
             entity_supports: Vec::new(),
             located_sources: Vec::new(),
             combination: MetricCombinationRule::MostRestrictiveIntersection,

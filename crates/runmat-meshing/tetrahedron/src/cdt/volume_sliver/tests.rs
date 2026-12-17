@@ -23,6 +23,7 @@ fn node(identity: u8, coordinates_m: [f64; 3]) -> DelaunayVolumeNode {
 
 pub(super) fn metric() -> MetricFieldRequest {
     MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

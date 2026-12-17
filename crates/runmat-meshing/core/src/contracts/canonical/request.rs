@@ -417,6 +417,10 @@ pub struct MeshingRequest {
     /// without local controls keep their identities.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub size_controls: Vec<super::MeshSizeControl>,
+    /// Authored wall-layer controls on named face regions. Omitted when empty so requests
+    /// without them keep their identities.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub boundary_layers: Vec<super::MeshBoundaryLayerControl>,
 }
 
 impl MeshingRequest {
@@ -439,6 +443,7 @@ impl MeshingRequest {
         self.quality.validate()?;
         self.limits.validate()?;
         super::validate_size_controls(&self.size_controls)?;
+        super::validate_boundary_layers(&self.boundary_layers)?;
         self.cancellation.validate()
     }
 }

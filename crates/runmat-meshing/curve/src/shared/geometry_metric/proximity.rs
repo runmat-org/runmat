@@ -1301,6 +1301,7 @@ mod tests {
     #[test]
     fn unrequested_cells_across_a_face_gap_are_one_layer() {
         let request = runmat_meshing_core::MetricFieldRequest {
+            wall_layers: Vec::new(),
             combination: runmat_meshing_core::MetricCombinationRule::MostRestrictiveIntersection,
             global_metric: MetricTensor3::isotropic_length_m(0.008).unwrap(),
             maximum_grading_ratio: 1.3,

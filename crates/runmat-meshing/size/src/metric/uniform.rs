@@ -9,7 +9,7 @@ impl ResolvedMetricField {
     pub fn uniform_evaluation(
         &self,
     ) -> Result<Option<ResolvedMetricEvaluation>, MetricContractError> {
-        if !self.request.contributions.is_empty() {
+        if !self.request.contributions.is_empty() || !self.request.wall_layers.is_empty() {
             return Ok(None);
         }
         let evaluation = self.resolve(&BTreeSet::new())?;

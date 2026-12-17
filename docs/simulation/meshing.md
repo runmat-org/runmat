@@ -161,8 +161,8 @@ measured bounding box at check time, so its default `target_size` is 10 mm and i
 use the same resolved sizes.
 
 An explicit setting still passes the usual type, unit, and value checks. A `mesh` declaration
-accepts at most one `tetrahedra`, `triangles`, or `lines` block. `cells_across_gap` and `refine`
-blocks are optional local controls, described next.
+accepts at most one `tetrahedra`, `triangles`, or `lines` block. `cells_across_gap`, `refine`
+blocks and `boundary_layer` blocks are optional local controls, described next.
 
 ## Local sizing controls
 
@@ -265,8 +265,77 @@ Elements through the thickness is the thickness divided by the mean edge length 
 middle half of the slab. Without `cells_across_gap`, the 10 mm slab fails volume quality
 refinement.
 
-The language does not currently expose boundary layers, hybrid element families, or
-user-selectable meshing algorithms.
+The language does not currently expose hybrid element families or user-selectable meshing
+algorithms.
+
+## Wall layers
+
+[Not yet in the current release](pending:language.mesh.boundary-layer). A `boundary_layer` block
+in a `tetrahedra` request grades the cells next to a wall: thin cells against it, each layer
+taller than the one below, until the mesh's own sizing takes over. Flow studies use it to place
+the first cell at a chosen wall distance (y⁺) for the turbulence wall treatment; any study can
+use it where a field changes steeply next to a face.
+
+```fea fragment
+mesh coolant on geometry.coolant {
+    tetrahedra {
+        order = linear
+        target_size = 1.5 mm
+
+        boundary_layer walls {
+            on = geometry.coolant.region.wetted_walls
+            first_height = 0.2 mm
+            growth = 1.2
+            layers = 6
+        }
+    }
+}
+```
+
+| Member | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `on` | face region of the meshed geometry | required | The wall faces |
+| `first_height` | length, smaller than `target_size` | required | Height of the cells against the wall |
+| `growth` | number from 1 to 2 | 1.2 | Ratio between the heights of consecutive layers |
+| `layers` | integer from 1 to 64 | required | Number of graded layers |
+
+The mesher realizes the layers with tetrahedra whose size depends on the distance `d` from the
+wall:
+
+- On the wall faces, and on the edges that bound them, the target edge length is
+  `first_height / 0.571`. The cells standing on the wall triangles are then `first_height` tall
+  on average: refinement leaves edges at about 0.76 of their target, and a wall cell stands about
+  0.755 of its edge length tall (a regular tetrahedron stands 0.816).
+- Within the layers, the size grows linearly with `d` at the rate that makes layer `k` start at
+  `first_height × (growth^k − 1) / (growth − 1)` with cells `growth^k` times the first. The layers
+  end at `T = first_height × (growth^layers − 1) / (growth − 1)`.
+- Beyond `T`, the size grows at `maximum_grading_ratio` per layer until the global `target_size`,
+  or a finer local control, governs.
+
+The cells are isotropic, so the wall faces' triangles are as fine as the first layer. A first
+height far below `target_size` therefore multiplies the element count on large walls; measure the
+count on a coarse run first (see [Practical guidance](#practical-guidance)). Faces that meet a
+layered wall, such as an inlet or outlet face, are not layered themselves. Their triangles start at
+the wall's edge length along the shared edge, and their nodes near the wall take the layers'
+sizing, so the volume grades the same way next to them.
+
+Where two `boundary_layer` blocks reach the same face, the thinner `first_height` wins. A `refine`
+on the same face still applies: the finer of the two sizes governs each point. The mesh's volume
+quality floors, including the 5° minimum dihedral angle, apply inside the layers as everywhere else.
+
+The checker rejects, with typed diagnostics:
+
+| Code | Cause |
+| --- | --- |
+| `fea.semantic.mesh.control_region` | `on` names a region of another geometry, an input, or a region that is not a face region |
+| `fea.semantic.mesh.boundary_layer` | A `first_height` that is zero, negative, or not smaller than the global `target_size`; a `growth` outside 1 to 2; a `layers` count outside 1 to 64 |
+| `fea.semantic.mesh.control_conflict` | Two `boundary_layer` blocks on the same region, or two with the same name |
+| `fea.semantic.mesh.control_setting` | A setting other than `on`, `first_height`, `growth` and `layers` inside `boundary_layer` |
+
+A `boundary_layer` block is part of the canonical meshing request and its identity. A mesh without
+one keeps the identity it had before the control existed. When the geometry is materialized, each
+block's region resolves to its faces, and each face carries one wall layer in the shared metric
+field that the curve, surface and volume stages read.
 
 ## Practical guidance
 

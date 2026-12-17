@@ -50,6 +50,7 @@ fn complete_face_partition_runs_the_exact_surface_pipeline() {
     )
     .unwrap();
     let metric_request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -439,6 +440,7 @@ fn authoritative_spherical_octant_runs_the_complete_face_partition() {
         ExactFaceChartErrorKind::InvalidInput
     );
     let metric_request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

@@ -59,6 +59,7 @@ fn topology() -> DelaunayVolumeTopology {
 
 fn request() -> MeshingRequest {
     MeshingRequest {
+        boundary_layers: Vec::new(),
         schema_version: MESHING_REQUEST_SCHEMA_VERSION,
         element_order: ElementOrder::Tet4,
         dimension: runmat_meshing_core::MeshDimension::Solid,
@@ -115,6 +116,7 @@ fn request() -> MeshingRequest {
 
 fn metric() -> MetricFieldRequest {
     MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

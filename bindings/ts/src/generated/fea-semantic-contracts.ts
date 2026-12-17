@@ -2529,6 +2529,14 @@ export type MechanicalDampingModel = { kind: "undamped" }
   stiffness_coefficient: RayleighStiffnessCoefficient;
 kind: "rayleigh" };
 
+export interface MeshBoundaryLayerControl {
+  control_id: string;
+  region_id: string;
+  first_height_m: number;
+  growth: number;
+  layers: WireU32;
+}
+
 export interface MeshDefinition {
   module_path: string;
   mesh_id: string;
@@ -2562,6 +2570,7 @@ export interface MeshingRequestSettings {
   cancellation: CancellationPolicy;
   cells_across_gap?: WireU32;
   size_controls?: MeshSizeControl[];
+  boundary_layers?: MeshBoundaryLayerControl[];
   cross_section?: CrossSectionMeshSettings;
 }
 
