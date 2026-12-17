@@ -1409,6 +1409,9 @@ pub async fn call_super_constructor(
         let merged = match receiver {
             Value::Object(receiver_obj) if matches!(&ctor_result, Value::Object(parent)
                 if parent.class_name() == receiver_obj.class_name() && parent.numeric_base().is_some()) => Ok(ctor_result),
+            Value::Object(receiver_obj) if matches!(&ctor_result, Value::ObjectArray(array)
+                if array.class_name() == receiver_obj.class_name()
+                    && array.data().iter().all(|v| matches!(v, Value::Object(o) if o.numeric_base().is_some()))) => Ok(ctor_result),
             Value::Object(mut receiver_obj) => {
                 merge_parent_props_into_object(runtime, &mut receiver_obj, ctor_result, None)?;
                 Ok::<Value, RuntimeError>(Value::Object(receiver_obj))

@@ -33,6 +33,12 @@ pub(super) fn normalize(
             _ => Value::Struct(fields),
         },
         value @ (Value::Object(_) | Value::HandleObject(_)) => value,
+        Value::ObjectArray(array)
+            if matches!(&default, Value::Object(receiver)
+            if receiver.class_name() == array.class_name()) =>
+        {
+            Value::ObjectArray(array)
+        }
         _ => default,
     };
     RootedValue::in_optional_context(value, runtime)
