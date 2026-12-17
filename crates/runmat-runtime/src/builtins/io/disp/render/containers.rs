@@ -269,7 +269,7 @@ pub(crate) async fn compact_lines(
                     contents.push(text);
                 }
             }
-            Ok(Some(cell_grid(cell.rows, cell.cols, &contents)))
+            Ok(Some(layout_cell_contents(cell.rows, cell.cols, &contents)))
         }
         _ => Ok(None),
     }
@@ -531,9 +531,9 @@ pub(super) fn format_cell(cell: &CellArray) -> Vec<String> {
             contents.push(text);
         }
     }
-    cell_grid(rows, cols, &contents)
+    layout_cell_contents(rows, cols, &contents)
 }
-fn cell_grid(rows: usize, cols: usize, contents: &[String]) -> Vec<String> {
+fn layout_cell_contents(rows: usize, cols: usize, contents: &[String]) -> Vec<String> {
     let width = |text: &String| text.chars().count();
     let widths: Vec<usize> = (0..cols)
         .map(|column| {
