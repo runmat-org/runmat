@@ -886,10 +886,81 @@ pub fn handle_load_static_property(
     Ok(None)
 }
 
+pub(crate) fn bind_constant_handles(
+    class: &mut runmat_runtime::class_registry::RegisteredRuntimeClass,
+    declaration: &crate::bytecode::Instr,
+    product: &crate::SelectedClassProduct,
+) -> Result<(), RuntimeError> {
+    use crate::interpreter::errors::mex;
+    for (name, property) in &mut class.properties {
+        if property.is_constant
+            && matches!(
+                &property.default_value,
+                Some(runmat_value::Value::HandleObject(_))
+            )
+        {
+            if !product
+                .declarations()
+                .iter()
+                .any(|owned| crate::bytecode::program::same_class_registration(declaration, owned))
+            {
+                return Err(mex(
+                    "ClassMetadataConflict",
+                    "constant handle declaration differs from the selected product",
+                ));
+            }
+            let projection = product.invocation_projection()?;
+            let (declared, _) = projection
+                .receiver_property(&class.name, name)
+                .filter(|(p, owner)| {
+                    owner == &class.name
+                        && p.is_constant
+                        && matches!(&p.default_value, Some(runmat_value::Value::HandleObject(_)))
+                })
+                .ok_or_else(|| {
+                    mex(
+                        "ClassMetadataConflict",
+                        "constant handle differs from its selected declaration",
+                    )
+                })?;
+            property.default_value = declared.default_value;
+        }
+    }
+
+    Ok(())
+}
+
 pub fn handle_register_class(
     registration: obj_class_def::ClassRegistration<crate::bytecode::instr::BytecodeClassProperty>,
+    declaration: &crate::bytecode::Instr,
+    registry: &crate::bytecode::FunctionRegistry,
 ) -> Result<MethodHandling, RuntimeError> {
-    let checked = checked_class_registration(registration)?;
+    let mut checked = checked_class_registration(registration)?;
+    // The script and the constructor can both execute RegisterClass.
+    // Reuse only the exact constructor product in this executable.
+    if checked
+        .class
+        .properties
+        .values()
+        .any(|p| p.is_constant && matches!(p.default_value, Some(Value::HandleObject(_))))
+    {
+        let mut candidates = registry.functions.values().filter_map(|body| {
+            let owner = body.class_method_owner.as_ref()?;
+            let product = body.selected_class_product.as_ref()?;
+            (owner.role == runmat_types::ClassMethodRole::Constructor
+                && product.class() == &checked.class.name
+                && owner.declaring_class == checked.class.name
+                && product.declarations().iter().any(|owned| {
+                    crate::bytecode::program::same_class_registration(declaration, owned)
+                }))
+            .then_some(product)
+        });
+        if let Some(product) = candidates.next() {
+            if candidates.next().is_none() {
+                bind_constant_handles(&mut checked.class, declaration, product)?;
+            }
+        }
+    }
     runmat_runtime::class_registry::register_open_class_declarations(vec![checked])?;
     Ok(None)
 }

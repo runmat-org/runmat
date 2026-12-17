@@ -29,7 +29,7 @@ use std::future::Future;
 
 pub(crate) use arrays::MatrixConstructionAtSource;
 pub use arrays::{create_matrix, create_range, pack_to_col, pack_to_row, unpack};
-pub(crate) use calls::checked_class_registration;
+pub(crate) use calls::{bind_constant_handles, checked_class_registration};
 pub use calls::{
     build_builtin_expand_multi_args, build_feval_expand_multi_args,
     build_user_function_expand_multi_args, handle_builtin_call_multi, handle_create_closure,
@@ -1505,6 +1505,8 @@ fn dispatch_immediate(
             handle_register_class(
                 crate::object::class_def::ClassRegistration::from_instruction(instr)?
                     .expect("matched class instruction"),
+                instr,
+                function_registry,
             )?;
             Ok(Some(DispatchHandled::Generic(
                 DispatchDecision::FallThrough,
