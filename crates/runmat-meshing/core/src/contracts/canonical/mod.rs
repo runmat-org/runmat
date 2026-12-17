@@ -91,6 +91,10 @@ pub use metric::{
     MAXIMUM_WALL_LAYER_GROWTH,
 };
 pub use request::{
+    validate_non_orthogonality_cap, FLOW_NON_ORTHOGONALITY_CAP_DEGREES,
+    MAXIMUM_NON_ORTHOGONALITY_CAP_DEGREES, MINIMUM_NON_ORTHOGONALITY_CAP_DEGREES,
+};
+pub use request::{
     AlgorithmVersionSet, CurveQualityTargets, ElementOrder, MeshDimension,
     MeshingExecutionCeilings, MeshingQualityTargets, MeshingRequest, MeshingResourceBudget,
     MeshingSizeLimits, SurfaceQualityTargets, VolumeQualityTargets, MESHING_REQUEST_SCHEMA_VERSION,

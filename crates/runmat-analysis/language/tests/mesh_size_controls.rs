@@ -192,6 +192,22 @@ fn boundary_layer_blocks_lower_to_ordered_face_controls_with_a_default_growth() 
     assert!(value.get("boundary_layers").is_none());
 }
 
+#[test]
+fn maximum_non_orthogonality_lowers_to_the_volume_cap() {
+    assert_eq!(
+        settings_of("maximum_non_orthogonality = 65").maximum_non_orthogonality_degrees,
+        Some(65.0)
+    );
+    let value = serde_json::to_value(settings_of("")).unwrap();
+    assert!(value.get("maximum_non_orthogonality_degrees").is_none());
+    for degrees in ["30", "90"] {
+        let program = check(&format!("maximum_non_orthogonality = {degrees}"));
+        assert!(
+            codes(&program).contains(&"fea.semantic.mesh.maximum_non_orthogonality".to_string())
+        );
+    }
+}
+
 fn settings_of(extra: &str) -> MeshingRequestSettings {
     settings(&check(extra))
 }

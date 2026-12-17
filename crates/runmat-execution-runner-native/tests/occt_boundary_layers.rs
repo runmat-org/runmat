@@ -38,8 +38,8 @@ const LAYERED_MEASURED_ELEMENTS: usize = 22_042;
 
 #[test]
 fn a_pipe_wall_takes_graded_layers_of_the_requested_first_height() {
-    let plain = mesh_pipe(false);
-    let layered = mesh_pipe(true);
+    let plain = mesh_pipe(false, None);
+    let layered = mesh_pipe(true, None);
     let wall = &layered.wall;
     let topology = &layered.topology;
     let stats = LayerStats::measure(topology, wall);
@@ -73,12 +73,60 @@ fn a_pipe_wall_takes_graded_layers_of_the_requested_first_height() {
     );
 }
 
+/// The layered pipe with a 70 degree non-orthogonality cap: the repair lowers the worst faces
+/// and keeps the dihedral floor; without a cap the mesh is the one pinned above.
+#[test]
+fn a_non_orthogonality_cap_repairs_the_layered_pipe() {
+    let start = std::time::Instant::now();
+    let base = mesh_pipe(true, None);
+    let base_seconds = start.elapsed().as_secs_f64();
+    let start = std::time::Instant::now();
+    let capped = mesh_pipe(true, Some(70.0));
+    let capped_seconds = start.elapsed().as_secs_f64();
+    let report = |meshed: &Meshed| {
+        let index = meshed
+            .topology
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(position, node)| (node.node_id, position as u32))
+            .collect::<HashMap<_, _>>();
+        let points = meshed
+            .topology
+            .nodes
+            .iter()
+            .map(|node| node.coordinates_m.canonical_value())
+            .collect::<Vec<_>>();
+        let cells = meshed
+            .topology
+            .volume_elements
+            .iter()
+            .map(|element| std::array::from_fn(|corner| index[&element.node_ids[corner]]))
+            .collect::<Vec<[u32; 4]>>();
+        runmat_meshing_core::tetrahedron_face_orthogonality(&points, &cells)
+    };
+    let (before, after) = (report(&base), report(&capped));
+    let layers = LayerStats::measure(&capped.topology, &capped.wall);
+    eprintln!(
+        "pipe cap 70: {} -> {} elements, {base_seconds:.1} s -> {capped_seconds:.1} s\nbefore {before:#?}\nafter {after:#?}\nlayers {layers:#?}",
+        base.topology.volume_elements.len(),
+        capped.topology.volume_elements.len(),
+    );
+    assert_eq!(
+        base.topology.volume_elements.len(),
+        capped.topology.volume_elements.len()
+    );
+    assert!(after.maximum_degrees <= before.maximum_degrees);
+    assert!(after.faces_over_70_degrees < before.faces_over_70_degrees);
+    assert!(layers.minimum_dihedral_degrees >= 5.0 - 1.0e-9);
+}
+
 struct Meshed {
     topology: SharedSolverMeshTopology,
     wall: PersistentEntityId,
 }
 
-fn mesh_pipe(layers: bool) -> Meshed {
+fn mesh_pipe(layers: bool, cap: Option<f64>) -> Meshed {
     let imported = import_exact_cad(
         "meshing_cylinder.brep",
         CYLINDER,
@@ -140,6 +188,7 @@ fn mesh_pipe(layers: bool) -> Meshed {
             target_edge_length_m: runmat_types::physical::Length::new(TARGET_M),
             maximum_chordal_deviation_m: runmat_types::physical::Length::new(0.05),
             boundary_layers,
+            maximum_non_orthogonality_degrees: cap,
             ..MeshingRequestSettings::default()
         },
     )

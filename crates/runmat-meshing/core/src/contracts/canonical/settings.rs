@@ -35,6 +35,10 @@ pub struct MeshingRequestSettings {
     /// Graded wall layers on named face regions, ordered by control name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub boundary_layers: Vec<super::MeshBoundaryLayerControl>,
+    /// Face non-orthogonality cap in degrees (`VolumeQualityTargets`). Omitted when `None` so
+    /// meshes without a cap keep their identities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum_non_orthogonality_degrees: Option<f64>,
     /// Graded triangles of a 2D board cross-section, meshed by the transmission-line solver.
     /// Present exactly when the mesh is on a `cross_section` geometry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,6 +114,7 @@ impl Default for MeshingRequestSettings {
             cells_across_gap: None,
             size_controls: Vec::new(),
             boundary_layers: Vec::new(),
+            maximum_non_orthogonality_degrees: None,
             cross_section: None,
         }
     }
@@ -221,6 +226,7 @@ impl MeshingRequestSettings {
         }
         super::validate_size_controls(&self.size_controls)?;
         super::validate_boundary_layers(&self.boundary_layers)?;
+        super::validate_non_orthogonality_cap(self.maximum_non_orthogonality_degrees)?;
         if let Some(section) = &self.cross_section {
             section.validate()?;
         }
@@ -300,6 +306,7 @@ pub fn resolve_meshing_request(
                     settings.element_order,
                 )),
                 maximum_metric_edge_length: 1.0,
+                maximum_non_orthogonality_degrees: settings.maximum_non_orthogonality_degrees,
             },
         },
         limits: settings.limits,

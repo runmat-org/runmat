@@ -99,6 +99,7 @@ fn request() -> MeshingRequest {
                 maximum_radius_edge_ratio: 10.0,
                 minimum_scaled_jacobian: 0.01,
                 maximum_metric_edge_length: 10.0,
+                maximum_non_orthogonality_degrees: None,
             },
         },
         limits: MeshingSizeLimits {

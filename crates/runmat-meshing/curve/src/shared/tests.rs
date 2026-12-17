@@ -1170,6 +1170,7 @@ fn quality_targets(
             maximum_radius_edge_ratio: 10.0,
             minimum_scaled_jacobian: 0.001,
             maximum_metric_edge_length: 1.0,
+            maximum_non_orthogonality_degrees: None,
         },
     }
 }

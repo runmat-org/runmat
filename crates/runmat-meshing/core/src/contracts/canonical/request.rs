@@ -170,6 +170,37 @@ pub struct VolumeQualityTargets {
     pub maximum_radius_edge_ratio: f64,
     pub minimum_scaled_jacobian: f64,
     pub maximum_metric_edge_length: f64,
+    /// Largest face non-orthogonality, in degrees, the volume mesher repairs towards (see
+    /// `quality::face_orthogonality`). Finite-volume studies ask for it; `None` leaves the mesh
+    /// as shape quality alone produces it and is omitted from the encoding, so requests without
+    /// a cap keep their identities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum_non_orthogonality_degrees: Option<f64>,
+}
+
+/// Bounds of a non-orthogonality cap, in degrees. Graded tetrahedral meshes keep faces well above
+/// 45 degrees after any vertex repair, so a lower cap cannot be met; 90 degrees is no cap.
+pub const MINIMUM_NON_ORTHOGONALITY_CAP_DEGREES: f64 = 45.0;
+pub const MAXIMUM_NON_ORTHOGONALITY_CAP_DEGREES: f64 = 89.0;
+
+/// Cap a flow (finite-volume) study puts on its mesh when the mesh does not set one.
+pub const FLOW_NON_ORTHOGONALITY_CAP_DEGREES: f64 = 70.0;
+
+pub fn validate_non_orthogonality_cap(degrees: Option<f64>) -> Result<(), MeshingContractError> {
+    match degrees {
+        Some(value)
+            if !(value.is_finite()
+                && (MINIMUM_NON_ORTHOGONALITY_CAP_DEGREES
+                    ..=MAXIMUM_NON_ORTHOGONALITY_CAP_DEGREES)
+                    .contains(&value)) =>
+        {
+            Err(MeshingContractError::invalid(
+                "maximum non-orthogonality",
+                "must be from 45 to 89 degrees",
+            ))
+        }
+        _ => Ok(()),
+    }
 }
 
 impl VolumeQualityTargets {
@@ -194,7 +225,7 @@ impl VolumeQualityTargets {
                 "radius-edge, Jacobian, and metric-edge bounds must be positive and normalized",
             ));
         }
-        Ok(())
+        validate_non_orthogonality_cap(self.maximum_non_orthogonality_degrees)
     }
 }
 

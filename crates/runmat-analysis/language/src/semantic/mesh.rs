@@ -163,6 +163,26 @@ fn definition(
                 }
             },
         );
+    let maximum_non_orthogonality_degrees = optional_scalar(
+        declaration,
+        settings_block,
+        "maximum_non_orthogonality",
+        diagnostics,
+    )
+    .and_then(|degrees| {
+        if runmat_meshing_core::validate_non_orthogonality_cap(Some(degrees)).is_ok() {
+            Some(degrees)
+        } else {
+            coded(
+                declaration,
+                declaration.span,
+                "fea.semantic.mesh.maximum_non_orthogonality",
+                "mesh `maximum_non_orthogonality` must be from 45 to 89 degrees",
+                diagnostics,
+            );
+            None
+        }
+    });
     let size_controls = controls::size_controls(
         bound,
         declaration,
@@ -191,6 +211,7 @@ fn definition(
         cells_across_gap,
         size_controls,
         boundary_layers,
+        maximum_non_orthogonality_degrees,
         ..defaults
     };
 
@@ -200,6 +221,50 @@ fn definition(
         geometry,
         settings,
     })
+}
+
+/// A solid mesh used by a flow study (fluid, conjugate heat transfer or fluid-structure
+/// interaction) and without an authored `maximum_non_orthogonality` gets the flow cap: a
+/// finite-volume solve degrades on faces far from orthogonal, while the structural and thermal
+/// solvers do not read face orthogonality. A mesh shared with other studies keeps the cap for
+/// them too; the repair holds every shape bound those studies rely on.
+pub(super) fn cap_flow_mesh_non_orthogonality(
+    meshes: &mut std::collections::BTreeMap<
+        (crate::LogicalSourcePath, crate::FeaSymbolKey),
+        MeshDefinition,
+    >,
+    studies: &std::collections::BTreeMap<
+        (crate::LogicalSourcePath, crate::FeaSymbolKey),
+        runmat_analysis_core::AuthoredStudy,
+    >,
+) {
+    use runmat_analysis_core::{CoupledPhysicsFamily, PhysicsFamily};
+    let flow = studies
+        .values()
+        .filter(|study| {
+            study.sequence.steps.iter().any(|step| {
+                matches!(
+                    step.family,
+                    PhysicsFamily::Fluid
+                        | PhysicsFamily::Coupled(
+                            CoupledPhysicsFamily::ConjugateHeatTransfer
+                                | CoupledPhysicsFamily::FluidStructureInteraction
+                        )
+                )
+            })
+        })
+        .map(|study| (study.mesh.module_path.as_str(), study.mesh.mesh_id.as_str()))
+        .collect::<BTreeSet<_>>();
+    for mesh in meshes.values_mut() {
+        if mesh.settings.dimension == MeshDimension::Solid
+            && mesh.settings.cross_section.is_none()
+            && mesh.settings.maximum_non_orthogonality_degrees.is_none()
+            && flow.contains(&(mesh.module_path.as_str(), mesh.mesh_id.as_str()))
+        {
+            mesh.settings.maximum_non_orthogonality_degrees =
+                Some(runmat_meshing_core::FLOW_NON_ORTHOGONALITY_CAP_DEGREES);
+        }
+    }
 }
 
 /// `mesh <name> on geometry.<section> { triangles { edge_size, growth, max_size } }`: the
@@ -439,6 +504,7 @@ fn reject_unsupported_settings(
     }
     if block == "tetrahedra" {
         supported.insert("cells_across_gap");
+        supported.insert("maximum_non_orthogonality");
     }
     let mut seen = BTreeSet::new();
     for statement in statements {

@@ -2571,6 +2571,7 @@ export interface MeshingRequestSettings {
   cells_across_gap?: WireU32;
   size_controls?: MeshSizeControl[];
   boundary_layers?: MeshBoundaryLayerControl[];
+  maximum_non_orthogonality_degrees?: number;
   cross_section?: CrossSectionMeshSettings;
 }
 

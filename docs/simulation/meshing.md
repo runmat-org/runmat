@@ -141,6 +141,7 @@ no element block meshes the solid with linear tetrahedra at those defaults:
 | `maximum_grading_ratio` | 1.3 |
 | `deterministic_seed` | 0 |
 | `cells_across_gap` | 2 elements across edge gaps, 1 across face gaps, in meshed material only |
+| `maximum_non_orthogonality` | 70° for a mesh used by a flow study; no cap otherwise |
 
 The size defaults follow the part. `runmat check` measures the bounding box of the imported or
 design geometry and resolves the omitted sizes from it, so a part ten times larger gets ten times
@@ -336,6 +337,41 @@ A `boundary_layer` block is part of the canonical meshing request and its identi
 one keeps the identity it had before the control existed. When the geometry is materialized, each
 block's region resolves to its faces, and each face carries one wall layer in the shared metric
 field that the curve, surface and volume stages read.
+
+## Face orthogonality for flow studies
+
+A finite-volume flow solve computes each face flux along the line joining the two cell
+centroids. The face non-orthogonality is the angle between that line and the face normal; for a
+boundary face, the line runs from the cell centroid to the face centroid. A face near 90° needs a
+large non-orthogonal correction, which slows or stalls pressure convergence.
+
+`maximum_non_orthogonality = <degrees>` [not yet in the current release](pending:language.mesh.non-orthogonality)
+in a `tetrahedra` block sets a cap from 45 to 89 degrees. A mesh used by a `fluid`,
+`conjugate_heat_transfer` or `fluid_structure_interaction` study gets a 70° cap when it sets none.
+Structural, thermal and other studies read no face orthogonality, so their meshes get no cap.
+
+```fea
+mesh coolant_mesh on geometry.manifold {
+    tetrahedra {
+        target_size = 2 mm
+        maximum_non_orthogonality = 65
+    }
+}
+```
+
+After the volume mesh meets its size and shape bounds, the mesher relocates interior vertices of
+faces over the cap, worst face first. Each move keeps every cell positively oriented, keeps the
+5° dihedral floor and does not lengthen the vertex's longest edge. The mesh is then checked
+against every size and shape bound again; a move that breaks one is undone. Vertices on the
+surface stay where the surface mesh put them, so a face whose vertices all lie on the surface
+keeps its angle. The cap is a repair target: faces the repair cannot bring under it remain, and
+`meshing.quality` reports them (`maximum_non_orthogonality_degrees`,
+`p99_non_orthogonality_degrees`, `faces_over_70_degrees_non_orthogonality`).
+
+The cap is part of the canonical meshing request and its identity. A mesh without a cap is
+unchanged by it.
+
+The checker rejects a cap outside 45 to 89 degrees with `fea.semantic.mesh.maximum_non_orthogonality`.
 
 ## Practical guidance
 

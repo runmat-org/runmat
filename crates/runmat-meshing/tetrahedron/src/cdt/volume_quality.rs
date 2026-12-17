@@ -142,6 +142,13 @@ pub struct DelaunayVolumeQualityOptions {
     /// disables the criterion.
     #[serde(default = "default_minimum_dihedral_degrees")]
     pub minimum_dihedral_degrees: f64,
+    /// Largest face non-orthogonality, in degrees, that the finished mesh is repaired towards
+    /// (`runmat_meshing_core::face_non_orthogonality_degrees`): after shape convergence, interior
+    /// vertices of faces over the cap are relocated while every shape bound above still holds.
+    /// The cap is a repair target, not an admission bound; faces the repair cannot bring under
+    /// it stay and are reported. `None` skips the repair and leaves the mesh unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum_non_orthogonality_degrees: Option<f64>,
     pub cancellation_check_interval: u64,
     pub provenance: DelaunayVolumeProvenanceOptions,
 }
@@ -165,6 +172,7 @@ impl Default for DelaunayVolumeQualityOptions {
             maximum_radius_edge_ratio: 2.0,
             minimum_metric_scaled_jacobian: 0.1,
             minimum_dihedral_degrees: DEFAULT_MINIMUM_DIHEDRAL_DEGREES,
+            maximum_non_orthogonality_degrees: None,
             cancellation_check_interval: 1_024,
             provenance: DelaunayVolumeProvenanceOptions::default(),
         }
@@ -572,11 +580,14 @@ fn validate_options(
         || !options.minimum_dihedral_degrees.is_finite()
         || options.minimum_dihedral_degrees < 0.0
         || options.minimum_dihedral_degrees >= 70.0
+        || options
+            .maximum_non_orthogonality_degrees
+            .is_some_and(|cap| !(cap.is_finite() && (45.0..90.0).contains(&cap)))
     {
         return Err(error(
             DelaunayVolumeQualityErrorKind::InvalidOptions,
             None,
-            "inventory limits and cancellation interval must be nonzero; upper quality bounds must be finite and positive; minimum scaled Jacobian must be finite and in (0, 1]; minimum dihedral angle must be finite and in [0, 70) degrees",
+            "inventory limits and cancellation interval must be nonzero; upper quality bounds must be finite and positive; minimum scaled Jacobian must be finite and in (0, 1]; minimum dihedral angle must be finite and in [0, 70) degrees; a non-orthogonality cap must be in [45, 90) degrees",
         ));
     }
     Ok(())
