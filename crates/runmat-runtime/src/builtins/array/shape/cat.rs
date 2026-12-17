@@ -1683,7 +1683,13 @@ pub(crate) mod tests {
         let empty = |cols| {
             Value::StructArray(StructArray::empty(vec!["payload".into()], vec![0, cols]).unwrap())
         };
-        for operands in [vec![empty(0), empty(1)], vec![empty(1), empty(0)]] {
+        let blank = Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap());
+        for operands in [
+            vec![empty(0), empty(1)],
+            vec![empty(1), empty(0)],
+            vec![empty(1), blank.clone()],
+            vec![blank, empty(1)],
+        ] {
             let Value::StructArray(joined) = cat_builtin(Value::Num(1.0), operands).unwrap() else {
                 panic!("expected an empty structure column")
             };

@@ -31,6 +31,9 @@ pub(crate) fn concatenate_arguments(
         inputs.iter().filter(move |value| {
             if omit_empty {
                 !crate::builtins::common::validation::value_is_empty(value)
+            } else if matches!(value, Value::Tensor(t) if t.shape() == [0, 0]) {
+                // An empty cell2mat result has no fields or dimensions to contribute.
+                false
             } else {
                 !has_shape || !matches!(value, Value::StructArray(a) if a.shape() == [0, 0])
             }
