@@ -1748,7 +1748,60 @@ impl Compiler {
                 return Ok(());
             }
         }
-        for target in targets.targets.iter().rev() {
+        self.store_fixed_outputs(targets.targets.iter())
+    }
+
+    fn store_fixed_outputs<'a>(
+        &mut self,
+        mut targets: impl DoubleEndedIterator<Item = &'a MirOutputTarget> + Clone,
+    ) -> Result<(), CompileError> {
+        // Results arrive with the last output on top. A later selector can
+        // read an earlier destination, and repeated destinations must keep
+        // the last write. Independent slot stores need no staging.
+        let mut slots = std::collections::HashSet::new();
+        let mut independent = true;
+        for target in targets.clone() {
+            match target {
+                MirOutputTarget::Discard => continue,
+                MirOutputTarget::Place(place @ (MirPlace::Local(_) | MirPlace::Binding(_)))
+                    if slots.insert(self.mir_place_slot(place)?) =>
+                {
+                    continue
+                }
+                _ => {
+                    independent = false;
+                    break;
+                }
+            }
+        }
+        if independent {
+            for target in targets.rev() {
+                self.compile_mir_output_target_store(target)?;
+            }
+            return Ok(());
+        }
+
+        let Some(first) = targets.next() else {
+            return Ok(());
+        };
+        let Some(second) = targets.next() else {
+            return self.compile_mir_output_target_store(first);
+        };
+        let mut staged = Vec::new();
+        for target in targets.rev() {
+            if matches!(target, MirOutputTarget::Discard) {
+                self.emit(Instr::Pop);
+            } else {
+                let slot = self.alloc_temp();
+                self.emit(Instr::StoreVar(slot));
+                staged.push((target, slot));
+            }
+        }
+        self.emit(Instr::Swap);
+        self.compile_mir_output_target_store(first)?;
+        self.compile_mir_output_target_store(second)?;
+        for (target, slot) in staged.into_iter().rev() {
+            self.emit(Instr::LoadVar(slot));
             self.compile_mir_output_target_store(target)?;
         }
         Ok(())
@@ -1826,18 +1879,14 @@ impl Compiler {
             }
         }
 
-        let retained_outputs = targets
+        let fixed = targets
             .targets
             .iter()
-            .filter(|target| !matches!(target, MirOutputTarget::Sequence(_)))
-            .count();
-        self.emit(Instr::CommitPreparedOutputTargets { retained_outputs });
-        for target in targets.targets.iter().rev() {
-            if !matches!(target, MirOutputTarget::Sequence(_)) {
-                self.compile_mir_output_target_store(target)?;
-            }
-        }
-        Ok(())
+            .filter(|t| !matches!(t, MirOutputTarget::Sequence(_)));
+        self.emit(Instr::CommitPreparedOutputTargets {
+            retained_outputs: fixed.clone().count(),
+        });
+        self.store_fixed_outputs(fixed)
     }
 
     fn compile_mir_sequence_output_target(
