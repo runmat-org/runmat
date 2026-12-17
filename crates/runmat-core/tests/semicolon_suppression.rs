@@ -399,6 +399,13 @@ fn test_statement_calls_run_at_nargout_zero() {
     assert_eq!(collect_stdout_texts(&result), vec!["ans = 30"]);
     let result = runmat_core::execute_text_request_for_testing(&mut engine, "first").unwrap();
     assert_eq!(result.value.as_ref().unwrap().to_string(), "20");
+    // A conditional eval makes late workspace names possible even when skipped.
+    let result = runmat_core::execute_text_request_for_testing(
+        &mut engine,
+        "if false, evalc('a=1;'); end\neval('late = [7 8];');\nlate(2)\n",
+    )
+    .unwrap();
+    assert_eq!(collect_stdout_texts(&result), vec!["ans = 8"]);
 }
 
 /// A semicolon changes display only: `f();` calls a builtin with nargout = 0.
