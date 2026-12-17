@@ -31,7 +31,23 @@ pub(super) fn uses_builtin_indexing(
                         crate::context::SelectedMethodDispatch::Virtual => {
                             ObjectAccessContext::selected_method_frame_is_admitted(owner, facts)
                                 && selected_binding(facts, owner.role, &owner.method)
-                                    == access.selected_active_binding.as_ref()
+                                    .zip(access.selected_active_binding.as_ref())
+                                    .is_some_and(|(receiver_binding, active)| {
+                                        receiver_binding == active
+                                            || (owner.role
+                                                == runmat_types::ClassMethodRole::Ordinary
+                                                && facts.ancestry().contains(
+                                                    &runmat_types::standard::MIXIN_HETEROGENEOUS
+                                                        .owned(),
+                                                )
+                                                && facts
+                                                    .method(&owner.method)
+                                                    .is_some_and(|method| method.is_sealed)
+                                                && super::same_method_lease(
+                                                    receiver_binding,
+                                                    active,
+                                                ))
+                                    })
                         }
                         crate::context::SelectedMethodDispatch::Superclass => {
                             facts.method_by_owner(owner).is_some_and(|method| {
