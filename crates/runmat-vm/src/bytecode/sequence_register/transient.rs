@@ -16,8 +16,10 @@ pub(super) fn validate(instructions: &[Instr]) -> Result<(), String> {
             let exact_name = match requested_outputs {
                 // A named statement call at nargout = 0.
                 0 => {
-                    workspace_name.is_none()
-                        && matches!(
+                    workspace_name.as_deref().is_none_or(|workspace| {
+                        matches!(identity, runmat_types::CallableIdentity::DynamicName(name)
+                            if workspace == name.0 && *fallback_policy == runmat_types::CallableFallbackPolicy::RuntimeNameResolution)
+                    }) && matches!(
                             identity,
                             runmat_types::CallableIdentity::Builtin(_)
                                 | runmat_types::CallableIdentity::DynamicName(_)

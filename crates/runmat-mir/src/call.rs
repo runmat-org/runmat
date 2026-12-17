@@ -118,7 +118,8 @@ impl MirCall {
     /// output, when it returns one, becomes ans; expanded arguments
     /// (`f(c{:})`) take the same route. Executor intrinsics keep their
     /// ordinary statement output unless their contract takes the statement
-    /// count (`fetchOutputs`); workspace-first names and authored arguments
+    /// count (`fetchOutputs`); a dynamic call after eval still checks the
+    /// workspace before resolving the name. Authored arguments
     /// keep theirs. A
     /// bare name (`f;`) is a call only when it resolved to a function at
     /// compile time.
@@ -139,7 +140,9 @@ impl MirCall {
         };
         named
             && self.syntax == CallSyntax::Plain
-            && self.workspace_first_name.is_none()
+            && (self.workspace_first_name.is_none()
+                || matches!(callee, CallableIdentity::DynamicName(name)
+                    if self.workspace_first_name.as_ref() == Some(name)))
             && self.authored_arguments.is_none()
             && self.local_script_secret.is_none()
             && self.workspace_effect.is_none()
