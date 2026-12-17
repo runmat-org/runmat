@@ -25,8 +25,8 @@ pub const STR2FUNC_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         environment_effect: None,
         effects: &[
             runmat_types::EffectKind::EnvironmentRead,
-            runmat_types::EffectKind::MayThrow,
             runmat_types::EffectKind::MaySuspend,
+            runmat_types::EffectKind::MayThrow,
         ],
         capabilities: &[runmat_types::CapabilityRequirement::HostRuntime],
     },
