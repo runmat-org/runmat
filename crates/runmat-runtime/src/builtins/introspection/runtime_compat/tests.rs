@@ -504,6 +504,13 @@ fn release_comparison_rejects_malformed_controls_with_its_own_error() {
 
 #[test]
 fn version_options_return_text() {
+    assert!(feature_builtin(builtin_arguments(vec![Value::from("UnknownQuery")])).is_err());
+    assert!(toolboxdir_builtin(builtin_arguments(vec![Value::from("../outside")])).is_err());
+    #[cfg(not(target_arch = "wasm32"))]
+    assert_eq!(
+        feature_builtin(builtin_arguments(vec![Value::from("getpid")])).unwrap(),
+        Value::Num(f64::from(std::process::id()))
+    );
     let empty = ver_builtin(builtin_arguments(vec![Value::from("optim")])).unwrap();
     assert!(matches!(empty,Value::StructArray(array) if array.is_empty()));
     assert!(matches!(

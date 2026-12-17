@@ -149,3 +149,28 @@ pub(super) fn license(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Cal
     }
     result
 }
+
+pub(super) fn host_query(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    use crate::catalog::inference::{
+        default_double_scalar, finish_fixed_outputs, known_invalid_text_scalar,
+    };
+    let mut errors = Vec::new();
+    if !(entry.identity.name == "docroot" && request.arguments.is_empty())
+        && (request.arguments.len() != 1 || known_invalid_text_scalar(&request.arguments[0]))
+    {
+        errors.push(argument_error(
+            entry.descriptor.errors[0].code,
+            "expected a text scalar",
+            0,
+        ));
+    }
+    let output = if entry.identity.name == "feature" {
+        default_double_scalar()
+    } else {
+        let mut text = ValueFact::unknown(DynamicReason::RuntimeValue);
+        text.kind = ValueKindFact::Character;
+        text.residency = ResidencyFact::Host;
+        text
+    };
+    finish_fixed_outputs(entry, request, vec![output], errors)
+}

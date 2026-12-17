@@ -219,6 +219,13 @@ impl std::ops::Deref for RuntimeContext {
 }
 
 impl RuntimeContext {
+    pub(crate) fn documentation_root(&self) -> Option<String> {
+        self.state.documentation_root.borrow().clone()
+    }
+    pub(crate) fn set_documentation_root(&self, root: String) {
+        self.state.documentation_root.replace(Some(root));
+    }
+
     /// Copy-on-write access to this context's own fields.
     #[inline]
     pub(super) fn fields_mut(&mut self) -> &mut RuntimeContextFields {

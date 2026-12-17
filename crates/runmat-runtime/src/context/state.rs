@@ -40,6 +40,7 @@ pub struct RuntimeContextState {
     pub(super) allow_exit: Cell<bool>,
     pub(super) exit_status: Cell<Option<u8>>,
     pub(super) startup_mode: super::RuntimeStartupMode,
+    pub(super) documentation_root: RefCell<Option<String>>,
     pub(crate) computational_threads: Cell<super::numerical_threads::SessionThreadPolicy>,
     pub(crate) local_identity: super::RuntimeContextLocalId,
     pub(crate) gpu_device_selection: Cell<super::gpu_device::GpuDeviceSelection>,
@@ -194,6 +195,7 @@ impl RuntimeContextState {
             figure_inspector_panel: RefCell::new(std::rc::Weak::new()),
             events: RefCell::new(crate::EventRegistry::default()),
             runmat_extensions_enabled: Cell::new(false),
+            documentation_root: RefCell::new(None),
             computational_threads: Cell::new(
                 super::numerical_threads::SessionThreadPolicy::default(),
             ),

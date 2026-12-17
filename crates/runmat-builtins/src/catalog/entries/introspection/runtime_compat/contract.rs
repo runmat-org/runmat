@@ -213,3 +213,48 @@ pub const LICENSE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     }],
     ..VERSION_DESCRIPTOR
 };
+
+const PATH_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "path",
+    ty: BuiltinParamType::Any,
+    description: "Path as a character vector.",
+    ..TEXT_OUTPUT[0]
+}];
+const HOST_NUMBER: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "n",
+    ty: BuiltinParamType::NumericScalar,
+    description: "Host query result.",
+    ..TEXT_OUTPUT[0]
+}];
+
+pub const TOOLBOXDIR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "toolboxdir(toolboxName)",
+        inputs: &[BuiltinParamDescriptor {
+            name: "toolboxName",
+            description:
+                "The result is a path. Use isfolder to check whether the toolbox is installed.",
+            ..VERSION_OPTION[0]
+        }],
+        outputs: &PATH_OUTPUT,
+    }],
+    errors: &[BuiltinErrorDescriptor {
+        code: "RM.TOOLBOXDIR.INVALID_INPUT",
+        identifier: Some("RunMat:toolboxdir:InvalidArgument"),
+        when: "The request is invalid or unavailable.",
+        message: "toolboxdir: invalid request",
+    }],
+    ..VERSION_DESCRIPTOR
+};
+
+pub const DOCROOT_DESCRIPTOR:BuiltinDescriptor=BuiltinDescriptor{
+ signatures:&[BuiltinSignatureDescriptor{label:"p = docroot",inputs:&[],outputs:&PATH_OUTPUT},BuiltinSignatureDescriptor{label:"docroot(folder)",inputs:&[BuiltinParamDescriptor{name:"folder",description:"The default path is the help folder under the installation root. Pass an absolute path to change it for the current session.",..VERSION_OPTION[0]}],outputs:&PATH_OUTPUT}],
+ errors:&[BuiltinErrorDescriptor{code:"RM.DOCROOT.INVALID_INPUT",identifier:Some("RunMat:docroot:InvalidArgument"),when:"The request is invalid or unavailable.",message:"docroot: invalid request"}],
+ ..VERSION_DESCRIPTOR
+};
+
+pub const FEATURE_DESCRIPTOR:BuiltinDescriptor=BuiltinDescriptor{
+ signatures:&[BuiltinSignatureDescriptor{label:"feature(query)",inputs:&[BuiltinParamDescriptor{name:"query",description:"Use getpid on native hosts for the process ID. numcores reports the available parallelism when the host provides it. Other queries raise an error.",..VERSION_OPTION[0]}],outputs:&HOST_NUMBER}],
+ errors:&[BuiltinErrorDescriptor{code:"RM.FEATURE.INVALID_INPUT",identifier:Some("RunMat:feature:InvalidArgument"),when:"The request is invalid or unavailable.",message:"feature: invalid request"}],
+ ..VERSION_DESCRIPTOR
+};
