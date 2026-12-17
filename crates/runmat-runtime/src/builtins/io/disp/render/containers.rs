@@ -211,6 +211,69 @@ impl<'a> TextPreview<'a> {
     }
 }
 
+// Resolve overrides asynchronously before passing text to the synchronous layout code.
+pub(crate) async fn compact_lines(
+    runtime: &crate::context::RuntimeContext,
+    value: &Value,
+) -> crate::BuiltinResult<Option<Vec<String>>> {
+    use crate::builtins::io::display::compact_member;
+    const LINE_WIDTH: usize = 80;
+    match value {
+        Value::Struct(fields) => {
+            let width = struct_name_width(fields);
+            let mut overrides = std::collections::BTreeMap::new();
+            for (name, member) in &fields.fields {
+                if let Some(text) =
+                    compact_member(runtime, member, LINE_WIDTH.saturating_sub(width + 2)).await?
+                {
+                    overrides.insert(name, text);
+                }
+            }
+            if overrides.is_empty() {
+                return Ok(None);
+            }
+            let mut lines = Vec::new();
+            for (name, member) in &fields.fields {
+                if let Some(text) = overrides.get(name) {
+                    lines.push(format!("{name:>width$}: {text}"));
+                } else {
+                    append_member_lines(&mut lines, &format!("{name:>width$}"), member);
+                }
+            }
+            Ok(Some(lines))
+        }
+        Value::Cell(cell) if cell.shape.len() <= 2 && cell.cols > 0 => {
+            let mut overrides = std::collections::BTreeMap::new();
+            for (index, member) in cell.data().iter().enumerate() {
+                if let Some(text) =
+                    compact_member(runtime, member, (LINE_WIDTH / cell.cols).saturating_sub(2))
+                        .await?
+                {
+                    overrides.insert(index, text);
+                }
+            }
+            if overrides.is_empty() {
+                return Ok(None);
+            }
+            let mut contents = Vec::new();
+            for (index, member) in cell.data().iter().enumerate() {
+                if let Some(text) = overrides.remove(&index) {
+                    contents.push(text);
+                } else {
+                    let mut text = String::new();
+                    if write_cell_element(&mut text, member, get_display_presentation()).is_err() {
+                        return Ok(None);
+                    }
+                    text.pop();
+                    text.remove(0);
+                    contents.push(text);
+                }
+            }
+            Ok(Some(cell_grid(cell.rows, cell.cols, &contents)))
+        }
+        _ => Ok(None),
+    }
+}
 pub(super) fn format_struct(struct_value: &StructValue) -> Vec<String> {
     if struct_value.fields.is_empty() {
         return vec!["struct with no fields.".to_string()];
@@ -468,6 +531,9 @@ pub(super) fn format_cell(cell: &CellArray) -> Vec<String> {
             contents.push(text);
         }
     }
+    cell_grid(rows, cols, &contents)
+}
+fn cell_grid(rows: usize, cols: usize, contents: &[String]) -> Vec<String> {
     let width = |text: &String| text.chars().count();
     let widths: Vec<usize> = (0..cols)
         .map(|column| {

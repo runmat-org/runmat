@@ -58,4 +58,38 @@ pub const DISPLAY_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: true,
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&DISPLAY_CATALOG_ENTRY];
+pub const PLAIN_TEXT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {
+        name: "matlab.display.PlainTextRepresentation",
+    },
+    descriptor: &PLAIN_TEXT_DESCRIPTOR,
+    suppress_auto_output: false,
+    documentation: BuiltinDocumentation {
+        title: Some("matlab.display.PlainTextRepresentation"),
+        slug: Some("matlab-display-plaintextrepresentation"),
+        summary: "Create plain text for compact object display.",
+        description: "Use this result to customize text in a cell or struct.",
+        sections: &[],
+        keywords: &["compact", "display"],
+        faqs: &[],
+        links: &[],
+        examples: &[BuiltinExample {
+            id: "constructor",
+            title: "Find the compact representation constructor",
+            program: "f = @matlab.display.PlainTextRepresentation;",
+            display_output: None,
+            ..documentation::DOCUMENTATION.examples[0]
+        }],
+        ..documentation::DOCUMENTATION
+    },
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
+            inference::plain_text,
+        )),
+        effects: &[EffectKind::MayThrow],
+        ..DISPLAY_CATALOG_ENTRY.contract
+    },
+    ..DISPLAY_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&DISPLAY_CATALOG_ENTRY, &PLAIN_TEXT_CATALOG_ENTRY];

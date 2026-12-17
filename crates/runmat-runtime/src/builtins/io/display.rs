@@ -62,9 +62,12 @@ pub async fn display_builtin(
     }
 
     let settings_lines = match crate::context::legacy::active() {
-        Some(runtime) => crate::context::settings::language::display_lines(&runtime, &value)
-            .await
-            .transpose()?,
+        Some(runtime) => match super::disp::render::compact_lines(&runtime, &value).await? {
+            Some(lines) => Some(lines),
+            None => crate::context::settings::language::display_lines(&runtime, &value)
+                .await
+                .transpose()?,
+        },
         None => None,
     };
     let host_value = gather_if_needed_async(&value)
@@ -89,6 +92,100 @@ pub async fn display_builtin(
         record_console_line(ConsoleStream::Stdout, body)?;
     }
     Ok(empty_return_value())
+}
+
+const PLAIN_TEXT: &str = "matlab.display.PlainTextRepresentation";
+const CONFIG: &str = "matlab.display.DisplayConfiguration";
+
+#[runtime_builtin(
+    name = "matlab.display.PlainTextRepresentation",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::io::display"
+)]
+async fn plain_text_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    if args.len() != 3
+        || !matches!(&args[2], Value::Object(c) if c.class_name().display_name()==CONFIG)
+        || crate::output_count::current_output_count().is_some_and(|n| n > 1)
+    {
+        return Err(crate::build_runtime_error(
+            "Expected an object, text and display configuration",
+        )
+        .with_builtin(PLAIN_TEXT)
+        .build());
+    }
+    crate::execution::object::construct_object_from_borrowed_fields(
+        runtime.as_ref(),
+        PLAIN_TEXT,
+        [
+            ("Representation", &args[1]),
+            ("DisplayConfiguration", &args[2]),
+        ]
+        .into_iter(),
+    )
+}
+
+pub(super) async fn compact_member(
+    runtime: &crate::context::RuntimeContext,
+    value: &Value,
+    width: usize,
+) -> crate::BuiltinResult<Option<String>> {
+    if !matches!(
+        value,
+        Value::Object(_) | Value::HandleObject(_) | Value::ObjectArray(_)
+    ) {
+        return Ok(None);
+    }
+    let Some(facts) = crate::object::protocol::selected_receiver_facts(value)? else {
+        return Ok(None);
+    };
+    let hook = "compactRepresentationForSingleLine";
+    let Some(method) = facts.method_named(hook) else {
+        return Ok(None);
+    };
+    if !matches!(
+        method.access,
+        runmat_types::MemberAccess::Public | runmat_types::MemberAccess::Protected
+    ) || !crate::class_registry::checked_receiver_facts(&facts)?.class_is_or_subclass(
+        facts.class(),
+        &runmat_types::standard::MIXIN_CUSTOM_COMPACT_DISPLAY_PROVIDER.owned(),
+    ) {
+        return Ok(None);
+    }
+    let markup = Value::Bool(runmat_value::get_display_presentation().markup);
+    let config = crate::execution::object::construct_object_from_borrowed_fields(
+        Some(runtime),
+        CONFIG,
+        [("Markup", &markup)].into_iter(),
+    )?;
+    let result = crate::object::dispatch::call_receiver_method_from_base_in_context(
+        runtime,
+        value.clone(),
+        hook,
+        vec![config.value().clone(), Value::Num(width as f64)],
+        1,
+        None,
+    )
+    .await?
+    .try_into_single()?;
+    if let Value::Object(o) = result.value() {
+        if o.class_name().display_name() == PLAIN_TEXT {
+            if let Some(text) = o
+                .property("Representation")
+                .and_then(crate::builtins::common::validation::value_text_scalar_string)
+            {
+                return Ok(Some(text));
+            }
+        }
+    }
+    Err(
+        crate::build_runtime_error("Expected a compact single-line text representation")
+            .with_builtin(hook)
+            .build(),
+    )
 }
 
 /// Select a protected CustomDisplay override only for a declared mixin receiver.

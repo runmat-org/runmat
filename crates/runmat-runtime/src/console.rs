@@ -624,6 +624,17 @@ pub async fn emit_statement_value(
     {
         return record_value_text(label, &host_value, lines?.join("\n"));
     }
+    if let Some(lines) =
+        crate::builtins::io::disp::render::compact_lines(runtime, &host_value).await?
+    {
+        let body = lines.join("\n");
+        let text = match &host_value {
+            Value::Struct(_) => format!("  struct with fields:\n\n{body}"),
+            Value::Cell(cell) => format!("\n  {}×{} cell array\n{body}", cell.rows, cell.cols),
+            _ => body,
+        };
+        return record_value_text(label, &host_value, text);
+    }
     record_value_output(label, &host_value)?;
     Ok(())
 }
