@@ -112,17 +112,12 @@ fn convection_newton_rows(
     dq: &[f64],
 ) -> Vec<f64> {
     let n = p.topology.cells.len();
+    let force = |i: usize| (dq[i] != 0.0).then(|| scale(frozen.upwind[i], p.density * dq[i]));
+    let rows = p.cell_faces.sum_vectors(force);
     let mut out = vec![0.0; 3 * n];
-    for (i, f) in p.topology.faces.iter().enumerate() {
-        if dq[i] == 0.0 {
-            continue;
-        }
-        let force = scale(frozen.upwind[i], p.density * dq[i]);
+    for (c, row) in rows.iter().enumerate() {
         for k in 0..3 {
-            out[k * n + f.owner] += force[k];
-            if let Some(other) = f.neighbor {
-                out[k * n + other] -= force[k];
-            }
+            out[k * n + c] = row[k];
         }
     }
     out
@@ -130,14 +125,8 @@ fn convection_newton_rows(
 
 /// Weighted continuity rows `w·div q` of the face flux `q`, in face order.
 fn continuity_rows(p: &CanonicalFluidProblem<'_>, frozen: &Frozen<'_>, q: &[f64]) -> Vec<f64> {
-    let mut out = vec![0.0; p.topology.cells.len()];
-    for (i, f) in p.topology.faces.iter().enumerate() {
-        out[f.owner] += frozen.continuity_weight * q[i];
-        if let Some(other) = f.neighbor {
-            out[other] -= frozen.continuity_weight * q[i];
-        }
-    }
-    out
+    p.cell_faces
+        .sum(|i| Some(frozen.continuity_weight * q[i]))
 }
 
 /// Momentum rows of the linear step at velocity `u` and the frozen pressure: the assembled
@@ -185,7 +174,7 @@ fn assembled_rows(
     let mut action = vec![0.0; 3 * n];
     frozen
         .jacobian
-        .view(&p.momentum_jacobian)
+        .operator(&p.momentum_jacobian)
         .spmv(&change, &mut action);
     for (row, a) in rows.iter_mut().zip(&action) {
         *row += a;

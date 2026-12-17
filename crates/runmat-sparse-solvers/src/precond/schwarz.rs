@@ -117,6 +117,42 @@ pub struct AdditiveSchwarz<T> {
     n: usize,
     subdomains: Vec<Subdomain<T>>,
     restricted: bool,
+    /// The local solutions each row sums, in subdomain order: `(subdomain, local row)` pairs
+    /// `contributions[offsets[i]..offsets[i + 1]]` of row `i`. Rows gather their sums
+    /// independently, so the combination runs in parallel with the serial sum order.
+    offsets: Vec<usize>,
+    contributions: Vec<(usize, usize)>,
+}
+
+/// Each row's `(subdomain, local row)` contributions in subdomain order (CSR layout).
+fn contributions<T>(
+    n: usize,
+    subdomains: &[Subdomain<T>],
+    restricted: bool,
+) -> (Vec<usize>, Vec<(usize, usize)>) {
+    let adds = |sub: &Subdomain<T>, k: usize| !restricted || sub.owned[k];
+    let mut offsets = vec![0usize; n + 1];
+    for sub in subdomains {
+        for (k, &i) in sub.indices.iter().enumerate() {
+            if adds(sub, k) {
+                offsets[i + 1] += 1;
+            }
+        }
+    }
+    for i in 0..n {
+        offsets[i + 1] += offsets[i];
+    }
+    let mut next = offsets.clone();
+    let mut contributions = vec![(0, 0); offsets[n]];
+    for (s, sub) in subdomains.iter().enumerate() {
+        for (k, &i) in sub.indices.iter().enumerate() {
+            if adds(sub, k) {
+                contributions[next[i]] = (s, k);
+                next[i] += 1;
+            }
+        }
+    }
+    (offsets, contributions)
 }
 
 /// How each subdomain matrix of an [`AdditiveSchwarz`] preconditioner is solved.
@@ -214,10 +250,14 @@ impl<T: FactorScalar> AdditiveSchwarz<T> {
             })
         });
         let subdomains = local.into_iter().collect::<SolverResult<Vec<_>>>()?;
+        let (offsets, contributions) =
+            contributions(matrix.nrows(), &subdomains, options.restricted);
         Ok(Self {
             n: matrix.nrows(),
             subdomains,
             restricted: options.restricted,
+            offsets,
+            contributions,
         })
     }
 }
@@ -249,10 +289,13 @@ impl<T: crate::scalar::Scalar> AdditiveSchwarz<T> {
                 "row {missing} is in no subdomain"
             )));
         }
+        let (offsets, contributions) = contributions(n, &out, restricted);
         Ok(Self {
             n,
             subdomains: out,
             restricted,
+            offsets,
+            contributions,
         })
     }
 
@@ -339,28 +382,30 @@ impl<T: crate::scalar::Scalar> Preconditioner<T> for AdditiveSchwarz<T> {
             sub.solver.solve(&rl, &mut zl)?;
             Ok(zl)
         });
-        z.iter_mut().for_each(|v| *v = T::zero());
-        // Fixed subdomain order keeps the accumulation deterministic.
-        for (sub, zl) in self.subdomains.iter().zip(local) {
-            let zl = zl?;
-            let additions = if self.restricted {
-                sub.owned.iter().filter(|owned| **owned).count()
-            } else {
-                sub.indices.len()
-            };
-            super::usage::measured(
-                UsageCategory::Solve,
-                super::usage::count(additions, if T::IS_COMPLEX { 2 } else { 1 })?,
-                || {
-                    for (k, &i) in sub.indices.iter().enumerate() {
-                        if !self.restricted || sub.owned[k] {
-                            z[i] += zl[k];
+        let local = local.into_iter().collect::<SolverResult<Vec<_>>>()?;
+        // Each row sums its subdomains' values from zero in subdomain order, as a serial
+        // accumulation over the subdomains would, so the result is the same for every thread
+        // count.
+        super::usage::measured(
+            UsageCategory::Solve,
+            super::usage::count(
+                self.contributions.len(),
+                if T::IS_COMPLEX { 2 } else { 1 },
+            )?,
+            || {
+                par::for_each_chunk_mut(z, |start, chunk| {
+                    for (offset, value) in chunk.iter_mut().enumerate() {
+                        let i = start + offset;
+                        let mut sum = T::zero();
+                        for &(s, k) in &self.contributions[self.offsets[i]..self.offsets[i + 1]] {
+                            sum += local[s][k];
                         }
+                        *value = sum;
                     }
-                    Ok(())
-                },
-            )?;
-        }
+                });
+                Ok(())
+            },
+        )?;
         debug_assert_eq!(z.len(), self.n);
         Ok(())
     }
@@ -440,6 +485,39 @@ mod tests {
             3 * partitioned <= jacobi,
             "{partitioned} vs jacobi {jacobi}"
         );
+    }
+
+    // The combination of overlapping subdomain solutions sums each row in subdomain order, so
+    // additive (overlapping sums) and restricted Schwarz give bitwise the same result for every
+    // thread count.
+    #[test]
+    fn combination_is_identical_across_thread_counts() {
+        let a = convection_diffusion3d(24, 50.0);
+        let r = crate::par::seeded_vector::<f64>(a.nrows(), 7);
+        for restricted in [false, true] {
+            let schwarz = AdditiveSchwarz::with_local(
+                a.as_ref(),
+                &SchwarzOptions {
+                    subdomains: 12,
+                    overlap: 2,
+                    restricted,
+                    ..Default::default()
+                },
+                &SchwarzLocal::Ilut(IlutOptions {
+                    drop_tolerance: 1e-2,
+                    fill: 5,
+                }),
+                SolveControl::NONE,
+            )
+            .unwrap();
+            let mut serial = vec![0.0; r.len()];
+            schwarz.apply(&r, &mut serial).unwrap();
+            for threads in [2, 5, 8] {
+                let mut z = vec![0.0; r.len()];
+                crate::par::with_threads(threads, || schwarz.apply(&r, &mut z)).unwrap();
+                assert!(z.iter().zip(&serial).all(|(a, b)| a.to_bits() == b.to_bits()));
+            }
+        }
     }
 
     // A component-major vector operator partitions by node: every subdomain holds all three

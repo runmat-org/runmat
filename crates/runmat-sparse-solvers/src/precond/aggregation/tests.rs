@@ -41,7 +41,7 @@ fn options() -> AggregationOptions {
 }
 
 fn one_level(a: &CsrMatrix<f64>, o: &AggregationOptions) -> AdditiveSchwarz<f64> {
-    smoother(a.as_ref(), o, SolveControl::NONE).unwrap()
+    smoother(a.as_ref(), true, o, SolveControl::NONE).unwrap()
 }
 
 // On convection–diffusion at a fixed Péclet number, the one-level partitioned ILUT needs more

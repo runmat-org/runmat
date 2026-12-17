@@ -10,7 +10,8 @@ use runmat_sparse_solvers::{
     csr::CsrRef,
     krylov::{gmres, GmresOptions, KrylovOptions, PreconditionerSide, StopFlag},
     precond::{
-        AggregationMultigrid, AggregationOptions, Amg, AmgOptions, Ilu0, IlutOptions, SchwarzLocal,
+        AggregationMultigrid, AggregationOptions, Amg, AmgOptions, Ilu0, IlutOptions, MultigridCycle,
+        SchwarzLocal,
     },
     Preconditioner, SolverError,
 };
@@ -99,6 +100,15 @@ pub(super) fn momentum_amg_options() -> AmgOptions {
 /// thread.
 const MOMENTUM_SUBDOMAIN_ROWS: usize = 16_384;
 
+/// Rows per smoother subdomain on the coarse multigrid levels, in a V-cycle. Coarse levels
+/// are smaller than [`MOMENTUM_SUBDOMAIN_ROWS`], and as one subdomain each their ILUT
+/// solves ran serially while the other threads waited. On the tetrahedral Re 40 pipe
+/// (15 067 cells, 16 threads, other jobs on the machine) a W-cycle with one coarse subdomain
+/// took 1 100 FGMRES iterations and 141 s; a V-cycle with 4 096-row coarse subdomains takes
+/// 981 iterations and 86 s (2 048 rows: 990 and 86 s; a W-cycle with 4 096: 1 013 and 120 s).
+/// Smaller subdomains on the finest level instead raise the iterations (8 192 rows: 1 779).
+const MOMENTUM_COARSE_SUBDOMAIN_ROWS: usize = 4_096;
+
 /// ILUT controls of each momentum subdomain. On the Re 40 pipe's exact momentum block (with
 /// the flux Newton term), a global ILUT in reverse Cuthill–McKee order at these controls
 /// takes GMRES 7 iterations to 1e-2 and 15 to 1e-6, against 89 and 217 for the component
@@ -139,7 +149,9 @@ pub(super) fn convective_momentum_preconditioner(
             components: 3,
             smoother: SchwarzLocal::Ilut(MOMENTUM_ILUT),
             subdomain_rows: MOMENTUM_SUBDOMAIN_ROWS,
+            coarse_subdomain_rows: Some(MOMENTUM_COARSE_SUBDOMAIN_ROWS),
             overlap: 1,
+            cycle: MultigridCycle::V,
             ..AggregationOptions::default()
         },
         control(),
