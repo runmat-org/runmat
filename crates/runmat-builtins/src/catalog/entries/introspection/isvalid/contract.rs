@@ -11,7 +11,7 @@ const INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Handle object or event listener.",
+    description: "Handle objects or event listeners, including arrays.",
 }];
 const SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "tf = isvalid(value)",

@@ -309,30 +309,14 @@ async fn load_scalar_member_with_context(
                 // Host classes also mark read-only instance fields as constant.
                 // Those values live on the receiver, including meta.property.Name.
                 if p.is_static && p.is_constant {
-                    // A retained instance must not read a replacement class's initializer.
-                    let value = if let Some(handle @ Value::HandleObject(_)) = obj.property(&field)
-                    {
-                        handle.clone()
-                    } else if selected
-                        .as_ref()
-                        .is_some_and(|view| !view.active_product_matches())
-                    {
-                        p.constant
-                            .as_ref()
-                            .map(|value| value.to_value())
-                            .ok_or_else(|| {
-                                mex(
-                                    "RunMat:PropertyStaticAccess",
-                                    "Constant unavailable on this class revision",
-                                )
-                            })?
-                    } else {
-                        super::static_member::load_static_member_with_caller(
-                            &owner,
-                            &field,
-                            caller_function_name,
-                        )?
-                    };
+                    let value = read_instance_constant(
+                        &obj,
+                        &field,
+                        &owner,
+                        &p,
+                        selected.as_ref(),
+                        Some(&access),
+                    )?;
                     return RootedValue::in_optional_context(value, context);
                 }
                 if p.is_dependent {
@@ -543,4 +527,36 @@ pub async fn load_member_dynamic_with_context(
     caller_function_name: Option<&str>,
 ) -> Result<RootedValue, RuntimeError> {
     load_member_with_context(context, base, name, allow_init, caller_function_name).await
+}
+
+/// Call only after checking the receiver's property access.
+pub(crate) fn read_instance_constant(
+    obj: &runmat_value::ObjectInstance,
+    field: &str,
+    owner: &ClassIdentity,
+    property: &runmat_value::SelectedReceiverPropertyDeclaration,
+    selected: Option<&crate::class_registry::SelectedReceiverView>,
+    frame: Option<&crate::object::protocol::ObjectAccessContext>,
+) -> Result<Value, RuntimeError> {
+    if let Some(handle @ Value::HandleObject(_)) = obj.property(field) {
+        return Ok(handle.clone());
+    }
+    // Retained instances cannot read a replacement class's initializer.
+    if selected.is_some_and(|view| !view.active_product_matches()) {
+        return property
+            .constant
+            .as_ref()
+            .map(|v| v.to_value())
+            .ok_or_else(|| {
+                mex(
+                    "RunMat:PropertyStaticAccess",
+                    "Constant unavailable on this class revision",
+                )
+            });
+    }
+    let caller = frame.map_or_else(
+        || MemberCaller::named(None),
+        |f| MemberCaller::frame(None, f),
+    );
+    super::static_member::load_static_member_with_caller(owner, field, caller)
 }

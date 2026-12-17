@@ -106,6 +106,24 @@ fn getfield_inherited_dependent_property_uses_parent_metadata() {
             default_value: None,
         },
     );
+    for (name, access) in [
+        ("VERSION", MemberAccess::Public),
+        ("SECRET", MemberAccess::Private),
+    ] {
+        parent.properties.insert(
+            name.into(),
+            crate::class_registry::RuntimeProperty {
+                display: None,
+                name: name.into(),
+                is_static: true,
+                is_constant: true,
+                is_dependent: false,
+                get_access: access,
+                set_access: MemberAccess::Private,
+                default_value: Some(Value::Num(2.0)),
+            },
+        );
+    }
     crate::class_registry::register_class(parent);
 
     crate::class_registry::register_class(crate::class_registry::RuntimeClass {
@@ -118,6 +136,12 @@ fn getfield_inherited_dependent_property_uses_parent_metadata() {
     });
 
     let mut obj = ObjectInstance::new(child_name.to_string());
+    let read = |name: &str| run_getfield(Value::Object(obj.clone()), vec![Value::from(name)]);
+    assert_eq!(
+        read("VERSION").expect("inherited constant").value(),
+        &Value::Num(2.0)
+    );
+    assert!(read("SECRET").is_err());
     obj.replace_property_unbounded("p_backing".to_string(), Value::Num(17.0));
 
     let result =

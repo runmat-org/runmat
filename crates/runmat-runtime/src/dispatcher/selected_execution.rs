@@ -17,9 +17,6 @@ impl SelectedImplementation {
     pub(super) fn is_handle_validity_query(self, receiver: Option<&Value>) -> bool {
         // Sealing belongs to the canonical handle/listener domain, not to
         // arbitrary value classes that may declare an ordinary isvalid method.
-        if !matches!(receiver, Some(Value::HandleObject(_) | Value::Listener(_))) {
-            return false;
-        }
         let Self::Canonical(binding) = self else {
             return false;
         };
@@ -33,7 +30,7 @@ impl SelectedImplementation {
                     && entry.contract.semantic_kind
                         == runmat_builtins::BuiltinSemanticKind::HandleValidityQuery
             },
-        )
+        ) && receiver.is_some_and(crate::builtins::introspection::isvalid::supports_validity)
     }
 
     fn invoke_retained(

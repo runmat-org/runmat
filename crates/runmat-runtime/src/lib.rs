@@ -872,12 +872,9 @@ pub(crate) async fn new_handle_object_builtin(class_name: String) -> crate::Buil
     }))
 }
 
+#[cfg(test)]
 pub(crate) async fn isvalid_builtin(v: Value) -> crate::BuiltinResult<Value> {
-    match v {
-        Value::HandleObject(h) => Ok(Value::Bool(crate::is_handle_valid(&h))),
-        Value::Listener(l) => Ok(Value::Bool(listener_is_valid(&l))),
-        _ => Ok(Value::Bool(false)),
-    }
+    builtins::introspection::isvalid::isvalid_builtin(None, v).await
 }
 
 mod event_runtime;
