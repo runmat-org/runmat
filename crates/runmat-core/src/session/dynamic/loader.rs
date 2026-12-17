@@ -77,13 +77,32 @@ pub(in crate::session) async fn load_dynamic_function(
         }
         _ => None,
     };
-    if name.contains('.') {
-        eprintln!(
-            "qualified lookup {name} caller {:?} facts {:?} active {:?}",
-            runmat_runtime::dispatcher::class_access_context().as_deref(),
-            runtime.selected_object_class().map(|f| f.class()),
-            runmat_runtime::user_functions::current_active_semantic_function()
-        );
+    // A retained class can call its own static helpers without a second
+    // path search. Both the caller access and the class lease must agree.
+    if phase == runmat_runtime::user_functions::DynamicFunctionLoadPhase::AfterSemantic {
+        if let Some((class, member)) = name.rsplit_once('.') {
+            let caller = runmat_runtime::dispatcher::class_access_context();
+            if let Some(method) = runtime
+                .selected_object_class()
+                .filter(|f| {
+                    f.class().display_name() == class && caller.as_deref() == Some(f.class())
+                })
+                .and_then(|f| f.method_named(member))
+                .filter(|m| {
+                    m.owner.is_static
+                        && runmat_runtime::call::closures::method_access_permitted_for_class(
+                            &m.owner.declaring_class,
+                            &m.access,
+                            caller.as_deref(),
+                        )
+                })
+                .and_then(|m| m.binding.clone())
+            {
+                return ControlFlow::Break(runmat_runtime::user_functions::try_call_rooted_bound_function_with_environment_in_context(
+                    &runtime, method, args, requested_outputs, None
+                ).await.unwrap_or_else(||Err(runmat_runtime::dispatcher::undefined_builtin_error(&name))));
+            }
+        }
     }
     let resolve_span = info_span!(
         "runtime.callable.resolve",

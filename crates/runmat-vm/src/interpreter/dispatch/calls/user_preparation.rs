@@ -22,12 +22,6 @@ pub(super) enum UserCallRoute {
     CallerScope,
 }
 
-pub(super) struct CallerScope<'a> {
-    pub(super) class: Option<&'a ClassIdentity>,
-    pub(super) selected: Option<&'a runmat_value::SelectedObjectClassFacts>,
-    pub(super) imports: &'a [(Vec<String>, bool)],
-}
-
 #[inline(never)]
 pub(super) fn prepare(
     identity: CallableIdentity,
@@ -35,33 +29,10 @@ pub(super) fn prepare(
     fallback_policy: CallableFallbackPolicy,
     out_count: usize,
     args: Vec<Value>,
-    scope: CallerScope<'_>,
+    caller_class: Option<&ClassIdentity>,
+    imports: &[(Vec<String>, bool)],
 ) -> Result<PreparedUserCall, RuntimeError> {
-    if let Some(method) = selected_static_method(&identity, scope.class, scope.imports)? {
-        // Access was checked against the caller above. Keep the selected
-        // class lease for calls between static methods of the same class.
-        if let Some(target) = scope
-            .selected
-            .filter(|facts| Some(facts.class()) == scope.class)
-            .and_then(|facts| facts.method(&method.name))
-            .filter(|member| {
-                member.owner.is_static
-                    && member.access == method.access
-                    && method.function_name
-                        == format!("{}.{}", member.owner.declaring_class, method.name)
-            })
-            .and_then(|member| member.binding.clone())
-        {
-            return Ok(PreparedUserCall {
-                descriptor: CallableDescriptor::bound(
-                    target,
-                    args,
-                    out_count,
-                    CallableCallKind::Direct,
-                ),
-                route: UserCallRoute::StaticMethod,
-            });
-        }
+    if let Some(method) = selected_static_method(&identity, caller_class, imports)? {
         let method_identity = if method.function_name.contains('.') {
             CallableIdentity::ExternalName(runmat_hir::QualifiedName(
                 method
