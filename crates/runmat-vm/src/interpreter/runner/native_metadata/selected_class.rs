@@ -89,7 +89,23 @@ pub fn prepare_admitted_execution_metadata_for_class_batch(
             "selected constructor lacks its class declaration",
         ));
     }
-    register_native_class_metadata(declarations, &indices, true)
+    register_native_class_metadata(declarations, &indices, true, None)
+}
+
+impl SelectedClassProduct {
+    pub fn register_admitted_ancestry(
+        &self,
+        units: &[&crate::AdmittedExecutableUnit],
+    ) -> VmResult<()> {
+        let (declarations, indices) = selected_declarations(units, self.class())?;
+        if declarations.is_empty() {
+            return Err(mex(
+                "ClassMetadataMissing",
+                "selected constructor lacks its class declaration",
+            ));
+        }
+        register_native_class_metadata(declarations, &indices, true, Some(self))
+    }
 }
 
 /// External parents at the edges of the selected local ancestry, in declared

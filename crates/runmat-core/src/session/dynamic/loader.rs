@@ -597,18 +597,24 @@ pub(in crate::session) async fn load_dynamic_function(
                             selected_units.extend(metadata_units.iter().map(|unit| unit.as_ref()));
                             selected_units.push(admitted_unit.as_ref());
                             if let Some(owner) = constructor_owner {
-                                runmat_vm::prepare_admitted_execution_metadata_for_class_batch(
-                                    &selected_units, &owner.declaring_class,
-                                )?;
+                                let view = source_evaluator.selected_binding_view(&binding)?;
+                                let product = view.as_ref().and_then(|view| {
+                                    let lease = binding.authority.local_lease(binding.function)?;
+                                    view.get_owned(runmat_hir::FunctionId(binding.function), lease)?
+                                        .selected_class_product.clone()
+                                }).filter(|product| product.class() == &owner.declaring_class);
+                                if let Some(product) = &product {
+                                    product.register_admitted_ancestry(&selected_units)?;
+                                } else {
+                                    runmat_vm::prepare_admitted_execution_metadata_for_class_batch(
+                                        &selected_units, &owner.declaring_class,
+                                    )?;
+                                }
                                 if let Some(qualified) = static_call.as_deref() {
                                     let unavailable = || build_runtime_error("Static method has no selected definition")
                                         .with_identifier("RunMat:ClassMethodBindingInvalid").build();
-                                    let view = source_evaluator.selected_binding_view(&binding)?.ok_or_else(unavailable)?;
-                                    let lease = binding.authority.local_lease(binding.function).ok_or_else(unavailable)?;
-                                    let product = view.get_owned(runmat_hir::FunctionId(binding.function), lease)
-                                        .and_then(|body| body.selected_class_product.as_ref())
-                                        .filter(|product| product.class() == &owner.declaring_class)
-                                        .ok_or_else(unavailable)?;
+                                    let view = view.ok_or_else(unavailable)?;
+                                    let product = product.ok_or_else(unavailable)?;
                                     let invocation = product.invocation_runtime_with_binding(selected_runtime.clone(), &view, &binding)?;
                                     let (_, name) = qualified.rsplit_once('.').ok_or_else(unavailable)?;
                                     let method = invocation.selected_object_class()
