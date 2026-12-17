@@ -549,26 +549,30 @@ fn first_indexing(body: &MirBody) -> &runmat_mir::MirIndexing {
                 source: MirExpansionSource::CellContents { indexing, .. },
                 ..
             } => Some(indexing),
-            MirStmtKind::Assign {
-                value: MirRvalue::Index { indexing, .. },
-                ..
-            }
-            | MirStmtKind::Expr(MirRvalue::Index { indexing, .. }) => Some(indexing),
-            MirStmtKind::Assign {
-                value: MirRvalue::SubscriptChain(chain),
-                ..
-            }
-            | MirStmtKind::CaptureSequence {
+            MirStmtKind::Assign { value, .. }
+            | MirStmtKind::MultiAssign { value, .. }
+            | MirStmtKind::PreparedAssign { value, .. }
+            | MirStmtKind::SequenceAssign { value, .. }
+            | MirStmtKind::Expr(value) => match value {
+                MirRvalue::Index { indexing, .. } => Some(indexing),
+                MirRvalue::SubscriptChain(chain) => {
+                    chain.steps.iter().find_map(|step| match step {
+                        runmat_mir::MirSubscriptStep::Index(indexing) => Some(indexing),
+                        _ => None,
+                    })
+                }
+                _ => None,
+            },
+            MirStmtKind::CaptureSequence {
                 source: MirExpansionSource::SubscriptChain(chain),
                 ..
-            }
-            | MirStmtKind::Expr(MirRvalue::SubscriptChain(chain)) => match chain.steps.as_slice() {
+            } => match chain.steps.as_slice() {
                 [runmat_mir::MirSubscriptStep::Index(indexing)] => Some(indexing),
                 _ => None,
             },
             _ => None,
         })
-        .expect("expected at least one lowered index expression")
+        .unwrap_or_else(|| panic!("expected an index expression in {body:?}"))
 }
 
 #[test]
