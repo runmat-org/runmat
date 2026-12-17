@@ -109,6 +109,15 @@ async fn try_operator_method_with_outputs(
             .map(Some);
     }
 
+    // Enumeration equality is intrinsic unless the class declared an
+    // overload. Resolving an external Class.eq would reload the class file.
+    if matches!(name, "eq" | "ne")
+        && matches!(receiver, Value::Object(obj)
+        if crate::object::resolve::enumeration_member_name(obj).is_some())
+    {
+        return Ok(None);
+    }
+
     super::try_call_identity_with_policy(
         runtime,
         external_qualified_identity(class_name.display_name(), name),
