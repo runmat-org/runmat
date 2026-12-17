@@ -10,6 +10,37 @@ use runmat_types::{
     NumericDomain, ShapeFact, StorageFact, ValueFact, ValueKindFact,
 };
 
+pub(super) fn legacy_indices(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    let column = entry.identity.name == "strmatch";
+    let n = request.arguments.len();
+    if n != 2 && !(column && n == 3) {
+        diagnostics.push(argument_error(
+            "RM-SEARCH-ARITY",
+            "Invalid search argument count.",
+            n.saturating_sub(1),
+        ));
+    } else if column
+        && request
+            .literals
+            .literal_string_at(2)
+            .is_some_and(|m| !m.eq_ignore_ascii_case("exact"))
+    {
+        diagnostics.push(argument_error("RM-STRMATCH-MODE", "Expected 'exact'.", 2));
+    }
+    let shape = if column {
+        vec![None, Some(1)]
+    } else {
+        vec![Some(1), None]
+    };
+    let mut out = ValueFact::proven(
+        numeric_kind(NumericClass::Double, NumericDomain::Real),
+        ShapeFact::from(shape),
+        StorageFact::Dense,
+    );
+    out.certainty = CertaintyFact::Dynamic(DynamicReason::RuntimeValue);
+    finish_fixed(entry, request, out, diagnostics)
+}
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     if request.arguments.len() < 2 {

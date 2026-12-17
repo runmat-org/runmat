@@ -99,6 +99,15 @@ fn is_numeric(value: &Value) -> bool {
     }
 }
 
+#[runtime_builtin(
+    name = "isfloat",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::isa"
+)]
+fn isfloat_builtin(value: Value) -> crate::BuiltinResult<Value> {
+    Ok(Value::Bool(is_float(&value)))
+}
+
 fn is_float(value: &Value) -> bool {
     match value {
         Value::Num(_) | Value::Complex(_, _) => true,

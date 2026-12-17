@@ -49,4 +49,42 @@ pub const ISMETHOD_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: Some(&ISMETHOD_INTEGER_AUDIT),
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&ISMETHOD_CATALOG_ENTRY];
+
+const ISPROP_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "isprop" },
+    descriptor: &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "tf = isprop(obj, property_name)",
+            ..ISMETHOD_DESCRIPTOR.signatures[0]
+        }],
+        ..ISMETHOD_DESCRIPTOR
+    },
+    documentation: BuiltinDocumentation {
+        title: Some("isprop"),
+        slug: Some("isprop"),
+        summary: "Test whether an object has a named property.",
+        description: "Test whether an object has a named property.",
+        sections: &[BuiltinDocumentationSection {
+            heading: "Usage",
+            paragraphs: &["Test whether an object has a named property."],
+        }],
+        keywords: &["isprop"],
+        related: &["ismethod"],
+        links: &[],
+        faqs: &[],
+        examples: &[BuiltinExample {
+            id: "example",
+            title: "Test whether an object has a named property.",
+            program: "tf = isprop(MException('demo:test','detail'),'message');",
+            display_output: None,
+            verification: BuiltinExampleVerification::Assertions {
+                source: "assert(tf);",
+            },
+            ..ISMETHOD_CATALOG_ENTRY.documentation.examples[0]
+        }],
+        ..ISMETHOD_CATALOG_ENTRY.documentation
+    },
+    ..ISMETHOD_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&ISMETHOD_CATALOG_ENTRY, &ISPROP_CATALOG_ENTRY];

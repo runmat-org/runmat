@@ -51,4 +51,40 @@ pub const CHAR_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: false,
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&CHAR_CATALOG_ENTRY];
+const STRVCAT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "strvcat" },
+    descriptor: &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "C = strvcat(X...)",
+            ..CHAR_DESCRIPTOR.signatures[2]
+        }],
+        ..CHAR_DESCRIPTOR
+    },
+    documentation: BuiltinDocumentation {
+        title: Some("strvcat"),
+        slug: Some("strvcat"),
+        summary: "Stack nonempty text rows and pad shorter rows with spaces.",
+        description: "Stack nonempty text rows and pad shorter rows with spaces.",
+        sections: &[BuiltinDocumentationSection {
+            heading: "Usage",
+            paragraphs: &["Stack nonempty text rows and pad shorter rows with spaces."],
+        }],
+        keywords: &["strvcat"],
+        related: &["char"],
+        links: &[],
+        faqs: &[],
+        examples: &[BuiltinExample {
+            id: "example",
+            title: "Stack nonempty text rows and pad shorter rows with spaces.",
+            program: "C = strvcat('a','','bc');",
+            display_output: None,
+            verification: BuiltinExampleVerification::Assertions {
+                source: "assert(isequal(C,['a ';'bc']));",
+            },
+            ..CHAR_CATALOG_ENTRY.documentation.examples[0]
+        }],
+        ..CHAR_CATALOG_ENTRY.documentation
+    },
+    ..CHAR_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&CHAR_CATALOG_ENTRY, &STRVCAT_CATALOG_ENTRY];
