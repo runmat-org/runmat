@@ -914,8 +914,12 @@ fn unary_minus_with_power() {
 #[test]
 fn parse_simple_matrix() {
     use runmat_parser::{parse_with_options, CompatMode, ParserOptions};
-    for mode in [CompatMode::Matlab, CompatMode::Strict] {
-        for source in ["v=zeros(2)(1);", "v=[1 2](3);", "v=[1 2](1);"] {
+    for mode in [CompatMode::Matlab, CompatMode::Strict, CompatMode::RunMat] {
+        assert_eq!(
+            parse_with_options("v=zeros(2)(1);", ParserOptions::new(mode)).is_ok(),
+            mode == CompatMode::RunMat
+        );
+        for source in ["v=[1 2](3);", "v=[1 2](1);"] {
             assert!(
                 parse_with_options(source, ParserOptions::new(mode)).is_err(),
                 "{source}"
@@ -923,7 +927,6 @@ fn parse_simple_matrix() {
         }
         parse_with_options("a=[1 2];v=a(1);", ParserOptions::new(mode)).unwrap();
     }
-    parse_with_options("v=[1 2](1);", ParserOptions::new(CompatMode::RunMat)).unwrap();
     let cells =
         parse(r#"if true, [1 2]+1; end; y=x([1 end]); a={"x" ~flag}; b={@(x)x{2} ["a" "b"]};"#)
             .unwrap();
