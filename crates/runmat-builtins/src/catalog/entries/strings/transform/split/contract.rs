@@ -309,3 +309,47 @@ impl SplitOption {
 }
 
 pub const MAX_SPLIT_DIMENSION: usize = 1024;
+
+/// Controls following the required text. An option name occupies the
+/// delimiter slot, so a numeric option value is never a dimension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SplitLayout {
+    Options,
+    Delimiter,
+    DelimiterAndDimension,
+    Deferred,
+}
+
+impl SplitLayout {
+    pub fn select(
+        controls: usize,
+        first: OptionSlot<SplitOption>,
+        numeric_second: Option<bool>,
+    ) -> Self {
+        if controls == 0 || matches!(first, OptionSlot::Option(_)) {
+            return Self::Options;
+        }
+        // Only a delimiter without a dimension leaves an odd number of
+        // controls. Use parity only to resolve incomplete static facts.
+        if matches!(first, OptionSlot::Deferred) {
+            return if controls % 2 == 1 {
+                Self::Delimiter
+            } else {
+                Self::Deferred
+            };
+        }
+        if controls >= 2 && numeric_second.unwrap_or(controls % 2 == 0) {
+            Self::DelimiterAndDimension
+        } else {
+            Self::Delimiter
+        }
+    }
+
+    pub fn dimension_index(self) -> Option<usize> {
+        (self == Self::DelimiterAndDimension).then_some(1)
+    }
+
+    pub fn default_collapse(self) -> bool {
+        self == Self::Options
+    }
+}

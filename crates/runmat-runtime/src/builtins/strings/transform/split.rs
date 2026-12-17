@@ -56,7 +56,7 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
 
 const BUILTIN_NAME: &str = "split";
 const STRSPLIT_BUILTIN_NAME: &str = "strsplit";
-use runmat_builtins::MAX_SPLIT_DIMENSION;
+use runmat_builtins::{SplitLayout, MAX_SPLIT_DIMENSION};
 
 fn map_flow(err: RuntimeError) -> RuntimeError {
     map_control_flow_with_builtin(err, BUILTIN_NAME)
@@ -137,9 +137,9 @@ async fn split_builtin(
         return Err(split_error(&SPLIT_ERROR_INVALID_INPUT));
     }
     let text = gather_if_needed_async(&text).await.map_err(map_flow)?;
-    let (args, dimension) = prepare_split_arguments(rest, runtime.as_ref()).await?;
+    let (args, dimension, layout) = prepare_split_arguments(rest, runtime.as_ref()).await?;
 
-    let options = SplitOptions::parse(args.view())?;
+    let options = SplitOptions::parse(args.view(), layout)?;
     let matrix = TextMatrix::from_value(text)?;
     matrix.into_split_result(&options, dimension)
 }
@@ -147,19 +147,21 @@ async fn split_builtin(
 async fn prepare_split_arguments(
     rest: crate::call::BuiltinArguments,
     runtime: Option<&crate::context::RuntimeContext>,
-) -> BuiltinResult<(crate::call::BuiltinArguments, Option<usize>)> {
+) -> BuiltinResult<(crate::call::BuiltinArguments, Option<usize>, SplitLayout)> {
     if rest
         .iter()
         .any(crate::builtins::strings::common::has_unsupported_character_pages)
     {
         return Err(split_error(&SPLIT_ERROR_INVALID_INPUT));
     }
-    let dimension_index =
-        if rest.len() >= 2 && !is_name_key(&rest[0])? && is_dimension_candidate(&rest[1]) {
-            Some(1usize)
-        } else {
-            None
-        };
+    let first = rest
+        .first()
+        .map(name_key)
+        .transpose()?
+        .flatten()
+        .map_or(OptionSlot::Positional, OptionSlot::Option);
+    let layout = SplitLayout::select(rest.len(), first, rest.get(1).map(is_dimension_candidate));
+    let dimension_index = layout.dimension_index();
     if let Some(value) = rest.last() {
         if is_name_key(value)? {
             return Err(split_error(&SPLIT_ERROR_NAME_VALUE_PAIR));
@@ -212,7 +214,7 @@ async fn prepare_split_arguments(
     } else {
         host
     };
-    Ok((host, dimension))
+    Ok((host, dimension, layout))
 }
 
 fn is_dimension_candidate(value: &Value) -> bool {
@@ -338,9 +340,12 @@ struct SplitOptions {
 }
 
 impl SplitOptions {
-    fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<Self> {
+    fn parse(
+        args: crate::call::FunctionArgumentView<'_>,
+        layout: SplitLayout,
+    ) -> BuiltinResult<Self> {
         let mut delimiters = DelimiterSpec::Whitespace;
-        let mut collapse = true;
+        let mut collapse = layout.default_collapse();
         let mut include = false;
         bind_optional_then_pairs(
             args.len(),
@@ -364,7 +369,6 @@ impl SplitOptions {
                         }
                         patterns.sort_by_key(|pat| std::cmp::Reverse(pat.len()));
                         delimiters = DelimiterSpec::Patterns(patterns);
-                        collapse = false;
                     }
                     OptionSlot::Option(SplitOption::CollapseDelimiters) => {
                         collapse = parse_bool(&args[index], "CollapseDelimiters")?
