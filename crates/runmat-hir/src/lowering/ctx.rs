@@ -176,7 +176,7 @@ impl LoweringCtx {
                     .is_some_and(|property| {
                         property.attributes.is_static
                             && property.attributes.get_access == MemberAccess::Public
-                            && property.attributes.set_access == MemberAccess::Public
+                            && property.attributes.access == MemberAccess::Public
                     })
             })
     }
@@ -3009,6 +3009,27 @@ impl LoweringCtx {
         })
     }
 
+    // An indexed class property needs the same receiver for reads and writes.
+    // A local binding with the same name still takes precedence.
+    fn static_property_receiver(
+        &mut self,
+        base: &AstExpr,
+        name: &str,
+    ) -> Result<Option<HirExpr>, HirError> {
+        let Some(mut class) = self.unbound_qualified_member_base(base) else {
+            return Ok(None);
+        };
+        if let AstExpr::Ident(alias, _) = base {
+            if let Some(imported) = self.resolve_imported_class_name_target(alias, base.span())? {
+                class = imported;
+            }
+        }
+        if self.class_has_public_static_property(&class, name) {
+            return self.classref_expr(&class, base.span()).map(Some);
+        }
+        Ok(None)
+    }
+
     fn lower_assignment_base_expr(
         &mut self,
         expr: &AstExpr,
@@ -3027,7 +3048,10 @@ impl LoweringCtx {
             AstExpr::Member(base, name, _) => Ok(HirExpr {
                 id: self.alloc_expr_id(),
                 kind: HirExprKind::Member {
-                    base: Box::new(self.lower_assignment_base_expr(base, span, index_context)?),
+                    base: Box::new(match self.static_property_receiver(base, name)? {
+                        Some(receiver) => receiver,
+                        None => self.lower_assignment_base_expr(base, span, index_context)?,
+                    }),
                     member: crate::MemberName(name.clone()),
                     sequence_use: runmat_types::SequenceUse::RequireSingle,
                 },
@@ -3701,6 +3725,25 @@ impl LoweringCtx {
             },
             AstExpr::DottedInvoke(base, name, args, _)
             | AstExpr::MethodCall(base, name, args, _) => {
+                if let Some(receiver) = self.static_property_receiver(base, name)? {
+                    let property = HirExpr {
+                        id: self.alloc_expr_id(),
+                        kind: HirExprKind::Member {
+                            base: Box::new(receiver),
+                            member: crate::MemberName(name.clone()),
+                            sequence_use: runmat_types::SequenceUse::RequireSingle,
+                        },
+                        span: base.span(),
+                    };
+                    return Ok(HirExpr {
+                        id: self.alloc_expr_id(),
+                        kind: HirExprKind::Index(
+                            Box::new(property),
+                            self.lower_indexing(args, IndexKind::Paren)?,
+                        ),
+                        span,
+                    });
+                }
                 if let Some(call) =
                     self.lower_external_static_method(base, name, args, requested_outputs, span)?
                 {
