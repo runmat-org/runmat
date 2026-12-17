@@ -1137,40 +1137,6 @@ pub async fn call_super_constructor(
     {
         use crate::builtins::common::integer_conversion::{IntegerClass, IntegerClassExt};
         use runmat_value::NumericScalar;
-        let scalar = match args.as_slice() {
-            [Value::Num(x)] => Some(NumericScalar::F64(*x)),
-            [Value::Int(x)] => Some(NumericScalar::from(x.clone())),
-            [Value::Bool(x)] => Some(NumericScalar::F64(f64::from(*x))),
-            [Value::Tensor(t)] if t.len() == 1 => t.numeric_value_at(0),
-            _ => None,
-        }
-        .ok_or_else(|| {
-            build_runtime_error("The numeric superclass constructor requires one real scalar")
-                .with_identifier("RunMat:InvalidSuperConstructorInput")
-                .build()
-        })?;
-        // Keep integer inputs exact, including values beyond flintmax.
-        let value = if let Some(class) = IntegerClass::from_class_name(base_name) {
-            match scalar.into_int_value() {
-                Some(x) => class.cast_int(&x),
-                None => class.cast_scalar(scalar.materialize_f64()),
-            }
-            .into()
-        } else if base_name == "single" {
-            NumericScalar::F32(crate::builtins::math::elementwise::floating_conversions::single::numeric_scalar_to_f32(scalar))
-        } else if base_name == "logical" {
-            let x = scalar.materialize_f64();
-            if x.is_nan() {
-                return Err(runtime_descriptor_error_with_detail(
-                    "logical",
-                    &runmat_builtins::LOGICAL_ERROR_CONVERSION_NOT_POSSIBLE,
-                    "NaN",
-                ));
-            }
-            NumericScalar::F64(f64::from(x != 0.0))
-        } else {
-            NumericScalar::F64(scalar.materialize_f64())
-        };
         // An abstract intermediate constructor initializes the numeric
         // payload of the concrete class that started the constructor chain.
         let concrete = active_constructor_receiver_for(&class_identity)
@@ -1178,18 +1144,92 @@ pub async fn call_super_constructor(
             .and_then(constructor_receiver_class_name)
             .cloned()
             .unwrap_or(class_identity);
-        let mut receiver = create_class_object_by_identity(concrete).await?;
-        if let Value::Object(obj) = &mut receiver {
-            if obj.try_initialize_numeric_base(value) {
+        let [input] = args.as_slice() else {
+            return Err(
+                build_runtime_error("Expected one numeric superclass argument")
+                    .with_identifier("RunMat:InvalidSuperConstructorInput")
+                    .build(),
+            );
+        };
+        let shape: &[usize] = match input {
+            Value::Tensor(t) => t.shape(),
+            Value::LogicalArray(t) => t.shape.as_slice(),
+            _ => &[1, 1],
+        };
+        let count = shape.iter().product::<usize>();
+        let mut output = if count != 1 {
+            use crate::execution::object_array::{Class, ObjectArrayConstruction};
+            Some(ObjectArrayConstruction::new(
+                Some(runtime),
+                Class::Name(concrete.display_name()),
+                count,
+                shape,
+                std::iter::empty(),
+                false,
+            )?)
+        } else {
+            None
+        };
+        for index in 0..count {
+            let scalar = match input {
+                Value::Num(x) => Some(NumericScalar::F64(*x)),
+                Value::Int(x) => Some(NumericScalar::from(x.clone())),
+                Value::Bool(x) => Some(NumericScalar::F64(f64::from(*x))),
+                Value::LogicalArray(t) => Some(NumericScalar::F64(f64::from(t.data[index]))),
+                Value::Tensor(t) => t.numeric_value_at(index),
+                _ => None,
+            }
+            .ok_or_else(|| {
+                build_runtime_error("Expected a real numeric or logical input")
+                    .with_identifier("RunMat:InvalidSuperConstructorInput")
+                    .build()
+            })?;
+            // Keep integer inputs exact, including values beyond flintmax.
+            let value = if let Some(class) = IntegerClass::from_class_name(base_name) {
+                match scalar.into_int_value() {
+                    Some(x) => class.cast_int(&x),
+                    None => class.cast_scalar(scalar.materialize_f64()),
+                }
+                .into()
+            } else if base_name == "single" {
+                NumericScalar::F32(crate::builtins::math::elementwise::floating_conversions::single::numeric_scalar_to_f32(scalar))
+            } else if base_name == "logical" {
+                let x = scalar.materialize_f64();
+                if x.is_nan() {
+                    return Err(runtime_descriptor_error_with_detail(
+                        "logical",
+                        &runmat_builtins::LOGICAL_ERROR_CONVERSION_NOT_POSSIBLE,
+                        "NaN",
+                    ));
+                }
+                NumericScalar::F64(f64::from(x != 0.0))
+            } else {
+                NumericScalar::F64(scalar.materialize_f64())
+            };
+
+            let mut receiver = create_class_object_by_identity(concrete.clone()).await?;
+            let initialized = match &mut receiver {
+                Value::Object(obj) => obj.try_initialize_numeric_base(value),
+                _ => false,
+            };
+            if !initialized {
+                return Err(
+                    build_runtime_error("Expected a fresh numeric subclass value")
+                        .with_identifier("RunMat:ConstructorOwnerInvalid")
+                        .build(),
+                );
+            }
+            if let Some(array) = &mut output {
+                crate::execution::object_array::require_array_class(&receiver)?;
+                array.push(receiver)?;
+            } else {
                 return crate::execution::RootedValue::new(receiver)
                     .map_err(|error| error.into_runtime_error());
             }
         }
-        return Err(
-            build_runtime_error("Expected a fresh numeric subclass value")
-                .with_identifier("RunMat:ConstructorOwnerInvalid")
-                .build(),
-        );
+        return output
+            .expect("array destination for nonscalar input")
+            .finish();
     }
     let receiver = if let Some(active) = active_constructor_receiver_for(&class_identity) {
         active

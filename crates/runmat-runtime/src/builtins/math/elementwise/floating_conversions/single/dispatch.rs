@@ -18,7 +18,7 @@ pub(super) async fn execute(
         &runmat_builtins::SINGLE_ERROR_INVALID_ARGUMENT,
         CONVERSION.name(),
     )?;
-    let value = crate::object::resolve::numeric_enumeration_operand(value);
+    let value = crate::object::resolve::numeric_enumeration_operand(value)?;
     let template = parse_output_template(rest.view())?;
     if !rest.is_empty() {
         crate::compatibility::ensure_builtin_extension_enabled(

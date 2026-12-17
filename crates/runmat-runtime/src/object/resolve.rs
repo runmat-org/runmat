@@ -58,8 +58,34 @@ pub(crate) use meta_class::{meta_class_property, META_CLASS_SCALAR_PROPERTIES};
 mod static_member;
 pub(crate) use static_member::{enumeration_member_name, enumeration_value_in, CLASS_EMPTY_METHOD};
 
-pub(crate) fn numeric_enumeration_operand(value: Value) -> Value {
-    match &value {
+/// Project homogeneous numeric objects only after user operator dispatch.
+pub fn numeric_array_operand(
+    array: &runmat_value::ObjectArray,
+) -> Result<Option<Value>, RuntimeError> {
+    let scalar = |value: &Value| match value {
+        Value::Object(obj) => obj.numeric_base(),
+        _ => None,
+    };
+    let Some(first) = array.data().first().and_then(scalar) else {
+        return Ok(None);
+    };
+    let mut storage = runmat_value::NumericStorage::zeros(first.numeric_dtype(), array.len());
+    for (index, item) in array.data().iter().enumerate() {
+        let Some(value) = scalar(item) else {
+            return Ok(None);
+        };
+        storage
+            .set_value(index, value)
+            .map_err(|message| mex("RunMat:NumericBase", &message))?;
+    }
+    runmat_value::Tensor::from_numeric_storage(storage, array.shape().to_vec())
+        .map(|tensor| Some(Value::Tensor(tensor)))
+        .map_err(|message| mex("RunMat:NumericBase", &message))
+}
+
+pub(crate) fn numeric_enumeration_operand(value: Value) -> Result<Value, RuntimeError> {
+    Ok(match &value {
+        Value::ObjectArray(array) => numeric_array_operand(array)?.unwrap_or(value),
         Value::Object(object) => enumeration_member_name(object)
             .and_then(|member| {
                 crate::class_registry::enumeration_number(object.class_name(), member)
@@ -73,7 +99,7 @@ pub(crate) fn numeric_enumeration_operand(value: Value) -> Value {
             })
             .unwrap_or(value),
         _ => value,
-    }
+    })
 }
 
 pub use static_member::{load_static_member, lookup_enumeration_value};
