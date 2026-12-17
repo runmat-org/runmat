@@ -328,18 +328,10 @@ where
                     ));
                 }
                 if p.is_constant {
-                    // Nested stores propagate the receiver back up the chain.
-                    // Mutation through a handle leaves the constant binding intact.
-                    if let Value::HandleObject(updated) = &rhs {
-                        if access_permitted(&owner, &p.get_access, caller_function_name)
-                            && matches!(crate::class_registry::get_static_property_value(&owner, &field)
-                                .or_else(|| p.default_value.clone()), Some(Value::HandleObject(original)) if original == *updated)
-                        {
-                            return RootedValue::new(Value::ClassRef(cls))
-                                .map_err(|error| error.into_runtime_error());
-                        }
+                    if super::static_member::constant_handle_writeback(&owner, &field, &rhs, caller_function_name)? {
+                        return RootedValue::new(Value::ClassRef(cls))
+                            .map_err(|error| error.into_runtime_error());
                     }
-
                     return Err(mex(
                         IDENT_PROPERTY_READ_ONLY,
                         &format!("Property '{}' is constant", field),
