@@ -56,6 +56,9 @@ struct Frozen<'t> {
     /// Upwind face velocity of each face at the frozen iterate and flux, the coefficient of
     /// the flux change in the Newton part of the convection linearization.
     upwind: Vec<V>,
+    /// Convection limiter factors of the frozen iterate, held through the step (Picard in
+    /// the limiter, as in the viscosity) so the momentum rows stay affine in the velocity.
+    convection_factors: Vec<V>,
 }
 
 fn face_flux(
@@ -125,8 +128,7 @@ fn convection_newton_rows(
 
 /// Weighted continuity rows `w·div q` of the face flux `q`, in face order.
 fn continuity_rows(p: &CanonicalFluidProblem<'_>, frozen: &Frozen<'_>, q: &[f64]) -> Vec<f64> {
-    p.cell_faces
-        .sum(|i| Some(frozen.continuity_weight * q[i]))
+    p.cell_faces.sum(|i| Some(frozen.continuity_weight * q[i]))
 }
 
 /// Momentum rows of the linear step at velocity `u` and the frozen pressure: the assembled
@@ -144,6 +146,7 @@ fn momentum_rows(
         momentum::MomentumMode::Coupled,
         frozen.time,
         &frozen.viscosity_gradients,
+        &frozen.convection_factors,
     )?;
     let mut out = vec![0.0; 3 * n];
     for k in 0..3 {
@@ -269,14 +272,27 @@ fn freeze<'t>(
     q: &[f64],
     time: Option<super::transient::TimeDerivative<'t>>,
 ) -> Result<Frozen<'t>, Error> {
+    freeze_with_factors(p, u, pressure_values, q, time, None)
+}
+
+/// [`freeze`] with the convection limiter factors given (`Some`) instead of evaluated at `u`.
+fn freeze_with_factors<'t>(
+    p: &CanonicalFluidProblem<'_>,
+    u: &[V],
+    pressure_values: &[f64],
+    q: &[f64],
+    time: Option<super::transient::TimeDerivative<'t>>,
+    convection_factors: Option<&[V]>,
+) -> Result<Frozen<'t>, Error> {
     let n = u.len();
-    let m = momentum::assemble_with_time(
+    let m = momentum::assemble_with_factors(
         p,
         u,
         pressure_values,
         q,
         momentum::MomentumMode::Coupled,
         time,
+        convection_factors,
     )?;
     let rau = (0..n)
         .map(|c| p.topology.cells[c].volume_m3 * p.policy.momentum_relaxation / m.diagonal[c])
@@ -291,7 +307,15 @@ fn freeze<'t>(
         }))
         .fold(0.0f64, f64::max);
     let gradients = velocity_gradients(p, u)?;
-    let jacobian = super::jacobian::assemble(p, &m.matrix, q, time, &gradients)?;
+    let convection = match convection_factors {
+        Some(factors) => super::limiter::ConvectionGradients {
+            gradients: super::limiter::scaled(&gradients, factors),
+            factors: factors.to_vec(),
+        },
+        None => super::limiter::convection(p, u, &gradients)?,
+    };
+    let jacobian =
+        super::jacobian::assemble(p, &m.matrix, q, time, &gradients, &convection.factors)?;
     let mut frozen = Frozen {
         matrix: m.matrix,
         flux: q.to_vec(),
@@ -305,8 +329,9 @@ fn freeze<'t>(
         origin: u.to_vec(),
         origin_rows: Vec::new(),
         upwind: Vec::new(),
+        convection_factors: convection.factors,
     };
-    frozen.upwind = upwind_face_velocities(p, u, q, time, &frozen.viscosity_gradients)?;
+    frozen.upwind = upwind_face_velocities(p, u, q, time, &convection.gradients)?;
     frozen.origin_rows = momentum_rows(p, &frozen, u)?;
     Ok(frozen)
 }

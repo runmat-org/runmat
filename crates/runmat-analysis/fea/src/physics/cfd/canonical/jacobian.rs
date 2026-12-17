@@ -320,13 +320,15 @@ impl runmat_sparse_solvers::LinearOperator<f64> for MomentumOperator<'_> {
     }
 }
 
-/// Fill J = A − ∂b/∂u at the frozen flux `q`, time history and face viscosity.
+/// Fill J = A − ∂b/∂u at the frozen flux `q`, time history and face viscosity. The convection
+/// trace holds the limiter factors `convection_factors` frozen ([`super::limiter`]).
 pub(super) fn assemble(
     p: &CanonicalFluidProblem<'_>,
     matrix: &RealSparseMatrix,
     q: &[f64],
     time: Option<super::transient::TimeDerivative<'_>>,
     viscosity_gradients: &[[V; 3]],
+    convection_factors: &[V],
 ) -> Result<MomentumJacobian, Error> {
     let pattern = &p.momentum_jacobian;
     let mut values = vec![0.0; pattern.col_idx.len()];
@@ -429,7 +431,10 @@ pub(super) fn assemble(
             for (m, term) in &p.momentum_jacobian.gradient[cell] {
                 add_block(
                     *m,
-                    std::array::from_fn(|k| std::array::from_fn(|j| -factor * dot(term[k][j], d))),
+                    std::array::from_fn(|k| {
+                        let phi = convection_factors[cell][k];
+                        std::array::from_fn(|j| -factor * phi * dot(term[k][j], d))
+                    }),
                 );
             }
         };

@@ -40,6 +40,20 @@ pub(super) fn assemble_with_time(
     mode: MomentumMode,
     time: Option<super::transient::TimeDerivative<'_>>,
 ) -> Result<Momentum, Error> {
+    assemble_with_factors(p, u, pressure_fluctuation, q, mode, time, None)
+}
+
+/// [`assemble_with_time`] with the convection limiter factors given (`Some`) instead of
+/// evaluated at `u` ([`super::limiter`]).
+pub(super) fn assemble_with_factors(
+    p: &CanonicalFluidProblem<'_>,
+    u: &[V],
+    pressure_fluctuation: &[f64],
+    q: &[f64],
+    mode: MomentumMode,
+    time: Option<super::transient::TimeDerivative<'_>>,
+    convection_factors: Option<&[V]>,
+) -> Result<Momentum, Error> {
     let mut a = Some(linear::assembler(p, "incompressible-newtonian-momentum")?);
     let (rhs, diagonal) = parts(
         p,
@@ -49,6 +63,7 @@ pub(super) fn assemble_with_time(
         mode,
         time,
         None,
+        convection_factors,
         &mut a,
     )?;
     let matrix = a
@@ -66,7 +81,8 @@ pub(super) fn assemble_with_time(
 /// coefficients (flux q, viscosity) as the assembled operator and without building it: the explicit
 /// corrections (non-orthogonal diffusion, higher-order advection, symmetry traction) evaluated
 /// at a trial velocity. Viscosity comes from `viscosity_gradients` (the frozen iterate), so a
-/// shear-rate dependent law stays Picard-lagged and the map stays linear in `u`.
+/// shear-rate dependent law stays Picard-lagged and the map stays linear in `u`; the
+/// convection limiter factors `convection_factors` are held for the same reason.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn rhs_with_time(
     p: &CanonicalFluidProblem<'_>,
@@ -75,6 +91,7 @@ pub(super) fn rhs_with_time(
     mode: MomentumMode,
     time: Option<super::transient::TimeDerivative<'_>>,
     viscosity_gradients: &[[V; 3]],
+    convection_factors: &[V],
 ) -> Result<Vec<V>, Error> {
     Ok(parts(
         p,
@@ -84,6 +101,7 @@ pub(super) fn rhs_with_time(
         mode,
         time,
         Some(viscosity_gradients),
+        Some(convection_factors),
         &mut None,
     )?
     .0)
@@ -98,6 +116,7 @@ fn parts(
     mode: MomentumMode,
     time: Option<super::transient::TimeDerivative<'_>>,
     viscosity_gradients: Option<&[[V; 3]]>,
+    convection_factors: Option<&[V]>,
     a: &mut Option<crate::algebra::RealSparseAssembler>,
 ) -> Result<(Vec<V>, Vec<f64>), Error> {
     let n = u.len();
@@ -108,6 +127,11 @@ fn parts(
     };
     let gu = velocity_gradients(p, u)?;
     let vgu = viscosity_gradients.unwrap_or(&gu);
+    // Convection extrapolates the limited reconstruction ([`super::limiter`]).
+    let gc = match convection_factors {
+        Some(factors) => super::limiter::scaled(&gu, factors),
+        None => super::limiter::convection(p, u, &gu)?.gradients,
+    };
     // Without a pressure the right-hand side omits the pressure force (the coupled step adds
     // its own at the trial pressure).
     let pf = match pressure_fluctuation {
@@ -142,7 +166,7 @@ fn parts(
         // (BACKFLOW_INFLOW_VELOCITY): no implicit term and a zero advected value.
         let backflow =
             matches!(p.boundaries[i], FaceBoundary::PressureOutlet { .. }) && transported < 0.0;
-        let correction = sub(correction, advection_remainder(p, i, u, transported, &gu)?);
+        let correction = sub(correction, advection_remainder(p, i, u, transported, &gc)?);
         if let Some(other) = f.neighbor {
             let owner = diffusion + mass_flux.max(0.0);
             let neighbor = diffusion + (-mass_flux).max(0.0);

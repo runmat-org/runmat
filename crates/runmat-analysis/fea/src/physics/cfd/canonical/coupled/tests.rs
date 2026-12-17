@@ -5,9 +5,12 @@ use super::*;
 
 /// Momentum rows at (u, p) with the convecting flux re-frozen at the flux of (u, p) under the
 /// Rhie–Chow coefficients of `origin`: the residual the steady equations ask to vanish.
+/// The momentum rows at (u, p) with the face flux following them; the convection limiter
+/// factors stay the origin's, as the coupled step holds them (Picard in the limiter).
 fn following(p: &CanonicalFluidProblem<'_>, origin: &Frozen<'_>, u: &[V], pv: &[f64]) -> Vec<f64> {
     let q = face_flux(p, origin, u, pv).unwrap();
-    let refrozen = freeze(p, u, pv, &q, None).unwrap();
+    let refrozen =
+        freeze_with_factors(p, u, pv, &q, None, Some(&origin.convection_factors)).unwrap();
     let mut rows = residual(p, &refrozen, u, pv).unwrap();
     rows.truncate(3 * u.len());
     rows
