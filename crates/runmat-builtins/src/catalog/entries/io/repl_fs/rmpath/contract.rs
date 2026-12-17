@@ -65,13 +65,6 @@ error!(
     "rmpath: path is not a folder"
 );
 error!(
-    RMPATH_ERROR_NOT_ON_PATH,
-    "RM.RMPATH.NOT_ON_PATH",
-    "RunMat:rmpath:NotOnPath",
-    "A requested folder exists but is not on the active path.",
-    "rmpath: folder not on search path"
-);
-error!(
     RMPATH_ERROR_FOLDER_NOT_FOUND,
     "RM.RMPATH.FOLDER_NOT_FOUND",
     "RunMat:rmpath:FolderNotFound",
@@ -86,13 +79,12 @@ error!(
     "More than one output is requested.",
     "rmpath: too many output arguments"
 );
-const ERRORS: [BuiltinErrorDescriptor; 7] = [
+const ERRORS: [BuiltinErrorDescriptor; 6] = [
     RMPATH_ERROR_TOO_MANY_OUTPUTS,
     RMPATH_ERROR_ARGUMENT_TYPE,
     RMPATH_ERROR_TOO_FEW_ARGUMENTS,
     RMPATH_ERROR_CURRENT_FOLDER,
     RMPATH_ERROR_NOT_FOLDER,
-    RMPATH_ERROR_NOT_ON_PATH,
     RMPATH_ERROR_FOLDER_NOT_FOUND,
 ];
 pub const RMPATH_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {

@@ -57,14 +57,11 @@ fn distinguishes_existing_folders_that_are_not_on_the_path() {
     let _guard = PathGuard::new();
     let directory = tempdir().expect("directory");
     crate::builtins::common::path_state::set_path_string("").expect("test search path update");
-    let error = super::run(vec![Value::String(
+    super::run(vec![Value::String(
         directory.path().to_string_lossy().into_owned().into(),
     )])
-    .expect_err("not on path");
-    assert_eq!(
-        error.identifier(),
-        runmat_builtins::RMPATH_ERROR_NOT_ON_PATH.identifier
-    );
+    .expect("an existing directory outside the path only warns");
+    assert!(crate::builtins::common::path_state::current_path_entries().is_empty());
 }
 
 #[test]
