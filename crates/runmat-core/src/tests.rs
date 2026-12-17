@@ -14435,12 +14435,17 @@ fn try_catch_binding_uses_semantic_vm() {
 
     let nested = execute_text_request(
         &mut session,
-        "fail = @() error('Client:Nested', 'nested failure');\ntry\n  value = 1 + fail();\ncatch err\n  seen = err.identifier;\nend\nvalue = 7;",
+        "fail = @() error('Client:Nested', 'nested failure');\ntry\n  value = 1 + fail();\ncatch err\n  seen = err.identifier;\nend\ntry\n  fail();\ncatch err\n  direct = err.identifier;\nend\nvalue = 7;",
     )
     .expect("caller catches a failed function handle invocation");
     assert!(outcome_has_named_upsert(
         &nested,
         "seen",
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("MATLAB:maxlhs")),
+    ));
+    assert!(outcome_has_named_upsert(
+        &nested,
+        "direct",
         &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("Client:Nested")),
     ));
     assert!(outcome_has_named_upsert(
