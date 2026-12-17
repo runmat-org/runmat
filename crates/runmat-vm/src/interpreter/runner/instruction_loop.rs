@@ -1111,6 +1111,13 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         let dispatch_result = match dispatch_result {
             Ok(result) => result,
             Err(mut err) => {
+                if err.identifier() == Some("RunMat:UndefinedSemanticFunction") {
+                    let instruction = &bytecode.instructions[executed_pc];
+                    err=crate::interpreter::errors::mex("UndefinedSemanticFunction", &format!(
+                        "{}; caller={current_function_name} pc={executed_pc} op={instruction:?} root={:?} functions={:?}",
+                        err.message(),function_registry.static_root_binding().map(|b|b.function),
+                        function_registry.functions.keys().take(16).collect::<Vec<_>>()));
+                }
                 // Calls return their failure here too. Keep one owner for
                 // retiring operands and entering the enclosing catch.
                 if context.runtime.has_debugger_error_breakpoints() {

@@ -137,7 +137,6 @@ pub(super) async fn dispatch(
             .build());
         }
     }
-    let selected = bound.as_ref().map(|b| b.function);
     let result = handle_user_function_call(
         calls::UserCallContext {
             runtime: &context.runtime,
@@ -156,11 +155,7 @@ pub(super) async fn dispatch(
         arg_count,
         command_span,
     )
-    .await.inspect_err(|error| {
-        if error.identifier() == Some("RunMat:UndefinedSemanticFunction") {
-            eprintln!("unresolved edge {current_function_name} pc={pc:?} {instr:?} selected={selected:?} source={source_ref:?} root={:?} visible={:?}",function_registry.static_root_binding().map(|b|b.function),function_registry.functions.keys().collect::<Vec<_>>());
-        }
-    })?;
+    .await?;
     match publication {
         OutputPublication::Fixed(count) => {
             calls::publish_rooted_fixed_outputs(stack, result, count)?
