@@ -573,16 +573,25 @@ pub(in crate::session) async fn load_dynamic_function(
                                 runmat_vm::prepare_admitted_execution_metadata_for_class_batch(
                                     &selected_units, &owner.declaring_class,
                                 )?;
-                                if let Some(qualified)=static_call.as_deref(){
-                                    let missing=||runmat_runtime::dispatcher::undefined_builtin_error(qualified);
-                                    let registration=runmat_runtime::class_registry::registered_public_static_method(qualified)
-                                        .filter(|method|method.class==owner.declaring_class)
-                                        .ok_or_else(missing)?;
-                                    let method=runmat_runtime::class_registry::lookup_bound_method(&registration.class,&registration.method_name)
-                                        .and_then(|method|method.bound_function).ok_or_else(missing)?;
+                                if let Some(qualified) = static_call.as_deref() {
+                                    let unavailable = || build_runtime_error("Static method has no selected definition")
+                                        .with_identifier("RunMat:ClassMethodBindingInvalid").build();
+                                    let view = source_evaluator.selected_binding_view(&binding)?.ok_or_else(unavailable)?;
+                                    let lease = binding.authority.local_lease(binding.function).ok_or_else(unavailable)?;
+                                    let product = view.get_owned(runmat_hir::FunctionId(binding.function), lease)
+                                        .and_then(|body| body.selected_class_product.as_ref())
+                                        .filter(|product| product.class() == &owner.declaring_class)
+                                        .ok_or_else(unavailable)?;
+                                    let invocation = product.invocation_runtime_with_binding(selected_runtime.clone(), &view, &binding)?;
+                                    let (_, name) = qualified.rsplit_once('.').ok_or_else(unavailable)?;
+                                    let method = invocation.selected_object_class()
+                                        .and_then(|facts| facts.method_named(name))
+                                        .filter(|method| method.owner.is_static && matches!(method.access, runmat_types::MemberAccess::Public))
+                                        .ok_or_else(|| runmat_runtime::dispatcher::undefined_builtin_error(qualified))?;
+                                    let target = method.binding.clone().ok_or_else(unavailable)?;
                                     return runmat_runtime::user_functions::try_call_rooted_bound_function_with_environment_in_context(
-                                        &selected_runtime, method, args, requested_outputs, None
-                                    ).await.ok_or_else(missing)?;
+                                        &invocation, target, args, requested_outputs, None
+                                    ).await.ok_or_else(unavailable)?;
                                 }
                                 runmat_runtime::dispatcher::call_rooted_bound_constructor_sequence_in_context(
                                     &selected_runtime,
