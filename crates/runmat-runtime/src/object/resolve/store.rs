@@ -412,6 +412,8 @@ where
         Value::Struct(st) => {
             if let Some(oldv) = st.fields.get(field.as_str()) {
                 on_write(oldv, &rhs);
+            } else {
+                crate::builtins::structs::core::r#struct::validate_field_name(field.as_str())?;
             }
             let existing = st.fields.contains_key(field.as_str());
             crate::execution::structure::construct_struct_from_fields_in_optional_context(

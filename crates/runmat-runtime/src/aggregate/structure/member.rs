@@ -67,6 +67,9 @@ pub fn assign_member_sequence<OnWrite>(
 where
     OnWrite: FnMut(&Value, &Value),
 {
+    if array.column_owner(field.as_str()).is_none() {
+        crate::builtins::structs::core::r#struct::validate_field_name(field.as_str())?;
+    }
     if values.len() != array.len() {
         return Err(format!("structure-array field assignment requires exactly one value per destination element (expected {}, received {})",array.len(),values.len()).into());
     }
