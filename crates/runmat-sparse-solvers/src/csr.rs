@@ -20,7 +20,8 @@ const SPMV_ROWS_PER_TASK: usize = 1024;
 /// Stored entries below which a product runs on the caller: a fork-join over the pool costs
 /// more than the product.
 const SPMV_PARALLEL_ENTRIES: usize = 1 << 16;
-/// Stored entries per parallel product task, so a task outweighs its scheduling.
+/// Stored entries per parallel product task, so a task outweighs its scheduling (never fewer
+/// than [`SPMV_ROWS_PER_TASK`] rows).
 const SPMV_ENTRIES_PER_TASK: usize = 1 << 15;
 
 /// Owned CSR matrix.
@@ -214,7 +215,7 @@ impl<'a, T: Scalar> CsrRef<'a, T> {
             return None;
         }
         let per_row = entries.div_ceil(self.nrows).max(1);
-        Some((SPMV_ENTRIES_PER_TASK / per_row).max(64))
+        Some((SPMV_ENTRIES_PER_TASK / per_row).max(SPMV_ROWS_PER_TASK))
     }
 
     /// `y = A x`; rows are distributed over fixed tasks, each row summed sequentially, so the
