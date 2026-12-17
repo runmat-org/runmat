@@ -62,6 +62,10 @@ impl RuntimeTimingService for PlatformTimingService {
         runmat_time::duration_since_epoch()
     }
 
+    fn local_zone_label(&self) -> Option<String> {
+        self.calendar.as_ref()?.zone_name().map(str::to_owned)
+    }
+
     fn local_datetime_to_instant(
         &self,
         local: chrono::NaiveDateTime,

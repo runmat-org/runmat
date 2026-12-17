@@ -275,6 +275,18 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
         let serial = parse_datenum_text_borrowed(text, Some(&runtime)).unwrap();
         assert_eq!(serial, serial_for_date(year, month, 1));
     }
+    let iso = "yyyy-MM-dd'T'HH:mm:ssXXX";
+    let local = construct(Value::from("now"), "local", iso).unwrap();
+    let displayed = datetime_display_text(&local).unwrap().unwrap();
+    assert!(
+        displayed.starts_with("2023-11-15T03:43:") && displayed.ends_with("+05:30"),
+        "{displayed}"
+    );
+    let utc = construct(Value::from("2023-11-14 22:13:20"), "UTC", iso).unwrap();
+    assert_eq!(
+        datetime_display_text(&utc).unwrap().as_deref(),
+        Some("2023-11-14T22:13:20Z")
+    );
     assert!(
         current_naive_local(None).is_err(),
         "context-free embedding must not read ambient time"

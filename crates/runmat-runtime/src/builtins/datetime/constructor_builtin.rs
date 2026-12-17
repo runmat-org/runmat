@@ -85,7 +85,24 @@ pub(super) async fn datetime_builtin(
     ensure_datetime_class_registered();
     let mut work = zoned::ZonedWork::capture(runtime.as_ref())?;
     let view = args.view();
-    let (positional_end, options) = parse_trailing_options(view, &work)?;
+    let (positional_end, mut options) = parse_trailing_options(view, &work)?;
+    if options
+        .time_zone
+        .as_deref()
+        .is_some_and(|label| label.eq_ignore_ascii_case("local"))
+    {
+        let runtime = runtime
+            .as_ref()
+            .ok_or_else(|| datetime_error("datetime: local time requires a runtime context"))?;
+        let label = runtime
+            .service_ports()
+            .timing()?
+            .local_zone_label()
+            .ok_or_else(|| {
+                datetime_argument_error("datetime: local time-zone rules are unavailable")
+            })?;
+        options.time_zone = Some(zoned::OptionText::Decoded(label.into()));
+    }
     let positional_inputs = view.range(..positional_end)?;
     // A zoned input keeps its instants: datetime(t) copies it, a TimeZone
     // displays the same instants in another zone, and an empty TimeZone keeps
