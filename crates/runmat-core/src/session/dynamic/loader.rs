@@ -105,6 +105,39 @@ pub(in crate::session) async fn load_dynamic_function(
             .instrument(resolve_span)
             .await
     };
+    // Resolve package functions first. On a miss, select the class file
+    // using the same search roots. Admit it without invoking its constructor.
+    let mut static_call = None;
+    let mut name = name;
+    let path_result = if matches!(path_result, Ok(None))
+        && phase == runmat_runtime::user_functions::DynamicFunctionLoadPhase::AfterSemantic
+    {
+        if let Some((class, _)) = name.rsplit_once('.') {
+            use runmat_runtime::builtins::common::path_search::{
+                find_class_file_with_origin, CLASS_M_FILE_EXTENSIONS,
+            };
+            let candidate = runtime
+                .scope(async {
+                    find_class_file_with_origin(
+                        class,
+                        CLASS_M_FILE_EXTENSIONS,
+                        "classdef",
+                        "function resolution",
+                    )
+                    .await
+                })
+                .await;
+            if matches!(candidate, Ok(Some(_))) {
+                let class_name = class.to_owned();
+                static_call = Some(std::mem::replace(&mut name, class_name));
+            }
+            candidate
+        } else {
+            path_result
+        }
+    } else {
+        path_result
+    };
     let selected = match path_result {
         Ok(Some(selected)) => selected,
         Ok(None) => return ControlFlow::Continue(args),
@@ -540,6 +573,17 @@ pub(in crate::session) async fn load_dynamic_function(
                                 runmat_vm::prepare_admitted_execution_metadata_for_class_batch(
                                     &selected_units, &owner.declaring_class,
                                 )?;
+                                if let Some(qualified)=static_call.as_deref(){
+                                    let missing=||runmat_runtime::dispatcher::undefined_builtin_error(qualified);
+                                    let registration=runmat_runtime::class_registry::registered_public_static_method(qualified)
+                                        .filter(|method|method.class==owner.declaring_class)
+                                        .ok_or_else(missing)?;
+                                    let method=runmat_runtime::class_registry::lookup_bound_method(&registration.class,&registration.method_name)
+                                        .and_then(|method|method.bound_function).ok_or_else(missing)?;
+                                    return runmat_runtime::user_functions::try_call_rooted_bound_function_with_environment_in_context(
+                                        &selected_runtime, method, args, requested_outputs, None
+                                    ).await.ok_or_else(missing)?;
+                                }
                                 runmat_runtime::dispatcher::call_rooted_bound_constructor_sequence_in_context(
                                     &selected_runtime,
                                     owner,
@@ -548,6 +592,8 @@ pub(in crate::session) async fn load_dynamic_function(
                                     requested_outputs,
                                 )
                                 .await
+                            } else if let Some(qualified)=static_call.as_deref(){
+                                Err(runmat_runtime::dispatcher::undefined_builtin_error(qualified))
                             } else {
                                 runmat_runtime::user_functions::try_call_rooted_bound_function_with_environment_in_context(
                                     &selected_runtime,
