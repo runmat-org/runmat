@@ -11,8 +11,11 @@ use runmat_types::{CallInference, CallRequest};
 pub use isfile::*;
 pub use isfolder::*;
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
-    &[&ISFILE_CATALOG_ENTRY, &ISFOLDER_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &ISFILE_CATALOG_ENTRY,
+    &ISFOLDER_CATALOG_ENTRY,
+    &ISDIR_CATALOG_ENTRY,
+];
 
 pub(super) fn infer(
     rule: PathPredicateInferenceRule,

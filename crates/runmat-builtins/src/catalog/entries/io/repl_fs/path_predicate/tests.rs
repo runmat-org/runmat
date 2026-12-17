@@ -27,7 +27,11 @@ fn entries_are_identity_local_and_use_typed_rules() {
 
 #[test]
 fn inference_preserves_container_shape() {
-    for entry in [&ISFILE_CATALOG_ENTRY, &ISFOLDER_CATALOG_ENTRY] {
+    for entry in [
+        &ISFILE_CATALOG_ENTRY,
+        &ISFOLDER_CATALOG_ENTRY,
+        &ISDIR_CATALOG_ENTRY,
+    ] {
         let request = CallRequest {
             arguments: vec![ValueFact::proven(
                 ValueKindFact::String,
@@ -50,7 +54,11 @@ fn inference_preserves_container_shape() {
 
 #[test]
 fn unknown_container_shape_is_not_proven_scalar_and_character_pages_reject() {
-    for entry in [&ISFILE_CATALOG_ENTRY, &ISFOLDER_CATALOG_ENTRY] {
+    for entry in [
+        &ISFILE_CATALOG_ENTRY,
+        &ISFOLDER_CATALOG_ENTRY,
+        &ISDIR_CATALOG_ENTRY,
+    ] {
         let request = CallRequest {
             arguments: vec![ValueFact::unknown(
                 runmat_types::DynamicReason::RuntimeValue,
