@@ -160,6 +160,42 @@ pub(super) fn text_set(
     }
 }
 
+/// Cell text sets compare complete character vectors and return cells unless
+/// one input is a string array. Preserve the indices from the string operation.
+pub(super) fn cell_text_set<T>(
+    a: Value,
+    b: Value,
+    not_text: impl Fn() -> crate::RuntimeError,
+    internal: fn(String) -> crate::RuntimeError,
+    evaluate: impl FnOnce(StringArray, StringArray) -> crate::BuiltinResult<(Value, T)>,
+) -> crate::BuiltinResult<(Value, T)> {
+    let cells = !matches!(a, Value::String(_) | Value::StringArray(_))
+        && !matches!(b, Value::String(_) | Value::StringArray(_));
+    let a = text_set(a, &not_text, internal)?;
+    let b = text_set(b, not_text, internal)?;
+    let row = super::set_policy::ElementOrientation::BothRow.row(a.shape(), b.shape());
+    let (values, indices) = evaluate(a, b)?;
+    let values = super::set_policy::orient(values, row, internal)?;
+    if !cells {
+        return Ok((values, indices));
+    }
+    let Value::StringArray(strings) = values else {
+        return Err(internal("expected text output".into()));
+    };
+    let values = strings
+        .data()
+        .iter()
+        .map(|element| {
+            let text = element
+                .as_str()
+                .ok_or_else(|| internal("missing character vector".into()))?;
+            Ok(Value::CharArray(runmat_value::CharArray::new_row(text)))
+        })
+        .collect::<crate::BuiltinResult<Vec<_>>>()?;
+    let cells = CellArray::from_column_major(values, strings.shape().to_vec()).map_err(internal)?;
+    Ok((Value::Cell(cells), indices))
+}
+
 #[cfg(test)]
 mod owning_upload_tests {
     use super::*;

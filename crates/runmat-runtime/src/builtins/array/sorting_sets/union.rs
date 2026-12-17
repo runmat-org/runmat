@@ -287,22 +287,17 @@ async fn union_gpu_mixed(
     }
 }
 
-fn union_cell_text(
-    a: Value,
-    b: Value,
-    opts: &UnionOptions,
-) -> crate::BuiltinResult<UnionEvaluation> {
-    if opts.rows {
-        return Err(union_error_with(
-            &UNION_ERROR_INVALID_ARGUMENT,
-            "union: rows does not support cell inputs",
-        ));
-    }
-    let cells = !matches!(a, Value::String(_) | Value::StringArray(_))
-        && !matches!(b, Value::String(_) | Value::StringArray(_));
-    let convert = |v| {
-        super::support::text_set(
-            v,
+fn union_host(a: Value, b: Value, opts: &UnionOptions) -> crate::BuiltinResult<UnionEvaluation> {
+    if matches!(a, Value::Cell(_)) || matches!(b, Value::Cell(_)) {
+        if opts.rows {
+            return Err(union_error_with(
+                &UNION_ERROR_INVALID_ARGUMENT,
+                "union: rows does not support cell inputs",
+            ));
+        }
+        let (values, (ia, ib)) = super::support::cell_text_set(
+            a,
+            b,
             || {
                 union_error_with(
                     &UNION_ERROR_UNSUPPORTED_INPUT_TYPE,
@@ -310,38 +305,12 @@ fn union_cell_text(
                 )
             },
             union_internal_error,
-        )
-    };
-    let a = convert(a)?;
-    let b = convert(b)?;
-    let row = super::set_policy::ElementOrientation::BothRow.row(a.shape(), b.shape());
-    let mut result = union_string_elements(a, b, opts)?;
-    result.values = super::set_policy::orient(result.values, row, union_internal_error)?;
-    if cells {
-        let Value::StringArray(strings) = &result.values else {
-            return Err(union_internal_error("union: expected text output"));
-        };
-        let values = strings
-            .data()
-            .iter()
-            .map(|element| {
-                let text = element
-                    .as_str()
-                    .ok_or_else(|| union_internal_error("union: missing character vector"))?;
-                Ok(Value::CharArray(CharArray::new_row(text)))
-            })
-            .collect::<crate::BuiltinResult<Vec<_>>>()?;
-        result.values = Value::Cell(
-            runmat_value::CellArray::from_column_major(values, strings.shape().to_vec())
-                .map_err(union_internal_error)?,
-        );
-    }
-    Ok(result)
-}
-
-fn union_host(a: Value, b: Value, opts: &UnionOptions) -> crate::BuiltinResult<UnionEvaluation> {
-    if matches!(a, Value::Cell(_)) || matches!(b, Value::Cell(_)) {
-        return union_cell_text(a, b, opts);
+            |a, b| {
+                let result = union_string_elements(a, b, opts)?;
+                Ok((result.values, (result.ia, result.ib)))
+            },
+        )?;
+        return Ok(UnionEvaluation { values, ia, ib });
     }
     let row_output =
         !opts.rows && super::set_policy::ElementOrientation::BothRow.values_row(&a, &b);
