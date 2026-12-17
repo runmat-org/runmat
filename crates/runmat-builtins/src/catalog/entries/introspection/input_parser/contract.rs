@@ -22,36 +22,36 @@ const ADD_PARAMETER_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescripto
     description: "Updated inputParser handle object.",
 }];
 
-const ADD_PARAMETER_INPUTS: [BuiltinParamDescriptor; 4] = [
-    BuiltinParamDescriptor {
-        name: "p",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "inputParser handle object.",
-    },
-    BuiltinParamDescriptor {
-        name: "name",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Parameter name.",
-    },
-    BuiltinParamDescriptor {
-        name: "default",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Default value for the parameter.",
-    },
-    BuiltinParamDescriptor {
-        name: "validationFcn",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Optional,
-        default: None,
-        description: "Function handle that accepts a supplied parameter value.",
-    },
-];
+const PARSER_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "p",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "inputParser handle object.",
+};
+const NAME_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "name",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Parameter name.",
+};
+const DEFAULT_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "default",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Default value for the parameter.",
+};
+const VALIDATOR_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "validationFcn",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Optional,
+    default: None,
+    description: "Function handle that accepts a supplied parameter value.",
+};
+const ADD_PARAMETER_INPUTS: [BuiltinParamDescriptor; 4] =
+    [PARSER_INPUT, NAME_INPUT, DEFAULT_INPUT, VALIDATOR_INPUT];
 
 const ADD_PARAMETER_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "p = addParameter(p, name, default, [validationFcn])",
@@ -61,11 +61,7 @@ const ADD_PARAMETER_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignat
 
 const REQUIRED_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "addRequired(p, name, [validationFcn])",
-    inputs: &[
-        ADD_PARAMETER_INPUTS[0],
-        ADD_PARAMETER_INPUTS[1],
-        ADD_PARAMETER_INPUTS[3],
-    ],
+    inputs: &[PARSER_INPUT, NAME_INPUT, VALIDATOR_INPUT],
     outputs: &ADD_PARAMETER_OUTPUT,
 }];
 
