@@ -135,6 +135,11 @@ pub(super) fn selected_dynamic_source_identity(
                             == Some(source)
                     })
                     .collect::<Vec<_>>();
+                if matches.is_empty() {
+                    return inherited_registry
+                        .selected_lexical_identity_in(runtime, source)
+                        .ok_or("lexical caller has no unique selected source record");
+                }
                 let [record] = matches.as_slice() else {
                     return Err("lexical caller has no unique selected source record");
                 };

@@ -209,6 +209,38 @@ impl FunctionRegistry {
         }
     }
 
+    /// An eval product binds its own one-file map. A helper called from it
+    /// may still execute from the enclosing selected program. Recover the
+    /// lexical identity only from a live, unanimously issued body reference.
+    pub fn selected_lexical_identity_in(
+        &self,
+        runtime: &runmat_runtime::context::RuntimeContext,
+        source: runmat_types::SourceId,
+    ) -> Option<(String, String)> {
+        for body in self.selected_execution_bodies() {
+            let Some(reference) = body.source_id.and_then(super::BytecodeSourceRef::runtime) else {
+                continue;
+            };
+            if reference.resolve_in(runtime) != Some(source) {
+                continue;
+            }
+            let owner = body.selected_source_owner.as_ref()?;
+            if !owner.is_issued_in(runtime)
+                || !self.selected_source_issuance_agrees_in(runtime, source, owner)
+            {
+                return None;
+            }
+            let ordinal = owner.source_ordinal_for(reference)?;
+            let record = owner
+                .portable_map()
+                .entries
+                .iter()
+                .find(|entry| entry.source_id == ordinal)?;
+            return Some((record.owner_identity.clone(), record.relative_path.clone()));
+        }
+        None
+    }
+
     /// Check every selected body referring to this issued source, including
     /// bodies retained by an immutable static execution overlay.
     pub fn selected_source_issuance_agrees_in(
