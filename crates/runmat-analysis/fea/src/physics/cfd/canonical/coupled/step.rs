@@ -436,7 +436,24 @@ pub(in super::super) fn solve_with_time(
         let (worst_relative, description) = recovery::describe_worst_cell(p, &residual);
         let first = *first_worst.get_or_insert(worst_relative);
         worst = format!("{description}; it was {first:e} at the first evaluated step");
-        if residual.accepted(tolerance) {
+        // The k and ω equations are solved segregated after each flow step; the step is
+        // accepted when the flow and both turbulence residuals meet the tolerance together.
+        let flow_accepted = residual.accepted(tolerance);
+        let flow_worst = last.iter().copied().fold(0.0f64, f64::max);
+        let turbulence = p.advance_turbulence(&u, &q, flow_accepted, flow_worst)?;
+        if let Some(t) = turbulence {
+            linear_iterations += t.linear_iterations as u64;
+            tracing::info!(
+                iteration,
+                k_residual = t.residual_relative[0],
+                omega_residual = t.residual_relative[1],
+                y_plus_minimum = t.y_plus_range[0],
+                y_plus_maximum = t.y_plus_range[1],
+                maximum_viscosity_ratio = t.maximum_viscosity_ratio,
+                "fluid turbulence step"
+            );
+        }
+        if flow_accepted && turbulence.is_none_or(|t| t.converged) {
             let pressure_pa = pressure_values
                 .iter()
                 .zip(p.pressure_reference_pa.canonical_values())
@@ -460,7 +477,13 @@ pub(in super::super) fn solve_with_time(
                 outer_iterations: iteration,
                 linear_iterations,
                 residual,
+                turbulence: p.turbulence_fields(turbulence),
             });
+        }
+        // While the flow sits at its tolerance and only k and ω still move, the flow measures
+        // carry no progress signal: stagnation is judged on the flow alone.
+        if flow_accepted {
+            continue;
         }
         match stagnation.record(iteration, &measures, step.report.relative_residual, eta) {
             Verdict::Continue => {}

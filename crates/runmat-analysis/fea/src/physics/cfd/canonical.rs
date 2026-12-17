@@ -35,6 +35,8 @@ mod resources;
 #[cfg(test)]
 mod tests;
 mod transient;
+mod turbulence;
+pub use turbulence::CanonicalTurbulenceFields;
 mod velocity_gradient;
 
 use crate::topology::{AnalysisProjection, FiniteVolumeTopology};
@@ -179,6 +181,9 @@ pub struct CanonicalFluidResult {
     pub outer_iterations: usize,
     pub linear_iterations: u64,
     pub residual: CanonicalFluidResidual,
+    /// k, ω and the eddy viscosity of a turbulent solve; `None` for laminar flow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turbulence: Option<CanonicalTurbulenceFields>,
 }
 
 #[derive(Debug, Error)]
@@ -244,6 +249,8 @@ pub struct CanonicalFluidProblem<'a> {
     /// velocities (which the shared plan does not carry).
     numerical_input_identity: Digest,
     plan: std::sync::Arc<CanonicalFluidPlan>,
+    /// The k–ω SST closure and its iterate; `None` for laminar flow.
+    turbulence: Option<turbulence::Closure>,
 }
 
 impl std::ops::Deref for CanonicalFluidProblem<'_> {
@@ -292,6 +299,8 @@ pub struct CanonicalFluidInput<'a> {
     pub signals: &'a [PhysicalSignal],
     pub excitations: &'a [ExcitationAction],
     pub policy: CanonicalFluidPolicy,
+    /// Reynolds-averaged turbulence closure of a steady solve; `None` is laminar flow.
+    pub turbulence: Option<runmat_analysis_core::FluidTurbulence>,
 }
 
 impl<'a> CanonicalFluidProblem<'a> {
@@ -331,13 +340,15 @@ impl<'a> CanonicalFluidProblem<'a> {
                 density: plan.density,
                 sample: sample_point,
             })?;
-            return Ok(Self {
+            let problem = Self {
                 source: input.source,
                 topology: input.topology,
                 boundaries,
                 numerical_input_identity: plan.numerical_input_identity,
                 plan,
-            });
+                turbulence: None,
+            };
+            return problem.with_turbulence(input.turbulence);
         }
         let problem = Self::derive_at(input, sample)?;
         plans.insert(key, problem.plan.clone());
@@ -369,6 +380,7 @@ impl<'a> CanonicalFluidProblem<'a> {
             signals,
             excitations,
             policy,
+            turbulence,
         } = input;
         let mut items = constraints
             .len()
@@ -579,13 +591,56 @@ impl<'a> CanonicalFluidProblem<'a> {
             momentum_jacobian,
             operator_pattern: linear::cell_operator_pattern(topology)?,
         });
-        Ok(Self {
+        Self {
             source,
             topology,
             boundaries,
             numerical_input_identity: plan.numerical_input_identity,
             plan,
-        })
+            turbulence: None,
+        }
+        .with_turbulence(turbulence)
+    }
+
+    /// Prepares the turbulence closure: the wall distance, wall faces and inlet values. The
+    /// closure is solved inside the steady iteration, so a timed problem refuses it.
+    fn with_turbulence(
+        mut self,
+        settings: Option<runmat_analysis_core::FluidTurbulence>,
+    ) -> Result<Self, CanonicalFluidError> {
+        let Some(settings) = settings else {
+            return Ok(self);
+        };
+        if self.sample != crate::excitation::ProjectionSample::Static {
+            return Err(CanonicalFluidError::Unsupported(
+                "turbulent flow is solved by the steady solve",
+            ));
+        }
+        if self.rheology.is_some() || self.porous.iter().any(Option::is_some) {
+            return Err(CanonicalFluidError::Unsupported(
+                "turbulent flow with a generalized-Newtonian or porous fluid",
+            ));
+        }
+        self.numerical_input_identity = identity(
+            "fea-fluid-turbulent-input/v1",
+            &(self.numerical_input_identity, settings),
+        )?;
+        let bytes = turbulence::Closure::resident_bytes_for(self.topology).ok_or(
+            CanonicalFluidError::Resource("turbulence closure byte count"),
+        )?;
+        if self
+            .plan
+            .reservation
+            .resident_bytes_upper_bound
+            .saturating_add(bytes)
+            > self.policy.resident_byte_budget()
+        {
+            return Err(CanonicalFluidError::Resource(
+                "turbulence closure exceeds the resident budget",
+            ));
+        }
+        self.turbulence = Some(turbulence::Closure::prepare(&self, settings)?);
+        Ok(self)
     }
 
     /// Borrowed original metadata for exact shared result codec profiling.
@@ -593,8 +648,18 @@ impl<'a> CanonicalFluidProblem<'a> {
         self.boundary_balance_plan.authorities(&self.boundaries)
     }
 
+    /// The plan's reservation plus, for a turbulent problem, the closure's resident bytes.
     pub fn reservation(&self) -> CanonicalFluidReservation {
-        self.reservation
+        let mut reservation = self.plan.reservation;
+        if let Some(closure) = &self.turbulence {
+            let bytes = closure.resident_bytes();
+            reservation.resident_bytes_upper_bound =
+                reservation.resident_bytes_upper_bound.saturating_add(bytes);
+            reservation.verification_resident_bytes_upper_bound = reservation
+                .verification_resident_bytes_upper_bound
+                .saturating_add(bytes);
+        }
+        reservation
     }
 
     /// Source-bound pressure reference of every cell, Pa.

@@ -329,7 +329,7 @@ pub(super) fn assemble(
             } else {
                 viscosity_gradients[f.owner]
             };
-            face_viscosity(p, &g)
+            face_viscosity(p, i, &g)
         };
         let area = f.owner_area_vector_m2;
         // Face gradient = Σ λ · (cell gradient), λ = w and 1 − w on an interior face.

@@ -126,7 +126,11 @@ pub(super) fn solve_with_time(
         let (worst_relative, description) = recovery::describe_worst_cell(p, &residual);
         let first = *first_worst.get_or_insert(worst_relative);
         worst = format!("{description}; it was {first:e} at the first evaluated step");
-        if residual.accepted(p.policy.physical_relative_tolerance) {
+        // Each relaxed SIMPLE step is itself a fixed-point step, so k and ω are swept after
+        // every one (a zero flow residual asks for the update).
+        let flow_accepted = residual.accepted(p.policy.physical_relative_tolerance);
+        let turbulence = p.advance_turbulence(&u, &q, flow_accepted, 0.0)?;
+        if flow_accepted && turbulence.is_none_or(|t| t.converged) {
             let pressure_pa = pressure_fluctuation
                 .iter()
                 .zip(p.pressure_reference_pa.canonical_values())
@@ -167,6 +171,7 @@ pub(super) fn solve_with_time(
                 outer_iterations: iteration,
                 linear_iterations,
                 residual,
+                turbulence: p.turbulence_fields(turbulence),
             });
         }
     }

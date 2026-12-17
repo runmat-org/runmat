@@ -163,7 +163,7 @@ pub(super) fn symmetry_traction(
     let f = &p.topology.faces[i];
     let (alpha, _, _) = face_geometry(p, f)?;
     let normal = scale(f.owner_area_vector_m2, 1.0 / f.area_m2.canonical_value());
-    let coefficient = 2.0 * face_viscosity(p, owner_gradient) * alpha;
+    let coefficient = 2.0 * face_viscosity(p, i, owner_gradient) * alpha;
     let traction = scale(normal, -coefficient * dot(owner_velocity, normal));
     if !coefficient.is_finite() || traction.iter().any(|x| !x.is_finite()) {
         return Err(Error::Invalid("symmetry face traction"));
@@ -185,11 +185,13 @@ pub(super) fn shear_rate(gradient: &[V; 3]) -> f64 {
 
 /// Viscosity at a face or cell: the Newtonian constant, or the generalized-Newtonian law at
 /// the local shear rate (lagged on the current velocity in the outer iteration).
-pub(super) fn face_viscosity(p: &CanonicalFluidProblem<'_>, gradient: &[V; 3]) -> f64 {
-    match p.rheology {
+/// A turbulent solve adds the face's eddy viscosity (on a wall face, the wall law's).
+pub(super) fn face_viscosity(p: &CanonicalFluidProblem<'_>, face: usize, gradient: &[V; 3]) -> f64 {
+    let molecular = match p.rheology {
         None => p.viscosity,
         Some(law) => law.viscosity(shear_rate(gradient)),
-    }
+    };
+    molecular + p.eddy_viscosity(face)
 }
 
 /// Single face-physics authority (Newtonian or generalized-Newtonian stress) shared by
@@ -222,9 +224,9 @@ pub(super) fn viscous_parts_with(
     let grad = face_gradient(gu);
     let normal_diffusion = !matches!(p.boundaries[i], FaceBoundary::PressureOutlet { .. });
     let viscosity = if std::ptr::eq(gu, viscosity_gu) {
-        face_viscosity(p, &grad)
+        face_viscosity(p, i, &grad)
     } else {
-        face_viscosity(p, &face_gradient(viscosity_gu))
+        face_viscosity(p, i, &face_gradient(viscosity_gu))
     };
     if !viscosity.is_finite() || viscosity <= 0.0 {
         return Err(Error::Invalid("nonpositive or nonfinite face viscosity"));

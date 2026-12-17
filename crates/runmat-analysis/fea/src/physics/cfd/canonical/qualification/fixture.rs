@@ -21,6 +21,8 @@ pub struct Fixture {
     pub policy: CanonicalFluidPolicy,
     pub reference: ReferenceCase,
     pub rotated: bool,
+    /// Turbulence closure of the solve; `None` is laminar.
+    pub turbulence: Option<FluidTurbulence>,
 }
 impl Fixture {
     pub fn input(&self) -> CanonicalFluidInput<'_> {
@@ -33,6 +35,7 @@ impl Fixture {
             signals: &self.signals,
             excitations: &self.actions,
             policy: self.policy,
+            turbulence: self.turbulence,
         }
     }
 }
@@ -189,5 +192,6 @@ pub fn case_mapped(
         policy: policy(),
         reference,
         rotated,
+        turbulence: None,
     }
 }

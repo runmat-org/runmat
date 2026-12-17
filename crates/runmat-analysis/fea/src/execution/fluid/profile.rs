@@ -142,9 +142,37 @@ struct OriginalProfile<I> {
     outer_iterations: usize,
     linear_iterations: u64,
     residual: ResidualProfile<I>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turbulence: Option<TurbulenceProfile>,
+}
+/// Shape of [`crate::physics::cfd::canonical::CanonicalTurbulenceFields`].
+#[derive(Serialize)]
+struct TurbulenceProfile {
+    kinetic_energy_m2_per_s2: Repeated<f64>,
+    specific_dissipation_per_s: Repeated<f64>,
+    eddy_viscosity_pa_s: Repeated<f64>,
+    wall_distance_m: Repeated<f64>,
+    wall_y_plus_range: [f64; 2],
+    residual_relative: [f64; 2],
 }
 fn original_profile<I>(cells: usize, faces: usize, authorities: I) -> OriginalProfile<I> {
+    original_profile_with(cells, faces, authorities, false)
+}
+fn original_profile_with<I>(
+    cells: usize,
+    faces: usize,
+    authorities: I,
+    turbulent: bool,
+) -> OriginalProfile<I> {
     OriginalProfile {
+        turbulence: turbulent.then(|| TurbulenceProfile {
+            kinetic_energy_m2_per_s2: scalar(cells),
+            specific_dissipation_per_s: scalar(cells),
+            eddy_viscosity_pa_s: scalar(cells),
+            wall_distance_m: scalar(cells),
+            wall_y_plus_range: [0.0; 2],
+            residual_relative: [0.0; 2],
+        }),
         numerical_input_identity: Digest::from_bytes([0; 32]),
         authored_authority_identity: Digest::from_bytes([0; 32]),
         velocity_m_per_s: runmat_types::physical::Quantity::<
@@ -413,10 +441,11 @@ impl FluidSteadyWorkload {
             let data = source_data(self, source, reservation, identity, shape)?;
             return profile_serialized_shape(&FluidResultWire { data }, LIMITS).map_err(invalid);
         }
-        let original = original_profile(
+        let original = original_profile_with(
             source.topology.cells.len(),
             source.topology.faces.len(),
             problem.boundary_balance_authorities(),
+            self.turbulence().is_some(),
         );
         if self.coupling() == super::workload::FluidCoupling::FluidStructure {
             let coupled = source.fluid_structure(self, mesh)?;
@@ -613,6 +642,7 @@ mod tests {
                     continuity_relative: f64::MAX,
                     flux_constitutive_relative: -f64::MAX,
                 },
+                turbulence: None,
             };
             // The projection must have exactly the shape of a real result.
             assert_eq!(
