@@ -72,14 +72,19 @@ pub(super) async fn dispatch(
                     &rhs,
                 )?
             };
-            if delete
-                && (matches!(
-                    base,
-                    Value::CharArray(_) | Value::StringArray(_) | Value::String(_)
-                ) || (indices.len() > 1 && matches!(base, Value::Cell(_))))
+            if matches!(
+                base,
+                Value::CharArray(_)
+                    | Value::StringArray(_)
+                    | Value::String(_)
+                    | Value::Bool(_)
+                    | Value::LogicalArray(_)
+            ) || (delete && indices.len() > 1 && matches!(base, Value::Cell(_)))
             {
-                // Text and subscripted cell deletion use the runtime's one
-                // null-assignment owner.
+                use runmat_runtime::indexing::plan::{
+                    build_assignment_plan_in_context, build_index_plan_in_context,
+                };
+                use runmat_types::PlaceMutationKind;
                 let shape = index_value::shape_borrowed(&base)
                     .map(|shape| shape.as_slice().to_vec())
                     .unwrap_or_else(|| vec![1, 1]);
@@ -88,55 +93,24 @@ pub(super) async fn dispatch(
                     indices.len(),
                     |ordinal| Ok(SliceSelector::Scalar(indices[ordinal])),
                 )?;
-                let plan = runmat_runtime::indexing::plan::build_index_plan_in_context(
-                    runtime,
-                    &selectors,
-                    indices.len(),
-                    &shape,
-                )?;
-                stack.try_push(
-                    index_value::mutate_with_plan(
-                        Some(runtime),
-                        base,
-                        &plan,
-                        rhs,
-                        runmat_types::PlaceMutationKind::Delete,
+                let (plan, kind) = if delete {
+                    (
+                        build_index_plan_in_context(runtime, &selectors, indices.len(), &shape)?,
+                        PlaceMutationKind::Delete,
                     )
-                    .await?,
-                )?;
-                return Ok(true);
-            }
-            if !delete
-                && matches!(
-                    base,
-                    Value::CharArray(_) | Value::String(_) | Value::StringArray(_)
-                )
-            {
-                // Character and string assignment grow through the
-                // runtime's indexed-mutation owner.
-                let shape = index_value::shape_borrowed(&base)
-                    .map(|shape| shape.as_slice().to_vec())
-                    .unwrap_or_else(|| vec![1, 1]);
-                let selectors = runmat_runtime::context::host_allocation::initialize_host_array(
-                    Some(runtime),
-                    indices.len(),
-                    |ordinal| Ok(SliceSelector::Scalar(indices[ordinal])),
-                )?;
-                let plan = runmat_runtime::indexing::plan::build_assignment_plan_in_context(
-                    runtime,
-                    &selectors,
-                    indices.len(),
-                    &shape,
-                )?;
-                stack.try_push(
-                    index_value::mutate_with_plan(
-                        Some(runtime),
-                        base,
-                        &plan,
-                        rhs,
-                        runmat_types::PlaceMutationKind::IndexedAssign,
+                } else {
+                    (
+                        build_assignment_plan_in_context(
+                            runtime,
+                            &selectors,
+                            indices.len(),
+                            &shape,
+                        )?,
+                        PlaceMutationKind::IndexedAssign,
                     )
-                    .await?,
+                };
+                stack.try_push(
+                    index_value::mutate_with_plan(Some(runtime), base, &plan, rhs, kind).await?,
                 )?;
                 return Ok(true);
             }

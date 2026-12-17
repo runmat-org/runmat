@@ -188,7 +188,7 @@ fn logical_mask_assignment_lowers_to_store_slice() {
 
 #[test]
 fn numeric_scalar_base_store_slice_preserves_growth_alias_and_empty_selection() {
-    let source = "a=1; old=a; k=[1 3]; a(k)=[4 7]; empty=[]; a(empty)=9; ok=isequal(size(a),[1 3]) && isequal(a,[4 0 7]) && old==1;";
+    let source = "a=1; old=a; k=[1 3]; a(k)=[4 7]; empty=[]; a(empty)=9; lg=[true false]; saved=lg; lg(5)=true; assert(islogical(lg) && isequal(lg,[true false false false true]) && isequal(saved,[true false])); lg(2)=[]; assert(isequal(lg,[true false false true])); ok=isequal(size(a),[1 3]) && isequal(a,[4 0 7]) && old==1;";
     let bytecode = compile_source(source).expect("compile scalar-base slice store");
     assert!(bytecode
         .instructions
