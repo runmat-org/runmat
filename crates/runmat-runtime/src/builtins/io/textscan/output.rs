@@ -46,7 +46,7 @@ async fn collect_output(
     Ok(out)
 }
 
-async fn column_to_value(
+pub(super) async fn column_to_value(
     column: ColumnData,
     cooperation: &mut TextscanCooperation,
 ) -> BuiltinResult<Value> {
@@ -55,7 +55,7 @@ async fn column_to_value(
             let rows = values.len();
             tensor_from_numeric_scalars(dtype, values, vec![rows, 1], cooperation).await
         }
-        ColumnData::Text(values) => cell_string_column(values, cooperation).await,
+        ColumnData::Text(values) => cell_string_column(values, cooperation, false).await,
     }
 }
 
@@ -127,14 +127,23 @@ async fn tensor_from_numeric_scalars(
         .map_err(|err| textscan_error_with(&TEXTSCAN_ERROR_PARSE, format!("textscan: {err}")))
 }
 
-async fn cell_string_column(
+pub(super) async fn cell_string_column(
     values: Vec<String>,
     cooperation: &mut TextscanCooperation,
+    as_char: bool,
 ) -> BuiltinResult<Value> {
     let rows = values.len();
     let mut cells = Vec::with_capacity(rows);
     for value in values {
-        cells.push(Value::string(value));
+        cells.push(if as_char {
+            let cols = value.encode_utf16().count();
+            Value::CharArray(
+                runmat_value::CharArray::from_unicode_scalars(value.chars().collect(), 1, cols)
+                    .map_err(|e| textscan_error_with(&TEXTSCAN_ERROR_PARSE, e.to_string()))?,
+            )
+        } else {
+            Value::string(value)
+        });
         if cells.len() % 4096 == 0 {
             cooperation.completed(4096).await?;
         }
