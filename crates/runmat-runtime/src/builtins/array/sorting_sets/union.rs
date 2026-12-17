@@ -287,7 +287,62 @@ async fn union_gpu_mixed(
     }
 }
 
+fn union_cell_text(
+    a: Value,
+    b: Value,
+    opts: &UnionOptions,
+) -> crate::BuiltinResult<UnionEvaluation> {
+    if opts.rows {
+        return Err(union_error_with(
+            &UNION_ERROR_INVALID_ARGUMENT,
+            "union: rows does not support cell inputs",
+        ));
+    }
+    let cells = !matches!(a, Value::String(_) | Value::StringArray(_))
+        && !matches!(b, Value::String(_) | Value::StringArray(_));
+    let convert = |v| {
+        super::support::text_set(
+            v,
+            || {
+                union_error_with(
+                    &UNION_ERROR_UNSUPPORTED_INPUT_TYPE,
+                    "union: expected character vectors or strings",
+                )
+            },
+            union_internal_error,
+        )
+    };
+    let a = convert(a)?;
+    let b = convert(b)?;
+    let row = super::set_policy::ElementOrientation::BothRow.row(a.shape(), b.shape());
+    let mut result = union_string_elements(a, b, opts)?;
+    result.values = super::set_policy::orient(result.values, row, union_internal_error)?;
+    if cells {
+        let Value::StringArray(strings) = &result.values else {
+            return Err(union_internal_error("union: expected text output"));
+        };
+        let values = strings
+            .data()
+            .iter()
+            .map(|element| {
+                let text = element
+                    .as_str()
+                    .ok_or_else(|| union_internal_error("union: missing character vector"))?;
+                Ok(Value::CharArray(CharArray::new_row(text)))
+            })
+            .collect::<crate::BuiltinResult<Vec<_>>>()?;
+        result.values = Value::Cell(
+            runmat_value::CellArray::from_column_major(values, strings.shape().to_vec())
+                .map_err(union_internal_error)?,
+        );
+    }
+    Ok(result)
+}
+
 fn union_host(a: Value, b: Value, opts: &UnionOptions) -> crate::BuiltinResult<UnionEvaluation> {
+    if matches!(a, Value::Cell(_)) || matches!(b, Value::Cell(_)) {
+        return union_cell_text(a, b, opts);
+    }
     let row_output =
         !opts.rows && super::set_policy::ElementOrientation::BothRow.values_row(&a, &b);
     let mut evaluation = match (a, b) {
@@ -2313,6 +2368,32 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn union_char_elements() {
+        let cells = |items: &[&str]| {
+            Value::Cell(
+                runmat_value::CellArray::from_column_major(
+                    items
+                        .iter()
+                        .map(|s| Value::CharArray(CharArray::new_row(s)))
+                        .collect(),
+                    vec![1, items.len()],
+                )
+                .unwrap(),
+            )
+        };
+        let merged = evaluate_sync(cells(&["lib", "bin"]), cells(&["bin", "src"]), &[]).unwrap();
+        assert_eq!(merged.values_value(), cells(&["bin", "lib", "src"]));
+        assert_eq!(
+            tensor::value_into_tensor_for("union", merged.ia_value())
+                .unwrap()
+                .materialize_f64(),
+            vec![2., 1.]
+        );
+        assert_eq!(
+            tensor::value_into_tensor_for("union", merged.ib_value())
+                .unwrap()
+                .materialize_f64(),
+            vec![2.]
+        );
         let a = CharArray::from_unicode_scalars(vec!['m', 'z', 'm', 'a'], 2, 2).unwrap();
         let b = CharArray::from_unicode_scalars(vec!['a', 'x', 'm', 'a'], 2, 2).unwrap();
         let eval = evaluate_sync(Value::CharArray(a), Value::CharArray(b), &[]).expect("union");

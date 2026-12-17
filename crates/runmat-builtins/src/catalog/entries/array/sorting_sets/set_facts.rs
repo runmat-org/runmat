@@ -16,6 +16,7 @@ pub(super) enum ElementShape {
 }
 #[derive(Clone, Copy)]
 pub(super) enum ResultClass {
+    Union,
     Common,
     Left,
 }
@@ -151,7 +152,7 @@ pub(super) fn finish_binary(
     count(request, 2, &mut diagnostics);
     let a = argument(request, 0);
     let b = argument(request, 1);
-    let cell_text = matches!(class, ResultClass::Left)
+    let cell_text = matches!(class, ResultClass::Left | ResultClass::Union)
         && (matches!(a.kind, ValueKindFact::Cell(_)) || matches!(b.kind, ValueKindFact::Cell(_)));
     if cell_text {
         for (index, v) in [&a, &b].into_iter().enumerate() {
@@ -164,12 +165,17 @@ pub(super) fn finish_binary(
                         matches!(e.kind, ValueKindFact::Character | ValueKindFact::Unknown)
                     })
                 }
+                ValueKindFact::Character if matches!(class, ResultClass::Union) => true,
                 ValueKindFact::String | ValueKindFact::Unknown => true,
                 _ => false,
             };
             if !valid || rows == RecordMode::Rows {
                 diagnostics.push(argument_error(
-                    "RM-SETDIFF-CELL",
+                    if matches!(class, ResultClass::Union) {
+                        "RM-UNION-CELL"
+                    } else {
+                        "RM-SETDIFF-CELL"
+                    },
                     "expected character vectors in cells or string arrays without rows",
                     index,
                 ));
@@ -185,16 +191,19 @@ pub(super) fn finish_binary(
     let residency = first_resident(&a, &b);
     let mut values = ValueFact::proven(
         match class {
-            ResultClass::Common => binary_kind(&a, &b),
-            ResultClass::Left if cell_text => match (&a.kind, &b.kind) {
-                (ValueKindFact::Cell(c), ValueKindFact::Cell(_)) => ValueKindFact::Cell(CellFact {
-                    element: c.element.clone(),
-                    elements: vec![],
-                    elements_complete: false,
-                }),
+            ResultClass::Left | ResultClass::Union if cell_text => match (&a.kind, &b.kind) {
+                (ValueKindFact::Cell(c), ValueKindFact::Cell(_) | ValueKindFact::Character)
+                | (ValueKindFact::Character, ValueKindFact::Cell(c)) => {
+                    ValueKindFact::Cell(CellFact {
+                        element: c.element.clone(),
+                        elements: vec![],
+                        elements_complete: false,
+                    })
+                }
                 (ValueKindFact::String, _) | (_, ValueKindFact::String) => ValueKindFact::String,
                 _ => ValueKindFact::Unknown,
             },
+            ResultClass::Common | ResultClass::Union => binary_kind(&a, &b),
             ResultClass::Left => a.kind.clone(),
         },
         output_shape(&a, Some(&b), rows, shape),
