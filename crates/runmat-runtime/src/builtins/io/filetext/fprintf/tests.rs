@@ -256,10 +256,18 @@ fn fprintf_matrix_column_major() {
     let eval = run_evaluate(&args).expect("fprintf");
     assert_eq!(eval.bytes_written(), 12);
 
+    let partial = run_evaluate(&[
+        Value::Num(fid as f64),
+        Value::from("(%d,%d)"),
+        Value::Num(7.0),
+    ])
+    .expect("partial pass");
+    assert_eq!(partial.bytes_written(), 3);
+
     run_fclose(&[Value::Num(fid as f64)]).unwrap();
 
     let contents = test_support::fs::read_to_string(&path).expect("read");
-    assert_eq!(contents, "1 4\n2 5\n3 6\n");
+    assert_eq!(contents, "1 4\n2 5\n3 6\n(7,");
     test_support::fs::remove_file(path).unwrap();
 }
 

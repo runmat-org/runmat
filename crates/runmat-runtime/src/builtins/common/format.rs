@@ -156,7 +156,7 @@ pub fn format_variadic_arguments(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<String> {
     let mut cursor = ArgCursor::from_arguments(args);
-    let step = format_variadic_with_cursor(fmt, &mut cursor)?;
+    let step = format_once(fmt, &mut cursor, false)?;
     Ok(step.output)
 }
 
@@ -166,7 +166,7 @@ pub fn format_variadic_with_cursor(
     fmt: &str,
     cursor: &mut ArgCursor<'_>,
 ) -> BuiltinResult<FormatStepResult> {
-    format_once(fmt, cursor)
+    format_once(fmt, cursor, true)
 }
 
 /// Validate only the format grammar, without consuming or materializing values.
@@ -233,7 +233,11 @@ pub(crate) fn format_bounded_scalar_f64(
     Ok(output)
 }
 
-fn format_once(fmt: &str, cursor: &mut ArgCursor<'_>) -> BuiltinResult<FormatStepResult> {
+fn format_once(
+    fmt: &str,
+    cursor: &mut ArgCursor<'_>,
+    allow_partial: bool,
+) -> BuiltinResult<FormatStepResult> {
     let mut chars = fmt.chars().peekable();
     let mut out = String::with_capacity(fmt.len());
     let mut consumed = 0usize;
@@ -251,6 +255,11 @@ fn format_once(fmt: &str, cursor: &mut ArgCursor<'_>) -> BuiltinResult<FormatSte
         }
 
         let spec = parse_format_spec(&mut chars)?;
+        // Repeated printing retains literal text up to the first unsatisfied conversion.
+        // A partially supplied star width or precision still needs a value.
+        if allow_partial && cursor.remaining() == 0 {
+            break;
+        }
         let (formatted, used) = apply_format_spec(spec, cursor)?;
         consumed += used;
         out.push_str(&formatted);
