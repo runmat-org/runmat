@@ -613,8 +613,12 @@ pub(in crate::session) async fn load_dynamic_function(
                                     let (_, name) = qualified.rsplit_once('.').ok_or_else(unavailable)?;
                                     let method = invocation.selected_object_class()
                                         .and_then(|facts| facts.method_named(name))
-                                        .filter(|method| method.owner.is_static && matches!(method.access, runmat_types::MemberAccess::Public))
+                                        .filter(|method| method.owner.is_static)
                                         .ok_or_else(|| runmat_runtime::dispatcher::undefined_builtin_error(qualified))?;
+                                    if !matches!(method.access, runmat_types::MemberAccess::Public) {
+                                        return Err(build_runtime_error(format!("Method '{name}' is not accessible"))
+                                            .with_identifier("RunMat:MethodPrivate").build());
+                                    }
                                     let target = method.binding.clone().ok_or_else(unavailable)?;
                                     return runmat_runtime::user_functions::try_call_rooted_bound_function_with_environment_in_context(
                                         &invocation, target, args, requested_outputs, None
