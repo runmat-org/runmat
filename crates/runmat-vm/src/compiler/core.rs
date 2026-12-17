@@ -1267,7 +1267,12 @@ impl Compiler {
         next: Option<&MirStmtKind>,
     ) -> Result<(), CompileError> {
         runmat_gc_api::safepoint_poll();
-        let _span_guard = SpanGuard::new(self, stmt.span);
+        // Short-circuit operands can emit nested temporary statements. They
+        // share the outer statement's resume range and its source location.
+        let _span_guard = self
+            .current_span
+            .is_none()
+            .then(|| SpanGuard::new(self, stmt.span));
         if let (Some(frame), MirStmtKind::Expr(MirRvalue::Call(call))) =
             (&mut self.frozen_initializer, &stmt.kind)
         {

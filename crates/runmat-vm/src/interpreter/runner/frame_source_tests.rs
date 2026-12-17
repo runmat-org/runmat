@@ -636,7 +636,7 @@ fn inactive_semantic_profiler_needs_no_clock_and_retains_no_definition_lease() {
 #[cfg(not(target_arch = "wasm32"))]
 fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys() {
     use runmat_runtime::context::{ProfilerCapacities, ProfilerHistoryMode, ProfilerLineKind};
-    let text = "out=profile_lines(2);\nfunction y=profile_lines(x)\n tmp=x+1; tmp=tmp-1;\n if tmp > 3\n  tmp=x+0;\n elseif tmp == 2\n  tmp=x;\n end\n y=tmp;\nend\n";
+    let text = "out=profile_lines(2);\nfunction y=profile_lines(x)\n tmp=x+1; tmp=tmp-1;\n if tmp > 3\n  tmp=x+0;\n elseif tmp == 2\n  tmp=x;\n end\n y=tmp; flag=x>0 && (x+1)>2;\nend\n";
     let ast = runmat_parser::parse(text).unwrap();
     let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).unwrap();
     let mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
@@ -656,6 +656,10 @@ fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys(
     let test_span = body.instr_spans[test_pc];
     assert_eq!(text.get(test_span.start..test_span.end), Some("tmp > 3"));
     let statement_ranges = body.statement_pc_ranges().unwrap();
+    for range in &statement_ranges {
+        let spans = &body.instr_spans[range.start..range.end];
+        assert!(spans.windows(2).all(|pair| pair[0] == pair[1]));
+    }
     assert!(statement_ranges
         .iter()
         .all(|range| !(range.start..range.end).contains(&test_pc)));
