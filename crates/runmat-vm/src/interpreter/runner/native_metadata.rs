@@ -68,7 +68,7 @@ pub fn prepare_admitted_execution_metadata_batch(
             )?;
         }
     }
-    register_native_class_metadata(declarations, &indices, true)
+    register_native_class_metadata(declarations, &indices, true, None)
 }
 
 /// Typed external class parents required by an admitted product even when its
@@ -137,7 +137,7 @@ pub(super) fn prepare_execution_metadata<'a>(
             &mut indices,
         )?;
     }
-    register_native_class_metadata(declarations, &indices, false)
+    register_native_class_metadata(declarations, &indices, false, None)
 }
 
 fn collect_native_class_metadata<'a>(
@@ -170,6 +170,7 @@ fn register_native_class_metadata(
     declarations: Vec<&Instr>,
     indices: &HashMap<runmat_types::ClassIdentity, usize>,
     closed: bool,
+    product: Option<&SelectedClassProduct>,
 ) -> VmResult<()> {
     // Dependency edges apply only to declarations in this bytecode product;
     // an external superclass retains the existing registry lookup semantics.
@@ -211,13 +212,59 @@ fn register_native_class_metadata(
             "native class metadata contains a cyclic superclass declaration",
         ));
     }
-    let batch = order
+    let mut batch = order
         .into_iter()
         .map(|index| checked_class_instruction(declarations[index]))
         .collect::<VmResult<Vec<_>>>()?
         .into_iter()
         .flatten()
         .collect::<Vec<_>>();
+    // Registration and constructor projection both materialize property
+    // literals. A constant handle belongs to the selected declaration, so
+    // publish its existing handle for class-qualified reads as well.
+    if let Some(product) = product {
+        for registration in &mut batch {
+            let class = &mut registration.class;
+            for (name, property) in &mut class.properties {
+                if property.is_constant
+                    && matches!(
+                        &property.default_value,
+                        Some(runmat_value::Value::HandleObject(_))
+                    )
+                {
+                    let declaration = declarations[indices[&class.name]];
+                    if !product
+                        .declarations()
+                        .iter()
+                        .any(|owned| same_class_registration(declaration, owned))
+                    {
+                        return Err(mex(
+                            "ClassMetadataConflict",
+                            "constant handle declaration differs from the selected product",
+                        ));
+                    }
+                    let projection = product.invocation_projection()?;
+                    let (declared, _) = projection
+                        .receiver_property(&class.name, name)
+                        .filter(|(p, owner)| {
+                            owner == &class.name
+                                && p.is_constant
+                                && matches!(
+                                    &p.default_value,
+                                    Some(runmat_value::Value::HandleObject(_))
+                                )
+                        })
+                        .ok_or_else(|| {
+                            mex(
+                                "ClassMetadataConflict",
+                                "constant handle differs from its selected declaration",
+                            )
+                        })?;
+                    property.default_value = declared.default_value;
+                }
+            }
+        }
+    }
     if batch.is_empty() {
         return Ok(());
     }

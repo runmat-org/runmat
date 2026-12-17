@@ -4837,7 +4837,7 @@ end
          assert(E.K == 2*pi && E.B == 6);
          cfg = E.config; assert(cfg.width == 4);
          assert(isa(E.cache, 'containers.Map'));
-         alias = E.cache; E.cache('key') = 1;
+         alias = e.cache; E.cache('key') = 1;
          assert(alias('key') == 1); e.cache('key') = 2;
          assert(E.cache('key') == 2 && alias('key') == 2 && other.cache('key') == 2);
          blocked = false;
