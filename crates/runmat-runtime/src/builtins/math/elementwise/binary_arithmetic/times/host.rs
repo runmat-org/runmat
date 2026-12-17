@@ -343,12 +343,15 @@ fn classify_operand(value: Value) -> BuiltinResult<TimesOperand> {
         )),
         Value::ComplexTensor(ct) => Ok(TimesOperand::Complex(ct)),
         Value::GpuTensor(_) => Err(times_error(&TIMES_ERROR_INTERNAL)),
-        other => Err(times_error_with_detail(
-            &TIMES_ERROR_INVALID_INPUT,
-            format!(
-                "unsupported operand type {}; expected numeric or logical data",
-                crate::value_text!(other)
+        other => Err(crate::runtime_error::matlab_error(
+            times_error_with_detail(
+                &TIMES_ERROR_INVALID_INPUT,
+                format!(
+                    "unsupported operand type {}; expected numeric or logical data",
+                    crate::value_text!(other)
+                ),
             ),
+            "UndefinedFunction",
         )),
     }
 }
