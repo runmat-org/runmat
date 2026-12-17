@@ -213,11 +213,10 @@ impl Parser {
             {
                 break;
             }
-            if self.options.compat_mode != crate::CompatMode::RunMat
-                && matches!(
-                    expr,
-                    Expr::FuncCall(..) | Expr::Index(..) | Expr::Tensor(..)
-                )
+            let requires_temporary = matches!(expr, Expr::Tensor(..))
+                || (self.options.compat_mode != crate::CompatMode::RunMat
+                    && matches!(expr, Expr::FuncCall(..) | Expr::Index(..)));
+            if requires_temporary
                 && matches!(self.peek_token(), Some(Token::LParen | Token::LBrace))
             {
                 return Err(self.error("assign the result to a variable before indexing it"));
