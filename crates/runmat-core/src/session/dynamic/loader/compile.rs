@@ -218,6 +218,12 @@ async fn compile_dynamic_source(
         .build()
     })?;
     if let Some((name, phase, _)) = callable {
+        if path.file_stem().and_then(|stem| stem.to_str()) == Some(name) {
+            runmat_static_analysis::project::composition::bind_function_filename(
+                path,
+                &mut ast.body,
+            );
+        }
         if staged_plugin {
             super::super::parallel_plugin_source::check_authored_class(&ast.body, name)?;
             super::super::constructor::qualify_handle_source_classdef(name, &mut ast.body)?;

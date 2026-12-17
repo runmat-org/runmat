@@ -313,6 +313,7 @@ where
             let mut parsed = runmat_parser::parse_with_options(&text, options);
             if let Ok(unit) = &mut parsed {
                 composition::normalize_class_constructor(&definition.source_path, &mut unit.body);
+                composition::bind_function_filename(&definition.source_path, &mut unit.body);
             }
             if owner_only {
                 inspected_owners.insert(key.clone());
