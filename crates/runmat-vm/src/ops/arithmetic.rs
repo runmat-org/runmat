@@ -22,6 +22,12 @@ fn reject_typed_complex_integer_arithmetic(values: &[&Value]) -> Result<(), Runt
 /// Project the stored scalar only after declared operator overloads decline.
 pub(super) fn primitive_operand(value: &Value) -> Result<Value, RuntimeError> {
     use runmat_value::NumericScalar;
+    if let Value::ObjectArray(array) = value {
+        return Ok(
+            runmat_runtime::object::resolve::numeric_array_operand(array)?
+                .unwrap_or_else(|| value.clone()),
+        );
+    }
     let Value::Object(object) = value else {
         return Ok(value.clone());
     };
