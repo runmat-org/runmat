@@ -520,6 +520,29 @@ fn delete_handle_returns_invalid_handle() {
                 Value::Bool(flag) => assert!(!flag, "isvalid should report false after delete"),
                 other => panic!("expected bool from isvalid, got {other:?}"),
             }
+            let live = futures::executor::block_on(crate::new_handle_object_builtin(
+                "ReplFsDeleteTestHandle".to_string(),
+            ))
+            .expect("second handle");
+            let array = runmat_value::ObjectArray::new(
+                "ReplFsDeleteTestHandle",
+                vec![original_handle.clone(), live],
+                vec![2, 1],
+            )
+            .expect("handle array");
+            let validity = futures::executor::block_on(
+                crate::builtins::introspection::isvalid::isvalid_builtin(
+                    None,
+                    Value::ObjectArray(array),
+                ),
+            )
+            .expect("array validity");
+            assert_eq!(
+                validity,
+                Value::LogicalArray(
+                    runmat_value::LogicalArray::new(vec![0, 1], vec![2, 1]).unwrap()
+                )
+            );
             let original_valid_value =
                 futures::executor::block_on(crate::isvalid_builtin(original_handle))
                     .expect("isvalid");

@@ -48,7 +48,7 @@ pub use read::{
     read_member_sequence_with_context,
 };
 pub(crate) use read::{
-    read_default_member_sequence_text_with_optional_access,
+    read_default_member_sequence_text_with_optional_access, read_instance_constant,
     read_member_sequence_text_with_optional_access,
 };
 #[path = "resolve/meta_class.rs"]

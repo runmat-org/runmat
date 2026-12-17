@@ -8,7 +8,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 
     summary: "Return whether a handle object or listener is still valid.",
 
-    description: "`isvalid(value)` returns a host logical scalar for a handle object or event listener. Non-handle inputs raise `RunMat:isvalid:InvalidInput` before any resident payload access.",
+    description: "`isvalid(value)` returns a host logical result with the same shape as the input handle or listener array. Non-handle inputs raise `RunMat:isvalid:InvalidInput` before any resident payload access.",
 
     keywords: &[
 "isvalid",
@@ -31,7 +31,7 @@ BuiltinDocumentationSection {
 
         "Numeric, text, container, foreign and resident numeric inputs are invalid-domain inputs. The error retains the `isvalid` owner; resident buffers are not gathered or modified.",
 
-        "The output is a host logical scalar. The query does not launch provider kernels or enter fusion; native and WASM execution use the same runtime path."
+        "The output preserves the input shape on the host. The query does not launch provider kernels or enter fusion; native and WASM execution use the same runtime path."
     ]
  }
 ]

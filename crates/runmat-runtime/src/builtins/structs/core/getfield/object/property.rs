@@ -31,7 +31,7 @@ pub(super) async fn get_object_field(
     if let Some(projection) = crate::class_registry::checked_receiver_projection(obj)? {
         let property = projection.receiver_property(obj.class_name(), &name.into());
         if let Some((prop, owner)) = &property {
-            if prop.is_static {
+            if prop.is_static && !prop.is_constant {
                 return Err(errors::with_message(
                     format!("You cannot access the static property '{}' through an instance of class '{}'.", name, obj.class_name()),
                     &GETFIELD_ERROR_OBJECT_PROPERTY,
@@ -43,6 +43,17 @@ pub(super) async fn get_object_field(
                     name,
                     obj.class_name()
                 )));
+            }
+            if prop.is_static && prop.is_constant {
+                let value = crate::object::resolve::read_instance_constant(
+                    obj,
+                    name,
+                    owner,
+                    prop,
+                    Some(&projection),
+                    frame,
+                )?;
+                return crate::builtins::structs::core::construction::root(runtime, value);
             }
             if prop.is_dependent {
                 let getter = object_property_getter_name(name);
@@ -94,10 +105,10 @@ pub(super) async fn get_object_field(
             &GETFIELD_ERROR_OBJECT_PROPERTY,
         ));
     }
-    if let Some((prop, _owner)) =
+    if let Some((prop, owner)) =
         crate::class_registry::lookup_property(obj.class_name(), &name.into())
     {
-        if prop.is_static {
+        if prop.is_static && !prop.is_constant {
             return Err(errors::with_message(
                 format!(
                     "You cannot access the static property '{}' through an instance of class '{}'.",
@@ -113,6 +124,17 @@ pub(super) async fn get_object_field(
                 name,
                 obj.class_name()
             )));
+        }
+        if prop.is_static && prop.is_constant {
+            let value = crate::object::resolve::read_instance_constant(
+                obj,
+                name,
+                &owner,
+                &crate::class_registry::receiver_property_declaration(prop),
+                None,
+                frame,
+            )?;
+            return crate::builtins::structs::core::construction::root(runtime, value);
         }
         if let Some(handle) = receiver {
             if let Some(value) = crate::builtins::table::builtins::tall::try_read_parquet_metadata(
@@ -150,7 +172,7 @@ pub(super) async fn get_object_field(
     if let Some(value) = obj.properties().get(name) {
         return crate::builtins::structs::core::construction::root(runtime, value.clone());
     }
-    if let Some((prop, _owner)) =
+    if let Some((prop, owner)) =
         crate::class_registry::lookup_property(obj.class_name(), &name.into())
     {
         if prop.get_access == MemberAccess::Private {

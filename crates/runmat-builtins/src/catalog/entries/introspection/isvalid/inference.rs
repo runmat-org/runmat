@@ -14,9 +14,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     if let Some(input) = request.arguments.first() {
         let admissible = match &input.kind {
             ValueKindFact::Unknown => true,
-            ValueKindFact::Object(object) => {
-                object.handle_semantics != Some(false) && !input.shape.is_definitely_nonscalar()
-            }
+            ValueKindFact::Object(object) => object.handle_semantics != Some(false),
             _ => false,
         };
         if !admissible {
@@ -27,7 +25,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    let mut contract = CallContract::fixed(vec![ValueFact::scalar(ValueKindFact::Logical)]);
+    let mut result = ValueFact::scalar(ValueKindFact::Logical);
+    result.shape = request
+        .arguments
+        .first()
+        .map_or(ShapeFact::Unknown, |input| input.shape.clone());
+    let mut contract = CallContract::fixed(vec![result]);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
