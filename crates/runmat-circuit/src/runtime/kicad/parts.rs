@@ -254,7 +254,23 @@ mod tests {
         let resistor = design.parts.values().find(|p| p.pins.iter().any(|pin| pin.name == "1"));
         assert!(resistor.is_some(), "{:?}", design.parts.keys());
 
-        let nl = crate::elab::elaborate(&design, &imp.pool, &Default::default(), Some(&imp.lock));
+        // The schematic names no footprints; a generated two-pad package stands in, so the
+        // parts compile as the runtime compiles them (the built-in library plus the design's).
+        for part in design.parts.values_mut() {
+            part.package = "R0402".into();
+        }
+        let declared = crate::library::catalog::Declared {
+            footprints: Some(&design.footprints),
+            symbols: Some(&design.symbols),
+        };
+        let pool = crate::library::catalog::pool_in(
+            crate::fixture::standard_pool(),
+            &design.parts,
+            declared,
+            &|_| None,
+        )
+        .unwrap();
+        let nl = crate::elab::elaborate(&design, &pool, &Default::default(), Some(&imp.lock));
         assert!(nl.diagnostics.is_empty(), "{:#?}", nl.diagnostics);
         // The schematic's connections name pins by number; pad 2 still reaches the anode.
         let net = |designator: &str, pin: &str| nl.net_of(designator, pin).map(|n| n.name.clone());
