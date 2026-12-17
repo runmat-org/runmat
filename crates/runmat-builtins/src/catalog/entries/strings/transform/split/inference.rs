@@ -3,12 +3,13 @@ use crate::{catalog::inference::argument_error, BuiltinCatalogEntry};
 use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    arity(
-        request,
-        super::SPLIT_INPUTS_BASE.len(),
-        usize::MAX,
-        &mut diagnostics,
-    );
+    if request.arguments.len() < super::SPLIT_FORMS.required {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-SPLIT-ARITY",
+            "unsupported input count",
+            request.arguments.len(),
+        ));
+    }
     if request.arguments.first().is_some_and(|input| {
         invalid_text(input, CellTextPolicy::ScalarElements) || nonmatrix(&input.shape)
     }) {
@@ -18,7 +19,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
-    use crate::{bind_optional_then_pairs, OptionLayoutError, OptionSlot, SplitOption};
+    use crate::{OptionLayoutError, OptionSlot, SplitOption};
     let first = request
         .literals
         .literal_string_at(1)
@@ -48,7 +49,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ));
     }
     let index = |i: usize| i + 1 + usize::from(dim && i > 0);
-    let controls = bind_optional_then_pairs(
+    let controls = super::SPLIT_FORMS.bind(
         request.arguments.len().saturating_sub(1 + usize::from(dim)),
         |i| {
             let n = index(i);
@@ -137,21 +138,6 @@ fn output_shape(request: &CallRequest, layout: super::SplitLayout) -> ShapeFact 
         _ => ShapeFact::Unknown,
     }
 }
-fn arity(
-    request: &CallRequest,
-    min: usize,
-    max: usize,
-    diagnostics: &mut Vec<InferenceDiagnostic>,
-) {
-    if !(min..=max).contains(&request.arguments.len()) {
-        diagnostics.push(argument_error(
-            "RM-CATALOG-SPLIT-ARITY",
-            "unsupported input count",
-            request.arguments.len().min(max),
-        ));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

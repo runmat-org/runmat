@@ -347,7 +347,7 @@ impl SplitOptions {
         let mut delimiters = DelimiterSpec::Whitespace;
         let mut collapse = layout.default_collapse();
         let mut include = false;
-        bind_optional_then_pairs(
+        runmat_builtins::SPLIT_FORMS.bind(
             args.len(),
             |index| Ok(name_key(&args[index])?.map(OptionSlot::Option)),
             |index, slot| {
@@ -1189,8 +1189,7 @@ enum StrsplitInputKind {
 }
 
 use runmat_builtins::{
-    bind_optional_then_pairs, OptionLayoutError, OptionSlot, SplitOption, StrsplitDelimiterType,
-    StrsplitOption,
+    OptionLayoutError, OptionSlot, SplitOption, StrsplitDelimiterType, StrsplitOption,
 };
 
 #[derive(Clone)]
@@ -1205,7 +1204,7 @@ impl StrsplitOptions {
         let mut delimiters = None;
         let mut collapse_delimiters = runmat_builtins::STRSPLIT_DEFAULT_COLLAPSE;
         let mut delimiter_type = runmat_builtins::STRSPLIT_DEFAULT_DELIMITER_TYPE;
-        bind_optional_then_pairs(
+        runmat_builtins::STRSPLIT_FORMS.bind(
             args.len(),
             |i| {
                 Ok(value_to_scalar_string(
