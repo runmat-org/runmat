@@ -504,6 +504,26 @@ fn release_comparison_rejects_malformed_controls_with_its_own_error() {
 
 #[test]
 fn version_options_return_text() {
+    let empty = ver_builtin(builtin_arguments(vec![Value::from("optim")])).unwrap();
+    assert!(matches!(empty,Value::StructArray(array) if array.is_empty()));
+    assert!(matches!(
+        ver_builtin(builtin_arguments(vec![])).unwrap(),
+        Value::Struct(_)
+    ));
+    assert_eq!(
+        license_builtin(builtin_arguments(vec![
+            Value::from("test"),
+            Value::from("Optimization_Toolbox")
+        ]))
+        .unwrap(),
+        Value::Bool(false)
+    );
+    assert!(license_builtin(builtin_arguments(vec![
+        Value::from("checkout"),
+        Value::from("feature")
+    ]))
+    .is_err());
+
     assert_eq!(
         version_builtin(builtin_arguments(vec![Value::from("-description")])).unwrap(),
         Value::from(format!(

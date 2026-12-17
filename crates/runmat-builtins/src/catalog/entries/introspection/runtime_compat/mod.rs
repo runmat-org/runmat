@@ -222,12 +222,37 @@ const COMPUTER: BuiltinCatalogEntry = BuiltinCatalogEntry {
     ..ISDEPLOYED_CATALOG_ENTRY
 };
 
+const VER: BuiltinCatalogEntry = BuiltinCatalogEntry {
+ identity:BuiltinCatalogIdentity{name:"ver"}, descriptor:&contract::VER_DESCRIPTOR,
+ contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(inference::products)),..ISDEPLOYED_CATALOG_ENTRY.contract},
+ documentation:BuiltinDocumentation{
+ title:Some("ver"), slug:Some("ver"), summary:"Query installed products.", description:"RunMat reports its own version. Other product names return an empty structure array. The Release and Date fields are empty when no product metadata is available.",
+ keywords:&["ver","product"],related:&["version","computer"],
+ sections:&[BuiltinDocumentationSection{heading:"Availability",paragraphs:&["The compatibility release is a language target and does not install MATLAB products."]}],
+ examples:&[BuiltinExample{id:"query",title:"Query installed products.",program:"info = ver('runmat');",verification:BuiltinExampleVerification::Assertions{source:"assert(strcmp(info.Name,'RunMat'));"},..documentation_version::VERSION_DOCUMENTATION.examples[0]}],
+ faqs:&[],links:&[],..documentation_version::VERSION_DOCUMENTATION
+ },integer_audit:Some(&VERSION_INTEGER_AUDIT),..ISDEPLOYED_CATALOG_ENTRY
+};
+
+const LICENSE: BuiltinCatalogEntry = BuiltinCatalogEntry {
+ identity:BuiltinCatalogIdentity{name:"license"}, descriptor:&contract::LICENSE_DESCRIPTOR,
+ contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(inference::license)),..ISDEPLOYED_CATALOG_ENTRY.contract},
+ documentation:BuiltinDocumentation{
+ title:Some("license"), slug:Some("license"), summary:"Test whether a license feature is available.", description:"RunMat does not provide a MATLAB license manager. Feature tests return false and do not contact a license server.",
+ keywords:&["license","product"],related:&["version","computer"],
+ sections:&[BuiltinDocumentationSection{heading:"Availability",paragraphs:&["The compatibility release is a language target and does not install MATLAB products."]}],
+ examples:&[BuiltinExample{id:"query",title:"Test whether a license feature is available.",program:"tf = license('test','Optimization_Toolbox');",verification:BuiltinExampleVerification::Assertions{source:"assert(~tf);"},..documentation_version::VERSION_DOCUMENTATION.examples[0]}],
+ faqs:&[],links:&[],..documentation_version::VERSION_DOCUMENTATION
+ },integer_audit:Some(&VERSION_INTEGER_AUDIT),..ISDEPLOYED_CATALOG_ENTRY
+};
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ISDEPLOYED_CATALOG_ENTRY,
     &ISPC,
     &ISMAC,
     &ISUNIX,
     &COMPUTER,
+    &VER,
+    &LICENSE,
     &VER_LESS_THAN_CATALOG_ENTRY,
     &VERSION_CATALOG_ENTRY,
     &MATLAB_RELEASE_CATALOG_ENTRY,

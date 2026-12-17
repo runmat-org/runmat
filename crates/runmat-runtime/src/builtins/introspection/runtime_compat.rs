@@ -430,6 +430,69 @@ impl CompatibilityOperation {
 }
 
 #[runtime_builtin(
+    name = "ver",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn ver_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    let invalid = || {
+        release_error(
+            "ver",
+            "expected zero inputs or a product name and at most one output",
+        )
+    };
+    if args.len() > 1 || crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+        return Err(invalid());
+    }
+    let product = args
+        .first()
+        .map(|v| {
+            crate::builtins::common::validation::value_text_scalar_string(v).ok_or_else(invalid)
+        })
+        .transpose()?;
+    let installed = product.is_none_or(|name| name.eq_ignore_ascii_case("runmat"));
+    let names = ["Name", "Version", "Release", "Date"];
+    let mut records = Vec::new();
+    if installed {
+        let mut row = runmat_value::UnboundedStructValueBuilder::new();
+        for (name, value) in names.into_iter().zip(["RunMat", RUNMAT_VERSION, "", ""]) {
+            row.insert(
+                name,
+                Value::CharArray(runmat_value::CharArray::literal(value)),
+            );
+        }
+        records.push(row.finish());
+    }
+    runmat_value::StructArray::normalize(
+        names.into_iter().map(String::from).collect(),
+        records,
+        vec![usize::from(installed), 1],
+    )
+    .map_err(|e| release_error("ver", &e))
+}
+
+#[runtime_builtin(
+    name = "license",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn license_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    if args.len() != 2
+        || !value_text_scalar_string(&args[0]).is_some_and(|op| op.eq_ignore_ascii_case("test"))
+        || value_text_scalar_string(&args[1]).is_none_or(|s| s.is_empty())
+        || crate::output_count::current_output_count().is_some_and(|n| n > 1)
+    {
+        return Err(release_error(
+            "license",
+            "expected 'test' and a feature name",
+        ));
+    }
+    // The standalone runtime has no licensed MATLAB feature provider.
+    Ok(Value::Bool(false))
+}
+
+#[runtime_builtin(
     name = "version",
     binding_variant = "default",
     builtin_path = "crate::builtins::introspection::runtime_compat"
