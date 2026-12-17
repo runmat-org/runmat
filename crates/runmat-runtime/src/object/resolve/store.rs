@@ -493,15 +493,14 @@ pub fn write_back_member_with_access<'a>(
     caller_function_name: Option<&'a str>,
     access: &'a crate::object::protocol::ObjectAccessContext,
 ) -> impl std::future::Future<Output = Result<RootedValue, RuntimeError>> + 'a {
+    let mut caller = MemberCaller::frame(caller_function_name, access);
+    caller.writeback = true;
     store_member_with_scope(
         ContextualMemberScope(context),
         base,
         field,
         rhs,
-        MemberCaller {
-            writeback: true,
-            ..MemberCaller::frame(caller_function_name, access)
-        },
+        caller,
         runmat_gc::gc_record_write,
     )
 }
