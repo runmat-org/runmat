@@ -300,6 +300,30 @@ fn intersect_host(
     b: Value,
     opts: &IntersectOptions,
 ) -> crate::BuiltinResult<IntersectEvaluation> {
+    if matches!(a, Value::Cell(_)) || matches!(b, Value::Cell(_)) {
+        if opts.rows {
+            return Err(intersect_error_with(
+                &INTERSECT_ERROR_INVALID_ARGUMENT,
+                "intersect: rows does not support cell inputs",
+            ));
+        }
+        let (values, (ia, ib)) = super::support::cell_text_set(
+            a,
+            b,
+            || {
+                intersect_error_with(
+                    &INTERSECT_ERROR_UNSUPPORTED_INPUT_TYPE,
+                    "intersect: expected character vectors or strings",
+                )
+            },
+            intersect_internal_error,
+            |a, b| {
+                let result = intersect_string_elements(a, b, opts)?;
+                Ok((result.values, (result.ia, result.ib)))
+            },
+        )?;
+        return Ok(IntersectEvaluation { values, ia, ib });
+    }
     let row_output =
         !opts.rows && super::set_policy::ElementOrientation::BothRow.values_row(&a, &b);
     let mut evaluation = match (a, b) {
@@ -2147,6 +2171,28 @@ pub(crate) mod tests {
         let ib = tensor::value_into_tensor_for("intersect", eval.ib_value()).unwrap();
         assert_eq!(ia.materialize_f64(), vec![2.0, 3.0]);
         assert_eq!(ib.materialize_f64(), vec![3.0, 1.0]);
+
+        let cells = |items: &[&str]| {
+            Value::Cell(
+                runmat_value::CellArray::from_column_major(
+                    items
+                        .iter()
+                        .map(|s| Value::CharArray(CharArray::new_row(s)))
+                        .collect(),
+                    vec![items.len(), 1],
+                )
+                .unwrap(),
+            )
+        };
+        let a = cells(&["pear", "apple", "pear", "orange"]);
+        let b = cells(&["orange", "pear"]);
+        let stable = evaluate_sync(a.clone(), b.clone(), &[Value::string("stable")]).unwrap();
+        assert_eq!(stable.values_value(), cells(&["pear", "orange"]));
+        assert_eq!(stable.ia.materialize_f64(), vec![1., 4.]);
+        assert_eq!(stable.ib.materialize_f64(), vec![2., 1.]);
+        let empty = evaluate_sync(cells(&[]), b.clone(), &[]).unwrap();
+        assert_eq!(empty.values_value(), cells(&[]));
+        assert!(evaluate_sync(a, b, &[Value::string("rows")]).is_err());
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

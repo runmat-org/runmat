@@ -9,7 +9,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         entry,
         rows,
         ElementShape::BothRow,
-        ResultClass::Common,
+        ResultClass::CommonText("RM-INTERSECT-CELL"),
         3,
         diagnostics,
     )
