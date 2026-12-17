@@ -1,6 +1,6 @@
 //! Constrained distance to a triangle: interior plane projection plus all three edges.
 use super::*;
-pub(super) fn closest(
+pub(crate) fn closest(
     vertices: [[f64; 3]; 3],
     query: [f64; 3],
 ) -> Result<([f64; 3], f64), BoundarySearchError> {
