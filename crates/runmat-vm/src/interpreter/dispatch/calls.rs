@@ -179,6 +179,8 @@ pub fn selected_build_tool_command_span(
 }
 
 pub struct WorkspaceFirstCallContext<'a> {
+    pub instr: &'a crate::bytecode::Instr,
+    pub pc: usize,
     pub runtime: &'a runmat_runtime::context::RuntimeContext,
     pub process_driver: Option<crate::interpreter::process_driver::ProcessDriverHandle>,
     pub workspace_name: &'a str,
@@ -630,6 +632,8 @@ async fn handle_workspace_first_prepared_call_with_output_use(
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
     let _roots = root_values(&args)?;
     let WorkspaceFirstCallContext {
+        instr,
+        pc,
         runtime,
         process_driver,
         workspace_name,
@@ -696,12 +700,25 @@ async fn handle_workspace_first_prepared_call_with_output_use(
         }
     }
 
+    // A workspace value takes precedence. On a miss, recover the same
+    // retained static edge as an ordinary call before entering the callee.
+    let bound = match &identity {
+        CallableIdentity::BoundFunction(function) => {
+            selected_static_call_binding(runtime, instr, pc, *function)?
+                .or_else(|| function_registry.static_binding(*function))
+        }
+        CallableIdentity::AnonymousFunction(function)
+        | CallableIdentity::ExternalFunction { function, .. } => {
+            selected_static_call_binding(runtime, instr, pc, *function)?
+        }
+        _ => None,
+    };
     handle_prepared_user_call_with_output_use(
         UserCallContext {
             runtime,
             process_driver,
             identity,
-            bound: None,
+            bound,
             fallback_policy,
             out_count,
             source_id,

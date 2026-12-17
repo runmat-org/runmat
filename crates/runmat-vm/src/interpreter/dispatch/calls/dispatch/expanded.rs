@@ -166,6 +166,8 @@ pub(super) async fn dispatch(
                 if let Some(workspace_name) = workspace_name {
                     return calls::handle_workspace_first_prepared_call_with_output_use(
                         calls::WorkspaceFirstCallContext {
+                            instr,
+                            pc,
                             runtime: &context.runtime,
                             process_driver: context.process_driver.clone(),
                             workspace_name,
@@ -452,6 +454,8 @@ pub(super) async fn dispatch(
                 .with_unbounded_values_async(|args| {
                     handle_workspace_first_prepared_call(
                         calls::WorkspaceFirstCallContext {
+                            instr,
+                            pc,
                             runtime: &context.runtime,
                             process_driver: context.process_driver.clone(),
                             workspace_name: name,
@@ -497,6 +501,8 @@ pub(super) async fn dispatch(
                 .with_unbounded_values_async(|args| {
                     handle_workspace_first_prepared_call(
                         calls::WorkspaceFirstCallContext {
+                            instr,
+                            pc,
                             runtime: &context.runtime,
                             process_driver: context.process_driver.clone(),
                             workspace_name: name,
