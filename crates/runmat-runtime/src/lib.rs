@@ -1042,7 +1042,14 @@ async fn create_class_object_by_identity(
                 .iter()
                 .flat_map(|class| class.properties.iter())
                 .filter_map(|(name, property)| {
-                    (!property.is_static).then_some((
+                    // Keep the handle from this declaration alive for retained
+                    // instances. A later class revision can own another handle.
+                    let shared_handle = property.is_constant
+                        && matches!(
+                            property.default_value.as_ref(),
+                            Some(Value::HandleObject(_))
+                        );
+                    (!property.is_static || shared_handle).then_some((
                         name.0.as_str(),
                         property.default_value.as_ref().unwrap_or(&empty_default),
                     ))

@@ -195,17 +195,20 @@ pub(super) async fn store_value(
     caller: MemberCaller<'_>,
     on_write: &mut impl FnMut(&Value, &Value),
 ) -> Result<RootedValue, RuntimeError> {
-    if matches!(&rhs, Value::HandleObject(_)) {
+    if let Value::HandleObject(updated) = &rhs {
         if let Some(view) = crate::class_registry::checked_receiver_projection(&obj)? {
             if let Some((property, owner)) =
                 view.receiver_property(obj.class_name(), &field.as_str().into())
             {
                 if property.is_static
                     && property.is_constant
-                    && view.active_product_matches()
-                    && super::static_member::constant_handle_writeback(
-                        &owner, &field, &rhs, caller,
-                    )?
+                    && caller.writeback
+                    && view.receiver_member_accessible(
+                        &owner,
+                        &property.get_access,
+                        caller.class().as_ref(),
+                    )
+                    && matches!(obj.property(&field), Some(Value::HandleObject(original)) if original == updated)
                 {
                     return RootedValue::in_optional_context(Value::Object(obj), context);
                 }
