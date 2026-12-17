@@ -21,6 +21,23 @@ fn arrayfun_calls_the_function_on_each_value_object() {
 }
 
 #[test]
+fn arrayfun_maps_struct_fields_and_reassembles_nonuniform_outputs() {
+    run(
+        "",
+        r#"
+        one = struct('x', 1);
+        assert(isempty(one(false)));
+        assert(isequal(one(true), one));
+        a = [one, struct('x', 2); struct('x', 3), struct('x', 4)];
+        assert(isequal(arrayfun(@(s) s.x, a), [1 2; 3 4]));
+        parts = arrayfun(@(s) s, a, 'UniformOutput', false);
+        assert(isequal(cell2mat(parts), a));
+        assert(isequal(cell2mat({a(:,1); one}), [a(:,1); one]));
+    "#,
+    );
+}
+
+#[test]
 fn arrayfun_calls_the_function_on_each_handle_object() {
     run(
         HANDLE_CLASS,
