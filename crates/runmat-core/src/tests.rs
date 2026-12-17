@@ -12264,7 +12264,19 @@ fn dynamic_workspace_eval_resolves_active_registry_functions() {
     .expect("write dynamic workspace registry source");
     std::fs::write(
         tmp.path().join("sibling_helper.m"),
-        "function out = sibling_helper(x)\n  out = x + 20;\nend\n",
+        r#"
+        function out = sibling_helper(x)
+            eval('args = {x};');
+            [out, original] = local_offset(x);
+            assert(original == x && local_offset(args{:}) == out);
+            eval('local_offset = [17 19];');
+            assert(local_offset(2) == 19);
+        end
+        function [out, original] = local_offset(x)
+            out = x + 20;
+            original = x;
+        end
+        "#,
     )
     .expect("write sibling helper");
     std::fs::write(
