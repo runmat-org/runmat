@@ -11352,7 +11352,9 @@ end
         results = runner.run(suite);
         assert(results.Passed);
         records = results.Details.DiagnosticRecord;
-        assert(numel(records) == 2, sprintf('Expected logged and passing events, got %d records', numel(records)));
+        if numel(records) ~= 2
+            error('Expected logged and passing events, got %s', strjoin({records.Event}, ', '));
+        end
         assert(strcmp(records(1).Event, 'DiagnosticLogged'));
         assert(strcmp(records(2).Event, 'VerificationPassed'));
         passing = records.selectPassed();
