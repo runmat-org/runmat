@@ -687,7 +687,11 @@ async fn invoke_semantic_function_with_owned_inputs(
         lexical_environment,
         statement_stop,
     } = entry;
-    if supplied.len() == 1 && requested_outputs <= 1 && func.capture_slots.is_empty() {
+    if runtime.captured_constructor_receiver().is_none()
+        && supplied.len() == 1
+        && requested_outputs <= 1
+        && func.capture_slots.is_empty()
+    {
         if let Some(owner) = func
             .class_method_owner
             .as_ref()
@@ -697,7 +701,9 @@ async fn invoke_semantic_function_with_owned_inputs(
                 &runtime,
                 &owner.declaring_class,
                 &supplied[0],
-            )? {
+            )
+            .await?
+            {
                 let captures = runmat_runtime::execution::RootedValues::new(Vec::new())
                     .map_err(|error| error.into_runtime_error())?;
                 return Ok((member.try_into_sequence()?, captures));

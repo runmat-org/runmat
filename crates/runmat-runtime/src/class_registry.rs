@@ -238,6 +238,7 @@ pub(crate) struct RuntimeClassState {
     sealed: HashSet<ClassIdentity>,
     abstract_classes: HashSet<ClassIdentity>,
     static_values: HashMap<(ClassIdentity, String), Value>,
+    enum_instances: HashMap<(ClassIdentity, String), (ClassRegistryRevision, Value)>,
     enumerations: HashMap<ClassIdentity, Vec<runmat_types::EnumerationDeclaration>>,
     registrations: HashSet<StaticClassIdentity>,
     builtin_issuances: HashMap<ClassIdentity, u64>,
@@ -262,6 +263,7 @@ impl Default for RuntimeClassState {
                 .map(StaticClassIdentity::owned)
                 .collect(),
             static_values: HashMap::new(),
+            enum_instances: HashMap::new(),
             enumerations: HashMap::new(),
             registrations: HashSet::new(),
             builtin_issuances,
@@ -1336,6 +1338,35 @@ fn lookup_member<T>(
             .into_iter()
             .find_map(|name| member(lookup(name)?).map(|value| (value, name.clone())))
     })
+}
+
+pub(crate) fn enum_instance(
+    class: &ClassIdentity,
+    name: &str,
+    revision: ClassRegistryRevision,
+) -> Option<Value> {
+    with_state(|state| {
+        state
+            .enum_instances
+            .get(&(class.clone(), name.to_owned()))
+            .filter(|(issued, _)| *issued == revision)
+            .map(|(_, value)| value.clone())
+    })
+}
+
+pub(crate) fn remember_enum_instance(
+    class: &ClassIdentity,
+    name: &str,
+    revision: ClassRegistryRevision,
+    value: Value,
+) {
+    ensure_gc_root_provider();
+    mark_static_values_thread_active();
+    with_state_mut(|state| {
+        state
+            .enum_instances
+            .insert((class.clone(), name.to_owned()), (revision, value));
+    });
 }
 
 pub fn get_static_property_value(class_name: &ClassIdentity, property: &str) -> Option<Value> {

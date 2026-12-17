@@ -36,6 +36,9 @@ pub(super) fn visit_values(visitor: &mut impl FnMut(&Value)) -> Option<()> {
 }
 
 fn visit_state(state: &RuntimeClassState, visitor: &mut impl FnMut(&Value)) {
+    for (_, value) in state.enum_instances.values() {
+        visitor(value);
+    }
     for value in state.static_values.values() {
         visitor(value);
     }

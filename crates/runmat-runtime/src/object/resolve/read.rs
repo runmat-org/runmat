@@ -470,6 +470,11 @@ async fn load_scalar_member_with_context(
         Value::Foreign(reference) => {
             crate::foreign::load_foreign_member_text(reference, field).await
         }
+        Value::ClassRef(cls)
+            if crate::class_registry::class_has_enumeration_member(&cls, &field) =>
+        {
+            super::declared_enum_member(context, &cls, &field).await
+        }
         Value::ClassRef(cls) => RootedValue::in_optional_context(
             super::static_member::load_static_member_with_caller(
                 &cls,
