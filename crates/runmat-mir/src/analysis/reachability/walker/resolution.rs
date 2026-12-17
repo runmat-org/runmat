@@ -169,6 +169,18 @@ impl Walker<'_> {
         let Some(entry) = entry else {
             return;
         };
+        // The unary runtime dispatches through times for array negation
+        // and logical or character promotion. A closed native executable
+        // needs that binding for both syntax and direct builtin calls.
+        if matches!(entry.identity.name, "uminus" | "uplus") {
+            self.builtin_reference(
+                &id,
+                "times",
+                Certainty::FiniteDynamic,
+                Reason::BuiltinLinkContract,
+                Some("unary arithmetic scalar multiplication".into()),
+            );
+        }
         for dependency in entry.link.artifact_dependencies {
             let target = format!("artifact_dependency:{dependency}");
             self.node(

@@ -19,7 +19,7 @@ fn reports_direct_functions_and_builtins_with_reasons() {
 result = helper(4);
 result = abs(result);
 function out = helper(value)
-  out = value + 1;
+  out = -value + uplus(value);
 end
 "#,
     );
@@ -47,6 +47,14 @@ end
             && edge.reason == ReachabilityReason::OperatorDispatch
             && edge.certainty == ReachabilityCertainty::FiniteDynamic
     }));
+    for source in ["builtin:uminus", "builtin:uplus"] {
+        assert!(report.edges.iter().any(|edge| {
+            edge.from.as_deref() == Some(source)
+                && edge.to == "builtin:times"
+                && edge.reason == ReachabilityReason::BuiltinLinkContract
+                && edge.certainty == ReachabilityCertainty::FiniteDynamic
+        }));
+    }
     assert!(!report.has_unknown_edges);
 }
 
