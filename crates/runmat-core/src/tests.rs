@@ -16437,7 +16437,9 @@ fn indexed_cell_end_offset_member_assignment_uses_semantic_vm() {
 #[test]
 fn scalar_struct_paren_member_assignment_uses_semantic_vm() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    let source = "s = struct(); s(1).a = 5; y = s(1).a;";
+    let source = "s = struct(); s(1).a = 5; y = s(1).a;
+        for k=1:2, results(k)=struct('passed',k); end
+        assert(isequal([results.passed],[1 2]));";
     let prepared = session
         .compile_input(source)
         .expect("compile scalar struct paren member assignment");

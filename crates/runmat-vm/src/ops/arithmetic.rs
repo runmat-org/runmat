@@ -98,14 +98,14 @@ where
     let _input_roots = crate::call::root_values([&a, &b])?;
     reject_typed_complex_integer_arithmetic(&[&a, &b])?;
     let result = match (&a, &b) {
-        (Value::Object(obj), _) => {
-            match call_method(Value::Object(obj.clone()), "mtimes", b.clone()).await? {
+        (Value::Object(_) | Value::ObjectArray(_), _) => {
+            match call_method(a.clone(), "mtimes", b.clone()).await? {
                 Some(value) => value,
                 None => fallback(primitive_operand(&a)?, primitive_operand(&b)?).await?,
             }
         }
-        (_, Value::Object(obj)) => {
-            match right_method(a.clone(), Value::Object(obj.clone()), "mtimes").await? {
+        (_, Value::Object(_) | Value::ObjectArray(_)) => {
+            match right_method(a.clone(), b.clone(), "mtimes").await? {
                 Some(value) => value,
                 None => fallback(primitive_operand(&a)?, primitive_operand(&b)?).await?,
             }
@@ -135,14 +135,14 @@ where
     let _input_roots = crate::call::root_values([&a, &b])?;
     reject_typed_complex_integer_arithmetic(&[&a, &b])?;
     let result = match (&a, &b) {
-        (Value::Object(obj), _) => {
-            match call_method(Value::Object(obj.clone()), method, b.clone()).await? {
+        (Value::Object(_) | Value::ObjectArray(_), _) => {
+            match call_method(a.clone(), method, b.clone()).await? {
                 Some(value) => value,
                 None => fallback(primitive_operand(&a)?, primitive_operand(&b)?).await?,
             }
         }
-        (_, Value::Object(obj)) => {
-            match call_right_method(a.clone(), Value::Object(obj.clone()), method).await? {
+        (_, Value::Object(_) | Value::ObjectArray(_)) => {
+            match call_right_method(a.clone(), b.clone(), method).await? {
                 Some(value) => value,
                 None => fallback(primitive_operand(&a)?, primitive_operand(&b)?).await?,
             }

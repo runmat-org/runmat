@@ -28,6 +28,7 @@ async fn try_operator_method_with_outputs(
 ) -> Result<Option<RootedValueSequence>, RuntimeError> {
     let class_name = match receiver {
         Value::Object(object) => object.class_name().clone(),
+        Value::ObjectArray(array) => array.class_name().clone(),
         Value::HandleObject(handle) => handle.class_name.as_identity().clone(),
         _ => {
             return Err(semantic_error(
@@ -236,11 +237,13 @@ fn operator_receiver<'a>(
 ) -> &'a Value {
     let left = match lhs {
         Value::Object(obj) => obj.class_name(),
+        Value::ObjectArray(array) => array.class_name(),
         Value::HandleObject(handle) => handle.class_name.as_identity(),
         _ => return lhs,
     };
     let right = match rhs {
         Value::Object(obj) => obj.class_name(),
+        Value::ObjectArray(array) => array.class_name(),
         Value::HandleObject(handle) => handle.class_name.as_identity(),
         _ => return lhs,
     };
