@@ -56,7 +56,9 @@ mod meta_class;
 pub(crate) use meta_class::{meta_class_property, META_CLASS_SCALAR_PROPERTIES};
 #[path = "resolve/static.rs"]
 mod static_member;
-pub(crate) use static_member::{enumeration_member_name, enumeration_value_in, CLASS_EMPTY_METHOD};
+pub(crate) use static_member::{
+    declared_enum_member, enumeration_member_name, enumeration_value_in, CLASS_EMPTY_METHOD,
+};
 
 /// Project homogeneous numeric objects only after user operator dispatch.
 pub fn numeric_array_operand(

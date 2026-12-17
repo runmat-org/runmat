@@ -129,35 +129,97 @@ pub(crate) fn enumeration_value_in(
     })
 }
 
+/// Materialize a member using its declared constructor. Cache only a successful
+/// result, and only for the class revision that issued the constructor.
+pub(crate) async fn declared_enum_member(
+    runtime: Option<&crate::context::RuntimeContext>,
+    class: &ClassIdentity,
+    member: &str,
+) -> crate::BuiltinResult<RootedValue> {
+    let name =
+        runmat_types::MethodName::from(class.display_name().rsplit('.').next().unwrap_or_default());
+    let (Some(runtime), Some(number), Some(method)) = (
+        runtime,
+        crate::class_registry::enumeration_number(class, member),
+        crate::class_registry::lookup_bound_method(class, &name),
+    ) else {
+        return enumeration_value_in(runtime, class, member);
+    };
+    let revision = method.registry_generation;
+    if let Some(value) = crate::class_registry::enum_instance(class, member, revision) {
+        return RootedValue::in_context(value, runtime);
+    }
+    let receiver = crate::create_class_object_by_identity(class.clone()).await?;
+    let args = [Value::Num(number)];
+    let outputs = crate::with_constructor_receiver(receiver, async {
+        if let Some(binding) = method.bound_function {
+            crate::user_functions::try_call_bound_function_in_context(runtime, binding, &args, 1)
+                .await
+        } else {
+            crate::user_functions::try_call_semantic_function_by_name_in_context(
+                Some(runtime),
+                &method.declaration.function_name,
+                &args,
+                1,
+            )
+            .await
+        }
+    })
+    .await
+    .ok_or_else(|| {
+        mex(
+            "RunMat:EnumerationMember",
+            "Missing enumeration constructor",
+        )
+    })??;
+    let result = outputs.try_into_single()?;
+    let mut value = result.value().clone();
+    let Value::Object(object) = &mut value else {
+        return Err(mex(
+            "RunMat:EnumerationMember",
+            "Expected an enumeration object",
+        ));
+    };
+    super::property_store::replace_stored_property(
+        Some(runtime),
+        object,
+        ENUMERATION_MEMBER_PROPERTY,
+        Value::string(member.to_owned()),
+    )?;
+    let rooted = RootedValue::in_context(value, runtime)?;
+    crate::class_registry::remember_enum_instance(class, member, revision, rooted.value().clone());
+    Ok(rooted)
+}
+
 /// Resolve scalar conversions from the currently admitted class declaration.
-pub fn lookup_enumeration_value(
+pub async fn lookup_enumeration_value(
     runtime: &crate::context::RuntimeContext,
     class: &ClassIdentity,
     input: &Value,
 ) -> crate::BuiltinResult<Option<RootedValue>> {
-    crate::context::with_original_scope(Some(runtime), || {
-        let Some(members) = crate::class_registry::class_enumeration_members(class) else {
-            return Ok(None);
-        };
-        let member = match input {
-            Value::Num(n) => members
+    let Some(members) = crate::class_registry::class_enumeration_members(class) else {
+        return Ok(None);
+    };
+    let member = match input {
+        Value::Num(n) => members
+            .into_iter()
+            .find(|name| crate::class_registry::enumeration_number(class, name) == Some(*n)),
+        Value::Int(n) => n.to_exact_f64().and_then(|number| {
+            members
                 .into_iter()
-                .find(|name| crate::class_registry::enumeration_number(class, name) == Some(*n)),
-            Value::Int(n) => n.to_exact_f64().and_then(|number| {
-                members.into_iter().find(|name| {
-                    crate::class_registry::enumeration_number(class, name) == Some(number)
-                })
-            }),
-            _ => crate::builtins::common::validation::value_text_scalar_string(input),
-        }
-        .ok_or_else(|| {
-            mex(
-                "RunMat:EnumerationMember",
-                "Expected a declared enumeration member",
-            )
-        })?;
-        enumeration_value_in(Some(runtime), class, &member).map(Some)
-    })
+                .find(|name| crate::class_registry::enumeration_number(class, name) == Some(number))
+        }),
+        _ => crate::builtins::common::validation::value_text_scalar_string(input),
+    }
+    .ok_or_else(|| {
+        mex(
+            "RunMat:EnumerationMember",
+            "Expected a declared enumeration member",
+        )
+    })?;
+    declared_enum_member(Some(runtime), class, &member)
+        .await
+        .map(Some)
 }
 
 pub fn load_static_member(

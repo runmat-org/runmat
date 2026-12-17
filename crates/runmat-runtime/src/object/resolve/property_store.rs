@@ -271,7 +271,7 @@ fn target_object<'a>(
     }
 }
 
-fn replace_stored_property(
+pub(super) fn replace_stored_property(
     context: Option<&crate::context::RuntimeContext>,
     object: &mut ObjectInstance,
     field: &str,

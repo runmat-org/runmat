@@ -66,7 +66,7 @@ fn methods_builtin(value: Value) -> crate::BuiltinResult<Value> {
     context = true,
     builtin_path = "crate::builtins::introspection::superclasses"
 )]
-fn enumeration_builtin(
+async fn enumeration_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     value: Value,
 ) -> crate::BuiltinResult<Value> {
@@ -77,7 +77,7 @@ fn enumeration_builtin(
     }
     let class = requested_class_name(&value, entry)?;
     let runtime = runtime.as_ref();
-    let _scope = runtime.map(|context| context.enter());
+
     let names = crate::class_registry::class_enumeration_members(&class)
         .ok_or_else(|| class_error(entry, &entry.descriptor.errors[2], Some(class.to_string())))?;
     if count == 0 {
@@ -88,13 +88,11 @@ fn enumeration_builtin(
         return Ok(Value::output_list(Vec::new()));
     }
     let rows = names.len();
-    let members = names
-        .iter()
-        .map(|name| {
-            crate::object::resolve::enumeration_value_in(runtime, &class, name)
-                .map(|member| member.value().clone())
-        })
-        .collect::<BuiltinResult<Vec<_>>>()?;
+    let mut members = Vec::with_capacity(rows);
+    for name in &names {
+        let member = crate::object::resolve::declared_enum_member(runtime, &class, name).await?;
+        members.push(member.value().clone());
+    }
     let column =
         runmat_value::ObjectArray::new(class, members, vec![rows, 1]).map_err(|message| {
             build_runtime_error(message)
