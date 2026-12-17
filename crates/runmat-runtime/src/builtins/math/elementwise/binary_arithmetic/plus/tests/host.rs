@@ -150,6 +150,17 @@ fn plus_float_arrays_preserve_native_single_class() {
 
 #[test]
 fn plus_complex_arrays_preserve_native_single_class() {
+    assert_eq!(
+        plus_builtin(Value::Complex(1.0, 2.0), Value::Complex(0.0, -2.0), vec![]).unwrap(),
+        Value::Num(1.0)
+    );
+    let a = ComplexTensor::from_f32(vec![(1.0, 2.0), (3.0, 2.0)], vec![1, 2]).unwrap();
+    let result = plus_builtin(Value::ComplexTensor(a), Value::Complex(0.0, -2.0), vec![]).unwrap();
+    let Value::Tensor(real) = result else {
+        panic!("expected real single array")
+    };
+    assert_eq!(real.as_f32_slice().unwrap(), &[1.0, 3.0]);
+
     let lhs = ComplexTensor::from_f32(vec![(1.25, -2.0), (3.0, 4.0)], vec![1, 2]).unwrap();
     let rhs = Tensor::new(vec![0.5, 1.0], vec![1, 2]).unwrap();
     let Value::ComplexTensor(result) =

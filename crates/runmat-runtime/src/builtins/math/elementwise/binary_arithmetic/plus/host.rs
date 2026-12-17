@@ -32,7 +32,7 @@ fn scalar_plus_value(lhs: &Value, rhs: &Value) -> Option<Value> {
     let right = scalar_complex_value(rhs).or_else(|| scalar_real_value(rhs).map(|v| (v, 0.0)))?;
     let (ar, ai) = left;
     let (br, bi) = right;
-    if ai != 0.0 || bi != 0.0 {
+    if ai + bi != 0.0 {
         return Some(Value::Complex(ar + br, ai + bi));
     }
     Some(Value::Num(ar + br))
@@ -200,7 +200,7 @@ fn plus_complex_complex(lhs: &ComplexTensor, rhs: &ComplexTensor) -> BuiltinResu
     };
     let tensor = ComplexTensor::from_complex_storage(output, plan.output_shape().to_vec())
         .map_err(|e| builtin_error(format!("plus: {e}")))?;
-    Ok(complex_tensor_into_value(tensor))
+    additive_result(tensor).map_err(builtin_error)
 }
 
 fn plus_complex_real(lhs: &ComplexTensor, rhs: &Tensor) -> BuiltinResult<Value> {
@@ -213,7 +213,7 @@ fn plus_complex_real(lhs: &ComplexTensor, rhs: &Tensor) -> BuiltinResult<Value> 
     let output = add_complex_real_storage(lhs.complex_storage(), &rhs, &plan, true)?;
     let tensor = ComplexTensor::from_complex_storage(output, plan.output_shape().to_vec())
         .map_err(|e| builtin_error(format!("plus: {e}")))?;
-    Ok(complex_tensor_into_value(tensor))
+    additive_result(tensor).map_err(builtin_error)
 }
 
 fn plus_real_complex(lhs: &Tensor, rhs: &ComplexTensor) -> BuiltinResult<Value> {
@@ -226,7 +226,7 @@ fn plus_real_complex(lhs: &Tensor, rhs: &ComplexTensor) -> BuiltinResult<Value> 
     let output = add_complex_real_storage(rhs.complex_storage(), &lhs, &plan, false)?;
     let tensor = ComplexTensor::from_complex_storage(output, plan.output_shape().to_vec())
         .map_err(|e| builtin_error(format!("plus: {e}")))?;
-    Ok(complex_tensor_into_value(tensor))
+    additive_result(tensor).map_err(builtin_error)
 }
 
 fn add_complex_real_storage(

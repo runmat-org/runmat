@@ -34,7 +34,7 @@ fn scalar_minus_value(left: &Value, right: &Value) -> Option<Value> {
     let left = scalar_complex_value(left).or_else(|| scalar_real_value(left).map(|v| (v, 0.0)))?;
     let right =
         scalar_complex_value(right).or_else(|| scalar_real_value(right).map(|v| (v, 0.0)))?;
-    if left.1 != 0.0 || right.1 != 0.0 {
+    if left.1 - right.1 != 0.0 {
         Some(Value::Complex(left.0 - right.0, left.1 - right.1))
     } else {
         Some(Value::Num(left.0 - right.0))
@@ -239,7 +239,7 @@ fn minus_complex_complex(lhs: &ComplexTensor, rhs: &ComplexTensor) -> BuiltinRes
     };
     let tensor = ComplexTensor::from_complex_storage(output, plan.output_shape().to_vec())
         .map_err(|e| builtin_error(format!("minus: {e}")))?;
-    Ok(complex_tensor_into_value(tensor))
+    additive_result(tensor).map_err(builtin_error)
 }
 
 fn minus_complex_real(lhs: &ComplexTensor, rhs: &Tensor) -> BuiltinResult<Value> {
@@ -252,7 +252,7 @@ fn minus_complex_real(lhs: &ComplexTensor, rhs: &Tensor) -> BuiltinResult<Value>
     let output = subtract_complex_real_storage(lhs.complex_storage(), &rhs, &plan, true)?;
     let tensor = ComplexTensor::from_complex_storage(output, plan.output_shape().to_vec())
         .map_err(|e| builtin_error(format!("minus: {e}")))?;
-    Ok(complex_tensor_into_value(tensor))
+    additive_result(tensor).map_err(builtin_error)
 }
 
 fn minus_real_complex(lhs: &Tensor, rhs: &ComplexTensor) -> BuiltinResult<Value> {
@@ -265,7 +265,7 @@ fn minus_real_complex(lhs: &Tensor, rhs: &ComplexTensor) -> BuiltinResult<Value>
     let output = subtract_complex_real_storage(rhs.complex_storage(), &lhs, &plan, false)?;
     let tensor = ComplexTensor::from_complex_storage(output, plan.output_shape().to_vec())
         .map_err(|e| builtin_error(format!("minus: {e}")))?;
-    Ok(complex_tensor_into_value(tensor))
+    additive_result(tensor).map_err(builtin_error)
 }
 
 fn subtract_complex_real_storage(
