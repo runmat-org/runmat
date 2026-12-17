@@ -12,7 +12,7 @@ use super::{
     boundary::FaceBoundary, geometry_ops::*, CanonicalFluidError as Error, CanonicalFluidProblem,
 };
 use crate::{algebra::RealSparseMatrix, topology::FiniteVolumeTopology};
-use runmat_sparse_solvers::csr::CsrRef;
+use runmat_sparse_solvers::csr::{ComponentCsr, ComponentPattern, CsrRef};
 
 /// T[k][j][d] = ∂(∂u_k/∂x_d)/∂u_j(m).
 type GradientTerm = [[V; 3]; 3];
@@ -25,6 +25,9 @@ pub(super) struct MomentumJacobianPattern {
     /// Scalar row offsets of the component-major 3n × 3n operator.
     row_ptr: Vec<usize>,
     col_idx: Vec<usize>,
+    /// Each cell's neighbour list shared by its nine component blocks, detected on the first
+    /// assembled values: products read it instead of a column index per entry.
+    nodes: std::sync::OnceLock<Option<ComponentPattern>>,
 }
 
 impl MomentumJacobianPattern {
@@ -76,6 +79,7 @@ impl MomentumJacobianPattern {
             rows,
             row_ptr,
             col_idx,
+            nodes: std::sync::OnceLock::new(),
         })
     }
 
@@ -266,6 +270,53 @@ impl MomentumJacobian {
     pub(super) fn view<'a>(&'a self, pattern: &'a MomentumJacobianPattern) -> CsrRef<'a, f64> {
         let size = 3 * pattern.rows.len();
         CsrRef::new_unchecked(size, size, &pattern.row_ptr, &pattern.col_idx, &self.values)
+    }
+
+    /// The block as an operator whose products read the shared node pattern (bitwise the
+    /// CSR products).
+    pub(super) fn operator<'a>(
+        &'a self,
+        pattern: &'a MomentumJacobianPattern,
+    ) -> MomentumOperator<'a> {
+        let view = self.view(pattern);
+        match pattern
+            .nodes
+            .get_or_init(|| ComponentPattern::detect(view, 3))
+        {
+            Some(nodes) => MomentumOperator::Nodes(nodes.view(view)),
+            None => MomentumOperator::Entries(view),
+        }
+    }
+}
+
+/// A momentum block's product: through its node pattern, or entry by entry.
+pub(super) enum MomentumOperator<'a> {
+    Nodes(ComponentCsr<'a, f64>),
+    Entries(CsrRef<'a, f64>),
+}
+
+impl MomentumOperator<'_> {
+    pub(super) fn spmv(&self, x: &[f64], y: &mut [f64]) {
+        match self {
+            Self::Nodes(a) => a.spmv(x, y),
+            Self::Entries(a) => a.spmv(x, y),
+        }
+    }
+}
+
+impl runmat_sparse_solvers::LinearOperator<f64> for MomentumOperator<'_> {
+    fn nrows(&self) -> usize {
+        match self {
+            Self::Nodes(a) => a.matrix().nrows(),
+            Self::Entries(a) => a.nrows(),
+        }
+    }
+    fn ncols(&self) -> usize {
+        self.nrows()
+    }
+    fn apply(&self, x: &[f64], y: &mut [f64]) -> runmat_sparse_solvers::SolverResult<()> {
+        self.spmv(x, y);
+        Ok(())
     }
 }
 

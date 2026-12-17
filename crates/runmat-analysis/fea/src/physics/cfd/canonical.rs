@@ -7,6 +7,7 @@
 mod acceleration;
 mod boundary;
 mod boundary_balances;
+mod cell_faces;
 mod continuity;
 mod coupled;
 mod flux_evidence;
@@ -279,6 +280,8 @@ pub struct CanonicalFluidPlan {
     /// Cell-adjacency CSR support shared (by reference count) by every momentum/pressure
     /// operator of this problem; derived once instead of per outer iteration.
     operator_pattern: crate::algebra::SparsePattern,
+    /// Each cell's faces in face order: face-to-cell sums gathered in parallel.
+    cell_faces: cell_faces::CellFaces,
 }
 
 /// Shared authored authorities are borrowed during preparation, never replaced by
@@ -578,6 +581,7 @@ impl<'a> CanonicalFluidProblem<'a> {
             velocity_stencils,
             momentum_jacobian,
             operator_pattern: linear::cell_operator_pattern(topology)?,
+            cell_faces: cell_faces::CellFaces::derive(topology),
         });
         Ok(Self {
             source,
