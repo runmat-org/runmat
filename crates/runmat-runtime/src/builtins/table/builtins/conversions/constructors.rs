@@ -3,6 +3,13 @@ use runmat_builtins::ARRAY2TABLE_GPU_INPUT_EXTENSION;
 use runmat_macros::runtime_builtin;
 const BUILTIN_NAME: &str = "array2table";
 
+fn conversion_names(width: usize, argument_count: usize) -> Vec<String> {
+    match input_argument_name(0, argument_count) {
+        Some(prefix) => (1..=width).map(|i| format!("{prefix}{i}")).collect(),
+        None => generated_variable_names(width),
+    }
+}
+
 #[runtime_builtin(
     name = "array2table",
     binding_variant = "default",
@@ -34,7 +41,7 @@ pub(crate) async fn array2table_builtin(
     }
     let names = options
         .variable_names
-        .unwrap_or_else(|| generated_variable_names(columns.len()));
+        .unwrap_or_else(|| conversion_names(columns.len(), rest.len() + 1));
     validate_array2table_names(
         &names,
         &mut options.row_names,
@@ -133,7 +140,7 @@ pub(crate) async fn cell2table_builtin(
     }
     let names = options
         .variable_names
-        .unwrap_or_else(|| generated_variable_names(columns.len()));
+        .unwrap_or_else(|| conversion_names(columns.len(), rest.len() + 1));
     table_from_columns_with_class_and_height(
         TABLE_CLASS,
         names,

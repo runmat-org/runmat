@@ -384,6 +384,10 @@ fn cat_host_values(
     like: &LikeSpec,
     context: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<Value> {
+    if dim_zero == 1 && !like.explicit && !inputs.is_empty()
+        && inputs.iter().all(|v| matches!(v, Value::Object(obj) if obj.is_class(crate::builtins::table::TABLE_CLASS))) {
+        return crate::builtins::table::join_columns(context, inputs.view());
+    }
     if inputs
         .iter()
         .any(crate::builtins::table::is_categorical_operand)

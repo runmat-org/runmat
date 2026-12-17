@@ -46,7 +46,6 @@ pub(crate) use selectors::parse_variable_selector_for_object;
 pub(in crate::builtins::table) use selectors::{
     borrowed_text_equals, managed_data_variable_mask, DataVariableMask,
 };
-pub(crate) use structure::publish_variable_changes;
 pub(crate) use structure::table_from_columns_with_properties;
 pub(crate) use structure::table_variables_ref;
 pub(crate) use structure::{empty_table_with_rows, table_from_columns_like};
@@ -55,3 +54,4 @@ pub(super) use structure::{
     table_from_columns_with_class_and_height, table_from_retained_columns_with_class,
     table_from_retained_columns_with_class_and_height, table_object,
 };
+pub(crate) use structure::{join_columns, publish_variable_changes};

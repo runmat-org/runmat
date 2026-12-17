@@ -34,7 +34,6 @@ pub use self::display::{
 pub(crate) use self::display::{categorical_label_at, ManagedTablePreview};
 use self::facade::*;
 pub use self::metadata::*;
-pub(crate) use self::object::empty_table_with_rows;
 pub(crate) use self::object::sortrows_table_view;
 pub(crate) use self::object::table_from_columns_with_properties;
 pub(crate) use self::object::table_replace_variables_like_owned;
@@ -42,6 +41,7 @@ pub(crate) use self::object::table_replace_variables_like_owned;
 pub(crate) use self::object::{aggregate_heatmap_table, HeatmapAggregation};
 #[cfg(test)]
 pub(crate) use self::object::{cellstr_value, text_list_strings};
+pub(crate) use self::object::{empty_table_with_rows, join_columns};
 pub use self::object::{
     is_table_value, is_tabular_object, sortrows_table, table_from_columns, table_height,
     table_replace_variables_like, table_variable_names_from_object, table_variables, table_width,
