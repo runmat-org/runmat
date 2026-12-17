@@ -2,8 +2,14 @@ use runmat_lexer::{tokenize_detailed, Token};
 use runmat_parser::{parse, ClassMember, Expr, Stmt, UnOp};
 
 #[test]
-fn class_member_words_remain_identifiers_outside_block_position() {
-    for name in ["properties", "methods", "events", "enumeration"] {
+fn block_introducers_remain_identifiers_outside_block_position() {
+    for name in [
+        "properties",
+        "methods",
+        "events",
+        "enumeration",
+        "arguments",
+    ] {
         for source in [
             format!("{name}(obj);"),
             format!("result = {name}(obj);"),

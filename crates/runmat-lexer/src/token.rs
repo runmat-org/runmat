@@ -205,7 +205,7 @@ pub enum Token {
 }
 
 impl Token {
-    /// Class member block introducers and function modifiers can be names
+    /// Declaration block introducers and function modifiers can be names
     /// outside their declaration positions.
     pub fn can_be_identifier(&self) -> bool {
         matches!(
@@ -217,6 +217,7 @@ impl Token {
                 | Self::Methods
                 | Self::Events
                 | Self::Enumeration
+                | Self::Arguments
         )
     }
 
@@ -238,7 +239,6 @@ impl Token {
                     | Self::Return
                     | Self::End
                     | Self::ClassDef
-                    | Self::Arguments
                     | Self::Import
                     | Self::Switch
                     | Self::Case

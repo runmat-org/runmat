@@ -13,6 +13,7 @@ pub(crate) fn last_is_value_token(tok: &Token) -> bool {
                 | Token::RBracket
                 | Token::RBrace
                 | Token::Str
+                | Token::Transpose
         )
 }
 

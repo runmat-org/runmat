@@ -5,14 +5,18 @@ use parse::parse;
 
 #[test]
 fn non_conjugate_transpose_and_dot_plus() {
-    let program = parse("A.'; A .+ B").unwrap();
-    assert_eq!(program.body.len(), 2);
+    let program = parse("A.'; A .+ B; A''").unwrap();
+    assert_eq!(program.body.len(), 3);
+    assert!(matches!(&program.body[2],
+        Stmt::ExprStmt(Expr::Unary(UnOp::Transpose, inner, _), false, _)
+        if matches!(inner.as_ref(), Expr::Unary(UnOp::Transpose, _, _))
+    ));
     match &program.body[0] {
         Stmt::ExprStmt(Expr::Unary(UnOp::NonConjugateTranspose, _, _), true, _) => {}
         _ => panic!("expected non-conjugate transpose"),
     }
     match &program.body[1] {
-        Stmt::ExprStmt(Expr::Binary(_, BinOp::Add, _, _), false, _) => {}
+        Stmt::ExprStmt(Expr::Binary(_, BinOp::Add, _, _), true, _) => {}
         _ => panic!("expected dot-plus to parse as add"),
     }
 }
