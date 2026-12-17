@@ -52,7 +52,6 @@ fn validate_input(value: &Value) -> BuiltinResult<()> {
         Value::Cell(_) => Err(arrayfun_flow(
             "arrayfun: cell inputs are not supported (use cellfun instead)",
         )),
-        Value::Struct(_) => Err(arrayfun_flow("arrayfun: struct inputs are not supported")),
         _ => Ok(()),
     }
 }
