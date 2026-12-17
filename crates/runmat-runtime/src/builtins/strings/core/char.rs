@@ -77,6 +77,19 @@ fn remap_char_flow(err: RuntimeError) -> RuntimeError {
     builtin_path = "crate::builtins::strings::core::char"
 )]
 async fn char_builtin(rest: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
+    stack_rows(rest, false).await
+}
+
+#[runtime_builtin(
+    name = "strvcat",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::strings::core::char"
+)]
+async fn strvcat_builtin(rest: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    stack_rows(rest, true).await
+}
+
+async fn stack_rows(rest: crate::call::BuiltinArguments, omit_empty: bool) -> BuiltinResult<Value> {
     if rest.is_empty() {
         let empty = CharArray::from_code_units(Vec::new(), 0, 0)
             .map_err(|_| char_error(&CHAR_ERROR_INTERNAL))?;
@@ -85,7 +98,10 @@ async fn char_builtin(rest: crate::call::BuiltinArguments) -> crate::BuiltinResu
 
     // char(t, fmt) and char(t, fmt, locale) format a datetime array
     // (www.mathworks.com/help/matlab/ref/datetime.char.html).
-    if (2..=3).contains(&rest.len()) && crate::builtins::datetime::is_datetime_object(&rest[0]) {
+    if !omit_empty
+        && (2..=3).contains(&rest.len())
+        && crate::builtins::datetime::is_datetime_object(&rest[0])
+    {
         let value = gather_if_needed_async(&rest[0])
             .await
             .map_err(remap_char_flow)?;
@@ -100,7 +116,7 @@ async fn char_builtin(rest: crate::call::BuiltinArguments) -> crate::BuiltinResu
     // Preserve each string column as a page. Rows within each page
     // use the existing padded UTF-16 row layout.
     let pages = match rest.first() {
-        Some(Value::StringArray(sa)) if rest.len() == 1 => sa.cols(),
+        Some(Value::StringArray(sa)) if !omit_empty && rest.len() == 1 => sa.cols(),
         _ => 1,
     };
     let mut rows: Vec<Vec<Utf16CodeUnit>> = Vec::new();
@@ -125,6 +141,9 @@ async fn char_builtin(rest: crate::call::BuiltinArguments) -> crate::BuiltinResu
             .await
             .map_err(remap_char_flow)?;
         let mut produced = value_to_char_rows(&gathered)?;
+        if omit_empty {
+            produced.retain(|row| !row.is_empty());
+        }
         for row in &produced {
             if row.len() > max_width {
                 max_width = row.len();

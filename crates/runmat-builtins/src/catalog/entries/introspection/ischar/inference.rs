@@ -10,7 +10,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     if request.arguments.len() != 1 {
         result.diagnostics.push(argument_error(
             "RM-CATALOG-ISCHAR-ARITY",
-            "ischar requires exactly one value",
+            "Expected exactly one value",
             request.arguments.len(),
         ));
         result.outputs.iter_mut().for_each(|output| {

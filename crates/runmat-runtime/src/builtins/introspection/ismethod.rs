@@ -60,6 +60,51 @@ fn ismethod_builtin(receiver: Value, method_designator: Value) -> crate::Builtin
     )))
 }
 
+#[runtime_builtin(
+    name = "isprop",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::ismethod"
+)]
+fn isprop_builtin(receiver: Value, designator: Value) -> BuiltinResult<Value> {
+    let name = parse_method_name(&designator).map_err(|_| {
+        crate::build_runtime_error("isprop: expected a property name")
+            .with_builtin("isprop")
+            .build()
+    })?;
+    let member = runmat_types::MemberName::from(name.as_str());
+    let declared = |obj: &runmat_value::ObjectInstance| -> BuiltinResult<bool> {
+        let selected = crate::class_registry::checked_receiver_projection(obj)?;
+        Ok(obj.dynamic_property(&name).is_some()
+            || selected.map_or_else(
+                || crate::class_registry::lookup_property(obj.class_name(), &member).is_some(),
+                |projection| {
+                    projection
+                        .receiver_property(obj.class_name(), &member)
+                        .is_some()
+                },
+            ))
+    };
+    let found = match &receiver {
+        Value::Object(obj) => declared(obj)?,
+        Value::HandleObject(h) if crate::is_handle_valid(h) => {
+            match runmat_gc::gc_clone_value(&h.target).map_err(|_| {
+                crate::build_runtime_error("isprop: invalid handle")
+                    .with_builtin("isprop")
+                    .build()
+            })? {
+                Value::Object(obj) => declared(&obj)?,
+                _ => false,
+            }
+        }
+        Value::MException(_) => {
+            matches!(name.as_str(), "message" | "identifier" | "stack" | "cause")
+        }
+        _ => receiver_class_name(&receiver)
+            .is_some_and(|id| crate::class_registry::lookup_property(&id, &member).is_some()),
+    };
+    Ok(Value::Bool(found))
+}
+
 fn parse_method_name(value: &Value) -> BuiltinResult<String> {
     match value {
         Value::String(runmat_value::StringElement::Text(s)) => Ok(s.as_str().to_owned()),
