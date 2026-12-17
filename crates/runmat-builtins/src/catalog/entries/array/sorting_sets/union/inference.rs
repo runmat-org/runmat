@@ -9,7 +9,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         entry,
         rows,
         ElementShape::BothRow,
-        ResultClass::Common,
+        ResultClass::Union,
         3,
         diagnostics,
     )
