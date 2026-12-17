@@ -328,7 +328,7 @@ pub(super) async fn materialize_index_value_in_context<'a>(
     }
 }
 
-pub(super) fn logical_indices_linear_in_context(
+pub(crate) fn logical_indices_linear_in_context(
     context: Option<&crate::context::RuntimeContext>,
     array: &LogicalArray,
     total_len: usize,
@@ -403,7 +403,7 @@ pub async fn selector_from_value_dim(value: &Value, dim_len: usize) -> VmResult<
     selector_from_value_dim_with_bounds(context.as_ref(), value, dim_len, true).await
 }
 
-pub(super) fn truth_indices(
+pub(crate) fn truth_indices(
     context: Option<&crate::context::RuntimeContext>,
     selected: bool,
 ) -> VmResult<ExactArrayStorage<usize>> {

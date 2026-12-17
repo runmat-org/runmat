@@ -109,10 +109,37 @@ pub(super) struct CellSelection<'a> {
     cell: &'a CellArray,
     indices: &'a [Value],
     len: usize,
+    logical: Option<runmat_value::ExactArrayStorage<usize>>,
 }
 
 impl<'a> CellSelection<'a> {
     pub(super) fn new(cell: &'a CellArray, indices: &'a [Value]) -> Result<Self, RuntimeError> {
+        Self::in_context(None, cell, indices)
+    }
+
+    pub(super) fn in_context(
+        context: Option<&crate::context::RuntimeContext>,
+        cell: &'a CellArray,
+        indices: &'a [Value],
+    ) -> Result<Self, RuntimeError> {
+        use crate::indexing::selectors::{logical_indices_linear_in_context, truth_indices};
+        let logical = match indices {
+            [Value::LogicalArray(mask)] => Some(logical_indices_linear_in_context(
+                context,
+                mask,
+                cell.data().len(),
+            )?),
+            [Value::Bool(selected)] => Some(truth_indices(context, *selected)?),
+            _ => None,
+        };
+        if let Some(positions) = logical {
+            return Ok(Self {
+                cell,
+                indices,
+                len: positions.len(),
+                logical: Some(positions),
+            });
+        }
         let len = match indices {
             [] => return Err(mex("CellIndexType", "Unsupported cell index type")),
             [value] if is_colon(value) => cell.data().len(),
@@ -153,7 +180,12 @@ impl<'a> CellSelection<'a> {
                 }
             }
         };
-        Ok(Self { cell, indices, len })
+        Ok(Self {
+            cell,
+            indices,
+            len,
+            logical: None,
+        })
     }
 
     pub(super) fn len(&self) -> usize {
@@ -170,6 +202,9 @@ impl<'a> CellSelection<'a> {
     }
 
     pub(super) fn linear_at(&self, ordinal: usize) -> Result<usize, RuntimeError> {
+        if let Some(positions) = &self.logical {
+            return positions.get(ordinal).copied().ok_or_else(index_size_error);
+        }
         let linear = match self.indices {
             [value] if is_colon(value) => ordinal.checked_add(1).ok_or_else(index_size_error)?,
             [Value::Tensor(tensor)]

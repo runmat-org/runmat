@@ -438,7 +438,7 @@ pub fn expand_cell_indices_in_context(
     indices: &[Value],
 ) -> Result<crate::execution::RootedValues, RuntimeError> {
     let owner = crate::indexing::plan::admission::Owner::new(Some(context))?;
-    let selection = selection::CellSelection::new(cell, indices)?;
+    let selection = selection::CellSelection::in_context(Some(context), cell, indices)?;
     let _source_roots = cell_deletion_roots(Some(context), cell)?;
     let output = crate::execution::RootedValues::try_initialize_in_context(
         selection.len(),
@@ -470,7 +470,7 @@ pub(crate) fn read_cell_brace_single_in_context(
             index_cell_value(cell, &[1])?
         }
     } else {
-        let selection = selection::CellSelection::new(cell, indices)?;
+        let selection = selection::CellSelection::in_context(context, cell, indices)?;
         let mut first = None;
         for index in 0..selection.len() {
             if index % 4096 == 0 {
@@ -830,7 +830,7 @@ pub fn resolve_cell_assignment_positions_in_context(
     indices: &[Value],
 ) -> Result<runmat_value::ExactArrayStorage<usize>, RuntimeError> {
     let [index] = indices else {
-        let selection = selection::CellSelection::new(cell, indices)?;
+        let selection = selection::CellSelection::in_context(context, cell, indices)?;
         return crate::context::host_allocation::initialize_host_array(
             context,
             selection.len(),

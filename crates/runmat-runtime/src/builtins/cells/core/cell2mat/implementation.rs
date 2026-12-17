@@ -37,7 +37,11 @@ fn empty_double() -> BuiltinResult<Value> {
 fn concatenate_structures(cells: &runmat_value::CellArray) -> BuiltinResult<Value> {
     use super::error::CELL2MAT_ERROR_INVALID_CONTENTS;
     use crate::aggregate::structure::operations;
-    let mut blocks = std::borrow::Cow::Borrowed(cells.data());
+    let mut blocks = if cells.rows <= 1 || cells.cols <= 1 {
+        std::borrow::Cow::Borrowed(cells.data())
+    } else {
+        std::borrow::Cow::Owned(cells.iter_column_major().cloned().collect::<Vec<_>>())
+    };
     for (dimension, &extent) in cells.shape.iter().enumerate() {
         if extent <= 1 {
             continue;

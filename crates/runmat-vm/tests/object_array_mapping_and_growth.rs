@@ -31,6 +31,8 @@ fn arrayfun_maps_struct_fields_and_reassembles_nonuniform_outputs() {
         a = [one, struct('x', 2); struct('x', 3), struct('x', 4)];
         assert(isequal(arrayfun(@(s) s.x, a), [1 2; 3 4]));
         parts = arrayfun(@(s) s, a, 'UniformOutput', false);
+        assert(parts{1,2}.x == 2 && parts{2,1}.x == 3);
+        assert(isequal(cell2mat({a(1,1),a(1,2);a(2,1),a(2,2)}), a));
         assert(isequal(cell2mat(parts), a));
         assert(isequal(cell2mat({a(:,1); one}), [a(:,1); one]));
     "#,
