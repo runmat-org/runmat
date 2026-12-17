@@ -11109,11 +11109,15 @@ end
         results = runner.run(suite);
         assert(results.Passed);
         records = results.Details.DiagnosticRecord;
-        assert(numel(records) == 2);
+        % testBeta logs once and runs four constraints, verifyEqual and verifyTrue.
+        assert(numel(records) == 7);
         assert(strcmp(records(1).Event, 'DiagnosticLogged'));
-        assert(strcmp(records(2).Event, 'VerificationPassed'));
         passing = records.selectPassed();
-        assert(strcmp(passing.Event, 'VerificationPassed') && isempty(passing.Report));
+        assert(numel(passing) == 6);
+        for k = 1:6
+            assert(strcmp(records(k+1).Event, 'VerificationPassed'));
+            assert(strcmp(passing(k).Event, 'VerificationPassed') && isempty(passing(k).Report));
+        end
         "#,
     )
     .expect("exec succeeds");
