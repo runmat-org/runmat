@@ -32,7 +32,7 @@ pub(super) fn assign_object_path<'a>(
                 context,
                 current,
                 expected_class,
-                suffix_steps,
+                suffix_steps.into_iter(),
                 endpoint,
                 path,
                 cardinality,
@@ -58,7 +58,7 @@ pub(super) fn assign_object_path<'a>(
             context,
             current,
             expected_class,
-            suffix_steps,
+            suffix_steps.into_iter(),
             endpoint,
             path,
             cardinality,
@@ -76,7 +76,7 @@ async fn assign_object_leaf(
     context: Option<&crate::context::RuntimeContext>,
     current: Value,
     expected_class: runmat_value::SharedClassIdentity,
-    suffix_steps: ControlVec<AssignmentStepSpec>,
+    suffix_steps: ControlIter<AssignmentStepSpec>,
     endpoint: SequenceEndpointSpec,
     path: ObjectSubscriptPath,
     cardinality: crate::builtins::introspection::object_indexing::PreparedObjectAssignmentCardinality,
@@ -148,7 +148,7 @@ async fn assign_object_leaf(
             assign_unprepared_path(
                 context,
                 current,
-                suffix_steps.into_iter(),
+                suffix_steps,
                 endpoint,
                 cardinality,
                 values,
@@ -200,7 +200,7 @@ fn assign_unprepared_path<'a>(
 fn assign_unprepared_path_with_scope<'a, M: MemberStoreScope<'a> + 'a>(
     scope: M,
     mut current: Value,
-    steps: ControlIter<AssignmentStepSpec>,
+    mut steps: ControlIter<AssignmentStepSpec>,
     endpoint: SequenceEndpointSpec,
     cardinality: crate::builtins::introspection::object_indexing::PreparedObjectAssignmentCardinality,
     values: runmat_value::ValueSequence,
@@ -227,7 +227,7 @@ fn assign_unprepared_path_with_scope<'a, M: MemberStoreScope<'a> + 'a>(
             return result;
         }
         let mut ancestors = super::structural::Writeback::new(context, steps.len())?;
-        for spec in steps {
+        for spec in steps.by_ref() {
             ancestors.check(context)?;
             let step = super::structural::prepare_step_with_initialization(
                 context,
@@ -243,6 +243,30 @@ fn assign_unprepared_path_with_scope<'a, M: MemberStoreScope<'a> + 'a>(
             ancestors.push(context, current, step, roots)?;
             (current, roots) = child.into_value_and_lease();
             check_cardinality(&cardinality)?;
+        }
+        // A member can itself own the remaining assignment, even when its
+        // parent has no subsasgn. Dispatch before interpreting keys as indices.
+        if let Some(class) = crate::object::indexing::class_name_owner_from_base(&current).cloned()
+        {
+            let path = ObjectSubscriptPath::single_in_context(
+                context,
+                super::object_subscript_from_endpoint(endpoint.clone()),
+            )?;
+            let updated = assign_object_leaf(
+                context,
+                current,
+                class,
+                steps,
+                endpoint,
+                path,
+                cardinality,
+                values,
+                caller,
+                access,
+                roots,
+            )
+            .await?;
+            return ancestors.finish(context, updated, caller, access).await;
         }
         let prepared = PreparedSequenceEndpoint::prepare_with_cardinality(
             context,
