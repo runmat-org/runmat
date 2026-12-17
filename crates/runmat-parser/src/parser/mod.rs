@@ -234,6 +234,35 @@ impl Parser {
             {
                 continue;
             }
+            // A function file may omit every function terminator. Try sibling
+            // declarations iteratively so a long file cannot exhaust the stack.
+            // An explicit end requires the ordinary nested-function grammar.
+            if body.is_empty()
+                && self.peek_token() == Some(&Token::Function)
+                && self.tokens[self.pos + 1..]
+                    .iter()
+                    .any(|t| matches!(t.token, Token::Function))
+            {
+                let start = self.pos;
+                while self.peek_token() == Some(&Token::Function) {
+                    match self.parse_function_decl(false, true) {
+                        Ok(decl) => body.push(decl),
+                        Err(_) => {
+                            body.clear();
+                            break;
+                        }
+                    }
+                }
+                if self.peek_token().is_none() && body.len() > 1 {
+                    break;
+                }
+                self.pos = start;
+                body.clear();
+                self.incomplete_member_dots.clear();
+                if let Some(help) = &mut self.function_help {
+                    help.lines.clear();
+                }
+            }
             body.push(self.parse_stmt_with_semicolon()?);
         }
         Ok(Program {

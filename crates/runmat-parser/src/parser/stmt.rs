@@ -393,6 +393,14 @@ impl Parser {
     }
 
     pub(super) fn parse_function(&mut self, prototype: bool) -> Result<Stmt, SyntaxError> {
+        self.parse_function_decl(prototype, false)
+    }
+
+    pub(super) fn parse_function_decl(
+        &mut self,
+        prototype: bool,
+        implicit: bool,
+    ) -> Result<Stmt, SyntaxError> {
         let header = self.pos;
         let start = self.tokens[self.pos].position;
         let mut isolated = false;
@@ -537,13 +545,18 @@ impl Parser {
         };
         let previous_output =
             std::mem::replace(&mut self.superclass_constructor_output, constructor_output);
-        let body = self.parse_block(|t| matches!(t, Token::End));
+        let body = self
+            .parse_block(|t| matches!(t, Token::End) || (implicit && matches!(t, Token::Function)));
         self.superclass_constructor_output = previous_output;
         self.direct_instance_method = direct_instance_method;
         let body = body?;
         // A standalone function file may terminate at EOF. Class methods
         // and nested functions always require explicit delimiters.
-        if !self.consume(&Token::End)
+        if implicit {
+            if self.peek_token().is_some() && self.peek_token() != Some(&Token::Function) {
+                return Err(self.error("unexpected explicit function end"));
+            }
+        } else if !self.consume(&Token::End)
             && (self.peek_token().is_some()
                 || self.tokens[..header]
                     .iter()

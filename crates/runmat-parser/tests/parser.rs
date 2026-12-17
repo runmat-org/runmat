@@ -1234,6 +1234,14 @@ fn parse_function_definition() {
         if outputs.is_empty() && matches!(&body[0], Stmt::MultiAssign(targets, _, _, _) if targets.len() == 2))
     );
     assert!(parse("function f(); function g(); end").is_err());
+    assert!(parse("function f(); end; function g();").is_err());
+    let siblings =
+        parse("function f()\nif true, g(); end\nfunction g()\nh();\nfunction h()\n").unwrap();
+    assert_eq!(siblings.body.len(), 3);
+    let nested = parse("function f(); function g(); end; end").unwrap();
+    assert!(
+        matches!(&nested.body[..], [Stmt::Function {body,..}] if matches!(&body[..], [Stmt::Function {..}]))
+    );
     let program = parse("function y=add(x); y=x+1; end").unwrap();
     assert_program_eq(
         program,
