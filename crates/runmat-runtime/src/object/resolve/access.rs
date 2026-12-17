@@ -3,12 +3,17 @@ use std::borrow::Cow;
 
 #[derive(Clone, Copy)]
 pub(super) struct MemberCaller<'a> {
+    pub(super) writeback: bool,
     name: Option<&'a str>,
     frame: Option<&'a crate::object::protocol::ObjectAccessContext>,
 }
 impl<'a> MemberCaller<'a> {
     pub(super) fn named(name: Option<&'a str>) -> Self {
-        Self { name, frame: None }
+        Self {
+            name,
+            frame: None,
+            writeback: false,
+        }
     }
     pub(super) fn frame(
         name: Option<&'a str>,
@@ -17,6 +22,7 @@ impl<'a> MemberCaller<'a> {
         Self {
             name,
             frame: Some(frame),
+            writeback: false,
         }
     }
     pub(super) fn protocol_access(self) -> Cow<'a, crate::object::protocol::ObjectAccessContext> {

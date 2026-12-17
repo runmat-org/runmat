@@ -3052,7 +3052,7 @@ impl Compiler {
             MirPlace::Member(parent, field) => {
                 self.compile_mir_member_base_for_assignment(parent, allow_deletion_context)?;
                 self.emit(Instr::Swap);
-                self.emit(Instr::StoreMemberOrInit(field.clone()));
+                self.emit(Instr::StoreMember(field.clone()));
                 self.emit_store_back_mir_member_chain(parent, allow_deletion_context)
             }
             MirPlace::DynamicMember(parent, name) => {
@@ -3061,7 +3061,7 @@ impl Compiler {
                 self.compile_mir_member_base_for_assignment(parent, allow_deletion_context)?;
                 self.compile_mir_operand(name)?;
                 self.emit(Instr::LoadVar(tmp));
-                self.emit(Instr::StoreMemberDynamicOrInit);
+                self.emit(Instr::StoreMemberDynamic);
                 self.emit_store_back_mir_member_chain(parent, allow_deletion_context)
             }
             MirPlace::Index(parent, indexing) => {

@@ -1679,7 +1679,18 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn struct_cat_omits_empty_operands_when_nonempty_structure_remains() {
+    fn struct_cat_preserves_empty_column_geometry_and_skips_empty_operands_with_data() {
+        let empty = |cols| {
+            Value::StructArray(StructArray::empty(vec!["payload".into()], vec![0, cols]).unwrap())
+        };
+        for operands in [vec![empty(0), empty(1)], vec![empty(1), empty(0)]] {
+            let Value::StructArray(joined) = cat_builtin(Value::Num(1.0), operands).unwrap() else {
+                panic!("expected an empty structure column")
+            };
+            assert_eq!(joined.shape(), [0, 1]);
+            assert_eq!(joined.field_names().next(), Some("payload"));
+        }
+        assert!(cat_builtin(Value::Num(1.0), vec![empty(2), empty(1)]).is_err());
         let array = StructArray::new(vec![test_structure(1.0), test_structure(2.0)], vec![2, 1])
             .expect("structure array");
         let unrelated_empty =

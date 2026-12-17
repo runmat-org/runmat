@@ -95,6 +95,9 @@ pub(super) fn constant_handle_writeback(
     rhs: &Value,
     caller: MemberCaller<'_>,
 ) -> Result<bool, RuntimeError> {
+    if !caller.writeback {
+        return Ok(false);
+    }
     let Value::HandleObject(updated) = rhs else {
         return Ok(false);
     };
