@@ -484,3 +484,24 @@ pub fn store_member_traced_with_access<'a>(
         runmat_gc::gc_record_write,
     )
 }
+
+pub fn write_back_member_with_access<'a>(
+    context: &'a crate::context::RuntimeContext,
+    base: Value,
+    field: String,
+    rhs: Value,
+    caller_function_name: Option<&'a str>,
+    access: &'a crate::object::protocol::ObjectAccessContext,
+) -> impl std::future::Future<Output = Result<RootedValue, RuntimeError>> + 'a {
+    store_member_with_scope(
+        ContextualMemberScope(context),
+        base,
+        field,
+        rhs,
+        MemberCaller {
+            writeback: true,
+            ..MemberCaller::frame(caller_function_name, access)
+        },
+        runmat_gc::gc_record_write,
+    )
+}

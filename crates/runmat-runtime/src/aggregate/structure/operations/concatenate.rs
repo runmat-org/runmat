@@ -21,9 +21,19 @@ pub(crate) fn concatenate_arguments(
     omit_empty: bool,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> Result<Value, RuntimeError> {
+    // A zero-by-zero selection contributes no geometry when another
+    // empty structure supplies the dimensions (e.g. a directory column).
+    let has_shape = !omit_empty
+        && inputs
+            .iter()
+            .any(|v| matches!(v, Value::StructArray(a) if a.shape() != [0, 0]));
     let selected = || {
         inputs.iter().filter(move |value| {
-            !omit_empty || !crate::builtins::common::validation::value_is_empty(value)
+            if omit_empty {
+                !crate::builtins::common::validation::value_is_empty(value)
+            } else {
+                !has_shape || !matches!(value, Value::StructArray(a) if a.shape() == [0, 0])
+            }
         })
     };
     let count = selected().count();

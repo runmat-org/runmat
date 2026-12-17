@@ -26,7 +26,7 @@ pub(super) async fn store_member(request: Request<'_>) -> Result<bool, RuntimeEr
             ))?;
             let _base_roots = crate::call::root_values([&base])?;
             let access = super::frame_access(context.bytecode, runtime)?;
-            let value = obj_resolve::store_member_traced_with_access(
+            let value = obj_resolve::write_back_member_with_access(
                 runtime,
                 base,
                 field.0.clone(),
@@ -111,7 +111,7 @@ pub(super) async fn store_member_dynamic(request: Request<'_>) -> Result<bool, R
             let _base_roots = crate::call::root_values([&base])?;
             let name: String = (&name_val).try_into()?;
             let access = super::frame_access(context.bytecode, runtime)?;
-            let value = obj_resolve::store_member_traced_with_access(
+            let value = obj_resolve::write_back_member_with_access(
                 runtime,
                 base,
                 name,

@@ -68,10 +68,27 @@ pub fn numeric_array_operand(
         Value::Object(obj) => obj.numeric_base(),
         _ => None,
     };
-    let Some(first) = array.data().first().and_then(scalar) else {
+    // Empty arrays have no element from which to recover the storage type.
+    let dtype = if array.is_empty() {
+        let Some(base) = runmat_types::standard::NUMERIC_AND_LOGICAL_CLASSES
+            .into_iter()
+            .find(|base| {
+                crate::class_registry::is_class_or_subclass(array.class_name(), &base.owned())
+            })
+        else {
+            return Ok(None);
+        };
+        match runmat_types::IntegerClass::from_class_name(base.display_name()) {
+            Some(class) => class.into(),
+            None if base == runmat_types::standard::SINGLE => runmat_value::NumericDType::F32,
+            None => runmat_value::NumericDType::F64,
+        }
+    } else if let Some(first) = array.data().first().and_then(scalar) {
+        first.numeric_dtype()
+    } else {
         return Ok(None);
     };
-    let mut storage = runmat_value::NumericStorage::zeros(first.numeric_dtype(), array.len());
+    let mut storage = runmat_value::NumericStorage::zeros(dtype, array.len());
     for (index, item) in array.data().iter().enumerate() {
         let Some(value) = scalar(item) else {
             return Ok(None);
@@ -113,6 +130,7 @@ pub(crate) use member_scope::{ContextualMemberScope, MemberStoreScope, OrdinaryM
 use store::store_member_with_context;
 pub use store::{
     store_member, store_member_dynamic, store_member_in_context, store_member_traced_with_access,
+    write_back_member_with_access,
 };
 pub(crate) use store::{
     store_member_text_with_optional_access, store_member_text_with_optional_access_scope,

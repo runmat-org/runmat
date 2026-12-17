@@ -694,6 +694,8 @@ pub enum Instr {
     },
     StoreMemberSequence(runmat_types::MemberName),
     StoreMemberDynamicSequence,
+    // Non-initializing stores propagate an updated child to its parent.
+    // Only this path may preserve an existing constant handle by identity.
     StoreMember(runmat_types::MemberName),
     StoreMemberOrInit(runmat_types::MemberName),
     StoreMemberDynamic,

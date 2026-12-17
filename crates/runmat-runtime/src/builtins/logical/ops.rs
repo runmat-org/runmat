@@ -96,6 +96,9 @@ async fn logical_builtin(
         ));
     }
     let value = match &value {
+        Value::ObjectArray(array) => {
+            crate::object::resolve::numeric_array_operand(array)?.unwrap_or(value)
+        }
         Value::Object(object) => object
             .numeric_base()
             .map(|x| Value::Num(x.materialize_f64()))
