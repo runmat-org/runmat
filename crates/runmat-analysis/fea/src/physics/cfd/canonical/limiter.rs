@@ -15,10 +15,14 @@
 //! leaves φ ≈ 1 where the extrapolated change is small next to the typical cell-to-cell
 //! change, so smooth extrema keep the second-order trace.
 //!
+//! Two face functions are available ([`ConvectionLimiter`]): the Michalak–Ollivier-Gooch
+//! cubic ([`face_factor`]) and Venkatakrishnan's ([`venkatakrishnan_face_factor`]).
+//!
 //! The scalar form [`factors`] serves any transported cell field; [`convection`] applies it
-//! to each velocity component.
+//! to each velocity component and scales the result by the linear-upwind blend γ.
 use super::{
     boundary::FaceBoundary, geometry_ops::*, CanonicalFluidError as Error, CanonicalFluidProblem,
+    ConvectionLimiter,
 };
 use crate::topology::FiniteVolumeTopology;
 
@@ -57,20 +61,53 @@ pub(super) fn face_factor(extrapolated: f64, allowed: f64, threshold_sq: f64) ->
     (blend + (1.0 - blend) * cubic).clamp(0.0, 1.0)
 }
 
-/// Defect, relative to the largest extrapolated change, at which the limiter acts at half
-/// strength.
+/// Venkatakrishnan's face function (J. Comput. Phys. 118, 1995) of the extrapolated change
+/// Δ₋ = `extrapolated` and the allowed change Δ₊ = `allowed`:
+/// φ = (Δ₊² + ε² + 2Δ₋Δ₊) / (Δ₊² + 2Δ₋² + Δ₋Δ₊ + ε²). It is smooth, approaches 1 only as the
+/// allowed change grows without bound, and so limits even well-resolved faces somewhat.
+pub(super) fn venkatakrishnan_face_factor(
+    extrapolated: f64,
+    allowed: f64,
+    threshold_sq: f64,
+) -> f64 {
+    if extrapolated == 0.0 {
+        return 1.0;
+    }
+    let a2 = allowed * allowed;
+    let numerator = a2 + threshold_sq + 2.0 * extrapolated * allowed;
+    let denominator =
+        a2 + 2.0 * extrapolated * extrapolated + allowed * extrapolated + threshold_sq;
+    (numerator / denominator).clamp(0.0, 1.0)
+}
+
+/// Defect, relative to the largest extrapolated change, at which the smooth-range limiter
+/// acts at half strength.
 const CONSISTENCY_THRESHOLD: f64 = 0.1;
 
+/// Defect, relative to the largest extrapolated change, below which the Venkatakrishnan
+/// limiter treats the reconstruction as affine (rounding of an exactly affine field). Any
+/// defect of a discretization-error size limits at full weight.
+const AFFINE_THRESHOLD: f64 = 1e-8;
+
+/// Face function and consistency threshold κ of a limiter.
+fn law(limiter: ConvectionLimiter) -> (fn(f64, f64, f64) -> f64, f64) {
+    match limiter {
+        ConvectionLimiter::SmoothRange => (face_factor, CONSISTENCY_THRESHOLD),
+        ConvectionLimiter::Venkatakrishnan => (venkatakrishnan_face_factor, AFFINE_THRESHOLD),
+    }
+}
+
 /// Weight of the range limiter in a cell: w = δ² / (δ² + (κ e)²) with δ the reconstruction
-/// defect, e the largest extrapolated change and κ = [`CONSISTENCY_THRESHOLD`]. A field the
+/// defect, e the largest extrapolated change and κ the limiter's consistency threshold
+/// ([`CONSISTENCY_THRESHOLD`] or [`AFFINE_THRESHOLD`]). A field the
 /// linear reconstruction reproduces exactly (an affine field) has δ = 0 and stays unlimited,
 /// with a zero derivative of the factor; a smooth field has δ/e = O(h) and is left unlimited
 /// as the mesh is refined; an oscillation (δ comparable to e) is limited at nearly full weight.
 /// On skewed or graded cells the face extrapolation of even an affine field can leave the
 /// neighbor range, so the range test alone would degrade the scheme's affine exactness.
-pub(super) fn consistency_weight(defect: f64, extrapolated: f64) -> f64 {
+fn consistency_weight(defect: f64, extrapolated: f64, threshold: f64) -> f64 {
     let d2 = defect * defect;
-    let scale = CONSISTENCY_THRESHOLD * extrapolated;
+    let scale = threshold * extrapolated;
     if d2 == 0.0 {
         0.0
     } else {
@@ -79,7 +116,7 @@ pub(super) fn consistency_weight(defect: f64, extrapolated: f64) -> f64 {
 }
 
 /// Per-cell limiter factors for a scalar cell field `values` with reconstructed gradients
-/// `gradients`: the range factor of [`face_factor`] over the cell's faces, weighted by
+/// `gradients`: the range factor of the `limiter`'s face function over the cell's faces, weighted by
 /// [`consistency_weight`]. `bound(face, cell)` gives the value a boundary face of `cell` contributes to
 /// the cell's range, or `None` when the face prescribes no value; such a face neither widens
 /// the range nor limits the extrapolation. `threshold_sq(cell)` is ε².
@@ -90,7 +127,9 @@ pub(super) fn factors(
     gradients: &[V],
     bound: impl Fn(usize, usize) -> Option<f64> + Sync + Send,
     threshold_sq: impl Fn(usize) -> f64 + Sync + Send,
+    limiter: ConvectionLimiter,
 ) -> Result<Vec<f64>, Error> {
+    let (face_function, threshold) = law(limiter);
     if values.len() != t.cells.len() || gradients.len() != t.cells.len() {
         return Err(Error::Invalid("limiter field length"));
     }
@@ -131,10 +170,10 @@ pub(super) fn factors(
             } else {
                 lo - value
             };
-            phi = phi.min(face_factor(extrapolated, allowed, eps2));
+            phi = phi.min(face_function(extrapolated, allowed, eps2));
             largest = largest.max(extrapolated.abs());
         }
-        let phi = 1.0 - consistency_weight(defect, largest) * (1.0 - phi);
+        let phi = 1.0 - consistency_weight(defect, largest, threshold) * (1.0 - phi);
         if !phi.is_finite() {
             return Err(Error::Invalid("nonfinite limiter factor"));
         }
@@ -144,7 +183,8 @@ pub(super) fn factors(
 
 /// Limited velocity reconstruction for the deferred convection correction: per cell, the
 /// gradient rows scaled by their component factors, and the factors themselves (the
-/// coupled Jacobian holds them frozen).
+/// coupled Jacobian holds them frozen). Each factor is γ φ: the linear-upwind blend
+/// times the limiter value, so the trace u_c + γ φ ∇u·d is the one face law of every path.
 pub(super) struct ConvectionGradients {
     pub gradients: Vec<[V; 3]>,
     pub factors: Vec<V>,
@@ -171,7 +211,11 @@ fn velocity_bound(
     }
 }
 
-/// Limits the velocity gradients `gu` of `u` for the convection trace, component by component.
+/// Limits the velocity gradients `gu` of `u` for the convection trace, component by component,
+/// and scales them by the problem's linear-upwind blend γ (1 outside a [`BlendContinuation`]
+/// stage).
+///
+/// [`BlendContinuation`]: super::BlendContinuation
 pub(super) fn convection(
     p: &CanonicalFluidProblem<'_>,
     u: &[V],
@@ -179,6 +223,8 @@ pub(super) fn convection(
 ) -> Result<ConvectionGradients, Error> {
     let t = p.topology;
     let n = t.cells.len();
+    let limiter = p.policy.convection.limiter;
+    let blend = p.convection_blend.get();
     // Mean velocity-gradient magnitude over the cells, summed serially in cell order.
     let mean = gu
         .iter()
@@ -199,9 +245,10 @@ pub(super) fn convection(
             &rows,
             |face, c| velocity_bound(p, u, face, c, k),
             threshold_sq,
+            limiter,
         )?;
         for (c, value) in phi.into_iter().enumerate() {
-            factors[c][k] = value;
+            factors[c][k] = blend * value;
         }
     }
     Ok(ConvectionGradients {

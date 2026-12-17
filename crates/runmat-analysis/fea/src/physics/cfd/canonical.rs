@@ -9,6 +9,8 @@ mod boundary;
 mod boundary_balances;
 mod cell_faces;
 mod continuity;
+mod convection_scheme;
+pub use convection_scheme::{BlendContinuation, ConvectionLimiter, ConvectionScheme};
 mod coupled;
 mod flux_evidence;
 mod forcing;
@@ -64,6 +66,10 @@ pub struct CanonicalFluidPolicy {
     /// How the pressure–velocity fixed point is reached; the discrete equations are the same.
     #[serde(default)]
     pub pressure_velocity_coupling: PressureVelocityCoupling,
+    /// Face discretization of the convected momentum: limited linear upwind, solved at
+    /// γ = 1 from the first outer iteration by default.
+    #[serde(default)]
+    pub convection: ConvectionScheme,
     #[serde(deserialize_with = "deserialize_acceleration")]
     pub fixed_point_acceleration: Option<crate::solve::fixed_point::AndersonOnePolicy>,
     #[serde(with = "runmat_types::wire_integer")]
@@ -125,6 +131,7 @@ impl Default for CanonicalFluidPolicy {
     fn default() -> Self {
         Self {
             pressure_velocity_coupling: PressureVelocityCoupling::Coupled,
+            convection: ConvectionScheme::default(),
             fixed_point_acceleration: Some(crate::solve::fixed_point::AndersonOnePolicy::default()),
             maximum_outer_iterations: 200,
             maximum_nonorthogonal_iterations: 4,
@@ -253,6 +260,8 @@ pub struct CanonicalFluidProblem<'a> {
     plan: std::sync::Arc<CanonicalFluidPlan>,
     /// The k–ω SST closure and its iterate; `None` for laminar flow.
     turbulence: Option<turbulence::Closure>,
+    /// Linear-upwind blend γ of the convection trace: 1 outside a continuation stage.
+    convection_blend: convection_scheme::ConvectionBlend,
 }
 
 impl std::ops::Deref for CanonicalFluidProblem<'_> {
@@ -351,6 +360,7 @@ impl<'a> CanonicalFluidProblem<'a> {
                 numerical_input_identity: plan.numerical_input_identity,
                 plan,
                 turbulence: None,
+                convection_blend: convection_scheme::ConvectionBlend::admitted(),
             };
             return problem.with_turbulence(input.turbulence);
         }
@@ -603,6 +613,7 @@ impl<'a> CanonicalFluidProblem<'a> {
             numerical_input_identity: plan.numerical_input_identity,
             plan,
             turbulence: None,
+            convection_blend: convection_scheme::ConvectionBlend::admitted(),
         }
         .with_turbulence(turbulence)
     }

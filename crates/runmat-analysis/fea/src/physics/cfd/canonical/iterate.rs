@@ -20,6 +20,7 @@ pub(super) fn solve_with_time(
         return super::coupled::solve_with_time(p, initial, time, numerical_input_identity);
     }
     let n = p.topology.cells.len();
+    let initial_is_rest = initial.is_none();
     let (mut u, mut pressure_fluctuation, mut q) = match initial {
         Some(fields) => (
             fields.velocity_m_per_s.canonical_values().to_vec(),
@@ -32,6 +33,16 @@ pub(super) fn solve_with_time(
             (u, vec![0.0; n], q)
         }
     };
+    // A steady solve from rest reaches the admitted γ = 1 equations through the policy's blend
+    // continuation; a warm or timed start is already near them and solves at γ = 1.
+    let continuation = if initial_is_rest && time.is_none() {
+        p.policy.convection.blend_continuation
+    } else {
+        None
+    };
+    let mut blend = continuation.map_or(1.0, |c| c.initial_blend);
+    let stage = p.convection_blend.stage(blend);
+    let mut stage_start: Option<f64> = None;
     let mut linear_iterations = 0;
     let mut last = [f64::INFINITY; 5];
     let mut worst = String::from("not evaluated");
@@ -142,6 +153,7 @@ pub(super) fn solve_with_time(
         if iteration <= 10 || iteration % 50 == 0 {
             tracing::info!(
                 iteration,
+                blend,
                 linear_iterations,
                 momentum = last[0],
                 continuity = last[1],
@@ -154,7 +166,32 @@ pub(super) fn solve_with_time(
                 "fluid segregated step"
             );
         }
-        if flow_accepted && turbulence.is_none_or(|t| t.converged) {
+        let stage_converged = flow_accepted && turbulence.is_none_or(|t| t.converged);
+        if let Some(c) = continuation.filter(|_| blend < 1.0) {
+            // The largest acceptance residual; NaN never counts as a reduction.
+            let largest = last
+                .iter()
+                .map(|r| if r.is_nan() { f64::INFINITY } else { *r })
+                .fold(0.0, f64::max);
+            let start = *stage_start.get_or_insert(largest);
+            if stage_converged || largest <= start / c.stage_residual_reduction {
+                tracing::info!(
+                    iteration,
+                    blend,
+                    largest_residual = largest,
+                    stage_start_residual = start,
+                    next_blend = c.next(blend),
+                    "fluid convection blend stage complete"
+                );
+                blend = c.next(blend);
+                stage.set(blend);
+                stage_start = None;
+                // The fixed-point map changed with γ; its old secant pairs no longer apply.
+                acceleration_history = None;
+            }
+            continue;
+        }
+        if stage_converged {
             let pressure_pa = pressure_fluctuation
                 .iter()
                 .zip(p.pressure_reference_pa.canonical_values())
@@ -199,6 +236,10 @@ pub(super) fn solve_with_time(
             });
         }
     }
+    if blend < 1.0 {
+        worst = format!("{worst}; stopped at linear-upwind blend {blend}, before the admitted 1");
+    }
+    drop(stage);
     Err(Error::IterationExhausted {
         outer_iterations: p.policy.maximum_outer_iterations,
         linear_iterations,

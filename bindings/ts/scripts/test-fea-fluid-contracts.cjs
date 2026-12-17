@@ -22,7 +22,7 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, "generate-fea-contracts.
 });
 const generated = fs.readFileSync(generatedPath, "utf8");
 assert.equal(generated.trimEnd(), emitted.trimEnd(), "fluid contract generator parity");
-const names = ["FeaCanonicalFluidPolicy", "FeaAndersonOnePolicy", "FeaFiniteVolumeProjectionPolicy"];
+const names = ["FeaCanonicalFluidPolicy", "FeaConvectionScheme", "FeaBlendContinuation", "FeaAndersonOnePolicy", "FeaFiniteVolumeProjectionPolicy"];
 const interfaces = names.map((name) => {
   const declaration = generated.match(new RegExp(`export interface ${name} \\{[\\s\\S]*?\\n\\}`))?.[0];
   assert.ok(declaration, `missing ${name}`);
@@ -32,6 +32,10 @@ const coupling = generated.match(/export type FeaPressureVelocityCoupling = [^;]
 assert.ok(coupling, "missing Rust-derived pressure/velocity coupling choices");
 assert.match(coupling, /"coupled" \| "segregated"/);
 interfaces.unshift(coupling);
+const limiter = generated.match(/export type FeaConvectionLimiter = [^;]+;/)?.[0];
+assert.ok(limiter, "missing Rust-derived convection limiter choices");
+assert.match(limiter, /"smooth_range" \| "venkatakrishnan"/);
+interfaces.unshift(limiter);
 const source = [...interfaces,
   'declare const ordinary: Omit<FeaCanonicalFluidPolicy, "fixed_point_acceleration">;',
   'const disabled: FeaCanonicalFluidPolicy = { ...ordinary, fixed_point_acceleration: null };',
@@ -39,6 +43,10 @@ const source = [...interfaces,
   'const segregated: FeaCanonicalFluidPolicy = { ...disabled, pressure_velocity_coupling: "segregated" };',
   '// @ts-expect-error coupling choices must match Rust',
   'const invalidCoupling: FeaCanonicalFluidPolicy = { ...disabled, pressure_velocity_coupling: "automatic" };',
+  'const blended: FeaCanonicalFluidPolicy = { ...disabled, convection: { limiter: "venkatakrishnan", blend_continuation: { initial_blend: 0.5, blend_increment: 0.5, stage_residual_reduction: 1e4 } } };',
+  'const direct: FeaCanonicalFluidPolicy = { ...disabled, convection: { limiter: "smooth_range", blend_continuation: null } };',
+  '// @ts-expect-error limiter choices must match Rust',
+  'const invalidLimiter: FeaCanonicalFluidPolicy = { ...disabled, convection: { limiter: "minmod", blend_continuation: null } };',
   '// @ts-expect-error acceleration authority must not silently default',
   'const missing: FeaCanonicalFluidPolicy = ordinary;',
   '// @ts-expect-error numerical policy is a typed object, not a switch',
