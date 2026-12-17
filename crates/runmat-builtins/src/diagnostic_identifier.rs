@@ -6,6 +6,11 @@ pub fn is_qualified(text: &str) -> bool {
     trimmed.contains(':') && trimmed.split(':').all(is_field)
 }
 
+/// An exception without a diagnostic code carries the empty identifier.
+pub fn is_exception_identifier(text: &str) -> bool {
+    text.is_empty() || (text.trim() == text && is_qualified(text))
+}
+
 pub fn is_unqualified_field(text: &str) -> bool {
     let trimmed = text.trim();
     !trimmed.contains(':') && is_field(trimmed)

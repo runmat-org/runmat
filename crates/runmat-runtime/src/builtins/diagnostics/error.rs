@@ -3,7 +3,7 @@
 use std::convert::TryFrom;
 
 use runmat_builtins::diagnostic_identifier::{
-    is_error_legacy_unqualified as looks_like_unqualified_identifier,
+    is_error_legacy_unqualified as looks_like_unqualified_identifier, is_exception_identifier,
     is_qualified as is_message_identifier,
 };
 use runmat_builtins::{
@@ -224,7 +224,7 @@ async fn mexception_constructor(
     )?;
     let identifier = constructor_text(identifier, runtime)?;
     let identifier = identifier.as_str();
-    if identifier.trim() != identifier || !is_message_identifier(identifier) {
+    if !is_exception_identifier(identifier) {
         return Err(build_runtime_error(MEXCEPTION_BAD_IDENTIFIER.message)
             .with_builtin(CONSTRUCTOR_NAME)
             .with_identifier(MEXCEPTION_BAD_IDENTIFIER.identifier.expect("identifier"))

@@ -14589,6 +14589,8 @@ fn try_catch_binding_uses_semantic_vm() {
             "catch wrongDemand\n",
             "  explicitDemandOK = strcmp(wrongDemand.identifier, 'RunMat:MException:ThrowOutputs');\n",
             "end\n",
+            "blank = MException('', ''); assert(isempty(blank.identifier) && isempty(blank.message));\n",
+            "uncoded = MException('', 'detail'); assert(isempty(uncoded.identifier) && strcmp(uncoded.message, 'detail'));\n",
         ),
     )
     .expect("authored construction and selected throw dispatch");

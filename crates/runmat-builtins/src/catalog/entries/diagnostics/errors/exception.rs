@@ -1,6 +1,6 @@
 use super::{LINK, PLACEMENT};
 use crate::catalog::inference::{argument_error, finish_fixed_outputs, known_invalid_text_scalar};
-use crate::diagnostic_identifier::is_qualified;
+use crate::diagnostic_identifier::is_exception_identifier;
 use crate::*;
 use runmat_types::{
     CallInference, CallRequest, EffectKind, ExceptionFact, InferenceDiagnostic, LiteralValue,
@@ -12,7 +12,7 @@ const ID: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::StringScalar,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "A qualified error identifier such as 'Project:InvalidInput'.",
+    description: "An empty identifier or a qualified name such as 'Project:InvalidInput'.",
 };
 const MESSAGE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "msg",
@@ -37,7 +37,7 @@ const EXCEPTION: BuiltinParamDescriptor = BuiltinParamDescriptor {
 pub const MEXCEPTION_BAD_IDENTIFIER: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.MEXCEPTION.BAD_IDENTIFIER",
     identifier: Some("MATLAB:MException:badIdentifier"),
-    when: "The exception identifier is not a qualified identifier.",
+    when: "A nonempty exception identifier must be a qualified name.",
     message: "Invalid exception identifier.",
 };
 pub const MEXCEPTION_CONSTRUCTOR_INPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
@@ -45,7 +45,7 @@ pub const MEXCEPTION_CONSTRUCTOR_INPUT_ERROR: BuiltinErrorDescriptor = BuiltinEr
     identifier: Some("RunMat:MException:InvalidInput"),
     when:
         "The identifier, message, or a replacement does not meet the constructor's input contract.",
-    message: "MException requires a qualified identifier and a scalar text message",
+    message: "MException requires an empty or qualified identifier and a scalar text message",
 };
 pub const MEXCEPTION_CONSTRUCTOR_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.MEXCEPTION.CONSTRUCTOR_OUTPUT",
@@ -120,7 +120,7 @@ pub(super) const CONSTRUCTOR_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         authority: BuiltinDocumentationAuthority::Catalog,
         title: Some("MException"),
         summary: "Construct an exception with an identifier and a message.",
-        description: "Construct an exception value without raising it. Supply a colon-separated identifier and a message. Add scalar text or numeric replacement values to format the message. The new exception has an empty stack and no attached causes.",
+        description: "Construct an exception value without raising it. Supply a colon-separated identifier and a message. Use an empty identifier for an exception without a code. Add scalar text or numeric replacement values to format the message. The new exception has an empty stack and no attached causes.",
         keywords: &["exception", "diagnostics", "error handling"],
         related: &["MException.addCause", "MException.throw", "rethrow"],
         status: Some(BuiltinDocumentationStatus::Partial),
@@ -222,7 +222,7 @@ fn infer_constructor(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Call
     }
     let identifier = match request.literals.literal_args.first() {
         Some(LiteralValue::Character(text) | LiteralValue::String(text))
-            if is_qualified(text) && text.trim() == text =>
+            if is_exception_identifier(text) =>
         {
             Some(text.clone())
         }
