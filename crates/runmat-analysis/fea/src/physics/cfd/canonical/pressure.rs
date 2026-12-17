@@ -105,6 +105,8 @@ pub(super) fn solve(
 ) -> Result<(Vec<f64>, Vec<f64>, u64), Error> {
     let mut pressure = old_pressure.to_vec();
     let mut linear_iterations = 0;
+    // The gradient that carried the deferred non-orthogonal flux of the last solve.
+    let mut deferred = Vec::new();
     for _ in 0..p.policy.maximum_nonorthogonal_iterations {
         let gp = pressure_gradient(p, &pressure)?;
         let mut a = linear::assembler(p, "incompressible-pressure-rhie-chow")?;
@@ -186,7 +188,15 @@ pub(super) fn solve(
         p.pressure_reference_plan.normalize(p, &mut next)?;
         pressure = next;
         linear_iterations += count;
+        deferred = gp;
     }
-    let q = corrected_flux(p, qh, rf, &pressure)?;
+    // The face flux is the one the last solve balanced: its implicit part from the solved
+    // pressure and its deferred part from the gradient that solve assembled. Its divergence
+    // is then the linear residual, whatever the corrector count. Re-evaluating the deferred
+    // part at the solved pressure instead leaves the corrector loop's remaining change in
+    // every cell's continuity; on tetrahedral wall layers past 70° of non-orthogonality that
+    // is several times the inflow, and the convected momentum grows without bound. At a
+    // fixed point the two gradients coincide, so the converged flux is unchanged.
+    let q = corrected_flux_with(p, qh, rf, &pressure, &deferred)?;
     Ok((pressure, q, linear_iterations))
 }
