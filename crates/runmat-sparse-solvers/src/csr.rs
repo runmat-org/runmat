@@ -10,10 +10,19 @@ use crate::error::{SolverError, SolverResult};
 use crate::par;
 use crate::scalar::Scalar;
 
+mod component;
 mod residual;
+
+pub use component::{ComponentCsr, ComponentPattern};
 
 /// Rows per parallel SpMV task. Fixed so work partitioning is independent of thread count.
 const SPMV_ROWS_PER_TASK: usize = 1024;
+/// Stored entries below which a product runs on the caller: a fork-join over the pool costs
+/// more than the product.
+const SPMV_PARALLEL_ENTRIES: usize = 1 << 16;
+/// Stored entries per parallel product task, so a task outweighs its scheduling (never fewer
+/// than [`SPMV_ROWS_PER_TASK`] rows).
+const SPMV_ENTRIES_PER_TASK: usize = 1 << 15;
 
 /// Owned CSR matrix.
 #[derive(Debug, Clone, PartialEq)]
@@ -198,6 +207,17 @@ impl<'a, T: Scalar> CsrRef<'a, T> {
             .collect()
     }
 
+    /// Rows per task of a parallel product, or `None` to run it on the caller. Each row is
+    /// summed sequentially whatever the task, so the split never changes the result.
+    fn product_rows_per_task(&self) -> Option<usize> {
+        let entries = self.values.len();
+        if par::threads() <= 1 || entries < SPMV_PARALLEL_ENTRIES || self.nrows < 2 {
+            return None;
+        }
+        let per_row = entries.div_ceil(self.nrows).max(1);
+        Some((SPMV_ENTRIES_PER_TASK / per_row).max(SPMV_ROWS_PER_TASK))
+    }
+
     /// `y = A x`; rows are distributed over fixed tasks, each row summed sequentially, so the
     /// result is bitwise identical for any thread count.
     pub fn spmv(&self, x: &[T], y: &mut [T]) {
@@ -210,11 +230,11 @@ impl<'a, T: Scalar> CsrRef<'a, T> {
             }
             sum
         };
-        if par::threads() > 1 && self.nrows >= 4 * SPMV_ROWS_PER_TASK {
-            y.par_chunks_mut(SPMV_ROWS_PER_TASK)
+        if let Some(rows) = self.product_rows_per_task() {
+            y.par_chunks_mut(rows)
                 .enumerate()
                 .for_each(|(task, chunk)| {
-                    let first = task * SPMV_ROWS_PER_TASK;
+                    let first = task * rows;
                     for (offset, value) in chunk.iter_mut().enumerate() {
                         *value = row_kernel(first + offset);
                     }
@@ -241,11 +261,11 @@ impl<'a, T: Scalar> CsrRef<'a, T> {
                 alpha * sum + beta * previous
             }
         };
-        if par::threads() > 1 && self.nrows >= 4 * SPMV_ROWS_PER_TASK {
-            y.par_chunks_mut(SPMV_ROWS_PER_TASK)
+        if let Some(rows) = self.product_rows_per_task() {
+            y.par_chunks_mut(rows)
                 .enumerate()
                 .for_each(|(task, chunk)| {
-                    let first = task * SPMV_ROWS_PER_TASK;
+                    let first = task * rows;
                     for (offset, value) in chunk.iter_mut().enumerate() {
                         *value = row_kernel(first + offset, *value);
                     }

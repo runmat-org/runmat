@@ -102,21 +102,14 @@ pub(super) fn pressure_force(
     pressure: &[f64],
     g: &[V],
 ) -> Result<Vec<V>, Error> {
-    // Face terms in parallel; the scatter keeps the serial face order, so sums are unchanged.
+    // Face terms in parallel; each cell then sums its faces in face order (as a serial scatter).
     let fluxes = indexed(p.topology.faces.len(), |i| {
         Ok(scale(
             p.topology.faces[i].owner_area_vector_m2,
             face_pressure_offset(p, i, pressure, g)?,
         ))
     })?;
-    let mut force = vec![[0.0; 3]; pressure.len()];
-    for (f, flux) in p.topology.faces.iter().zip(fluxes) {
-        force[f.owner] = add(force[f.owner], flux);
-        if let Some(n) = f.neighbor {
-            force[n] = sub(force[n], flux);
-        }
-    }
-    Ok(force)
+    Ok(p.cell_faces.sum_vectors(|i| Some(fluxes[i])))
 }
 
 pub(super) fn face_pressure_offset(

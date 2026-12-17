@@ -128,6 +128,7 @@ fn linear_step(
     momentum_block.add(&frozen.jacobian);
     momentum_block.add_diagonal(&p.momentum_jacobian, shift)?;
     let momentum = momentum_block.view(&p.momentum_jacobian);
+    let momentum_operator = momentum_block.operator(&p.momentum_jacobian);
     let solved = with_plan(ambient_plan(), || {
         let pressure_view = pressure_arrays.view();
         let momentum_preconditioner = if convective {
@@ -160,7 +161,7 @@ fn linear_step(
         let preconditioner = SimplePreconditioner {
             p,
             frozen,
-            momentum: &momentum,
+            momentum: &momentum_operator,
             momentum_preconditioner: &momentum_preconditioner,
             momentum_solve: INNER_SOLVE,
             pressure: &pressure_view,

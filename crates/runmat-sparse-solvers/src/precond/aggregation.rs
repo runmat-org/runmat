@@ -27,7 +27,7 @@ use self::pairing::{Pairing, OUTSIDE};
 use super::ilu::IlutOptions;
 use super::schwarz::{AdditiveSchwarz, SchwarzLocal, SchwarzOptions};
 use crate::control::SolveControl;
-use crate::csr::{CsrMatrix, CsrRef};
+use crate::csr::{ComponentPattern, CsrMatrix, CsrRef};
 use crate::direct::{DirectOptions, DirectSolver, FactorKind};
 use crate::error::{SolverError, SolverResult};
 use crate::operator::Preconditioner;
@@ -69,6 +69,11 @@ pub struct AggregationOptions {
     /// Rows per smoother subdomain: the subdomain count of a level is its rows over this,
     /// rounded up.
     pub subdomain_rows: usize,
+    /// Rows per smoother subdomain on the coarse levels (every level below the finest);
+    /// `None` takes `subdomain_rows`. A W-cycle visits level `l` up to `2^l` times, so the
+    /// coarse levels' smoothing costs about as much as the finest level's, and a coarse
+    /// level smaller than `subdomain_rows` would otherwise be one serial subdomain.
+    pub coarse_subdomain_rows: Option<usize>,
     /// Graph layers of smoother subdomain overlap.
     pub overlap: usize,
 }
@@ -88,6 +93,7 @@ impl Default for AggregationOptions {
                 fill: 5,
             }),
             subdomain_rows: 16_384,
+            coarse_subdomain_rows: None,
             overlap: 1,
         }
     }
@@ -126,6 +132,8 @@ enum Coarsest {
 /// It borrows the finest operator and owns the coarse ones.
 pub struct AggregationMultigrid<'a> {
     fine: CsrRef<'a, f64>,
+    /// The finest operator's shared node pattern, when it has one (vector operators).
+    fine_pattern: Option<ComponentPattern>,
     levels: Vec<Level>,
     coarsest: Coarsest,
     cycle: MultigridCycle,
@@ -134,16 +142,18 @@ pub struct AggregationMultigrid<'a> {
 
 fn smoother(
     matrix: CsrRef<'_, f64>,
+    finest: bool,
     options: &AggregationOptions,
     control: SolveControl<'_>,
 ) -> SolverResult<AdditiveSchwarz<f64>> {
+    let rows = match options.coarse_subdomain_rows {
+        Some(coarse) if !finest => coarse,
+        _ => options.subdomain_rows,
+    };
     AdditiveSchwarz::with_local(
         matrix,
         &SchwarzOptions {
-            subdomains: matrix
-                .nrows()
-                .div_ceil(options.subdomain_rows.max(1))
-                .max(1),
+            subdomains: matrix.nrows().div_ceil(rows.max(1)).max(1),
             overlap: options.overlap,
             restricted: true,
             components: options.components,
@@ -189,7 +199,7 @@ impl<'a> AggregationMultigrid<'a> {
                 break if rows <= options.coarse_rows.max(1) * 4 {
                     direct(a, control)?
                 } else {
-                    Coarsest::Smoothed(smoother(a, options, control)?)
+                    Coarsest::Smoothed(smoother(a, levels.is_empty(), options, control)?)
                 };
             }
             let (of_node, count) = super::usage::measured(
@@ -203,7 +213,7 @@ impl<'a> AggregationMultigrid<'a> {
                 break if rows <= options.coarse_rows.max(1) * 4 {
                     direct(a, control)?
                 } else {
-                    Coarsest::Smoothed(smoother(a, options, control)?)
+                    Coarsest::Smoothed(smoother(a, levels.is_empty(), options, control)?)
                 };
             }
             let map = pairing::row_map(&of_node, count, options.components);
@@ -213,7 +223,7 @@ impl<'a> AggregationMultigrid<'a> {
                 || pairing::galerkin(a, &map, coarse),
             )?;
             let (member_offsets, member_rows) = pairing::members(&map, coarse);
-            let level_smoother = smoother(a, options, control)?;
+            let level_smoother = smoother(a, levels.is_empty(), options, control)?;
             levels.push(Level {
                 matrix: current.replace(next),
                 smoother: level_smoother,
@@ -248,6 +258,7 @@ impl<'a> AggregationMultigrid<'a> {
         };
         Ok(Self {
             fine: matrix,
+            fine_pattern: ComponentPattern::detect(matrix, options.components),
             levels,
             coarsest,
             cycle: options.cycle,
@@ -276,18 +287,22 @@ impl<'a> AggregationMultigrid<'a> {
             .map_or(self.fine, CsrMatrix::as_ref)
     }
 
-    /// `r − A z` on one level.
-    fn residual(matrix: CsrRef<'_, f64>, r: &[f64], z: &[f64]) -> SolverResult<Vec<f64>> {
-        let mut action = vec![0.0; r.len()];
+    /// `r − A z` on one level, in the product's row tasks (`(-1)·Σ + 1·r` is bitwise
+    /// `r − Σ`). The finest level of a vector operator reads its shared node pattern.
+    fn residual(&self, level: usize, r: &[f64], z: &[f64]) -> SolverResult<Vec<f64>> {
+        let matrix = self.operator(level);
+        let mut action = r.to_vec();
         super::usage::measured(
             UsageCategory::Solve,
             super::usage::count(matrix.nnz(), 2)?,
             || {
-                matrix.spmv(z, &mut action);
+                match (&self.fine_pattern, level) {
+                    (Some(pattern), 0) => pattern.view(matrix).defect(z, r, &mut action),
+                    _ => matrix.spmv_scaled(-1.0, z, 1.0, &mut action),
+                }
                 Ok(())
             },
         )?;
-        action.iter_mut().zip(r).for_each(|(a, r)| *a = r - *a);
         Ok(action)
     }
 
@@ -297,7 +312,7 @@ impl<'a> AggregationMultigrid<'a> {
         };
         // Pre-smoothing from a zero guess.
         this.smoother.apply(r, z)?;
-        let residual = Self::residual(self.operator(level), r, z)?;
+        let residual = self.residual(level, r, z)?;
         let coarse = this.member_offsets.len() - 1;
         let restrict = |fine: &[f64]| -> SolverResult<Vec<f64>> {
             super::usage::measured(
@@ -318,32 +333,35 @@ impl<'a> AggregationMultigrid<'a> {
         self.cycle(level + 1, &coarse_rhs, &mut correction)?;
         if self.cycle == MultigridCycle::W && level + 1 < self.levels.len() {
             let coarse_residual =
-                Self::residual(self.operator(level + 1), &coarse_rhs, &correction)?;
+                self.residual(level + 1, &coarse_rhs, &correction)?;
             let mut second = vec![0.0; coarse];
             self.cycle(level + 1, &coarse_residual, &mut second)?;
-            correction
-                .iter_mut()
-                .zip(&second)
-                .for_each(|(c, s)| *c += s);
+            par::axpy(1.0, &second, &mut correction);
         }
         // Prolongation: every row adds its aggregate's correction.
         super::usage::measured(
             UsageCategory::Solve,
             super::usage::count(this.member_rows.len(), 1)?,
             || {
-                z.iter_mut().zip(&this.map).for_each(|(z, &c)| {
-                    if c != OUTSIDE {
-                        *z += correction[c];
+                par::for_each_chunk_mut(z, |start, chunk| {
+                    for (z, &c) in chunk.iter_mut().zip(&this.map[start..]) {
+                        if c != OUTSIDE {
+                            *z += correction[c];
+                        }
                     }
                 });
                 Ok(())
             },
         )?;
         // Post-smoothing of the corrected residual.
-        let residual = Self::residual(self.operator(level), r, z)?;
+        let residual = self.residual(level, r, z)?;
         let mut update = vec![0.0; r.len()];
         this.smoother.apply(&residual, &mut update)?;
-        z.iter_mut().zip(&update).for_each(|(z, u)| *z += u);
+        par::for_each_chunk_mut(z, |start, chunk| {
+            for (z, u) in chunk.iter_mut().zip(&update[start..]) {
+                *z += u;
+            }
+        });
         Ok(())
     }
 }
