@@ -1254,6 +1254,7 @@ pub async fn call_super_constructor(
                 crate::context::RetainedSuperConstructorTarget::Bound {
                     binding, owner, ..
                 } => {
+                    let binding = *binding;
                     let selected_runtime = runtime
                         .clone()
                         .with_constructor_receiver_for_method(Some(&owner))?

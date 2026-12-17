@@ -49,7 +49,7 @@ pub(crate) enum RetainedSuperConstructorTarget {
     Bound {
         origin: FunctionBindingOrigin,
         owner: ClassMethodOwner,
-        binding: BoundFunctionBinding,
+        binding: Box<BoundFunctionBinding>,
         access: MemberAccess,
     },
     Implicit {
@@ -65,7 +65,7 @@ impl RetainedSuperConstructorTarget {
                 owner,
                 binding,
                 ..
-            } => (origin, owner, binding),
+            } => (origin, owner, binding.as_ref()),
             Self::Implicit { .. } => return true,
         };
         if owner.role != ClassMethodRole::Constructor || owner.is_static {
@@ -132,7 +132,7 @@ impl RetainedSuperConstructorBinding {
             target: RetainedSuperConstructorTarget::Bound {
                 origin: target_origin,
                 owner,
-                binding,
+                binding: Box::new(binding),
                 access: method.access.clone(),
             },
         })
