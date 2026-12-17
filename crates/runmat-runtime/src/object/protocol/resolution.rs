@@ -746,6 +746,25 @@ pub(crate) fn resolve_dotted_method(
     resolve_declared_object_method_kind(base, method_name, access, DeclaredMethodKind::Dotted)
 }
 
+// Each sibling constructor owns a distinct dependency graph. Only
+// the same live issuer and the exact sealed method lease can bridge them.
+fn same_method_lease(
+    left: &runmat_value::BoundFunctionBinding,
+    right: &runmat_value::BoundFunctionBinding,
+) -> bool {
+    use runmat_value::BoundFunctionAuthority::Local;
+    let (Local { issuer: a, .. }, Local { issuer: b, .. }) = (&left.authority, &right.authority)
+    else {
+        return false;
+    };
+    a.ptr_eq(b)
+        && a.strong_count() > 0
+        && left
+            .authority
+            .local_lease(left.function)
+            .is_some_and(|lease| right.authority.local_lease(right.function) == Some(lease))
+}
+
 /// Array calls are limited to sealed methods with the same declaration
 /// and issued body on every element. Scalar indexing retains the leaf.
 fn shared_array_method(
@@ -774,28 +793,13 @@ fn shared_array_method(
                 if prior == entry {
                     return true;
                 }
-                // The authority's root belongs to the constructor. Siblings
-                // must share the sealed method lease, not a constructor.
                 if prior.declaration != entry.declaration {
                     return false;
                 }
                 let (Some(left), Some(right)) = (&prior.binding, &entry.binding) else {
                     return false;
                 };
-                use runmat_value::BoundFunctionAuthority::Local;
-                let (Local { issuer: a, .. }, Local { issuer: b, .. }) =
-                    (&left.authority, &right.authority)
-                else {
-                    return false;
-                };
-                a.ptr_eq(b)
-                    && a.strong_count() > 0
-                    && left
-                        .authority
-                        .local_lease(left.function)
-                        .is_some_and(|lease| {
-                            right.authority.local_lease(right.function) == Some(lease)
-                        })
+                same_method_lease(left, right)
             });
             if !same_body {
                 return Err(semantic_error(
