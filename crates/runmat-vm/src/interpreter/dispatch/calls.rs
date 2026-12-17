@@ -509,11 +509,8 @@ async fn handle_prepared_user_call_with_output_use_inner(
         fallback_policy,
         out_count,
         args,
-        user_preparation::CallerScope {
-            class: current_class_context.as_ref(),
-            selected: runtime.selected_object_class().map(|facts| facts.as_ref()),
-            imports,
-        },
+        current_class_context.as_ref(),
+        imports,
     )?;
     prepared.descriptor.metadata.source_id = source_id;
     prepared.descriptor.metadata.source_ref = source_ref;
