@@ -86,7 +86,7 @@ pub const PLAIN_TEXT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
             inference::plain_text,
         )),
-        effects: &[EffectKind::MayThrow],
+        effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
         ..DISPLAY_CATALOG_ENTRY.contract
     },
     ..DISPLAY_CATALOG_ENTRY
