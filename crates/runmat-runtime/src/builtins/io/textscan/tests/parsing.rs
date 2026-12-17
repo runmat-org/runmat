@@ -260,10 +260,7 @@ fn textscan_collect_output_groups_only_adjacent_same_class_columns() {
 #[test]
 fn textscan_honors_delimiter_header_comments_and_treat_empty() {
     let text = "# header\nA,1.5\nB,NA\n% ignored\nC,3.5\n";
-    let out = block_on(textscan_builtin(
-        None,
-        Value::from(text),
-        Value::from("%s %f"),
+    let options = || {
         crate::builtins::common::test_support::builtin_arguments(vec![
             Value::from("Delimiter"),
             Value::from(","),
@@ -273,7 +270,28 @@ fn textscan_honors_delimiter_header_comments_and_treat_empty() {
             Value::from("%"),
             Value::from("TreatAsEmpty"),
             Value::from("NA"),
-        ]),
+        ])
+    };
+    let columns = block_on(strread_builtin(
+        None,
+        Some(2),
+        Value::from(text),
+        Value::from("%s %f"),
+        options(),
+    ))
+    .expect("strread");
+    assert!(
+        matches!(&columns.as_slice()[0],Value::Cell(c) if matches!(c.get(0,0),Ok(Value::CharArray(_))))
+    );
+    let Value::Tensor(numbers) = &columns.as_slice()[1] else {
+        panic!("numeric column")
+    };
+    assert!(numbers.materialize_f64()[1].is_nan());
+    let out = block_on(textscan_builtin(
+        None,
+        Value::from(text),
+        Value::from("%s %f"),
+        options(),
     ))
     .expect("textscan");
     assert_eq!(

@@ -93,3 +93,20 @@ fn definitely_invalid_text(value: &ValueFact) -> bool {
         _ => true,
     }
 }
+
+pub(super) fn infer_columns(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut contract = CallContract::fixed(Vec::new());
+    contract.variadic_output = Some(Box::new(ValueFact::unknown(DynamicReason::RuntimeValue)));
+    contract.maximum_outputs = None;
+    contract.effects = entry.contract.effect_set();
+    contract.capabilities = entry.contract.capability_set();
+    let mut result = infer_call(&contract, request);
+    if request.arguments.len() < 2 {
+        result.diagnostics.push(argument_error(
+            "RM-CATALOG-READ-COLUMNS-ARITY",
+            "Expected source and format",
+            0,
+        ));
+    }
+    result
+}

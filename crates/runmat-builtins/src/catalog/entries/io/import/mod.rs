@@ -9,4 +9,6 @@ pub use textscan::*;
 pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
     &importdata::IMPORTDATA_CATALOG_ENTRY,
     &textscan::TEXTSCAN_CATALOG_ENTRY,
+    &textscan::STRREAD_CATALOG_ENTRY,
+    &textscan::TEXTREAD_CATALOG_ENTRY,
 ];
