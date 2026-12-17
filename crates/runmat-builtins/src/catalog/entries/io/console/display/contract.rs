@@ -55,3 +55,33 @@ pub const DISPLAY_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 1] 
     overload: BuiltinIntegerOverloadKind::FunctionSpecific,
     notes: "No-output host rendering sink with class-method dispatch. Resident integers gather exactly through the provider before generic formatting.",
 }];
+
+pub const PLAIN_TEXT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "rep = matlab.display.PlainTextRepresentation(obj, text, config)",
+        inputs: &[
+            BuiltinParamDescriptor {
+                name: "obj",
+                description: "Object being displayed.",
+                ..INPUT
+            },
+            BuiltinParamDescriptor {
+                name: "text",
+                description: "Plain text for the container.",
+                ..INPUT
+            },
+            BuiltinParamDescriptor {
+                name: "config",
+                description: "Configuration supplied by the container.",
+                ..INPUT
+            },
+        ],
+        outputs: &[BuiltinParamDescriptor {
+            name: "rep",
+            description: "Compact representation.",
+            ..INPUT
+        }],
+    }],
+    errors: &[],
+    ..DISPLAY_DESCRIPTOR
+};

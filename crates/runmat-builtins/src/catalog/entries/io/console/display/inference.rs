@@ -28,3 +28,19 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
     result
 }
+
+pub(super) fn plain_text(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    use runmat_types::{DynamicReason, ValueFact};
+    let mut contract =
+        runmat_types::CallContract::fixed(vec![ValueFact::unknown(DynamicReason::RuntimeValue)]);
+    contract.effects = entry.contract.effect_set();
+    let mut result = runmat_types::infer_call(&contract, request);
+    if request.arguments.len() != 3 {
+        result.diagnostics.push(argument_error(
+            "RM-CATALOG-PLAIN-TEXT-ARITY",
+            "PlainTextRepresentation requires an object, text and a display configuration",
+            0,
+        ));
+    }
+    result
+}

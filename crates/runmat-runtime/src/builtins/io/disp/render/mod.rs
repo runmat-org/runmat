@@ -500,6 +500,7 @@ mod numeric_grid;
 use numeric_grid::DenseDisplayGrid;
 
 mod containers;
+pub(crate) use containers::compact_lines;
 pub(crate) use containers::write_string_element as write_display_string_element;
 use containers::*;
 
