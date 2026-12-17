@@ -155,7 +155,7 @@ impl WorkspaceTransaction {
                 return Err(missing_streaming());
             }
             let authority =
-                local::LocalAuthority::select(provider.as_ref()).ok_or_else(missing_streaming)?;
+                local::LocalAuthority::select(provider.as_ref()).ok_or_else(missing_authority)?;
             let (stage, revision) = local::Stage::capture(
                 authority,
                 &root,
@@ -664,6 +664,16 @@ fn missing_streaming() -> io::Error {
     io::Error::new(
         ErrorKind::Unsupported,
         "this provider has no scoped workspace streaming authority",
+    )
+}
+
+/// A provider offered neither publication route. A remote mount either opens a scoped stream
+/// or keeps an in-process journal (`FsProvider::supports_local_async_workspace`), such as a
+/// local cache that publishes there and uploads afterwards.
+fn missing_authority() -> io::Error {
+    io::Error::new(
+        ErrorKind::Unsupported,
+        "this provider has no scoped workspace streaming authority and no in-process workspace journal, so it cannot capture or publish a workspace transaction",
     )
 }
 
