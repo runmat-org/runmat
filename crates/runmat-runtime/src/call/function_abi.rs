@@ -181,12 +181,21 @@ fn default_value(default: &FunctionArgDefaultValue) -> Value {
 async fn validate_input(
     function_name: &str,
     input_index: usize,
-    value: &Value,
+    value: &mut Value,
     spec: &FunctionInputSpec<'_>,
 ) -> Result<(), RuntimeError> {
     if let Some(size) = spec.size {
         let (rows, columns) = validation::value_shape_2d(value);
-        if !dim_matches(&size.rows, rows) || !dim_matches(&size.cols, columns) {
+        let matches = |r, c| dim_matches(&size.rows, r) && dim_matches(&size.cols, c);
+        if !matches(rows, columns) && matches(columns, rows) && validation::value_is_vector(value)?
+        {
+            // Argument declarations may reorient a vector before validators
+            // run. Reshaping preserves the element order and complex signs.
+            *value = crate::builtins::array::shape::reshape::reshape_value(
+                value.clone(),
+                &[columns, rows],
+            )?;
+        } else if !matches(rows, columns) {
             return Err(semantic_error(
                 "ArgumentValidationSize",
                 format!(

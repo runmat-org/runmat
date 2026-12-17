@@ -182,7 +182,7 @@ async fn prepare_inputs(
                     Some(default_value_in_context(default, runtime)?);
             }
         }
-        if let Some(value) = fixed.slots()[spec.input_index].as_ref() {
+        if let Some(value) = fixed.slots_mut()[spec.input_index].as_mut() {
             let result = validate_input(function_name, spec.input_index, value, spec).await;
             checkpoint(runtime, &receipt.as_ref())?;
             result?;
