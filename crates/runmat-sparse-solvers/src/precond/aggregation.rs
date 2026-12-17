@@ -215,7 +215,7 @@ impl<'a> AggregationMultigrid<'a> {
             let (member_offsets, member_rows) = pairing::members(&map, coarse);
             let level_smoother = smoother(a, options, control)?;
             levels.push(Level {
-                matrix: std::mem::replace(&mut current, Some(next)),
+                matrix: current.replace(next),
                 smoother: level_smoother,
                 map,
                 member_offsets,
