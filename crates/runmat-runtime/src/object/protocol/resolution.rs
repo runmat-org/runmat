@@ -774,9 +774,8 @@ fn shared_array_method(
                 if prior == entry {
                     return true;
                 }
-                // Sibling constructors may retain different dependency graphs.
-                // Require the same sealed declaration and a live issuer with
-                // the same definition lease or exact immutable export origin.
+                // The authority's root belongs to the constructor. Siblings
+                // must share the sealed method lease, not a constructor.
                 if prior.declaration != entry.declaration {
                     return false;
                 }
@@ -784,28 +783,19 @@ fn shared_array_method(
                     return false;
                 };
                 use runmat_value::BoundFunctionAuthority::Local;
-                let (
-                    Local {
-                        issuer: a,
-                        definition: first,
-                        ..
-                    },
-                    Local {
-                        issuer: b,
-                        definition: second,
-                        ..
-                    },
-                ) = (&left.authority, &right.authority)
+                let (Local { issuer: a, .. }, Local { issuer: b, .. }) =
+                    (&left.authority, &right.authority)
                 else {
                     return false;
                 };
                 a.ptr_eq(b)
                     && a.strong_count() > 0
-                    && (first == second
-                        || left
-                            .authority
-                            .export_origin(a)
-                            .is_some_and(|origin| right.authority.export_origin(b) == Some(origin)))
+                    && left
+                        .authority
+                        .local_lease(left.function)
+                        .is_some_and(|lease| {
+                            right.authority.local_lease(right.function) == Some(lease)
+                        })
             });
             if !same_body {
                 return Err(semantic_error(
