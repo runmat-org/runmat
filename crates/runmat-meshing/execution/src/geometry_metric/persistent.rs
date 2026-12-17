@@ -107,7 +107,13 @@ pub(super) fn restore<'a>(
         &codec,
     )
     .map_err(|e| store_error(codec.error(e)))?;
-    runmat_meshing_curve::ResolvedCurveMetricField::new(&geometry.topology, &metric)?;
+    // The record's identity binds it to this geometry, request and implementation; decoding
+    // checked its shape and this checks its contract. Each consumer resolves the faces and
+    // edges it meshes from the restored sizing, so restoring does not resolve the whole model
+    // again (about 12 s per worker on a 994-face body).
+    metric
+        .validate()
+        .map_err(|error| invalid(format!("cached sizing violates its contract: {error}")))?;
     let reserved_bytes = (entry.bytes.len() as u64)
         .checked_add(entry.materialization_resident_bytes)
         .ok_or_else(|| invalid("sizing reservation inventory overflow".into()))?;
