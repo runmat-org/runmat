@@ -167,7 +167,7 @@ pub(crate) async fn sum_for_invocation_observed(
 ) -> crate::BuiltinResult<RootedValue> {
     let _inputs = RootedValueLease::for_values(std::iter::once(&value).chain(rest.iter()))
         .map_err(|cause| cause.into_runtime_error())?;
-    let value = match value {
+    let value = match crate::object::resolve::numeric_enumeration_operand(value)? {
         Value::CharArray(chars) => Value::Tensor(
             tensor::character_numeric::to_double(runtime, &chars)
                 .map_err(|err| err.into_runtime_error(sum_invalid_input))?,
