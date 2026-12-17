@@ -216,3 +216,5 @@ impl StrsplitOption {
         }
     }
 }
+
+pub const STRSPLIT_FORMS: crate::OptionForms = crate::OptionForms::compile(&STRSPLIT_SIGNATURES);

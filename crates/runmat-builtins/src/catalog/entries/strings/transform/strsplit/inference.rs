@@ -3,12 +3,13 @@ use crate::{catalog::inference::argument_error, BuiltinCatalogEntry};
 use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    arity(
-        request,
-        super::STRSPLIT_INPUTS_BASE.len(),
-        usize::MAX,
-        &mut diagnostics,
-    );
+    if request.arguments.len() < super::STRSPLIT_FORMS.required {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-STRSPLIT-ARITY",
+            "unsupported input count",
+            request.arguments.len(),
+        ));
+    }
     let output = match request.arguments.first() {
         Some(value) => match value.kind {
             ValueKindFact::String => {
@@ -53,11 +54,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         },
         None => unknown(),
     };
-    use crate::{
-        bind_optional_then_pairs, OptionLayoutError, OptionSlot, StrsplitDelimiterType,
-        StrsplitOption,
-    };
-    let controls = bind_optional_then_pairs(
+    use crate::{OptionLayoutError, OptionSlot, StrsplitDelimiterType, StrsplitOption};
+    let controls = super::STRSPLIT_FORMS.bind(
         request.arguments.len().saturating_sub(1),
         |i| {
             let index = i + 1;
@@ -135,21 +133,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
 fn unknown() -> ValueFact {
     ValueFact::unknown(DynamicReason::RuntimeValue)
 }
-fn arity(
-    request: &CallRequest,
-    min: usize,
-    max: usize,
-    diagnostics: &mut Vec<InferenceDiagnostic>,
-) {
-    if !(min..=max).contains(&request.arguments.len()) {
-        diagnostics.push(argument_error(
-            "RM-CATALOG-STRSPLIT-ARITY",
-            "unsupported input count",
-            request.arguments.len().min(max),
-        ));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

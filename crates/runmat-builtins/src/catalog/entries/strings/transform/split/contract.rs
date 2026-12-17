@@ -353,3 +353,5 @@ impl SplitLayout {
         self == Self::Options
     }
 }
+
+pub const SPLIT_FORMS: crate::OptionForms = crate::OptionForms::compile(&SPLIT_SIGNATURES);

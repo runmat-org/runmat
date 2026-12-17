@@ -82,31 +82,77 @@ pub enum OptionLayoutError {
     MissingValue(usize),
 }
 
-/// Return each value's index in the controls after the subject. A known
-/// option in the first slot always starts a pair. For unknown first arguments
-/// only one of the two layouts can consume every pair.
-pub fn bind_optional_then_pairs<K, E>(
-    count: usize,
-    mut key: impl FnMut(usize) -> Result<Option<OptionSlot<K>>, E>,
-    mut bind: impl FnMut(usize, OptionSlot<K>) -> Result<(), E>,
-    error: impl Fn(OptionLayoutError) -> E,
-) -> Result<(), E> {
-    let mut i = 0;
-    while i < count {
-        let control = match key(i)? {
-            None if i == 0 => OptionSlot::Positional,
-            Some(OptionSlot::Deferred) if i == 0 && count % 2 == 1 => OptionSlot::Positional,
-            Some(c @ (OptionSlot::Option(_) | OptionSlot::Deferred)) => c,
-            _ => return Err(error(OptionLayoutError::UnknownName(i))),
+/// Call forms with a required prefix, an optional positional argument and
+/// repeated name/value pairs. Specialized dimensions are bound separately.
+#[derive(Clone, Copy, Debug)]
+pub struct OptionForms {
+    pub required: usize,
+    positional: bool,
+    pairs: bool,
+    pairs_after_positional: bool,
+}
+
+impl OptionForms {
+    pub const fn compile(signatures: &[BuiltinSignatureDescriptor]) -> Self {
+        let required = signatures[0].inputs.len();
+        let mut forms = Self {
+            required,
+            positional: false,
+            pairs: false,
+            pairs_after_positional: false,
         };
-        if !matches!(&control, OptionSlot::Positional) {
-            if i + 1 == count {
-                return Err(error(OptionLayoutError::MissingValue(i)));
+        let mut i = 0;
+        while i < signatures.len() {
+            let args = signatures[i].inputs;
+            let extra = args.len() - required;
+            if extra > 0 && matches!(args[args.len() - 1].arity, BuiltinParamArity::Variadic) {
+                match extra {
+                    2 => forms.pairs = true,
+                    3 => forms.pairs_after_positional = true,
+                    _ => {
+                        panic!("expected a name/value tail after the prefix or positional argument")
+                    }
+                }
+            } else if extra == 1 {
+                forms.positional = true;
             }
             i += 1;
         }
-        bind(i, control)?;
-        i += 1;
+        forms
     }
-    Ok(())
+
+    /// Return each value's index in the controls after the subject. A known
+    /// option in the first slot always starts a pair. For unknown first arguments
+    /// only one of the two layouts can consume every pair.
+    pub fn bind<K, E>(
+        self,
+        count: usize,
+        mut key: impl FnMut(usize) -> Result<Option<OptionSlot<K>>, E>,
+        mut bind: impl FnMut(usize, OptionSlot<K>) -> Result<(), E>,
+        error: impl Fn(OptionLayoutError) -> E,
+    ) -> Result<(), E> {
+        let mut pairs_allowed = self.pairs;
+        let mut i = 0;
+        while i < count {
+            let control = match key(i)? {
+                None if i == 0 && self.positional => OptionSlot::Positional,
+                Some(OptionSlot::Deferred) if i == 0 && self.positional && count % 2 == 1 => {
+                    OptionSlot::Positional
+                }
+                Some(c @ (OptionSlot::Option(_) | OptionSlot::Deferred)) if pairs_allowed => c,
+                _ => return Err(error(OptionLayoutError::UnknownName(i))),
+            };
+            if matches!(&control, OptionSlot::Positional) {
+                pairs_allowed = self.pairs_after_positional;
+            } else {
+                if i + 1 == count {
+                    return Err(error(OptionLayoutError::MissingValue(i)));
+                }
+                i += 1;
+            }
+            bind(i, control)?;
+            i += 1;
+        }
+        Ok(())
+    }
 }
