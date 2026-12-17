@@ -110,7 +110,7 @@ where
                 None => fallback(primitive_operand(&a)?, primitive_operand(&b)?).await?,
             }
         }
-        _ => fallback(a.clone(), b.clone()).await?,
+        _ => fallback(primitive_operand(&a)?, primitive_operand(&b)?).await?,
     };
     retire([Some(a), Some(b)])?;
     result.with_owned(|value| stack.try_push(value))
@@ -147,7 +147,7 @@ where
                 None => fallback(primitive_operand(&a)?, primitive_operand(&b)?).await?,
             }
         }
-        _ => fallback(a.clone(), b.clone()).await?,
+        _ => fallback(primitive_operand(&a)?, primitive_operand(&b)?).await?,
     };
     result.with_owned(|value| stack.try_push(value))
 }

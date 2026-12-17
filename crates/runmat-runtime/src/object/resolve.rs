@@ -133,7 +133,7 @@ pub use store::{
     write_back_member_with_access,
 };
 pub(crate) use store::{
-    store_member_text_with_optional_access, store_member_text_with_optional_access_scope,
+    store_member_text_with_optional_access_scope, write_back_member_text_with_optional_access,
 };
 #[path = "resolve/store_sequence.rs"]
 mod store_sequence;
