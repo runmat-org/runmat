@@ -41,19 +41,31 @@ const VISCOUS_SCHUR_WEIGHT: f64 = 0.5;
 /// cells, skew 0.48) the coupled FGMRES needs 120 to 127 iterations per Picard step without it
 /// and 300 to 670 with weights 0.5 and 1, for the same 10 Picard steps (47 s against 125 s).
 /// A closed domain keeps the term, which is what makes its operator definite.
+///
+/// The pseudo-time shift `s` adds to the momentum diagonal, so the step's `D (F + diag(s))⁻¹ G`
+/// is `D F⁻¹ G` scaled by `θ_c = a_P,c / (a_P,c + s_c)` cell by cell. `retention` holds `θ`
+/// (`None` is no shift); each face takes the mean of its cells' `θ` and each cell's viscous
+/// term its own. At CFL 1e-3 a cell's `θ` is about 1e-3: without it, the operator is about a
+/// thousand times the Schur complement on smooth pressure modes, the sweep's pressure
+/// correction is that much too small, and the continuity residual of a step stalls.
 pub(super) fn pressure_schur(
     p: &CanonicalFluidProblem<'_>,
     rf: &[f64],
     rau: &[f64],
     convective: bool,
+    retention: Option<&[f64]>,
 ) -> Result<(RealSparseMatrix, Vec<(usize, f64)>), Error> {
+    let theta = |c: usize| retention.map_or(1.0, |r| r[c]);
     let mut a = linear::assembler(p, "coupled-pressure-preconditioner")?;
     // Σ_f α_f per cell (the geometric Laplacian diagonal).
     let mut geometric = vec![0.0; p.topology.cells.len()];
     let mut outlets = Vec::new();
     for (i, f) in p.topology.faces.iter().enumerate() {
         let (alpha, _, _) = face_geometry(p, f)?;
-        let d = rf[i] * alpha;
+        let retained = f
+            .neighbor
+            .map_or(theta(f.owner), |n| 0.5 * (theta(f.owner) + theta(n)));
+        let d = rf[i] * alpha * retained;
         geometric[f.owner] += alpha;
         if let Some(n) = f.neighbor {
             geometric[n] += alpha;
@@ -73,7 +85,7 @@ pub(super) fn pressure_schur(
     // VISCOUS_SCHUR_WEIGHT unless convection dominates an open domain.
     if !convective || outlets.is_empty() {
         for (c, g) in geometric.iter().enumerate() {
-            a.add(c, c, VISCOUS_SCHUR_WEIGHT * rau[c] * g);
+            a.add(c, c, VISCOUS_SCHUR_WEIGHT * rau[c] * g * theta(c));
         }
     }
     let matrix = a.finish().map_err(|e| Error::Operator(e.to_string()))?;
@@ -87,15 +99,15 @@ impl<T: runmat_sparse_solvers::LinearOperator<f64>> LinearOperatorView for T {}
 /// The momentum predictor's preconditioner. A diffusion-dominated block takes, per velocity
 /// component, the implicit operator's smoothed-aggregation AMG with its Chebyshev smoother.
 /// A convection-dominated block has a strongly complex spectrum, where the Chebyshev
-/// polynomial for a real interval amplifies error; it takes the shared crate's partitioned
-/// ILUT of the whole momentum block instead (see [`linear::convective_momentum_preconditioner`]
-/// and [`convection_dominated`]).
-pub(super) enum MomentumPreconditioner {
+/// polynomial for a real interval amplifies error; it takes the shared crate's aggregation
+/// multigrid of the whole momentum block with ILUT smoothing instead (see
+/// [`linear::convective_momentum_preconditioner`] and [`convection_dominated`]).
+pub(super) enum MomentumPreconditioner<'a> {
     Components(Box<ComponentPreconditioner<runmat_sparse_solvers::precond::Amg>>),
-    Block(runmat_sparse_solvers::precond::AdditiveSchwarz<f64>),
+    Block(runmat_sparse_solvers::precond::AggregationMultigrid<'a>),
 }
 
-impl Preconditioner<f64> for MomentumPreconditioner {
+impl Preconditioner<f64> for MomentumPreconditioner<'_> {
     fn apply(&self, r: &[f64], z: &mut [f64]) -> SolverResult<()> {
         match self {
             Self::Components(components) => components.apply(r, z),
@@ -105,7 +117,7 @@ impl Preconditioner<f64> for MomentumPreconditioner {
     fn label(&self) -> &'static str {
         match self {
             Self::Components(_) => "component-amg",
-            Self::Block(_) => "partitioned-ilut",
+            Self::Block(_) => "aggregation-multigrid",
         }
     }
     fn is_symmetric_positive_definite(&self) -> bool {

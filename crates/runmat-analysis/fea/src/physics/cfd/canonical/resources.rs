@@ -329,7 +329,7 @@ impl CanonicalFluidReservation {
         //   momentum component, AMG for the pressure correction), each within the envelope;
         // - coupled: the coupled momentum block (the two-ring pattern, at most 41 cells per row
         //   for tetrahedra, its 3 × 3-block values and the linear reconstruction terms), the
-        //   step's momentum block and its partitioned ILUT, one
+        //   step's momentum block and its aggregation multigrid, one
         //   AMG hierarchy per velocity component and one for pressure (each within the
         //   per-system envelope), and flexible GMRES on 4n unknowns: the Arnoldi basis keeps
         //   r + 1 vectors and the preconditioned basis r more, each 4n values.
@@ -340,10 +340,18 @@ impl CanonicalFluidReservation {
             None => mul(n, 41)?,
         };
         // The step's momentum block (J plus the flux Newton term and the shift) holds one more
-        // value per entry. Its partitioned ILUT keeps per row at most the row's entries plus
-        // 2·fill + 1, over at most MOMENTUM_OVERLAP_ROWS_FACTOR times the rows (index and value
-        // per entry, two level schedules per row); while the factors are built, each
-        // subdomain's matrix and its reordered copy coexist with them.
+        // value per entry. Its aggregation multigrid borrows the block as its finest level and
+        // holds:
+        // - the coarse levels' matrices, at most MOMENTUM_COARSE_ENTRIES_PER_ROW entries per
+        //   block row (the preconditioner enforces the bound);
+        // - the coarsest level's LU factor;
+        // - the ILUT smoother factors of every level, which keep per row at most the row's
+        //   entries plus 2·fill + 1 (index and value per entry, two level schedules per row),
+        //   over at most MOMENTUM_OVERLAP_ROWS_FACTOR times the block's rows on the finest
+        //   level and MOMENTUM_COARSE_SMOOTHER_ROWS_PER_ROW per block row on the coarse ones,
+        //   whose rows hold at most MOMENTUM_COARSE_ENTRIES_PER_ROW entries each. While the
+        //   factors are built, each subdomain's matrix and its reordered copy coexist with
+        //   them.
         let block_entries = mul(block_columns, 9)?;
         let factor_rows = mul(
             mul(n, 3)?,
@@ -369,6 +377,36 @@ impl CanonicalFluidReservation {
                 2 * 16,
             )?,
         )?;
+        // The coarsest level has at most four times the direct size (when coarsening stalls)
+        // and never more rows than the block.
+        let coarsest_rows = usize::try_from(mul(n, 3)?)
+            .map_err(|_| Error::Resource("momentum block rows"))?
+            .min(4 * runmat_sparse_solvers::precond::AggregationOptions::default().coarse_rows);
+        let multigrid_levels = add(
+            mul(
+                mul(n, 3 * super::linear::MOMENTUM_COARSE_ENTRIES_PER_ROW)?,
+                16,
+            )?,
+            runmat_sparse_solvers::estimate::direct_reservation_bytes(
+                coarsest_rows,
+                coarsest_rows.saturating_mul(64),
+                true,
+            ),
+        )?;
+        // Coarse smoother factors: entries of the coarse subdomain matrices (each coarse row at
+        // most MOMENTUM_COARSE_ENTRIES_PER_ROW) plus the ILUT fill, with the build copies.
+        let coarse_rows = mul(
+            mul(n, 3)?,
+            super::linear::MOMENTUM_COARSE_SMOOTHER_ROWS_PER_ROW as u64,
+        )?;
+        let coarse_entries = mul(
+            coarse_rows,
+            super::linear::MOMENTUM_COARSE_ENTRIES_PER_ROW
+                + 2 * super::linear::MOMENTUM_ILUT.fill as u64
+                + 1,
+        )?;
+        let coarse_smoothers = add(mul(coarse_entries, 3 * 16)?, mul(coarse_rows, 4 * 8)?)?;
+        let momentum_factor = add(add(momentum_factor, multigrid_levels)?, coarse_smoothers)?;
         let coupled_workspace = add(
             add(
                 add(mul(block_columns, 9 * (8 + 8 + 8) + 8)?, mul(n, 5 * 216)?)?,

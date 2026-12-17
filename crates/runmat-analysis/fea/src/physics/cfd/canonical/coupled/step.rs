@@ -113,7 +113,12 @@ fn linear_step(
     for block in &mut blocks {
         block.add_diagonal(shift);
     }
-    let (laplacian, outlets) = pressure_schur(p, &frozen.rf, &frozen.rau, convective)?;
+    // Share of each cell's momentum diagonal left after the pseudo-time shift.
+    let retention = (0..n)
+        .map(|c| frozen.diagonal[c] / (frozen.diagonal[c] + shift[c]))
+        .collect::<Vec<_>>();
+    let (laplacian, outlets) =
+        pressure_schur(p, &frozen.rf, &frozen.rau, convective, Some(&retention))?;
     let pressure_arrays = CsrArrays::of(&laplacian);
     let planned = PreconditionerEnvelope::for_counts(n as u64, p.reservation.sparse_entries)
         .ok_or(Error::Resource("planned preconditioner envelope"))?;

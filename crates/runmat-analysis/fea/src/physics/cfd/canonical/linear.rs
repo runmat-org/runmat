@@ -9,7 +9,9 @@ use crate::{
 use runmat_sparse_solvers::{
     csr::CsrRef,
     krylov::{gmres, GmresOptions, KrylovOptions, PreconditionerSide, StopFlag},
-    precond::{AdditiveSchwarz, Amg, AmgOptions, Ilu0, IlutOptions, SchwarzLocal, SchwarzOptions},
+    precond::{
+        AggregationMultigrid, AggregationOptions, Amg, AmgOptions, Ilu0, IlutOptions, SchwarzLocal,
+    },
     Preconditioner, SolverError,
 };
 
@@ -90,11 +92,11 @@ pub(super) fn momentum_amg_options() -> AmgOptions {
     }
 }
 
-/// An AMG hierarchy must stay inside the admitted per-system preconditioner envelope.
-/// Rows per subdomain of the convective momentum preconditioner. The subdomain count follows
-/// the block's size alone, so the preconditioner (and the solve) is the same for every thread
-/// count. The tetrahedral Re 40 pipe (15 067 cells, 45 201 rows) takes 3 subdomains; one
-/// RCM-ordered ILUT of its whole block factors in 1.7 s on one thread.
+/// Rows per smoother subdomain of the convective momentum preconditioner, on every level. The
+/// subdomain count follows each level's size alone, so the preconditioner (and the solve) is
+/// the same for every thread count. The tetrahedral Re 40 pipe (15 067 cells, 45 201 rows)
+/// takes 3 fine subdomains; one RCM-ordered ILUT of its whole block factors in 1.7 s on one
+/// thread.
 const MOMENTUM_SUBDOMAIN_ROWS: usize = 16_384;
 
 /// ILUT controls of each momentum subdomain. On the Re 40 pipe's exact momentum block (with
@@ -108,39 +110,74 @@ pub(super) const MOMENTUM_ILUT: IlutOptions = IlutOptions {
     fill: 5,
 };
 
-/// Bound on the rows of all momentum subdomains, overlap included, as a multiple of the
-/// block's rows. The reservation admits the factors at this bound.
+/// Bound on the rows of the finest level's smoother subdomains, overlap included, as a
+/// multiple of the block's rows. The reservation admits their factors at this bound.
 pub(super) const MOMENTUM_OVERLAP_ROWS_FACTOR: usize = 2;
 
-/// The coupled step's preconditioner of a convection-dominated momentum block: restricted
-/// additive Schwarz over a size-fixed graph partition, each subdomain by ILUT in reverse
-/// Cuthill–McKee order, from the shared sparse solver crate.
+/// Bound on the rows of the coarse levels' smoother subdomains, overlap included, per row of
+/// the block. The Re 40 tetrahedral pipe's coarse levels hold 0.42 rows per block row.
+pub(super) const MOMENTUM_COARSE_SMOOTHER_ROWS_PER_ROW: usize = 2;
+
+/// Bound on the stored entries of the coarse multigrid levels, per row of the momentum block
+/// (the finest level is the block itself, borrowed). The Re 40 tetrahedral pipe's momentum
+/// block (43 entries per row) keeps 16 to 18 per row on its coarse levels.
+pub(super) const MOMENTUM_COARSE_ENTRIES_PER_ROW: u64 = 32;
+
+/// The coupled step's preconditioner of a convection-dominated momentum block: the shared
+/// crate's aggregation multigrid over the three velocity components (component-major, one
+/// aggregate per cell for all three), smoothed on every level by restricted additive Schwarz
+/// with RCM-ordered ILUT subdomains. The coarse levels carry the modes that a one-level
+/// partitioned ILUT leaves to the Krylov solver, whose iteration count then grows with the
+/// mesh.
 pub(super) fn convective_momentum_preconditioner(
     block: CsrRef<'_, f64>,
-) -> Result<AdditiveSchwarz<f64>, SolverError> {
+) -> Result<AggregationMultigrid<'_>, SolverError> {
     let rows = block.nrows();
-    let preconditioner = AdditiveSchwarz::with_local(
+    let preconditioner = AggregationMultigrid::new(
         block,
-        &SchwarzOptions {
-            subdomains: rows.div_ceil(MOMENTUM_SUBDOMAIN_ROWS).max(1),
+        &AggregationOptions {
+            components: 3,
+            smoother: SchwarzLocal::Ilut(MOMENTUM_ILUT),
+            subdomain_rows: MOMENTUM_SUBDOMAIN_ROWS,
             overlap: 1,
-            restricted: true,
-            ..SchwarzOptions::default()
+            ..AggregationOptions::default()
         },
-        &SchwarzLocal::Ilut(MOMENTUM_ILUT),
         control(),
     )?;
-    let covered = preconditioner.overlapped_rows();
-    let admitted = rows.saturating_mul(MOMENTUM_OVERLAP_ROWS_FACTOR);
-    if covered > admitted {
+    let statistics = preconditioner.statistics();
+    tracing::debug!(
+        levels = ?statistics.level_rows,
+        operator_complexity = statistics.operator_complexity,
+        "fluid momentum multigrid"
+    );
+    let fine = statistics.smoother_rows[0];
+    let coarse = statistics.smoother_rows[1..].iter().sum::<usize>();
+    for (required, admitted) in [
+        (fine, rows.saturating_mul(MOMENTUM_OVERLAP_ROWS_FACTOR)),
+        (
+            coarse,
+            rows.saturating_mul(MOMENTUM_COARSE_SMOOTHER_ROWS_PER_ROW),
+        ),
+    ] {
+        if required > admitted {
+            return Err(SolverError::OverBudget {
+                required: required as u64,
+                budget: admitted as u64,
+            });
+        }
+    }
+    let entries = statistics.level_nnz.iter().skip(1).sum::<usize>() as u64;
+    let admitted = (rows as u64).saturating_mul(MOMENTUM_COARSE_ENTRIES_PER_ROW);
+    if entries > admitted {
         return Err(SolverError::OverBudget {
-            required: covered as u64,
-            budget: admitted as u64,
+            required: entries,
+            budget: admitted,
         });
     }
     Ok(preconditioner)
 }
 
+/// An AMG hierarchy must stay inside the admitted per-system preconditioner envelope.
 pub(super) fn within_admission(
     amg: &Amg,
     planned: &PreconditionerEnvelope,

@@ -30,7 +30,7 @@ pub(in super::super) fn schur_rayleigh_quotients(
     let n = u.len();
     let frozen = freeze(p, u, pressure_values, q, None)?;
     let base_residual = residual(p, &frozen, u, pressure_values)?;
-    let (laplacian, _) = pressure_schur(p, &frozen.rf, &frozen.rau, false)?;
+    let (laplacian, _) = pressure_schur(p, &frozen.rf, &frozen.rau, false, None)?;
     let blocks = super::super::jacobian::component_operators(
         p,
         &frozen.matrix,
