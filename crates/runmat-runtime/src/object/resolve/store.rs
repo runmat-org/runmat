@@ -110,7 +110,7 @@ where
     .await
 }
 
-pub(crate) async fn store_member_text_with_optional_access<OnWrite>(
+pub(crate) async fn write_back_member_text_with_optional_access<OnWrite>(
     context: Option<&crate::context::RuntimeContext>,
     base: Value,
     field: runmat_value::Utf8Text,
@@ -122,6 +122,13 @@ pub(crate) async fn store_member_text_with_optional_access<OnWrite>(
 where
     OnWrite: FnMut(&Value, &Value),
 {
+    // Only the ancestor walk uses this adapter. The endpoint store must
+    // still reject a direct assignment to a constant, even of the same handle.
+    let mut caller = match access {
+        Some(access) => MemberCaller::frame(caller_function_name, access),
+        None => MemberCaller::named(caller_function_name),
+    };
+    caller.writeback = true;
     match context {
         Some(context) => {
             store_member_text_with_caller_scope(
@@ -129,10 +136,7 @@ where
                 base,
                 field,
                 rhs,
-                match access {
-                    Some(access) => MemberCaller::frame(caller_function_name, access),
-                    None => MemberCaller::named(caller_function_name),
-                },
+                caller,
                 on_write,
             )
             .await
@@ -143,10 +147,7 @@ where
                 base,
                 field,
                 rhs,
-                match access {
-                    Some(access) => MemberCaller::frame(caller_function_name, access),
-                    None => MemberCaller::named(caller_function_name),
-                },
+                caller,
                 on_write,
             )
             .await

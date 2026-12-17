@@ -240,7 +240,7 @@ pub(super) async fn write_step(
     let result = match step {
         PreparedAssignmentStep::Member(member)
         | PreparedAssignmentStep::InitializingMember { member, .. } => {
-            crate::object::resolve::store_member_text_with_optional_access(
+            crate::object::resolve::write_back_member_text_with_optional_access(
                 context,
                 base,
                 member,
