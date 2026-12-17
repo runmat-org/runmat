@@ -271,18 +271,16 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn sprintf_not_enough_arguments_error() {
-        let err = error_message(
-            sprintf_builtin(
-                Value::String("%d %d".to_string().into()),
-                vec![Value::Int(IntValue::I32(1))],
-            )
-            .expect_err("sprintf should error"),
-        );
-        assert!(
-            err.contains("not enough input arguments"),
-            "unexpected error: {err}"
-        );
+    fn sprintf_partial_pass_keeps_literals_before_missing_conversion() {
+        for (values, expected) in [(vec![1.0], "(1,"), (vec![1.0, 2.0, 3.0], "(1,2)(3,")] {
+            let tensor = Tensor::new(values.clone(), vec![1, values.len()]).unwrap();
+            let result =
+                sprintf_builtin(Value::from("(%d,%d)"), vec![Value::Tensor(tensor)]).unwrap();
+            assert_eq!(text_output(result), expected);
+        }
+        let err = sprintf_builtin(Value::from("%*d"), vec![Value::Num(4.0)])
+            .expect_err("missing value after width");
+        assert!(error_message(err).contains("not enough input arguments"));
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

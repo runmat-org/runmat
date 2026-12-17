@@ -71,7 +71,7 @@ const EXAMPLES: &[BuiltinExample] = &[
 ];
 
 const FAQS: &[BuiltinDocumentationFaq] = &[
-    BuiltinDocumentationFaq { question: "What happens if there are not enough input values for the format specifiers?", answer: "RunMat raises `sprintf: not enough input arguments for format specifier` as soon as a placeholder cannot be satisfied. This matches MATLAB's error message." },
+    BuiltinDocumentationFaq { question: "What happens if there are not enough input values for the format specifiers?", answer: "Formatting stops at the first conversion without a value. For example, `sprintf('(%d,%d)', [1 2 3])` returns `'(1,2)(3,'`. A supplied `*` width or precision still requires its corresponding value." },
     BuiltinDocumentationFaq { question: "How are additional values treated when the format string contains fewer specifiers?", answer: "The format string repeats until all array elements are consumed. If the format string consumes no arguments (for example, it contains only literal text) and extra values remain, RunMat raises an error because MATLAB would also treat this as a mismatch." },
     BuiltinDocumentationFaq { question: "Can I use star (`*`) width or precision arguments with arrays?", answer: "Yes. Each `*` consumes the next scalar value from the input stream. When you provide arrays for width or precision, elements are read in column-major order the same way data arguments are." },
     BuiltinDocumentationFaq { question: "Does `sprintf` support complex numbers?", answer: "Complex values can be formatted with `%s`, which renders MATLAB's canonical `a+bi` text. Numeric conversions require real-valued inputs and raise an error for complex scalars." },
