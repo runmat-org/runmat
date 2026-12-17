@@ -87,6 +87,11 @@ impl RuntimeTimingService for DeterministicTimingService {
         self.wall_start() + self.read_elapsed()
     }
 
+    fn local_zone_label(&self) -> Option<String> {
+        chrono::FixedOffset::east_opt(self.inputs.local_offset_seconds)
+            .map(|offset| offset.to_string())
+    }
+
     fn local_datetime_to_instant(
         &self,
         local: chrono::NaiveDateTime,

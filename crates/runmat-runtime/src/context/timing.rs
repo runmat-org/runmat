@@ -63,6 +63,11 @@ pub trait RuntimeTimingService {
     /// must use their independent host observation clocks instead.
     fn wall_time_since_epoch(&self) -> Duration;
 
+    /// The session's captured IANA name or fixed offset, if available.
+    fn local_zone_label(&self) -> Option<String> {
+        None
+    }
+
     /// Resolve a timezone-naive local calendar time against this session's
     /// host timezone policy. Ambiguous and nonexistent local times are
     /// unavailable rather than silently mapped through ambient global state.

@@ -115,7 +115,7 @@ pub(super) fn write_serial_display(
 enum ZonedDisplayPart<'a> {
     Literal(&'a str),
     Date(&'static str),
-    Offset { colon: bool },
+    Offset { colon: bool, use_z: bool },
 }
 
 /// Interpret the supported zoned tokens without a temporary strftime string.
@@ -148,11 +148,34 @@ fn zoned_display_parts(
             remaining = &remaining[count..];
             continue;
         }
-        if remaining.starts_with("ZZZZZ") {
-            output(Offset { colon: true })?;
+        if let Some(after) = remaining.strip_prefix('\'') {
+            if let Some(rest) = after.strip_prefix('\'') {
+                output(Literal("'"))?;
+                remaining = rest;
+            } else {
+                let (literal, rest) = after
+                    .split_once('\'')
+                    .ok_or_else(|| datetime_error("datetime: unterminated quoted literal"))?;
+                output(Literal(literal))?;
+                remaining = rest;
+            }
+        } else if let Some(rest) = remaining.strip_prefix("XXX") {
+            output(Offset {
+                colon: true,
+                use_z: true,
+            })?;
+            remaining = rest;
+        } else if remaining.starts_with("ZZZZZ") {
+            output(Offset {
+                colon: true,
+                use_z: false,
+            })?;
             remaining = &remaining[5..];
         } else if ch == 'Z' {
-            output(Offset { colon: false })?;
+            output(Offset {
+                colon: false,
+                use_z: false,
+            })?;
             remaining = &remaining[1..];
         } else if let Some((source, target)) = [
             ("eeee", "%A"),
@@ -207,7 +230,8 @@ pub(super) fn write_zoned_display(
     zoned_display_parts(format, |part| match part {
         ZonedDisplayPart::Literal(text) => out.write_str(text),
         ZonedDisplayPart::Date(pattern) => local.format(pattern).write_to(out),
-        ZonedDisplayPart::Offset { colon } => {
+        ZonedDisplayPart::Offset { use_z: true, .. } if offset_seconds == 0 => out.write_str("Z"),
+        ZonedDisplayPart::Offset { colon, .. } => {
             // Match the previous %z / %:z rounding, including a negative
             // offset with magnitude below half a minute.
             let minutes = (offset_seconds.unsigned_abs() + 30) / 60;

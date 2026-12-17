@@ -116,6 +116,10 @@ impl ZonedCivilCalendar {
 }
 
 impl CapturedCalendar {
+    pub(super) fn zone_name(&self) -> Option<&str> {
+        self.zone.iana_name()
+    }
+
     pub(super) fn for_system() -> Option<Self> {
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         {
