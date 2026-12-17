@@ -116,7 +116,8 @@ pub async fn evaluate_session_source_with_dynamic_admission_in_context(
                 .requires_selected_product(canonical, inherited)
         })
     };
-    let ast = parse_dynamic_eval("source evaluation", &source)?;
+    let ast =
+        super::result_capture::parse_for_outputs("source evaluation", &source, requested_outputs)?;
     let Some(compiled) = compile_dynamic_workspace_eval_inner(DynamicEvalCompileRequest {
         builtin: "source evaluation",
         ast: &ast,
@@ -208,6 +209,24 @@ pub async fn evaluate_session_source_with_dynamic_admission_in_context(
     }
     completion.try_map_owned(
         |completion| {
+            if let Some(result) = result.filter(|_| requested_outputs > 1) {
+                let outputs = (0..requested_outputs)
+                    .map(|i| {
+                        completion
+                            .values
+                            .get(result.slot + i)
+                            .map(|value| value.clone())
+                            .ok_or_else(|| {
+                                super::mex(
+                                    "DynamicWorkspaceResult",
+                                    "missing source evaluation output",
+                                )
+                            })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                return runmat_value::ValueSequence::comma_separated(outputs)
+                    .map_err(runmat_runtime::sequence::sequence_error_to_runtime);
+            }
             let value = result
                 .and_then(|result| {
                     completion

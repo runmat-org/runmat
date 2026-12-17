@@ -1454,7 +1454,11 @@ async fn eval_workspace_source(
                 port.host().requires_selected_product(canonical, inherited)
             })
         };
-        let ast = std::rc::Rc::new(parse_dynamic_eval(builtin, &source)?);
+        let ast = std::rc::Rc::new(result_capture::parse_for_outputs(
+            builtin,
+            &source,
+            requested_outputs,
+        )?);
         let result_capture = if target_effect == WorkspaceEvalTargetEffect::DebuggerCondition {
             if !matches!(ast.body.as_slice(), [runmat_parser::Stmt::ExprStmt(..)]) {
                 return Err(runmat_runtime::build_runtime_error(
@@ -1631,14 +1635,22 @@ async fn eval_workspace_source(
                 let value = if requested_outputs == 0 {
                     Ok(Value::output_list(Vec::new()))
                 } else if let Some(result) = captured_result {
-                    vars.get(result.slot)
-                        .map(|value| value.clone())
-                        .ok_or_else(|| {
+                    let read = |slot| {
+                        vars.get(slot).map(|value| value.clone()).ok_or_else(|| {
                             mex(
                                 "DynamicWorkspaceResult",
                                 "selected dynamic workspace result slot is missing",
                             )
                         })
+                    };
+                    if requested_outputs == 1 {
+                        read(result.slot)
+                    } else {
+                        (0..requested_outputs)
+                            .map(|i| read(result.slot + i))
+                            .collect::<Result<Vec<_>, _>>()
+                            .map(Value::output_list)
+                    }
                 } else if empty_value_when_no_result {
                     Ok(Value::output_list(Vec::new()))
                 } else {
@@ -1975,7 +1987,7 @@ fn compile_dynamic_workspace_eval(
     source_ref: Option<runmat_runtime::source_context::RuntimeSourceRef>,
     requested_outputs: usize,
 ) -> Result<Option<(Bytecode, Option<DynamicEvalResult>)>, RuntimeError> {
-    let ast = parse_dynamic_eval(builtin, source)?;
+    let ast = result_capture::parse_for_outputs(builtin, source, requested_outputs)?;
     compile_dynamic_workspace_eval_inner(DynamicEvalCompileRequest {
         builtin,
         ast: &ast,
@@ -2009,7 +2021,7 @@ pub fn compile_dynamic_workspace_eval_product(
     source_ref: Option<runmat_runtime::source_context::RuntimeSourceRef>,
     requested_outputs: usize,
 ) -> Result<Option<DynamicEvalCompileProduct>, RuntimeError> {
-    let ast = parse_dynamic_eval(builtin, source)?;
+    let ast = result_capture::parse_for_outputs(builtin, source, requested_outputs)?;
     compile_dynamic_workspace_eval_inner(DynamicEvalCompileRequest {
         builtin,
         ast: &ast,
@@ -2233,7 +2245,7 @@ fn compile_dynamic_workspace_eval_inner_typed(
     };
     if requested_outputs > 0 {
         // `x = eval(expression)` evaluates the expression for its value: a
-        // call in it requests one output and the result never goes to ans.
+        // single-valued call requests one output and the result never goes to ans.
         // Without the entrypoint's statement-result binding, MIR lowers the
         // terminal expression statement as a value whose Pop the result
         // capture below converts into the retained slot.
@@ -2501,9 +2513,21 @@ fn remap_dynamic_workspace_slots(
     // Map language-visible names before compiler-only storage. New dynamic
     // names thereby occupy the target frame's next slots, while temporaries
     // remain a trailing execution detail that completion can retire.
-    let named = (0..original_var_count).filter(|slot| original_var_names.contains_key(slot));
+    let mut outputs: Vec<_> = original_var_names
+        .iter()
+        .filter_map(|(&slot, name)| result_capture::output_index(name).map(|index| (index, slot)))
+        .collect();
+    outputs.sort_unstable();
+    let named = (0..original_var_count).filter(|slot| {
+        original_var_names
+            .get(slot)
+            .is_some_and(|name| result_capture::output_index(name).is_none())
+    });
     let unnamed = (0..original_var_count).filter(|slot| !original_var_names.contains_key(slot));
-    for old_slot in named.chain(unnamed) {
+    for old_slot in named
+        .chain(unnamed)
+        .chain(outputs.into_iter().map(|(_, slot)| slot))
+    {
         let new_slot = original_var_names
             .get(&old_slot)
             .and_then(|name| workspace_bindings.get(name))
@@ -3012,6 +3036,25 @@ mod tests {
         );
         assert_eq!(ordinary.var_names, product.execution_bytecode.var_names);
         assert_eq!(ordinary_result, product.result);
+
+        let multiple = compile_dynamic_workspace_eval_product(
+            "eval",
+            "size(value)",
+            &bindings,
+            &registry,
+            None,
+            2,
+        )
+        .unwrap()
+        .unwrap();
+        let admitted = multiple
+            .project_admitted_bytecode(admitted_eval_candidate(&multiple), &registry)
+            .unwrap();
+        let first = multiple.result.unwrap().slot;
+        assert!(first > 7);
+        assert_eq!(first + 2, admitted.var_count);
+        assert!(admitted.var_names.keys().all(|slot| *slot < first));
+        assert_eq!(admitted.var_names, multiple.execution_bytecode.var_names);
 
         let mut literal = compile_test_source("1;");
         let empty_bindings = HashMap::new();

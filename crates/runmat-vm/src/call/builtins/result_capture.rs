@@ -5,6 +5,48 @@ use runmat_runtime::RuntimeError;
 
 use super::DynamicEvalCompileFailure;
 
+// The parser cannot produce identifiers with this prefix. Keep the output
+// bindings in the compiler's trailing private slots, outside the workspace.
+const OUTPUT_PREFIX: &str = "$eval_output_";
+
+pub(super) fn output_index(name: &str) -> Option<usize> {
+    name.strip_prefix(OUTPUT_PREFIX)?.parse().ok()
+}
+
+pub(super) fn parse_for_outputs(
+    builtin: &str,
+    source: &str,
+    count: usize,
+) -> Result<runmat_parser::Program, RuntimeError> {
+    use runmat_parser::{LValue, MultiAssignTarget, Stmt};
+    let mut ast = super::parse_dynamic_eval(builtin, source)?;
+    if count <= 1 {
+        return Ok(ast);
+    }
+    if count > runmat_value::MAX_VALUE_SEQUENCE_OUTPUTS {
+        return Err(mex(
+            "TooManyOutputs",
+            "eval output count exceeds the sequence limit",
+        ));
+    }
+    // Use normal multiple assignment so the selected call sees nargout and
+    // the same cardinality checks as a directly written call.
+    let Some(Stmt::ExprStmt(..)) = ast.body.last() else {
+        return Err(mex(
+            "DynamicWorkspaceResult",
+            "multiple eval outputs require a terminal expression",
+        ));
+    };
+    let Some(Stmt::ExprStmt(expr, _, span)) = ast.body.pop() else {
+        unreachable!()
+    };
+    let targets = (0..count)
+        .map(|i| MultiAssignTarget::LValue(LValue::Var(format!("{OUTPUT_PREFIX}{i}"))))
+        .collect();
+    ast.body.push(Stmt::MultiAssign(targets, expr, true, span));
+    Ok(ast)
+}
+
 /// One source-derived terminal expression retained for a dynamic caller.
 /// The display bit belongs to the same compiler fact as the slot: it records
 /// whether the original source statement was unsuppressed before its output
@@ -90,6 +132,31 @@ pub(super) fn retain_dynamic_result_slot(
 ) -> Result<Option<DynamicEvalResult>, RuntimeError> {
     if requested_outputs == 0 {
         return Ok(None);
+    }
+    if requested_outputs > 1 {
+        let slot = bytecode
+            .var_count
+            .checked_sub(requested_outputs)
+            .filter(|slot| *slot >= workspace_extent)
+            .ok_or_else(super::dynamic_workspace_slot_overflow)?;
+        for i in 0..requested_outputs {
+            if bytecode
+                .var_names
+                .remove(&(slot + i))
+                .as_deref()
+                .and_then(output_index)
+                != Some(i)
+            {
+                return Err(mex(
+                    "DynamicWorkspaceCompile",
+                    "eval output bindings do not match the requested outputs",
+                ));
+            }
+        }
+        return Ok(Some(DynamicEvalResult {
+            slot,
+            source_display: false,
+        }));
     }
     let expression_pop = match capture {
         PreparedDynamicEvalResultCapture::TerminalExpression { .. } => {
