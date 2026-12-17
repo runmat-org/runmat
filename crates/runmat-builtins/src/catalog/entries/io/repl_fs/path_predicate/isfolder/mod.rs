@@ -57,3 +57,31 @@ pub const ISFOLDER_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: Some(&ISFOLDER_INTEGER_AUDIT),
     suppress_auto_output: false,
 };
+
+pub const ISDIR_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "isdir" },
+    descriptor: &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "tf = isdir(folderName)",
+            ..ISFOLDER_DESCRIPTOR.signatures[0]
+        }],
+        ..ISFOLDER_DESCRIPTOR
+    },
+    documentation: BuiltinDocumentation {
+        title: Some("isdir"),
+        slug: Some("isdir"),
+        summary: "Check whether a directory exists.",
+        description: "Older code uses `isdir(folderName)` to test for a directory. Use `isfolder` in new code.",
+        keywords: &["isdir","directory","folder"],
+        related: &["isfolder","isfile","exist","dir"],
+        examples: &[BuiltinExample {
+            program: "tf = isdir(pwd);",
+            title: "Check the current directory",
+            ..documentation::DOCUMENTATION.examples[0]
+        }],
+        faqs: &[],
+        introduced: None,
+        ..documentation::DOCUMENTATION
+    },
+    ..ISFOLDER_CATALOG_ENTRY
+};
