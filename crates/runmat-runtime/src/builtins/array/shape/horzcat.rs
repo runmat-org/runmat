@@ -272,6 +272,38 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
+    fn table_columns_align_by_row_name_and_reject_conflicts() {
+        use crate::builtins::table;
+        let make = |name: &str, rows: &[&str]| {
+            table::table_from_columns_with_properties(
+                vec![name.to_owned()],
+                vec![Value::Tensor(
+                    Tensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap(),
+                )],
+                Some(rows.iter().map(|s| s.to_string()).collect()),
+            )
+            .unwrap()
+        };
+        let left = make("Z", &["a", "b"]);
+        let joined = horzcat_builtin(vec![left.clone(), make("A", &["b", "a"])]).unwrap();
+        let Value::Object(obj) = joined.value() else {
+            panic!("expected table")
+        };
+        assert_eq!(
+            table::table_variable_names_from_object(obj).unwrap(),
+            ["Z", "A"]
+        );
+        let vars = table::table_variables(obj).unwrap();
+        let Some(Value::Tensor(column)) = vars.fields.get("A") else {
+            panic!("expected A")
+        };
+        assert_eq!(column.materialize_f64(), [2.0, 1.0]);
+        assert!(horzcat_builtin(vec![left.clone(), left.clone()]).is_err());
+        assert!(horzcat_builtin(vec![left, make("A", &["a", "c"])]).is_err());
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
     fn mismatched_rows_error_mentions_horzcat() {
         let a = Tensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap();
         let b = Tensor::new(vec![3.0, 4.0, 5.0], vec![3, 1]).unwrap();

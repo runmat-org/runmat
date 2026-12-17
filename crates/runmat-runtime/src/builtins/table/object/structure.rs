@@ -307,6 +307,115 @@ pub(crate) fn table_replace_variables_like_owned(
     })
 }
 
+/// Align named rows to the first named input. Unnamed rows match by position.
+pub(crate) fn join_columns(
+    runtime: Option<&crate::context::RuntimeContext>,
+    inputs: crate::call::FunctionArgumentView<'_>,
+) -> BuiltinResult<Value> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "horzcat",
+        "table column assembly requires an unrestricted workspace",
+    )?;
+    let mut names = Vec::new();
+    let mut columns = Vec::new();
+    let mut height = None;
+    let mut rows: Option<Vec<String>> = None;
+    let mut metadata = [
+        (VARIABLE_UNITS, Vec::new()),
+        (VARIABLE_DESCRIPTIONS, Vec::new()),
+    ];
+    for input in inputs.iter() {
+        let object =
+            table_object(input).ok_or_else(|| invalid_variable("horzcat: expected a table"))?;
+        let width_names = table_variable_names_from_object(object)?;
+        let count = table_height(object)?;
+        if count == 0 && width_names.is_empty() {
+            continue;
+        }
+        if *height.get_or_insert(count) != count {
+            return Err(invalid_variable(
+                "horzcat: tables must have the same height",
+            ));
+        }
+        let props = table_public_properties(object)?;
+        let texts = |field: &str| {
+            props
+                .fields
+                .get(field)
+                .map(|value| text_list_names(value, field))
+                .transpose()
+                .map(Option::unwrap_or_default)
+        };
+        let labels = texts(ROW_NAMES)?;
+        let mut order = None;
+        if !labels.is_empty() {
+            if let Some(first) = &rows {
+                if first != &labels {
+                    let indices: BTreeMap<_, _> = labels
+                        .iter()
+                        .enumerate()
+                        .map(|(i, name)| (name, i))
+                        .collect();
+                    order = Some(
+                        first
+                            .iter()
+                            .map(|name| {
+                                indices.get(name).copied().ok_or_else(|| {
+                                    invalid_variable("horzcat: table row names must match")
+                                })
+                            })
+                            .collect::<BuiltinResult<Vec<_>>>()?,
+                    );
+                }
+            } else {
+                rows = Some(labels);
+            }
+        }
+        for (field, values) in &mut metadata {
+            let items = texts(field)?;
+            if items.is_empty() {
+                values.resize(names.len() + width_names.len(), String::new());
+            } else if items.len() == width_names.len() {
+                values.extend(items);
+            } else {
+                return Err(invalid_variable("horzcat: invalid table variable metadata"));
+            }
+        }
+        let vars = table_variables_ref(object)?;
+        for name in width_names {
+            let column = vars
+                .and_then(|v| v.fields.get(name.as_str()))
+                .ok_or_else(|| invalid_variable("horzcat: missing table column"))?;
+            columns.push(match &order {
+                Some(indices) => select_rows_in_context(runtime, column, indices)?,
+                None => column.clone(),
+            });
+            names.push(name);
+        }
+    }
+    let mut result =
+        table_from_columns_with_class_and_height(TABLE_CLASS, names, columns, rows, height)?;
+    if let Value::Object(object) = &mut result {
+        let props = table_public_properties(object)?;
+        let mut updates = Vec::new();
+        let mut roots = Vec::new();
+        for (field, values) in metadata {
+            if values.iter().any(|value| !value.is_empty()) {
+                let (value, lease) =
+                    variable_metadata_cell(runtime, &values)?.into_value_and_lease();
+                roots.push(lease);
+                updates.push((field, value));
+            }
+        }
+        if !updates.is_empty() {
+            let (props, _lease) = replace_struct_fields(runtime, &props, &updates)?;
+            sync_table_properties(runtime, object, props)?;
+        }
+    }
+    Ok(result)
+}
+
 pub(crate) fn table_from_columns_with_properties(
     names: Vec<String>,
     columns: Vec<Value>,

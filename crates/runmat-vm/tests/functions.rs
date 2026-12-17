@@ -4636,7 +4636,7 @@ fn cellfun_compiled_identity_preserves_all_integer_classes_and_wide_values() {
 #[test]
 fn compiled_cell_container_integer_cohort_preserves_native_storage() {
     let vars = execute_source(
-        "wide = uint64(9007199254740992) + uint64(1); a = cell2mat({wide, wide + uint64(1)}); s = cell2struct({wide}, {'value'}, uint8(1)); b = s.value; t = cell2table({uint16(7); uint16(9)}); c = t.Var1; text = char(uint16([65, 66]));",
+        "wide = uint64(9007199254740992) + uint64(1); a = cell2mat({wide, wide + uint64(1)}); s = cell2struct({wide}, {'value'}, uint8(1)); b = s.value; t = cell2table({uint16(7); uint16(9)}); c = t.Var1; labels = {uint16(8); uint16(10)}; joined = horzcat(cell2table(labels), t); assert(isequal(joined.labels1, uint16([8;10]))); assert(isequal(joined.Var1,c)); text = char(uint16([65, 66]));",
     );
     for expected in [
         runmat_value::IntegerStorage::U64(vec![9_007_199_254_740_993, 9_007_199_254_740_994]),
