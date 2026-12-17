@@ -247,11 +247,19 @@ mod tests {
             .values()
             .find(|p| p.pins.iter().any(|pin| pin.name == "K"))
             .expect("the LED part names its pins K and A");
-        let pads = |name: &str| led.pins.iter().find(|p| p.name == name).map(|p| p.pads.clone());
+        let pads = |name: &str| {
+            led.pins
+                .iter()
+                .find(|p| p.name == name)
+                .map(|p| p.pads.clone())
+        };
         assert_eq!(pads("K"), Some(vec!["1".to_string()]));
         assert_eq!(pads("A"), Some(vec!["2".to_string()]));
         // Unnamed pins (`~`) keep their numbers.
-        let resistor = design.parts.values().find(|p| p.pins.iter().any(|pin| pin.name == "1"));
+        let resistor = design
+            .parts
+            .values()
+            .find(|p| p.pins.iter().any(|pin| pin.name == "1"));
         assert!(resistor.is_some(), "{:?}", design.parts.keys());
 
         // The schematic names no footprints; a generated two-pad package stands in, so the
@@ -290,6 +298,11 @@ mod tests {
         assert_eq!((k.number.as_str(), a.number.as_str()), ("1", "2"));
         // The anode on the left, the cathode on the right, as the diode art draws its bar.
         assert_eq!((a.side.as_str(), k.side.as_str()), ("left", "right"));
-        assert!(a.x_mm < k.x_mm, "anode at {} mm, cathode at {} mm", a.x_mm, k.x_mm);
+        assert!(
+            a.x_mm < k.x_mm,
+            "anode at {} mm, cathode at {} mm",
+            a.x_mm,
+            k.x_mm
+        );
     }
 }
