@@ -19,15 +19,21 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ));
     }
     use crate::{bind_optional_then_pairs, OptionLayoutError, OptionSlot, SplitOption};
-    // A numeric third argument is the dimension only after a delimiter.
-    // A dynamic second argument could also be a logical option name.
-    let first = request.literals.literal_string_at(1);
-    let dim = request.arguments.get(2).is_some_and(|v| {
-        matches!(v.kind, ValueKindFact::Numeric(_))
-            || (matches!(v.kind, ValueKindFact::Unknown) && request.arguments.len() % 2 == 1)
-    }) && first
+    let first = request
+        .literals
+        .literal_string_at(1)
         .as_deref()
-        .is_some_and(|key| SplitOption::parse(key).is_none());
+        .map_or(OptionSlot::Deferred, |name| {
+            SplitOption::parse(name).map_or(OptionSlot::Positional, OptionSlot::Option)
+        });
+    let numeric = request.arguments.get(2).and_then(|v| match v.kind {
+        ValueKindFact::Unknown => None,
+        ValueKindFact::Numeric(_) => Some(true),
+        _ => Some(false),
+    });
+    let layout =
+        super::SplitLayout::select(request.arguments.len().saturating_sub(1), first, numeric);
+    let dim = layout.dimension_index().is_some();
     if dim
         && (!real_control(&request.arguments[2])
             || request.arguments[2].shape.is_definitely_nonscalar()
@@ -96,7 +102,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             n,
         ));
     }
-    let output = host(ValueKindFact::String, output_shape(request));
+    let output = host(ValueKindFact::String, output_shape(request, layout));
     crate::catalog::inference::finish_fixed_outputs(
         entry,
         request,
@@ -104,10 +110,13 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         diagnostics,
     )
 }
-fn output_shape(request: &CallRequest) -> ShapeFact {
+fn output_shape(request: &CallRequest, layout: super::SplitLayout) -> ShapeFact {
     // Token counts depend on text contents. Only the surrounding geometry is
     // static; a dynamic explicit dimension cannot be guessed as the default.
-    if request.arguments.get(2).is_some_and(real_control) {
+    if matches!(
+        layout,
+        super::SplitLayout::DelimiterAndDimension | super::SplitLayout::Deferred
+    ) {
         return ShapeFact::Unknown;
     }
     let Some(input) = request.arguments.first() else {
@@ -173,6 +182,15 @@ mod tests {
             LiteralValue::Character("IncludeDelimiters".into()),
         ]);
         assert!(infer(&request, entry).diagnostics.is_empty());
+        assert_eq!(
+            infer(&request, entry).outputs[0].shape,
+            result.outputs[0].shape
+        );
+        request.arguments[2] = ValueFact::scalar(ValueKindFact::Unknown);
+        assert_eq!(
+            infer(&request, entry).outputs[0].shape,
+            result.outputs[0].shape
+        );
         request.arguments.pop();
         assert!(!infer(&request, entry).diagnostics.is_empty());
         assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
