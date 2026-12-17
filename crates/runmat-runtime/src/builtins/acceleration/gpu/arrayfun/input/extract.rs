@@ -27,6 +27,10 @@ impl ArrayData {
                     || arrayfun_flow("arrayfun: index out of bounds"),
                 )?))
             }
+            Self::Structures(value) => value
+                .get_linear(index)
+                .map(|element| Value::Struct(element.to_owned()))
+                .ok_or_else(|| arrayfun_flow("arrayfun: index out of bounds")),
             Self::Objects(value) => value
                 .get_linear(index)
                 .cloned()
