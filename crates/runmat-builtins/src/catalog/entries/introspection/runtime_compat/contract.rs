@@ -156,3 +156,60 @@ pub(super) const COMPUTER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     }],
     ..VERSION_DESCRIPTOR
 };
+
+const PRODUCT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "product",
+    description: "Product name or toolbox folder.",
+    ..VERSION_OPTION[0]
+};
+const PRODUCTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "products",
+    ty: BuiltinParamType::Any,
+    description: "Installed product records with Name, Version, Release and Date fields.",
+    ..TEXT_OUTPUT[0]
+}];
+pub const VER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "products = ver()",
+            inputs: &[],
+            outputs: PRODUCTS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "products = ver(product)",
+            inputs: &[PRODUCT],
+            outputs: PRODUCTS,
+        },
+    ],
+    errors: &[BuiltinErrorDescriptor {
+        code: "RM.VER.INVALID_INPUT",
+        identifier: Some("RunMat:ver:InvalidArgument"),
+        when: "The product is not a text scalar or the argument count is invalid.",
+        message: "ver: expected zero inputs or a product name",
+    }],
+    ..VERSION_DESCRIPTOR
+};
+pub const LICENSE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "tf = license('test', feature)",
+        inputs: &[
+            BuiltinParamDescriptor {
+                description: "The test operation.",
+                ..VERSION_OPTION[0]
+            },
+            BuiltinParamDescriptor {
+                name: "feature",
+                description: "License feature name.",
+                ..VERSION_OPTION[0]
+            },
+        ],
+        outputs: &LOGICAL_OUTPUT,
+    }],
+    errors: &[BuiltinErrorDescriptor {
+        code: "RM.LICENSE.INVALID_INPUT",
+        identifier: Some("RunMat:license:InvalidArgument"),
+        when: "The operation or feature name is invalid.",
+        message: "license: expected 'test' and a feature name",
+    }],
+    ..VERSION_DESCRIPTOR
+};
