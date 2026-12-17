@@ -82,6 +82,17 @@ pub(in crate::session) async fn load_dynamic_function(
     if phase == runmat_runtime::user_functions::DynamicFunctionLoadPhase::AfterSemantic {
         if let Some((class, member)) = name.rsplit_once('.') {
             let caller = runmat_runtime::dispatcher::class_access_context();
+            eprintln!(
+                "static context {name} {:?} {:?} {:?} {:?}",
+                caller.as_deref(),
+                runtime.selected_object_class().map(|f| f.class()),
+                runmat_runtime::user_functions::current_active_semantic_function(),
+                runtime
+                    .selected_object_class()
+                    .and_then(|f| f.method_named(member))
+                    .map(|m| (m.owner.is_static, m.binding.is_some()))
+            );
+
             if let Some(method) = runtime
                 .selected_object_class()
                 .filter(|f| {
