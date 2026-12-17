@@ -4050,6 +4050,26 @@ end
     )
     .expect("write numeric enumeration");
     std::fs::write(
+        tmp.path().join("Rank.m"),
+        r#"
+classdef Rank
+    properties
+        score
+    end
+    enumeration
+        Low(1)
+        High(2)
+    end
+    methods
+        function obj = Rank(n)
+            obj.score = n + 7;
+        end
+    end
+end
+"#,
+    )
+    .expect("write enumeration with constructor");
+    std::fs::write(
         tmp.path().join("main.m"),
         r#"
 c = Color.Red; cls = class(c);
@@ -4072,6 +4092,9 @@ assert(double(Level.Low) == -3 && double(Level.High) == 8);
 assert(Level(8) == Level.High);
 assert(isequal(int32(Level.Low), int32(-3)));
 assert(Level(int32(8)) == Level.High);
+high = Rank.High; named = Rank("High"); ranks = enumeration("Rank");
+assert(high.score == 9 && named.score == 9);
+assert(ranks(1).score == 8 && ranks(2).score == 9);
 complete = true;
 "#,
     )
@@ -4813,7 +4836,13 @@ end
          assert(isequal(e.row, [0 0 0]) && isequal(other.row, e.row));
          assert(E.K == 2*pi && E.B == 6);
          cfg = E.config; assert(cfg.width == 4);
-         assert(isa(E.cache, 'containers.Map'));",
+         assert(isa(E.cache, 'containers.Map'));
+         alias = E.cache; E.cache('key') = 1;
+         assert(alias('key') == 1); e.cache('key') = 2;
+         assert(E.cache('key') == 2 && alias('key') == 2);
+         blocked = false;
+         try, E.cache = alias; catch err, blocked = strcmp(err.identifier,'RunMat:PropertyReadOnly'); end
+         assert(blocked);",
     )
     .expect("write script source");
 
@@ -4822,6 +4851,7 @@ end
     let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
         .expect("execute script");
 
+    assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
     assert!(outcome_has_named_upsert(
         &outcome,
         "a",
@@ -4974,7 +5004,13 @@ end
     .expect("write concrete numeric class");
     std::fs::write(
         tmp.path().join("main.m"),
-        "len=Length(7); assert(isa(len,'Length') && double(len)==7); assert(uint8(ByteValue(300))==255); assert(single(Reading32(single(1.5)))==single(1.5)); n=intmax('uint64')-uint64(1); assert(uint64(LargeCount(n))==n); assert(double(Tiny(140))==127); assert(double(Counted(-1.6))==-2); flag=Flag(4); other=flag; other.tag=5; assert(logical(flag) && logical(other) && flag.tag==0 && other.tag==5); r=Reading(3); assert(isa(r,'double') && double(r(1))==3 && r+2==5 && 2*r==6 && 12/r==4 && r<4 && r==3); copy=r; copy.tag=9; assert(strcmp(class(r),'Reading')); assert(double(r)==3 && double(copy)==3 && r.tag==0 && copy.tag==9);\nb = B(1); cls = class(b); isaA = isa(b,'A'); b2 = b; b = b.setX(9); y = b2.x;",
+        "v = Reading([1 2]); assert(isa(v,'Reading') && isequal(v+1,[2 3]));
+         second = v(2); second.tag = 9; original = v(2);
+         assert(double(original)==2 && original.tag==0 && second.tag==9);
+         assert(isequal(double(Length([3 4])),[3 4]));
+         assert(isequal(logical(Flag([0 1])),[false true]));
+         assert(isequal(size(double(Reading(zeros(0,3)))),[0 3]));
+         len=Length(7); assert(isa(len,'Length') && double(len)==7); assert(uint8(ByteValue(300))==255); assert(single(Reading32(single(1.5)))==single(1.5)); n=intmax('uint64')-uint64(1); assert(uint64(LargeCount(n))==n); assert(double(Tiny(140))==127); assert(double(Counted(-1.6))==-2); flag=Flag(4); other=flag; other.tag=5; assert(logical(flag) && logical(other) && flag.tag==0 && other.tag==5); r=Reading(3); assert(isa(r,'double') && double(r(1))==3 && r+2==5 && 2*r==6 && 12/r==4 && r<4 && r==3); copy=r; copy.tag=9; assert(strcmp(class(r),'Reading')); assert(double(r)==3 && double(copy)==3 && r.tag==0 && copy.tag==9);\nb = B(1); cls = class(b); isaA = isa(b,'A'); b2 = b; b = b.setX(9); y = b2.x;",
     )
     .expect("write script source");
 
@@ -4983,6 +5019,7 @@ end
     let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
         .expect("execute script");
 
+    assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
     assert!(outcome_has_named_upsert(&outcome, "cls", &class_char("B")));
     assert!(outcome_has_named_upsert(
         &outcome,
