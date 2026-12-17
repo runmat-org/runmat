@@ -125,7 +125,7 @@ pub const COLON_ERROR_NON_SCALAR_INPUT: BuiltinErrorDescriptor = BuiltinErrorDes
 pub const COLON_ERROR_NON_FINITE_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.COLON.NON_FINITE_INPUT",
     identifier: None,
-    when: "At least one input scalar is non-finite.",
+    when: "An operand is infinite or an integer range uses a non-finite operand.",
     message: "colon: inputs must be finite numeric scalars",
 };
 
