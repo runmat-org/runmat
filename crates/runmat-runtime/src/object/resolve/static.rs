@@ -87,6 +87,22 @@ pub(super) fn load_static_member_with_caller(
     }
 }
 
+/// Nested stores propagate a mutated handle back through the property.
+/// The constant binding itself must still point to the original handle.
+pub(super) fn constant_handle_writeback(
+    owner: &ClassIdentity,
+    field: &str,
+    rhs: &Value,
+    caller: MemberCaller<'_>,
+) -> Result<bool, RuntimeError> {
+    let Value::HandleObject(updated) = rhs else {
+        return Ok(false);
+    };
+    Ok(
+        matches!(load_static_member_with_caller(owner,field,caller)?, Value::HandleObject(original) if original == *updated),
+    )
+}
+
 pub(crate) const CLASS_EMPTY_METHOD: &str = "empty";
 const ENUMERATION_MEMBER_PROPERTY: &str = "__enum_member__";
 fn enumeration_value_unbounded(class: &ClassIdentity, member: &str) -> Value {
