@@ -264,6 +264,15 @@ impl ScalarTransport<'_> {
             let relaxed = diagonal[c] / relaxation;
             rhs[c] += (relaxed - diagonal[c]) * previous[c];
             diagonal[c] = relaxed;
+            // The deferred non-orthogonal correction is the only explicit term that can be
+            // negative. A negative explicit part b < 0 joins the diagonal as the sink
+            // (−b/φ*)·φ at the previous iterate φ* > 0 (Patankar's linearisation): the
+            // equation is unchanged at φ = φ*, so the converged field is the same, and the
+            // system keeps a non-negative right side and a positive solution.
+            if rhs[c] < 0.0 && previous[c] > 0.0 {
+                diagonal[c] -= rhs[c] / previous[c];
+                rhs[c] = 0.0;
+            }
         }
         let mut fixed = vec![None; n];
         for &(c, value) in self.fixed {
@@ -280,9 +289,12 @@ impl ScalarTransport<'_> {
             contribution_id: ContributionId("finite-volume-scalar-transport".into()),
         });
         for c in 0..n {
+            // A fixed cell's row is `a_P φ = a_P value`: scaled like the cell's own equation, so
+            // a relative tolerance on the system weighs the transported cells, whose rows scale
+            // with their coefficients, and not only the fixed values.
             if let Some(value) = fixed[c] {
-                assembler.add(c, c, 1.0);
-                rhs[c] = value;
+                assembler.add(c, c, diagonal[c]);
+                rhs[c] = diagonal[c] * value;
             } else {
                 assembler.add(c, c, diagonal[c]);
             }
