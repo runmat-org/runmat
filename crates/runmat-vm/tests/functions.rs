@@ -4090,8 +4090,18 @@ fn dotted_invoke_runtime_struct_dispatch_when_base_type_unknown() {
 
 #[test]
 fn nested_dynamic_member_assignment_materializes_and_writes_back() {
-    let input =
-        "s = struct(); f1 = 'a'; f2 = 'b'; s.(f1).(f2) = 3; v = getfield(getfield(s, 'a'), 'b');";
+    let input = r#"
+        s = struct(); f1 = 'a'; f2 = 'b'; s.(f1).(f2) = 3;
+        snapshot = s;
+        rejected = false;
+        try
+            s.(f1).('123invalid') = 4;
+        catch
+            rejected = true;
+        end
+        assert(rejected && isequal(s, snapshot));
+        v = getfield(getfield(s, 'a'), 'b');
+        "#;
     let vars = execute_source(input);
     assert!(vars
         .iter()

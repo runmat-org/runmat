@@ -329,7 +329,7 @@ fn char_array_to_string(ca: &CharArray) -> BuiltinResult<String> {
     })
 }
 
-fn validate_field_name(name: &str) -> BuiltinResult<()> {
+pub(crate) fn validate_field_name(name: &str) -> BuiltinResult<()> {
     if name.is_empty() {
         return Err(struct_error(&STRUCT_ERROR_FIELD_NAME_EMPTY));
     }
