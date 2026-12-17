@@ -17,12 +17,16 @@ pub(super) async fn directory(
         records.push(Record::special(".", &absolute, metadata.as_ref()));
         records.push(Record::special("..", &absolute, metadata.as_ref()));
     }
-    let entries = fs.directory(folder).await.map_err(|error| {
-        super::super::error::io(
-            format!("dir: unable to access '{absolute}' ({error})"),
-            error,
-        )
-    })?;
+    let entries = match fs.directory(folder).await {
+        Ok(entries) => entries,
+        Err(error) if fs.inaccessible(&error, folder)? => return Ok(Vec::new()),
+        Err(error) => {
+            return Err(super::super::error::io(
+                format!("dir: unable to access '{absolute}' ({error})"),
+                error,
+            ))
+        }
+    };
     records.extend(entries.into_iter().map(|entry| {
         let name = crate::builtins::common::fs::enumeration::filename(&entry.path)
             .to_string_lossy()

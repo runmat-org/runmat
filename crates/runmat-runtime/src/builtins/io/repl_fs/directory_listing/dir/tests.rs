@@ -73,6 +73,20 @@ fn wildcard_and_folder_pattern_select_entries() {
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let separated = run(vec![Value::from(root), Value::from("*.txt")]).expect("two inputs");
     assert_eq!(names(separated), vec!["two.txt"]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = folder.path();
+        let original = path.metadata().unwrap().permissions();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0)).unwrap();
+        let denied = std::fs::read_dir(path)
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied);
+        let listing = denied.then(|| run(vec![Value::from(path.to_string_lossy().into_owned())]));
+        std::fs::set_permissions(path, original).unwrap();
+        if let Some(result) = listing {
+            assert!(names(result.expect("inaccessible folder")).is_empty());
+        }
+    }
 }
 
 #[test]
