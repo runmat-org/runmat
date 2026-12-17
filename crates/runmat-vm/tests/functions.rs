@@ -384,6 +384,22 @@ fn arguments_block_accepts_extended_validation_family() {
     let values = execute_source(
         r#"
         y = checked(3, 'alpha', 'on');
+        original = [1;2;3];
+        assert(isequal(row_value(original), [1 2 3]));
+        assert(isequal(original, [1;2;3]));
+        assert(isequal(column_value([1 2 3]), original));
+        function out = row_value(x)
+            arguments
+                x (1,:) double
+            end
+            out = x;
+        end
+        function out = column_value(x)
+            arguments
+                x (:,1) double
+            end
+            out = x;
+        end
         function out = checked(x, name, mode)
             arguments
                 x (1,1) double {mustBeNumeric, mustBeFloat, mustBeInteger, mustBeInRange(1, 5)}
