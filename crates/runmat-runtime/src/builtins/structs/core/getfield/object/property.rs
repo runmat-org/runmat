@@ -172,8 +172,7 @@ pub(super) async fn get_object_field(
     if let Some(value) = obj.properties().get(name) {
         return crate::builtins::structs::core::construction::root(runtime, value.clone());
     }
-    if let Some((prop, owner)) =
-        crate::class_registry::lookup_property(obj.class_name(), &name.into())
+    if let Some((prop, _)) = crate::class_registry::lookup_property(obj.class_name(), &name.into())
     {
         if prop.get_access == MemberAccess::Private {
             return Err(private_access(format!(
