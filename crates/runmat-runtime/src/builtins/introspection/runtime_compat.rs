@@ -704,5 +704,104 @@ fn error(operation: CompatibilityOperation, message: impl Into<String>) -> Runti
     builder.build()
 }
 
+fn installation_query(name: &str, args: &crate::call::BuiltinArguments) -> BuiltinResult<String> {
+    crate::builtins::common::env::require_read()?;
+    if args.len() == 1 && crate::output_count::current_output_count().is_none_or(|n| n <= 1) {
+        if let Some(text) = crate::builtins::common::validation::value_text_scalar_string(&args[0])
+        {
+            if !text.is_empty() && !text.contains('\0') {
+                return Ok(text);
+            }
+        }
+    }
+    Err(release_error(
+        name,
+        "expected one nonempty text scalar and at most one output",
+    ))
+}
+
+fn installation_root() -> BuiltinResult<std::path::PathBuf> {
+    let path = crate::builtins::io::repl_fs::installation_path::root();
+    if path.is_absolute() {
+        return Ok(path);
+    }
+    runmat_filesystem::current_dir()
+        .map(|cwd| cwd.join(path))
+        .map_err(|e| release_error("matlabroot", &e.to_string()))
+}
+
+#[runtime_builtin(
+    name = "toolboxdir",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn toolboxdir_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    let name = installation_query("toolboxdir", &args)?;
+    if matches!(name.as_str(), "." | "..") || name.contains(['/', '\\', ':']) {
+        return Err(release_error(
+            "toolboxdir",
+            "expected a toolbox name without path components",
+        ));
+    }
+    let path = installation_root()?.join("toolbox").join(name);
+    Ok(Value::CharArray(runmat_value::CharArray::new_row(
+        &path.to_string_lossy(),
+    )))
+}
+
+#[runtime_builtin(
+    name = "docroot",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn docroot_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    crate::builtins::common::env::require_read()?;
+    let context = crate::context::legacy::active();
+    let root = if args.is_empty() {
+        if crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+            return Err(release_error("docroot", "expected at most one output"));
+        }
+        match context.and_then(|ctx| ctx.documentation_root()) {
+            Some(root) => root,
+            None => installation_root()?
+                .join("help")
+                .to_string_lossy()
+                .into_owned(),
+        }
+    } else {
+        let root = installation_query("docroot", &args)?;
+        if !std::path::Path::new(&root).is_absolute() {
+            return Err(release_error(
+                "docroot",
+                "expected an absolute documentation path",
+            ));
+        }
+        context
+            .ok_or_else(|| {
+                release_error("docroot", "setting a documentation path requires a session")
+            })?
+            .set_documentation_root(root.clone());
+        root
+    };
+    Ok(Value::CharArray(runmat_value::CharArray::new_row(&root)))
+}
+
+#[runtime_builtin(
+    name = "feature",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn feature_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    let key = installation_query("feature", &args)?;
+    match key.to_ascii_lowercase().as_str() {
+        #[cfg(not(target_arch = "wasm32"))]
+        "getpid" => Ok(Value::Num(f64::from(std::process::id()))),
+        "numcores" => std::thread::available_parallelism()
+            .map(|n| Value::Num(n.get() as f64))
+            .map_err(|e| release_error("feature", &e.to_string())),
+        _ => Err(release_error("feature", "unsupported host query")),
+    }
+}
+
 #[cfg(test)]
 mod tests;

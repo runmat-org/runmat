@@ -245,6 +245,74 @@ const LICENSE: BuiltinCatalogEntry = BuiltinCatalogEntry {
  faqs:&[],links:&[],..documentation_version::VERSION_DOCUMENTATION
  },integer_audit:Some(&VERSION_INTEGER_AUDIT),..ISDEPLOYED_CATALOG_ENTRY
 };
+
+const TOOLBOXDIR: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "toolboxdir" },
+    descriptor: &contract::TOOLBOXDIR_DESCRIPTOR,
+    contract: BuiltinContractDeclaration {
+        effects: &[
+            runmat_types::EffectKind::EnvironmentRead,
+            runmat_types::EffectKind::MayThrow,
+        ],
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
+            inference::host_query,
+        )),
+        ..ISDEPLOYED_CATALOG_ENTRY.contract
+    },
+    documentation: BuiltinDocumentation {
+        title: Some("toolboxdir"),
+        slug: Some("toolboxdir"),
+        summary: "Locate a toolbox under the installation root.",
+        description:
+            "The result is a path. Use isfolder to check whether the toolbox is installed.",
+        keywords: &["toolboxdir", "environment"],
+        related: &["matlabroot", "computer"],
+        sections: &[BuiltinDocumentationSection {
+            heading: "Usage",
+            paragraphs: &[
+                "The result is a path. Use isfolder to check whether the toolbox is installed.",
+            ],
+        }],
+        examples: &[BuiltinExample {
+            id: "query",
+            title: "Locate a toolbox under the installation root.",
+            program: "p = toolboxdir('control');",
+            verification: BuiltinExampleVerification::Assertions {
+                source: "assert(strcmp(p,fullfile(matlabroot,'toolbox','control')));",
+            },
+            ..documentation_version::VERSION_DOCUMENTATION.examples[0]
+        }],
+        faqs: &[],
+        links: &[],
+        ..documentation_version::VERSION_DOCUMENTATION
+    },
+    integer_audit: Some(&VERSION_INTEGER_AUDIT),
+    ..ISDEPLOYED_CATALOG_ENTRY
+};
+
+const DOCROOT:BuiltinCatalogEntry=BuiltinCatalogEntry{
+ identity:BuiltinCatalogIdentity{name:"docroot"},descriptor:&contract::DOCROOT_DESCRIPTOR,
+ contract:BuiltinContractDeclaration{purity:BuiltinPurity::Impure,effects:&[runmat_types::EffectKind::EnvironmentRead,runmat_types::EffectKind::MayThrow],inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(inference::host_query)),..ISDEPLOYED_CATALOG_ENTRY.contract},
+ documentation:BuiltinDocumentation{
+ title:Some("docroot"),slug:Some("docroot"),summary:"Read or set the documentation folder for this session.",description:"The default path is the help folder under the installation root. Pass an absolute path to change it for the current session.",
+ keywords:&["docroot","environment"],related:&["matlabroot","computer"],
+ sections:&[BuiltinDocumentationSection{heading:"Usage",paragraphs:&["The default path is the help folder under the installation root. Pass an absolute path to change it for the current session."]}],
+ examples:&[BuiltinExample{id:"query",title:"Read or set the documentation folder for this session.",program:"p = docroot;",verification:BuiltinExampleVerification::Assertions{source:"assert(ischar(p));"},..documentation_version::VERSION_DOCUMENTATION.examples[0]}],
+ faqs:&[],links:&[],..documentation_version::VERSION_DOCUMENTATION
+ },integer_audit:Some(&VERSION_INTEGER_AUDIT),..ISDEPLOYED_CATALOG_ENTRY
+};
+
+const FEATURE:BuiltinCatalogEntry=BuiltinCatalogEntry{
+ identity:BuiltinCatalogIdentity{name:"feature"},descriptor:&contract::FEATURE_DESCRIPTOR,
+ contract:BuiltinContractDeclaration{effects:&[runmat_types::EffectKind::EnvironmentRead,runmat_types::EffectKind::MayThrow],inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(inference::host_query)),..ISDEPLOYED_CATALOG_ENTRY.contract},
+ documentation:BuiltinDocumentation{
+ title:Some("feature"),slug:Some("feature"),summary:"Query the host process or available parallelism.",description:"Use getpid on native hosts for the process ID. numcores reports the available parallelism when the host provides it. Other queries raise an error.",
+ keywords:&["feature","environment"],related:&["matlabroot","computer"],
+ sections:&[BuiltinDocumentationSection{heading:"Usage",paragraphs:&["Use getpid on native hosts for the process ID. numcores reports the available parallelism when the host provides it. Other queries raise an error."]}],
+ examples:&[BuiltinExample{id:"query",title:"Query the host process or available parallelism.",program:"n = feature('numcores');",verification:BuiltinExampleVerification::Assertions{source:"assert(n >= 1);"},..documentation_version::VERSION_DOCUMENTATION.examples[0]}],
+ faqs:&[],links:&[],..documentation_version::VERSION_DOCUMENTATION
+ },integer_audit:Some(&VERSION_INTEGER_AUDIT),..ISDEPLOYED_CATALOG_ENTRY
+};
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ISDEPLOYED_CATALOG_ENTRY,
     &ISPC,
@@ -253,6 +321,9 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &COMPUTER,
     &VER,
     &LICENSE,
+    &FEATURE,
+    &DOCROOT,
+    &TOOLBOXDIR,
     &VER_LESS_THAN_CATALOG_ENTRY,
     &VERSION_CATALOG_ENTRY,
     &MATLAB_RELEASE_CATALOG_ENTRY,
