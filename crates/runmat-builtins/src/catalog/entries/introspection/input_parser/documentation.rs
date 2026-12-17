@@ -4,7 +4,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("inputParser"),
     slug: Some("inputParser"),
-    summary: "Parse MATLAB-style optional name-value arguments.",
+    summary: "Parse required arguments and named parameters.",
     description: "`inputParser` creates a handle object for parsing common MATLAB name-value argument patterns. RunMat supports the minimal workflow used by imported helper functions: create a parser, register parameters with defaults, parse `varargin{:}`, and read values from `p.Results`.",
     keywords: &[
         "inputParser",
@@ -25,10 +25,11 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "`p = inputParser` returns a handle object with an initially empty `Results` struct.",
                 "`addParameter(p, name, default)` registers a case-sensitive name and default value, mutating `p` in place.",
+                "`addRequired(p, name)` registers a positional argument. Supply these values in registration order before name-value pairs.",
                 "`parse(p, name, value, ...)` starts from the registered defaults and applies exact name matches.",
                 "`p.Results.<name>` reads the parsed value for a registered parameter.",
                 "Duplicate parameter names, odd name-value argument counts, non-text names, and unknown parsed names raise stable RunMat errors.",
-                "RunMat does not yet implement `addRequired`, `addOptional`, `CaseSensitive`, `PartialMatching`, `KeepUnmatched`, or `StructExpand`.",
+                "RunMat does not yet implement `addOptional`, `CaseSensitive`, `PartialMatching`, `KeepUnmatched`, or `StructExpand`.",
             ],
         },
         BuiltinDocumentationSection {
@@ -40,7 +41,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Supported parser contract",
             paragraphs: &[
-                "inputParser supports case-sensitive named parameters with defaults. addParameter registers a parameter and rejects duplicates. parse accepts complete name-value pairs, rejects unknown names, uses the last supplied value for duplicates, and publishes Results only after validation. Use addParameter or addParamValue with a fourth argument to validate supplied values. Positional parameters and parser configuration options remain unsupported.",
+                "inputParser supports case-sensitive named parameters with defaults. addParameter registers a parameter and rejects duplicates. parse accepts complete name-value pairs, rejects unknown names, uses the last supplied value for duplicates, and publishes Results only after validation. Use addParameter or addParamValue with a fourth argument to validate supplied values. Register required arguments in order with addRequired before parsing. Optional positional arguments and parser configuration options remain unsupported.",
             ],
         },
     ],
@@ -93,7 +94,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationFaq {
             question: "Does RunMat support validators or positional arguments?",
-            answer: "Pass a validation function as the fourth argument to `addParameter` or `addParamValue`. Positional arguments remain unsupported.",
+            answer: "Pass a validation function as the fourth argument to `addParameter` or `addParamValue`. Use `addRequired(p, name, validationFcn)` for required positional arguments.",
         },
     ],
     links: &[

@@ -6,6 +6,7 @@ use runmat_types::*;
 enum Operation {
     Construct,
     AddParameter,
+    Required,
     Parse,
 }
 
@@ -14,6 +15,9 @@ pub(super) fn construct(request: &CallRequest, entry: &BuiltinCatalogEntry) -> C
 }
 pub(super) fn add_parameter(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     infer(request, entry, Operation::AddParameter)
+}
+pub(super) fn required(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    infer(request, entry, Operation::Required)
 }
 pub(super) fn parse(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     infer(request, entry, Operation::Parse)
@@ -28,9 +32,9 @@ fn infer(
     let valid_arity = match operation {
         Operation::Construct => request.arguments.is_empty(),
         Operation::AddParameter => matches!(request.arguments.len(), 3 | 4),
-        Operation::Parse => {
-            !request.arguments.is_empty() && (request.arguments.len() - 1).is_multiple_of(2)
-        }
+        Operation::Required => matches!(request.arguments.len(), 2 | 3),
+        // Only the live parser knows the positional prefix length.
+        Operation::Parse => !request.arguments.is_empty(),
     };
     if !valid_arity {
         diagnostics.push(argument_error(

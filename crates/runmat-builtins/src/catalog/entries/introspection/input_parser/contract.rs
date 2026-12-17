@@ -59,6 +59,16 @@ const ADD_PARAMETER_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignat
     outputs: &ADD_PARAMETER_OUTPUT,
 }];
 
+const REQUIRED_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
+    label: "addRequired(p, name, [validationFcn])",
+    inputs: &[
+        ADD_PARAMETER_INPUTS[0],
+        ADD_PARAMETER_INPUTS[1],
+        ADD_PARAMETER_INPUTS[3],
+    ],
+    outputs: &ADD_PARAMETER_OUTPUT,
+}];
+
 const PARSE_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "p",
     ty: BuiltinParamType::Any,
@@ -80,12 +90,12 @@ const PARSE_INPUTS: [BuiltinParamDescriptor; 2] = [
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Name-value arguments to parse.",
+        description: "Required arguments in registration order, followed by name-value pairs.",
     },
 ];
 
 const PARSE_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
-    label: "p = parse(p, Name, Value, ...)",
+    label: "p = parse(p, arguments...)",
     inputs: &PARSE_INPUTS,
     outputs: &PARSE_OUTPUT,
 }];
@@ -139,7 +149,15 @@ const ADD_PARAMETER_ERRORS: [BuiltinErrorDescriptor; 4] = [
     INPUT_PARSER_ERROR_PARAMETER_NAME,
     INPUT_PARSER_ERROR_DUPLICATE_PARAMETER,
 ];
-const PARSE_ERRORS: [BuiltinErrorDescriptor; 5] = [
+pub const INPUT_PARSER_ERROR_MISSING_REQUIRED: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.INPUTPARSER.MISSING_REQUIRED",
+    identifier: Some("RunMat:inputParser:MissingRequired"),
+    when: "A required positional value is missing.",
+    message: "inputParser: missing required argument",
+};
+
+const PARSE_ERRORS: [BuiltinErrorDescriptor; 6] = [
+    INPUT_PARSER_ERROR_MISSING_REQUIRED,
     INPUT_PARSER_ERROR_VALIDATION,
     INPUT_PARSER_ERROR_INVALID_PARSER,
     INPUT_PARSER_ERROR_PARAMETER_NAME,
@@ -159,6 +177,11 @@ pub const ADD_PARAMETER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &ADD_PARAMETER_ERRORS,
+};
+
+pub const ADD_REQUIRED_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &REQUIRED_SIGNATURES,
+    ..ADD_PARAMETER_DESCRIPTOR
 };
 
 pub const PARSE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
