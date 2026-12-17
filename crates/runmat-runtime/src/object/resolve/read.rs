@@ -310,7 +310,10 @@ async fn load_scalar_member_with_context(
                 // Those values live on the receiver, including meta.property.Name.
                 if p.is_static && p.is_constant {
                     // A retained instance must not read a replacement class's initializer.
-                    let value = if selected
+                    let value = if let Some(handle @ Value::HandleObject(_)) = obj.property(&field)
+                    {
+                        handle.clone()
+                    } else if selected
                         .as_ref()
                         .is_some_and(|view| !view.active_product_matches())
                     {
