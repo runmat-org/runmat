@@ -587,6 +587,9 @@ fn build_sequence(
     source: Option<&runmat_accelerate_api::GpuTensorHandle>,
     protected: &[&runmat_accelerate_api::GpuTensorHandle],
 ) -> crate::BuiltinResult<Value> {
+    if start.is_nan() || step.is_nan() || stop.is_nan() {
+        return finalize_numeric_sequence(vec![f64::NAN], explicit_gpu, source, protected);
+    }
     if !start.is_finite() || !step.is_finite() || !stop.is_finite() {
         return Err(colon_error(&COLON_ERROR_NON_FINITE_INPUT));
     }
@@ -850,9 +853,16 @@ pub struct DoubleProgression {
 }
 
 impl DoubleProgression {
-    /// Plan `start:step:stop` as `colon` does: a zero step is empty, and a
-    /// non-finite operand or an unrepresentable count is colon's error.
+    /// Match materialized colon ranges, including the singleton NaN range.
     pub fn new(start: f64, step: f64, stop: f64) -> crate::BuiltinResult<Self> {
+        if start.is_nan() || step.is_nan() || stop.is_nan() {
+            return Ok(Self {
+                start,
+                step,
+                final_end: f64::NAN,
+                count: 1,
+            });
+        }
         if step == 0.0 {
             return Ok(Self {
                 start,
@@ -958,7 +968,7 @@ fn sequence_source(
 
 fn parse_real_scalar_host(name: &str, value: Value) -> crate::BuiltinResult<ParsedScalar> {
     match value {
-        Value::Num(n) => ensure_finite(name, n).map(|v| ParsedScalar {
+        Value::Num(n) => reject_infinity(name, n).map(|v| ParsedScalar {
             value: v,
             prefer_gpu: false,
             origin: ScalarOrigin::Numeric,
@@ -1021,8 +1031,8 @@ fn parse_real_scalar_host(name: &str, value: Value) -> crate::BuiltinResult<Pars
     }
 }
 
-fn ensure_finite(name: &str, value: f64) -> crate::BuiltinResult<f64> {
-    if value.is_finite() {
+fn reject_infinity(name: &str, value: f64) -> crate::BuiltinResult<f64> {
+    if !value.is_infinite() {
         Ok(value)
     } else {
         Err(colon_error_with_message(
@@ -1039,7 +1049,7 @@ fn tensor_scalar(name: &str, tensor: &Tensor) -> crate::BuiltinResult<f64> {
             &COLON_ERROR_NON_SCALAR_INPUT,
         ));
     }
-    ensure_finite(name, tensor::tensor_value_f64(tensor, 0))
+    reject_infinity(name, tensor::tensor_value_f64(tensor, 0))
 }
 
 fn logical_scalar(name: &str, logical: &LogicalArray) -> crate::BuiltinResult<f64> {
@@ -1059,7 +1069,7 @@ fn complex_to_real(name: &str, re: f64, im: f64) -> crate::BuiltinResult<f64> {
             &COLON_ERROR_COMPLEX_IMAGINARY_NONZERO,
         ));
     }
-    ensure_finite(name, re)
+    reject_infinity(name, re)
 }
 
 fn complex_tensor_scalar(name: &str, tensor: &ComplexTensor) -> crate::BuiltinResult<f64> {
@@ -1890,6 +1900,29 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn colon_equal_endpoints_singleton() {
+        for (start, step, stop) in [
+            (1.0, 1.0, f64::NAN),
+            (f64::NAN, 1.0, 3.0),
+            (0.0, f64::NAN, 4.0),
+        ] {
+            let plan = DoubleProgression::new(start, step, stop).unwrap();
+            assert_eq!(plan.len(), 1);
+            assert!(plan.element(0).is_nan());
+            let result = if step == 1.0 {
+                colon_builtin(Value::Num(start), Value::Num(stop), vec![])
+            } else {
+                colon_builtin(Value::Num(start), Value::Num(step), vec![Value::Num(stop)])
+            }
+            .unwrap();
+            match result {
+                Value::Num(n) => assert!(n.is_nan()),
+                Value::Tensor(t) => {
+                    assert_eq!(t.shape(), [1, 1]);
+                    assert!(t.materialize_f64()[0].is_nan());
+                }
+                other => panic!("expected a NaN singleton, got {other:?}"),
+            }
+        }
         let result = colon_builtin(Value::Num(3.0), Value::Num(3.0), Vec::new()).expect("colon");
         match result {
             Value::Num(v) => assert!((v - 3.0).abs() < 1e-12),
