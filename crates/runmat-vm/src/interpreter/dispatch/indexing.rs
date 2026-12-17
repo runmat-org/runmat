@@ -242,32 +242,6 @@ async fn read_scalar_like_slice(
         })
 }
 
-fn missing_member_index_overload_error(base: &Value, op: ObjectIndexOp) -> Option<RuntimeError> {
-    let protocol = match op {
-        ObjectIndexOp::Subsref => runmat_runtime::object::protocol::ObjectProtocol::Subsref,
-        ObjectIndexOp::Subsasgn => runmat_runtime::object::protocol::ObjectProtocol::Subsasgn,
-    };
-    match runmat_runtime::object::protocol::resolve_object_protocol(
-        base,
-        protocol,
-        &runmat_runtime::object::protocol::ObjectAccessContext::default(),
-    ) {
-        Ok(Some(_)) => return None,
-        Err(error) => return Some(error),
-        Ok(None) => {}
-    }
-    match op {
-        ObjectIndexOp::Subsref => Some(crate::interpreter::errors::mex(
-            "MissingSubsref",
-            "class does not define subsref for indexing operation",
-        )),
-        ObjectIndexOp::Subsasgn => Some(crate::interpreter::errors::mex(
-            "MissingSubsasgn",
-            "class does not define subsasgn for indexed assignment",
-        )),
-    }
-}
-
 async fn assign_object_scalar_indices(
     runtime: &runmat_runtime::context::RuntimeContext,
     base: Value,
@@ -337,6 +311,12 @@ async fn invoke_object_brace_read(
     let _roots = crate::call::root_values(indices.iter().chain(std::iter::once(&base)))?;
     let resolution =
         runmat_runtime::object::protocol::resolve_brace_protocol(&base, ObjectIndexOp::Subsref)?;
+    if resolution.is_none() {
+        return Err(crate::interpreter::errors::mex(
+            "MissingSubsref",
+            "class does not define subsref for indexing operation",
+        ));
+    }
     let path = ObjectSubscriptPath::single_in_context(
         Some(runtime),
         ObjectSubscript::braces(ObjectIndexSelector::IndexValues {
@@ -366,7 +346,7 @@ async fn invoke_object_brace_assignment(
     let Some(method) = resolution else {
         return Err(crate::interpreter::errors::mex(
             "MissingSubsasgn",
-            "class does not define subsasgn for brace assignment",
+            "class does not define subsasgn for indexed assignment",
         ));
     };
     let path = ObjectSubscriptPath::single_in_context(
@@ -517,22 +497,10 @@ async fn execute_brace_operation(
                     runmat_runtime::call::arguments::read_string_brace(text, raw_indices).await?
                 }
                 Value::Object(obj) => {
-                    if let Some(err) = missing_member_index_overload_error(
-                        &Value::Object(obj.clone()),
-                        ObjectIndexOp::Subsref,
-                    ) {
-                        return Err(err);
-                    }
                     invoke_object_brace_read(runtime, Value::Object(obj), raw_indices.to_vec(), 1)
                         .await?
                 }
                 Value::HandleObject(handle) => {
-                    if let Some(err) = missing_member_index_overload_error(
-                        &Value::HandleObject(handle.clone()),
-                        ObjectIndexOp::Subsref,
-                    ) {
-                        return Err(err);
-                    }
                     invoke_object_brace_read(
                         runtime,
                         Value::HandleObject(handle),
@@ -626,12 +594,6 @@ async fn execute_brace_operation(
         BraceIndexOperation::Store { rhs } => {
             let value = match base {
                 Value::Object(obj) => {
-                    if let Some(err) = missing_member_index_overload_error(
-                        &Value::Object(obj.clone()),
-                        ObjectIndexOp::Subsasgn,
-                    ) {
-                        return Err(err);
-                    }
                     invoke_object_brace_assignment(
                         runtime,
                         Value::Object(obj),
@@ -641,12 +603,6 @@ async fn execute_brace_operation(
                     .await?
                 }
                 Value::HandleObject(handle) => {
-                    if let Some(err) = missing_member_index_overload_error(
-                        &Value::HandleObject(handle.clone()),
-                        ObjectIndexOp::Subsasgn,
-                    ) {
-                        return Err(err);
-                    }
                     invoke_object_brace_assignment(
                         runtime,
                         Value::HandleObject(handle),
