@@ -490,7 +490,12 @@ impl Parser {
             || self.consume(&Token::Newline)
         {}
         let mut argument_blocks = Vec::new();
-        while self.peek_token() == Some(&Token::Arguments) {
+        while self.peek_token() == Some(&Token::Arguments)
+            && matches!(
+                self.peek_token_at(1),
+                Some(Token::Newline | Token::Semicolon | Token::Comma | Token::LParen)
+            )
+        {
             self.pos += 1;
             let attrs = self.parse_optional_attr_list();
             let kind = Self::function_arguments_block_kind(&attrs);
