@@ -5887,6 +5887,10 @@ fn mixed_cell_colon_expansion_in_call_args() {
         C = {1,2;3,4};
         [a,b] = deal(C{:,2});
         z = a + b;
+        mask = [false true true false false];
+        [u,v] = deal(C{mask});
+        assert(u == 3 && v == 2);
+        assert(isempty({C{false}}));
         S = ["first","second"];
         assert(ischar(S{2}) && strcmp(S{2},'second'));
         [left,right] = deal(S{:});

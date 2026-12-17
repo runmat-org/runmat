@@ -1,5 +1,5 @@
 use crate::execution::{RootedValue, RootedValuesBuilder};
-use crate::{gather_if_needed_async, make_cell_with_shape, BuiltinResult};
+use crate::{gather_if_needed_async, BuiltinResult};
 use runmat_value::Value;
 
 use super::error::{arrayfun_flow, arrayfun_flow_with_source, format_handler_error};
@@ -123,7 +123,8 @@ pub(super) async fn execute(
                 .finish()
                 .map_err(|error| error.into_runtime_error())?
                 .with_unbounded_values(|values| {
-                    make_cell_with_shape(values, base_shape.clone())
+                    runmat_value::CellArray::from_column_major(values, base_shape.clone())
+                        .map(Value::Cell)
                         .map_err(|e| arrayfun_flow(format!("arrayfun: {e}")))
                 })??,
         };
