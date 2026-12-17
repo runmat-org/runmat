@@ -31,6 +31,14 @@ fn fixed_target_expansion_uses_prepared_one_output_assignment() {
 
 #[test]
 fn chained_member_and_index_assignments() {
+    execute_source(
+        "i=1; a=[0 0 0]; c={3,77};
+         [i,a(i)]=c{:}; assert(isequal(a,[0 0 77]));
+         [i,~,a(i),i]=deal(2,0,5,1); assert(i==1 && isequal(a,[0 5 77]));
+         [i,c{:},a(i)]=deal(1,4,5,6); assert(isequal(a,[6 5 77]));",
+    )
+    .unwrap();
+
     // Register test classes and construct an OverIdx object, then chain operations
     let src = "__register_test_classes(); o = new_object('OverIdx'); try; o(1)=42; catch e; end; o.k = 7; z = o.k;";
     let vars = execute_source(src).unwrap();
