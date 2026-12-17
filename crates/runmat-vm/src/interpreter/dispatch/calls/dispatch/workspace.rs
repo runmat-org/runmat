@@ -5,6 +5,7 @@ pub(super) async fn dispatch(
 ) -> Result<Option<DispatchHandled>, RuntimeError> {
     let CallDispatchContext {
         instr,
+        pc,
         stack,
         vars,
         sequence_register,
@@ -39,6 +40,8 @@ pub(super) async fn dispatch(
             let args = crate::call::builtins::collect_call_args(stack, *arg_count)?;
             let sequence = handle_workspace_first_prepared_call(
                 calls::WorkspaceFirstCallContext {
+                    instr,
+                    pc,
                     runtime: &context.runtime,
                     process_driver: context.process_driver.clone(),
                     workspace_name: name,
@@ -75,6 +78,8 @@ pub(super) async fn dispatch(
             let args = crate::call::builtins::collect_call_args(stack, *arg_count)?;
             let sequence = handle_workspace_first_prepared_call(
                 calls::WorkspaceFirstCallContext {
+                    instr,
+                    pc,
                     runtime: &context.runtime,
                     process_driver: context.process_driver.clone(),
                     workspace_name: name,
