@@ -4,6 +4,7 @@ mod coupling_summary;
 mod direct_constraints;
 pub mod dofs;
 pub mod elements;
+pub mod finite_volume_scalar;
 mod entry_points;
 pub(crate) mod explicit_connectors;
 mod explicit_elements;

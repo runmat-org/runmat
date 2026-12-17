@@ -18,28 +18,7 @@ use runmat_sparse_solvers::{
 pub(super) fn cell_operator_pattern(
     topology: &crate::topology::FiniteVolumeTopology,
 ) -> Result<SparsePattern, Error> {
-    let n = topology.cells.len();
-    let mut offsets = Vec::with_capacity(n + 1);
-    let mut columns = Vec::with_capacity(n * 5);
-    offsets.push(0);
-    let mut row = Vec::new();
-    for (c, cell) in topology.cells.iter().enumerate() {
-        row.clear();
-        row.push(c);
-        for incidence in cell.faces {
-            let face = &topology.faces[incidence.face_index];
-            if face.owner != c {
-                row.push(face.owner);
-            } else if let Some(other) = face.neighbor {
-                row.push(other);
-            }
-        }
-        row.sort_unstable();
-        row.dedup();
-        columns.extend(row.iter().map(|&v| v as u64));
-        offsets.push(columns.len() as u64);
-    }
-    SparsePattern::try_new(n as u64, n as u64, offsets, columns)
+    crate::assembly::finite_volume_scalar::cell_pattern(topology)
         .map_err(|e| Error::Operator(e.to_string()))
 }
 
