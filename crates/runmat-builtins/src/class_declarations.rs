@@ -275,9 +275,9 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                     name: name.into(),
                     attributes: MethodAttributes::default(),
                     is_static: true,
-                    callable: CallableIdentity::Builtin(BuiltinId(
-                        format!("matlab.unittest.plugins.TAPPlugin.{name}").into(),
-                    )),
+                    callable: CallableIdentity::Builtin(BuiltinId(format!(
+                        "matlab.unittest.plugins.TAPPlugin.{name}"
+                    ))),
                     implicit_class_argument: None,
                 })
                 .collect(),
