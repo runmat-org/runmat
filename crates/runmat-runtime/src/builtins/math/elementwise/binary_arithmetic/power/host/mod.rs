@@ -124,12 +124,15 @@ fn classify_operand(value: Value) -> BuiltinResult<PowerOperand> {
         )),
         Value::ComplexTensor(ct) => Ok(PowerOperand::Complex(ct)),
         Value::GpuTensor(_) => Err(power_error(&POWER_ERROR_INTERNAL)),
-        other => Err(power_error_with_detail(
-            &POWER_ERROR_INVALID_INPUT,
-            format!(
-                "unsupported operand type {}; expected numeric, logical, or char data",
-                crate::value_text!(other)
+        other => Err(crate::runtime_error::matlab_error(
+            power_error_with_detail(
+                &POWER_ERROR_INVALID_INPUT,
+                format!(
+                    "unsupported operand type {}; expected numeric, logical, or char data",
+                    crate::value_text!(other)
+                ),
             ),
+            "UndefinedFunction",
         )),
     }
 }

@@ -115,12 +115,15 @@ fn classify_operand(value: Value) -> BuiltinResult<MinusOperand> {
         )),
         Value::ComplexTensor(ct) => Ok(MinusOperand::Complex(ct)),
         Value::GpuTensor(_) => Err(minus_error(&MINUS_ERROR_INTERNAL)),
-        other => Err(minus_error_with_detail(
-            &MINUS_ERROR_INVALID_INPUT,
-            format!(
-                "unsupported operand type {}; expected numeric or logical data",
-                crate::value_text!(other)
+        other => Err(crate::runtime_error::matlab_error(
+            minus_error_with_detail(
+                &MINUS_ERROR_INVALID_INPUT,
+                format!(
+                    "unsupported operand type {}; expected numeric or logical data",
+                    crate::value_text!(other)
+                ),
             ),
+            "UndefinedFunction",
         )),
     }
 }
