@@ -46,6 +46,10 @@ pub struct SchwarzOptions {
     pub restricted: bool,
     /// Local factorization kind when the default direct subdomain solver is used.
     pub local_kind: FactorKind,
+    /// Unknowns per node, stored component-major (rows `k·n .. (k+1)·n` are component `k`):
+    /// the partition and its overlap are built on the node graph, so every component of a node
+    /// lands in the same subdomains.
+    pub components: usize,
 }
 
 impl Default for SchwarzOptions {
@@ -55,6 +59,7 @@ impl Default for SchwarzOptions {
             overlap: 1,
             restricted: false,
             local_kind: FactorKind::Cholesky,
+            components: 1,
         }
     }
 }
@@ -158,9 +163,32 @@ impl<T: FactorScalar> AdditiveSchwarz<T> {
         local: &SchwarzLocal,
         control: SolveControl<'_>,
     ) -> SolverResult<Self> {
-        let graph = Graph::from_matrix(matrix);
+        let components = options.components.max(1);
+        if !matrix.nrows().is_multiple_of(components) || matrix.nrows() != matrix.ncols() {
+            return Err(SolverError::Dimension(
+                "Schwarz rows are not whole nodes".into(),
+            ));
+        }
+        let graph = if components == 1 {
+            Graph::from_matrix(matrix)
+        } else {
+            node_graph(matrix, components)
+        };
         let assignment = graph_partition(&graph, options.subdomains);
         let sets = overlapping_sets(&graph, &assignment, options.subdomains, options.overlap);
+        let sets = if components == 1 {
+            sets
+        } else {
+            let nodes = graph.vertex_count();
+            sets.into_iter()
+                .map(|(indices, owned)| {
+                    let rows = (0..components)
+                        .flat_map(|k| indices.iter().map(move |&v| k * nodes + v))
+                        .collect();
+                    (rows, owned.repeat(components))
+                })
+                .collect()
+        };
         let usage = UsageContext::capture();
         let local: Vec<SolverResult<Subdomain<T>>> = par::map_range(sets.len(), 1, |part| {
             let _usage_guard = usage.as_ref().map(UsageContext::enter);
@@ -236,6 +264,33 @@ impl<T: crate::scalar::Scalar> AdditiveSchwarz<T> {
     pub fn subdomain_count(&self) -> usize {
         self.subdomains.len()
     }
+}
+
+/// Adjacency of the nodes of a component-major matrix: nodes `i` and `j` are adjacent when any
+/// component row of either couples to any component of the other.
+fn node_graph<T: crate::scalar::Scalar>(matrix: CsrRef<'_, T>, components: usize) -> Graph {
+    let nodes = matrix.nrows() / components;
+    let mut neighbours: Vec<Vec<usize>> = vec![Vec::new(); nodes];
+    for row in 0..matrix.nrows() {
+        let i = row % nodes;
+        for &col in matrix.row(row).0 {
+            let j = col % nodes;
+            if j != i {
+                neighbours[i].push(j);
+                neighbours[j].push(i);
+            }
+        }
+    }
+    let mut xadj = Vec::with_capacity(nodes + 1);
+    let mut adjncy = Vec::new();
+    xadj.push(0);
+    for mut list in neighbours {
+        list.sort_unstable();
+        list.dedup();
+        adjncy.extend(list);
+        xadj.push(adjncy.len());
+    }
+    Graph::from_adjacency(xadj, adjncy)
 }
 
 /// Owned parts plus `overlap` layers of neighbors.
@@ -385,6 +440,52 @@ mod tests {
             3 * partitioned <= jacobi,
             "{partitioned} vs jacobi {jacobi}"
         );
+    }
+
+    // A component-major vector operator partitions by node: every subdomain holds all three
+    // components of each of its nodes, and the solve converges.
+    #[test]
+    fn component_partition_keeps_the_components_of_a_node_together() {
+        let scalar = convection_diffusion3d(10, 100.0);
+        let n = scalar.nrows();
+        let mut builder = crate::csr::TripletBuilder::new(3 * n, 3 * n);
+        for k in 0..3 {
+            for row in 0..n {
+                let (cols, vals) = scalar.as_ref().row(row);
+                for (&col, &v) in cols.iter().zip(vals) {
+                    builder.push(k * n + row, k * n + col, v);
+                }
+                builder.push(k * n + row, ((k + 1) % 3) * n + row, 0.1);
+            }
+        }
+        let a = builder.build();
+        let ras = AdditiveSchwarz::with_local(
+            a.as_ref(),
+            &SchwarzOptions {
+                subdomains: 6,
+                overlap: 1,
+                restricted: true,
+                components: 3,
+                ..Default::default()
+            },
+            &SchwarzLocal::Ilut(IlutOptions {
+                drop_tolerance: 1e-2,
+                fill: 5,
+            }),
+            SolveControl::NONE,
+        )
+        .unwrap();
+        for sub in &ras.subdomains {
+            let third = sub.indices.len() / 3;
+            assert_eq!(3 * third, sub.indices.len());
+            for k in 1..3 {
+                assert!(sub.indices[..third]
+                    .iter()
+                    .zip(&sub.indices[k * third..(k + 1) * third])
+                    .all(|(&a, &b)| b == a + k * n));
+            }
+        }
+        assert!(iterations(&a, &ras) < 100);
     }
 
     // ILU(0) in reverse Cuthill–McKee order on a scrambled convection–diffusion operator
