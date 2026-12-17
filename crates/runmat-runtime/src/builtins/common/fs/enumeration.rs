@@ -1,3 +1,4 @@
+use super::contains_wildcards;
 use glob::Pattern;
 use runmat_filesystem::{self as vfs, FsMetadata, FsProvider};
 use std::collections::HashSet;
@@ -334,10 +335,6 @@ fn split_pattern(pattern: &Path) -> io::Result<(PathBuf, Vec<String>)> {
         base = PathBuf::from(".");
     }
     Ok((base, patterns))
-}
-
-fn contains_wildcards(text: &str) -> bool {
-    text.contains(['*', '?'])
 }
 
 fn invalid_pattern(error: impl ToString) -> io::Error {

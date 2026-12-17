@@ -61,7 +61,10 @@ pub fn path_to_string(path: &Path) -> String {
 
 /// Return `true` when the text contains glob-style wildcards (`*` or `?`).
 pub fn contains_wildcards(text: &str) -> bool {
-    text.contains('*') || text.contains('?')
+    // Canonical Windows paths start with a literal verbatim prefix.
+    #[cfg(windows)]
+    let text = text.strip_prefix(r"\\?\").unwrap_or(text);
+    text.contains(['*', '?'])
 }
 
 /// Sort entries in-place using MATLAB-compatible ordering.

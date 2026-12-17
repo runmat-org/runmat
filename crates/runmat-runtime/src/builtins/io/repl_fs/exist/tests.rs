@@ -223,6 +223,15 @@ fn exist_detects_directories() {
 
     let dir = exist_builtin(Value::from("data"), vec![Value::from("dir")]).expect("exist");
     assert_eq!(dir, Value::Num(7.0));
+    let absolute = std::fs::canonicalize("data").unwrap();
+    let name = absolute.to_string_lossy();
+    assert_eq!(
+        exist_builtin(Value::from(name.as_ref()), vec![Value::from("dir")]).unwrap(),
+        Value::Num(7.0)
+    );
+    assert!(crate::builtins::common::fs::contains_wildcards(&format!(
+        "{name}?.m"
+    )));
 
     let any = exist_builtin(Value::from("data"), Vec::new()).expect("exist");
     assert_eq!(any, Value::Num(7.0));
