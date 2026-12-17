@@ -371,8 +371,13 @@ pub(in crate::session) fn install_bound_invoker(
                     // invocation_runtime_with_binding checks the declaration seal.
                     let facts = runtime.selected_object_class().filter(|facts| {
                         owner.is_some_and(|owner| {
+                            if owner.is_static {
+                                // Calls to private siblings must use this exact class
+                                // definition. Never carry unrelated caller facts.
+                                return facts.method_by_owner(owner)
+                                    .and_then(|method| method.binding.as_ref()) == Some(&binding);
+                            }
                             owner.role == runmat_types::ClassMethodRole::Constructor
-                                && !owner.is_static
                                 && &owner.declaring_class == facts.class()
                                 && facts.constructor() == &binding
                         })
