@@ -338,7 +338,7 @@ impl SplitLayout {
                 Self::Deferred
             };
         }
-        if controls >= 2 && numeric_second.unwrap_or(controls % 2 == 0) {
+        if controls >= 2 && numeric_second.unwrap_or(controls.is_multiple_of(2)) {
             Self::DelimiterAndDimension
         } else {
             Self::Delimiter
