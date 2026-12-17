@@ -245,6 +245,11 @@ pub async fn lookup_enumeration_value(
             "Expected a declared enumeration member",
         )
     })?;
+    // An implicit constructor has no initializer to execute. Dispatching
+    // its argument back through the constructor would repeat this lookup.
+    if !accepts_initializer {
+        return enumeration_value_in(Some(runtime), class, &member).map(Some);
+    }
     declared_enum_member(Some(runtime), class, &member)
         .await
         .map(Some)
