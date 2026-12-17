@@ -1908,6 +1908,14 @@ fn dynamic_workspace_eval_mutates_and_reads_current_vm_workspace() {
         r#"
         eval('dyn_x = 41;');
         dyn_y = eval('dyn_x + 1');
+        [rows, cols] = eval('size([1 2 3;4 5 6])');
+        assert(rows == 2 && cols == 3);
+        [first, second] = eval('split_value(dyn_y)');
+        assert(first == 42 && second == 2 && dyn_x == 41);
+
+        function [x, count] = split_value(x)
+            count = nargout;
+        end
     "#,
     );
     assert!(has_num(&vars, 41.0));
