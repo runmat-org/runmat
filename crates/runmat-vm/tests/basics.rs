@@ -952,12 +952,8 @@ fn chol_multiassign_reports_failure() {
     let vars = execute_source(input);
     let p: f64 = (&vars[2]).try_into().unwrap();
     assert_eq!(p, 2.0);
-    match &vars[1] {
-        Value::Tensor(tensor) => {
-            assert_eq!(tensor.shape(), vec![2, 2]);
-        }
-        other => panic!("expected chol factor tensor, got {other:?}"),
-    }
+    let leading: f64 = (&vars[1]).try_into().expect("scalar leading factor");
+    assert_eq!(leading, 1.0);
 }
 
 #[test]
