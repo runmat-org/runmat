@@ -56,6 +56,7 @@ async fn path(fs: &DirFilesystem, path: &Path, display: &str) -> BuiltinResult<V
             Ok(vec![Record::from_metadata(folder, name, &metadata)])
         }
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) if fs.inaccessible(&error, path)? => Ok(Vec::new()),
         Err(error) => Err(super::super::error::io(
             format!("dir: unable to access '{display}' ({error})"),
             error,
