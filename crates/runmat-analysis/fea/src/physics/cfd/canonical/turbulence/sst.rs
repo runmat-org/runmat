@@ -328,6 +328,23 @@ pub(super) fn advance(
         })
         .collect::<Vec<_>>();
     closure.publish(&relaxed);
+    if tracing::enabled!(tracing::Level::DEBUG) {
+        let span = |v: &[f64]| super::range(v);
+        let (peak, _) = current
+            .cell_eddy
+            .iter()
+            .enumerate()
+            .fold((0, 0.0f64), |(i, m), (c, v)| if *v > m { (c, *v) } else { (i, m) });
+        tracing::debug!(
+            k = ?span(&state.k),
+            omega = ?span(&state.omega),
+            production = ?span(&current.k_source.0),
+            peak_eddy_ratio = current.cell_eddy[peak] / p.viscosity,
+            peak_z = p.topology.cells[peak].centroid_m[2],
+            peak_wall_distance = closure.wall_distance[peak],
+            "turbulence sweep"
+        );
+    }
     state.eddy_viscosity = current.cell_eddy;
     // The flow's residual after this change becomes the next reference.
     state.flow_reference = None;

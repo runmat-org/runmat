@@ -14,10 +14,12 @@ use crate::topology::{AnalysisProjection, FiniteVolumeTopology};
 use runmat_analysis_core::*;
 use runmat_meshing_core::{fixtures, PersistentEntityId, PersistentEntityKind};
 
-/// Step lines of the flow and turbulence solve on stderr (once per test process).
+/// Step lines of the flow and turbulence solve on stderr (once per test process), at `RUST_LOG`
+/// or else `info`.
 pub(super) fn log_steps() {
+    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "info".into());
     let _ = tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::new("info"))
+        .with_env_filter(tracing_subscriber::EnvFilter::new(filter))
         .with_writer(std::io::stderr)
         .try_init();
 }
@@ -171,6 +173,9 @@ fn pipe(
     // on its own.
     policy.linear_relative_tolerance = 1e-9;
     if driver() == PressureVelocityCoupling::Segregated {
+        // Each SIMPLE outer step solves the current defect, so its inner solves only reduce it;
+        // the outer acceptance stays at 1e-8.
+        policy.linear_relative_tolerance = 1e-3;
         policy.pressure_velocity_coupling = PressureVelocityCoupling::Segregated;
         policy.maximum_outer_iterations = 20_000;
     }
@@ -315,6 +320,20 @@ fn laminar_limit_re_40() {
         .filter(|(c, _)| c.centroid_m[2] > 0.5 * turbulent.length)
         .map(|(_, m)| *m)
         .fold(0.0, f64::max);
+    // Decay of the inlet eddy viscosity along the pipe: the largest μ_t/μ per tenth of it.
+    let mut decay = [0.0f64; 10];
+    for (cell, m) in turbulent
+        .fixture
+        .topology
+        .cells
+        .iter()
+        .zip(&fields.eddy_viscosity_pa_s)
+    {
+        let slot = ((cell.centroid_m[2] / turbulent.length * 10.0) as usize).min(9);
+        decay[slot] = decay[slot].max(*m / VISCOSITY);
+    }
+    let decay = decay.map(|v| format!("{v:.2e}"));
+    eprintln!("laminar limit Re 40: max mu_t/mu per tenth of the pipe {decay:?}");
     eprintln!(
         "laminar limit Re 40: f laminar {f_laminar:.5}, turbulent {f_turbulent:.5} \
          ({:+.3} %), 64/Re {:.5}, downstream max mu_t/mu {:.2e}",

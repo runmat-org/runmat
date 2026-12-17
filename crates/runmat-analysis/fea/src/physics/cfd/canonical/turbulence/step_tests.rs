@@ -115,6 +115,8 @@ fn step() -> (Fixture, f64) {
     policy.gmres_restart = 128;
     policy.linear_relative_tolerance = 1e-9;
     if super::tests::driver() == PressureVelocityCoupling::Segregated {
+        // SIMPLE inner solves only reduce the current defect; the outer acceptance stays 1e-8.
+        policy.linear_relative_tolerance = 1e-3;
         policy.pressure_velocity_coupling = PressureVelocityCoupling::Segregated;
         policy.maximum_outer_iterations = 20_000;
     }

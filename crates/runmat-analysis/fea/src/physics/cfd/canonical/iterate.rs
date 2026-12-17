@@ -50,12 +50,21 @@ pub(super) fn solve_with_time(
             time,
         )?;
         let mut predicted = vec![[0.0; 3]; n];
-        for k in 0..3 {
-            let b = m.rhs.iter().map(|v| v[k]).collect::<Vec<_>>();
-            let current = u.iter().map(|v| v[k]).collect::<Vec<_>>();
-            let (x, count) =
-                linear::solve(p, &m.matrix, &b, &current, linear::LinearSystem::Momentum)?;
-            linear_iterations += count;
+        let rhs = (0..3)
+            .map(|k| m.rhs.iter().map(|v| v[k]).collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        let currents = (0..3)
+            .map(|k| u.iter().map(|v| v[k]).collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        let (solved, count) = linear::solve_many(
+            p,
+            &m.matrix,
+            &rhs.iter().map(Vec::as_slice).collect::<Vec<_>>(),
+            &currents.iter().map(Vec::as_slice).collect::<Vec<_>>(),
+            linear::LinearSystem::Momentum,
+        )?;
+        linear_iterations += count;
+        for (k, x) in solved.iter().enumerate() {
             for c in 0..n {
                 predicted[c][k] = x[c];
             }
@@ -130,6 +139,21 @@ pub(super) fn solve_with_time(
         // every one (a zero flow residual asks for the update).
         let flow_accepted = residual.accepted(p.policy.physical_relative_tolerance);
         let turbulence = p.advance_turbulence(&u, &q, flow_accepted, 0.0)?;
+        if iteration <= 10 || iteration % 50 == 0 {
+            tracing::info!(
+                iteration,
+                linear_iterations,
+                momentum = last[0],
+                continuity = last[1],
+                flux = last[2],
+                global_momentum = last[3],
+                maximum_cell_momentum = last[4],
+                turbulence_residuals = ?turbulence.as_ref().map(|t| t.residual_relative),
+                y_plus = ?turbulence.as_ref().map(|t| t.y_plus_range),
+                eddy_ratio = turbulence.as_ref().map_or(0.0, |t| t.maximum_viscosity_ratio),
+                "fluid segregated step"
+            );
+        }
         if flow_accepted && turbulence.is_none_or(|t| t.converged) {
             let pressure_pa = pressure_fluctuation
                 .iter()

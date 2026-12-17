@@ -17,7 +17,7 @@ use crate::solve::shared_sparse::{ambient_plan, control, with_plan, CsrArrays};
 use runmat_sparse_solvers::{
     krylov::{GmresWorkspace, KrylovReport, PreconditionerSide},
     operator::FnOperator,
-    precond::{Amg, AmgOptions},
+    precond::Amg,
     SolverError,
 };
 
@@ -149,7 +149,7 @@ fn linear_step(
                 factors: [component(0)?, component(1)?, component(2)?],
             }))
         };
-        let amg = Amg::new(pressure_view, AmgOptions::default(), control())?;
+        let amg = Amg::new(pressure_view, linear::pressure_amg_options(), control())?;
         within_admission(&amg, &planned)?;
         let zero_force = pressure_force(
             p,
