@@ -215,17 +215,12 @@ pub async fn lookup_enumeration_value(
     runtime: &crate::context::RuntimeContext,
     class: &ClassIdentity,
     input: &Value,
+    accepts_initializer: bool,
 ) -> crate::BuiltinResult<Option<RootedValue>> {
     // Declared constructor initializers receive the numeric argument.
     // A name conversion may already have an allocated receiver as well.
     if runtime.captured_constructor_receiver().is_some()
-        && crate::class_registry::lookup_bound_method(
-            class,
-            &runmat_types::MethodName::from(
-                class.display_name().rsplit('.').next().unwrap_or_default(),
-            ),
-        )
-        .is_some()
+        && accepts_initializer
         && matches!(input, Value::Num(_) | Value::Int(_))
     {
         return Ok(None);

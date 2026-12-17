@@ -697,6 +697,7 @@ async fn invoke_semantic_function_with_owned_inputs(
                 &runtime,
                 &owner.declaring_class,
                 &supplied[0],
+                !func.input_slots.is_empty(),
             )
             .await?
             {
