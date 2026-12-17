@@ -4093,7 +4093,7 @@ assert(Level(8) == Level.High);
 assert(isequal(int32(Level.Low), int32(-3)));
 assert(Level(int32(8)) == Level.High);
 high = Rank.High; named = Rank("High"); ranks = enumeration("Rank");
-assert(high.score == 9 && named.score == 9);
+assert(high.score == 9 && named.score == 9 && high == named);
 assert(ranks(1).score == 8 && ranks(2).score == 9);
 complete = true;
 "#,
@@ -4839,7 +4839,7 @@ end
          assert(isa(E.cache, 'containers.Map'));
          alias = E.cache; E.cache('key') = 1;
          assert(alias('key') == 1); e.cache('key') = 2;
-         assert(E.cache('key') == 2 && alias('key') == 2);
+         assert(E.cache('key') == 2 && alias('key') == 2 && other.cache('key') == 2);
          blocked = false;
          try, E.cache = alias; catch err, blocked = strcmp(err.identifier,'RunMat:PropertyReadOnly'); end
          assert(blocked);",
