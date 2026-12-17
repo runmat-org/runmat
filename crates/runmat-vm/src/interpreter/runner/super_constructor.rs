@@ -111,7 +111,17 @@ fn select_bound(
                 facts.constructor() == binding && facts.class() == &owner.declaring_class
             })
     });
-    let runtime = if selected_method || super_body || selected_constructor {
+    // Static helpers entered through the local bound executor need the
+    // same exact class definition as the outer method admitted by Core.
+    let selected_static = body.class_method_owner.as_ref().is_some_and(|owner| {
+        owner.is_static
+            && runtime
+                .selected_object_class()
+                .and_then(|facts| facts.method_by_owner(owner))
+                .and_then(|method| method.binding.as_ref())
+                == Some(binding)
+    });
+    let runtime = if selected_method || super_body || selected_constructor || selected_static {
         runtime
     } else {
         runtime.without_selected_object_class()
