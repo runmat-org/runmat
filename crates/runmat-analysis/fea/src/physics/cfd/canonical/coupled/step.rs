@@ -131,7 +131,9 @@ fn linear_step(
     let solved = with_plan(ambient_plan(), || {
         let pressure_view = pressure_arrays.view();
         let momentum_preconditioner = if convective {
-            MomentumPreconditioner::Block(linear::convective_momentum_preconditioner(momentum)?)
+            MomentumPreconditioner::Block(Box::new(linear::convective_momentum_preconditioner(
+                momentum,
+            )?))
         } else {
             // Per velocity component, the implicit operator's smoothed-aggregation AMG (a weak
             // strength threshold keeps the thin-cell couplings of graded meshes in the

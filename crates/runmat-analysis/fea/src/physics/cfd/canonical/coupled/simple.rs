@@ -104,7 +104,7 @@ impl<T: runmat_sparse_solvers::LinearOperator<f64>> LinearOperatorView for T {}
 /// [`linear::convective_momentum_preconditioner`] and [`convection_dominated`]).
 pub(super) enum MomentumPreconditioner<'a> {
     Components(Box<ComponentPreconditioner<runmat_sparse_solvers::precond::Amg>>),
-    Block(runmat_sparse_solvers::precond::AggregationMultigrid<'a>),
+    Block(Box<runmat_sparse_solvers::precond::AggregationMultigrid<'a>>),
 }
 
 impl Preconditioner<f64> for MomentumPreconditioner<'_> {
