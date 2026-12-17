@@ -297,19 +297,30 @@ fn min_max_row_vector_after_linear_assignment_reduce_to_scalars_for_fprintf() {
 fn input_parser_parses_varargin_name_value_pair() {
     let vars = execute_source(
         r#"
-        y = f('scale', 4);
+        y = f('label', {42}, 'scale', 4);
         function y = f(varargin)
             p = inputParser;
+            p.addRequired('title', @ischar);
+            addRequired(p, 'data', @iscell);
             p.addParamValue('scale', 2, @(x) isnumeric(x) && x > 0);
             p.addParameter('names', {}, @iscell);
             p.parse(varargin{:});
             rejected = false;
             try
-                parse(p, 'scale', -1);
+                parse(p, 'label', {42}, 'scale', -1);
             catch ex
                 rejected = strcmp(ex.identifier,'RunMat:inputParser:ValidationFailed');
             end
             assert(rejected && isempty(p.Results.names));
+            assert(strcmp(p.Results.title,'label') && p.Results.data{1} == 42);
+            assert(isequal(p.UsingDefaults, {'names'}));
+            missing = false;
+            try
+                p.parse('label');
+            catch ex
+                missing = strcmp(ex.identifier,'RunMat:inputParser:MissingRequired');
+            end
+            assert(missing);
             y = p.Results.scale;
         end
         "#,
