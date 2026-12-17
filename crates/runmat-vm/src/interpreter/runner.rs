@@ -687,11 +687,7 @@ async fn invoke_semantic_function_with_owned_inputs(
         lexical_environment,
         statement_stop,
     } = entry;
-    if runtime.captured_constructor_receiver().is_none()
-        && supplied.len() == 1
-        && requested_outputs <= 1
-        && func.capture_slots.is_empty()
-    {
+    if supplied.len() == 1 && requested_outputs <= 1 && func.capture_slots.is_empty() {
         if let Some(owner) = func
             .class_method_owner
             .as_ref()

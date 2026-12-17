@@ -168,7 +168,17 @@ pub(crate) async fn declared_enum_member(
     if let Some(value) = crate::class_registry::enum_instance(class, member, revision) {
         return RootedValue::in_context(value, runtime);
     }
-    let receiver = crate::create_class_object_by_identity(class.clone()).await?;
+    let mut receiver = crate::create_class_object_by_identity(class.clone()).await?;
+    // A normal constructor call can also have a preallocated receiver. Mark
+    // only the receiver used to evaluate the declared member's initializer.
+    if let Value::Object(object) = &mut receiver {
+        super::property_store::replace_stored_property(
+            Some(runtime),
+            object,
+            ENUMERATION_MEMBER_PROPERTY,
+            Value::string(member.to_owned()),
+        )?;
+    }
     let args = [Value::Num(number)];
     let outputs = crate::with_constructor_receiver(receiver, async {
         if let Some(binding) = method.bound_function {
@@ -216,6 +226,11 @@ pub async fn lookup_enumeration_value(
     class: &ClassIdentity,
     input: &Value,
 ) -> crate::BuiltinResult<Option<RootedValue>> {
+    if matches!(runtime.captured_constructor_receiver(), Some(Value::Object(receiver))
+        if receiver.class_name() == class && enumeration_member_name(receiver).is_some())
+    {
+        return Ok(None);
+    }
     let Some(members) = crate::class_registry::class_enumeration_members(class) else {
         return Ok(None);
     };
