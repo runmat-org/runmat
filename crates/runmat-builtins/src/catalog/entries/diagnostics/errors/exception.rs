@@ -270,6 +270,16 @@ pub(super) const CALLER_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         description:
             "Call `throwAsCaller(e)` to omit the function raising the exception from its stack.",
         status: Some(BuiltinDocumentationStatus::Partial),
+        keywords: &["exception", "throwAsCaller"],
+        examples: &[BuiltinExample {
+            id: "example",
+            title: "Raise an error at the calling site",
+            program: "throwAsCaller(MException('Example:BadIndex','Invalid index'));",
+            verification: BuiltinExampleVerification::ExpectedError {
+                identifier: "Example:BadIndex",
+            },
+            ..THROW_ENTRY.documentation.examples[0]
+        }],
         ..BuiltinDocumentation::EMPTY
     },
     descriptor: &BuiltinDescriptor {
@@ -291,6 +301,16 @@ pub(super) const REPORT_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         summary:"Format a caught exception as text.",
         description:"Use `getReport(e, 'basic')` for the message or `getReport(e, 'extended')` for stack frames and causes. The text renderer accepts the Hyperlinks option and emits plain text.",
         status:Some(BuiltinDocumentationStatus::Partial),
+        keywords:&["exception","getReport"],
+        examples: &[BuiltinExample {
+            id: "example",
+            title: "Read the exception message",
+            program: "e=MException('Example:BadIndex','Invalid index'); msg=getReport(e,'basic');",
+            verification: BuiltinExampleVerification::Assertions {
+                source: "assert(~isempty(strfind(msg,'Invalid index')));",
+            },
+            ..THROW_ENTRY.documentation.examples[0]
+        }],
         ..BuiltinDocumentation::EMPTY
     },
     descriptor: &BuiltinDescriptor {

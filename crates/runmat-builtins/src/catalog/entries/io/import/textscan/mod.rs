@@ -93,7 +93,7 @@ pub const STRREAD_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         )),
         semantic_kind: BuiltinSemanticKind::General,
         capabilities: &[],
-        effects: &[EffectKind::MayThrow, EffectKind::MaySuspend],
+        effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
         ..TEXTSCAN_CATALOG_ENTRY.contract
     },
     documentation: BuiltinDocumentation {
