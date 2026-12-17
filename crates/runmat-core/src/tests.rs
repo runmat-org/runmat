@@ -12755,13 +12755,43 @@ fn addpath_makes_function_callable_in_same_execution() {
         "function y = path_increment(x)\n  y = x + 1;\nend\n",
     )
     .expect("write function");
+    std::fs::write(
+        functions.join("Counter.m"),
+        r#"
+classdef Counter
+    methods (Static)
+        function y = next(x)
+            y = Counter.increment(x);
+        end
+    end
+    methods (Static, Access = private)
+        function y = increment(x)
+            y = x + Counter.step();
+        end
+        function y = step()
+            y = 1;
+        end
+    end
+end
+"#,
+    )
+    .expect("write class");
     let _cwd = push_cwd(temp.path());
     let _path = push_path_state("");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let outcome = execute_text_request(
         &mut session,
-        "addpath('functions'); located = which('path_increment'); y = path_increment(41);",
+        r#"addpath('functions');
+        located = which('path_increment');
+        y = path_increment(41);
+        assert(Counter.next(41) == y && Counter.next(0) == 1);
+        try
+            bypass = Counter.step();
+            denied = false;
+        catch e
+            denied = strcmp(e.identifier, 'RunMat:MethodPrivate');
+        end"#,
     )
     .expect("path function call succeeds");
 
@@ -12778,6 +12808,11 @@ fn addpath_makes_function_callable_in_same_execution() {
         })
         .expect("which result");
     assert!(located.ends_with("path_increment.m"));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "denied",
+        &runmat_value::Value::Bool(true)
+    ));
 }
 
 #[test]
