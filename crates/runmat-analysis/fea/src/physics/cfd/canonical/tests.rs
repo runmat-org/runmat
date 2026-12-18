@@ -6,6 +6,7 @@ mod boundary_balances;
 mod closed_reference;
 mod continuity_floor;
 mod deferred_flux;
+mod implicit_convection;
 mod kinematic;
 mod limiter;
 mod limiter_relaxation;

@@ -83,6 +83,12 @@ impl MomentumJacobianPattern {
         })
     }
 
+    /// Linear part of each cell's velocity gradient reconstruction
+    /// ([`super::velocity_gradient::linear_terms`]).
+    pub(super) fn gradient_terms(&self) -> &[Vec<(usize, GradientTerm)>] {
+        &self.gradient
+    }
+
     /// Sum over cells of their block-row stencil sizes: the scalar operator holds nine
     /// entries per block column.
     pub(super) fn block_column_count(&self) -> u64 {

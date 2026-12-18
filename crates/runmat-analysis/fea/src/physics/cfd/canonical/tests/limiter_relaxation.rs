@@ -5,6 +5,9 @@
 // The canonical limiter, not the test module of the same name.
 use crate::physics::cfd::canonical::limiter;
 
+// The relaxation is a proper damping factor.
+const _: () = assert!(limiter::FACTOR_RELAXATION > 0.0 && limiter::FACTOR_RELAXATION < 1.0);
+
 #[test]
 fn relaxation_moves_the_factors_towards_the_limiter_and_keeps_its_fixed_point() {
     let previous = vec![[1.0, 0.2, 0.6]];
@@ -15,6 +18,5 @@ fn relaxation_moves_the_factors_towards_the_limiter_and_keeps_its_fixed_point() 
             previous[0][k] + limiter::FACTOR_RELAXATION * (target[0][k] - previous[0][k]);
         assert!((moved[0][k] - expected).abs() <= 1e-15);
     }
-    assert!(limiter::FACTOR_RELAXATION > 0.0 && limiter::FACTOR_RELAXATION < 1.0);
     assert_eq!(limiter::relax(&target, &target), target);
 }

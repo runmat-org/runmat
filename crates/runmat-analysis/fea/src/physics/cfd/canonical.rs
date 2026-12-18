@@ -10,6 +10,7 @@ mod boundary_balances;
 mod cell_faces;
 mod continuity;
 mod convection_scheme;
+mod convection_split;
 pub use convection_scheme::{BlendContinuation, ConvectionLimiter, ConvectionScheme};
 mod coupled;
 mod flux_evidence;

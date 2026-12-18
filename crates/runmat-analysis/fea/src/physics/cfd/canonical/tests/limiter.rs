@@ -101,10 +101,23 @@ fn limited_trace_of_a_jump_stays_within_the_cell_neighborhood() {
 /// as the cells become small next to the domain.
 #[test]
 fn smooth_field_keeps_the_second_order_trace() {
+    for (law, bound) in [
+        (ConvectionLimiter::SmoothRange, SMOOTH_MEAN_FINE),
+        (
+            ConvectionLimiter::Venkatakrishnan,
+            VENKATAKRISHNAN_MEAN_FINE,
+        ),
+    ] {
+        smooth_field_limiting_falls_with_refinement(law, bound);
+    }
+}
+
+fn smooth_field_limiting_falls_with_refinement(law: ConvectionLimiter, bound: f64) {
     let means = [3, 5].map(|refinement| {
-        let f = fixture::case_mapped(refinement, ReferenceCase::Duct, false, |[x, y, z]| {
+        let mut f = fixture::case_mapped(refinement, ReferenceCase::Duct, false, |[x, y, z]| {
             [x, y + 0.4 * z, z.powi(4)]
         });
+        f.policy.convection.limiter = law;
         let p = CanonicalFluidProblem::prepare(f.input()).unwrap();
         let u = p
             .topology
@@ -130,19 +143,23 @@ fn smooth_field_keeps_the_second_order_trace() {
         let mean = all.iter().sum::<f64>() / all.len() as f64;
         let least = all.iter().copied().fold(1.0f64, f64::min);
         eprintln!(
-            "smooth field factors, refinement {refinement}: mean {mean:.4}, least {least:.4}"
+            "{law:?} smooth field factors, refinement {refinement}: mean {mean:.4}, least {least:.4}"
         );
         mean
     });
     assert!(
         means[1] > means[0],
-        "refinement did not reduce limiting: {means:?}"
+        "{law:?}: refinement did not reduce limiting: {means:?}"
     );
-    assert!(means[1] > SMOOTH_MEAN_FINE, "mean factor {means:?}");
+    assert!(means[1] > bound, "{law:?}: mean factor {means:?}");
 }
 
-/// Smallest mean factor of the smooth field on the refined slab (measured 0.863 at K = 1).
+/// Smallest mean factor of the smooth field on the refined slab under the smooth-range
+/// limiter (measured 0.863 at K = 1).
 const SMOOTH_MEAN_FINE: f64 = 0.85;
+
+/// The same under Venkatakrishnan's limiter, which limits more (measured 0.837 at K = 1).
+const VENKATAKRISHNAN_MEAN_FINE: f64 = 0.82;
 
 /// An affine field keeps its exact trace: with boundary faces carrying the field's own face
 /// values, every factor is exactly 1, so the limiter leaves the scheme's affine exactness and

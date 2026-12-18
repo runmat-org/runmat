@@ -120,6 +120,7 @@ fn parts(
     a: &mut Option<crate::algebra::RealSparseAssembler>,
 ) -> Result<(Vec<V>, Vec<f64>), Error> {
     let n = u.len();
+    let assembling = a.is_some();
     let mut entry = |i: usize, j: usize, v: f64| {
         if let Some(a) = a.as_mut() {
             a.add(i, j, v);
@@ -128,9 +129,13 @@ fn parts(
     let gu = velocity_gradients(p, u)?;
     let vgu = viscosity_gradients.unwrap_or(&gu);
     // Convection extrapolates the limited reconstruction ([`super::limiter`]).
-    let gc = match convection_factors {
-        Some(factors) => super::limiter::scaled(&gu, factors),
-        None => super::limiter::convection(p, u, &gu)?.gradients,
+    let live;
+    let (gc, factors) = match convection_factors {
+        Some(factors) => (super::limiter::scaled(&gu, factors), factors),
+        None => {
+            live = super::limiter::convection(p, u, &gu)?;
+            (live.gradients, live.factors.as_slice())
+        }
     };
     // Without a pressure the right-hand side omits the pressure force (the coupled step adds
     // its own at the trial pressure).
@@ -227,10 +232,30 @@ fn parts(
         }
     }
     if mode == MomentumMode::SolverTrial {
+        // The predictor takes the M-matrix part of the linear-upwind correction implicitly
+        // ([`super::convection_split`]) and returns the same part of the current iterate to the
+        // right-hand side, so its fixed point is the deferred equations. `diagonal` stays the
+        // SIMPLE coefficient that recovery's flux law reads.
+        let mut implicit_diagonal = vec![0.0; n];
+        if assembling {
+            let transported = (0..p.topology.faces.len())
+                .map(|i| q[i] - time.map_or(0.0, |t| t.mesh_flux(i)))
+                .collect::<Vec<_>>();
+            for (r, m, value) in super::convection_split::implicit_entries(p, &transported, factors)
+            {
+                entry(r, m, value);
+                rhs[r] = add(rhs[r], scale(u[m], value));
+                if r == m {
+                    implicit_diagonal[r] += value;
+                }
+            }
+        }
+        let inverse = 1.0 / p.policy.momentum_relaxation - 1.0;
         for c in 0..n {
-            let extra = diagonal[c] * (1.0 / p.policy.momentum_relaxation - 1.0);
-            entry(c, c, extra);
-            rhs[c] = add(rhs[c], scale(u[c], extra));
+            let extra = diagonal[c] * inverse;
+            let implicit_extra = implicit_diagonal[c] * inverse;
+            entry(c, c, extra + implicit_extra);
+            rhs[c] = add(rhs[c], scale(u[c], extra + implicit_extra));
             diagonal[c] += extra;
         }
     }
