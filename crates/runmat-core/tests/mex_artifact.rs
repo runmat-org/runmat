@@ -9,10 +9,13 @@ use runmat_value::Value;
 
 #[test]
 fn ordinary_source_pins_exact_mex_until_clear_and_revalidates_on_readmission() {
-    if Command::new(if cfg!(windows) { "gcc" } else { "clang" })
-        .arg("--version")
-        .output()
-        .is_err()
+    if Command::new(
+        std::env::var_os("CC")
+            .unwrap_or_else(|| if cfg!(windows) { "cl.exe" } else { "cc" }.into()),
+    )
+    .arg("--version")
+    .output()
+    .is_err()
     {
         eprintln!("ordinary MEX integration requires a C compiler");
         return;
@@ -213,10 +216,13 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
 
 #[test]
 fn frozen_project_installs_exact_mex_artifact_outside_the_search_path() {
-    if Command::new(if cfg!(windows) { "gcc" } else { "clang" })
-        .arg("--version")
-        .output()
-        .is_err()
+    if Command::new(
+        std::env::var_os("CC")
+            .unwrap_or_else(|| if cfg!(windows) { "cl.exe" } else { "cc" }.into()),
+    )
+    .arg("--version")
+    .output()
+    .is_err()
     {
         eprintln!("project MEX integration requires a C compiler");
         return;
