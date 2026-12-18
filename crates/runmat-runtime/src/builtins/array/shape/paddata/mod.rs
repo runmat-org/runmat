@@ -120,3 +120,36 @@ async fn evaluate_column(
     };
     crate::execution::RootedValue::in_optional_context(result, runtime)
 }
+
+/// Append a sentinel row for unmatched observations in a relational join.
+/// Floating-point and duration variables use NaN rather than numeric zero.
+pub(crate) async fn append_missing_row(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+    height: usize,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    let dimension = Value::Num(1.);
+    let target = Value::Num(
+        height
+            .checked_add(1)
+            .ok_or_else(|| invalid("row extent overflow"))? as f64,
+    );
+    let nan = Value::Num(f64::NAN);
+    let floating = matches!(
+        value,
+        Value::Num(_) | Value::Complex(..) | Value::ComplexTensor(_)
+    ) || matches!(value, Value::Tensor(t) if t.integer_storage().is_none())
+        || matches!(value,Value::Object(o) if o.is_class(runmat_types::standard::DURATION));
+    evaluate_column(
+        runtime,
+        value,
+        &target,
+        controls::Options {
+            dimension: Some(&dimension),
+            fill: floating.then_some(&nan),
+            pattern: controls::Pattern::Constant,
+            side: controls::Side::Trailing,
+        },
+    )
+    .await
+}

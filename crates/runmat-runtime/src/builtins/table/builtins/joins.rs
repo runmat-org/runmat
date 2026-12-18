@@ -1,0 +1,406 @@
+use super::*;
+use crate::builtins::table::object::{
+    cell_group_atom, group_atom_is_missing, row_append::ArrayRowAppend, GroupAtom,
+};
+use crate::call::FunctionArgumentView;
+use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
+use runmat_builtins::JoinOptions;
+use runmat_macros::runtime_builtin;
+
+#[runtime_builtin(
+    name = "innerjoin",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn innerjoin_builtin(
+    runtime: Option<RuntimeContext>,
+    left: Value,
+    right: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    join(runtime.as_ref(), left, right, rest.view(), false).await
+}
+#[runtime_builtin(
+    name = "outerjoin",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn outerjoin_builtin(
+    runtime: Option<RuntimeContext>,
+    left: Value,
+    right: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    join(runtime.as_ref(), left, right, rest.view(), true).await
+}
+
+#[derive(Default)]
+struct Matches {
+    left: Vec<usize>,
+    right: Vec<usize>,
+}
+
+impl Matches {
+    // Keep the original encounter order inside each key. The sentinel is the
+    // source height, outside all valid zero-based row indices.
+    fn build(keys: [&[&Value]; 2], heights: [usize; 2], keep: [bool; 2]) -> BuiltinResult<Self> {
+        let mut groups = BTreeMap::<Vec<GroupAtom>, [Vec<usize>; 2]>::new();
+        for (side, columns) in keys.into_iter().enumerate() {
+            for row in 0..heights[side] {
+                let key = columns
+                    .iter()
+                    .map(|col| cell_group_atom(col, row))
+                    .collect::<BuiltinResult<Vec<_>>>()?;
+                groups.entry(key).or_default()[side].push(row);
+            }
+        }
+        let mut matched = Self::default();
+        for (key, [l, r]) in groups {
+            if l.is_empty() || r.is_empty() || key.iter().any(group_atom_is_missing) {
+                if keep[0] {
+                    matched
+                        .right
+                        .extend(std::iter::repeat_n(heights[1], l.len()));
+                    matched.left.extend(l);
+                }
+                if keep[1] {
+                    matched
+                        .left
+                        .extend(std::iter::repeat_n(heights[0], r.len()));
+                    matched.right.extend(r);
+                }
+            } else {
+                let count = l
+                    .len()
+                    .checked_mul(r.len())
+                    .ok_or_else(|| invalid_variable("join size overflow"))?;
+                for indices in [&mut matched.left, &mut matched.right] {
+                    indices
+                        .try_reserve(count)
+                        .map_err(|_| invalid_variable("join result exceeds available memory"))?;
+                }
+                for row in l {
+                    matched.left.extend(std::iter::repeat_n(row, r.len()));
+                    matched.right.extend_from_slice(&r);
+                }
+            }
+        }
+        Ok(matched)
+    }
+}
+
+async fn gather(
+    runtime: Option<&RuntimeContext>,
+    column: &Value,
+    rows: &[usize],
+    height: usize,
+) -> BuiltinResult<Value> {
+    if rows.contains(&height) {
+        let padded =
+            crate::builtins::array::shape::paddata::append_missing_row(runtime, column, height)
+                .await?;
+        select_rows_in_context(runtime, padded.value(), rows)
+    } else {
+        select_rows_in_context(runtime, column, rows)
+    }
+}
+
+async fn merge(
+    runtime: Option<&RuntimeContext>,
+    left: &Value,
+    right: &Value,
+    matched: &Matches,
+    height: usize,
+) -> BuiltinResult<Value> {
+    if !matched.left.contains(&height) {
+        return select_rows_in_context(runtime, left, &matched.left);
+    }
+    let combined = if let Some(rt) = runtime {
+        let allocation = CapturedHostAllocation::capture(rt).map_err(|cause| {
+            crate::context::host_allocation::host_allocation_runtime_error(
+                runtime,
+                "RunMat:table:HostAllocation",
+                "join allocation failed",
+                cause,
+            )
+        })?;
+        let mut schema = ArrayRowAppend::new(rt, &allocation, left)?;
+        schema.observe(rt, &allocation, left).await?;
+        schema.observe(rt, &allocation, right).await?;
+        schema
+            .finish(rt, &allocation, vec![left.clone(), right.clone()])
+            .await?
+    } else {
+        crate::builtins::array::shape::vertcat::concatenate_host_values(vec![
+            left.clone(),
+            right.clone(),
+        ])?
+    };
+    let indices = matched
+        .left
+        .iter()
+        .zip(&matched.right)
+        .map(|(&l, &r)| if l == height { height + r } else { l })
+        .collect::<Vec<_>>();
+    select_rows_in_context(runtime, &combined, &indices)
+}
+
+fn indices(rows: &[usize], height: usize) -> BuiltinResult<Value> {
+    Tensor::new(
+        rows.iter()
+            .map(|&i| if i == height { 0. } else { (i + 1) as f64 })
+            .collect(),
+        vec![rows.len(), 1],
+    )
+    .map(Value::Tensor)
+    .map_err(invalid_variable)
+}
+
+async fn join(
+    runtime: Option<&RuntimeContext>,
+    left: Value,
+    right: Value,
+    args: FunctionArgumentView<'_>,
+    outer: bool,
+) -> BuiltinResult<Value> {
+    let op = if outer { "outerjoin" } else { "innerjoin" };
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        op,
+        "join grouping requires an unrestricted workspace",
+    )?;
+    let count = crate::output_count::current_output_count().unwrap_or(1);
+    if count > 3 {
+        return Err(invalid_argument(format!(
+            "{op}: expected at most three outputs"
+        )));
+    }
+    let left = into_table_object(left, op)?;
+    let right = into_table_object(right, op)?;
+    let lt = timetable_row_times_ref(&left)?;
+    let rt = timetable_row_times_ref(&right)?;
+    let ldim = timetable_row_dimension_name(&left)?;
+    let rdim = timetable_row_dimension_name(&right)?;
+    let mut invalid = false;
+    let plan = JoinOptions::bind(outer, args.len(), |i| {
+        let name = scalar_text(args.get(i)?, op).ok();
+        invalid |= name.is_none();
+        name
+    })
+    .map_err(|msg| invalid_argument(format!("{op}: {msg}")))?;
+    if invalid {
+        return Err(invalid_argument(format!("{op}: expected option names")));
+    }
+    let arg = |i| {
+        args.get(i)
+            .ok_or_else(|| invalid_argument("missing option value"))
+    };
+    let keep = if let Some(i) = plan.kind {
+        match scalar_text(arg(i)?, op)?.to_ascii_lowercase().as_str() {
+            "left" => [true, false],
+            "right" => [false, true],
+            "full" => [true, true],
+            _ => {
+                return Err(invalid_argument(
+                    "outerjoin: Type must be left, right or full",
+                ))
+            }
+        }
+    } else {
+        [outer; 2]
+    };
+    let combine = plan
+        .merge_keys
+        .map(|i| zero_one_bool_scalar(arg(i)?, op))
+        .transpose()?
+        .unwrap_or(false);
+    let ln = table_variable_names_from_object(&left)?;
+    let rn = table_variable_names_from_object(&right)?;
+    let select = |i: usize, table: &ObjectInstance, names: &[String]| {
+        let selected = parse_variable_selector_for_object(Some(arg(i)?), table, names)?;
+        validate_unique_names(&selected)?;
+        Ok::<_, crate::RuntimeError>(selected)
+    };
+    let select_key = |i, table: &ObjectInstance, names: &[String], dim: &str| {
+        if table.is_class(TIMETABLE_CLASS) {
+            if let Ok(keys) = string_list(arg(i)?) {
+                if keys.iter().any(|k| k == dim) {
+                    validate_unique_names(&keys)?;
+                    return Ok(keys);
+                }
+            }
+        }
+        select(i, table, names)
+    };
+    let (lk, rk) = match (plan.keys, plan.left_keys, plan.right_keys) {
+        (Some(k), _, _) => (
+            select_key(k, &left, &ln, &ldim)?,
+            select_key(k, &right, &rn, &rdim)?,
+        ),
+        (_, Some(l), Some(r)) => (
+            select_key(l, &left, &ln, &ldim)?,
+            select_key(r, &right, &rn, &rdim)?,
+        ),
+        _ if lt.is_some() && rt.is_some() => (vec![ldim.clone()], vec![rdim.clone()]),
+        _ => {
+            let keys = ln
+                .iter()
+                .filter(|s| rn.contains(s))
+                .cloned()
+                .collect::<Vec<_>>();
+            (keys.clone(), keys)
+        }
+    };
+    if lk.is_empty() || lk.len() != rk.len() {
+        return Err(invalid_variable("join needs matching nonempty key lists"));
+    }
+    let lh = table_height(&left)?;
+    let rh = table_height(&right)?;
+    let lvars =
+        table_variables_ref(&left)?.ok_or_else(|| invalid_variable("missing left variables"))?;
+    let rvars =
+        table_variables_ref(&right)?.ok_or_else(|| invalid_variable("missing right variables"))?;
+    let lc = lk
+        .iter()
+        .map(|name| match lt {
+            Some(t) if name == &ldim => Ok(t),
+            _ => column(lvars, name),
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let rc = rk
+        .iter()
+        .map(|name| match rt {
+            Some(t) if name == &rdim => Ok(t),
+            _ => column(rvars, name),
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    for (&a, &b) in lc.iter().zip(&rc) {
+        use crate::builtins::introspection::class_identity::class_name_view;
+        if class_name_view(a) != class_name_view(b) {
+            return Err(invalid_variable("join key classes must agree"));
+        }
+        for key in [a, b] {
+            let shape = crate::builtins::common::shape::value_dimensions_borrowed(key)?;
+            if !matches!(key, Value::CharArray(_) | Value::Object(_))
+                && shape.as_slice().iter().skip(1).any(|&n| n != 1)
+            {
+                return Err(invalid_variable("expected a single key value per row"));
+            }
+        }
+    }
+    let lv = plan
+        .left_variables
+        .map(|i| select(i, &left, &ln))
+        .transpose()?
+        .unwrap_or(ln);
+    let mut rv = plan
+        .right_variables
+        .map(|i| select(i, &right, &rn))
+        .transpose()?
+        .unwrap_or(rn);
+    if !outer && plan.right_variables.is_none() {
+        rv.retain(|v| !rk.contains(v))
+    }
+    if combine {
+        rv.retain(|v| {
+            !rk.iter()
+                .position(|k| k == v)
+                .is_some_and(|i| lv.contains(&lk[i]))
+        });
+    }
+    let matched = Matches::build([&lc, &rc], [lh, rh], keep)?;
+    let suffix = |i: usize| {
+        input_argument_name(i, args.len() + 2)
+            .unwrap_or_else(|| "T".to_string() + &(i + 1).to_string())
+    };
+    let mut suffixes = [suffix(0), suffix(1)];
+    if suffixes[0] == suffixes[1] {
+        suffixes = ["T1".into(), "T2".into()]
+    }
+    let mut names = Vec::new();
+    let mut columns = Vec::new();
+    for (side, selected) in [&lv, &rv].into_iter().enumerate() {
+        let (keys, source, rows, height, other) = if side == 0 {
+            (&lk, lvars, &matched.left, lh, &rv)
+        } else {
+            (&rk, rvars, &matched.right, rh, &lv)
+        };
+        for name in selected {
+            names.push(if other.contains(name) {
+                format!("{name}_{}", suffixes[side])
+            } else {
+                name.clone()
+            });
+            let result = if let Some(i) = keys.iter().position(|k| k == name).filter(|_| combine) {
+                merge(runtime, lc[i], rc[i], &matched, lh).await?
+            } else {
+                gather(runtime, column(source, name)?, rows, height).await?
+            };
+            columns.push(result);
+        }
+    }
+    let times = match (lt, rt) {
+        (Some(a), Some(b)) if lk.iter().zip(&rk).any(|(l, r)| l == &ldim && r == &rdim) => {
+            Some((merge(runtime, a, b, &matched, lh).await?, ldim))
+        }
+        (Some(a), _) => Some((gather(runtime, a, &matched.left, lh).await?, ldim)),
+        (_, Some(b)) => Some((gather(runtime, b, &matched.right, rh).await?, rdim)),
+        _ => None,
+    };
+    let mut result = table_from_retained_columns_with_class_and_height(
+        runtime,
+        if times.is_some() {
+            TIMETABLE_CLASS
+        } else {
+            TABLE_CLASS
+        },
+        make_unique_names(names),
+        columns.iter(),
+        None,
+        Some(matched.left.len()),
+    )?;
+    if let (Some((times, dim)), Value::Object(table)) = (times, &mut result) {
+        set_timetable_row_times(runtime, table, Some(times), Some(dim))?;
+    }
+    if count == 1 {
+        return Ok(result);
+    }
+    let mut values = vec![result];
+    if count >= 2 {
+        values.push(indices(&matched.left, lh)?)
+    }
+    if count == 3 {
+        values.push(indices(&matched.right, rh)?)
+    }
+    values.truncate(count);
+    Ok(Value::output_list(values))
+}
+
+fn column<'a>(source: &'a StructValue, name: &str) -> BuiltinResult<&'a Value> {
+    source
+        .fields
+        .get(name)
+        .ok_or_else(|| invalid_variable(format!("unknown join variable '{name}'")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn repeated_and_unmatched_keys_preserve_source_rows() {
+        let rows = |keys: Vec<f64>| Value::Tensor(Tensor::new(keys, vec![3, 1]).unwrap());
+        let left = rows(vec![2., 1., 2.]);
+        let right = rows(vec![3., 2., 2.]);
+        let l = [&left];
+        let r = [&right];
+        let input = [l.as_slice(), r.as_slice()];
+        let full = Matches::build(input, [3, 3], [true, true]).unwrap();
+        assert_eq!(full.left, [1, 0, 0, 2, 2, 3]);
+        assert_eq!(full.right, [3, 1, 2, 1, 2, 0]);
+        let inner = Matches::build(input, [3, 3], [false, false]).unwrap();
+        assert_eq!(inner.left, full.left[1..5]);
+        assert_eq!(inner.right, full.right[1..5]);
+    }
+}

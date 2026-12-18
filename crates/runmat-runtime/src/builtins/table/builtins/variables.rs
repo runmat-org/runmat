@@ -83,7 +83,7 @@ pub(in crate::builtins::table) fn edit_variables(
     let names = table_variable_names_from_object(&table)?;
     let height = table_height(&table)?;
     let props = table_public_properties(&table)?;
-    let variables = table_variables(&table)?;
+    let variables = table_variables_ref(&table)?;
     let select =
         |selector: &Value| parse_variable_selector_for_object(Some(selector), &table, &names);
     let selected = if edit == VariableEdit::Add {
@@ -176,11 +176,12 @@ pub(in crate::builtins::table) fn edit_variables(
             }
         }
     }
-    let mut columns = runmat_value::UnboundedStructValueBuilder::with_capacity(order.len());
+    let mut fields = Vec::with_capacity(order.len());
     let mut added = 0;
     for (name, index) in &order {
         let value = if let Some(i) = index {
             variables
+                .ok_or_else(|| invalid_variable("missing variable storage"))?
                 .fields
                 .get(&names[*i])
                 .ok_or_else(|| invalid_variable("missing variable storage"))?
@@ -189,8 +190,12 @@ pub(in crate::builtins::table) fn edit_variables(
             added += 1;
             v
         };
-        columns.insert(name.clone(), value.clone());
+        fields.push((name.as_str(), value));
     }
+    let columns = crate::execution::structure::construct_struct_from_fields_in_optional_context(
+        runtime,
+        fields.iter().copied(),
+    )?;
     let metadata = |field| -> BuiltinResult<_> {
         let original = props.fields.get(field).and_then(TextList::read);
         let texts = order
@@ -215,7 +220,7 @@ pub(in crate::builtins::table) fn edit_variables(
         ],
     )?;
     let mut updates = vec![
-        (TABLE_VARIABLES_FIELD, Value::Struct(columns.finish())),
+        (TABLE_VARIABLES_FIELD, columns.value().clone()),
         (TABLE_PROPERTIES_FIELD, Value::Struct(props.clone())),
         (PROPERTIES_MEMBER, Value::Struct(props)),
     ];
