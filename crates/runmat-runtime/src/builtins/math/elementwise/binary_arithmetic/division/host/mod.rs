@@ -16,8 +16,15 @@ pub(super) fn execute(context: DivisionContext, lhs: Value, rhs: Value) -> Built
         return Ok(result);
     }
     if let Some(result) =
-        try_integer_binary(&lhs, &rhs, IntegerBinaryOp::Divide, context.identity.name)
-            .map_err(|detail| context.internal_error(detail))?
+        try_integer_binary(&lhs, &rhs, IntegerBinaryOp::Divide, context.identity.name).map_err(
+            |error| {
+                crate::builtins::math::elementwise::integer_arithmetic::integer_failure(
+                    &lhs,
+                    &rhs,
+                    context.internal_error(error),
+                )
+            },
+        )?
     {
         return Ok(result);
     }
@@ -126,12 +133,15 @@ fn classify_operand(context: DivisionContext, value: Value) -> BuiltinResult<Div
         )),
         Value::ComplexTensor(ct) => Ok(DivisionOperand::Complex(ct)),
         Value::GpuTensor(_) => Err(context.error(context.internal)),
-        other => Err(context.error_with_detail(
-            context.invalid_input,
-            format!(
-                "unsupported operand type {}; expected numeric or logical data",
-                crate::value_text!(other)
+        other => Err(crate::runtime_error::matlab_error(
+            context.error_with_detail(
+                context.invalid_input,
+                format!(
+                    "unsupported operand type {}; expected numeric or logical data",
+                    crate::value_text!(other)
+                ),
             ),
+            "UndefinedFunction",
         )),
     }
 }

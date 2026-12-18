@@ -77,6 +77,7 @@ pub struct CoreTestExecutor<'a> {
     class_callbacks: Option<RetainedDiagnosticCallbacks>,
     class_scope: Option<FixtureScopeKey>,
     local_artifacts: Option<LocalTestArtifacts>,
+    pub(super) stop_on_failure: bool,
     record_passing: bool,
     shared_fixture_receivers: Rc<[RootedValue]>,
     selected_class: Option<Box<RetainedTestClassExecution>>,
@@ -103,6 +104,7 @@ impl<'a> CoreTestExecutor<'a> {
             class_callbacks: None,
             class_scope: None,
             local_artifacts: None,
+            stop_on_failure: false,
             record_passing: false,
             shared_fixture_receivers: Rc::default(),
             selected_class: None,
@@ -357,6 +359,9 @@ impl<'a> CoreTestExecutor<'a> {
             self.limits,
         );
         let handle = guard.handle();
+        if self.stop_on_failure {
+            handle.enable_failure_stops();
+        }
         if self.record_passing {
             handle.enable_passing_diagnostics();
         }
@@ -761,9 +766,7 @@ fn run_error_failure(error: RunError) -> ExecutionFailure {
 fn classify_run_failure(error: &RunError) -> ExecutionFault {
     match error {
         RunError::Runtime(error)
-            if error
-                .identifier()
-                .is_some_and(|id| id.contains("Cancelled") || id.contains("Interrupt")) =>
+            if runmat_runtime::runtime_error::error_has_control_cancellation_origin(error) =>
         {
             ExecutionFault::Cancelled(error.to_string())
         }

@@ -426,6 +426,17 @@ pub mod standard {
         StaticClassIdentity::new("matlab.metadata.DynamicProperty");
     pub const UNIT_TEST_CASE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.TestCase");
+    pub const MOCK_TEST_CASE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.mock.TestCase");
+    pub const PERF_TEST_CASE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.perftest.TestCase");
+    pub const TEST_CASE_BASES: [StaticClassIdentity; 3] =
+        [UNIT_TEST_CASE, MOCK_TEST_CASE, PERF_TEST_CASE];
+    pub fn is_test_case_base(name: &str) -> bool {
+        TEST_CASE_BASES
+            .iter()
+            .any(|base| base.display_name() == name)
+    }
     pub const UNIT_TEST_VERBOSITY: StaticClassIdentity =
         StaticClassIdentity::new("matlab.automation.Verbosity");
     pub const UNIT_TEST_VERBOSITY_MEMBERS: [&str; 5] =
@@ -530,6 +541,10 @@ pub mod standard {
     /// The mixin of custom layers that receive formatted dlarray inputs.
     pub const NNET_FORMATTABLE: StaticClassIdentity =
         StaticClassIdentity::new("nnet.layer.Formattable");
+    pub const UNIT_TEST_STOP_PLUGIN: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.plugins.StopOnFailuresPlugin");
+    pub const UNIT_TEST_TAP_PLUGIN: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.plugins.TAPPlugin");
     pub const UNIT_TEST_XML_PLUGIN: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.XMLPlugin");
     pub const UNIT_TEST_RECORDING_PLUGIN: StaticClassIdentity =
@@ -538,6 +553,14 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.plugins.CodeCoveragePlugin");
     pub const UNIT_TEST_IS_EQUAL_TO: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.constraints.IsEqualTo");
+    pub const UNIT_TEST_IS_FINITE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.constraints.IsFinite");
+    pub const UNIT_TEST_IS_OF_CLASS: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.constraints.IsOfClass");
+    pub const UNIT_TEST_HAS_FIELD: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.constraints.HasField");
+    pub const UNIT_TEST_EVENTUALLY: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.constraints.Eventually");
     pub const UNIT_TEST_IS_TRUE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.constraints.IsTrue");
     pub const UNIT_TEST_IS_FALSE: StaticClassIdentity =

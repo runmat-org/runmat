@@ -39,10 +39,17 @@ pub fn ensure_testing_classes() {
             &["Name"],
         );
         register_plain_class(
-            "matlab.unittest.fixtures.TemporaryFolderFixture",
+            "matlab.unittest.fixtures.SuppressedWarningsFixture",
             Some("matlab.unittest.fixtures.Fixture"),
-            &["Folder"],
+            &["Warnings"],
         );
+        for name in [
+            "matlab.unittest.fixtures.TemporaryFolderFixture",
+            "matlab.unittest.fixtures.WorkingFolderFixture",
+            "matlab.unittest.fixtures.CurrentFolderFixture",
+        ] {
+            register_plain_class(name, Some("matlab.unittest.fixtures.Fixture"), &["Folder"]);
+        }
         register_plain_class(
             "matlab.unittest.fixtures.PathFixture",
             Some("matlab.unittest.fixtures.Fixture"),
@@ -85,10 +92,40 @@ pub fn ensure_testing_classes() {
                 &[],
             );
         }
+        register_plain_class(
+            runmat_types::standard::UNIT_TEST_IS_FINITE.display_name(),
+            Some(runmat_types::standard::UNIT_TEST_CONSTRAINT.display_name()),
+            &[],
+        );
+        register_plain_class(
+            runmat_types::standard::UNIT_TEST_IS_OF_CLASS.display_name(),
+            Some(runmat_types::standard::UNIT_TEST_CONSTRAINT.display_name()),
+            &["Class"],
+        );
+        register_plain_class(
+            runmat_types::standard::UNIT_TEST_HAS_FIELD.display_name(),
+            Some(runmat_types::standard::UNIT_TEST_CONSTRAINT.display_name()),
+            &["Field"],
+        );
+        register_plain_class(
+            runmat_types::standard::UNIT_TEST_EVENTUALLY.display_name(),
+            Some(runmat_types::standard::UNIT_TEST_CONSTRAINT.display_name()),
+            &["Timeout", "FinalReturnValue"],
+        );
         register_selectors();
         register_plain_class(
             "matlab.unittest.plugins.TestRunnerPlugin",
             Some("handle"),
+            &[],
+        );
+        register_plain_class(
+            runmat_types::standard::UNIT_TEST_STOP_PLUGIN.display_name(),
+            Some(runmat_types::standard::UNIT_TEST_RUNNER_PLUGIN.display_name()),
+            &[],
+        );
+        register_plain_class(
+            runmat_types::standard::UNIT_TEST_TAP_PLUGIN.display_name(),
+            Some(runmat_types::standard::UNIT_TEST_RUNNER_PLUGIN.display_name()),
             &[],
         );
         register_plain_class(
@@ -104,7 +141,7 @@ pub fn ensure_testing_classes() {
         register_plain_class(
             "matlab.unittest.plugins.CodeCoveragePlugin",
             Some("matlab.unittest.plugins.TestRunnerPlugin"),
-            &["Folders", "IncludingSubfolders"],
+            &["Folders", "Files", "IncludingSubfolders"],
         );
         for class in [
             super::suite_plugin_data::WORKER_DATA,
@@ -260,7 +297,17 @@ fn register_test_records() {
     );
 }
 
-pub(crate) fn selected_test_case_class() -> RuntimeClass {
+pub(crate) fn selected_test_case_class(base: runmat_types::StaticClassIdentity) -> RuntimeClass {
+    if base != TEST_CASE_CLASS {
+        return RuntimeClass {
+            display: None,
+            events: Default::default(),
+            name: base.into(),
+            parent: Some(TEST_CASE_CLASS.into()),
+            properties: HashMap::new(),
+            methods: HashMap::new(),
+        };
+    }
     let methods = qualification_methods()
         .chain([
             "addTeardown",
@@ -297,7 +344,9 @@ pub(crate) fn selected_test_case_class() -> RuntimeClass {
 }
 
 fn register_test_case() {
-    crate::class_registry::register_builtin_class(TEST_CASE_CLASS, selected_test_case_class());
+    for base in runmat_types::standard::TEST_CASE_BASES {
+        crate::class_registry::register_builtin_class(base, selected_test_case_class(base));
+    }
     crate::class_registry::register_class(RuntimeClass {
         display: None,
         events: Default::default(),
@@ -314,7 +363,21 @@ fn qualification_methods() -> impl Iterator<Item = &'static str> {
         "verifyNotEqual",
         "verifyTrue",
         "verifyFalse",
+        "assumeFail",
         "verifyFail",
+        "verifySize",
+        "verifyClass",
+        "verifyError",
+        "verifyWarning",
+        "verifyNumElements",
+        "verifyLength",
+        "verifyInstanceOf",
+        "verifySubstring",
+        "verifyMatches",
+        "verifyGreaterThanOrEqual",
+        "verifyLessThanOrEqual",
+        "verifyWarningFree",
+        "verifyReturnsTrue",
         "verifyGreaterThan",
         "verifyLessThan",
         "verifyEmpty",

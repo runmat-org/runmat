@@ -71,7 +71,7 @@ fn linked_invocation_frame_does_not_mutate_its_parent() {
     ));
     let first = runtime.clone().with_debug_frame(DebugFrame {
         function: "first".into(),
-        source_id: None,
+        source_id: Some(SourceId(7)),
         span: None,
     });
     let second = runtime.clone().with_debug_frame(DebugFrame {
@@ -82,6 +82,17 @@ fn linked_invocation_frame_does_not_mutate_its_parent() {
     {
         let _selected = first.enter();
         assert_eq!(current_function_name().as_deref(), Some("first"));
+        let active = instruction_scope(
+            &first,
+            Some((SourceId(7), runmat_types::Span { start: 8, end: 13 })),
+        );
+        assert_eq!(
+            first.debug_projection().borrow().frames()[0].span,
+            Some((8, 13))
+        );
+        assert_eq!(second.debug_projection().borrow().frames()[0].span, None);
+        drop(active);
+        assert_eq!(first.debug_projection().borrow().frames()[0].span, None);
     }
     {
         let _selected = second.enter();

@@ -37,6 +37,12 @@ pub(super) enum CommentStyle {
 pub(super) fn parse_args(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<(Option<usize>, TextscanOptions)> {
+    parse_controls(args, false)
+}
+pub(super) fn parse_controls(
+    args: crate::call::FunctionArgumentView<'_>,
+    legacy: bool,
+) -> BuiltinResult<(Option<usize>, TextscanOptions)> {
     let mut idx = 0usize;
     let repeat = if let Some(value) = args.first() {
         if is_numeric_scalar(value) {
@@ -58,7 +64,17 @@ pub(super) fn parse_args(
     while idx < args.len() {
         let name = string_scalar(&args[idx], "option name")?;
         let value = &args[idx + 1];
-        apply_option(&mut options, &name, value)?;
+        if legacy && name.eq_ignore_ascii_case("bufsize") {
+            // The input is already buffered. Validate the caller's buffer hint.
+            if nonnegative_usize(value, "bufsize")? == 0 {
+                return Err(textscan_error_with(
+                    &TEXTSCAN_ERROR_ARGUMENT,
+                    "Buffer size must be positive",
+                ));
+            }
+        } else {
+            apply_option(&mut options, &name, value)?;
+        }
         idx += 2;
     }
     Ok((repeat, options))

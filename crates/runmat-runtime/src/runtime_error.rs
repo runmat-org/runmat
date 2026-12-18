@@ -73,7 +73,102 @@ fn semantic_identifier(identifier: &str) -> String {
         .map_or(identifier, |(_, suffix)| suffix);
     let namespace =
         crate::context::legacy::error_namespace().unwrap_or_else(|| "RunMat".to_string());
-    format!("{namespace}:{suffix}")
+    qualified_identifier(&namespace, suffix, None)
+}
+
+fn qualified_identifier(namespace: &str, suffix: &str, builtin: Option<&str>) -> String {
+    if namespace != "MATLAB" {
+        return format!("{namespace}:{suffix}");
+    }
+    let suffix = match (builtin, suffix) {
+        (Some("narginchk"), "NotEnoughInputs") => "narginchk:notEnoughInputs",
+        (Some("narginchk"), "TooManyInputs") => "narginchk:tooManyInputs",
+        (Some("nargoutchk"), "NotEnoughOutputs") => "nargoutchk:notEnoughOutputs",
+        (Some("nargoutchk"), "TooManyOutputs") => "nargoutchk:tooManyOutputs",
+        (_, "Java:Exception") => "Java:GenericException",
+        (_, "NotEnoughInputs") => "minrhs",
+        (_, "IndexOutOfBounds" | "UnsupportedIndexType" | "CellIndexOutOfBounds") => "badsubscript",
+        (_, "CellIndexingOnNonCell" | "cell2mat:InvalidInput") => "cellRefFromNonCell",
+        (_, "cell2mat:InvalidContents") => "cell2mat:MixedDataTypes",
+        (_, "containers.Map:MissingKey") => "Containers:Map:NoKey",
+        (_, "ArgumentValidationSize") => "validation:IncompatibleSize",
+        (_, "MatrixConstruction:Shape") => "catenate:dimensionMismatch",
+        (_, other) => match other.split_once(':') {
+            Some((validator, "ValidationFailed")) if validator.starts_with("mustBe") => {
+                return format!("MATLAB:validators:{validator}")
+            }
+            Some((
+                "plus" | "minus" | "times" | "rdivide" | "ldivide" | "power" | "eq" | "ne" | "gt"
+                | "lt" | "ge" | "le",
+                "SizeMismatch",
+            )) => "sizeDimensionsMustMatch",
+            _ => other,
+        },
+    };
+    format!("MATLAB:{suffix}")
+}
+
+/// Select a more specific MATLAB identifier where several failures share
+/// one default descriptor. Keep the diagnostic source and context intact.
+pub(crate) fn matlab_error(mut error: RuntimeError, suffix: &'static str) -> RuntimeError {
+    if crate::context::legacy::error_namespace().as_deref() == Some("MATLAB") {
+        error.identifier = Some(format!("MATLAB:{suffix}"));
+    }
+    error
+}
+
+/// Use the same identifier at a catch boundary and at the session boundary.
+/// Explicitly thrown identifiers belong to the caller, even with a RunMat prefix.
+pub fn published_identifier(error: &RuntimeError, namespace: &str) -> Option<String> {
+    let identifier = error.identifier()?;
+    if matches!(
+        error.context.builtin.as_deref(),
+        Some("error" | "throw" | "rethrow")
+    ) {
+        return Some(identifier.to_owned());
+    }
+    let Some(suffix) = identifier.strip_prefix("RunMat:") else {
+        return Some(identifier.to_owned());
+    };
+    if namespace == "MATLAB"
+        && matches!(
+            error.context.builtin.as_deref(),
+            Some("webread" | "webwrite" | "websave")
+        )
+    {
+        use crate::http::{TransportError, TransportErrorKind};
+        use std::error::Error;
+        let mut chain = std::iter::successors(error.source(), |cause| (*cause).source());
+        if let Some(transport) = chain.find_map(|cause| cause.downcast_ref::<TransportError>()) {
+            match transport.kind {
+                TransportErrorKind::Status(code) => {
+                    return Some(format!("MATLAB:webservices:HTTP{code}StatusCodeError"))
+                }
+                TransportErrorKind::Timeout => return Some("MATLAB:webservices:Timeout".into()),
+                TransportErrorKind::Connect => {
+                    let refused = chain.any(|cause| {
+                        cause
+                            .downcast_ref::<std::io::Error>()
+                            .is_some_and(|io| io.kind() == std::io::ErrorKind::ConnectionRefused)
+                    });
+                    return Some(
+                        if refused {
+                            "MATLAB:webservices:ConnectionRefused"
+                        } else {
+                            "MATLAB:webservices:ConnectionFailed"
+                        }
+                        .into(),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+    Some(qualified_identifier(
+        namespace,
+        suffix,
+        error.context.builtin.as_deref(),
+    ))
 }
 
 /// Preserve an owned operational cause under a language-semantic diagnostic.
@@ -98,7 +193,10 @@ pub fn exception_from_error(error: impl Into<RuntimeErrorOwner>) -> runmat_value
     let original = error.into();
     let error = original.as_ref();
     let (identifier, message) = if let Some(identifier) = error.identifier() {
-        (identifier.to_string(), error.message().to_string())
+        let identifier = crate::context::legacy::error_namespace()
+            .and_then(|ns| published_identifier(error, &ns))
+            .unwrap_or_else(|| identifier.to_owned());
+        (identifier, error.message().to_string())
     } else if let Some(index) = error.message().rfind(": ") {
         let (identifier, detail) = error.message().split_at(index);
         (
@@ -124,6 +222,12 @@ pub fn exception_from_error(error: impl Into<RuntimeErrorOwner>) -> runmat_value
     } else {
         error.context.call_stack.clone()
     };
+    if let Some(runtime) = crate::context::legacy::active() {
+        runtime
+            .state()
+            .last_error
+            .replace((message.clone(), identifier.clone()));
+    }
     runmat_value::MException::from_runtime_error(identifier, message, stack, original)
 }
 
@@ -147,6 +251,9 @@ pub fn record_selected_exception_frame(
             Ok(HostAllocationPolicy::Unbounded)
         )
     {
+        return;
+    }
+    if error.take_omitted_throw_frame() {
         return;
     }
     let context = &mut error.context;
@@ -270,6 +377,19 @@ pub fn replay_error_with_source(
         .build()
 }
 
+pub fn control_cancellation_error(identifier: &str, message: &str) -> RuntimeError {
+    let mut error = semantic_error_with_source(
+        identifier,
+        message,
+        crate::execution::ExecutionServiceError::Cancelled,
+    );
+    // Only the actual execution-control producer establishes this origin.
+    // A language failure retaining the same source must not be reclassified.
+    error.failure_origin = RuntimeFailureOrigin::ExecutionControlCancellation;
+    error.gpu_gather_retry = GpuGatherRetry::Never;
+    error
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,6 +401,21 @@ mod tests {
     #[test]
     fn semantic_errors_use_the_active_session_namespace() {
         let context = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        let bounds = build_runtime_error("outside")
+            .with_identifier("RunMat:IndexOutOfBounds")
+            .build();
+        assert_eq!(
+            published_identifier(&bounds, "MATLAB").as_deref(),
+            Some("MATLAB:badsubscript")
+        );
+        let authored = build_runtime_error("caller")
+            .with_builtin("error")
+            .with_identifier("RunMat:IndexOutOfBounds")
+            .build();
+        assert_eq!(
+            published_identifier(&authored, "MATLAB").as_deref(),
+            authored.identifier()
+        );
         context.set_error_namespace("Acme");
         let _scope = RuntimeContextGuard::enter(context);
 
@@ -372,11 +507,15 @@ mod tests {
 
         let context = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
         context.set_error_namespace("Acme");
-        let _scope = RuntimeContextGuard::enter(context);
+        let _scope = RuntimeContextGuard::enter(context.clone());
         let legacy = crate::build_runtime_error("legacy detail").build();
         let exception = exception_from_error(legacy);
         assert_eq!(exception.identifier, "Acme:error");
         assert_eq!(exception.message, "legacy detail");
+        assert_eq!(
+            *context.state().last_error.borrow(),
+            ("legacy detail".to_string(), "Acme:error".to_string())
+        );
     }
 
     #[test]

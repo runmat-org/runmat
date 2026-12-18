@@ -550,6 +550,8 @@ pub fn has_intrinsic_implicit_constructor(name: &ClassIdentity) -> bool {
         standard::METADATA_PROPERTY,
         standard::METADATA_DYNAMIC_PROPERTY,
         standard::UNIT_TEST_CASE,
+        standard::MOCK_TEST_CASE,
+        standard::PERF_TEST_CASE,
         standard::UNIT_TEST_RUNNER_PLUGIN,
         standard::UNIT_TEST_PARALLELIZABLE,
         standard::IO_DATASTORE,

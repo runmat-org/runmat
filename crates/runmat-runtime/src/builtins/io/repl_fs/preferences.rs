@@ -3,9 +3,10 @@
 mod controls;
 pub(crate) mod getpref;
 pub(crate) mod ispref;
+pub(crate) mod prefdir;
 mod preparation;
-mod service;
 pub(crate) mod secrets;
+mod service;
 pub(crate) mod setpref;
 pub(crate) mod settings;
 

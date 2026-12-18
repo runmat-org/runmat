@@ -116,7 +116,7 @@ pub const MAT2STR_INTEGER_PRECISION_EXTENSION: BuiltinExtensionDescriptor =
 pub const MAT2STR_TEXT_INPUT_EXTENSION: BuiltinExtensionDescriptor = BuiltinExtensionDescriptor {
     id: "mat2str-text-input",
     mode: BuiltinExtensionMode::RunMatOnly,
-    description: "mat2str input outside the documented numeric and logical matrix domain is a RunMat extension",
+    description: "mat2str character arrays and nonscalar string arrays require RunMat extensions",
     error_identifier: Some("RunMat:compatibility:Mat2strTextInputExtension"),
 };
 pub const MAT2STR_EXTENSIONS: [BuiltinExtensionDescriptor; 2] = [

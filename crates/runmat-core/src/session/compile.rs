@@ -2600,16 +2600,10 @@ impl RunMatSession {
     }
 
     pub(crate) fn normalize_error_namespace(&self, error: &mut RuntimeError) {
-        let Some(identifier) = error.identifier.clone() else {
-            return;
-        };
-        // Only the runtime's own namespace is renamed to the session's. A
-        // caller's identifier (`error('pkg:id', ...)`) is part of the
-        // exception's contract and is published unchanged.
-        let Some(suffix) = identifier.strip_prefix("RunMat:") else {
-            return;
-        };
-        error.identifier = Some(format!("{}:{suffix}", self.error_namespace));
+        if self.error_namespace != "RunMat" {
+            error.identifier =
+                runmat_runtime::runtime_error::published_identifier(error, &self.error_namespace);
+        }
     }
 
     /// Compile the input and produce a fusion plan snapshot without executing.

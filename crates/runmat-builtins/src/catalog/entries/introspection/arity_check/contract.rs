@@ -84,13 +84,13 @@ pub const NARGINCHK_ERROR_NOT_ENOUGH_INPUTS: BuiltinErrorDescriptor = BuiltinErr
     code: "RM.NARGINCHK.NOT_ENOUGH_INPUTS",
     identifier: Some("RunMat:NotEnoughInputs"),
     when: "The current function was called with fewer inputs than the lower bound.",
-    message: "narginchk: not enough input arguments",
+    message: "Not enough input arguments.",
 };
 pub const NARGINCHK_ERROR_TOO_MANY_INPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.NARGINCHK.TOO_MANY_INPUTS",
     identifier: Some("RunMat:TooManyInputs"),
     when: "The current function was called with more inputs than the upper bound.",
-    message: "narginchk: too many input arguments",
+    message: "Too many input arguments.",
 };
 pub const NARGINCHK_ERROR_ARGUMENT_INVALID: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.NARGINCHK.ARGUMENT_INVALID",
@@ -135,13 +135,13 @@ pub const NARGOUTCHK_ERROR_NOT_ENOUGH_OUTPUTS: BuiltinErrorDescriptor = BuiltinE
     code: "RM.NARGOUTCHK.NOT_ENOUGH_OUTPUTS",
     identifier: Some("RunMat:NotEnoughOutputs"),
     when: "The current function was called with fewer requested outputs than the lower bound.",
-    message: "nargoutchk: not enough output arguments",
+    message: "Not enough output arguments.",
 };
 pub const NARGOUTCHK_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.NARGOUTCHK.TOO_MANY_OUTPUTS",
     identifier: Some("RunMat:TooManyOutputs"),
     when: "The current function exceeds maxArgs or the caller requests more results than the selected form returns.",
-    message: "nargoutchk: too many output arguments",
+    message: "Too many output arguments.",
 };
 pub const NARGOUTCHK_ERROR_ARGUMENT_INVALID: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.NARGOUTCHK.ARGUMENT_INVALID",

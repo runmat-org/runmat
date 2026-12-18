@@ -13,9 +13,8 @@ fn object(class: StaticClassIdentity, properties: BTreeMap<String, ValueFact>) -
             runtime_class: Some(class.owned()),
             properties,
             properties_complete: true,
-            // The current runtime stores these as ObjectInstance values. A
-            // class registration alone does not establish handle semantics.
-            handle_semantics: None,
+            handle_semantics: (class == runmat_types::standard::UNIT_TEST_EVENTUALLY)
+                .then_some(true),
         }),
         ShapeFact::Scalar,
         StorageFact::Opaque,
@@ -56,7 +55,7 @@ fn boolean_constraint(
     } else {
         vec![argument_error(
             "RM-TESTING-BOOLEAN-CONSTRAINT-ARITY",
-            "IsTrue and IsFalse accept no inputs",
+            "This constraint accepts no inputs",
             0,
         )]
     };
@@ -69,4 +68,61 @@ pub(super) fn is_true(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Cal
 
 pub(super) fn is_false(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     boolean_constraint(request, entry, runmat_types::standard::UNIT_TEST_IS_FALSE)
+}
+
+pub(super) fn is_finite(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    boolean_constraint(request, entry, runmat_types::standard::UNIT_TEST_IS_FINITE)
+}
+
+fn named(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+    class: StaticClassIdentity,
+    field: &str,
+) -> CallInference {
+    let arity = if class == runmat_types::standard::UNIT_TEST_EVENTUALLY {
+        matches!(request.arguments.len(), 1 | 3)
+    } else {
+        request.arguments.len() == 1
+    };
+    let diagnostics = if arity {
+        Vec::new()
+    } else {
+        vec![argument_error(
+            "RM-TESTING-CONSTRAINT-ARITY",
+            "Expected a constraint argument and any complete option pairs",
+            0,
+        )]
+    };
+    let unknown = || ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue);
+    let mut properties = BTreeMap::from([(field.into(), unknown())]);
+    if class == runmat_types::standard::UNIT_TEST_EVENTUALLY {
+        properties.insert("FinalReturnValue".into(), unknown());
+    }
+    finish_fixed(entry, request, object(class, properties), diagnostics)
+}
+
+pub(super) fn is_of_class(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    named(
+        request,
+        entry,
+        runmat_types::standard::UNIT_TEST_IS_OF_CLASS,
+        "Class",
+    )
+}
+pub(super) fn has_field(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    named(
+        request,
+        entry,
+        runmat_types::standard::UNIT_TEST_HAS_FIELD,
+        "Field",
+    )
+}
+pub(super) fn eventually(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    named(
+        request,
+        entry,
+        runmat_types::standard::UNIT_TEST_EVENTUALLY,
+        "Timeout",
+    )
 }

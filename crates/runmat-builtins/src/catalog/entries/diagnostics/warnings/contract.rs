@@ -280,3 +280,75 @@ pub const WARNING_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &WARNING_ERRORS,
 };
+
+const LASTWARN_FIELDS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "message",
+        description: "Warning message.",
+        ..WARNING_INPUTS_MESSAGE[0]
+    },
+    BuiltinParamDescriptor {
+        name: "identifier",
+        description: "Warning identifier.",
+        ..WARNING_INPUTS_MESSAGE[0]
+    },
+];
+
+pub(super) const LASTWARN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "[msg,id] = lastwarn()",
+            inputs: &[],
+            outputs: LASTWARN_FIELDS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[msg,id] = lastwarn(message)",
+            inputs: &WARNING_INPUTS_MESSAGE,
+            outputs: LASTWARN_FIELDS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[msg,id] = lastwarn(message,identifier)",
+            inputs: LASTWARN_FIELDS,
+            outputs: LASTWARN_FIELDS,
+        },
+    ],
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    errors: &[WARNING_ERROR_INVALID_INPUT],
+    ..WARNING_DESCRIPTOR
+};
+
+const LASTERR_FIELDS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "message",
+        description: "Error message.",
+        ..WARNING_INPUTS_MESSAGE[0]
+    },
+    BuiltinParamDescriptor {
+        name: "identifier",
+        description: "Error identifier.",
+        ..WARNING_INPUTS_MESSAGE[0]
+    },
+];
+
+pub(super) const LASTERR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "[msg,id] = lasterr()",
+            inputs: &[],
+            outputs: LASTERR_FIELDS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[msg,id] = lasterr(message)",
+            inputs: &WARNING_INPUTS_MESSAGE,
+            outputs: LASTERR_FIELDS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[msg,id] = lasterr(message,identifier)",
+            inputs: LASTERR_FIELDS,
+            outputs: LASTERR_FIELDS,
+        },
+    ],
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    errors: &[WARNING_ERROR_INVALID_INPUT],
+    ..WARNING_DESCRIPTOR
+};

@@ -34,13 +34,7 @@ pub(super) async fn resolve(
         // has no candidate, keep the original statement and its diagnostics.
         return Ok(None);
     };
-    let function = match parse_with_options(&source.text, options)
-        .ok()
-        .and_then(|program| program.body.into_iter().next())
-    {
-        Some(Stmt::Function { name, .. }) => Some(name),
-        _ => None,
-    };
+    let function = primary_function(&source.text, options);
     Ok(Some(NamedSource {
         input: SourceInput::CapturedPath(CapturedPathSource::new(
             source.display_name,
@@ -51,11 +45,25 @@ pub(super) async fn resolve(
     }))
 }
 
+pub(super) fn primary_function(text: &str, options: ParserOptions) -> Option<String> {
+    if !text.contains("function") {
+        return None;
+    }
+    match parse_with_options(text, options)
+        .ok()
+        .and_then(|program| program.body.into_iter().next())
+    {
+        Some(Stmt::Function { name, .. }) => Some(name),
+        _ => None,
+    }
+}
+
 impl RunMatSession {
     pub(super) async fn run_batch_function(
         &mut self,
         source: &str,
         function: String,
+        arguments: Vec<String>,
     ) -> Result<runmat_runtime::execution::RootedResult<ExecutionOutcome>, RunError> {
         self.runtime_context = self.runtime_context.clone().with_fresh_plot_receipts();
         self.configure_runtime_context();
@@ -89,7 +97,17 @@ impl RunMatSession {
                 let error = match self
                     .invoke_executable(
                         &unit,
-                        crate::ProcedureInvocation::function(function, Vec::new()),
+                        crate::ProcedureInvocation::function(
+                            function,
+                            arguments
+                                .iter()
+                                .map(|arg| {
+                                    runmat_value::Value::CharArray(
+                                        runmat_value::CharArray::new_row(arg),
+                                    )
+                                })
+                                .collect(),
+                        ),
                         &control,
                     )
                     .await

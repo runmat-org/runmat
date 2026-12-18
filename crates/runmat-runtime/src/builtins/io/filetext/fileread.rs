@@ -86,6 +86,12 @@ async fn fileread_builtin(
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
     let encoding = parse_encoding_args(rest.view())?;
+    read_decoded(path, encoding).await
+}
+pub(in crate::builtins::io) async fn read_default(path: Value) -> BuiltinResult<Value> {
+    read_decoded(path, FileEncoding::Auto).await
+}
+async fn read_decoded(path: Value, encoding: FileEncoding) -> BuiltinResult<Value> {
     let resolved = resolve_path(&path)?;
     let bytes = read_all(&resolved).await?;
     let chars = decode_bytes(bytes, encoding)?;

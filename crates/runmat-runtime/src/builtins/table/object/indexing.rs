@@ -19,11 +19,12 @@ pub(in crate::builtins::table) fn table_member_get(
         }
     }
     let variables = table_variables(object)?;
-    variables
-        .fields
-        .get(&name)
-        .cloned()
-        .ok_or_else(|| invalid_variable(format!("table: unrecognized variable '{name}'")))
+    variables.fields.get(&name).cloned().ok_or_else(|| {
+        crate::runtime_error::matlab_error(
+            invalid_variable(format!("table: unrecognized variable '{name}'")),
+            "table:UnrecognizedVarName",
+        )
+    })
 }
 
 pub(in crate::builtins::table) fn table_member_set(

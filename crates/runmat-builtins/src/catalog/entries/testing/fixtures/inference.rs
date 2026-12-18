@@ -143,12 +143,31 @@ pub(super) fn temporary_folder_fixture(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
 ) -> CallInference {
-    let diagnostics = if request.arguments.is_empty() {
+    folder_fixture(request, entry, TEMP_CLASS, 0)
+}
+
+pub(super) fn working_folder_fixture(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    folder_fixture(
+        request,
+        entry,
+        StaticClassIdentity::new("matlab.unittest.fixtures.WorkingFolderFixture"),
+        0,
+    )
+}
+
+pub(super) fn suppressed_warnings_fixture(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = if request.arguments.len() == 1 {
         Vec::new()
     } else {
         vec![argument_error(
-            "RM-TESTING-TEMP-FIXTURE-ARITY",
-            "TemporaryFolderFixture currently accepts no options",
+            "RM-TESTING-WARNINGS-FIXTURE-ARITY",
+            "SuppressedWarningsFixture requires one list of warning identifiers",
             0,
         )]
     };
@@ -156,7 +175,52 @@ pub(super) fn temporary_folder_fixture(
         entry,
         request,
         fixture(
-            TEMP_CLASS,
+            StaticClassIdentity::new("matlab.unittest.fixtures.SuppressedWarningsFixture"),
+            [(
+                "Warnings",
+                ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+            )],
+        ),
+        diagnostics,
+    )
+}
+
+pub(super) fn current_folder_fixture(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    folder_fixture(
+        request,
+        entry,
+        StaticClassIdentity::new("matlab.unittest.fixtures.CurrentFolderFixture"),
+        1,
+    )
+}
+
+fn folder_fixture(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+    class: StaticClassIdentity,
+    arity: usize,
+) -> CallInference {
+    let diagnostics = if request.arguments.len() == arity {
+        Vec::new()
+    } else {
+        vec![argument_error(
+            "RM-TESTING-TEMP-FIXTURE-ARITY",
+            if arity == 1 {
+                "CurrentFolderFixture requires one folder"
+            } else {
+                "This folder fixture accepts no options"
+            },
+            0,
+        )]
+    };
+    finish_fixed(
+        entry,
+        request,
+        fixture(
+            class,
             [("Folder", ValueFact::scalar(ValueKindFact::String))],
         ),
         diagnostics,

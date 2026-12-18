@@ -30,10 +30,11 @@ async fn remove(segments: &mut Vec<PathEntry>, raw: &str) -> crate::BuiltinResul
         .await
         .map_err(|_| super::errors::detail(&runmat_builtins::RMPATH_ERROR_FOLDER_NOT_FOUND, raw))?;
     if metadata.is_dir() {
-        Err(super::errors::detail(
-            &runmat_builtins::RMPATH_ERROR_NOT_ON_PATH,
-            raw,
-        ))
+        crate::emit_command_warning(
+            "rmpath",
+            "MATLAB:rmpath:DirNotFound",
+            &format!("Folder not on search path: {raw}"),
+        )
     } else {
         Err(super::errors::detail(
             &runmat_builtins::RMPATH_ERROR_NOT_FOLDER,

@@ -1,6 +1,6 @@
 use crate::*;
 
-const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
+pub(super) const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
     implementation: &[
         BuiltinDocumentationLink { label: "Verification builtins", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/testing/qualifications/verify.rs") },
         BuiltinDocumentationLink { label: "Shared qualification predicates and recording", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/testing/qualifications/shared.rs") },
@@ -9,7 +9,7 @@ const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
     notes: &["No editable legacy JSON sidecar exists for these verification identities. The current comparison and diagnostic implementations cover a subset of MATLAB behavior; RunMat's direct TestCase constructor is used only in RunMat-compatible examples."],
 };
 
-const LIFECYCLE: BuiltinDocumentationSection = BuiltinDocumentationSection {
+pub(super) const LIFECYCLE: BuiltinDocumentationSection = BuiltinDocumentationSection {
     heading: "Verification lifecycle",
     paragraphs: &["In an active test, a failed verification records a diagnostic and returns an empty double matrix so that the test continues. Outside an active test, a failed verification returns `RunMat:Test:VerificationFailed`. Passing calls also return an empty double matrix. Optional diagnostics currently use only the first scalar text or Diagnostic object's `Message`."],
 };

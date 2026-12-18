@@ -4247,7 +4247,7 @@ impl PlotOverlay {
                     center + egui::vec2(-0.5 * size, base),
                 ],
                 if above { stops[4] } else { stops[0] },
-                Stroke::new(1.0, text_color),
+                Stroke::new(1.0_f32, text_color),
             ));
             bottom -= line;
         }

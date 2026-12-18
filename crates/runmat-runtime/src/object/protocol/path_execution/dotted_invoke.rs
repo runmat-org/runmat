@@ -147,9 +147,9 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                         ) || semantic_fallback.is_some())
                     {
                         if crate::object::protocol::selected_receiver_has_authority(&base)? {
-                            return Err(semantic_error(
-                                "UndefinedFunction",
-                                "selected class has no admitted method for this member",
+                            return Err(crate::object::dispatch::unavailable_method(
+                                &base,
+                                member.as_str(),
                             ));
                         }
                         // This is a structural decision, not an exception-driven retry: a

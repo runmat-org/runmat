@@ -289,8 +289,9 @@ impl JavaLane {
                     let _events = CallbackEventScope::install(&owner.events, events);
                     operation(&JavaLaneSession { owner })
                 };
-                let _ = reply.send(result);
+                // A woken caller may immediately retire this session.
                 drop(admitted);
+                let _ = reply.send(result);
             })))
             .map_err(|_| JavaInvocationError::Callback("Java session lane ended".into()))?;
         Ok(JavaLaneOperation {
@@ -321,8 +322,9 @@ impl JavaLane {
                 let _events = CallbackEventScope::install(&owner.events, events);
                 operation(&JavaLaneSession { owner })
             };
-            let _ = reply.send(result);
+            // A woken caller may immediately retire this session.
             drop(admitted);
+            let _ = reply.send(result);
         }))?;
         Ok(JavaLaneOperation {
             result: response,

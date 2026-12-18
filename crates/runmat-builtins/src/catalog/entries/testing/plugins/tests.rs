@@ -44,6 +44,10 @@ fn base_plugin_is_a_scalar_host_object_without_arguments() {
         [
             "matlab.unittest.plugins.TestRunnerPlugin",
             "matlab.unittest.plugins.CodeCoveragePlugin.forFolder",
+            "matlab.unittest.plugins.CodeCoveragePlugin.forFile",
+            "matlab.unittest.plugins.StopOnFailuresPlugin",
+            "matlab.unittest.plugins.TAPPlugin.producingOriginalFormat",
+            "matlab.unittest.plugins.TAPPlugin.producingVersion13",
             "matlab.unittest.plugins.XMLPlugin.producingJUnitFormat",
             "matlab.unittest.plugins.DiagnosticsRecordingPlugin",
         ]
@@ -62,7 +66,23 @@ fn base_plugin_is_a_scalar_host_object_without_arguments() {
 }
 
 #[test]
-fn folder_plugin_tracks_concrete_properties_and_option() {
+fn coverage_plugins_track_concrete_properties_and_options() {
+    let file = inference::code_coverage_for_file(
+        &call(
+            vec![ValueFact::scalar(ValueKindFact::String)],
+            vec![LiteralValue::String("source.m".into())],
+            1,
+        ),
+        &CODE_COVERAGE_FOR_FILE_CATALOG_ENTRY,
+    );
+    assert_plugin_class(
+        file.clone(),
+        runmat_types::standard::UNIT_TEST_CODE_COVERAGE_PLUGIN,
+    );
+    let ValueKindFact::Object(object) = &file.outputs[0].kind else {
+        panic!("expected file plugin")
+    };
+    assert!(object.properties.contains_key("Files") && !object.properties.contains_key("Folders"));
     let request = call(
         vec![
             ValueFact::scalar(ValueKindFact::String),

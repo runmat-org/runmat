@@ -58,6 +58,162 @@ fn is_false(
     constraint(runtime, runmat_types::standard::UNIT_TEST_IS_FALSE, None)
 }
 
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.constraints.IsFinite",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::constraints"
+)]
+fn is_finite(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    no_args("IsFinite", args)?;
+    constraint(
+        runtime.as_ref(),
+        runmat_types::standard::UNIT_TEST_IS_FINITE,
+        None,
+    )
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.constraints.IsOfClass",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::constraints"
+)]
+fn is_of_class(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    named_constraint(
+        runtime.as_ref(),
+        args,
+        runmat_types::standard::UNIT_TEST_IS_OF_CLASS,
+        "Class",
+    )
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.constraints.HasField",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::constraints"
+)]
+fn has_field(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    named_constraint(
+        runtime.as_ref(),
+        args,
+        runmat_types::standard::UNIT_TEST_HAS_FIELD,
+        "Field",
+    )
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.constraints.Eventually",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::constraints"
+)]
+fn eventually(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    use runmat_types::standard::{UNIT_TEST_CONSTRAINT, UNIT_TEST_EVENTUALLY};
+    let invalid = || {
+        crate::build_runtime_error("Eventually requires a constraint and an optional WithTimeoutOf value in nonnegative seconds").with_identifier("RunMat:Testing:InvalidConstraint").build()
+    };
+    crate::testing::ensure_testing_classes();
+    let expected = args.first().ok_or_else(invalid)?;
+    if !matches!(expected,Value::Object(obj) if crate::class_registry::is_class_or_subclass(obj.class_name(),&UNIT_TEST_CONSTRAINT.owned()))
+    {
+        return Err(invalid());
+    }
+    let seconds = match args.len() {
+        1 => 20.0,
+        3 if args
+            .get(1)
+            .and_then(crate::builtins::common::validation::value_text_scalar_string)
+            .is_some_and(|key| key.eq_ignore_ascii_case("WithTimeoutOf")) =>
+        {
+            let seconds = match args.get(2) {
+                Some(Value::Num(v)) => *v,
+                Some(Value::Int(v)) => v.to_f64(),
+                Some(Value::Tensor(t)) if t.len() == 1 => {
+                    t.numeric_value_at(0).ok_or_else(invalid)?.materialize_f64()
+                }
+                _ => return Err(invalid()),
+            };
+            std::time::Duration::try_from_secs_f64(seconds).map_err(|_| invalid())?;
+            seconds
+        }
+        _ => return Err(invalid()),
+    };
+    let timeout = Value::Num(seconds);
+    let empty =
+        Value::Tensor(runmat_value::Tensor::new(vec![], vec![0, 0]).map_err(|_| invalid())?);
+    let obj = crate::execution::object::construct_object_from_borrowed_fields(
+        runtime.as_ref(),
+        UNIT_TEST_EVENTUALLY.display_name(),
+        [
+            ("Constraint", expected),
+            ("Timeout", &timeout),
+            ("FinalReturnValue", &empty),
+        ]
+        .into_iter(),
+    )?;
+    let root = runmat_gc::gc_allocate_rooted(obj.value().clone()).map_err(|source| {
+        crate::build_runtime_error("Could not allocate Eventually")
+            .with_source(source)
+            .build()
+    })?;
+    crate::execution::RootedValue::in_optional_context(
+        Value::HandleObject(runmat_value::HandleRef {
+            class_name: UNIT_TEST_EVENTUALLY.into(),
+            target: root.handle(),
+            valid: true,
+        }),
+        runtime.as_ref(),
+    )
+}
+
+fn named_constraint(
+    runtime: Option<&crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+    class: runmat_types::StaticClassIdentity,
+    field: &str,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    let text = args
+        .first()
+        .filter(|_| args.len() == 1)
+        .and_then(|value| match value {
+            Value::ClassRef(reference)
+                if class == runmat_types::standard::UNIT_TEST_IS_OF_CLASS =>
+            {
+                Some(reference.as_identity().display_name().to_string())
+            }
+            _ => crate::builtins::common::validation::value_text_scalar_string(value),
+        })
+        .ok_or_else(|| {
+            crate::build_runtime_error(format!(
+                "{} requires one {field} name",
+                class.display_name()
+            ))
+            .with_identifier("RunMat:Testing:InvalidConstraint")
+            .build()
+        })?;
+    crate::testing::ensure_testing_classes();
+    let name = Value::CharArray(runmat_value::CharArray::new_row(&text));
+    crate::execution::object::construct_object_from_borrowed_fields(
+        runtime,
+        class.display_name(),
+        std::iter::once((field, &name)),
+    )
+}
+
 fn constraint(
     runtime: Option<&crate::context::RuntimeContext>,
     class_name: runmat_types::StaticClassIdentity,

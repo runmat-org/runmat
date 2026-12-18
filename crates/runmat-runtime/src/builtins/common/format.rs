@@ -1167,7 +1167,8 @@ async fn flatten_value(value: Value, output: &mut Vec<Value>, context: &str) -> 
             Err(data) => output.extend(data.iter().cloned().map(|text| Value::String(text.into()))),
         },
         Value::CharArray(ca) => {
-            if ca.rows == 1 {
+            // The empty character literal is 0-by-0 but still supplies one %s field.
+            if ca.rows == 1 || (ca.rows == 0 && ca.cols == 0) {
                 let text = decode_utf16_code_units(ca.data()).map_err(|error| {
                     format_utf16_error("character value is not valid UTF-16 text", error)
                 })?;

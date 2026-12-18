@@ -19,8 +19,12 @@ pub(super) fn evaluate(args: crate::call::BuiltinArguments) -> BuiltinResult<Val
         args.view(),
     )?;
     super::validate_resident_metadata(&args[0])?;
-    super::check_validator(
-        MUST_BE_SCALAR_OR_EMPTY_CATALOG_ENTRY.identity.name,
-        super::value_is_scalar_or_empty(&args[0]),
-    )
+    if super::value_is_scalar_or_empty(&args[0]) {
+        super::pass()
+    } else {
+        Err(super::errors::constraint_error(
+            MUST_BE_SCALAR_OR_EMPTY_CATALOG_ENTRY.identity.name,
+            "be scalar or empty.",
+        ))
+    }
 }

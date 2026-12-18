@@ -1,6 +1,6 @@
 use super::{LINK, PLACEMENT};
 use crate::catalog::inference::{argument_error, finish_fixed_outputs, known_invalid_text_scalar};
-use crate::diagnostic_identifier::is_qualified;
+use crate::diagnostic_identifier::is_exception_identifier;
 use crate::*;
 use runmat_types::{
     CallInference, CallRequest, EffectKind, ExceptionFact, InferenceDiagnostic, LiteralValue,
@@ -12,7 +12,7 @@ const ID: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::StringScalar,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "A qualified error identifier such as 'Project:InvalidInput'.",
+    description: "An empty identifier or a qualified name such as 'Project:InvalidInput'.",
 };
 const MESSAGE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "msg",
@@ -34,12 +34,18 @@ const EXCEPTION: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "A scalar MException.",
 };
 
+pub const MEXCEPTION_BAD_IDENTIFIER: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.MEXCEPTION.BAD_IDENTIFIER",
+    identifier: Some("MATLAB:MException:badIdentifier"),
+    when: "A nonempty exception identifier must be a qualified name.",
+    message: "Invalid exception identifier.",
+};
 pub const MEXCEPTION_CONSTRUCTOR_INPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.MEXCEPTION.CONSTRUCTOR_INPUT",
     identifier: Some("RunMat:MException:InvalidInput"),
     when:
         "The identifier, message, or a replacement does not meet the constructor's input contract.",
-    message: "MException requires a qualified identifier and a scalar text message",
+    message: "MException requires an empty or qualified identifier and a scalar text message",
 };
 pub const MEXCEPTION_CONSTRUCTOR_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.MEXCEPTION.CONSTRUCTOR_OUTPUT",
@@ -76,6 +82,7 @@ pub const MEXCEPTION_CONSTRUCTOR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescript
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[
+        MEXCEPTION_BAD_IDENTIFIER,
         MEXCEPTION_CONSTRUCTOR_INPUT_ERROR,
         MEXCEPTION_CONSTRUCTOR_OUTPUT_ERROR,
     ],
@@ -113,7 +120,7 @@ pub(super) const CONSTRUCTOR_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         authority: BuiltinDocumentationAuthority::Catalog,
         title: Some("MException"),
         summary: "Construct an exception with an identifier and a message.",
-        description: "Construct an exception value without raising it. Supply a colon-separated identifier and a message. Add scalar text or numeric replacement values to format the message. The new exception has an empty stack and no attached causes.",
+        description: "Construct an exception value without raising it. Supply a colon-separated identifier and a message. Use an empty identifier for an exception without a code. Add scalar text or numeric replacement values to format the message. The new exception has an empty stack and no attached causes.",
         keywords: &["exception", "diagnostics", "error handling"],
         related: &["MException.addCause", "MException.throw", "rethrow"],
         status: Some(BuiltinDocumentationStatus::Partial),
@@ -245,14 +252,14 @@ fn infer_constructor(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Call
     }
     let identifier = match request.literals.literal_args.first() {
         Some(LiteralValue::Character(text) | LiteralValue::String(text))
-            if is_qualified(text) && text.trim() == text =>
+            if is_exception_identifier(text) =>
         {
             Some(text.clone())
         }
         Some(LiteralValue::Character(_) | LiteralValue::String(_)) => {
             diagnostics.push(argument_error(
-                error.code,
-                "invalid exception identifier",
+                MEXCEPTION_BAD_IDENTIFIER.code,
+                MEXCEPTION_BAD_IDENTIFIER.message,
                 0,
             ));
             None
@@ -280,4 +287,89 @@ fn infer_throw(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInfere
         vec![InferenceDiagnostic::error(error.code, error.message)]
     };
     finish_fixed_outputs(entry, request, Vec::new(), diagnostics)
+}
+
+pub(super) const CALLER_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {
+        name: "MException.throwAsCaller",
+    },
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("MException.throwAsCaller"),
+        summary: "Raise an exception at the caller's location.",
+        description:
+            "Call `throwAsCaller(e)` to omit the function raising the exception from its stack.",
+        status: Some(BuiltinDocumentationStatus::Partial),
+        keywords: &["exception", "throwAsCaller"],
+        examples: &[BuiltinExample {
+            id: "example",
+            title: "Raise an error at the calling site",
+            program: "throwAsCaller(MException('Example:BadIndex','Invalid index'));",
+            verification: BuiltinExampleVerification::ExpectedError {
+                identifier: "Example:BadIndex",
+            },
+            ..THROW_ENTRY.documentation.examples[0]
+        }],
+        ..BuiltinDocumentation::EMPTY
+    },
+    descriptor: &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "throwAsCaller(exception)",
+            inputs: &[EXCEPTION],
+            outputs: &[],
+        }],
+        ..MEXCEPTION_THROW_DESCRIPTOR
+    },
+    ..THROW_ENTRY
+};
+
+pub(super) const REPORT_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {name:"MException.getReport"},
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title:Some("MException.getReport"),
+        summary:"Format a caught exception as text.",
+        description:"Use `getReport(e, 'basic')` for the message or `getReport(e, 'extended')` for stack frames and causes. The text renderer accepts the Hyperlinks option and emits plain text.",
+        status:Some(BuiltinDocumentationStatus::Partial),
+        keywords:&["exception","getReport"],
+        examples: &[BuiltinExample {
+            id: "example",
+            title: "Read the exception message",
+            program: "e=MException('Example:BadIndex','Invalid index'); msg=getReport(e,'basic');",
+            verification: BuiltinExampleVerification::Assertions {
+                source: "assert(~isempty(strfind(msg,'Invalid index')));",
+            },
+            ..THROW_ENTRY.documentation.examples[0]
+        }],
+        ..BuiltinDocumentation::EMPTY
+    },
+    descriptor: &BuiltinDescriptor {
+        signatures:&[BuiltinSignatureDescriptor {
+            label:"report = getReport(exception, ...)",
+            inputs:&[EXCEPTION,BuiltinParamDescriptor {name:"options",description:"Report style and optional Hyperlinks setting.",..REPLACEMENTS}],
+            outputs:&[BuiltinParamDescriptor {name:"report",ty:BuiltinParamType::Any,description:"Character row containing the report.",..MESSAGE}],
+        }],
+        errors:&[],
+        ..MEXCEPTION_THROW_DESCRIPTOR
+    },
+    contract:BuiltinContractDeclaration {
+        inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_report)),
+        ..THROW_ENTRY.contract
+    },
+    suppress_auto_output:false,
+    ..THROW_ENTRY
+};
+
+fn infer_report(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut output = ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue);
+    output.kind = ValueKindFact::Character;
+    let diagnostics = if matches!(request.arguments.len(), 1..=4) {
+        vec![]
+    } else {
+        vec![InferenceDiagnostic::error(
+            "RM-CATALOG-GETREPORT-ARGS",
+            "Expected an exception and optional report settings.",
+        )]
+    };
+    finish_fixed_outputs(entry, request, vec![output], diagnostics)
 }

@@ -419,8 +419,17 @@ end"#,
         ));
         let plain = r#"classdef APlainTest < matlab.unittest.TestCase
   methods(Test)
-    function testPlain(~)
+    function testPlain(tc)
       assert(1 + 1 == 2);
+      tc.applyFixture(matlab.unittest.fixtures.SuppressedWarningsFixture({'sample:notice','sample:other'}));
+      state = warning('query','sample:notice');
+      assert(strcmp(state.state,'off'));
+      original = pwd();
+      folder = tc.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture());
+      assert(strcmp(pwd(),folder.Folder));
+      assert(~strcmp(pwd(),original));
+      tc.applyFixture(matlab.unittest.fixtures.CurrentFolderFixture(original));
+      assert(strcmp(pwd(),original));
     end
   end
 end"#;
@@ -430,6 +439,8 @@ end"#;
   end
   methods(TestClassSetup)
     function prepareClass(testCase)
+      state = warning('query','sample:notice');
+      assert(strcmp(state.state,'on'));
       testCase.Prepared = 5;
       disp('b-class-setup');
     end
@@ -437,10 +448,43 @@ end"#;
   methods(Test)
     function testPrepared(testCase)
       testCase.verifyEqual(testCase.Prepared, 5);
+      testCase.verifySize(ones(2,3), [2 3]);
+      testCase.verifyClass(testCase.Prepared, 'double');
+      testCase.verifyInstanceOf(testCase, 'matlab.unittest.TestCase');
+      testCase.verifyLength(ones(2,3),3);
+      testCase.verifyNumElements(ones(2,3),6);
+      testCase.verifyWarningFree(@() sum([1 2]));
+      testCase.verifyReturnsTrue(@() true);
+      testCase.verifyMatches('abc123','[0-9]+');
+      testCase.verifySubstring('abc123','bc');
+      testCase.verifyGreaterThanOrEqual(5,5);
+      testCase.verifyLessThanOrEqual(5,5);
+      testCase.verifyEqual([0.25 9], [0 8], 'AbsTol', 0.25, 'RelTol', 0.125);
+      testCase.verifyError(@() error('Example:Bad','bad input'), 'Example:Bad');
+      testCase.verifyWarning(@() warning('Example:Notice','notice'), 'Example:Notice');
     end
   end
 end"#;
-        let sources = [("APlainTest.m", plain), ("BSetupTest.m", with_setup)];
+        let mock = r#"classdef CMockTest < matlab.mock.TestCase
+  methods(Test)
+    function testMock(tc)
+      tc.verifyTrue(true);
+    end
+  end
+end"#;
+        let timing = r#"classdef DTimingTest < matlab.perftest.TestCase
+  methods(Test)
+    function testTiming(tc)
+      tc.verifyEqual(1 + 1, 2);
+    end
+  end
+end"#;
+        let sources = [
+            ("APlainTest.m", plain),
+            ("BSetupTest.m", with_setup),
+            ("CMockTest.m", mock),
+            ("DTimingTest.m", timing),
+        ];
         for (name, content) in sources {
             files
                 .write_project_path(format!("/suite/{name}"), content.as_bytes())
@@ -467,8 +511,12 @@ end"#;
         let run = futures::executor::block_on(
             session.run_test_snapshot(&snapshot, &runmat_test::descriptor::TestSelector::default()),
         )
-        .expect("run both classes");
-        assert_eq!(run.results.len(), 2);
+        .expect("run all classes");
+        assert_eq!(run.results.len(), sources.len());
+        assert_eq!(
+            runmat_filesystem::current_dir().unwrap(),
+            std::path::Path::new("/suite")
+        );
         assert!(
             run.results.iter().all(|result| result.state.is_success()),
             "{:?}",

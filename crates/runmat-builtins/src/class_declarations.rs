@@ -128,7 +128,7 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                     },
                 })
                 .collect(),
-            methods: ["addCause", "throw", "rethrow"]
+            methods: ["addCause", "throw", "throwAsCaller", "getReport", "rethrow"]
                 .into_iter()
                 .map(|method| ExternalMethodDeclaration {
                     name: method.into(),
@@ -246,6 +246,41 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                 })
                 .collect(),
             methods: Vec::new(),
+            array_shape: None,
+        });
+    }
+    if identity.is(standard::UNIT_TEST_STOP_PLUGIN) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: Some(standard::UNIT_TEST_RUNNER_PLUGIN.owned().qualified_name()),
+            kind: ClassKind::Handle,
+            is_sealed: false,
+            is_abstract: false,
+            properties: Vec::new(),
+            methods: Vec::new(),
+            array_shape: None,
+        });
+    }
+    if identity.is(standard::UNIT_TEST_TAP_PLUGIN) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: Some(standard::UNIT_TEST_RUNNER_PLUGIN.owned().qualified_name()),
+            kind: ClassKind::Handle,
+            is_sealed: false,
+            is_abstract: false,
+            properties: Vec::new(),
+            methods: ["producingOriginalFormat", "producingVersion13"]
+                .into_iter()
+                .map(|name| ExternalMethodDeclaration {
+                    name: name.into(),
+                    attributes: MethodAttributes::default(),
+                    is_static: true,
+                    callable: CallableIdentity::Builtin(BuiltinId(format!(
+                        "matlab.unittest.plugins.TAPPlugin.{name}"
+                    ))),
+                    implicit_class_argument: None,
+                })
+                .collect(),
             array_shape: None,
         });
     }
@@ -610,6 +645,8 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
     }
     let (parent, kind) = if identity.is(standard::HANDLE) {
         (None, ClassKind::Handle)
+    } else if identity.is(standard::MOCK_TEST_CASE) || identity.is(standard::PERF_TEST_CASE) {
+        (Some(standard::UNIT_TEST_CASE), ClassKind::Handle)
     } else if identity.is(standard::DYNAMIC_PROPERTIES)
         || identity.is(standard::EVENT_DATA)
         || identity.is(standard::METADATA_DYNAMIC_PROPERTY)

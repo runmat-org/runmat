@@ -98,7 +98,7 @@ pub(super) fn paint_one(
             pos2(full.left(), separator_y),
             pos2(full.right(), separator_y),
         ],
-        Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color),
+        Stroke::new(1.0_f32, visuals.widgets.noninteractive.bg_stroke.color),
     );
     if layout.scrolls() {
         paint_scroll_bar(&painter, &layout, visuals);

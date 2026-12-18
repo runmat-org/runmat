@@ -430,6 +430,69 @@ impl CompatibilityOperation {
 }
 
 #[runtime_builtin(
+    name = "ver",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn ver_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    let invalid = || {
+        release_error(
+            "ver",
+            "expected zero inputs or a product name and at most one output",
+        )
+    };
+    if args.len() > 1 || crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+        return Err(invalid());
+    }
+    let product = args
+        .first()
+        .map(|v| {
+            crate::builtins::common::validation::value_text_scalar_string(v).ok_or_else(invalid)
+        })
+        .transpose()?;
+    let installed = product.is_none_or(|name| name.eq_ignore_ascii_case("runmat"));
+    let names = ["Name", "Version", "Release", "Date"];
+    let mut records = Vec::new();
+    if installed {
+        let mut row = runmat_value::UnboundedStructValueBuilder::new();
+        for (name, value) in names.into_iter().zip(["RunMat", RUNMAT_VERSION, "", ""]) {
+            row.insert(
+                name,
+                Value::CharArray(runmat_value::CharArray::literal(value)),
+            );
+        }
+        records.push(row.finish());
+    }
+    runmat_value::StructArray::normalize(
+        names.into_iter().map(String::from).collect(),
+        records,
+        vec![usize::from(installed), 1],
+    )
+    .map_err(|e| release_error("ver", &e))
+}
+
+#[runtime_builtin(
+    name = "license",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn license_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    if args.len() != 2
+        || !value_text_scalar_string(&args[0]).is_some_and(|op| op.eq_ignore_ascii_case("test"))
+        || value_text_scalar_string(&args[1]).is_none_or(|s| s.is_empty())
+        || crate::output_count::current_output_count().is_some_and(|n| n > 1)
+    {
+        return Err(release_error(
+            "license",
+            "expected 'test' and a feature name",
+        ));
+    }
+    // The standalone runtime has no licensed MATLAB feature provider.
+    Ok(Value::Bool(false))
+}
+
+#[runtime_builtin(
     name = "version",
     binding_variant = "default",
     builtin_path = "crate::builtins::introspection::runtime_compat"
@@ -497,6 +560,95 @@ fn isdeployed_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Valu
     Ok(Value::Bool(false))
 }
 
+fn platform_predicate(
+    name: &str,
+    args: crate::call::BuiltinArguments,
+    value: bool,
+) -> BuiltinResult<Value> {
+    if !args.is_empty() {
+        return Err(
+            build_runtime_error(format!("{name}: expected no input arguments"))
+                .with_builtin(name)
+                .with_identifier("RunMat:runtimeCompat:InvalidInput")
+                .build(),
+        );
+    }
+    Ok(Value::Bool(value))
+}
+
+#[runtime_builtin(
+    name = "ispc",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn ispc_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    platform_predicate("ispc", args, cfg!(windows))
+}
+
+#[runtime_builtin(
+    name = "ismac",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn ismac_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    platform_predicate("ismac", args, cfg!(target_os = "macos"))
+}
+
+#[runtime_builtin(
+    name = "isunix",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn isunix_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    platform_predicate("isunix", args, cfg!(unix))
+}
+
+#[runtime_builtin(
+    name = "computer",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn computer_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    let invalid = || release_error("computer", "expected no inputs or 'arch' with one output");
+    let (platform, arch) = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => ("PCWIN64", "win64"),
+        ("linux", "x86_64") => ("GLNXA64", "glnxa64"),
+        ("macos", "aarch64") => ("MACA64", "maca64"),
+        ("macos", "x86_64") => ("MACI64", "maci64"),
+        (_, arch) => (arch, arch),
+    };
+    let chars = |s| Value::CharArray(runmat_value::CharArray::new_row(s));
+    let count = crate::output_count::current_output_count();
+    if !args.is_empty() {
+        if args.len() != 1
+            || count.is_some_and(|n| n > 1)
+            || !text_scalar(&args[0], CompatibilityOperation::Version)
+                .map_err(|_| invalid())?
+                .eq_ignore_ascii_case("arch")
+        {
+            return Err(invalid());
+        }
+        return Ok(chars(arch));
+    }
+    let count = count.unwrap_or(3);
+    if count > 3 {
+        return Err(invalid());
+    }
+    let limit = ((1u64 << 48) - 1).min(isize::MAX as u64);
+    Ok(crate::output_count::output_list_with_padding(
+        count,
+        vec![
+            chars(platform),
+            Value::Num(limit as f64),
+            chars(if cfg!(target_endian = "little") {
+                "L"
+            } else {
+                "B"
+            }),
+        ],
+    ))
+}
+
 fn text_scalar(value: &Value, operation: CompatibilityOperation) -> BuiltinResult<String> {
     match value {
         Value::String(runmat_value::StringElement::Text(text)) => Ok(text.as_str().to_owned()),
@@ -550,6 +702,105 @@ fn error(operation: CompatibilityOperation, message: impl Into<String>) -> Runti
         builder = builder.with_identifier(identifier);
     }
     builder.build()
+}
+
+fn installation_query(name: &str, args: &crate::call::BuiltinArguments) -> BuiltinResult<String> {
+    crate::builtins::common::env::require_read()?;
+    if args.len() == 1 && crate::output_count::current_output_count().is_none_or(|n| n <= 1) {
+        if let Some(text) = crate::builtins::common::validation::value_text_scalar_string(&args[0])
+        {
+            if !text.is_empty() && !text.contains('\0') {
+                return Ok(text);
+            }
+        }
+    }
+    Err(release_error(
+        name,
+        "expected one nonempty text scalar and at most one output",
+    ))
+}
+
+fn installation_root() -> BuiltinResult<std::path::PathBuf> {
+    let path = crate::builtins::io::repl_fs::installation_path::root();
+    if path.is_absolute() {
+        return Ok(path);
+    }
+    runmat_filesystem::current_dir()
+        .map(|cwd| cwd.join(path))
+        .map_err(|e| release_error("matlabroot", &e.to_string()))
+}
+
+#[runtime_builtin(
+    name = "toolboxdir",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn toolboxdir_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    let name = installation_query("toolboxdir", &args)?;
+    if matches!(name.as_str(), "." | "..") || name.contains(['/', '\\', ':']) {
+        return Err(release_error(
+            "toolboxdir",
+            "expected a toolbox name without path components",
+        ));
+    }
+    let path = installation_root()?.join("toolbox").join(name);
+    Ok(Value::CharArray(runmat_value::CharArray::new_row(
+        &path.to_string_lossy(),
+    )))
+}
+
+#[runtime_builtin(
+    name = "docroot",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn docroot_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    crate::builtins::common::env::require_read()?;
+    let context = crate::context::legacy::active();
+    let root = if args.is_empty() {
+        if crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+            return Err(release_error("docroot", "expected at most one output"));
+        }
+        match context.and_then(|ctx| ctx.documentation_root()) {
+            Some(root) => root,
+            None => installation_root()?
+                .join("help")
+                .to_string_lossy()
+                .into_owned(),
+        }
+    } else {
+        let root = installation_query("docroot", &args)?;
+        if !std::path::Path::new(&root).is_absolute() {
+            return Err(release_error(
+                "docroot",
+                "expected an absolute documentation path",
+            ));
+        }
+        context
+            .ok_or_else(|| {
+                release_error("docroot", "setting a documentation path requires a session")
+            })?
+            .set_documentation_root(root.clone());
+        root
+    };
+    Ok(Value::CharArray(runmat_value::CharArray::new_row(&root)))
+}
+
+#[runtime_builtin(
+    name = "feature",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::runtime_compat"
+)]
+fn feature_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    let key = installation_query("feature", &args)?;
+    match key.to_ascii_lowercase().as_str() {
+        #[cfg(not(target_arch = "wasm32"))]
+        "getpid" => Ok(Value::Num(f64::from(std::process::id()))),
+        "numcores" => std::thread::available_parallelism()
+            .map(|n| Value::Num(n.get() as f64))
+            .map_err(|e| release_error("feature", &e.to_string())),
+        _ => Err(release_error("feature", "unsupported host query")),
+    }
 }
 
 #[cfg(test)]

@@ -37,7 +37,10 @@ impl std::fmt::Debug for SessionResourceCleanup {
 /// complete state; new code uses the focused accessors on [`RuntimeContext`].
 #[derive(Debug)]
 pub struct RuntimeContextState {
+    pub(super) allow_exit: Cell<bool>,
+    pub(super) exit_status: Cell<Option<u8>>,
     pub(super) startup_mode: super::RuntimeStartupMode,
+    pub(super) documentation_root: RefCell<Option<String>>,
     pub(crate) computational_threads: Cell<super::numerical_threads::SessionThreadPolicy>,
     pub(crate) local_identity: super::RuntimeContextLocalId,
     pub(crate) gpu_device_selection: Cell<super::gpu_device::GpuDeviceSelection>,
@@ -73,6 +76,7 @@ pub struct RuntimeContextState {
     /// outside the RefCell so cancellation/drop can release it during reads.
     pub(crate) session_global_mutation: crate::workspace::session::SessionMutationGate,
     pub(crate) warnings: RefCell<Vec<crate::warning_store::RuntimeWarning>>,
+    pub(crate) last_error: RefCell<(String, String)>,
     pub(crate) warning_policy: RefCell<crate::warnings::WarningPolicy>,
     pub(crate) timing: RefCell<super::timing::TimingSessionState>,
     pub(crate) profiler: RefCell<super::profiler::ProfilerSessionState>,
@@ -135,6 +139,8 @@ impl RuntimeContextState {
         startup_mode: super::RuntimeStartupMode,
     ) -> Self {
         Self {
+            allow_exit: Cell::new(false),
+            exit_status: Cell::new(None),
             startup_mode,
             local_identity,
             gpu_device_selection: Cell::new(super::gpu_device::GpuDeviceSelection::Inherit),
@@ -155,6 +161,7 @@ impl RuntimeContextState {
             ),
             session_global_mutation: crate::workspace::session::SessionMutationGate::default(),
             warnings: RefCell::new(Vec::new()),
+            last_error: RefCell::default(),
             warning_policy: RefCell::new(crate::warnings::WarningPolicy::default()),
             timing: RefCell::new(super::timing::TimingSessionState::default()),
             profiler: RefCell::new(super::profiler::ProfilerSessionState::default()),
@@ -188,6 +195,7 @@ impl RuntimeContextState {
             figure_inspector_panel: RefCell::new(std::rc::Weak::new()),
             events: RefCell::new(crate::EventRegistry::default()),
             runmat_extensions_enabled: Cell::new(false),
+            documentation_root: RefCell::new(None),
             computational_threads: Cell::new(
                 super::numerical_threads::SessionThreadPolicy::default(),
             ),

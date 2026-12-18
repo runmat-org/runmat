@@ -9,6 +9,19 @@ use crate::{build_runtime_error, BuiltinResult};
 pub enum BinaryPredicate {
     Equal,
     NotEqual,
+    NumElements,
+    Length,
+    InstanceOf,
+    Substring,
+    Matches,
+    GreaterThanOrEqual,
+    LessThanOrEqual,
+    WarningFree,
+    ReturnsTrue,
+    Size,
+    Class,
+    Error,
+    Warning,
     GreaterThan,
     LessThan,
 }
@@ -23,17 +36,185 @@ pub async fn qualify_binary(
     diagnostic_args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     validate_receiver(builtin, &receiver)?;
+    let mut diagnostic_args = diagnostic_args;
+    let mut mismatch = None;
     let passed = match predicate {
-        BinaryPredicate::Equal => values_equal(&actual, &expected),
-        BinaryPredicate::NotEqual => !values_equal(&actual, &expected),
+        BinaryPredicate::Equal | BinaryPredicate::NotEqual => {
+            let invalid = |message: String| {
+                build_runtime_error(message)
+                    .with_builtin(builtin)
+                    .with_identifier("RunMat:Testing:InvalidTolerance")
+                    .build()
+            };
+            let mut absolute = None;
+            let mut relative = None;
+            let mut end = diagnostic_args.len();
+            while end >= 2 {
+                let Some(name) = diagnostic_args
+                    .get(end - 2)
+                    .and_then(crate::builtins::common::validation::value_text_scalar_string)
+                else {
+                    break;
+                };
+                let option = if name.eq_ignore_ascii_case("AbsTol") {
+                    &mut absolute
+                } else if name.eq_ignore_ascii_case("RelTol") {
+                    &mut relative
+                } else {
+                    return Err(invalid(format!("Unknown comparison option '{name}'")));
+                };
+                if option.is_some() {
+                    return Err(invalid(format!("Repeated comparison option '{name}'")));
+                }
+                *option = diagnostic_args.get(end - 1);
+                end -= 2;
+            }
+            let equal = if absolute.is_some() || relative.is_some() {
+                mismatch =
+                    crate::testing::tolerance_mismatch(&actual, &expected, absolute, relative)
+                        .map_err(invalid)?;
+                diagnostic_args = diagnostic_args
+                    .into_range(..end)
+                    .map_err(|_| invalid("Invalid diagnostic argument range".into()))?;
+                mismatch.is_none()
+            } else {
+                crate::testing::constraint_values_equal(&actual, &expected)
+            };
+            equal == matches!(predicate, BinaryPredicate::Equal)
+        }
+        BinaryPredicate::Size => {
+            let size = crate::builtins::common::shape::value_dimensions(&actual).await?;
+            match &expected {
+                Value::Tensor(dims) if dims.shape() == [1, size.len()] => {
+                    size.iter().enumerate().all(|(i, n)| {
+                        dims.numeric_value_at(i)
+                            .is_some_and(|dim| dim.materialize_f64() == *n as f64)
+                    })
+                }
+                _ => false,
+            }
+        }
+        BinaryPredicate::Class => crate::builtins::common::validation::value_text_scalar_string(
+            &expected,
+        )
+        .is_some_and(|class| {
+            class == crate::builtins::introspection::class_identity::class_name_for_value(&actual)
+        }),
+        BinaryPredicate::Length | BinaryPredicate::NumElements => {
+            let size = crate::builtins::common::shape::value_dimensions(&actual).await?;
+            let count = if matches!(predicate, BinaryPredicate::NumElements) {
+                crate::builtins::common::shape::value_numel(&actual).await?
+            } else if size.contains(&0) {
+                0
+            } else {
+                size.into_iter().max().unwrap_or(0)
+            };
+            numeric_scalar(&expected) == Some(count as f64)
+        }
+        BinaryPredicate::InstanceOf => {
+            crate::builtins::common::validation::value_text_scalar_string(&expected)
+                .and_then(|name| runmat_types::ClassIdentity::new(name).ok())
+                .is_some_and(|name| {
+                    crate::builtins::introspection::class_identity::value_is_instance_of(
+                        &actual, &name,
+                    )
+                })
+        }
+        BinaryPredicate::Substring | BinaryPredicate::Matches => {
+            use crate::builtins::common::validation::value_text_scalar_string;
+            match (
+                value_text_scalar_string(&actual),
+                value_text_scalar_string(&expected),
+            ) {
+                (Some(text), Some(pattern)) if matches!(predicate, BinaryPredicate::Matches) => {
+                    let re = fancy_regex::Regex::new(&pattern).map_err(|e| {
+                        build_runtime_error(e.to_string())
+                            .with_builtin(builtin)
+                            .build()
+                    })?;
+                    re.is_match(&text).map_err(|e| {
+                        build_runtime_error(e.to_string())
+                            .with_builtin(builtin)
+                            .build()
+                    })?
+                }
+                (Some(text), Some(pattern)) => text.contains(&pattern),
+                _ => false,
+            }
+        }
+        BinaryPredicate::GreaterThanOrEqual => compare_numeric(&actual, &expected, |a, b| a >= b),
+        BinaryPredicate::LessThanOrEqual => compare_numeric(&actual, &expected, |a, b| a <= b),
+        BinaryPredicate::Error
+        | BinaryPredicate::Warning
+        | BinaryPredicate::WarningFree
+        | BinaryPredicate::ReturnsTrue => {
+            let invalid = || {
+                build_runtime_error(
+                    "Expected a function handle and, when required, a text identifier",
+                )
+                .with_builtin(builtin)
+                .with_identifier("RunMat:Testing:InvalidQualification")
+                .build()
+            };
+            if !actual.is_function_handle() {
+                return Err(invalid());
+            }
+            let identifier =
+                if matches!(predicate, BinaryPredicate::Error | BinaryPredicate::Warning) {
+                    crate::builtins::common::validation::value_text_scalar_string(&expected)
+                        .ok_or_else(invalid)?
+                } else {
+                    String::new()
+                };
+            let runtime = crate::context::legacy::active();
+            let target = crate::execution::RootedValue::new(actual.clone())
+                .map_err(|e| e.into_runtime_error())?;
+            let arguments = crate::call::BuiltinArguments::from_borrowed(&[], runtime.as_ref())?;
+            let start = crate::warning_store::position();
+            let result = Box::pin(crate::call::feval::invoke_rooted_target(
+                runtime.as_ref(),
+                target,
+                arguments,
+                usize::from(matches!(predicate, BinaryPredicate::ReturnsTrue)),
+                None,
+            ))
+            .await;
+            match result {
+                Err(error) if runtime.as_ref().is_some_and(|rt| rt.is_cancelled()) => {
+                    return Err(error)
+                }
+                Err(error) if matches!(predicate, BinaryPredicate::Error) => {
+                    mismatch = Some(format!(
+                        "Received error {}",
+                        error.identifier().unwrap_or("<unidentified>")
+                    ));
+                    error.identifier() == Some(identifier.as_str())
+                }
+                Err(error) => return Err(error),
+                Ok(_) if matches!(predicate, BinaryPredicate::Warning) => {
+                    crate::warning_store::observed_since(start, &identifier)
+                }
+                Ok(result) if matches!(predicate, BinaryPredicate::ReturnsTrue) => {
+                    logical_scalar(result.try_into_single()?.value()) == Some(true)
+                }
+                Ok(_) if matches!(predicate, BinaryPredicate::WarningFree) => {
+                    crate::warning_store::position() == start
+                }
+                Ok(_) => false,
+            }
+        }
         BinaryPredicate::GreaterThan => compare_numeric(&actual, &expected, |a, b| a > b),
         BinaryPredicate::LessThan => compare_numeric(&actual, &expected, |a, b| a < b),
     };
+    let mut message = format!("{builtin} {}", outcome(passed));
+    if let Some(detail) = mismatch.filter(|_| !passed) {
+        message.push_str(&format!(". {detail}"));
+    }
     finish_qualification(
         builtin,
         qualification,
         passed,
-        format!("{builtin} {}", outcome(passed)),
+        message,
         diagnostic_args,
         vec![
             DiagnosticDetail {
@@ -115,6 +296,49 @@ pub async fn qualify_that(
     diagnostic_args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     validate_receiver(builtin, &receiver)?;
+    let (passed, label) = match &constraint {
+        Value::HandleObject(handle)
+            if handle
+                .class_name
+                .as_identity()
+                .is(runmat_types::standard::UNIT_TEST_EVENTUALLY) =>
+        {
+            (
+                poll_constraint(builtin, handle, &actual).await?,
+                runmat_types::standard::UNIT_TEST_EVENTUALLY
+                    .display_name()
+                    .to_owned(),
+            )
+        }
+        Value::Object(obj) => (
+            satisfies(builtin, &actual, &constraint).await?,
+            obj.class_name().display_name().to_owned(),
+        ),
+        _ => {
+            return Err(build_runtime_error("Expected a test constraint")
+                .with_identifier("RunMat:Testing:InvalidConstraint")
+                .build())
+        }
+    };
+    finish_qualification(
+        builtin,
+        qualification,
+        passed,
+        format!("{builtin} {} for {}", outcome(passed), label),
+        diagnostic_args,
+        vec![DiagnosticDetail {
+            label: "Actual".into(),
+            value: bounded_value(&actual),
+        }],
+    )
+    .await
+}
+
+async fn satisfies(
+    builtin: &'static str,
+    actual: &Value,
+    constraint: &Value,
+) -> BuiltinResult<bool> {
     let Value::Object(constraint) = constraint else {
         return Err(build_runtime_error(format!(
             "{builtin}: expected a matlab.unittest.constraints.Constraint"
@@ -135,24 +359,50 @@ pub async fn qualify_that(
         .with_builtin(builtin)
         .build());
     }
+    let name = |field: &str| {
+        constraint
+            .property(field)
+            .and_then(crate::builtins::common::validation::value_text_scalar_string)
+    };
     let passed = if constraint
+        .class_name()
+        .is(runmat_types::standard::UNIT_TEST_IS_FINITE)
+    {
+        crate::builtins::common::validation::value_is_finite_async(actual).await?
+    } else if constraint
+        .class_name()
+        .is(runmat_types::standard::UNIT_TEST_IS_OF_CLASS)
+    {
+        name("Class").is_some_and(|expected| {
+            expected == crate::builtins::introspection::class_identity::class_name_for_value(actual)
+        })
+    } else if constraint
+        .class_name()
+        .is(runmat_types::standard::UNIT_TEST_HAS_FIELD)
+    {
+        name("Field").is_some_and(|field| match actual {
+            Value::Struct(s) => s.fields.get(field.as_str()).is_some(),
+            Value::StructArray(a) => a.field_names().any(|n| n == field.as_str()),
+            _ => false,
+        })
+    } else if constraint
         .class_name()
         .is(runmat_types::standard::UNIT_TEST_IS_EQUAL_TO)
     {
         constraint
             .properties()
             .get("Expected")
-            .is_some_and(|expected| crate::testing::constraint_values_equal(&actual, expected))
+            .is_some_and(|expected| crate::testing::constraint_values_equal(actual, expected))
     } else if constraint
         .class_name()
         .is(runmat_types::standard::UNIT_TEST_IS_TRUE)
     {
-        logical_scalar(&actual) == Some(true)
+        logical_scalar(actual) == Some(true)
     } else if constraint
         .class_name()
         .is(runmat_types::standard::UNIT_TEST_IS_FALSE)
     {
-        logical_scalar(&actual) == Some(false)
+        logical_scalar(actual) == Some(false)
     } else {
         return Err(build_runtime_error(format!(
             "{builtin}: constraint '{}' requires an unsupported custom satisfaction hook",
@@ -162,22 +412,93 @@ pub async fn qualify_that(
         .with_builtin(builtin)
         .build());
     };
-    finish_qualification(
-        builtin,
-        qualification,
-        passed,
-        format!(
-            "{builtin} {} for {}",
-            outcome(passed),
-            constraint.class_name()
-        ),
-        diagnostic_args,
-        vec![DiagnosticDetail {
-            label: "Actual".into(),
-            value: bounded_value(&actual),
-        }],
+    Ok(passed)
+}
+
+async fn poll_constraint(
+    builtin: &'static str,
+    handle: &runmat_value::HandleRef,
+    actual: &Value,
+) -> BuiltinResult<bool> {
+    use std::time::Duration;
+    let invalid = || {
+        build_runtime_error("Invalid Eventually constraint")
+            .with_identifier("RunMat:Testing:InvalidConstraint")
+            .build()
+    };
+    if !crate::is_handle_valid(handle) {
+        return Err(invalid());
+    }
+    if !actual.is_function_handle() {
+        return Ok(false);
+    }
+    let runtime = crate::context::legacy::active().ok_or_else(invalid)?;
+    let Value::Object(obj) = runmat_gc::gc_clone_value(&handle.target).map_err(|_| invalid())?
+    else {
+        return Err(invalid());
+    };
+    let expected = obj.property("Constraint").ok_or_else(invalid)?;
+    let timeout = Duration::try_from_secs_f64(
+        obj.property("Timeout")
+            .and_then(numeric_scalar)
+            .ok_or_else(invalid)?,
     )
-    .await
+    .map_err(|_| invalid())?;
+    let timing = runtime.service_ports().timing()?.clone();
+    let start = timing.monotonic_elapsed();
+    loop {
+        let target = crate::execution::RootedValue::in_context(actual.clone(), &runtime)?;
+        let arguments = crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime))?;
+        let value = Box::pin(crate::call::feval::invoke_rooted_target(
+            Some(&runtime),
+            target,
+            arguments,
+            1,
+            None,
+        ))
+        .await?
+        .try_into_single()?;
+        let passed = satisfies(builtin, value.value(), expected).await?;
+        let remaining = timeout.saturating_sub(timing.monotonic_elapsed().saturating_sub(start));
+        if passed || remaining.is_zero() {
+            runmat_gc::gc_with_value_mut(&handle.target, |target| -> BuiltinResult<()> {
+                let Value::Object(object) = target else {
+                    return Err(invalid());
+                };
+                runmat_gc::gc_record_handle_write(&handle.target, value.value());
+                crate::execution::object::replacement::replace_property(
+                    Some(&runtime),
+                    object,
+                    "FinalReturnValue",
+                    value.value().clone(),
+                    |message, source| {
+                        crate::context::host_allocation::host_allocation_runtime_error(
+                            Some(&runtime),
+                            "RunMat:Testing:InvalidConstraint",
+                            message,
+                            source,
+                        )
+                    },
+                    |_| invalid(),
+                )?;
+                Ok(())
+            })
+            .map_err(|_| invalid())??;
+            return Ok(passed);
+        }
+        #[cfg(feature = "plot-core")]
+        crate::builtins::plotting::drawnow::drawnow_builtin(
+            Some(runtime.clone()),
+            Some(0),
+            crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime))?,
+        )
+        .await?;
+        runtime
+            .cpu_cooperation()
+            .await_cancellable(timing.sleep(remaining.min(Duration::from_millis(10))))
+            .await
+            .map_err(crate::execution::ExecutionServiceError::into_runtime_error)??;
+    }
 }
 
 async fn finish_qualification(
@@ -236,6 +557,12 @@ async fn finish_qualification(
         qualification == QualificationKind::AssumptionFailed,
     )
     .await;
+    // Aborting qualifications return an error and stop in the VM. A
+    // verification records its result and returns normally, so stop here.
+    let line = diagnostic
+        .source
+        .as_ref()
+        .map_or(0, |src| u64::from(src.span.start_line));
     let message = diagnostic.message.clone();
     let recorded = crate::testing::record_test_command(TestCommand::Qualify {
         qualification,
@@ -243,6 +570,15 @@ async fn finish_qualification(
     })
     .is_ok();
     if recorded && !qualification.aborts_test() {
+        if crate::context::legacy::active().is_some_and(|rt| rt.stops_on_test_failure()) {
+            use crate::debug_context::{request_debugger_input, DebuggerInput};
+            if matches!(request_debugger_input(line).await?, DebuggerInput::Quit) {
+                return Err(crate::runtime_error::control_cancellation_error(
+                    "ExecutionCancelled",
+                    "Execution cancelled by user",
+                ));
+            }
+        }
         return empty_value();
     }
     Err(build_runtime_error(message)
@@ -286,15 +622,6 @@ fn validate_receiver(builtin: &'static str, receiver: &Value) -> BuiltinResult<(
         .with_builtin(builtin)
         .build())
     }
-}
-
-fn values_equal(actual: &Value, expected: &Value) -> bool {
-    numeric_scalar(actual)
-        .zip(numeric_scalar(expected))
-        .map_or_else(
-            || actual == expected,
-            |(actual, expected)| actual == expected,
-        )
 }
 
 fn compare_numeric(
@@ -450,6 +777,18 @@ mod tests {
     #[test]
     fn failed_verification_records_and_continues() {
         let guard = context();
+        futures::executor::block_on(qualify_binary(
+            "verifyEqual",
+            QualificationKind::VerificationFailed,
+            BinaryPredicate::Equal,
+            crate::testing::test_case_object("test", false),
+            Value::Num(1.0),
+            Value::Num(1.01),
+            crate::execution::RootedValues::new(vec![Value::string("AbsTol"), Value::Num(0.1)])
+                .unwrap()
+                .into(),
+        ))
+        .unwrap();
         let value = futures::executor::block_on(qualify_binary(
             "verifyEqual",
             QualificationKind::VerificationFailed,

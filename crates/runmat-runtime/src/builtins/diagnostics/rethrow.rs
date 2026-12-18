@@ -16,16 +16,38 @@ pub async fn throw_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    raise(runtime, args, false)
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "MException.throwAsCaller",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::diagnostics::rethrow"
+)]
+pub async fn throw_as_caller_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    raise(runtime, args, true)
+}
+
+fn raise(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+    caller: bool,
+) -> crate::BuiltinResult<Value> {
+    let name = if caller { "throwAsCaller" } else { "throw" };
     crate::output_count::validate_bounded_outputs_in(
         &MEXCEPTION_THROW_DESCRIPTOR,
         &MEXCEPTION_THROW_OUTPUT_ERROR,
-        "throw",
+        name,
         runtime.as_ref(),
     )?;
     let (1, Some(Value::MException(exception))) = (args.len(), args.into_iter().next()) else {
         return Err(
             crate::build_runtime_error(MEXCEPTION_THROW_INPUT_ERROR.message)
-                .with_builtin("throw")
+                .with_builtin(name)
                 .with_identifier(MEXCEPTION_THROW_INPUT_ERROR.identifier.expect("identifier"))
                 .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
                 .build(),
@@ -33,10 +55,82 @@ pub async fn throw_builtin(
     };
     crate::context::host_allocation::require_unbounded_workspace(
         runtime.as_ref(),
-        "throw",
+        name,
         "there is no finite owner for the new error and its stack",
     )?;
-    Err(crate::runtime_error::throw_exception(exception))
+    let error = crate::runtime_error::throw_exception(exception);
+    Err(if caller {
+        error.omit_throw_frame()
+    } else {
+        error
+    })
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "MException.getReport",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::diagnostics::rethrow"
+)]
+pub async fn get_report_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    let invalid = || {
+        crate::build_runtime_error("Expected an exception, optional basic or extended style and optional Hyperlinks setting").with_builtin("getReport").build()
+    };
+    let Some(Value::MException(exception)) = args.first() else {
+        return Err(invalid());
+    };
+    if args.len() > 4 || crate::output_count::current_output_count().unwrap_or(1) > 1 {
+        return Err(invalid());
+    }
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime.as_ref(),
+        "getReport",
+        "formatting the report requires unbounded text storage",
+    )?;
+    let options = args
+        .iter()
+        .skip(1)
+        .map(|arg| {
+            super::warning::value_to_string("getReport", arg).map(|s| s.to_ascii_lowercase())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let (basic, rest) = match options.first().map(String::as_str) {
+        Some("basic") => (true, &options[1..]),
+        Some("extended") => (false, &options[1..]),
+        _ => (false, options.as_slice()),
+    };
+    if !rest.is_empty()
+        && !matches!(rest,[key,value] if key=="hyperlinks" && matches!(value.as_str(),"on"|"off"|"default"))
+    {
+        return Err(invalid());
+    }
+    let mut report = String::new();
+    let mut pending = vec![exception];
+    while let Some(e) = pending.pop() {
+        if !report.is_empty() {
+            report.push_str("\nCaused by:\n");
+        }
+        report.push_str(e.message.as_str());
+        if basic {
+            break;
+        }
+        for (index, frame) in e.stack.iter().enumerate() {
+            report.push_str("\nError in ");
+            report.push_str(frame.as_str());
+            if let Some((line, _)) = e
+                .original()
+                .and_then(|original| original.as_ref().context.call_frames.get(index))
+                .and_then(|f| f.diagnostic_source.as_ref()?.line_column(f.span))
+            {
+                report.push_str(&format!(" (line {line})"));
+            }
+        }
+        pending.extend(e.causes.as_slice().iter().rev());
+    }
+    Ok(Value::CharArray(runmat_value::CharArray::new_row(&report)))
 }
 
 #[runmat_macros::runtime_builtin(
@@ -199,6 +293,35 @@ mod tests {
             };
             let nested = nested.clone();
             let with_causes = append(&append(&original, &nested), &second);
+            let args = crate::builtins::common::test_support::builtin_arguments;
+            let value = Value::MException(with_causes.clone());
+            let report = get_report_builtin(Some(runtime.clone()), args(vec![value.clone()]))
+                .await
+                .unwrap();
+            assert_eq!(
+                report,
+                Value::CharArray(runmat_value::CharArray::new_row(
+                    "original\nCaused by:\nfirst\nCaused by:\nsecond\nCaused by:\nsecond"
+                ))
+            );
+            let basic = get_report_builtin(
+                Some(runtime.clone()),
+                args(vec![value.clone(), Value::from("basic")]),
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                basic,
+                Value::CharArray(runmat_value::CharArray::new_row("original"))
+            );
+            let mut caller = throw_as_caller_builtin(Some(runtime.clone()), args(vec![value]))
+                .await
+                .unwrap_err();
+            assert_eq!(caller.identifier(), Some("RunMat:original"));
+            assert!(caller.take_omitted_throw_frame());
+            assert!(!caller.take_omitted_throw_frame());
+            assert!(!caller.permits_fallback_frame());
+            assert!(!caller.exception_stack_is_preserved());
             let guard = runtime.enter_active_catch(Some(with_causes));
             let error = rethrow_builtin_registered(Some(runtime.clone()), vec![])
                 .await

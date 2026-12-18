@@ -195,6 +195,42 @@ fn validate_constructor_outputs(
 }
 
 #[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.plugins.TAPPlugin.producingOriginalFormat",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::testrunner"
+)]
+async fn tap_plugin_12(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    validate_constructor_outputs(
+        runtime.as_ref(),
+        &runmat_builtins::TAP_PLUGIN_12_DESCRIPTOR,
+        "matlab.unittest.plugins.TAPPlugin.producingOriginalFormat",
+    )?;
+    new_tap_plugin(runtime.as_ref(), args, false).await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.plugins.TAPPlugin.producingVersion13",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::testrunner"
+)]
+async fn tap_plugin_13(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    validate_constructor_outputs(
+        runtime.as_ref(),
+        &runmat_builtins::TAP_PLUGIN_13_DESCRIPTOR,
+        "matlab.unittest.plugins.TAPPlugin.producingVersion13",
+    )?;
+    new_tap_plugin(runtime.as_ref(), args, true).await
+}
+
+#[runmat_macros::runtime_builtin(
     name = "matlab.unittest.plugins.XMLPlugin.producingJUnitFormat",
     binding_variant = "default",
     context = true,
@@ -564,7 +600,94 @@ fn scalar_text(
     crate::call::argument_text::convert(value, runtime)
 }
 
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.plugins.StopOnFailuresPlugin",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::testrunner"
+)]
+async fn stop_plugin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    validate_constructor_outputs(
+        runtime.as_ref(),
+        &runmat_builtins::STOP_PLUGIN_DESCRIPTOR,
+        "matlab.unittest.plugins.StopOnFailuresPlugin",
+    )?;
+    if !args.is_empty() {
+        return Err(runner_error("StopOnFailuresPlugin accepts no arguments"));
+    }
+    crate::testing::ensure_testing_classes();
+    let create =
+        crate::new_handle_object_builtin(runmat_types::standard::UNIT_TEST_STOP_PLUGIN.into());
+    let plugin = match runtime.as_ref() {
+        Some(runtime) => runtime.scope(create).await?,
+        None => create.await?,
+    };
+    crate::execution::RootedValue::in_optional_context(plugin, runtime.as_ref())
+}
+
+const TAP_CLASS: runmat_types::StaticClassIdentity = runmat_types::standard::UNIT_TEST_TAP_PLUGIN;
+const TAP_VERSION_PROPERTY: &str = "__runmat_tap_version13";
+
+async fn new_tap_plugin(
+    runtime: Option<&crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+    version13: bool,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    if !args.is_empty() {
+        return Err(runner_error("Console TAP output accepts no arguments"));
+    }
+    crate::testing::ensure_testing_classes();
+    let create = crate::new_handle_object_builtin(TAP_CLASS.into());
+    let plugin = match runtime {
+        Some(runtime) => runtime.scope(create).await?,
+        None => create.await?,
+    };
+    let plugin = crate::execution::RootedValue::in_optional_context(plugin, runtime)?;
+    let setting =
+        crate::execution::RootedValue::in_optional_context(Value::Bool(version13), runtime)?;
+    set_runner_property(runtime, plugin.value(), TAP_VERSION_PROPERTY, &setting)?;
+    Ok(plugin)
+}
+
+#[derive(Clone, Copy)]
+pub enum TapFormat {
+    Original,
+    Version13,
+}
+
+pub fn tap_format(plugin: &Value) -> BuiltinResult<Option<TapFormat>> {
+    let Value::HandleObject(handle) = plugin else {
+        return Ok(None);
+    };
+    if !handle.class_name.is(TAP_CLASS) {
+        return Ok(None);
+    }
+    let invalid = || runner_error("Invalid TAPPlugin instance");
+    if !crate::is_handle_valid(handle) {
+        return Err(invalid());
+    }
+    runmat_gc::gc_with_value(&handle.target, |target| {
+        let Value::Object(object) = target else {
+            return Err(invalid());
+        };
+        if !object.is_class(TAP_CLASS) || object.selected_class().is_some() {
+            return Err(invalid());
+        }
+        match object.property(TAP_VERSION_PROPERTY) {
+            Some(Value::Bool(true)) => Ok(Some(TapFormat::Version13)),
+            Some(Value::Bool(false)) => Ok(Some(TapFormat::Original)),
+            _ => Err(invalid()),
+        }
+    })
+    .map_err(|_| invalid())?
+}
+
 enum RunnerPluginRole {
+    Stop,
+    Tap,
     Junit,
     Recording(DiagnosticRecordingSettings),
     Coverage,
@@ -573,6 +696,16 @@ enum RunnerPluginRole {
 /// Recognize a configured lifecycle route, not just a similarly named
 /// object or an authored subclass whose hooks Core cannot execute.
 fn select_runner_plugin(value: &Value) -> BuiltinResult<RunnerPluginRole> {
+    if let Value::HandleObject(handle) = value {
+        let class = runmat_types::standard::UNIT_TEST_STOP_PLUGIN;
+        if handle.class_name.is(class) && crate::is_handle_valid(handle)
+            && runmat_gc::gc_with_value(&handle.target, |target| matches!(target, Value::Object(object) if object.is_class(class) && object.selected_class().is_none())).unwrap_or(false){
+            return Ok(RunnerPluginRole::Stop);
+        }
+    }
+    if tap_format(value)?.is_some() {
+        return Ok(RunnerPluginRole::Tap);
+    }
     if junit_plugin_settings(value)?.is_some() {
         return Ok(RunnerPluginRole::Junit);
     }
@@ -583,7 +716,7 @@ fn select_runner_plugin(value: &Value) -> BuiltinResult<RunnerPluginRole> {
         if object.is_class(runmat_types::standard::UNIT_TEST_CODE_COVERAGE_PLUGIN)
             && object.selected_class().is_none()
             && matches!(
-                object.property("Folders"),
+                object.property("Folders").or_else(|| object.property("Files")),
                 Some(Value::StringArray(folders))
                     if !folders.data().is_empty()
                         && folders.data().iter().all(|name| name.as_str().is_some_and(|name| !name.is_empty()))
@@ -601,6 +734,7 @@ fn select_runner_plugin(value: &Value) -> BuiltinResult<RunnerPluginRole> {
 
 #[derive(Default)]
 struct RunnerPluginSelection {
+    stop_on_failure: bool,
     explicit_recording: Option<DiagnosticRecordingSettings>,
     coverage: bool,
 }
@@ -608,7 +742,8 @@ struct RunnerPluginSelection {
 impl RunnerPluginSelection {
     fn add(&mut self, role: RunnerPluginRole) -> BuiltinResult<()> {
         match role {
-            RunnerPluginRole::Junit => {} // each selected destination gets a report
+            RunnerPluginRole::Stop => self.stop_on_failure = true,
+            RunnerPluginRole::Junit | RunnerPluginRole::Tap => {} // each selected destination gets a report
             RunnerPluginRole::Recording(settings) => {
                 if self.explicit_recording.is_some() {
                     return Err(runner_error(
@@ -837,6 +972,7 @@ async fn run_selected_suite(
             plugins,
             TestRunnerOutput {
                 execution,
+                stop_on_failure: false,
                 text: text_output,
                 recording: record_logging.map(|logging| DiagnosticRecordingSettings {
                     logging,
@@ -875,6 +1011,7 @@ async fn run_selected_suite(
     for plugin in plugins.iter() {
         selected.add(select_runner_plugin(plugin)?)?;
     }
+    output.stop_on_failure = selected.stop_on_failure;
     if let Some(recording) = selected.explicit_recording {
         output.recording = Some(recording);
     }

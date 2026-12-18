@@ -39,7 +39,7 @@ pub(super) fn infer_isdeployed(
         entry,
         ValueKindFact::Logical,
         0,
-        "RM.ISDEPLOYED.INVALID_INPUT",
+        entry.descriptor.errors[0].code,
     )
 }
 pub(super) fn infer_ver_less_than(
@@ -70,4 +70,107 @@ pub(super) fn infer_version(request: &CallRequest, entry: &BuiltinCatalogEntry) 
         ));
     }
     result
+}
+
+pub(super) fn computer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    use crate::catalog::inference::{
+        default_double_scalar, finish_fixed_outputs, known_invalid_text_scalar, literal_text,
+    };
+    let mut text = ValueFact::unknown(DynamicReason::RuntimeValue);
+    text.kind = ValueKindFact::Character;
+    text.residency = ResidencyFact::Host;
+    let mut diagnostics = Vec::new();
+    let outputs = if request.arguments.is_empty() {
+        vec![text.clone(), default_double_scalar(), text]
+    } else {
+        if request.arguments.len() != 1
+            || known_invalid_text_scalar(&request.arguments[0])
+            || request
+                .literals
+                .literal_args
+                .first()
+                .and_then(literal_text)
+                .is_some_and(|s| !s.eq_ignore_ascii_case("arch"))
+        {
+            diagnostics.push(argument_error(
+                "RM.COMPUTER.INVALID_INPUT",
+                "expected 'arch'",
+                0,
+            ));
+        }
+        vec![text]
+    };
+    finish_fixed_outputs(entry, request, outputs, diagnostics)
+}
+
+pub(super) fn products(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    use crate::catalog::inference::{finish_fixed_outputs, known_invalid_text_scalar};
+    let mut errors = Vec::new();
+    if request.arguments.len() > 1
+        || request
+            .arguments
+            .first()
+            .is_some_and(known_invalid_text_scalar)
+    {
+        errors.push(argument_error(
+            "RM.VER.INVALID_INPUT",
+            "expected zero inputs or a product name",
+            0,
+        ));
+    }
+    finish_fixed_outputs(
+        entry,
+        request,
+        vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
+        errors,
+    )
+}
+pub(super) fn license(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    use crate::catalog::inference::literal_text;
+    let mut result = fixed(
+        request,
+        entry,
+        ValueKindFact::Logical,
+        2,
+        "RM.LICENSE.INVALID_INPUT",
+    );
+    if request
+        .literals
+        .literal_args
+        .first()
+        .and_then(literal_text)
+        .is_some_and(|s| !s.eq_ignore_ascii_case("test"))
+    {
+        result.diagnostics.push(argument_error(
+            "RM.LICENSE.INVALID_INPUT",
+            "expected the test operation",
+            0,
+        ));
+    }
+    result
+}
+
+pub(super) fn host_query(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    use crate::catalog::inference::{
+        default_double_scalar, finish_fixed_outputs, known_invalid_text_scalar,
+    };
+    let mut errors = Vec::new();
+    if !(entry.identity.name == "docroot" && request.arguments.is_empty())
+        && (request.arguments.len() != 1 || known_invalid_text_scalar(&request.arguments[0]))
+    {
+        errors.push(argument_error(
+            entry.descriptor.errors[0].code,
+            "expected a text scalar",
+            0,
+        ));
+    }
+    let output = if entry.identity.name == "feature" {
+        default_double_scalar()
+    } else {
+        let mut text = ValueFact::unknown(DynamicReason::RuntimeValue);
+        text.kind = ValueKindFact::Character;
+        text.residency = ResidencyFact::Host;
+        text
+    };
+    finish_fixed_outputs(entry, request, vec![output], errors)
 }

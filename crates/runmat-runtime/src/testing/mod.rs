@@ -9,10 +9,10 @@ mod objects;
 mod portable_exception;
 mod records;
 mod run_test_hook;
-mod suite_plugin_data;
-mod services;
 mod runner_text;
 pub mod selectors;
+mod services;
+mod suite_plugin_data;
 
 pub(crate) use crate::builtins::testing::fixtures::{
     empty_test_fixture_array, prebuilt_fixture_members,
@@ -28,7 +28,7 @@ pub use class_instance::SelectedTestClassInstance;
 pub(crate) use class_registry::ensure_testing_class_family;
 pub use class_registry::ensure_testing_classes;
 pub(crate) use class_registry::selected_test_case_class;
-pub(crate) use constraint_equality::constraint_values_equal;
+pub(crate) use constraint_equality::{constraint_values_equal, tolerance_mismatch};
 pub(crate) use context::current_diagnostic_source;
 pub(crate) use context::evaluate_selected_figure_diagnostic;
 pub(crate) use context::record_runtime_path_restore;

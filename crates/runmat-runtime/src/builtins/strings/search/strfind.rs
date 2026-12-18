@@ -232,6 +232,74 @@ fn evaluate_strfind(
     indices_to_cell(matches, &output_shape)
 }
 
+fn search_text(value: &Value, name: &'static str) -> BuiltinResult<String> {
+    value_to_owned_string(value, name)?.ok_or_else(|| {
+        build_runtime_error("Expected a character vector or scalar string")
+            .with_builtin(name)
+            .with_identifier(format!("RunMat:{name}:InvalidInput"))
+            .build()
+    })
+}
+
+#[runtime_builtin(
+    name = "findstr",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::strings::search::strfind"
+)]
+async fn findstr_builtin(a: Value, b: Value) -> BuiltinResult<Value> {
+    let a = search_text(&a, "findstr")?;
+    let b = search_text(&b, "findstr")?;
+    let (text, pattern) = if a.encode_utf16().count() < b.encode_utf16().count() {
+        (b, a)
+    } else {
+        (a, b)
+    };
+    indices_to_numeric_value(&find_indices(&text, &pattern))
+}
+
+#[runtime_builtin(
+    name = "strmatch",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::strings::search::strfind"
+)]
+async fn strmatch_builtin(
+    prefix: Value,
+    list: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let prefix = search_text(&prefix, "strmatch")?;
+    let exact = match rest.view().len() {
+        0 => false,
+        1 if search_text(&rest[0], "strmatch")?.eq_ignore_ascii_case("exact") => true,
+        _ => {
+            return Err(build_runtime_error("strmatch: expected optional 'exact'")
+                .with_builtin("strmatch")
+                .with_identifier("RunMat:strmatch:InvalidInput")
+                .build())
+        }
+    };
+    let prefix = prefix.trim_end_matches(' ');
+    let rows = TextCollection::from_subject("strmatch", list)?;
+    let mut hits = Vec::new();
+    for (index, value) in rows.elements.iter().enumerate() {
+        if let TextElement::Text(text) = value {
+            let text = text.as_str().trim_end_matches(' ');
+            let matched = if exact {
+                text == prefix
+            } else {
+                text.starts_with(prefix)
+            };
+            if matched {
+                hits.push((index + 1) as f64);
+            }
+        }
+    }
+    let n = hits.len();
+    Tensor::new(hits, vec![n, 1])
+        .map(Value::Tensor)
+        .map_err(|e| build_runtime_error(e).with_builtin("strmatch").build())
+}
+
 fn find_indices(text: &str, pattern: &str) -> Vec<usize> {
     if pattern.is_empty() {
         return Vec::new();

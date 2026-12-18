@@ -66,8 +66,17 @@ pub(super) fn report_case(
             write(message)?;
             write("\n")?;
         }
-        if settings.diagnostics == TestVerbosity::Verbose {
-            for detail in diagnostic.additional_visible_details() {
+        if settings.diagnostics >= TestVerbosity::Detailed {
+            if diagnostic.severity == DiagnosticSeverity::Error {
+                if let Some(source) = &diagnostic.source {
+                    write(&format!(
+                        "  {}:{}:{}\n",
+                        source.relative_path, source.span.start_line, source.span.start_column
+                    ))?;
+                }
+            }
+            for detail in diagnostic.report_details(settings.diagnostics == TestVerbosity::Verbose)
+            {
                 write("  ")?;
                 write(&detail.label)?;
                 write(": ")?;

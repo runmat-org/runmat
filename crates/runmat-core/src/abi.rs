@@ -338,8 +338,31 @@ pub enum DisplayLabel {
     Anonymous,
 }
 
+/// Presentation source retained by the innermost failing frame. Keep the
+/// shared text out of Debug output and never reopen a path to render it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct DiagnosticSource(pub runmat_runtime::CallFrameDiagnosticSource);
+
+impl std::fmt::Debug for DiagnosticSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("DiagnosticSource")
+            .field(&self.0.display_name())
+            .finish()
+    }
+}
+
+impl DiagnosticSource {
+    pub fn text(&self) -> Option<&str> {
+        match &self.0 {
+            runmat_runtime::CallFrameDiagnosticSource::Local { text, .. } => Some(text),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeDiagnostic {
+    pub source: Option<DiagnosticSource>,
     pub code: String,
     pub severity: DiagnosticSeverity,
     pub message: String,

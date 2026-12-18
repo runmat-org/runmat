@@ -838,7 +838,12 @@ fn validator_surface_accepts_and_rejects_representative_values() {
     ok("mustBeVector", vec![tensor(vec![1.0, 2.0], 1, 2)]);
     err("mustBeVector", vec![tensor(vec![1.0, 2.0, 3.0, 4.0], 2, 2)]);
     ok("mustBeScalarOrEmpty", vec![Value::Num(1.0)]);
-    err("mustBeScalarOrEmpty", vec![tensor(vec![1.0, 2.0], 1, 2)]);
+    assert!(
+        invoke_validator("mustBeScalarOrEmpty", vec![tensor(vec![1.0, 2.0], 1, 2)])
+            .unwrap_err()
+            .to_string()
+            .contains("scalar or empty")
+    );
     ok("mustBeSparse", vec![sparse(vec![1.0])]);
     err("mustBeSparse", vec![Value::Num(1.0)]);
     ok("mustBeNonsparse", vec![Value::Num(1.0)]);
@@ -906,7 +911,7 @@ fn validator_surface_accepts_and_rejects_representative_values() {
             ),
         ],
     );
-    err(
+    assert!(invoke_validator(
         "mustBeMember",
         vec![
             Value::String("bad".into()),
@@ -919,7 +924,10 @@ fn validator_surface_accepts_and_rejects_representative_values() {
                 .unwrap(),
             ),
         ],
-    );
+    )
+    .unwrap_err()
+    .to_string()
+    .contains("'on', 'off'"));
 }
 
 #[test]

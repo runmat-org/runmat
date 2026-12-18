@@ -9,9 +9,9 @@ use runmat_builtins::{
     BuiltinErrorDescriptor, INTEGER_ARRAY_FORMATTING_EXTENSION, WARNING_ERROR_INVALID_INPUT,
 };
 use runmat_macros::runtime_builtin;
-use runmat_value::{CellArray, StructValue, Value};
 #[cfg(test)]
 use runmat_value::{IntValue, IntegerStorage, Tensor};
+use runmat_value::{StructArray, StructValue, Value};
 use std::convert::TryFrom;
 #[cfg(test)]
 use std::sync::Mutex;
@@ -61,6 +61,97 @@ where
 }
 
 #[runtime_builtin(
+    name = "lasterr",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::diagnostics::warning"
+)]
+fn lasterr_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    let count = crate::output_count::current_output_count().unwrap_or(2);
+    if args.len() > 2 || count > 2 {
+        return Err(
+            crate::build_runtime_error("lasterr accepts up to two inputs and two outputs")
+                .with_builtin("lasterr")
+                .build(),
+        );
+    }
+    let runtime = runtime
+        .ok_or_else(|| crate::build_runtime_error("lasterr requires an active session").build())?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(&runtime),
+        "lasterr",
+        "stored messages require unbounded text storage",
+    )?;
+    let text = |v: &Value| match v {
+        Value::CharArray(a) if a.data().is_empty() => Ok(String::new()),
+        _ => value_to_string("lasterr", v),
+    };
+    let slot = &runtime.state().last_error;
+    let (message, id) = if args.is_empty() {
+        slot.borrow().clone()
+    } else {
+        let message = text(&args[0])?;
+        let id = args.get(1).map(text).transpose()?.unwrap_or_default();
+        slot.replace((message, id))
+    };
+    Ok(Value::output_list(
+        [message, id]
+            .into_iter()
+            .take(count)
+            .map(|s| Value::CharArray(runmat_value::CharArray::new_row(&s)))
+            .collect::<Vec<_>>(),
+    ))
+}
+
+#[runtime_builtin(
+    name = "lastwarn",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::diagnostics::warning"
+)]
+fn lastwarn_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
+    let count = crate::output_count::current_output_count().unwrap_or(2);
+    if args.len() > 2 || count > 2 {
+        return Err(warning_default_error(
+            "lastwarn accepts up to two inputs and two outputs",
+        ));
+    }
+    let text = |value: &Value| match value {
+        Value::CharArray(a) if a.data().is_empty() => Ok(String::new()),
+        _ => value_to_string("lastwarn", value),
+    };
+    let replacement = if args.is_empty() {
+        None
+    } else {
+        Some(crate::warning_store::RuntimeWarning {
+            message: text(&args[0])?,
+            identifier: if args.len() == 2 {
+                text(&args[1])?
+            } else {
+                String::new()
+            },
+        })
+    };
+    let old = warnings::with_policy(|policy| {
+        let old = policy.last_warning();
+        if let Some(new) = replacement {
+            policy.record_last(new);
+        }
+        old
+    });
+    let (message, id) = old.map(|w| (w.message, w.identifier)).unwrap_or_default();
+    Ok(Value::output_list(
+        [message, id]
+            .into_iter()
+            .take(count)
+            .map(|s| Value::CharArray(runmat_value::CharArray::new_row(&s)))
+            .collect::<Vec<_>>(),
+    ))
+}
+
+#[runtime_builtin(
     name = "warning",
     binding_variant = "default",
     builtin_path = "crate::builtins::diagnostics::warning"
@@ -74,7 +165,7 @@ fn warning_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<
     let rest = args.view().range(1..)?;
 
     match first {
-        Value::Struct(_) | Value::Cell(_) => {
+        Value::Struct(_) | Value::StructArray(_) | Value::Cell(_) => {
             if !rest.is_empty() {
                 return Err(warning_default_error(
                     "warning: state restoration accepts a single argument",
@@ -256,14 +347,14 @@ fn default_command(rest: crate::call::FunctionArgumentView<'_>) -> crate::Builti
     match rest.len() {
         0 => {
             let snapshot = warnings::with_policy(|policy| policy.reset_defaults());
-            structs_to_cell(snapshot)
+            state_array(snapshot)
         }
         1 => {
             let identifier = value_to_string("warning", &rest[0])?;
             let target = WarningTarget::parse(&identifier);
             if matches!(target, WarningTarget::All) {
                 let snapshot = warnings::with_policy(|policy| policy.reset_defaults());
-                return structs_to_cell(snapshot);
+                return state_array(snapshot);
             }
             if matches!(target, WarningTarget::Backtrace) {
                 let previous = warnings::with_policy(|policy| policy.set_backtrace(false));
@@ -314,7 +405,7 @@ fn query_command(rest: crate::call::FunctionArgumentView<'_>) -> crate::BuiltinR
     };
 
     match WarningTarget::parse(&target) {
-        WarningTarget::All => structs_to_cell(warnings::with_policy(|policy| policy.snapshot())),
+        WarningTarget::All => state_array(warnings::with_policy(|policy| policy.snapshot())),
         WarningTarget::Last => Ok(warnings::with_policy(|policy| policy.last_warning())
             .map_or_else(
                 || {
@@ -363,40 +454,17 @@ fn status_command(rest: crate::call::FunctionArgumentView<'_>) -> crate::Builtin
         ));
     }
     let value = query_command(crate::call::FunctionArgumentView::from_slice(&[]))?;
-    match &value {
-        Value::Cell(cell) => {
-            emit_status_line("Warning status:".to_string())?;
-            for idx in 0..cell.data().len() {
-                let entry = cell.data()[idx].clone();
-                if let Value::Struct(st) = entry {
-                    let identifier = st
-                        .fields
-                        .get("identifier")
-                        .and_then(|v| value_to_string("warning", v).ok())
-                        .unwrap_or_default();
-                    let state = st
-                        .fields
-                        .get("state")
-                        .and_then(|v| value_to_string("warning", v).ok())
-                        .unwrap_or_default();
-                    emit_status_line(format!("  {identifier}: {state}"))?;
-                }
-            }
+    if let Value::StructArray(states) = &value {
+        emit_status_line("Warning status:".to_string())?;
+        for row in states.elements() {
+            let field = |key| {
+                row.fields
+                    .get(key)
+                    .and_then(|v| value_to_string("warning", v).ok())
+                    .unwrap_or_default()
+            };
+            emit_status_line(format!("  {}: {}", field("identifier"), field("state")))?;
         }
-        Value::Struct(st) => {
-            let identifier = st
-                .fields
-                .get("identifier")
-                .and_then(|v| value_to_string("warning", v).ok())
-                .unwrap_or_default();
-            let state = st
-                .fields
-                .get("state")
-                .and_then(|v| value_to_string("warning", v).ok())
-                .unwrap_or_default();
-            emit_status_line(format!("Warning status -> {identifier}: {state}"))?;
-        }
-        _ => {}
     }
     Ok(value)
 }
@@ -444,6 +512,12 @@ fn handle_query_default() -> crate::BuiltinResult<Value> {
 fn apply_state_value(value: &Value) -> crate::BuiltinResult<()> {
     match value {
         Value::Struct(st) => apply_state_struct(st),
+        Value::StructArray(array) => {
+            for row in array.elements() {
+                apply_state_struct(&row.to_owned())?;
+            }
+            Ok(())
+        }
         Value::Cell(cell) => {
             for idx in 0..cell.data().len() {
                 let entry = cell.data()[idx].clone();
@@ -553,7 +627,7 @@ fn restored_special_mode_enabled(
     }
 }
 
-fn value_to_string(context: &str, value: &Value) -> crate::BuiltinResult<String> {
+pub(super) fn value_to_string(context: &str, value: &Value) -> crate::BuiltinResult<String> {
     match value {
         Value::String(runmat_value::StringElement::Text(s)) => Ok(s.to_string()),
         Value::CharArray(ca) if ca.rows == 1 => runmat_value::decode_utf16_code_units(ca.data())
@@ -603,10 +677,12 @@ fn state_struct(identifier: &str, state: &str) -> StructValue {
     let mut st = runmat_value::UnboundedStructValueBuilder::new();
     st.fields.insert(
         "identifier".to_string(),
-        Value::from(identifier.to_string()),
+        Value::CharArray(runmat_value::CharArray::new_row(identifier)),
     );
-    st.fields
-        .insert("state".to_string(), Value::from(state.to_string()));
+    st.fields.insert(
+        "state".to_string(),
+        Value::CharArray(runmat_value::CharArray::new_row(state)),
+    );
     st.finish()
 }
 
@@ -618,21 +694,22 @@ fn state_value(identifier: &str, mode: WarningMode) -> Value {
     state_struct_value(identifier, mode.keyword())
 }
 
-fn structs_to_cell(states: Vec<WarningState>) -> crate::BuiltinResult<Value> {
+fn state_array(states: Vec<WarningState>) -> crate::BuiltinResult<Value> {
     let structs: Vec<StructValue> = states
         .into_iter()
         .map(|state| state_struct(&state.identifier, state.mode.keyword()))
         .collect();
     let rows = structs.len();
-    let values: Vec<Value> = structs.into_iter().map(Value::Struct).collect();
-    CellArray::new(values, rows, 1)
-        .map(Value::Cell)
-        .map_err(|e| warning_default_error(format!("warning: failed to assemble state cell: {e}")))
+    StructArray::new(structs, vec![rows, 1])
+        .map(Value::StructArray)
+        .map_err(|e| {
+            warning_default_error(format!("warning: failed to assemble warning state: {e}"))
+        })
 }
 
 fn emit_status_line(line: String) -> crate::BuiltinResult<()> {
     tracing::warn!("{line}");
-    crate::console::record_console_line(crate::console::ConsoleStream::Stderr, line)
+    crate::console::record_console_line(crate::console::ConsoleStream::Stdout, line)
 }
 
 #[cfg(test)]
@@ -675,15 +752,7 @@ pub(crate) mod tests {
 
     fn structs_from_value(value: Value) -> Vec<StructValue> {
         match value {
-            Value::Cell(cell) => cell
-                .data()
-                .iter()
-                .cloned()
-                .map(|value| match value {
-                    Value::Struct(st) => st,
-                    other => panic!("expected struct entry, got {other:?}"),
-                })
-                .collect(),
+            Value::StructArray(rows) => rows.elements().map(|row| row.to_owned()).collect(),
             Value::Struct(st) => vec![st],
             other => panic!("expected struct array, got {other:?}"),
         }
@@ -753,12 +822,24 @@ pub(crate) mod tests {
         ))
         .expect("state change");
         assert_state_struct(&state, "all", "on");
+        crate::warning_store::reset();
+        let capture = crate::console::begin_capture().unwrap();
         warning_builtin(crate::builtins::common::test_support::builtin_arguments(
-            vec![Value::from("Should suppress")],
+            vec![Value::from("demo:quiet"), Value::from("Should suppress")],
         ))
         .expect("warning ok");
-        let last = last_warning();
-        assert!(last.is_none());
+        assert!(capture.finish().unwrap().is_empty());
+        assert!(crate::warning_store::take_all().is_empty());
+        let args = crate::builtins::common::test_support::builtin_arguments;
+        let previous = lastwarn_builtin(args(vec![Value::from(""), Value::from("")])).unwrap();
+        assert_eq!(
+            previous,
+            Value::output_list(vec![
+                Value::CharArray(runmat_value::CharArray::new_row("Should suppress")),
+                Value::CharArray(runmat_value::CharArray::new_row("demo:quiet")),
+            ])
+        );
+        assert!(last_warning().unwrap().message.is_empty());
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -786,7 +867,7 @@ pub(crate) mod tests {
             last.map(|warning| (warning.identifier, warning.message)),
             Some((
                 warning_default_identifier().to_string(),
-                "First".to_string()
+                "Second".to_string()
             ))
         );
     }
@@ -831,6 +912,11 @@ pub(crate) mod tests {
         match value {
             Value::Struct(st) => {
                 let state = st.fields.get("state").unwrap();
+                assert!(matches!(state, Value::CharArray(_)));
+                assert!(matches!(
+                    st.fields.get("identifier"),
+                    Some(Value::CharArray(_))
+                ));
                 assert_eq!(String::try_from(state).unwrap(), "off".to_string());
             }
             other => panic!("expected struct, got {other:?}"),

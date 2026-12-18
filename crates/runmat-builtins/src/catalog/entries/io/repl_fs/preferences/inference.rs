@@ -14,6 +14,7 @@ pub(in crate::catalog::entries::io::repl_fs::preferences) fn infer(
     let mut diagnostics = Vec::new();
     let count = request.arguments.len();
     let valid_arity = match rule {
+        PreferenceInferenceRule::Directory => count <= 1,
         PreferenceInferenceRule::Read => count <= 3,
         PreferenceInferenceRule::Exists => (1..=2).contains(&count),
         PreferenceInferenceRule::Set => count == 3,
@@ -25,7 +26,11 @@ pub(in crate::catalog::entries::io::repl_fs::preferences) fn infer(
             count.saturating_sub(1),
         ));
     }
-    if let Some(group) = request.arguments.first() {
+    if let Some(group) = request
+        .arguments
+        .first()
+        .filter(|_| !matches!(rule, PreferenceInferenceRule::Directory))
+    {
         if !possible_text_scalar(group) {
             diagnostics.push(argument_error(
                 "RM-CATALOG-PREFERENCE-GROUP",
@@ -80,6 +85,11 @@ pub(in crate::catalog::entries::io::repl_fs::preferences) fn infer(
         ));
     }
     let output = match rule {
+        PreferenceInferenceRule::Directory => ValueFact::proven(
+            ValueKindFact::Character,
+            ShapeFact::from(vec![Some(1), None]),
+            StorageFact::Dense,
+        ),
         PreferenceInferenceRule::Read if count <= 1 => ValueFact::scalar(ValueKindFact::Struct(
             StructFact::scalar(BTreeMap::new(), false),
         )),

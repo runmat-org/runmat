@@ -88,6 +88,69 @@ const XML_INPUTS: &[BuiltinParamDescriptor] = &[
         description: "Optional OutputDetail name-value pair; the default level is Detailed.",
     },
 ];
+pub const STOP_PLUGIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "plugin = matlab.unittest.plugins.StopOnFailuresPlugin()",
+        inputs: NO_INPUTS,
+        outputs: OBJECT_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[crate::TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS],
+};
+pub const STOP_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = {
+    let mut stop = entry(
+        "matlab.unittest.plugins.StopOnFailuresPlugin",
+        documentation::STOP_PLUGIN,
+        &STOP_PLUGIN_DESCRIPTOR,
+        inference::stop_plugin,
+    );
+    stop.contract.async_behavior = BuiltinAsyncBehavior::MaySuspend;
+    stop.contract.effects = &[EffectKind::MaySuspend, EffectKind::MayThrow];
+    stop
+};
+pub const TAP_PLUGIN_12_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "plugin = matlab.unittest.plugins.TAPPlugin.producingOriginalFormat()",
+        inputs: NO_INPUTS,
+        outputs: OBJECT_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[crate::TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS],
+};
+pub const TAP_PLUGIN_12_CATALOG_ENTRY: BuiltinCatalogEntry = {
+    let mut tap = entry(
+        "matlab.unittest.plugins.TAPPlugin.producingOriginalFormat",
+        documentation::TAP_PLUGIN_12,
+        &TAP_PLUGIN_12_DESCRIPTOR,
+        inference::tap_plugin,
+    );
+    tap.contract.async_behavior = BuiltinAsyncBehavior::MaySuspend;
+    tap.contract.effects = &[EffectKind::MaySuspend, EffectKind::MayThrow];
+    tap
+};
+pub const TAP_PLUGIN_13_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "plugin = matlab.unittest.plugins.TAPPlugin.producingVersion13()",
+        inputs: NO_INPUTS,
+        outputs: OBJECT_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[crate::TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS],
+};
+pub const TAP_PLUGIN_13_CATALOG_ENTRY: BuiltinCatalogEntry = {
+    let mut tap = entry(
+        "matlab.unittest.plugins.TAPPlugin.producingVersion13",
+        documentation::TAP_PLUGIN_13,
+        &TAP_PLUGIN_13_DESCRIPTOR,
+        inference::tap_plugin,
+    );
+    tap.contract.async_behavior = BuiltinAsyncBehavior::MaySuspend;
+    tap.contract.effects = &[EffectKind::MaySuspend, EffectKind::MayThrow];
+    tap
+};
 pub const XML_PLUGIN_FOR_JUNIT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat(filename, ...)",
@@ -189,6 +252,32 @@ pub const TEST_RUNNER_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     &TEST_RUNNER_PLUGIN_DESCRIPTOR,
     inference::test_runner_plugin,
 );
+pub const CODE_COVERAGE_FOR_FILE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
+    "matlab.unittest.plugins.CodeCoveragePlugin.forFile",
+    documentation::CODE_COVERAGE_FOR_FILE,
+    &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "plugin = matlab.unittest.plugins.CodeCoveragePlugin.forFile(file)",
+            inputs: &[BuiltinParamDescriptor {
+                name: "file",
+                ty: BuiltinParamType::Any,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "File name, string array or cell array of character vectors.",
+            }],
+            outputs: OBJECT_OUTPUT,
+        }],
+        output_mode: BuiltinOutputMode::Fixed,
+        completion_policy: BuiltinCompletionPolicy::Public,
+        errors: &[BuiltinErrorDescriptor {
+            code: "RM.TESTING.COVERAGE_FILES",
+            identifier: Some("RunMat:Testing:InvalidPlugin"),
+            when: "The file list is empty or invalid.",
+            message: "Expected source file names.",
+        }],
+    },
+    inference::code_coverage_for_file,
+);
 pub const CODE_COVERAGE_FOR_FOLDER_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.unittest.plugins.CodeCoveragePlugin.forFolder",
     documentation::CODE_COVERAGE_FOR_FOLDER,
@@ -222,6 +311,10 @@ pub const DIAGNOSTICS_RECORDING_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = {
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TEST_RUNNER_PLUGIN_CATALOG_ENTRY,
     &CODE_COVERAGE_FOR_FOLDER_CATALOG_ENTRY,
+    &CODE_COVERAGE_FOR_FILE_CATALOG_ENTRY,
+    &STOP_PLUGIN_CATALOG_ENTRY,
+    &TAP_PLUGIN_12_CATALOG_ENTRY,
+    &TAP_PLUGIN_13_CATALOG_ENTRY,
     &XML_PLUGIN_FOR_JUNIT_CATALOG_ENTRY,
     &DIAGNOSTICS_RECORDING_PLUGIN_CATALOG_ENTRY,
 ];

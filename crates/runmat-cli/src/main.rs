@@ -196,7 +196,11 @@ async fn run(
     let exit_code = match result {
         Ok(()) => 0,
         Err(err) => {
-            if let Some(status) = err.downcast_ref::<runmat::commands::test::TestCommandError>() {
+            if let Some(status) = err.downcast_ref::<runmat::CommandExit>() {
+                status.0
+            } else if let Some(status) =
+                err.downcast_ref::<runmat::commands::test::TestCommandError>()
+            {
                 status.code()
             } else {
                 if err

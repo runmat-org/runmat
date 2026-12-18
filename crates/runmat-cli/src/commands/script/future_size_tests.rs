@@ -49,6 +49,7 @@ fn script_route_and_request_futures_keep_bounded_inline_state() {
         &config,
         &graphics,
         RuntimeStartupMode::Standard,
+        None,
     );
     let size = std::mem::size_of_val(&request);
     assert!(

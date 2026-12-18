@@ -88,7 +88,7 @@ fn run_format(ctx: &egui::Context, style: &MarkupStyle, base: &MarkupBase) -> (T
         ..TextFormat::default()
     };
     if style.underline || style.link.is_some() {
-        format.underline = Stroke::new(1.0, color);
+        format.underline = Stroke::new(1.0_f32, color);
     }
     (format, bold)
 }

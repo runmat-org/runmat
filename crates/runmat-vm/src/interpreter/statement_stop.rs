@@ -418,7 +418,9 @@ pub(crate) async fn pause_on_exception(
     } else {
         DebuggerMessageEvent::Error
     };
-    if runtime.stops_on_debugger_message(event, error.identifier()) {
+    if runtime.stops_on_debugger_message(event, error.identifier())
+        || (matches!(event, DebuggerMessageEvent::Error) && runtime.stops_on_test_failure())
+    {
         pause_after_event(runtime, bytecode, pc).await?;
         error.note_debugger_stop();
     }

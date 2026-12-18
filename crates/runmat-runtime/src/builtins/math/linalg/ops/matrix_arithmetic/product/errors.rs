@@ -2,6 +2,8 @@
 #[derive(Debug)]
 pub(crate) enum ProductError {
     InvalidInput(String),
+    InnerDimensions(String),
+    UnsupportedOperands(String),
     Internal(String),
 }
 pub(super) fn invalid_input(message: impl Into<String>) -> ProductError {

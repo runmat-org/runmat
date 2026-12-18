@@ -393,6 +393,27 @@ fn batch_startup_runs_one_statement_without_interactive_input() {
         ),
     )
     .unwrap();
+    let direct = search_dir.join("direct.m");
+    fs::write(&direct, "function direct(varargin)\nassert(startup_private_helper()==17); disp(nargin); if nargin>0, assert(ischar(varargin{1})); disp(varargin{1}); end\nend\n").unwrap();
+    let direct_path = direct.to_str().unwrap();
+    let literal = "words 'with quotes'";
+    for (args, expected) in [
+        (vec!["--no-jit", direct_path], "0".to_owned()),
+        (
+            vec!["--no-jit", "run", direct_path, "--", literal],
+            format!("1\n{literal}"),
+        ),
+    ] {
+        let output = run_runmat(&args);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+    }
+    let script = search_dir.join("plain.m");
+    fs::write(&script, "disp('RAN_SCRIPT');").unwrap();
+    let rejected = run_runmat(&["--no-jit", script.to_str().unwrap(), "--", "input"]);
+    assert!(!rejected.status.success());
+    assert!(!String::from_utf8_lossy(&rejected.stdout).contains("RAN_SCRIPT"));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("RunMat:ScriptArguments"));
     let batch = |statement: &str| {
         run_runmat_with(&["--no-jit", "-batch", statement], |command| {
             command
@@ -431,6 +452,47 @@ fn batch_startup_runs_one_statement_without_interactive_input() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains("named startup failed"), "{error}");
     assert!(error.contains("startup_failure.m"), "{error}");
+
+    fs::write(
+        directory.path().join("startup.m"),
+        "seed = 41; disp('START');",
+    )
+    .unwrap();
+    fs::write(
+        directory.path().join("finish.m"),
+        "assert(seed == 42); disp('FINISH');",
+    )
+    .unwrap();
+    fs::write(
+        directory.path().join("entry.m"),
+        "seed = seed + 1; disp('ENTRY');",
+    )
+    .unwrap();
+    for output in [
+        batch("entry"),
+        run_runmat_with(&["--no-jit", "entry.m"], |command| {
+            command.current_dir(directory.path());
+        }),
+    ] {
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .collect::<Vec<_>>(),
+            ["START", "ENTRY", "FINISH"]
+        );
+    }
+
+    for (name, code) in [("exit", 17), ("quit", 0)] {
+        let output = batch(&format!("seed=42; disp('ENTRY'); try, {name}({code}); catch, disp('CAUGHT'); end; disp('AFTER');"));
+        assert_eq!(output.status.code(), Some(code), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .collect::<Vec<_>>(),
+            ["START", "ENTRY", "FINISH"]
+        );
+    }
 
     let standard = "assert(~batchStartupOptionUsed()); disp('STANDARD_MODE');";
     for output in [
@@ -913,10 +975,16 @@ fn test_repl_command() {
 
 #[test]
 fn test_repl_processes_piped_input() -> Result<(), Box<dyn std::error::Error>> {
-    let output = run_repl_with_piped_input("1+1\n", None)?;
+    let output = run_repl_with_piped_input(
+        "1+1\nif true\na=[1 2];\nif a(end)==2 % end\ndisp('inside');\nend\nelse\ndisp('wrong');\nend\ninvalid = );\ndisp(40 + ...\n2);\n",
+        None,
+    )?;
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("ans = 2"));
+    assert_eq!(stdout.matches("inside").count(), 1, "{stdout}");
+    assert!(!stdout.contains("wrong"));
+    assert!(stdout.contains("42"), "{stdout}");
     Ok(())
 }
 

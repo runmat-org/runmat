@@ -11316,6 +11316,12 @@ function testBeta(testCase)
   assert(contains(path(), 'prebuilt-parent-path'));
   rmpath('prebuilt-parent-path');
   assert(~contains(path(), 'prebuilt-parent-path'));
+  testCase.verifyThat([1 2], matlab.unittest.constraints.IsFinite());
+  testCase.verifyThat(1, matlab.unittest.constraints.IsOfClass("double"));
+  testCase.verifyThat(struct('count',1), matlab.unittest.constraints.HasField('count'));
+  check = matlab.unittest.constraints.Eventually(matlab.unittest.constraints.IsEqualTo(7), 'WithTimeoutOf', 0);
+  testCase.verifyThat(@() 7, check);
+  testCase.verifyEqual(check.FinalReturnValue, 7);
   testCase.verifyTrue(true);
 end
 
@@ -11399,11 +11405,15 @@ end
         results = runner.run(suite);
         assert(results.Passed);
         records = results.Details.DiagnosticRecord;
-        assert(numel(records) == 2);
+        % testBeta logs once and runs four constraints, verifyEqual and verifyTrue.
+        assert(numel(records) == 7);
         assert(strcmp(records(1).Event, 'DiagnosticLogged'));
-        assert(strcmp(records(2).Event, 'VerificationPassed'));
         passing = records.selectPassed();
-        assert(strcmp(passing.Event, 'VerificationPassed') && isempty(passing.Report));
+        assert(numel(passing) == 6);
+        for k = 1:6
+            assert(strcmp(records(k+1).Event, 'VerificationPassed'));
+            assert(strcmp(passing(k).Event, 'VerificationPassed') && isempty(passing(k).Report));
+        end
         "#,
     )
     .expect("exec succeeds");
@@ -11560,6 +11570,28 @@ end
     .expect("exec succeeds");
     assert!(junit.diagnostics.is_empty(), "{:?}", junit.diagnostics);
     assert!(junit.streams.iter().next().is_none());
+    let tap = execute_text_request(
+        &mut session,
+        r#"
+        reporter = testrunner("minimal");
+        debuggerRunner = testrunner("minimal");
+        debuggerRunner.addPlugin(matlab.unittest.plugins.StopOnFailuresPlugin());
+        reporter.addPlugin(matlab.unittest.plugins.TAPPlugin.producingOriginalFormat());
+        reporter.addPlugin(matlab.unittest.plugins.TAPPlugin.producingVersion13());
+        outcome = reporter.run(suite);
+        assert(outcome.Failed);
+    "#,
+    )
+    .expect("produce TAP reports");
+    assert!(tap.diagnostics.is_empty(), "{:?}", tap.diagnostics);
+    let tap: String = tap
+        .streams
+        .iter()
+        .map(|entry| entry.text.as_str())
+        .collect();
+    assert!(tap.starts_with("1..1\nnot ok 1 - "), "{tap}");
+    assert!(tap.contains("TAP version 13\n1..1\nnot ok 1 - "), "{tap}");
+    assert_eq!(tap.matches("testAlpha").count(), 2);
     let xml = std::fs::read_to_string(&report_path).expect("selected report");
     assert!(
         xml.starts_with("<?xml") && xml.contains("name=\"testAlpha\"") && xml.contains("<failure "),
@@ -11641,6 +11673,8 @@ end
         assert(strcmp(records(2).Event, 'VerificationFailed'));
         assert(isa(records(2).EventScope, 'matlab.unittest.Scope'));
         assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'alpha-failed'));
+        assert(contains(records(2).Report, 'Actual: 1'));
+        assert(contains(records(2).Report, 'Expected: 2'));
         assert(contains(records(2).FrameworkDiagnosticResults.DiagnosticText, 'verifyEqual'));
         assert(numel(records(2).Stack) == 1, 'failed qualification should carry its exact source frame');
         assert(records(2).Stack.line == 11);
@@ -14807,12 +14841,17 @@ fn try_catch_binding_uses_semantic_vm() {
 
     let nested = execute_text_request(
         &mut session,
-        "fail = @() error('Client:Nested', 'nested failure');\ntry\n  value = 1 + fail();\ncatch err\n  seen = err.identifier;\nend\nvalue = 7;",
+        "fail = @() error('Client:Nested', 'nested failure');\ntry\n  value = 1 + fail();\ncatch err\n  seen = err.identifier;\nend\ntry\n  fail();\ncatch err\n  direct = err.identifier;\nend\nvalue = 7;",
     )
     .expect("caller catches a failed function handle invocation");
     assert!(outcome_has_named_upsert(
         &nested,
         "seen",
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("MATLAB:maxlhs")),
+    ));
+    assert!(outcome_has_named_upsert(
+        &nested,
+        "direct",
         &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("Client:Nested")),
     ));
     assert!(outcome_has_named_upsert(
@@ -14961,6 +15000,8 @@ fn try_catch_binding_uses_semantic_vm() {
             "catch wrongDemand\n",
             "  explicitDemandOK = strcmp(wrongDemand.identifier, 'RunMat:MException:ThrowOutputs');\n",
             "end\n",
+            "blank = MException('', ''); assert(isempty(blank.identifier) && isempty(blank.message));\n",
+            "uncoded = MException('', 'detail'); assert(isempty(uncoded.identifier) && strcmp(uncoded.message, 'detail'));\n",
         ),
     )
     .expect("authored construction and selected throw dispatch");

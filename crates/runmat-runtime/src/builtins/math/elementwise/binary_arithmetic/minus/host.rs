@@ -59,7 +59,13 @@ pub(super) fn minus_host(lhs: Value, rhs: Value) -> BuiltinResult<Value> {
         return Err(builtin_error("complex integer arithmetic is not supported"));
     }
     if let Some(result) = try_integer_binary(&lhs, &rhs, IntegerBinaryOp::Subtract, BUILTIN_NAME)
-        .map_err(builtin_error)?
+        .map_err(|error| {
+            crate::builtins::math::elementwise::integer_arithmetic::integer_failure(
+                &lhs,
+                &rhs,
+                builtin_error(error),
+            )
+        })?
     {
         return Ok(result);
     }
@@ -109,12 +115,15 @@ fn classify_operand(value: Value) -> BuiltinResult<MinusOperand> {
         )),
         Value::ComplexTensor(ct) => Ok(MinusOperand::Complex(ct)),
         Value::GpuTensor(_) => Err(minus_error(&MINUS_ERROR_INTERNAL)),
-        other => Err(minus_error_with_detail(
-            &MINUS_ERROR_INVALID_INPUT,
-            format!(
-                "unsupported operand type {}; expected numeric or logical data",
-                crate::value_text!(other)
+        other => Err(crate::runtime_error::matlab_error(
+            minus_error_with_detail(
+                &MINUS_ERROR_INVALID_INPUT,
+                format!(
+                    "unsupported operand type {}; expected numeric or logical data",
+                    crate::value_text!(other)
+                ),
             ),
+            "UndefinedFunction",
         )),
     }
 }

@@ -116,6 +116,14 @@ pub fn debug_stack_enabled() -> bool {
 pub fn check_cancelled(
     runtime: &runmat_runtime::context::RuntimeContext,
 ) -> Result<(), RuntimeError> {
+    // A catch handler cannot resume a command after the host accepted exit.
+    if runtime.command_exit_pending() {
+        return Err(
+            runmat_runtime::build_runtime_error("Command exit requested.")
+                .with_identifier("RunMat:CommandExit")
+                .build(),
+        );
+    }
     if runmat_runtime::interrupt::stop_reason()
         == Some(runmat_execution::CancellationReason::Deadline)
     {
@@ -134,19 +142,7 @@ pub(super) fn cancellation_error() -> RuntimeError {
     control_cancellation_error("ExecutionCancelled", "Execution cancelled by user")
 }
 
-fn control_cancellation_error(identifier: &str, message: &str) -> RuntimeError {
-    let mut error = runmat_runtime::runtime_error::semantic_error_with_source(
-        identifier,
-        message,
-        runmat_runtime::execution::ExecutionServiceError::Cancelled,
-    );
-    // Only the actual execution-control producer establishes this origin.
-    // A language failure retaining the same source must not be reclassified.
-    error.failure_origin =
-        runmat_runtime::runtime_error::RuntimeFailureOrigin::ExecutionControlCancellation;
-    error.gpu_gather_retry = runmat_runtime::runtime_error::GpuGatherRetry::Never;
-    error
-}
+use runmat_runtime::runtime_error::control_cancellation_error;
 
 pub fn note_pre_dispatch(
     interpreter_timing: &mut InterpreterTiming,

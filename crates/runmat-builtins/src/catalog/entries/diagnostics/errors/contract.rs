@@ -158,7 +158,22 @@ pub const ERROR_ERROR_CORRECTION_UNSUPPORTED: BuiltinErrorDescriptor = BuiltinEr
     message: "error: matlab.lang.correction objects are not supported yet",
 };
 
-const ERROR_ERRORS: [BuiltinErrorDescriptor; 8] = [
+pub const ERROR_ERROR_IDENTIFIER_ONLY: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.ERROR.IDENTIFIER_ONLY",
+    identifier: Some("MATLAB:error:missingMessageArgument"),
+    when: "A qualified identifier is supplied without a message.",
+    message: "A message must follow the error identifier.",
+};
+
+pub const ERROR_ERROR_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.ERROR.OUTPUTS",
+    identifier: Some("MATLAB:maxlhs"),
+    when: "The caller requests a return value from error.",
+    message: "Too many output arguments.",
+};
+
+const ERROR_ERRORS: [BuiltinErrorDescriptor; 10] = [
+    ERROR_ERROR_IDENTIFIER_ONLY,
     ERROR_ERROR_MISSING_MESSAGE,
     ERROR_ERROR_EXTRA_ARGS_MEXCEPTION,
     ERROR_ERROR_EXTRA_ARGS_STRUCT,
@@ -167,6 +182,7 @@ const ERROR_ERRORS: [BuiltinErrorDescriptor; 8] = [
     ERROR_ERROR_INVALID_INPUT,
     ERROR_ERROR_INVALID_IDENTIFIER,
     ERROR_ERROR_CORRECTION_UNSUPPORTED,
+    ERROR_ERROR_OUTPUTS,
 ];
 
 pub const ERROR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {

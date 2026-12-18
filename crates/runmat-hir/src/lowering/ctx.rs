@@ -5020,7 +5020,10 @@ fn method_attributes(
 }
 
 fn is_builtin(name: &str) -> bool {
-    if matches!(name, NARGIN_BUILTIN_NAME | NARGOUT_BUILTIN_NAME) {
+    if matches!(
+        name,
+        NARGIN_BUILTIN_NAME | NARGOUT_BUILTIN_NAME | "exit" | "quit"
+    ) {
         return true;
     }
     runmat_builtins::builtin_name_is_known(name)

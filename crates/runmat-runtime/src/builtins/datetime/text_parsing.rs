@@ -390,7 +390,7 @@ fn parse_text_input(
             }
             let (naive, has_time) = parse(text)?
                 .ok_or_else(|| {
-                    datetime_error(format!("datetime: unable to parse date/time text '{text}'"))
+                    crate::runtime_error::matlab_error(datetime_error(format!("datetime: unable to parse date/time text '{text}'")), "datetime:UnrecognizedDateStringSuggestLocale")
                 })?;
             Ok((
                 vec![datenum_from_naive(naive)],
@@ -411,7 +411,7 @@ fn parse_text_input(
                     .map(|value| (value, text.trim().eq_ignore_ascii_case("now")))
                     .or(parse(text)?);
                 let (naive, parsed_has_time) = parsed.ok_or_else(|| {
-                    datetime_error(format!("datetime: unable to parse date/time text '{text}'"))
+                    crate::runtime_error::matlab_error(datetime_error(format!("datetime: unable to parse date/time text '{text}'")), "datetime:UnrecognizedDateStringSuggestLocale")
                 })?;
                 serials.push(datenum_from_naive(naive));
                 has_time |= parsed_has_time;
@@ -535,7 +535,10 @@ pub(super) async fn parse_cell_text_input(
             .map(|value| (value, trimmed.eq_ignore_ascii_case("now")))
             .or(parse_calendar_text(trimmed, input_format, runtime)?);
         let (naive, parsed_has_time) = parsed.ok_or_else(|| {
-            datetime_error(format!("datetime: unable to parse date/time text '{text}'"))
+            crate::runtime_error::matlab_error(
+                datetime_error(format!("datetime: unable to parse date/time text '{text}'")),
+                "datetime:UnrecognizedDateStringSuggestLocale",
+            )
         })?;
         serials.push(datenum_from_naive(naive));
         has_time |= parsed_has_time;
@@ -620,7 +623,12 @@ pub(super) fn parse_legacy_date_text_borrowed(
     }
     relative_datetime(trimmed, runtime)?
         .or(parse_calendar_text(trimmed, None, runtime)?.map(|(date, _)| date))
-        .ok_or_else(|| datetime_error(format!("datetime: unable to parse date/time text '{text}'")))
+        .ok_or_else(|| {
+            crate::runtime_error::matlab_error(
+                datetime_error(format!("datetime: unable to parse date/time text '{text}'")),
+                "datetime:UnrecognizedDateStringSuggestLocale",
+            )
+        })
 }
 
 /// Parse one borrowed datenum input without manufacturing a text array,

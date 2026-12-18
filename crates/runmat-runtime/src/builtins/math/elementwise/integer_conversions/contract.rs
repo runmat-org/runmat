@@ -61,10 +61,10 @@ macro_rules! define_integer_conversion_builtin {
 
         fn conversion_error(cause: CastError) -> RuntimeError {
             match cause {
-                CastError::Unsupported(class) => error(
+                CastError::Unsupported(class) => crate::runtime_error::matlab_error(error(
                     &$input_error,
                     format!("conversion to {} from {class} is not possible", $name),
-                ),
+                ),"invalidConversion"),
                 CastError::Internal(detail) => error(&$internal_error, detail),
                 CastError::Runtime(source) => {
                     let mut contextual = error(&$internal_error, source.message());

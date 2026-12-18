@@ -285,13 +285,14 @@ fn fprintf_uses_shared_scientific_and_general_conversions() {
     let fid = open.as_open().unwrap().fid as i32;
     let eval = run_evaluate(&[
         Value::Num(fid as f64),
-        Value::String("%E|%G|%d".to_string().into()),
+        Value::String("%E|%G|%d|%s".to_string().into()),
         Value::Num(1234.5),
         Value::Num(1.0e-10),
         Value::Num(2.5),
+        Value::CharArray(runmat_value::CharArray::from_unicode_scalars(vec![], 0, 0).unwrap()),
     ])
     .expect("fprintf");
-    let expected = "1.234500E+03|1E-10|2.500000e+00";
+    let expected = "1.234500E+03|1E-10|2.500000e+00|";
     assert_eq!(eval.bytes_written(), expected.len());
     run_fclose(&[Value::Num(fid as f64)]).unwrap();
     assert_eq!(

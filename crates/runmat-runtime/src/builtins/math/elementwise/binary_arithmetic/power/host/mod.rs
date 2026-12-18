@@ -71,10 +71,14 @@ pub(super) fn power_host(lhs: Value, rhs: Value) -> BuiltinResult<Value> {
     // points. An exact-integer operand on the other side must not claim this
     // operation before the character operand is converted below.
     if !matches!(lhs, Value::CharArray(_)) && !matches!(rhs, Value::CharArray(_)) {
-        if let Some(result) =
-            try_integer_binary(&lhs, &rhs, IntegerBinaryOp::Power, BUILTIN_NAME)
-                .map_err(|error| power_error_with_detail(&POWER_ERROR_INVALID_INPUT, error))?
-        {
+        if let Some(result) = try_integer_binary(&lhs, &rhs, IntegerBinaryOp::Power, BUILTIN_NAME)
+            .map_err(|error| {
+            crate::builtins::math::elementwise::integer_arithmetic::integer_failure(
+                &lhs,
+                &rhs,
+                power_error_with_detail(&POWER_ERROR_INVALID_INPUT, error),
+            )
+        })? {
             return Ok(result);
         }
     }
@@ -120,12 +124,15 @@ fn classify_operand(value: Value) -> BuiltinResult<PowerOperand> {
         )),
         Value::ComplexTensor(ct) => Ok(PowerOperand::Complex(ct)),
         Value::GpuTensor(_) => Err(power_error(&POWER_ERROR_INTERNAL)),
-        other => Err(power_error_with_detail(
-            &POWER_ERROR_INVALID_INPUT,
-            format!(
-                "unsupported operand type {}; expected numeric, logical, or char data",
-                crate::value_text!(other)
+        other => Err(crate::runtime_error::matlab_error(
+            power_error_with_detail(
+                &POWER_ERROR_INVALID_INPUT,
+                format!(
+                    "unsupported operand type {}; expected numeric, logical, or char data",
+                    crate::value_text!(other)
+                ),
             ),
+            "UndefinedFunction",
         )),
     }
 }

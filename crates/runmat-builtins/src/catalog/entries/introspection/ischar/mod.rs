@@ -47,4 +47,42 @@ pub const ISCHAR_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: Some(&ISCHAR_INTEGER_AUDIT),
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&ISCHAR_CATALOG_ENTRY];
+
+const ISFLOAT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "isfloat" },
+    descriptor: &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "tf = isfloat(A)",
+            ..ISCHAR_DESCRIPTOR.signatures[0]
+        }],
+        ..ISCHAR_DESCRIPTOR
+    },
+    documentation: BuiltinDocumentation {
+        title: Some("isfloat"),
+        slug: Some("isfloat"),
+        summary: "Test whether an array has a floating-point type.",
+        description: "Test whether an array has a floating-point type.",
+        sections: &[BuiltinDocumentationSection {
+            heading: "Usage",
+            paragraphs: &["Test whether an array has a floating-point type."],
+        }],
+        keywords: &["isfloat"],
+        related: &["ischar"],
+        links: &[],
+        faqs: &[],
+        examples: &[BuiltinExample {
+            id: "example",
+            title: "Test whether an array has a floating-point type.",
+            program: "tf = isfloat(single(2));",
+            display_output: None,
+            verification: BuiltinExampleVerification::Assertions {
+                source: "assert(tf && ~isfloat(int32(2)));",
+            },
+            ..ISCHAR_CATALOG_ENTRY.documentation.examples[0]
+        }],
+        ..ISCHAR_CATALOG_ENTRY.documentation
+    },
+    ..ISCHAR_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&ISCHAR_CATALOG_ENTRY, &ISFLOAT_CATALOG_ENTRY];

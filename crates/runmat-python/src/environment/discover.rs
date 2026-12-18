@@ -22,12 +22,14 @@ base_prefix = os.path.realpath(getattr(sys, "base_prefix", sys.prefix))
 executable = os.path.abspath(sys.executable) if sys.executable else ""
 
 candidates = []
-library = sysconfig.get_config_var("LDLIBRARY") or sysconfig.get_config_var("INSTSONAME")
 library_dir = sysconfig.get_config_var("LIBDIR")
-if library and os.path.isabs(library):
-    candidates.append(library)
-if library and library_dir:
-    candidates.append(os.path.join(library_dir, library))
+# Runtime-only installations can omit the unversioned linker symlink.
+for key in ("LDLIBRARY", "INSTSONAME"):
+    library = sysconfig.get_config_var(key)
+    if library and os.path.isabs(library):
+        candidates.append(library)
+    elif library and library_dir:
+        candidates.append(os.path.join(library_dir, library))
 
 framework = sysconfig.get_config_var("PYTHONFRAMEWORK")
 framework_prefix = sysconfig.get_config_var("PYTHONFRAMEWORKPREFIX")

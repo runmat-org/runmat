@@ -78,7 +78,13 @@ pub(crate) fn times_host(lhs: Value, rhs: Value) -> BuiltinResult<Value> {
         return result;
     }
     if let Some(result) = try_integer_binary(&lhs, &rhs, IntegerBinaryOp::Multiply, BUILTIN_NAME)
-        .map_err(builtin_error)?
+        .map_err(|error| {
+            crate::builtins::math::elementwise::integer_arithmetic::integer_failure(
+                &lhs,
+                &rhs,
+                builtin_error(error),
+            )
+        })?
     {
         return Ok(result);
     }
@@ -337,12 +343,15 @@ fn classify_operand(value: Value) -> BuiltinResult<TimesOperand> {
         )),
         Value::ComplexTensor(ct) => Ok(TimesOperand::Complex(ct)),
         Value::GpuTensor(_) => Err(times_error(&TIMES_ERROR_INTERNAL)),
-        other => Err(times_error_with_detail(
-            &TIMES_ERROR_INVALID_INPUT,
-            format!(
-                "unsupported operand type {}; expected numeric or logical data",
-                crate::value_text!(other)
+        other => Err(crate::runtime_error::matlab_error(
+            times_error_with_detail(
+                &TIMES_ERROR_INVALID_INPUT,
+                format!(
+                    "unsupported operand type {}; expected numeric or logical data",
+                    crate::value_text!(other)
+                ),
             ),
+            "UndefinedFunction",
         )),
     }
 }

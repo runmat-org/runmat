@@ -397,7 +397,7 @@ fn menu_label(
             ..Default::default()
         };
         let highlighted = egui::text::TextFormat {
-            underline: egui::Stroke::new(1.0, color),
+            underline: egui::Stroke::new(1.0_f32, color),
             ..format.clone()
         };
         job.append(prefix, 0.0, format.clone());

@@ -71,6 +71,7 @@ pub(crate) struct ContextState {
     shared_fixture_receivers: Rc<[crate::execution::RootedValue]>,
     failure_callbacks: Option<super::FailureCallbackRegistry>,
     local_artifacts: Option<super::LocalTestArtifacts>,
+    stop_on_failure: bool,
     record_passing: bool,
     passing_commands: usize,
     diagnostic_instruction: Option<(SourceId, Span)>,
@@ -107,6 +108,9 @@ impl TestContextHandle {
         self.state.borrow_mut().local_artifacts = Some(artifacts);
     }
 
+    pub fn enable_failure_stops(&self) {
+        self.state.borrow_mut().stop_on_failure = true;
+    }
     pub fn enable_passing_diagnostics(&self) {
         self.state.borrow_mut().record_passing = true;
     }
@@ -199,6 +203,7 @@ fn install_test_context_for_state(
         shared_fixture_receivers: Rc::default(),
         failure_callbacks: None,
         local_artifacts: None,
+        stop_on_failure: false,
         record_passing: false,
         passing_commands: 0,
         diagnostic_instruction: None,
@@ -424,6 +429,16 @@ fn validate_runtime_teardown_state(state: &ContextState) -> Result<(), &'static 
     Ok(())
 }
 
+impl crate::context::RuntimeContext {
+    pub fn stops_on_test_failure(&self) -> bool {
+        self.state()
+            .test_contexts
+            .borrow()
+            .last()
+            .is_some_and(|state| state.borrow().stop_on_failure)
+    }
+}
+
 pub fn active_test_context() -> Option<ActiveTestContext> {
     current_test_context_state().map(|state| state.borrow().active.clone())
 }
@@ -477,6 +492,7 @@ impl TestDiagnosticInstructionScope {
     /// An instruction's coordinates are visible only on its own polls.
     pub async fn observe<F: std::future::Future>(
         scope: Option<&Self>,
+        runtime: &crate::context::RuntimeContext,
         source: Option<SourceId>,
         span: Option<Span>,
         mut future: std::pin::Pin<&mut F>,
@@ -488,10 +504,12 @@ impl TestDiagnosticInstructionScope {
             }
         }
         std::future::poll_fn(|context| {
+            let instruction = source.zip(span.filter(|span| span.start < span.end));
+            let _frame = crate::debug_context::instruction_scope(runtime, instruction);
             let _restore = scope.map(|scope| {
                 let previous = std::mem::replace(
                     &mut scope.0.borrow_mut().diagnostic_instruction,
-                    source.zip(span.filter(|span| span.start < span.end)),
+                    instruction,
                 );
                 Restore(&scope.0, previous)
             });

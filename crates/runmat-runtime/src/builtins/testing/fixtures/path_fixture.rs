@@ -293,6 +293,13 @@ fn parse_position(value: &str) -> BuiltinResult<bool> {
 
 fn folder_names(value: &Value) -> BuiltinResult<Vec<String>> {
     let bad = || path_error("folders must be nonempty text or an array of folder names");
+    text_list(value, bad)
+}
+
+pub(super) fn text_list(
+    value: &Value,
+    bad: impl Fn() -> RuntimeError + Copy,
+) -> BuiltinResult<Vec<String>> {
     let paths = match value {
         Value::StringArray(strings) => strings
             .data()

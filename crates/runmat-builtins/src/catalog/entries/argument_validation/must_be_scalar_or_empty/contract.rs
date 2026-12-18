@@ -22,7 +22,7 @@ pub const MUST_BE_SCALAR_OR_EMPTY_ERROR_FAILED: BuiltinErrorDescriptor = Builtin
     code: "RM.MUST_BE_SCALAR_OR_EMPTY.VALIDATION_FAILED",
     identifier: Some("RunMat:mustBeScalarOrEmpty:ValidationFailed"),
     when: "The supplied value does not satisfy the validator.",
-    message: "mustBeScalarOrEmpty: value does not satisfy validator",
+    message: "mustBeScalarOrEmpty: Value must be scalar or empty.",
 };
 pub const MUST_BE_SCALAR_OR_EMPTY_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {

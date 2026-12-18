@@ -132,6 +132,93 @@ async fn textscan_builtin(
     Ok(output)
 }
 
+#[runtime_builtin(
+    name = "strread",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    output_sequence = true,
+    builtin_path = "crate::builtins::io::textscan"
+)]
+async fn strread_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    source: Value,
+    format: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<runmat_value::ValueSequence> {
+    read_columns(runtime, requested_outputs, source, format, rest, false).await
+}
+
+#[runtime_builtin(
+    name = "textread",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    output_sequence = true,
+    builtin_path = "crate::builtins::io::textscan"
+)]
+async fn textread_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    source: Value,
+    format: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<runmat_value::ValueSequence> {
+    read_columns(runtime, requested_outputs, source, format, rest, true).await
+}
+
+async fn read_columns(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested: Option<usize>,
+    source: Value,
+    format: Value,
+    rest: crate::call::BuiltinArguments,
+    file: bool,
+) -> BuiltinResult<runmat_value::ValueSequence> {
+    let format = parse_format_spec(&string_scalar(&format, "format")?)?;
+    let (repeat, options) = options::parse_controls(rest.view(), true)?;
+    let input = if file {
+        crate::builtins::io::filetext::cooperation::await_io(
+            runtime.as_ref(),
+            "textread",
+            crate::builtins::io::filetext::fileread::read_default(source),
+        )
+        .await??
+    } else {
+        string_scalar(&source, "input")?;
+        source
+    };
+    let mut cooperation = TextscanCooperation::new(runtime.as_ref());
+    let parsed = parse_input(
+        runtime.as_ref(),
+        &input,
+        &format,
+        repeat,
+        &options,
+        &mut cooperation,
+    )
+    .await?;
+    let count = requested.unwrap_or(1).max(1);
+    if count != parsed.columns.len() {
+        return Err(textscan_error_with(
+            &TEXTSCAN_ERROR_ARGUMENT,
+            "The number of outputs must match the conversion columns",
+        ));
+    }
+    let mut values = Vec::with_capacity(count);
+    for column in parsed.columns {
+        values.push(match column {
+            ColumnData::Text(strings) => {
+                output::cell_string_column(strings, &mut cooperation, true).await?
+            }
+            numeric => output::column_to_value(numeric, &mut cooperation).await?,
+        });
+    }
+    cooperation.completed(0).await?;
+    runmat_value::ValueSequence::comma_separated(values)
+        .map_err(|e| textscan_error_with(&TEXTSCAN_ERROR_PARSE, e.to_string()))
+}
 fn is_typed_integer_value(value: &Value) -> bool {
     matches!(value, Value::Int(_))
         || matches!(value, Value::Tensor(tensor) if tensor.integer_storage().is_some())

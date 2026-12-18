@@ -128,7 +128,7 @@ pub(super) fn lower_selected_root_default_constructor(
         None => super_class.as_deref().into_iter().collect(),
     };
     let intrinsic_parent = |parent: &str| {
-        parent != runmat_types::standard::UNIT_TEST_CASE.display_name()
+        !runmat_types::standard::is_test_case_base(parent)
             && (parent == "handle" || parent.starts_with("matlab."))
     };
     if !matches!(parents.as_slice(), [] | [_])
@@ -173,10 +173,9 @@ pub(in crate::session) fn lower_authored_default_constructor(
         Some(parents) => parents.names.iter().map(String::as_str).collect(),
         None => super_class.as_deref().into_iter().collect(),
     };
-    let framework = runmat_types::standard::UNIT_TEST_CASE.display_name();
     let parent = match parents.as_slice() {
         [] => None,
-        [parent] if *parent == framework => return false,
+        [parent] if runmat_types::standard::is_test_case_base(parent) => return false,
         [parent] if authored.contains(*parent) => match runmat_types::ClassIdentity::new(*parent) {
             Ok(parent) => Some(parent),
             Err(_) => return false,
@@ -222,11 +221,10 @@ pub(in crate::session) fn lower_interactive_test_case_default_constructor(
         },
         None => super_class.as_deref(),
     };
-    let framework = runmat_types::standard::UNIT_TEST_CASE;
-    if parent == Some(framework.display_name()) {
+    if parent.is_some_and(runmat_types::standard::is_test_case_base) {
         let class =
             runmat_types::ClassIdentity::new(name.as_str()).map_err(|_| source_mismatch())?;
-        if !class.is(framework) {
+        if !runmat_types::standard::is_test_case_base(class.display_name()) {
             // The intrinsic parent has no authored body to call. As for a
             // frozen TestCase default, the selected projection initializes
             // its output before this empty zero-input body executes.

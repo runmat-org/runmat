@@ -756,6 +756,56 @@ fn process_worker_returns_stable_success_and_failure_exits() {
         String::from_utf8_lossy(&failing.stdout).contains("Failed"),
         "{failing:#?}"
     );
+    // A deliberately failing method must not re-run setup or skip teardown.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("Lifecycle.m"),
+        r#"classdef Lifecycle < matlab.unittest.TestCase
+methods (TestClassSetup)
+function beginClass(~)
+    fid=fopen('trace.txt','a'); fprintf(fid,'S'); fclose(fid);
+end
+end
+methods (Test)
+function first(tc)
+    fid=fopen('trace.txt','a'); fprintf(fid,'A'); fclose(fid);
+    tc.verifyEqual(17,42);
+end
+function second(~)
+    fid=fopen('trace.txt','a'); fprintf(fid,'B'); fclose(fid);
+end
+end
+methods (TestClassTeardown)
+function endClass(~)
+    fid=fopen('trace.txt','a'); fprintf(fid,'T'); fclose(fid);
+end
+end
+end"#,
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_runmat"))
+        .current_dir(dir.path())
+        .args([
+            "--no-jit",
+            "test",
+            "Lifecycle.m",
+            "--report",
+            "junit",
+            "--report-dir",
+            ".",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:#?}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("trace.txt")).unwrap(),
+        "SABT"
+    );
+    let xml = std::fs::read_to_string(dir.path().join("test-results.xml")).unwrap();
+    assert!(
+        xml.contains("tests=\"2\"") && xml.contains("failures=\"1\""),
+        "{xml}"
+    );
 }
 
 #[test]

@@ -26,6 +26,23 @@ pub fn push(identifier: &str, message: &str) {
     });
 }
 
+/// Inspect warnings emitted since a callback started without draining the host log.
+pub(crate) fn position() -> usize {
+    if let Some(context) = crate::context::legacy::active() {
+        return context.state().warnings.borrow().len();
+    }
+    WARNINGS.with(|warnings| warnings.borrow().len())
+}
+
+pub(crate) fn observed_since(start: usize, identifier: &str) -> bool {
+    let matches =
+        |log: &[RuntimeWarning]| log.iter().skip(start).any(|w| w.identifier == identifier);
+    if let Some(context) = crate::context::legacy::active() {
+        return matches(&context.state().warnings.borrow());
+    }
+    WARNINGS.with(|warnings| matches(&warnings.borrow()))
+}
+
 pub fn take_all() -> Vec<RuntimeWarning> {
     if let Some(context) = crate::context::legacy::active() {
         return context.state().warnings.borrow_mut().drain(..).collect();

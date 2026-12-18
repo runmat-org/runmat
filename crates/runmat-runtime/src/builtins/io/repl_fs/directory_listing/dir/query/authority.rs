@@ -37,6 +37,22 @@ impl DirFilesystem {
         }
     }
 
+    // Only native access failures are empty listings. Provider policy and
+    // revoked leases must continue to propagate as errors.
+    pub(super) fn inaccessible(&self, error: &std::io::Error, path: &Path) -> BuiltinResult<bool> {
+        if error.kind() != std::io::ErrorKind::PermissionDenied || error.raw_os_error().is_none() {
+            return Ok(false);
+        }
+        self.check()
+            .map_err(|cause| super::super::error::io("dir: invalid filesystem lease", cause))?;
+        crate::emit_command_warning(
+            "dir",
+            "RunMat:dir:PermissionDenied",
+            &format!("Cannot list '{}' ({error})", path.display()),
+        )?;
+        Ok(true)
+    }
+
     pub(super) fn current_directory(&self) -> &Path {
         &self.cwd
     }
