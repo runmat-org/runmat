@@ -47,10 +47,15 @@ end
             && edge.reason == ReachabilityReason::OperatorDispatch
             && edge.certainty == ReachabilityCertainty::FiniteDynamic
     }));
-    for source in ["builtin:uminus", "builtin:uplus"] {
+    for (source, target) in [
+        ("builtin:uminus", "builtin:times"),
+        ("builtin:uplus", "builtin:times"),
+        ("builtin:horzcat", "builtin:cat"),
+        ("builtin:vertcat", "builtin:cat"),
+    ] {
         assert!(report.edges.iter().any(|edge| {
             edge.from.as_deref() == Some(source)
-                && edge.to == "builtin:times"
+                && edge.to == target
                 && edge.reason == ReachabilityReason::BuiltinLinkContract
                 && edge.certainty == ReachabilityCertainty::FiniteDynamic
         }));
@@ -64,7 +69,7 @@ end
     assert!(!cells
         .edges
         .iter()
-        .any(|edge| matches!(edge.to.as_str(), "builtin:horzcat" | "builtin:vertcat")));
+        .any(|edge| matches!(edge.to.as_str(), "builtin:horzcat" | "builtin:vertcat" | "builtin:cat")));
     assert!(!report.has_unknown_edges);
 }
 
