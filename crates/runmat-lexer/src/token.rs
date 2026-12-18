@@ -205,12 +205,14 @@ pub enum Token {
 }
 
 impl Token {
-    /// Declaration block introducers and function modifiers can be names
-    /// outside their declaration positions.
+    /// Contextual keywords can be names outside their declarations.
+    /// The logical builtins true and false can also be shadowed by bindings.
     pub fn can_be_identifier(&self) -> bool {
         matches!(
             self,
             Self::Ident
+                | Self::True
+                | Self::False
                 | Self::Async
                 | Self::Isolated
                 | Self::Properties
@@ -247,8 +249,6 @@ impl Token {
                     | Self::Catch
                     | Self::Global
                     | Self::Persistent
-                    | Self::True
-                    | Self::False
             )
     }
 }

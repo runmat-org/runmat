@@ -7,8 +7,6 @@ pub(crate) fn last_is_value_token(tok: &Token) -> bool {
             Token::Integer
                 | Token::RadixInteger
                 | Token::Float
-                | Token::True
-                | Token::False
                 | Token::RParen
                 | Token::RBracket
                 | Token::RBrace
