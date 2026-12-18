@@ -111,7 +111,7 @@ fn handle_message_call(
     }
 
     if rest.is_empty() {
-        emit_warning(warning_default_identifier(), &first_string, rest)
+        emit_message(warning_default_identifier(), &first_string)
     } else if is_message_identifier(&first_string) {
         let fmt = value_to_string("warning", &rest[0])?;
         let args = rest.range(1..)?;
@@ -134,29 +134,29 @@ fn emit_warning(
             BUILTIN_NAME,
         )?;
     }
-    let identifier = normalize_identifier(identifier_raw);
-    let message = format_variadic_arguments(fmt, args).map_err(|flow| {
+    let fmt = crate::builtins::common::format::decode_escape_sequences(BUILTIN_NAME, fmt)?;
+    let message = format_variadic_arguments(&fmt, args).map_err(|flow| {
         remap_warning_flow(flow, &WARNING_ERROR_INVALID_INPUT, |err| {
             err.message().to_string()
         })
     })?;
 
+    emit_message(identifier_raw, &message)
+}
+
+fn emit_message(identifier_raw: &str, message: &str) -> crate::BuiltinResult<Value> {
+    let identifier = normalize_identifier(identifier_raw);
     warnings::emit(WarningRequest {
         builtin: BUILTIN_NAME,
         identifier: &identifier,
-        message: &message,
+        message,
         show_identifier: identifier != warning_default_identifier(),
     })?;
     Ok(Value::Num(0.0))
 }
 
 fn reissue_exception(mex: &runmat_value::MException) -> crate::BuiltinResult<Value> {
-    let identifier = normalize_identifier(&mex.identifier);
-    emit_warning(
-        &identifier,
-        &mex.message,
-        crate::call::FunctionArgumentView::from_slice(&[]),
-    )
+    emit_message(&mex.identifier, &mex.message)
 }
 
 fn handle_command(
@@ -704,7 +704,7 @@ pub(crate) mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         let result = warning_builtin(crate::builtins::common::test_support::builtin_arguments(
-            vec![Value::from("Hello world!")],
+            vec![Value::from("Plain 50%\\n")],
         ))
         .expect("warning ok");
         assert!(matches!(result, Value::Num(_)));
@@ -713,7 +713,7 @@ pub(crate) mod tests {
             last.map(|warning| (warning.identifier, warning.message)),
             Some((
                 warning_default_identifier().to_string(),
-                "Hello world!".to_string()
+                "Plain 50%\\n".to_string()
             ))
         );
     }
@@ -727,7 +727,7 @@ pub(crate) mod tests {
         reset_manager();
         let args = vec![
             Value::from("runmat:demo:test"),
-            Value::from("value is %d"),
+            Value::from("value is %d\\n"),
             Value::Int(runmat_value::IntValue::I32(7)),
         ];
         warning_builtin(crate::builtins::common::test_support::builtin_arguments(
@@ -737,7 +737,7 @@ pub(crate) mod tests {
         let last = last_warning();
         assert_eq!(
             last.map(|warning| (warning.identifier, warning.message)),
-            Some(("runmat:demo:test".to_string(), "value is 7".to_string()))
+            Some(("runmat:demo:test".to_string(), "value is 7\n".to_string()))
         );
     }
 

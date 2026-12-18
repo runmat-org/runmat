@@ -202,7 +202,7 @@ fn evaluate_strfind(
     let output_shape = broadcast_shapes(BUILTIN_NAME, &subject.shape, &patterns.shape)
         .map_err(|err| strfind_error_with_message(err, &STRFIND_ERROR_SHAPE_MISMATCH))?;
     let total = tensor::element_count(&output_shape);
-    let return_cell = force_cell_output || subject.is_cell || patterns.is_cell || total != 1;
+    let return_cell = force_cell_output || subject.is_cell || total != 1;
 
     let subject_strides = compute_strides(&subject.shape);
     let pattern_strides = compute_strides(&patterns.shape);
@@ -849,24 +849,22 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn strfind_pattern_cell_scalar_returns_cell() {
-        let pattern = CellArray::new(vec![Value::from("needle")], 1, 1).expect("cell construction");
-        let result = run_strfind(
-            Value::String("needle".into()),
-            Value::Cell(pattern),
-            Vec::new(),
-        )
-        .expect("strfind");
-        match result {
-            Value::Cell(cell) => {
-                assert_eq!(cell.rows, 1);
-                assert_eq!(cell.cols, 1);
-                match cell.get(0, 0).unwrap() {
-                    Value::Tensor(tensor) => assert_eq!(tensor.materialize_f64(), vec![1.0]),
-                    other => panic!("expected tensor inside cell, got {other:?}"),
+    fn strfind_scalar_cell_pattern_respects_force_cell_output() {
+        for force in [None, Some(false), Some(true)] {
+            let pattern = CellArray::new(vec![Value::from("b")], 1, 1).unwrap();
+            let options = force
+                .map(|v| vec![Value::from("ForceCellOutput"), Value::Bool(v)])
+                .unwrap_or_default();
+            let result = run_strfind(Value::from("abcb"), Value::Cell(pattern), options).unwrap();
+            match result {
+                Value::Tensor(t) if force != Some(true) => {
+                    assert_eq!(t.materialize_f64(), vec![2.0, 4.0])
                 }
+                Value::Cell(c) if force == Some(true) => assert!(
+                    matches!(c.get(0,0).unwrap(), Value::Tensor(t) if t.materialize_f64() == vec![2.0,4.0])
+                ),
+                other => panic!("unexpected search result {other:?}"),
             }
-            other => panic!("expected cell output, got {other:?}"),
         }
     }
 
