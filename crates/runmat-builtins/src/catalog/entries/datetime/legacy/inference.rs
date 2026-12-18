@@ -5,31 +5,27 @@ use runmat_types::{
     ShapeFact, StorageFact, ValueFact, ValueKindFact,
 };
 
+fn host_value(kind: ValueKindFact, shape: ShapeFact) -> ValueFact {
+    let storage = if shape.element_count() == Some(1) {
+        StorageFact::Scalar
+    } else {
+        StorageFact::Dense
+    };
+    ValueFact::proven(kind, shape, storage)
+}
+
 fn real_double(shape: ShapeFact) -> ValueFact {
-    ValueFact::proven(
+    host_value(
         ValueKindFact::Numeric(NumericFact {
             class: NumericClass::Double,
             domain: NumericDomain::Real,
         }),
-        shape.clone(),
-        if shape.element_count() == Some(1) {
-            StorageFact::Scalar
-        } else {
-            StorageFact::Dense
-        },
+        shape,
     )
 }
 
 fn logical(shape: ShapeFact) -> ValueFact {
-    ValueFact::proven(
-        ValueKindFact::Logical,
-        shape.clone(),
-        if shape.element_count() == Some(1) {
-            StorageFact::Scalar
-        } else {
-            StorageFact::Dense
-        },
-    )
+    host_value(ValueKindFact::Logical, shape)
 }
 
 fn character(rows: DimensionFact) -> ValueFact {

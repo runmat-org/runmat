@@ -296,6 +296,7 @@ fn union_host(a: Value, b: Value, opts: &UnionOptions) -> crate::BuiltinResult<U
             ));
         }
         let (values, (ia, ib)) = super::support::cell_text_set(
+            super::set_policy::ElementOrientation::BothRow,
             a,
             b,
             || {
