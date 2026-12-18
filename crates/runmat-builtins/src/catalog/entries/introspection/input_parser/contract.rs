@@ -59,6 +59,12 @@ const ADD_PARAMETER_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignat
     outputs: &ADD_PARAMETER_OUTPUT,
 }];
 
+const OPTIONAL_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
+    label: "addOptional(p, name, default, [validationFcn])",
+    inputs: &ADD_PARAMETER_INPUTS,
+    outputs: &ADD_PARAMETER_OUTPUT,
+}];
+
 const REQUIRED_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "addRequired(p, name, [validationFcn])",
     inputs: &[PARSER_INPUT, NAME_INPUT, VALIDATOR_INPUT],
@@ -173,6 +179,11 @@ pub const ADD_PARAMETER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &ADD_PARAMETER_ERRORS,
+};
+
+pub const ADD_OPTIONAL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &OPTIONAL_SIGNATURES,
+    ..ADD_PARAMETER_DESCRIPTOR
 };
 
 pub const ADD_REQUIRED_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {

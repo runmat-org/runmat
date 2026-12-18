@@ -1,4 +1,4 @@
-//! Minimal MATLAB-compatible `inputParser` name-value parsing.
+//! MATLAB-compatible `inputParser` positional and name-value parsing.
 
 use runmat_builtins::BuiltinErrorDescriptor;
 use runmat_macros::runtime_builtin;
@@ -14,6 +14,7 @@ const PARSE_NAME: &str = "parse";
 const USING_DEFAULTS: &str = "UsingDefaults";
 const RESULTS_PROPERTY: &str = "Results";
 const VALIDATORS_PROPERTY: &str = "__runmat_inputParser_validators";
+const OPTIONAL_PROPERTY: &str = "__runmat_inputParser_optional";
 const REQUIRED_PROPERTY: &str = "__runmat_inputParser_required";
 const PARAMETERS_PROPERTY: &str = "__runmat_inputParser_parameters";
 
@@ -216,6 +217,7 @@ async fn input_parser_builtin(
         (RESULTS_PROPERTY, Value::Struct(StructValue::new())),
         (USING_DEFAULTS, default_names(Vec::new())?),
         (REQUIRED_PROPERTY, default_names(Vec::new())?),
+        (OPTIONAL_PROPERTY, default_names(Vec::new())?),
         (PARAMETERS_PROPERTY, Value::Struct(StructValue::new())),
         (VALIDATORS_PROPERTY, Value::Struct(StructValue::new())),
     ];
@@ -301,8 +303,27 @@ async fn add_required_builtin(
     register(runtime, parser, name, None, rest, "addRequired")
 }
 
-fn required_names(obj: &runmat_value::ObjectInstance) -> BuiltinResult<&CellArray> {
-    match obj.property(REQUIRED_PROPERTY) {
+#[runtime_builtin(
+    name = "addOptional",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::introspection::input_parser"
+)]
+async fn add_optional_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    parser: Value,
+    name: Value,
+    default: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    register(runtime, parser, name, Some(default), rest, "addOptional")
+}
+
+fn positional_names<'a>(
+    obj: &'a runmat_value::ObjectInstance,
+    property: &str,
+) -> BuiltinResult<&'a CellArray> {
+    match obj.property(property) {
         Some(Value::Cell(names)) => Ok(names),
         _ => Err(input_parser_error(
             PARSE_NAME,
@@ -326,7 +347,7 @@ fn register(
     with_parser_object_mut(&parser, builtin, |obj| {
         let parameters = parameters(obj, builtin)?;
         if parameters.fields.contains_key(name.as_ref())
-            || required_names(obj)?
+            || positional_names(obj, REQUIRED_PROPERTY)?
                 .data()
                 .iter()
                 .any(|key| parameter_name_matches(key, &name))
@@ -337,10 +358,15 @@ fn register(
                 format!("'{name}'"),
             ));
         }
-        let required = if default.is_none() {
-            let mut names = required_names(obj)?.data().to_vec();
+        let position = match builtin {
+            "addOptional" => Some(OPTIONAL_PROPERTY),
+            "addRequired" => Some(REQUIRED_PROPERTY),
+            _ => None,
+        };
+        let positional = if let Some(property) = position {
+            let mut names = positional_names(obj, property)?.data().to_vec();
             names.push(Value::CharArray(CharArray::new_row(name.as_ref())));
-            Some(default_names(names)?)
+            Some((property, default_names(names)?))
         } else {
             None
         };
@@ -381,13 +407,36 @@ fn register(
             obj,
             fields
                 .into_iter()
-                .chain(required.iter().map(|v| (REQUIRED_PROPERTY, v)))
+                .chain(positional.iter().map(|(property, v)| (*property, v)))
                 .chain(validators.iter().map(|v| (VALIDATORS_PROPERTY, v.value()))),
             builtin,
         )?;
         Ok(())
     })?;
     Ok(parser)
+}
+
+async fn accepts(
+    runtime: Option<&crate::context::RuntimeContext>,
+    callback: &Value,
+    value: &Value,
+) -> BuiltinResult<bool> {
+    let result = match runtime {
+        Some(rt) => {
+            crate::call_feval_async_with_outputs_in_context(
+                rt,
+                callback.clone(),
+                std::slice::from_ref(value),
+                1,
+            )
+            .await?
+        }
+        None => {
+            crate::call_feval_async_with_outputs(callback.clone(), std::slice::from_ref(value), 1)
+                .await?
+        }
+    };
+    crate::condition::logical_truth_from_value(result.value(), PARSE_NAME).await
 }
 
 #[runtime_builtin(
@@ -402,14 +451,18 @@ async fn parse_builtin(
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     // Release the GC borrow before invoking any user callback.
-    let (validators, required) = with_parser_object_mut(&parser, PARSE_NAME, |obj| {
+    let (validators, required, optional) = with_parser_object_mut(&parser, PARSE_NAME, |obj| {
         let Some(Value::Struct(validators)) = obj.property(VALIDATORS_PROPERTY) else {
             return Err(input_parser_error(
                 PARSE_NAME,
                 &INPUT_PARSER_ERROR_INVALID_PARSER,
             ));
         };
-        Ok((validators.clone(), required_names(obj)?.clone()))
+        Ok((
+            validators.clone(),
+            positional_names(obj, REQUIRED_PROPERTY)?.clone(),
+            positional_names(obj, OPTIONAL_PROPERTY)?.clone(),
+        ))
     })?;
     let names = required
         .data()
@@ -424,7 +477,49 @@ async fn parse_builtin(
             text_scalar(missing, PARSE_NAME)?,
         ));
     }
-    let named = rest.range(count..).expect("checked positional count");
+    let validate = async |name: &str, value: &Value| -> BuiltinResult<()> {
+        if let Some(callback) = validators.fields.get(name) {
+            if !accepts(runtime.as_ref(), callback, value).await? {
+                return Err(input_parser_error_with_detail(
+                    PARSE_NAME,
+                    &INPUT_PARSER_ERROR_VALIDATION,
+                    name,
+                ));
+            }
+        }
+        Ok(())
+    };
+    for (name, value) in names.iter().zip(rest.iter()) {
+        validate(name, value).await?;
+    }
+    // A text argument rejected by the next optional validator starts the
+    // name-value list. Evaluate each supplied optional value only once.
+    let mut supplied = Vec::new();
+    for (key, value) in optional.data().iter().zip(rest.iter().skip(count)) {
+        let name = text_scalar(key, PARSE_NAME)?;
+        let text = matches!(
+            value,
+            Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+        );
+        if let Some(callback) = validators.fields.get(name.as_ref()) {
+            if !accepts(runtime.as_ref(), callback, value).await? {
+                if text {
+                    break;
+                }
+                return Err(input_parser_error_with_detail(
+                    PARSE_NAME,
+                    &INPUT_PARSER_ERROR_VALIDATION,
+                    name.as_ref(),
+                ));
+            }
+        } else if text {
+            break;
+        }
+        supplied.push((name, value));
+    }
+    let named = rest
+        .range(count + supplied.len()..)
+        .expect("checked positional count");
     if !named.len().is_multiple_of(2) {
         return Err(input_parser_error(
             PARSE_NAME,
@@ -433,41 +528,20 @@ async fn parse_builtin(
     }
     for pair in named.chunks_exact(2) {
         validate_parameter_name(&pair[0])?;
-    }
-    for (key, value) in required.data().iter().zip(rest.iter()).chain(
-        named
-            .chunks_exact(2)
-            .map(|pair| (pair.get(0).unwrap(), pair.get(1).unwrap())),
-    ) {
-        let name = text_scalar(key, PARSE_NAME)?;
-        if let Some(callback) = validators.fields.get(name.as_ref()) {
-            let result = match runtime.as_ref() {
-                Some(rt) => {
-                    crate::call_feval_async_with_outputs_in_context(
-                        rt,
-                        callback.clone(),
-                        std::slice::from_ref(value),
-                        1,
-                    )
-                    .await?
-                }
-                None => {
-                    crate::call_feval_async_with_outputs(
-                        callback.clone(),
-                        std::slice::from_ref(value),
-                        1,
-                    )
-                    .await?
-                }
-            };
-            if !crate::condition::logical_truth_from_value(result.value(), PARSE_NAME).await? {
-                return Err(input_parser_error_with_detail(
-                    PARSE_NAME,
-                    &INPUT_PARSER_ERROR_VALIDATION,
-                    name.as_ref(),
-                ));
-            }
+        let name = text_scalar(&pair[0], PARSE_NAME)?;
+        if optional
+            .data()
+            .iter()
+            .chain(required.data().iter())
+            .any(|key| parameter_name_matches(key, &name))
+        {
+            return Err(input_parser_error_with_detail(
+                PARSE_NAME,
+                &INPUT_PARSER_ERROR_UNKNOWN_PARAMETER,
+                format!("'{name}'"),
+            ));
         }
+        validate(&name, &pair[1]).await?;
     }
     with_parser_object_mut(&parser, PARSE_NAME, |obj| {
         let parameters = parameters(obj, PARSE_NAME)?;
@@ -489,9 +563,10 @@ async fn parse_builtin(
             parameters
                 .field_names()
                 .filter(|name| {
-                    !named
-                        .chunks_exact(2)
-                        .any(|pair| parameter_name_matches(&pair[0], name))
+                    !supplied.iter().any(|(key, _)| key.as_ref() == *name)
+                        && !named
+                            .chunks_exact(2)
+                            .any(|pair| parameter_name_matches(&pair[0], name))
                 })
                 .map(|name| Value::CharArray(CharArray::new_row(name)))
                 .collect(),
@@ -502,13 +577,15 @@ async fn parse_builtin(
                 .map(|n| n.as_ref())
                 .zip(rest.iter())
                 .chain(parameters.fields.iter().map(|(name, default)| {
-                    let value = named
-                        .chunks_exact(2)
-                        .rev()
-                        .find_map(|pair| {
-                            parameter_name_matches(&pair[0], name)
-                                .then(|| pair.get(1))
-                                .flatten()
+                    let value = supplied
+                        .iter()
+                        .find_map(|(key, value)| (key.as_ref() == name).then_some(*value))
+                        .or_else(|| {
+                            named.chunks_exact(2).rev().find_map(|pair| {
+                                parameter_name_matches(&pair[0], name)
+                                    .then(|| pair.get(1))
+                                    .flatten()
+                            })
                         })
                         .unwrap_or(default);
                     (name, value)

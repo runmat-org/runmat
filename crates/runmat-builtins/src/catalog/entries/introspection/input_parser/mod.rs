@@ -27,7 +27,7 @@ const fn entry(definition: Definition) -> BuiltinCatalogEntry {
                 title: Some(definition.name),
                 slug: Some(definition.name),
                 summary: definition.summary,
-                description: "inputParser supports case-sensitive named parameters with defaults. addParameter registers a parameter and rejects duplicates. parse accepts complete name-value pairs, rejects unknown names, uses the last supplied value for duplicates, and publishes Results only after validation. Use addParameter or addParamValue with a fourth argument to validate supplied values. Register required arguments in order with addRequired before parsing. Optional positional arguments and parser configuration options remain unsupported.",
+                description: "inputParser supports case-sensitive named parameters with defaults. addParameter registers a parameter and rejects duplicates. parse accepts complete name-value pairs, rejects unknown names, uses the last supplied value for duplicates, and publishes Results only after validation. Use addParameter or addParamValue with a fourth argument to validate supplied values. Register required arguments in order with addRequired before parsing. Use addOptional to register positional defaults after required arguments. Supply a validator for optional text so parse can distinguish it from a parameter name. Parser configuration options remain unsupported.",
                 keywords: definition.keywords,
                 related: &["inputParser", "addParameter", "parse"],
                 examples: &[BuiltinExample {
@@ -105,6 +105,14 @@ pub const ADD_PARAM_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(Definition 
     descriptor: &ADD_PARAMETER_DESCRIPTOR,
     infer: inference::add_parameter,
 });
+pub const ADD_OPTIONAL_CATALOG_ENTRY: BuiltinCatalogEntry = entry(Definition {
+    name: "addOptional",
+    documentation: None,
+    summary: "Register a positional argument with a default and an optional validator.",
+    keywords: &["inputParser", "addOptional", "validation"],
+    descriptor: &ADD_OPTIONAL_DESCRIPTOR,
+    infer: inference::add_parameter,
+});
 pub const ADD_REQUIRED_CATALOG_ENTRY: BuiltinCatalogEntry = entry(Definition {
     name: "addRequired",
     documentation: None,
@@ -126,5 +134,6 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ADD_PARAMETER_CATALOG_ENTRY,
     &ADD_PARAM_VALUE_CATALOG_ENTRY,
     &ADD_REQUIRED_CATALOG_ENTRY,
+    &ADD_OPTIONAL_CATALOG_ENTRY,
     &PARSE_CATALOG_ENTRY,
 ];
