@@ -33,6 +33,7 @@ use runmat_types::{EffectKind, ExecutionStackRequirement};
 pub(crate) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ERROR_CATALOG_ENTRY,
     &RETHROW_CATALOG_ENTRY,
+    &exception::RETHROW_METHOD,
     &add_cause::ADD_CAUSE_CATALOG_ENTRY,
     &exception::CONSTRUCTOR_ENTRY,
     &exception::THROW_ENTRY,
