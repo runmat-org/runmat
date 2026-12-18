@@ -33,13 +33,15 @@ fn error_identifier_and_catch() {
 
 #[test]
 fn nested_try_catch_rethrow() {
-    let vars = execute_source(
-        "try; try; error('RunMat:oops','x'); catch e; rethrow(e); end; catch f; g=1; end",
-    )
-    .unwrap();
-    assert!(vars
-        .iter()
-        .any(|v| matches!(v, runmat_value::Value::Num(n) if (*n - 1.0).abs()<1e-9)));
+    for call in ["rethrow(e)", "e.rethrow()", "e.rethrow"] {
+        let source = format!("try; try; error('RunMat:oops','x'); catch e; {call}; end; catch f; assert(strcmp(f.identifier,'RunMat:oops') && strcmp(f.message,'x')); g=1; end");
+        let vars = execute_source(&source).unwrap();
+        assert!(
+            vars.iter()
+                .any(|v| matches!(v, runmat_value::Value::Num(n) if (*n - 1.0).abs()<1e-9)),
+            "{call}"
+        );
+    }
 }
 
 #[test]
