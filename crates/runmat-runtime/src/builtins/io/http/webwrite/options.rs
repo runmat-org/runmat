@@ -46,6 +46,8 @@ pub(super) fn parse_request_method(value: &Value) -> BuiltinResult<HttpMethod> {
 
 pub(super) fn parse_header_fields(value: &Value) -> BuiltinResult<Vec<(String, String)>> {
     match value {
+        Value::StringArray(array) => super::super::request_options::string_headers(array)
+            .map_err(|message| webwrite_error(format!("webwrite: {message}"))),
         Value::Struct(struct_value) => {
             let mut headers = Vec::with_capacity(struct_value.fields.len());
             for (key, val) in &struct_value.fields {
@@ -87,7 +89,7 @@ pub(super) fn parse_header_fields(value: &Value) -> BuiltinResult<Vec<(String, S
             Ok(headers)
         }
         _ => Err(webwrite_error(
-            "webwrite: HeaderFields must be a struct or two-column cell array",
+            "webwrite: HeaderFields must be a struct or two-column cell or string array",
         )),
     }
 }

@@ -747,6 +747,30 @@ fn datetime_typed_integer_components_and_serials_cross_double_boundary_exactly()
             .materialize_f64(),
         vec![serial.floor()]
     );
+    for (kind, rate, year) in [("posixtime", 1.0, 1970), ("epochtime", 1e9, 2000)] {
+        let mut args = vec![
+            Value::Tensor(
+                Tensor::new(vec![-43200.0 * rate, 0.0, 86400.0 * rate], vec![1, 3]).unwrap(),
+            ),
+            Value::from("ConvertFrom"),
+            Value::from(kind),
+        ];
+        if kind == "epochtime" {
+            args.extend([
+                Value::from("TicksPerSecond"),
+                Value::Num(rate),
+                Value::from("Epoch"),
+                Value::from("2000-01-01"),
+            ]);
+        }
+        let dates = serials_from_datetime_value(&run_datetime(args)).unwrap();
+        let start = serial_for_date(year, 1, 1);
+        assert_eq!(dates.shape(), &[1, 3]);
+        assert_eq!(
+            dates.materialize_f64(),
+            vec![start - 0.5, start, start + 1.0]
+        );
+    }
 }
 
 #[test]
@@ -826,7 +850,7 @@ fn datetime_invalid_options_precede_resident_provider_access() {
             vec![
                 resident.clone(),
                 Value::from("ConvertFrom"),
-                Value::from("posixtime"),
+                Value::from("unknown-epoch"),
             ],
             "unsupported ConvertFrom",
         ),

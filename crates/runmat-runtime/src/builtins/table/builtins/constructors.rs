@@ -71,20 +71,98 @@ pub(in crate::builtins::table) fn preallocated_table_columns(
     }
     let mut columns = Vec::with_capacity(width);
     for type_name in variable_types {
-        let dtype = table_preallocation_numeric_dtype(type_name).ok_or_else(|| {
-            invalid_argument(format!(
-                "{context}: preallocation type '{type_name}' is not yet supported; use double, single, or a built-in integer type"
-            ))
-        })?;
-        columns.push(Value::Tensor(
-            crate::builtins::common::tensor::zeros_with_dtype(&[rows, 1], dtype)
-                .map_err(invalid_variable)?,
-        ));
+        columns.push(preallocate_column(type_name, rows, context)?);
     }
     let names = options
         .variable_names
         .unwrap_or_else(|| generated_variable_names(width));
     Ok((names, columns, options.row_names, rows))
+}
+
+fn preallocate_column(type_name: &str, rows: usize, context: &str) -> BuiltinResult<Value> {
+    use crate::builtins::{datetime, duration};
+    use runmat_value::{NumericStorage, StringElement, StructArray};
+    fn repeat<T: Clone>(value: T, n: usize) -> BuiltinResult<Vec<T>> {
+        let mut result = Vec::new();
+        result
+            .try_reserve_exact(n)
+            .map_err(|_| invalid_variable("column exceeds available memory"))?;
+        result.resize(n, value);
+        Ok(result)
+    }
+    let shape = vec![rows, 1];
+    let numbers = |fill| Tensor::new(repeat(fill, rows)?, vec![rows, 1]).map_err(invalid_variable);
+    let nat =
+        || datetime::datetime_object_from_serial_tensor(None, numbers(f64::NAN)?, "dd-MMM-yyyy");
+    let kind = type_name.trim().to_ascii_lowercase();
+    if let Some(dtype) = table_preallocation_numeric_dtype(&kind) {
+        return crate::builtins::common::tensor::zeros_with_dtype(&shape, dtype)
+            .map(Value::Tensor)
+            .map_err(invalid_variable);
+    }
+    match kind.as_str() {
+        "doublenan" => numbers(f64::NAN).map(Value::Tensor),
+        "singlenan" => {
+            Tensor::from_numeric_storage(NumericStorage::F32(repeat(f32::NAN, rows)?), shape)
+                .map(Value::Tensor)
+                .map_err(invalid_variable)
+        }
+        "logical" => LogicalArray::new(repeat(0, rows)?, shape)
+            .map(Value::LogicalArray)
+            .map_err(invalid_variable),
+        "string" | "categorical" => {
+            let missing = Value::StringArray(
+                StringArray::from_elements_unbounded(repeat(StringElement::Missing, rows)?, shape)
+                    .map_err(invalid_variable)?,
+            );
+            if kind == "categorical" {
+                categorical_from_args(crate::call::FunctionArgumentView::from_slice(&[missing]))
+            } else {
+                Ok(missing)
+            }
+        }
+        "datetime" => nat(),
+        "duration" => duration::duration_object_from_days_tensor(None, numbers(0.)?, "hh:mm:ss"),
+        "calendarduration" => {
+            datetime::calendar_duration_object_from_tensors(None, numbers(0.)?, numbers(0.)?)
+        }
+        "cellstr" | "char" | "cell" => {
+            let empty = if kind == "cell" {
+                Value::Tensor(Tensor::new(vec![], vec![0, 0]).map_err(invalid_variable)?)
+            } else {
+                crate::builtins::table::object::empty_character_vector(None)?
+            };
+            CellArray::new(repeat(empty, rows)?, rows, 1)
+                .map(Value::Cell)
+                .map_err(invalid_variable)
+        }
+        "struct" => StructArray::normalize(
+            vec![],
+            repeat(
+                runmat_value::UnboundedStructValueBuilder::with_capacity(0).finish(),
+                rows,
+            )?,
+            shape,
+        )
+        .map_err(invalid_variable),
+        "table" => empty_table_with_rows(rows),
+        "timetable" => {
+            let mut value = table_from_columns_with_class_and_height(
+                TIMETABLE_CLASS,
+                vec![],
+                vec![],
+                None,
+                Some(rows),
+            )?;
+            if let Value::Object(obj) = &mut value {
+                set_timetable_row_times(None, obj, Some(nat()?), None)?;
+            }
+            Ok(value)
+        }
+        _ => Err(invalid_argument(format!(
+            "{context}: unsupported variable type '{type_name}'"
+        ))),
+    }
 }
 
 fn table_preallocation_size(value: &Value) -> BuiltinResult<[usize; 2]> {

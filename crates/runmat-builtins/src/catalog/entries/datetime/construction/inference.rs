@@ -152,6 +152,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut explicit_conversion = false;
     let mut serial_conversion = false;
     let mut posix_conversion = false;
+    let mut epoch_conversion = false;
+    let mut epoch_seen = false;
+    let mut ticks_seen = false;
     let mut timezone_seen = false;
     let mut timezone_literal = None;
     let mut input_format = false;
@@ -169,7 +172,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         };
         if !matches!(
             option.trim(),
-            "format" | "inputformat" | "convertfrom" | "timezone"
+            "format" | "inputformat" | "convertfrom" | "timezone" | "epoch" | "tickspersecond"
         ) {
             diagnostics.push(argument_error(
                 "RM-DATETIME-OPTION-NAME",
@@ -180,7 +183,46 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             break;
         }
         let value_index = positional_end - 1;
-        if !possible_scalar_text(&request.arguments[value_index]) {
+        if matches!(option.trim(), "epoch" | "tickspersecond") {
+            let ticks = option.trim() == "tickspersecond";
+            let seen = if ticks {
+                &mut ticks_seen
+            } else {
+                &mut epoch_seen
+            };
+            if std::mem::replace(seen, true) {
+                diagnostics.push(argument_error(
+                    "RM-DATETIME-DUPLICATE-OPTION",
+                    format!("duplicate {option}"),
+                    positional_end - 2,
+                ));
+            }
+            let input = &request.arguments[value_index];
+            let valid = match &input.kind {
+                ValueKindFact::Unknown => true,
+                ValueKindFact::Numeric(n) => {
+                    ticks
+                        && n.domain == runmat_types::NumericDomain::Real
+                        && input.shape.element_count().is_none_or(|n| n == 1)
+                }
+                ValueKindFact::Object(obj) => {
+                    !ticks
+                        && obj
+                            .runtime_class
+                            .as_ref()
+                            .is_none_or(|class| class == &runmat_types::standard::DATETIME.owned())
+                        && input.shape.element_count().is_none_or(|n| n == 1)
+                }
+                _ => !ticks && possible_scalar_text(input),
+            };
+            if !valid {
+                diagnostics.push(argument_error(
+                    "RM-DATETIME-OPTION-VALUE",
+                    format!("invalid {option} value"),
+                    value_index,
+                ));
+            }
+        } else if !possible_scalar_text(&request.arguments[value_index]) {
             diagnostics.push(argument_error(
                 "RM-DATETIME-OPTION-VALUE",
                 format!("{option} requires a text scalar"),
@@ -199,10 +241,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             if let Some(value) = request.literals.literal_string_at(value_index) {
                 serial_conversion = value == "datenum";
                 posix_conversion = value == "posixtime";
-                if !matches!(value.as_str(), "datenum" | "posixtime") {
+                epoch_conversion = value == "epochtime";
+                if !matches!(value.as_str(), "datenum" | "posixtime" | "epochtime") {
                     diagnostics.push(argument_error(
                         "RM-DATETIME-CONVERSION",
-                        "ConvertFrom supports 'datenum' and POSIX time with an explicit TimeZone",
+                        "ConvertFrom supports 'datenum', 'posixtime' and 'epochtime'",
                         value_index,
                     ));
                 }
@@ -276,7 +319,22 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                         .numeric()
                         .is_some_and(|number| number.domain == runmat_types::NumericDomain::Real))
         });
-    if posix_conversion && (!timezone_seen || supported_zone == Some(false)) {
+    if (epoch_seen || ticks_seen) && (!explicit_conversion || serial_conversion || posix_conversion)
+    {
+        diagnostics.push(argument_error(
+            "RM-DATETIME-CONVERSION",
+            "Epoch and TicksPerSecond require ConvertFrom='epochtime'",
+            0,
+        ));
+    }
+    if epoch_conversion && timezone_literal.is_some_and(|zone| !zone.is_empty()) {
+        diagnostics.push(argument_error(
+            "RM-DATETIME-CONVERSION-TIMEZONE",
+            "epochtime requires an unzoned output",
+            0,
+        ));
+    }
+    if posix_conversion && timezone_literal != Some("") && supported_zone == Some(false) {
         diagnostics.push(argument_error(
             "RM-DATETIME-CONVERSION-TIMEZONE",
             "POSIX time requires UTC, a fixed offset, or a bundled IANA TimeZone name",
@@ -330,7 +388,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         } else {
             let admitted = match &positional[0].kind {
                 ValueKindFact::Unknown => true,
-                ValueKindFact::Logical => !posix_conversion,
+                ValueKindFact::Logical => !posix_conversion && !epoch_conversion,
                 ValueKindFact::Numeric(number) => {
                     number.domain == runmat_types::NumericDomain::Real
                 }
@@ -449,7 +507,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 ),
             ]
         } else if serial_conversion
-            || (!explicit_conversion && (!timezone_seen || timezone_literal == Some("")))
+            || ((!explicit_conversion || posix_conversion || epoch_conversion)
+                && (!timezone_seen || timezone_literal == Some("")))
         {
             &[(standard::DATETIME_SERIAL_PROPERTY, NumericClass::Double)]
         } else {

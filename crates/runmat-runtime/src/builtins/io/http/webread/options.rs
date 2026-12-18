@@ -1,6 +1,7 @@
 use super::*;
 pub(super) fn parse_header_fields(value: &Value) -> BuiltinResult<Vec<(String, String)>> {
     match value {
+        Value::StringArray(array)=>super::super::request_options::string_headers(array).map_err(|message| webread_error(format!("webread: {message}"))),
         Value::Struct(struct_value) => {
             let mut headers = Vec::with_capacity(struct_value.fields.len());
             for (key, val) in &struct_value.fields {
@@ -42,7 +43,7 @@ pub(super) fn parse_header_fields(value: &Value) -> BuiltinResult<Vec<(String, S
             Ok(headers)
         }
         _ => Err(webread_error(
-            "webread: HeaderFields must be provided as a struct or cell array of name/value pairs",
+            "webread: HeaderFields must be provided as a struct or cell or string array of name/value pairs",
         )),
     }
 }

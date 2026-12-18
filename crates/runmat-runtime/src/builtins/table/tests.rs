@@ -2198,6 +2198,45 @@ fn empty_width_tables_preserve_height_across_construction_slicing_and_first_assi
     ];
     let options = crate::call::BuiltinArguments::from_borrowed(&options, None).unwrap();
     let preallocated = block_on(super::builtins::table_builtin(None, options)).unwrap();
+    for n in [0, 1, 3] {
+        let kinds = [
+            "double",
+            "string",
+            "char",
+            "logical",
+            "datetime",
+            "duration",
+            "calendarDuration",
+            "categorical",
+            "table",
+            "timetable",
+            "struct",
+            "cell",
+            "singleNaN",
+            "doubleNaN",
+        ];
+        let args = [
+            Value::from("Size"),
+            Value::Tensor(Tensor::new(vec![n as f64, kinds.len() as f64], vec![1, 2]).unwrap()),
+            Value::from("VariableTypes"),
+            cellstr_value(&kinds, [1, kinds.len()]),
+        ];
+        let values = crate::call::BuiltinArguments::from_borrowed(&args, None).unwrap();
+        let mixed = object(block_on(super::builtins::table_builtin(None, values)).unwrap());
+        let vars = table_variables(&mixed).unwrap();
+        for (_, column) in vars.fields.iter() {
+            assert_eq!(value_row_count(column).unwrap(), n)
+        }
+        let Some(Value::StringArray(strings)) = vars.fields.get("Var2") else {
+            panic!("expected string column")
+        };
+        assert!(strings.data().iter().all(|s| s.as_str().is_none()));
+        let Some(Value::Tensor(single)) = vars.fields.get("Var13") else {
+            panic!("expected single column")
+        };
+        assert_eq!(single.numeric_dtype(), runmat_value::NumericDType::F32);
+        assert!(single.materialize_f64().iter().all(|v| v.is_nan()));
+    }
     for value in [from_array.clone(), from_cell, preallocated] {
         let table = object(value.clone());
         assert_eq!(table_height(&table).unwrap(), 3);
