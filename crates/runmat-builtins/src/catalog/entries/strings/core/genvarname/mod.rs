@@ -1,7 +1,7 @@
 use crate::*;
 mod contract;
 mod documentation;
-mod inference;
+pub(super) mod inference;
 pub use contract::*;
 pub const GENVARNAME_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
