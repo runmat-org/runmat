@@ -11,7 +11,7 @@ fn character_row() -> ValueFact {
         StorageFact::Dense,
     )
 }
-fn invalid_text(input: &ValueFact, container: bool) -> bool {
+pub(in super::super) fn invalid_text(input: &ValueFact, container: bool) -> bool {
     match &input.kind {
         ValueKindFact::Unknown => false,
         ValueKindFact::Character => input.shape.known_dims().is_some_and(|dims| {
@@ -43,7 +43,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    let output = match request.arguments.first() {
+    let output = name_output(request);
+    finish_fixed(entry, request, output, diagnostics)
+}
+
+pub(in super::super) fn name_output(request: &CallRequest) -> ValueFact {
+    match request.arguments.first() {
         Some(input) => match &input.kind {
             ValueKindFact::Character => character_row(),
             ValueKindFact::String => ValueFact::proven(
@@ -67,10 +72,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             _ => ValueFact::unknown(DynamicReason::RuntimeValue),
         },
         None => ValueFact::unknown(DynamicReason::RuntimeValue),
-    };
-    finish_fixed(entry, request, output, diagnostics)
+    }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

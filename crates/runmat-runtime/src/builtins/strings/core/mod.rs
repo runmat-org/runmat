@@ -11,6 +11,7 @@ pub mod convert_contained_strings_to_chars;
 pub mod convert_strings_to_chars;
 pub mod compose;
 pub mod genvarname;
+pub mod make_valid_name;
 pub mod int2str;
 pub mod isletter;
 pub mod is_string_scalar;
