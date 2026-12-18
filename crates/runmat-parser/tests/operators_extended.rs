@@ -100,12 +100,12 @@ fn exponent_operands_accept_prefix_signs() {
 }
 
 #[test]
-fn signed_exponents_preserve_power_precedence_and_existing_right_association() {
+fn powers_group_left_and_signed_exponents_preserve_unary_precedence() {
     for (source, expected) in [
         ("-2^2", "(- (^ 2 2))"),
         ("(-2)^2", "(^ (- 2) 2)"),
-        ("2^3^2", "(^ 2 (^ 3 2))"),
-        ("2 .^ 3 .^ 2", "(.^ 2 (.^ 3 2))"),
+        ("2^3^2", "(^ (^ 2 3) 2)"),
+        ("2 .^ 3 .^ 2", "(.^ (.^ 2 3) 2)"),
         ("2^-3^2", "(^ 2 (- (^ 3 2)))"),
         ("2 .^ -3 .^ 2", "(.^ 2 (- (.^ 3 2)))"),
         ("2^-3*4", "(* (^ 2 (- 3)) 4)"),
