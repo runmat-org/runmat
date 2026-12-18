@@ -1098,30 +1098,21 @@ mod tests {
             }
             other => panic!("default-all numeric expression produced {other:?}"),
         }
-        let invalid = SessionSourceEvaluation::prepare_numeric_text(
-            &runtime,
-            "[1",
-            runmat_runtime::context::NumericTextEvaluation::All,
-        )
-        .expect("capture malformed text");
-        assert!(
-            futures::executor::block_on(invalid.evaluate(runtime.clone()))
-                .expect("syntax failure is failed conversion")
-                .as_slice()
-                .is_empty()
-        );
-        let malformed_matrix = SessionSourceEvaluation::prepare_numeric_text(
-            &runtime,
-            "1 2; 3",
-            runmat_runtime::context::NumericTextEvaluation::All,
-        )
-        .expect("capture valid syntax with invalid matrix geometry");
-        assert!(
-            futures::executor::block_on(malformed_matrix.evaluate(runtime.clone()))
-                .expect("source-owned matrix shape failure is failed conversion")
-                .as_slice()
-                .is_empty()
-        );
+        for source in ["[1", "1 2; 3", "{''}", "'abc'", "struct()"] {
+            let request = SessionSourceEvaluation::prepare_numeric_text(
+                &runtime,
+                source,
+                runmat_runtime::context::NumericTextEvaluation::All,
+            )
+            .expect("capture invalid numeric input");
+            assert!(
+                futures::executor::block_on(request.evaluate(runtime.clone()))
+                    .expect("invalid conversion returns no value")
+                    .as_slice()
+                    .is_empty(),
+                "unexpected numeric result for {source}"
+            );
+        }
         let selected_callee = SessionSourceEvaluation::prepare_numeric_text(
             &runtime,
             "reshape([1 2], 2, 2)",
