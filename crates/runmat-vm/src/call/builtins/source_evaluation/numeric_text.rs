@@ -352,7 +352,9 @@ pub async fn evaluate_isolated_expression_in_context(
                     .with_identifier("RunMat:SourceEvaluation:MissingNumericResult")
                     .build()
                 })?;
-            if method == Some(NumericTextEvaluation::Restricted)
+            // Evaluation controls which expressions may run. Both str2num modes
+            // require a numeric or logical result. str2func has no numeric method.
+            if method.is_some()
                 && !runmat_runtime::builtins::common::validation::value_is_numeric_or_logical(
                     &value,
                 )
