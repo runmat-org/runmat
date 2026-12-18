@@ -28,6 +28,11 @@ const FORMAT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Legacy date-format text (mm is month; MM is minute).",
 };
+const LOCAL_FLAG: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "local",
+    description: "Select the system locale with the literal 'local'.",
+    ..FORMAT
+};
 const FORMAT_CODE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "formatCode",
     ty: BuiltinParamType::NumericScalar,
@@ -255,6 +260,16 @@ pub(super) const DATESTR: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinSignatureDescriptor {
             label: "DateString = datestr(D,formatCode)",
             inputs: &DATE_FORMAT_CODE,
+            outputs: &CHAR_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "DateString = datestr(D,format,'local')",
+            inputs: &[DATE, FORMAT, LOCAL_FLAG],
+            outputs: &CHAR_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "DateString = datestr(D,formatCode,'local')",
+            inputs: &[DATE, FORMAT_CODE, LOCAL_FLAG],
             outputs: &CHAR_OUT,
         },
     ],
