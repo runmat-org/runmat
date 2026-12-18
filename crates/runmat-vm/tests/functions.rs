@@ -3679,15 +3679,10 @@ fn sprintf_inline_cast_argument_formats_value() {
         s = sprintf("Value: %.4f", double(x));
     "#;
     let vars = execute_source(program);
-    assert!(vars.iter().any(|value| {
-        if let runmat_value::Value::CharArray(chars) = value {
-            let rendered: String = runmat_value::decode_utf16_code_units(chars.data())
-                .expect("valid UTF-16 text fixture");
-            rendered == "Value: 3.1400"
-        } else {
-            false
-        }
-    }));
+    assert!(vars.iter().any(|value| matches!(
+        value,
+        runmat_value::Value::String(text) if text.as_str() == Some("Value: 3.1400")
+    )));
 }
 
 #[test]
@@ -4655,9 +4650,25 @@ fn cellfun_compiled_identity_preserves_all_integer_classes_and_wide_values() {
 
 #[test]
 fn compiled_cell_container_integer_cohort_preserves_native_storage() {
-    let vars = execute_source(
-        "wide = uint64(9007199254740992) + uint64(1); a = cell2mat({wide, wide + uint64(1)}); s = cell2struct({wide}, {'value'}, uint8(1)); b = s.value; t = cell2table({uint16(7); uint16(9)}); c = t.Var1; labels = {uint16(8); uint16(10)}; joined = horzcat(cell2table(labels), t); assert(isequal(joined.labels1, uint16([8;10]))); assert(isequal(joined.Var1,c)); text = char(uint16([65, 66]));",
-    );
+    // cell2table derives the column prefix from its argument in the source.
+    let source = r#"
+        wide = uint64(9007199254740992) + uint64(1);
+        a = cell2mat({wide, wide + uint64(1)});
+        s = cell2struct({wide}, {'value'}, uint8(1));
+        b = s.value;
+        t = cell2table({uint16(7);
+        uint16(9)});
+        c = t.Var1;
+        labels = {uint16(8);
+        uint16(10)};
+        joined = horzcat(cell2table(labels), t);
+        assert(isequal(joined.labels1, uint16([8;10])));
+        assert(isequal(joined.Var1,c));
+        text = char(uint16([65, 66]));
+    "#;
+    let bytecode = compile_source(source).expect("compile cell conversions");
+    let vars = test_helpers::interpret_with_program_source(&bytecode, "cells.m", source)
+        .expect("execute cell conversions");
     for expected in [
         runmat_value::IntegerStorage::U64(vec![9_007_199_254_740_993, 9_007_199_254_740_994]),
         runmat_value::IntegerStorage::U16(vec![7, 9]),
