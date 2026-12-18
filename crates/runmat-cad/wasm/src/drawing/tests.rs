@@ -126,6 +126,16 @@ fn the_standard_drawing_measures_its_model_and_cuts_its_section() {
         section["cut"]
     );
     assert!(section["hidden"].as_array().is_some_and(|h| h.is_empty()));
+    // The section's lines take clicks: the edges (or their parts) the cut leaves.
+    let count = |v: &Value| v["picks"].as_array().map_or(0, Vec::len);
+    let (cut_picks, top_picks) = (count(section), count(&data["hlr"]["top"]));
+    assert!(
+        cut_picks > 0 && cut_picks <= top_picks,
+        "section picks {cut_picks}, top picks {top_picks}"
+    );
+    assert!(section["picks"].as_array().unwrap().iter().all(
+        |p| p["reference"].is_string() && p["points"].as_array().is_some_and(|a| a.len() >= 4)
+    ));
     // Detail B: centred on the rounded edge as the right view sees it (y = 0, z = 10).
     let c = &data["hlr"]["b"]["detail"]["center"];
     let (u, v) = (c[0].as_f64().unwrap(), c[1].as_f64().unwrap());

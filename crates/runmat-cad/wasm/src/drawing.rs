@@ -1434,6 +1434,8 @@ fn section_entry(
             "cut".into(),
             json!({ "view": from, "at": dot(p0, normal), "vertical": vertical, "label": label, "toward": [dot(axes.depth, parent.u), dot(axes.depth, parent.v)] }),
         );
+        // What a click on the section's lines means, for the edges the cut leaves.
+        o.insert("picks".into(), view_picks::section_picks(display, &axes, p0));
     }
     lines
 }

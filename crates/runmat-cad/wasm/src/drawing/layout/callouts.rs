@@ -402,6 +402,20 @@ pub fn draw(ctx: &mut Ctx<'_>, views: &[ViewPlan]) {
                 register(ctx, &id, &prims, b);
                 ctx.push(prims);
             }
+            // A placed angular dimension draws its arc through the place, not a leader to a face.
+            "dimension"
+                if style == "angular"
+                    && manual.is_some_and(|at| {
+                        super::angular::arc_through(ctx, v, &id, &aid, &t, at).is_some()
+                    }) =>
+            {
+                let at = manual.expect("a place");
+                let (prims, b) =
+                    super::angular::arc_through(ctx, v, &id, &aid, &t, at).expect("an arc");
+                ctx.out.placed.insert(id.clone(), at);
+                register(ctx, &id, &prims, b);
+                ctx.push(prims);
+            }
             _ => {
                 // Hole callouts, diameter and radius dimensions, angular dimensions, weld
                 // symbols, datum targets and leadered notes read on a leader.
