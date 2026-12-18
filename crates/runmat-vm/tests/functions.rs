@@ -1916,7 +1916,8 @@ fn narginchk_nargoutchk_validate_function_arity() {
 
 #[test]
 fn dynamic_workspace_eval_mutates_and_reads_current_vm_workspace() {
-    let vars = execute_source(
+    // Publish the declared function so dynamically parsed calls can resolve it.
+    let bytecode = compile_repl_source(
         r#"
         eval('dyn_x = 41;');
         dyn_y = eval('dyn_x + 1');
@@ -1929,7 +1930,9 @@ fn dynamic_workspace_eval_mutates_and_reads_current_vm_workspace() {
             count = nargout;
         end
     "#,
-    );
+    )
+    .expect("compile dynamic workspace");
+    let vars = interpret(&bytecode).expect("execute dynamic workspace");
     assert!(has_num(&vars, 41.0));
     assert!(has_num(&vars, 42.0));
 }

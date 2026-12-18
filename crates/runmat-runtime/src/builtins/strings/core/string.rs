@@ -81,9 +81,7 @@ async fn string_builtin(
             &value,
             &rest[0],
             rest.get(1),
-        )
-        .map_err(|err| string_flow(err.message().to_string()))?
-        {
+        )? {
             return Ok(Value::StringArray(array));
         }
     }

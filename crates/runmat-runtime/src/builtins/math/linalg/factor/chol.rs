@@ -546,7 +546,10 @@ async fn evaluate_gpu(
         let lower = matches!(triangle, CholTriangle::Lower);
         match provider.chol(handle, lower).await {
             Ok(mut result) => {
-                let valid = result.factor.shape() == handle.shape()
+                // Providers that compute on the host already return the completed square.
+                let order = (result.info as usize).saturating_sub(1);
+                let compact = result.info != 0 && result.factor.shape() == [order, order];
+                let valid = (compact || result.factor.shape() == handle.shape())
                     && result.info as usize <= handle.shape().first().copied().unwrap_or(1)
                     && !result.factor.shares_allocation_with(handle)
                     && !runmat_accelerate_api::handle_is_logical(&result.factor)
@@ -563,7 +566,7 @@ async fn evaluate_gpu(
                     ));
                 }
                 gpu_helpers::propagate_output_provenance(&mut result.factor, [handle])?;
-                if result.info != 0 {
+                if result.info != 0 && !compact {
                     use crate::indexing::{plan, read_slice, selectors::SliceSelector};
                     let q = result.info as usize - 1;
                     let indices =
