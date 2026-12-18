@@ -204,6 +204,15 @@ async fn cat_builtin(
     }
     let dim_zero = dim_index - 1;
 
+    if dim_zero == 0
+        && !like.explicit
+        && !inputs.is_empty()
+        && inputs.iter().all(
+            |v| matches!(v,Value::Object(obj) if crate::builtins::table::is_tabular_object(obj)),
+        )
+    {
+        return crate::builtins::table::builtins::join_rows(context.as_ref(), inputs.view()).await;
+    }
     if inputs.iter().any(managed::is_layer_value) {
         if like.explicit {
             return Err(cat_err("cat: 'like' does not support Layer arrays"));
@@ -335,6 +344,20 @@ pub(crate) fn is_canonical_host_binding(binding: crate::builtin::RuntimeBuiltinB
                 __rt_owned_layout_cat_builtin as crate::builtin::RuntimeBuiltinContinuationLayout,
             )
         })
+}
+
+/// Column values have already been selected, so a trailing string
+/// named "like" must remain data rather than starting an option pair.
+pub(crate) async fn stack_columns(
+    runtime: Option<&crate::context::RuntimeContext>,
+    values: &[Value],
+) -> BuiltinResult<Value> {
+    let inputs = BuiltinArguments::from_borrowed(values, runtime)?;
+    let like = LikeSpec::default();
+    if values.iter().any(temporal::is_temporal_operand) {
+        return temporal::concatenate(0, inputs, &like, runtime).await;
+    }
+    cat_host_values(0, inputs, &like, runtime)
 }
 
 /// The one synchronous host assembly tail shared by `cat` and matrix literals.

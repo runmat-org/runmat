@@ -59,6 +59,19 @@ async fn flip_builtin(
     ensure_flip_extensions(rest.view())?;
     let spec = parse_flip_spec(rest.view())?;
     match value {
+        Value::Object(object)
+            if crate::builtins::table::categorical_label_view(&object).is_ok() =>
+        {
+            let view = crate::builtins::table::categorical_label_view(&object)?;
+            let codes = view.checked_code_component(None).await?;
+            let dims = resolve_dims(&spec, codes.shape());
+            let reversed = flip_tensor(codes.clone(), &dims)?;
+            Ok(view
+                .with_reduced_codes(None, reversed)
+                .await?
+                .value()
+                .clone())
+        }
         Value::Tensor(tensor) => {
             let dims = resolve_dims(&spec, tensor.shape());
             Ok(flip_tensor(tensor, &dims).map(tensor::tensor_into_value)?)

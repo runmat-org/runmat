@@ -103,7 +103,7 @@ async fn evaluate_column(
     }
     if matches!(value, Value::Object(object) if object.is_class(runmat_types::standard::DATETIME) || object.is_class(runmat_types::standard::DURATION) || object.is_class(runmat_types::standard::CALENDAR_DURATION))
     {
-        return temporal::evaluate(runtime, value, target, options).await;
+        return temporal::evaluate(runtime, value, target, options, false).await;
     }
     if matches!(value, Value::Struct(_) | Value::StructArray(_)) {
         return structure::evaluate(runtime, value, target, options).await;
@@ -135,21 +135,22 @@ pub(crate) async fn append_missing_row(
             .ok_or_else(|| invalid("row extent overflow"))? as f64,
     );
     let nan = Value::Num(f64::NAN);
-    let floating = matches!(
+    let mut options = controls::Options {
+        dimension: Some(&dimension),
+        fill: None,
+        pattern: controls::Pattern::Constant,
+        side: controls::Side::Trailing,
+    };
+    if matches!(value,Value::Object(o) if o.is_class(runmat_types::standard::DURATION)||o.is_class(runmat_types::standard::CALENDAR_DURATION))
+    {
+        return temporal::evaluate(runtime, value, &target, options, true).await;
+    }
+    if matches!(
         value,
         Value::Num(_) | Value::Complex(..) | Value::ComplexTensor(_)
-    ) || matches!(value, Value::Tensor(t) if t.integer_storage().is_none())
-        || matches!(value,Value::Object(o) if o.is_class(runmat_types::standard::DURATION));
-    evaluate_column(
-        runtime,
-        value,
-        &target,
-        controls::Options {
-            dimension: Some(&dimension),
-            fill: floating.then_some(&nan),
-            pattern: controls::Pattern::Constant,
-            side: controls::Side::Trailing,
-        },
-    )
-    .await
+    ) || matches!(value,Value::Tensor(t) if t.integer_storage().is_none())
+    {
+        options.fill = Some(&nan);
+    }
+    evaluate_column(runtime, value, &target, options).await
 }

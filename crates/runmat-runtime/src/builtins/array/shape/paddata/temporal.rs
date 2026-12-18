@@ -30,6 +30,7 @@ pub(super) async fn evaluate(
     value: &Value,
     target: &Value,
     options: controls::Options<'_>,
+    missing: bool,
 ) -> BuiltinResult<RootedValue> {
     let owner = HostAllocationReceipt::capture_owner(runtime)
         .map_err(|cause| allocation(runtime, cause))?;
@@ -87,7 +88,7 @@ pub(super) async fn evaluate(
             }
         }
     }
-    let default = Value::Num(if datetime { f64::NAN } else { 0.0 });
+    let default = Value::Num(if datetime || missing { f64::NAN } else { 0.0 });
     // The fixed component set needs no dynamically allocated replacement list.
     let mut results: [Option<RootedValue>; 2] = [None, None];
     for (index, &name) in fields.iter().enumerate() {

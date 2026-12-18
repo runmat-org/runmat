@@ -121,6 +121,89 @@ pub(super) async fn evaluate_view(
     let args = SortArgs::parse(rest)?;
     match value {
         Value::GpuTensor(handle) => sort_gpu(handle, &args).await,
+        Value::Object(mut object)
+            if object.is_class(runmat_types::standard::DATETIME)
+                || object.is_class(runmat_types::standard::DURATION) =>
+        {
+            if object.is_class(runmat_types::standard::DATETIME) {
+                use crate::builtins::datetime::{
+                    datetime_format_from_value, datetime_object_from_zoned_instants_shaped,
+                };
+                if let Some(zoned) = runmat_value::zoned_datetime::ZonedArray::from_object(&object)
+                    .map_err(sort_invalid_argument)?
+                {
+                    // Compare exact instants, including subsecond differences
+                    // and local times repeated across a clock change.
+                    let shape = zoned.shape();
+                    let dim = args.dimension.unwrap_or_else(|| default_dimension(shape));
+                    if dim == 0 {
+                        return Err(sort_invalid_argument("sort: expected a positive dimension"));
+                    }
+                    let values = (0..zoned.len())
+                        .map(|i| zoned.at(i).map_err(sort_invalid_argument))
+                        .collect::<crate::BuiltinResult<Vec<_>>>()?;
+                    let (sorted, index) = sort_lanes(values, shape, dim, |a, b| match (a, b) {
+                        (Some(a), Some(b)) => match args.direction {
+                            SortDirection::Ascend => a.cmp(&b),
+                            SortDirection::Descend => b.cmp(&a),
+                        },
+                        _ => compare_real_values(
+                            a.map_or(f64::NAN, |_| 0.),
+                            b.map_or(f64::NAN, |_| 0.),
+                            &args,
+                        ),
+                    });
+                    let format = datetime_format_from_value(&Value::Object(object.clone()))?;
+                    let sorted = datetime_object_from_zoned_instants_shaped(
+                        None,
+                        zoned.zone(),
+                        shape,
+                        &format,
+                        &sorted,
+                    )
+                    .await?;
+                    let indices = Tensor::new(index, shape.to_vec()).map_err(sort_internal)?;
+                    return Ok(SortEvaluation {
+                        sorted,
+                        indices: tensor::tensor_into_value(indices),
+                    });
+                }
+            }
+            // Sort the canonical numeric component once. Keep presentation
+            // properties, including the time zone, on the original object.
+            let field = if object.is_class(runmat_types::standard::DATETIME) {
+                runmat_builtins::DATETIME_SERIAL_PROPERTY
+            } else {
+                runmat_builtins::DURATION_DAYS_PROPERTY
+            };
+            let component = object
+                .property(field)
+                .ok_or_else(|| sort_invalid_argument("sort: missing temporal storage"))?;
+            if !matches!(component, Value::Tensor(_) | Value::Num(_)) {
+                return Err(sort_invalid_argument(
+                    "sort: expected numeric temporal storage",
+                ));
+            }
+            let sorted = sort_host(component.clone(), &args)?;
+            crate::execution::object::replacement::replace_properties(
+                None,
+                &mut object,
+                std::iter::once((field, &sorted.sorted)),
+                |_, cause| {
+                    crate::context::host_allocation::host_allocation_runtime_error(
+                        None,
+                        "RunMat:sort:HostAllocation",
+                        "temporal sort allocation failed",
+                        cause,
+                    )
+                },
+                sort_internal,
+            )?;
+            Ok(SortEvaluation {
+                sorted: Value::Object(object),
+                indices: sorted.indices,
+            })
+        }
         Value::Object(object)
             if crate::builtins::table::categorical_label_view(&object).is_ok() =>
         {
@@ -381,31 +464,19 @@ fn sort_real_tensor(tensor: Tensor, args: &SortArgs) -> crate::BuiltinResult<Sor
     }
 }
 
-fn sort_floating_tensor<T>(
+fn sort_lanes<T: Copy>(
     values: Vec<T>,
-    shape: Vec<usize>,
+    shape: &[usize],
     dim: usize,
-    args: &SortArgs,
-    wrap: fn(Vec<T>) -> NumericStorage,
-) -> crate::BuiltinResult<SortEvaluation>
-where
-    T: SetFloat,
-{
-    let dim_len = dimension_length(&shape, dim);
+    compare: impl Fn(T, T) -> Ordering,
+) -> (Vec<T>, Vec<f64>) {
+    let dim_len = dimension_length(shape, dim);
     if values.is_empty() || dim_len <= 1 {
-        let indices = vec![1.0; values.len()];
-        let index_tensor =
-            Tensor::new(indices, shape.clone()).map_err(|e| sort_internal(format!("sort: {e}")))?;
-        let sorted_tensor = Tensor::from_numeric_storage(wrap(values), shape)
-            .map_err(|e| sort_internal(format!("sort: {e}")))?;
-        return Ok(SortEvaluation {
-            sorted: tensor::tensor_into_value(sorted_tensor),
-            indices: tensor::tensor_into_value(index_tensor),
-        });
+        let indices = vec![1.; values.len()];
+        return (values, indices);
     }
-
-    let stride_before = stride_before(&shape, dim);
-    let stride_after = stride_after(&shape, dim);
+    let stride_before = stride_before(shape, dim);
+    let stride_after = stride_after(shape, dim);
     let mut sorted = values;
     let mut indices = vec![0.0f64; sorted.len()];
     let mut buffer: Vec<(usize, T)> = Vec::with_capacity(dim_len);
@@ -418,7 +489,7 @@ where
                 let value = sorted[idx];
                 buffer.push((k, value));
             }
-            buffer.sort_by(|a, b| compare_real_values(a.1, b.1, args));
+            buffer.sort_by(|a, b| compare(a.1, b.1));
             for (pos, (original_index, value)) in buffer.iter().enumerate() {
                 let target = before + pos * stride_before + after * stride_before * dim_len;
                 sorted[target] = *value;
@@ -427,6 +498,20 @@ where
         }
     }
 
+    (sorted, indices)
+}
+
+fn sort_floating_tensor<T>(
+    values: Vec<T>,
+    shape: Vec<usize>,
+    dim: usize,
+    args: &SortArgs,
+    wrap: fn(Vec<T>) -> NumericStorage,
+) -> crate::BuiltinResult<SortEvaluation>
+where
+    T: SetFloat,
+{
+    let (sorted, indices) = sort_lanes(values, &shape, dim, |a, b| compare_real_values(a, b, args));
     let sorted_tensor = Tensor::from_numeric_storage(wrap(sorted), shape.clone())
         .map_err(|e| sort_internal(format!("sort: {e}")))?;
     let index_tensor =
@@ -1910,6 +1995,36 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn sort_supports_missing_placement_and_rejects_unknown_values() {
+        let data = Tensor::new(vec![2., f64::NAN, 1., 2.], vec![1, 4]).unwrap();
+        for (value, field) in [
+            (
+                crate::builtins::datetime::datetime_object_from_serial_tensor(
+                    None,
+                    data.clone(),
+                    "yyyy-MM-dd",
+                )
+                .unwrap(),
+                runmat_builtins::DATETIME_SERIAL_PROPERTY,
+            ),
+            (
+                crate::builtins::duration::duration_object_from_days_tensor(None, data, "hh:mm:ss")
+                    .unwrap(),
+                runmat_builtins::DURATION_DAYS_PROPERTY,
+            ),
+        ] {
+            let (result, index) = evaluate(value, &[]).unwrap().into_values();
+            let (Value::Object(sorted), Value::Tensor(indices)) = (result, index) else {
+                panic!("expected temporal values and indices")
+            };
+            assert_eq!(indices.shape(), &[1, 4]);
+            assert_eq!(indices.materialize_f64(), vec![3., 1., 4., 2.]);
+            let Some(Value::Tensor(values)) = sorted.property(field) else {
+                panic!("missing temporal values")
+            };
+            let values = values.materialize_f64();
+            assert_eq!(&values[..3], &[1., 2., 2.]);
+            assert!(values[3].is_nan());
+        }
         let input =
             Value::Tensor(Tensor::new(vec![2.0, f64::NAN, 1.0], vec![3, 1]).expect("input"));
         let first = sort_builtin(

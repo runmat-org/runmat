@@ -404,3 +404,117 @@ mod tests {
         assert_eq!(inner.right, full.right[1..5]);
     }
 }
+
+/// Align columns by name, then concatenate each column with its ordinary
+/// array implementation. Keep table metadata from the first nonempty schema.
+pub(crate) async fn join_rows(
+    runtime: Option<&RuntimeContext>,
+    inputs: FunctionArgumentView<'_>,
+) -> BuiltinResult<Value> {
+    use crate::builtins::table::object::TextList;
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "vertcat",
+        "table row assembly requires an unrestricted workspace",
+    )?;
+    let mut tables = Vec::new();
+    let mut rows = Vec::new();
+    let mut height = 0usize;
+    for value in inputs.iter() {
+        let table = table_object(value)
+            .ok_or_else(|| invalid_variable("vertcat: expected table inputs"))?;
+        let n = table_height(table)?;
+        if n == 0 && table_width(table)? == 0 {
+            continue;
+        }
+        height = height
+            .checked_add(n)
+            .ok_or_else(|| invalid_variable("vertcat: height overflow"))?;
+        if let Some(labels) = table_public_properties(table)?
+            .fields
+            .get(ROW_NAMES)
+            .and_then(TextList::read)
+        {
+            rows.extend(labels.texts()?);
+        }
+        tables.push(table);
+    }
+    let Some(&first) = tables.first() else {
+        return Ok(inputs
+            .first()
+            .ok_or_else(|| invalid_variable("vertcat: expected table inputs"))?
+            .clone());
+    };
+    let timed = first.is_class(TIMETABLE_CLASS);
+    let names = table_variable_names_from_object(first)?;
+    let mut sources = Vec::new();
+    let mut times = Vec::new();
+    for table in tables {
+        if table.is_class(TIMETABLE_CLASS) != timed || table_width(table)? != names.len() {
+            return Err(invalid_variable(
+                "vertcat: table classes and variables must match",
+            ));
+        }
+        if timed {
+            times.push(
+                timetable_row_times_ref(table)?
+                    .ok_or_else(|| invalid_variable("vertcat: missing row times"))?
+                    .clone(),
+            );
+        }
+        sources.push(table_variables_ref(table)?);
+    }
+    if !rows.is_empty() && rows.len() != height {
+        return Err(invalid_variable(
+            "vertcat: all tables must supply row names",
+        ));
+    }
+    let mut columns = Vec::with_capacity(names.len());
+    for name in &names {
+        let values = sources
+            .iter()
+            .map(|source| {
+                source
+                    .and_then(|s| s.fields.get(name.as_str()))
+                    .cloned()
+                    .ok_or_else(|| invalid_variable(format!("vertcat: missing variable '{name}'")))
+            })
+            .collect::<BuiltinResult<Vec<_>>>()?;
+        columns.push(crate::builtins::array::shape::cat::stack_columns(runtime, &values).await?);
+    }
+    let labels = (!rows.is_empty()).then_some(rows);
+    let mut result = table_from_retained_columns_with_class_and_height(
+        runtime,
+        if timed { TIMETABLE_CLASS } else { TABLE_CLASS },
+        names,
+        columns.iter(),
+        labels,
+        Some(height),
+    )?;
+    if let Value::Object(table) = &mut result {
+        if timed {
+            let times = crate::builtins::array::shape::cat::stack_columns(runtime, &times).await?;
+            set_timetable_row_times(
+                runtime,
+                table,
+                Some(times),
+                Some(timetable_row_dimension_name(first)?),
+            )?;
+        }
+        let props = table_public_properties(table)?;
+        let source = table_public_properties(first)?;
+        let fields = [
+            VARIABLE_UNITS,
+            VARIABLE_DESCRIPTIONS,
+            DIMENSION_NAMES,
+            DESCRIPTION,
+            USER_DATA,
+        ]
+        .into_iter()
+        .filter_map(|field| source.fields.get(field).map(|value| (field, value.clone())))
+        .collect::<Vec<_>>();
+        let (props, _lease) = replace_struct_fields(runtime, &props, &fields)?;
+        sync_table_properties(runtime, table, props)?;
+    }
+    Ok(result)
+}
