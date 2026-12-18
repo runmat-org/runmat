@@ -481,6 +481,7 @@ pub(in super::super) fn solve_with_time(
                 linear_iterations,
                 residual,
                 turbulence: p.turbulence_fields(turbulence),
+                convection_factors: None,
             });
         }
         // While the flow sits at its tolerance and only k and ω still move, the flow measures

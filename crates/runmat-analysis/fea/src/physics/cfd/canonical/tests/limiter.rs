@@ -96,38 +96,53 @@ fn limited_trace_of_a_jump_stays_within_the_cell_neighborhood() {
     assert!(overshoots > 0, "the jump must exercise the limiter");
 }
 
-/// A smooth field keeps factors near one under the default threshold: the limiter acts
-/// on overshoots, not on smooth variation.
+/// A smooth field approaches the unlimited second-order trace as the mesh is refined: the
+/// limiter acts on overshoots, and its threshold (K h / L)³ R² limits smooth variation less
+/// as the cells become small next to the domain.
 #[test]
 fn smooth_field_keeps_the_second_order_trace() {
-    let f = skewed();
-    let p = CanonicalFluidProblem::prepare(f.input()).unwrap();
-    let u = p
-        .topology
-        .cells
-        .iter()
-        .map(|c| {
-            let [x, y, z] = c.centroid_m;
-            [
-                1.0 + 0.5 * x + 0.2 * y * z,
-                0.3 * z - 0.1 * x * x,
-                -0.2 * x + 0.1 * y,
-            ]
-        })
-        .collect::<Vec<_>>();
-    let gu = geometry_ops::velocity_gradients(&p, &u).unwrap();
-    let limited = limiter::convection(&p, &u, &gu).unwrap();
-    let all = limited
-        .factors
-        .iter()
-        .flatten()
-        .copied()
-        .collect::<Vec<_>>();
-    let mean = all.iter().sum::<f64>() / all.len() as f64;
-    let least = all.iter().copied().fold(1.0f64, f64::min);
-    eprintln!("smooth field factors: mean {mean:.4}, least {least:.4}");
-    assert!(mean > 0.95, "mean factor {mean}");
+    let means = [3, 5].map(|refinement| {
+        let f = fixture::case_mapped(refinement, ReferenceCase::Duct, false, |[x, y, z]| {
+            [x, y + 0.4 * z, z.powi(4)]
+        });
+        let p = CanonicalFluidProblem::prepare(f.input()).unwrap();
+        let u = p
+            .topology
+            .cells
+            .iter()
+            .map(|c| {
+                let [x, y, z] = c.centroid_m;
+                [
+                    1.0 + 0.5 * x + 0.2 * y * z,
+                    0.3 * z - 0.1 * x * x,
+                    -0.2 * x + 0.1 * y,
+                ]
+            })
+            .collect::<Vec<_>>();
+        let gu = geometry_ops::velocity_gradients(&p, &u).unwrap();
+        let limited = limiter::convection(&p, &u, &gu).unwrap();
+        let all = limited
+            .factors
+            .iter()
+            .flatten()
+            .copied()
+            .collect::<Vec<_>>();
+        let mean = all.iter().sum::<f64>() / all.len() as f64;
+        let least = all.iter().copied().fold(1.0f64, f64::min);
+        eprintln!(
+            "smooth field factors, refinement {refinement}: mean {mean:.4}, least {least:.4}"
+        );
+        mean
+    });
+    assert!(
+        means[1] > means[0],
+        "refinement did not reduce limiting: {means:?}"
+    );
+    assert!(means[1] > SMOOTH_MEAN_FINE, "mean factor {means:?}");
 }
+
+/// Smallest mean factor of the smooth field on the refined slab (measured 0.863 at K = 1).
+const SMOOTH_MEAN_FINE: f64 = 0.85;
 
 /// An affine field keeps its exact trace: with boundary faces carrying the field's own face
 /// values, every factor is exactly 1, so the limiter leaves the scheme's affine exactness and
@@ -291,6 +306,7 @@ fn blend_continuation_reaches_the_admitted_equations() {
             f.policy.convection = ConvectionScheme {
                 limiter,
                 blend_continuation: continuation,
+                limiter_freeze_orders: None,
             };
             let p = CanonicalFluidProblem::prepare(f.input()).unwrap();
             let r = p

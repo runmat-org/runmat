@@ -48,20 +48,29 @@ pub(super) fn solve_with_time(
     let mut worst = String::from("not evaluated");
     let mut first_worst: Option<f64> = None;
     let mut acceleration_history = None;
+    // Convection factors of the last assembled step ([`super::limiter::relaxed_factors`]).
+    let mut convection_factors: Option<Vec<V>> = None;
+    // A steady solve with limiter freezing fixes the factors once its γ = 1 residual has
+    // dropped the policy's orders from the stage's first value.
+    let mut freeze_start: Option<f64> = None;
+    let mut freeze = None;
     for iteration in 1..=p.policy.maximum_outer_iterations {
         if crate::is_fea_cancelled() {
             return Err(Error::Cancelled);
         }
         // The outlet's inflow pressure follows the flux this step starts from.
         p.outlet_inflow_pressure.bind(p, &q);
-        let m = momentum::assemble_with_time(
+        let factors = super::limiter::relaxed_factors(p, &u, convection_factors.as_deref())?;
+        let m = momentum::assemble_with_factors(
             p,
             &u,
             &pressure_fluctuation,
             &q,
             momentum::MomentumMode::SolverTrial,
             time,
+            Some(&factors),
         )?;
+        convection_factors = Some(factors);
         let mut predicted = vec![[0.0; 3]; n];
         let rhs = (0..3)
             .map(|k| m.rhs.iter().map(|v| v[k]).collect::<Vec<_>>())
@@ -169,12 +178,30 @@ pub(super) fn solve_with_time(
             );
         }
         let stage_converged = flow_accepted && turbulence.is_none_or(|t| t.converged);
+        // The largest acceptance residual; NaN never counts as a reduction.
+        let largest = last
+            .iter()
+            .map(|r| if r.is_nan() { f64::INFINITY } else { *r })
+            .fold(0.0, f64::max);
+        let freeze_orders = p.policy.convection.limiter_freeze_orders;
+        if let Some(orders) = freeze_orders
+            .filter(|_| time.is_none() && blend == 1.0 && freeze.is_none() && !stage_converged)
+        {
+            let start = *freeze_start.get_or_insert(largest);
+            if largest <= start * 10f64.powi(-i32::from(orders)) {
+                let factors = super::limiter::convection(p, &u, &velocity_gradients(p, &u)?)?;
+                tracing::info!(
+                    iteration,
+                    largest_residual = largest,
+                    start_residual = start,
+                    "fluid convection limiter factors frozen"
+                );
+                freeze = Some(p.convection_blend.freeze(factors.factors));
+                // The fixed-point map changed; its old secant pairs no longer apply.
+                acceleration_history = None;
+            }
+        }
         if let Some(c) = continuation.filter(|_| blend < 1.0) {
-            // The largest acceptance residual; NaN never counts as a reduction.
-            let largest = last
-                .iter()
-                .map(|r| if r.is_nan() { f64::INFINITY } else { *r })
-                .fold(0.0, f64::max);
             let start = *stage_start.get_or_insert(largest);
             if stage_converged || largest <= start / c.stage_residual_reduction {
                 tracing::info!(
@@ -190,6 +217,8 @@ pub(super) fn solve_with_time(
                 stage_start = None;
                 // The fixed-point map changed with γ; its old secant pairs no longer apply.
                 acceleration_history = None;
+                // The factors carry γ; the next stage starts from its own limiter values.
+                convection_factors = None;
             }
             continue;
         }
@@ -206,6 +235,8 @@ pub(super) fn solve_with_time(
                     }
                 })
                 .collect::<Result<Vec<_>, _>>()?;
+            let convection_factors = p.convection_blend.frozen().map(|f| f.to_vec());
+            drop(freeze);
             return Ok(CanonicalFluidResult {
                 numerical_input_identity,
                 authored_authority_identity: p.authored_authority_identity,
@@ -235,12 +266,14 @@ pub(super) fn solve_with_time(
                 linear_iterations,
                 residual,
                 turbulence: p.turbulence_fields(turbulence),
+                convection_factors,
             });
         }
     }
     if blend < 1.0 {
         worst = format!("{worst}; stopped at linear-upwind blend {blend}, before the admitted 1");
     }
+    drop(freeze);
     drop(stage);
     Err(Error::IterationExhausted {
         outer_iterations: p.policy.maximum_outer_iterations,

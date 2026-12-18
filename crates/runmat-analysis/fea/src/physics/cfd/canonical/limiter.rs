@@ -26,10 +26,46 @@ use super::{
 };
 use crate::topology::FiniteVolumeTopology;
 
-/// Threshold constant K (Venkatakrishnan's): ε_c = K h_c Ḡ, with h_c the cube root of the cell
-/// volume and Ḡ the mean gradient magnitude of the field. Changes around a cell below about
-/// K typical cell-to-cell changes are left unlimited.
+/// Venkatakrishnan's threshold constant K in ε_c² = (K h_c / L)³ R² ([`Threshold`]).
 pub(super) const THRESHOLD: f64 = 1.0;
+
+/// Venkatakrishnan's threshold ε² of one field (J. Comput. Phys. 118, 1995), in the form
+/// ε_c² = (K h_c / L)³ R². Here h_c = V_c^(1/3) is the cell's length, L = V_Ω^(1/3) the
+/// domain's, R the field's range over the cells and K = [`THRESHOLD`]. With h_c³ = V_c and
+/// L³ = V_Ω this is ε_c² = K³ R² V_c / V_Ω. It is the published (K Δx)³ in variables made
+/// dimensionless by L and R, so the limiter does not depend on the units, the size of the
+/// part or the scale of the field.
+///
+/// ε shrinks like h^(3/2) under refinement, faster than a cell's change at a discontinuity
+/// (O(1)) and slower than a cell's change at a smooth extremum (O(h²)). Smooth extrema are
+/// therefore left unlimited as the mesh is refined and the scheme keeps its second order,
+/// while a jump stays limited. ε depends only on the cell's own volume and the field's range,
+/// so adding low-gradient cells elsewhere (a longer outlet run) does not tighten the
+/// limiter, as a threshold scaled by the mean gradient did.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Threshold {
+    /// K³ R² / V_Ω.
+    per_volume: f64,
+}
+
+impl Threshold {
+    /// The threshold of a field with range `range` on the mesh `t`.
+    pub(super) fn new(t: &FiniteVolumeTopology, range: f64) -> Self {
+        // Domain volume, summed serially in cell order.
+        let domain = t.cells.iter().map(|c| c.volume_m3).sum::<f64>();
+        let per_volume = if domain > 0.0 {
+            THRESHOLD.powi(3) * range * range / domain
+        } else {
+            0.0
+        };
+        Self { per_volume }
+    }
+
+    /// ε² of cell `c`.
+    pub(super) fn squared(&self, t: &FiniteVolumeTopology, c: usize) -> f64 {
+        self.per_volume * t.cells[c].volume_m3
+    }
+}
 
 /// Ratio y_t of allowed to extrapolated change from which a face is left unlimited.
 const UNLIMITED_RATIO: f64 = 1.5;
@@ -223,18 +259,19 @@ pub(super) fn convection(
 ) -> Result<ConvectionGradients, Error> {
     let t = p.topology;
     let n = t.cells.len();
+    if let Some(frozen) = p.convection_blend.frozen() {
+        return Ok(ConvectionGradients {
+            gradients: scaled(gu, &frozen),
+            factors: frozen.to_vec(),
+        });
+    }
     let limiter = p.policy.convection.limiter;
     let blend = p.convection_blend.get();
-    // Mean velocity-gradient magnitude over the cells, summed serially in cell order.
-    let mean = gu
-        .iter()
-        .map(|g| g.iter().map(|row| dot(*row, *row)).sum::<f64>().sqrt())
-        .sum::<f64>()
-        / n.max(1) as f64;
-    let threshold_sq = |c: usize| {
-        let eps = THRESHOLD * t.cells[c].volume_m3.cbrt() * mean;
-        eps * eps
-    };
+    // One threshold for the three components: R is the largest cell speed, so ε does not
+    // change with the orientation of the axes.
+    let speed = u.iter().map(|v| dot(*v, *v).sqrt()).fold(0.0f64, f64::max);
+    let threshold = Threshold::new(t, speed);
+    let threshold_sq = |c: usize| threshold.squared(t, c);
     let mut factors = vec![[1.0; 3]; n];
     for k in 0..3 {
         let values = u.iter().map(|v| v[k]).collect::<Vec<_>>();
@@ -256,6 +293,55 @@ pub(super) fn convection(
         factors,
     })
 }
+
+/// Weight β with which the segregated outer iteration moves its convection factors towards
+/// the limiter's value at the current velocity ([`relaxed_factors`]).
+///
+/// A cell whose value is the extreme of its range limits its own extrapolation, so its factor
+/// responds to its own velocity. On the 52 281-cell tetrahedral manifold at γ = 1 that
+/// response changed the cell's deferred convection by −1.58 of its relaxed momentum diagonal
+/// per unit velocity (−0.15 with the factors held). With momentum relaxation 0.8 the outer
+/// iteration's self-gain was 0.2 − 1.58 < −1: the iteration flipped between two states every
+/// step, bounded only by the limiter's saturation, and stalled at a cell residual of 3e-2.
+/// Moving the factors by β = 0.5 per step turns that flip into a damped mode (spectral radius
+/// about 0.16 for the same gains). The converged factors are the limiter's own, so the
+/// equations the iteration accepts are unchanged.
+pub(super) const FACTOR_RELAXATION: f64 = 0.5;
+
+/// Convection factors for the next segregated outer step: the limiter's factors at `u`
+/// ([`convection`]), or, when the previous step's factors `previous` are given, those moved
+/// by [`FACTOR_RELAXATION`] towards them. A fixed point of the iteration has
+/// `previous == convection(u).factors`, so the factors it assembles are the ones recovery
+/// evaluates.
+pub(super) fn relaxed_factors(
+    p: &CanonicalFluidProblem<'_>,
+    u: &[V],
+    previous: Option<&[V]>,
+) -> Result<Vec<V>, Error> {
+    let target = convection(p, u, &velocity_gradients(p, u)?)?.factors;
+    if p.convection_blend.frozen().is_some() {
+        return Ok(target);
+    }
+    Ok(match previous {
+        Some(previous) if previous.len() == target.len() => relax(previous, &target),
+        _ => target,
+    })
+}
+
+/// `previous` moved by [`FACTOR_RELAXATION`] towards `target`, component by component.
+pub(super) fn relax(previous: &[V], target: &[V]) -> Vec<V> {
+    previous
+        .iter()
+        .zip(target)
+        .map(|(a, b)| std::array::from_fn(|k| a[k] + FACTOR_RELAXATION * (b[k] - a[k])))
+        .collect()
+}
+
+/// Largest difference, in any cell and component, that recovery admits between retained
+/// frozen factors ([`super::ConvectionScheme::limiter_freeze_orders`]) and the limiter's own factors at the accepted velocity. The frozen trace
+/// therefore differs from the live limited trace by at most this fraction of a cell's
+/// linear-upwind correction.
+pub(super) const FROZEN_DEVIATION: f64 = 0.05;
 
 /// Gradient rows `gu` scaled by their component factors.
 pub(super) fn scaled(gu: &[[V; 3]], factors: &[V]) -> Vec<[V; 3]> {

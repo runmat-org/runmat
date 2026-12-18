@@ -152,6 +152,8 @@ struct OriginalProfile<I> {
     residual: ResidualProfile<I>,
     #[serde(skip_serializing_if = "Option::is_none")]
     turbulence: Option<TurbulenceProfile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    convection_factors: Option<Repeated<[f64; 3]>>,
 }
 /// Shape of [`crate::physics::cfd::canonical::CanonicalTurbulenceFields`].
 #[derive(Serialize)]
@@ -164,15 +166,18 @@ struct TurbulenceProfile {
     residual_relative: [f64; 2],
 }
 fn original_profile<I>(cells: usize, faces: usize, authorities: I) -> OriginalProfile<I> {
-    original_profile_with(cells, faces, authorities, false)
+    original_profile_with(cells, faces, authorities, false, false)
 }
 fn original_profile_with<I>(
     cells: usize,
     faces: usize,
     authorities: I,
     turbulent: bool,
+    frozen_convection: bool,
 ) -> OriginalProfile<I> {
     OriginalProfile {
+        // A steady segregated solve may retain its frozen convection factors.
+        convection_factors: frozen_convection.then(|| vector(cells)),
         turbulence: turbulent.then(|| TurbulenceProfile {
             kinetic_energy_m2_per_s2: scalar(cells),
             specific_dissipation_per_s: scalar(cells),
@@ -454,6 +459,8 @@ impl FluidSteadyWorkload {
             source.topology.faces.len(),
             problem.boundary_balance_authorities(),
             self.turbulence().is_some(),
+            self.policy.pressure_velocity_coupling
+                == crate::physics::cfd::canonical::PressureVelocityCoupling::Segregated,
         );
         if self.coupling() == super::workload::FluidCoupling::FluidStructure {
             let coupled = source.fluid_structure(self, mesh)?;
@@ -660,6 +667,7 @@ mod tests {
                     flux_constitutive_relative: -f64::MAX,
                 },
                 turbulence: None,
+                convection_factors: None,
             };
             // The projection must have exactly the shape of a real result.
             assert_eq!(

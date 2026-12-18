@@ -197,6 +197,11 @@ pub struct CanonicalFluidResult {
     /// k, ω and the eddy viscosity of a turbulent solve; `None` for laminar flow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turbulence: Option<CanonicalTurbulenceFields>,
+    /// Convection factors γ φ per cell and component that a steady segregated solve froze
+    /// ([`ConvectionScheme::limiter_freeze_orders`]); its accepted equations use them. `None` when the limiter
+    /// was live to the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub convection_factors: Option<Vec<[f64; 3]>>,
 }
 
 #[derive(Debug, Error)]
