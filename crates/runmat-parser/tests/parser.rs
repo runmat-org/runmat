@@ -848,7 +848,7 @@ fn incomplete_expression_produces_error() {
 }
 
 #[test]
-fn power_is_right_associative() {
+fn power_is_left_associative() {
     let program = parse("2 ^ 3 ^ 2").unwrap();
     assert_program_eq(
         program,
@@ -856,13 +856,13 @@ fn power_is_right_associative() {
             sections: vec![],
             body: vec![expr_stmt(
                 binary_boxed(
-                    Box::new(num("2".to_string())),
-                    BinOp::Pow,
                     Box::new(binary_boxed(
-                        Box::new(num("3".to_string())),
-                        BinOp::Pow,
                         Box::new(num("2".to_string())),
+                        BinOp::Pow,
+                        Box::new(num("3".to_string())),
                     )),
+                    BinOp::Pow,
+                    Box::new(num("2".to_string())),
                 ),
                 false,
             )],

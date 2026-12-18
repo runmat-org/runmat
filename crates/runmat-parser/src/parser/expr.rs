@@ -178,27 +178,36 @@ impl Parser {
         Ok(node)
     }
 
-    fn parse_pow(&mut self) -> Result<Expr, SyntaxError> {
-        let node = self.parse_postfix()?;
-        if let Some(token) = self.peek_token() {
-            let op = match token {
-                Token::Caret => BinOp::Pow,
-                Token::DotCaret => BinOp::ElemPow,
-                _ => return Ok(node),
-            };
-            self.pos += 1;
-            // Prefix signs are valid on an exponent without parentheses.
-            // Unary parsing delegates unsigned operands back to parse_pow,
-            // preserving right association and the precedence of -2^2.
-            let rhs = self.parse_unary()?;
-            Ok(self.make_binary(node, op, rhs))
-        } else {
-            Ok(node)
-        }
-    }
-
-    fn parse_postfix_with_base(&mut self, mut expr: Expr) -> Result<Expr, SyntaxError> {
+    // Powers and transposes share a precedence level and group left to right.
+    // An unsigned exponent consumes calls and indexing before returning here.
+    fn parse_postfix_with_base(
+        &mut self,
+        mut expr: Expr,
+        exponent: bool,
+    ) -> Result<Expr, SyntaxError> {
         loop {
+            if matches!(self.peek_token(), Some(Token::Caret | Token::DotCaret)) {
+                if exponent {
+                    break;
+                }
+                let op = if self.peek_token() == Some(&Token::Caret) {
+                    BinOp::Pow
+                } else {
+                    BinOp::ElemPow
+                };
+                self.pos += 1;
+                let rhs = if matches!(
+                    self.peek_token(),
+                    Some(Token::Plus | Token::Minus | Token::Tilde | Token::Question)
+                ) {
+                    self.parse_unary()?
+                } else {
+                    let base = self.parse_primary()?;
+                    self.parse_postfix_with_base(base, true)?
+                };
+                expr = self.make_binary(expr, op, rhs);
+                continue;
+            }
             // At the outer level of a matrix element, a space before an
             // opening delimiter starts the next column, rather than indexing
             // or calling the prior column.
@@ -270,6 +279,9 @@ impl Parser {
                 expr = Expr::IndexCell(Box::new(expr), indices, span);
             } else if self.peek_token() == Some(&Token::Dot) {
                 if self.peek_token_at(1) == Some(&Token::Transpose) {
+                    if exponent {
+                        break;
+                    }
                     self.pos += 2;
                     let end = self.last_token_end();
                     let span = self.span_from(expr.span().start, end);
@@ -356,7 +368,7 @@ impl Parser {
                     let span = self.span_from(expr.span().start, name_token.2);
                     expr = Expr::Member(Box::new(expr), name_token.0, span);
                 }
-            } else if self.consume(&Token::Transpose) {
+            } else if !exponent && self.consume(&Token::Transpose) {
                 let end = self.last_token_end();
                 let span = self.span_from(expr.span().start, end);
                 expr = Expr::Unary(UnOp::Transpose, Box::new(expr), span);
@@ -369,7 +381,7 @@ impl Parser {
 
     fn parse_postfix(&mut self) -> Result<Expr, SyntaxError> {
         let expr = self.parse_primary()?;
-        self.parse_postfix_with_base(expr)
+        self.parse_postfix_with_base(expr, false)
     }
 
     fn parse_unary(&mut self) -> Result<Expr, SyntaxError> {
@@ -427,9 +439,9 @@ impl Parser {
             let end = self.last_token_end();
             let span = self.span_from(start, end);
             let base = Expr::MetaClass(parts.join("."), span);
-            self.parse_postfix_with_base(base)
+            self.parse_postfix_with_base(base, false)
         } else {
-            self.parse_pow()
+            self.parse_postfix()
         }
     }
 
