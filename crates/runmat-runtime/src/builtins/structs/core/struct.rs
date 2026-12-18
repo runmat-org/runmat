@@ -1,6 +1,6 @@
 //! MATLAB-compatible `struct` builtin.
 
-use crate::builtins::common::identifiers::is_valid_varname;
+use crate::builtins::common::identifiers::{is_matlab_keyword, is_valid_varname};
 use crate::builtins::common::spec::{
     BroadcastSemantics, BuiltinFusionSpec, BuiltinGpuSpec, ConstantStrategy, GpuOpKind,
     ReductionNaN, ResidencyPolicy, ShapeRequirements,
@@ -334,7 +334,8 @@ pub(crate) fn validate_field_name(name: &str) -> BuiltinResult<()> {
         return Err(struct_error(&STRUCT_ERROR_FIELD_NAME_EMPTY));
     }
 
-    if !is_valid_varname(name) {
+    // A field can be a keyword even when a variable cannot.
+    if !is_valid_varname(name) && !is_matlab_keyword(name) {
         return Err(struct_error_with_message(
             format!(
                 "{} (got '{name}')",
@@ -555,10 +556,10 @@ pub(crate) mod tests {
             panic!("expected struct value");
         };
         assert!(s.fields.contains_key(&max_len));
+        run_struct(vec![Value::from("for"), Value::Num(1.0)]).expect("keyword field");
 
         for bad in [
             "_hidden".to_string(),
-            "for".to_string(),
             "éclair".to_string(),
             "a".repeat(MATLAB_NAME_LENGTH_MAX + 1),
         ] {

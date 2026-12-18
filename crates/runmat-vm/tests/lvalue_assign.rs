@@ -168,6 +168,7 @@ fn vector_index_assignment_lowers_to_store_slice() {
 
 #[test]
 fn logical_mask_assignment_lowers_to_store_slice() {
+    execute_source("x=1; x(true,2)=3; assert(isequal(x,[1 3])); x(false,2)=8; assert(isequal(x,[1 3]) && isempty(x(false,2)));").expect("logical scalar selectors");
     let bytecode = compile_source("A=[1,2,3,4]; mask=logical([1,0,1,0]); A(mask)=0; B=A;")
         .expect("compile logical mask assignment");
     assert!(

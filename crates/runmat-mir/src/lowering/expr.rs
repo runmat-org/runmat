@@ -1244,15 +1244,11 @@ fn index_component_is_definitely_scalar(component: &IndexComponent) -> bool {
 }
 
 fn hir_expr_is_definitely_scalar_index(expr: &HirExpr) -> bool {
-    match &expr.kind {
-        HirExprKind::Number(_) | HirExprKind::IntegerLiteral(_) => true,
-        HirExprKind::Constant(name)
-            if name.0.eq_ignore_ascii_case("true") || name.0.eq_ignore_ascii_case("false") =>
-        {
-            true
-        }
-        _ => false,
-    }
+    // A scalar logical selects zero or one element and needs mask semantics.
+    matches!(
+        &expr.kind,
+        HirExprKind::Number(_) | HirExprKind::IntegerLiteral(_)
+    )
 }
 
 fn lower_index_component(
