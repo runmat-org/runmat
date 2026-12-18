@@ -66,10 +66,10 @@ end
         }));
     }
     let cells = analyze_reachability(&lower_mir("c = {1 2; 3 4};"), &ReachabilityNames::default());
-    assert!(!cells
-        .edges
-        .iter()
-        .any(|edge| matches!(edge.to.as_str(), "builtin:horzcat" | "builtin:vertcat" | "builtin:cat")));
+    assert!(!cells.edges.iter().any(|edge| matches!(
+        edge.to.as_str(),
+        "builtin:horzcat" | "builtin:vertcat" | "builtin:cat"
+    )));
     assert!(!report.has_unknown_edges);
 }
 
