@@ -181,7 +181,29 @@ impl Walker<'_> {
                     self.call_arg(from, argument);
                 }
             }
-            MirRvalue::Aggregate { elements, .. } => {
+            MirRvalue::Aggregate {
+                kind,
+                row_lengths,
+                elements,
+            } => {
+                // Matrix construction can dispatch once per nonempty row,
+                // then again to stack multiple rows. Cells use separate storage.
+                if matches!(kind, crate::MirAggregateKind::Tensor) {
+                    for (name, needed) in [
+                        ("horzcat", !elements.is_empty()),
+                        ("vertcat", row_lengths.len() > 1),
+                    ] {
+                        if needed {
+                            self.builtin_reference(
+                                from,
+                                name,
+                                Certainty::FiniteDynamic,
+                                Reason::OperatorDispatch,
+                                Some("matrix literal".into()),
+                            );
+                        }
+                    }
+                }
                 for element in elements {
                     if let Some(operand) = element.operand() {
                         self.operand(from, operand, Reason::FunctionHandle);
