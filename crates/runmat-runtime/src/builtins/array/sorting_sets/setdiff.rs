@@ -368,50 +368,29 @@ fn setdiff_cell_text(
     b: Value,
     opts: &SetdiffOptions,
 ) -> crate::BuiltinResult<SetdiffEvaluation> {
-    let invalid = || {
-        setdiff_error_with(&SETDIFF_ERROR_UNSUPPORTED_INPUT_TYPE,"setdiff: expected cell arrays of character vectors or string arrays without the rows option")
-    };
-    if opts.rows
-        || ![&a, &b]
-            .iter()
-            .all(|v| matches!(v, Value::Cell(_) | Value::String(_) | Value::StringArray(_)))
-    {
-        return Err(invalid());
+    if opts.rows {
+        return Err(setdiff_error_with(
+            &SETDIFF_ERROR_UNSUPPORTED_INPUT_TYPE,
+            "setdiff: rows does not support cell inputs",
+        ));
     }
-    let cells = match (&a, &b) {
-        (Value::Cell(c), Value::Cell(_)) => Some(c.clone()),
-        _ => None,
-    };
-    let text = |v| {
-        super::support::text_set(v, invalid, |e| {
-            setdiff_internal_error(format!("setdiff: {e}"))
-        })
-    };
-    let a = text(a)?;
-    let b = text(b)?;
-    let row = super::set_policy::ElementOrientation::ARow.row(a.shape(), b.shape());
-    let mut result = setdiff_string_elements(a, b, opts)?;
-    result.values = if let Some(cells) = cells {
-        let source = cells.to_column_major();
-        let selected = result
-            .ia
-            .materialize_f64()
-            .iter()
-            .map(|&position| source[position as usize - 1].clone())
-            .collect::<Vec<_>>();
-        let shape = if row {
-            vec![1, selected.len()]
-        } else {
-            vec![selected.len(), 1]
-        };
-        Value::Cell(
-            runmat_value::CellArray::from_column_major(selected, shape)
-                .map_err(|e| setdiff_internal_error(format!("setdiff: {e}")))?,
-        )
-    } else {
-        super::set_policy::orient(result.values, row, setdiff_internal_error)?
-    };
-    Ok(result)
+    let (values, ia) = super::support::cell_text_set(
+        super::set_policy::ElementOrientation::ARow,
+        a,
+        b,
+        || {
+            setdiff_error_with(
+                &SETDIFF_ERROR_UNSUPPORTED_INPUT_TYPE,
+                "setdiff: expected character vectors or strings",
+            )
+        },
+        setdiff_internal_error,
+        |a, b| {
+            let result = setdiff_string_elements(a, b, opts)?;
+            Ok((result.values, result.ia))
+        },
+    )?;
+    Ok(SetdiffEvaluation { values, ia })
 }
 
 fn setdiff_numeric(
@@ -1975,10 +1954,12 @@ pub(crate) mod tests {
                 vec![1.0, 2.0],
             ),
         ] {
-            let result = evaluate_sync(input.clone(), removed.clone(), &options).unwrap();
-            assert_eq!(result.values, expected);
-            assert_eq!(result.ia.shape(), &[2, 1]);
-            assert_eq!(result.ia.materialize_f64(), indices);
+            for other in [removed.clone(), Value::CharArray(CharArray::new_row("b"))] {
+                let result = evaluate_sync(input.clone(), other, &options).unwrap();
+                assert_eq!(result.values, expected);
+                assert_eq!(result.ia.shape(), &[2, 1]);
+                assert_eq!(result.ia.materialize_f64(), indices);
+            }
         }
         assert!(evaluate_sync(input, removed, &[Value::from("rows")]).is_err());
 

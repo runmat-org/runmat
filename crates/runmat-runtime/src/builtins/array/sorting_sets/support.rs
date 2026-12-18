@@ -163,6 +163,7 @@ pub(super) fn text_set(
 /// Cell text sets compare complete character vectors and return cells unless
 /// one input is a string array. Preserve the indices from the string operation.
 pub(super) fn cell_text_set<T>(
+    orientation: super::set_policy::ElementOrientation,
     a: Value,
     b: Value,
     not_text: impl Fn() -> crate::RuntimeError,
@@ -173,7 +174,7 @@ pub(super) fn cell_text_set<T>(
         && !matches!(b, Value::String(_) | Value::StringArray(_));
     let a = text_set(a, &not_text, internal)?;
     let b = text_set(b, not_text, internal)?;
-    let row = super::set_policy::ElementOrientation::BothRow.row(a.shape(), b.shape());
+    let row = orientation.row(a.shape(), b.shape());
     let (values, indices) = evaluate(a, b)?;
     let values = super::set_policy::orient(values, row, internal)?;
     if !cells {
