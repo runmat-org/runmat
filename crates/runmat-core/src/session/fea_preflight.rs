@@ -169,6 +169,16 @@ pub(super) fn browser_planning_policy() -> runmat_analysis_fea::study::Structura
 
 impl CheckedFeaSessionSource {
     pub fn fea_execution_preflight(&self) -> Result<FeaExecutionPreflight, String> {
+        self.fea_execution_preflight_coarsened(1.0)
+    }
+
+    /// The preflight of this study with its mesh coarsened by `scale`: the target size times
+    /// `scale` and the chordal deviation times `scale^2`, which keeps the curvature-limited size
+    /// (`sqrt(8 R d)`) in the same proportion. A memory refusal searches these for a mesh that fits.
+    pub(super) fn fea_execution_preflight_coarsened(
+        &self,
+        scale: f64,
+    ) -> Result<FeaExecutionPreflight, String> {
         let root = self.resolve_root(None).map_err(|e| e.to_string())?;
         let ResolvedFeaRoot::Study(resolved) = root else {
             return Ok(FeaExecutionPreflight {
@@ -181,8 +191,9 @@ impl CheckedFeaSessionSource {
             GeometryDefinitionSource::Imported(imported) => imported.preview_measure.as_ref(),
             _ => None,
         };
-        let counts =
-            measure.and_then(|measure| solid_mesh_counts(measure, &resolved.mesh.settings));
+        let counts = measure.and_then(|measure| {
+            solid_mesh_counts(measure, &coarsened(&resolved.mesh.settings, scale))
+        });
         let curved_share = measure.map_or(0, curved_parts_per_million);
         let element_estimate = |memory: Option<(u64, u64)>, authored: u64, operations: bool| {
             counts.map(|counts| FeaCheckEstimate {
@@ -243,6 +254,17 @@ fn curved_parts_per_million(measure: &runmat_geometry_core::PreviewMeasure) -> u
         .map(|patch| patch.area_m2)
         .sum();
     ((curved / measure.area_m2).clamp(0.0, 1.0) * 1.0e6).ceil() as u32
+}
+
+/// `settings` with the target size times `scale` and the chordal deviation times `scale^2`.
+fn coarsened(settings: &MeshingRequestSettings, scale: f64) -> MeshingRequestSettings {
+    let mut settings = settings.clone();
+    let target = settings.target_edge_length_m.canonical_value();
+    let deviation = settings.maximum_chordal_deviation_m.canonical_value();
+    settings.target_edge_length_m = runmat_types::physical::Length::new(target * scale);
+    settings.maximum_chordal_deviation_m =
+        runmat_types::physical::Length::new(deviation * scale * scale);
+    settings
 }
 
 fn solid_mesh_counts(

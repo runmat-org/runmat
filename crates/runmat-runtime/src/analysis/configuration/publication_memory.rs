@@ -86,9 +86,10 @@ pub(super) fn staging_budget(cap: Option<u64>) -> Result<u64, String> {
     Ok(cap.map_or(admitted, |cap| admitted.min(cap)))
 }
 
-/// This machine's memory as the publication authority. The machine's admissible memory is read
-/// now, so it already excludes what this process holds: the process is admitted its footprint
-/// plus that memory and holds its footprint, which leaves the admissible memory to stage.
+/// This machine's memory as the publication authority. The machine's admissible memory is a
+/// share of its installed memory, which includes what this process holds: the process is
+/// admitted that share and holds its footprint, which leaves the share less the footprint to
+/// stage.
 #[cfg(not(target_arch = "wasm32"))]
 fn machine_publication_memory() -> Result<PublicationMemory, String> {
     use runmat_cpu_execution::machine_memory;
@@ -98,7 +99,7 @@ fn machine_publication_memory() -> Result<PublicationMemory, String> {
     let resident_bytes = machine_memory::process_footprint_bytes().map_err(unreadable)?;
     let admissible = machine_memory::admissible_memory_bytes().map_err(unreadable)?;
     Ok(PublicationMemory {
-        admitted_bytes: resident_bytes.saturating_add(admissible),
+        admitted_bytes: admissible,
         resident_bytes,
     })
 }

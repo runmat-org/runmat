@@ -321,7 +321,10 @@ fn the_local_sandbox_scopes_capture_inside_its_root_and_refuses_anything_outside
                 #[cfg(not(unix))]
                 continue;
             }
-            let error = sandbox.capture_workspace(capture(refused)).await.unwrap_err();
+            let error = sandbox
+                .capture_workspace(capture(refused))
+                .await
+                .unwrap_err();
             assert_eq!(
                 error.kind(),
                 io::ErrorKind::PermissionDenied,
