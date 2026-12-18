@@ -137,11 +137,7 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                         ..Default::default()
                     },
                     is_static: false,
-                    callable: CallableIdentity::Builtin(BuiltinId(if method == "rethrow" {
-                        "rethrow".into()
-                    } else {
-                        format!("MException.{method}")
-                    })),
+                    callable: CallableIdentity::Builtin(BuiltinId(format!("MException.{method}"))),
                     implicit_class_argument: None,
                 })
                 .collect(),

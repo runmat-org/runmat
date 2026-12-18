@@ -501,6 +501,10 @@ async fn load_scalar_member_with_context(
             "aggregate member reads must pass through sequence resolution",
         )),
         Value::Cell(_) => Err(mex("LoadMember", "LoadMember on non-object")),
+        // A bare zero-argument method call reaches member resolution.
+        Value::MException(mexn) if field.as_str() == "rethrow" => {
+            Err(crate::runtime_error::error_from_exception(mexn))
+        }
         Value::MException(mexn) => {
             let property = ExceptionProperty::from_name(field.as_str())
                 .ok_or_else(|| format!("Reference to non-existent field '{}'.", field))?;

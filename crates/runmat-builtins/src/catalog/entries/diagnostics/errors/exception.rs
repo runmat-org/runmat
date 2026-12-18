@@ -153,6 +153,36 @@ pub(super) const CONSTRUCTOR_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: false,
 };
 
+pub(super) const RETHROW_METHOD: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "MException.rethrow" },
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("MException.rethrow"),
+        summary: "Raise a caught exception with its original stack.",
+        description: "Use `e.rethrow()` inside a catch block to preserve the original diagnostic and call stack.",
+        keywords: &["exception", "rethrow"],
+        status: Some(BuiltinDocumentationStatus::Partial),
+        examples: &[BuiltinExample {
+            id: "preserve-stack",
+            title: "Rethrow a caught exception",
+            program: "try; error('Example:BadIndex','Invalid index'); catch e; e.rethrow(); end",
+            ..THROW_ENTRY.documentation.examples[0]
+        }],
+        ..BuiltinDocumentation::EMPTY
+    },
+    descriptor: &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "rethrow(exception)",
+            inputs: &[EXCEPTION],
+            outputs: &[],
+        }],
+        completion_policy: BuiltinCompletionPolicy::MethodOnly,
+        ..super::RETHROW_DESCRIPTOR
+    },
+    extensions: &[],
+    ..super::RETHROW_CATALOG_ENTRY
+};
+
 pub(super) const THROW_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     identity: BuiltinCatalogIdentity { name: "MException.throw" },

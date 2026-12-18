@@ -73,6 +73,21 @@ pub async fn add_cause_builtin(
         .map(Value::MException)
 }
 
+// A distinct method target prevents overload resolution from repeatedly
+// dispatching the free function back to the same receiver.
+#[runmat_macros::runtime_builtin(
+    name = "MException.rethrow",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::diagnostics::rethrow"
+)]
+pub async fn rethrow_method(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    rethrow_builtin_registered(runtime, args).await
+}
+
 #[runmat_macros::runtime_builtin(
     name = "rethrow",
     binding_variant = "default",
