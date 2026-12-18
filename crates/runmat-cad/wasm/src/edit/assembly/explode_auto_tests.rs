@@ -108,3 +108,31 @@ fn auto_explode_needs_mates() {
         "{out}"
     );
 }
+
+/// A connector whose explicit anchor turns by an axis-angle or Euler rotation still leads its
+/// component out: the compile's frame gives its Z, whatever form the rotation is written in.
+#[test]
+fn auto_explode_follows_connectors_with_axis_angle_and_euler_rotations() {
+    for rotation in [
+        "axis_angle(axis = [0, 0, 1], angle = 90 deg)",
+        "euler(yaw = 30 deg, pitch = 0 deg, roll = 0 deg)",
+    ] {
+        let text = format!(
+            "import {{ block }} from \".\"\n\nassembly rig {{\n    instance base : block\n    instance arm : block = {{\n        fixed = false\n        placement = offset(translation = [0 mm, 0 mm, 15 mm])\n    }}\n    connector pivot = {{ occurrence = [{{ name = base }}], anchor = explicit(offset = {{ translation = [0 mm, 0 mm, 15 mm], rotation = {rotation} }}) }}\n    connector root = {{ occurrence = [{{ name = arm }}], anchor = origin }}\n    mate hinge = {{ kind = {{ mate = revolute }}, a = pivot, b = root }}\n}}\n"
+        );
+        let assembled = compile(&text);
+        let arm_z = assembled.transform("arm")[11];
+        let out = run(
+            &text,
+            json!({ "command": "explode.auto", "values": { "spacing": 20, "lines": false } }),
+        );
+        let view = &compile(&out).index["exploded"][0];
+        assert_eq!(
+            view["steps"][0]["occurrences"],
+            json!(["arm"]),
+            "{rotation}: {view}"
+        );
+        // Along the pivot's Z (still the assembly's +Z), clear of the base by the spacing.
+        assert!(z_of(view, "arm") > arm_z + 0.019, "{rotation}: {view}");
+    }
+}
