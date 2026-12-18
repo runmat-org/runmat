@@ -62,6 +62,37 @@ fn no_builtin_returns_an_object_without_a_class() {
     let mut offenders = std::collections::BTreeSet::new();
     for entry in builtin_catalog_entries() {
         let name = entry.identity.name;
+        // Variable edits preserve the input class. Check both possible
+        // inputs instead of requiring a single class for an unknown input.
+        if matches!(name, "addvars" | "movevars" | "renamevars" | "removevars") {
+            for signature in entry.descriptor.signatures {
+                for mut request in requests(signature.inputs, 1) {
+                    for class in [
+                        runmat_types::standard::TABLE,
+                        runmat_types::standard::TIMETABLE,
+                    ] {
+                        request.arguments[0] = ValueFact::proven(
+                            ValueKindFact::Object(runmat_types::ObjectFact {
+                                class: None,
+                                runtime_class: Some(class.owned()),
+                                properties: Default::default(),
+                                properties_complete: false,
+                                handle_semantics: Some(false),
+                            }),
+                            runmat_types::ShapeFact::Scalar,
+                            runmat_types::StorageFact::Opaque,
+                        );
+                        let result = infer_catalog_call(entry, &request);
+                        assert!(
+                            matches!(&result.outputs[0].kind, ValueKindFact::Object(o) if o.runtime_class == Some(class.owned())),
+                            "{}",
+                            signature.label
+                        );
+                    }
+                }
+            }
+            continue;
+        }
         if CLASSLESS_OBJECT_RETURNS
             .iter()
             .any(|(allowed, _)| *allowed == name)

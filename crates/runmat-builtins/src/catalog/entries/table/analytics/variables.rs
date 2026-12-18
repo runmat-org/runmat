@@ -188,60 +188,94 @@ const INDEX: &[BuiltinIntegerCapabilityDescriptor] = &[BuiltinIntegerCapabilityD
     notes: "Integer variables keep their class and values.",
 }];
 
+const BEHAVIOR: &str = "The output keeps the original rows, row labels or times, and variable types. Variable units and descriptions follow their columns. Names must be unique.";
+
+const SOURCE: &str = "https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/table/builtins/variables.rs";
+
+const ADD_SUMMARY: &str = "Insert variables with matching row counts. Use NewVariableNames to supply names and Before or After to set the position.";
+
 const fn entry(
     edit: VariableEdit,
     descriptor: &'static BuiltinDescriptor,
     summary: &'static str,
     examples: &'static [BuiltinExample],
 ) -> BuiltinCatalogEntry {
-    BuiltinCatalogEntry{
-audience:BuiltinCatalogAudience::Public, provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),identity:BuiltinCatalogIdentity{name:edit.name()},category:"table",
-documentation:BuiltinDocumentation {
-    authority:BuiltinDocumentationAuthority::Catalog,title:Some(edit.name()),slug:Some(edit.name()),summary,description:summary,keywords:&["table","timetable","variables"],related:&["table"],sections:&[BuiltinDocumentationSection{heading:"Behavior",paragraphs:&["The output keeps the original rows, row labels or times, and variable types. Variable units and descriptions follow their columns. Names must be unique."]}],
-    examples,
-    example_exemption:None,faqs:&[],links:&[],media:&[],evidence:BuiltinDocumentationEvidence{
-    implementation:&[BuiltinDocumentationLink{label:"Variable editing",target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/table/builtins/variables.rs")}],
-    verification:&[BuiltinEvidenceReference{kind:BuiltinEvidenceKind::UnitTest,label:"Variable order and metadata",location:"crates/runmat-runtime/src/builtins/table/tests.rs"}],notes:&["The examples check values and variable order."]},introduced:None,status:Some(BuiltinDocumentationStatus::Partial),
-},
-descriptor,
+    BuiltinCatalogEntry {
+        audience: BuiltinCatalogAudience::Public,
+        provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+        identity: BuiltinCatalogIdentity { name: edit.name() },
+        category: "table",
+        documentation: BuiltinDocumentation {
+            authority: BuiltinDocumentationAuthority::Catalog,
+            title: Some(edit.name()),
+            slug: Some(edit.name()),
+            summary,
+            description: summary,
+            keywords: &["table", "timetable", "variables"],
+            related: &["table"],
+            sections: &[BuiltinDocumentationSection {
+                heading: "Behavior",
+                paragraphs: &[BEHAVIOR],
+            }],
+            examples,
+            example_exemption: None,
+            faqs: &[],
+            links: &[],
+            media: &[],
+            evidence: BuiltinDocumentationEvidence {
+                implementation: &[BuiltinDocumentationLink {
+                    label: "Variable editing",
+                    target: BuiltinDocumentationLinkTarget::Source(SOURCE),
+                }],
+                verification: &[BuiltinEvidenceReference {
+                    kind: BuiltinEvidenceKind::UnitTest,
+                    label: "Variable order and metadata",
+                    location: "crates/runmat-runtime/src/builtins/table/tests.rs",
+                }],
+                notes: &["The examples check values and variable order."],
+            },
+            introduced: None,
+            status: Some(BuiltinDocumentationStatus::Partial),
+        },
+        descriptor,
 
-    contract: BuiltinContractDeclaration {
-        maturity: BuiltinContractMaturity::Incomplete,
-        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
-            infer as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
-        )),
-        compatibility: BuiltinCompatibility::Matlab,
-        async_behavior: BuiltinAsyncBehavior::MaySuspend,
-        purity: BuiltinPurity::Pure,
-        semantic_kind: BuiltinSemanticKind::General,
-        workspace_effect: None,
-        environment_effect: None,
-        effects: &[
-            runmat_types::EffectKind::MaySuspend,
-            runmat_types::EffectKind::MayThrow,
-        ],
-        capabilities: &[],
-    },
-    placement: BuiltinPlacementContract {
-        preparation: BuiltinOperandPreparation::RuntimeOwned,
-        portability: BuiltinPortability::NativeAndWasm,
-        accelerator: BuiltinAcceleratorPolicy::Forbidden,
-        residency: BuiltinResidencyPolicy::GatherToHost,
-        fusion: BuiltinFusionPolicy::Boundary,
-        distributed: BuiltinDistributedPolicy::Unsupported,
-    },
-    link: BuiltinLinkContract {
-        reachability: BuiltinReachability::Always,
-        policy: BuiltinLinkPolicy::PortableRuntime,
-        execution_stack: runmat_types::ExecutionStackRequirement::Any,
-        artifact_dependencies: &[],
-    },
-    bindings: &REQUIRED_DEFAULT_BINDING,
-    extensions: &[],
-    integer_capabilities: INDEX,
-    integer_audit: None,
-    suppress_auto_output: false,
-}
+        contract: BuiltinContractDeclaration {
+            maturity: BuiltinContractMaturity::Incomplete,
+            inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
+                infer as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
+            )),
+            compatibility: BuiltinCompatibility::Matlab,
+            async_behavior: BuiltinAsyncBehavior::MaySuspend,
+            purity: BuiltinPurity::Pure,
+            semantic_kind: BuiltinSemanticKind::General,
+            workspace_effect: None,
+            environment_effect: None,
+            effects: &[
+                runmat_types::EffectKind::MaySuspend,
+                runmat_types::EffectKind::MayThrow,
+            ],
+            capabilities: &[],
+        },
+        placement: BuiltinPlacementContract {
+            preparation: BuiltinOperandPreparation::RuntimeOwned,
+            portability: BuiltinPortability::NativeAndWasm,
+            accelerator: BuiltinAcceleratorPolicy::Forbidden,
+            residency: BuiltinResidencyPolicy::GatherToHost,
+            fusion: BuiltinFusionPolicy::Boundary,
+            distributed: BuiltinDistributedPolicy::Unsupported,
+        },
+        link: BuiltinLinkContract {
+            reachability: BuiltinReachability::Always,
+            policy: BuiltinLinkPolicy::PortableRuntime,
+            execution_stack: runmat_types::ExecutionStackRequirement::Any,
+            artifact_dependencies: &[],
+        },
+        bindings: &REQUIRED_DEFAULT_BINDING,
+        extensions: &[],
+        integer_capabilities: INDEX,
+        integer_audit: None,
+        suppress_auto_output: false,
+    }
 }
 
 const BEFORE: BuiltinParamDescriptor = param("Before", "Insert before the reference variable.");
@@ -333,4 +367,31 @@ pub(super) const MOVE: BuiltinCatalogEntry = entry(
         },
     }],
 );
-pub(super) const ADD:BuiltinCatalogEntry=entry(VariableEdit::Add,&BuiltinDescriptor{signatures:&[signature("T2 = addvars(T,var1,rest)",&[TABLE_INPUT,VAR1,REST])],output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&super::super::shared::TABLE_ERRORS},"Insert variables with matching row counts. Use NewVariableNames to supply names and Before or After to set the position.",&[BuiltinExample{id:"edit",title:"Edit a two-column table",program:"T=table([1;2],[3;4],'VariableNames',{'A','B'}); R=addvars(T,[5;6],'NewVariableNames','C');",display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Portable,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,verification:BuiltinExampleVerification::Assertions{source:"assert(width(R)==3 && R.C(2)==6);"}}]);
+const ADD_PROGRAM: &str =
+    "T=table([1;2],[3;4],'VariableNames',{'A','B'}); R=addvars(T,[5;6],'NewVariableNames','C');";
+pub(super) const ADD: BuiltinCatalogEntry = entry(
+    VariableEdit::Add,
+    &BuiltinDescriptor {
+        signatures: &[signature(
+            "T2 = addvars(T,var1,rest)",
+            &[TABLE_INPUT, VAR1, REST],
+        )],
+        output_mode: BuiltinOutputMode::Fixed,
+        completion_policy: BuiltinCompletionPolicy::Public,
+        errors: &super::super::shared::TABLE_ERRORS,
+    },
+    ADD_SUMMARY,
+    &[BuiltinExample {
+        id: "edit",
+        title: "Edit a two-column table",
+        program: ADD_PROGRAM,
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(width(R)==3 && R.C(2)==6);",
+        },
+    }],
+);
