@@ -3,9 +3,18 @@ use crate::*;
 mod grpstats;
 mod groupsummary;
 mod pivot;
+mod variables;
+pub use variables::{VariableEdit, VariableLayout, VariableOption};
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
-    &[&grpstats::ENTRY, &groupsummary::ENTRY, &pivot::ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &grpstats::ENTRY,
+    &groupsummary::ENTRY,
+    &pivot::ENTRY,
+    &variables::REMOVE,
+    &variables::RENAME,
+    &variables::MOVE,
+    &variables::ADD,
+];
 
 pub use groupsummary::{
     GROUPSUMMARY_DESCRIPTOR, GROUPSUMMARY_EXTENSIONS, GROUPSUMMARY_INTEGER_CAPABILITIES,
