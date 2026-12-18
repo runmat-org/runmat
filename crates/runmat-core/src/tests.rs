@@ -12697,18 +12697,25 @@ fn run_replays_script_stdout_to_request_streams() {
     "#,
     )
     .expect("write display worker");
+    std::fs::write(
+        temp.path().join("entry_worker.m"),
+        "function entry_worker()\ndisp(local_value());\nend\nfunction y=local_value()\ny='from function';\nend\n",
+    ).expect("write function worker");
     let _cwd = push_cwd(temp.path());
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    let outcome =
-        execute_text_request(&mut session, "run('display_worker');").expect("run display worker");
+    let outcome = execute_text_request(
+        &mut session,
+        "run('display_worker'); run('entry_worker.m');",
+    )
+    .expect("run display worker");
     let stdout = outcome
         .streams
         .iter()
         .filter(|entry| entry.stream == ExecutionStreamKind::Stdout)
         .map(|entry| entry.text.as_str())
         .collect::<String>();
-    assert_eq!(stdout, "from run\n");
+    assert_eq!(stdout, "from run\nfrom function\n");
     assert!(outcome_has_named_upsert(
         &outcome,
         "display_worker_value",

@@ -1185,12 +1185,23 @@ struct DynamicEvalCompileRequest<'a> {
 
 fn parse_dynamic_eval(builtin: &str, source: &str) -> Result<runmat_parser::Program, RuntimeError> {
     let options = current_dynamic_eval_options();
-    parse_with_options(source, ParserOptions::new(options.compat_mode)).map_err(|err| {
-        mex(
-            "DynamicWorkspaceParse",
-            &format!("{builtin}: parse error: {err}"),
-        )
-    })
+    use runmat_parser::{Expr, Stmt};
+    let mut ast =
+        parse_with_options(source, ParserOptions::new(options.compat_mode)).map_err(|err| {
+            mex(
+                "DynamicWorkspaceParse",
+                &format!("{builtin}: parse error: {err}"),
+            )
+        })?;
+    // A function file has no script statements. Invoke only its primary
+    // function, keeping the selected file and its local definitions together.
+    if builtin == "run" && ast.body.iter().all(|s| matches!(s, Stmt::Function { .. })) {
+        if let Some(Stmt::Function { name, span, .. }) = ast.body.first() {
+            let call = Expr::FuncCall(name.clone(), Vec::new(), *span);
+            ast.body.push(Stmt::ExprStmt(call, true, *span));
+        }
+    }
+    Ok(ast)
 }
 
 #[derive(Clone)]
