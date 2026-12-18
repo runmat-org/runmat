@@ -4,6 +4,9 @@ mod grpstats;
 mod groupsummary;
 mod pivot;
 mod variables;
+mod joins;
+mod transformation;
+pub use joins::JoinOptions;
 pub use variables::{VariableEdit, VariableLayout, VariableOption};
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
@@ -14,6 +17,8 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &variables::RENAME,
     &variables::MOVE,
     &variables::ADD,
+    &joins::INNER,
+    &joins::OUTER,
 ];
 
 pub use groupsummary::{

@@ -1,3 +1,4 @@
+use super::transformation::{param, Transformation};
 use crate::catalog::inference::{argument_error, finish_fixed};
 use crate::*;
 use runmat_types::{
@@ -143,16 +144,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     );
     finish_fixed(entry, request, result, diagnostics)
 }
-const fn param(name: &'static str, description: &'static str) -> BuiltinParamDescriptor {
-    BuiltinParamDescriptor {
-        name,
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description,
-    }
-}
-const TABLE_INPUT: BuiltinParamDescriptor = param("T", "Input table or timetable.");
+pub(super) const TABLE_INPUT: BuiltinParamDescriptor = param("T", "Input table or timetable.");
 const VARS: BuiltinParamDescriptor = param(
     "vars",
     "Variables selected by name, index, logical vector, or type.",
@@ -171,112 +163,20 @@ const fn signature(
         outputs: &[RESULT],
     }
 }
-const INDEX: &[BuiltinIntegerCapabilityDescriptor] = &[BuiltinIntegerCapabilityDescriptor {
-    form: "T2 = f(T, integerSelector, ___)",
-    inputs: &[BuiltinIntegerInputCapability {
-        name: "variable positions",
-        classes: &ALL_INTEGER_CLASSES,
-        availability: BuiltinIntegerInputAvailability::Documented,
-        scalar_double: BuiltinIntegerScalarDoubleRule::Allowed,
-        notes: "Variable positions are exact one-based indices.",
-    }],
-    computation_domain: BuiltinIntegerComputationDomain::Structural,
-    output_class: BuiltinIntegerOutputClassRule::FunctionSpecific,
-    overflow: BuiltinIntegerOverflowRule::Error,
-    backend: BuiltinIntegerBackendRule::HostOnly,
-    overload: BuiltinIntegerOverloadKind::StructuralParameter,
-    notes: "Integer variables keep their class and values.",
-}];
-
 const BEHAVIOR: &str = "The output keeps the original rows, row labels or times, and variable types. Variable units and descriptions follow their columns. Names must be unique.";
 
+const TRANSFORM: Transformation = Transformation {
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    behavior: &[BEHAVIOR],
+    implementation: &[BuiltinDocumentationLink {
+        label: "Variable editing",
+        target: BuiltinDocumentationLinkTarget::Source(SOURCE),
+    }],
+    infer,
+};
 const SOURCE: &str = "https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/table/builtins/variables.rs";
 
 const ADD_SUMMARY: &str = "Insert variables with matching row counts. Use NewVariableNames to supply names and Before or After to set the position.";
-
-const fn entry(
-    edit: VariableEdit,
-    descriptor: &'static BuiltinDescriptor,
-    summary: &'static str,
-    examples: &'static [BuiltinExample],
-) -> BuiltinCatalogEntry {
-    BuiltinCatalogEntry {
-        audience: BuiltinCatalogAudience::Public,
-        provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
-        identity: BuiltinCatalogIdentity { name: edit.name() },
-        category: "table",
-        documentation: BuiltinDocumentation {
-            authority: BuiltinDocumentationAuthority::Catalog,
-            title: Some(edit.name()),
-            slug: Some(edit.name()),
-            summary,
-            description: summary,
-            keywords: &["table", "timetable", "variables"],
-            related: &["table"],
-            sections: &[BuiltinDocumentationSection {
-                heading: "Behavior",
-                paragraphs: &[BEHAVIOR],
-            }],
-            examples,
-            example_exemption: None,
-            faqs: &[],
-            links: &[],
-            media: &[],
-            evidence: BuiltinDocumentationEvidence {
-                implementation: &[BuiltinDocumentationLink {
-                    label: "Variable editing",
-                    target: BuiltinDocumentationLinkTarget::Source(SOURCE),
-                }],
-                verification: &[BuiltinEvidenceReference {
-                    kind: BuiltinEvidenceKind::UnitTest,
-                    label: "Variable order and metadata",
-                    location: "crates/runmat-runtime/src/builtins/table/tests.rs",
-                }],
-                notes: &["The examples check values and variable order."],
-            },
-            introduced: None,
-            status: Some(BuiltinDocumentationStatus::Partial),
-        },
-        descriptor,
-
-        contract: BuiltinContractDeclaration {
-            maturity: BuiltinContractMaturity::Incomplete,
-            inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
-                infer as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
-            )),
-            compatibility: BuiltinCompatibility::Matlab,
-            async_behavior: BuiltinAsyncBehavior::MaySuspend,
-            purity: BuiltinPurity::Pure,
-            semantic_kind: BuiltinSemanticKind::General,
-            workspace_effect: None,
-            environment_effect: None,
-            effects: &[
-                runmat_types::EffectKind::MaySuspend,
-                runmat_types::EffectKind::MayThrow,
-            ],
-            capabilities: &[],
-        },
-        placement: BuiltinPlacementContract {
-            preparation: BuiltinOperandPreparation::RuntimeOwned,
-            portability: BuiltinPortability::NativeAndWasm,
-            accelerator: BuiltinAcceleratorPolicy::Forbidden,
-            residency: BuiltinResidencyPolicy::GatherToHost,
-            fusion: BuiltinFusionPolicy::Boundary,
-            distributed: BuiltinDistributedPolicy::Unsupported,
-        },
-        link: BuiltinLinkContract {
-            reachability: BuiltinReachability::Always,
-            policy: BuiltinLinkPolicy::PortableRuntime,
-            execution_stack: runmat_types::ExecutionStackRequirement::Any,
-            artifact_dependencies: &[],
-        },
-        bindings: &REQUIRED_DEFAULT_BINDING,
-        extensions: &[],
-        integer_capabilities: INDEX,
-        integer_audit: None,
-        suppress_auto_output: false,
-    }
-}
 
 const BEFORE: BuiltinParamDescriptor = param("Before", "Insert before the reference variable.");
 const AFTER: BuiltinParamDescriptor = param("After", "Insert after the reference variable.");
@@ -285,8 +185,8 @@ const REST: BuiltinParamDescriptor = BuiltinParamDescriptor {
     arity: BuiltinParamArity::Variadic,
     ..param("rest", "Additional variables and name-value pairs.")
 };
-pub(super) const REMOVE: BuiltinCatalogEntry = entry(
-    VariableEdit::Remove,
+pub(super) const REMOVE: BuiltinCatalogEntry = TRANSFORM.entry(
+    VariableEdit::Remove.name(),
     &BuiltinDescriptor {
         signatures: &[signature("T2 = removevars(T,vars)", &[TABLE_INPUT, VARS])],
         output_mode: BuiltinOutputMode::Fixed,
@@ -308,8 +208,8 @@ pub(super) const REMOVE: BuiltinCatalogEntry = entry(
         },
     }],
 );
-pub(super) const RENAME: BuiltinCatalogEntry = entry(
-    VariableEdit::Rename,
+pub(super) const RENAME: BuiltinCatalogEntry = TRANSFORM.entry(
+    VariableEdit::Rename.name(),
     &BuiltinDescriptor {
         signatures: &[signature(
             "T2 = renamevars(T,vars,newNames)",
@@ -334,8 +234,8 @@ pub(super) const RENAME: BuiltinCatalogEntry = entry(
         },
     }],
 );
-pub(super) const MOVE: BuiltinCatalogEntry = entry(
-    VariableEdit::Move,
+pub(super) const MOVE: BuiltinCatalogEntry = TRANSFORM.entry(
+    VariableEdit::Move.name(),
     &BuiltinDescriptor {
         signatures: &[
             signature("T2 = movevars(T,vars)", &[TABLE_INPUT, VARS]),
@@ -369,8 +269,8 @@ pub(super) const MOVE: BuiltinCatalogEntry = entry(
 );
 const ADD_PROGRAM: &str =
     "T=table([1;2],[3;4],'VariableNames',{'A','B'}); R=addvars(T,[5;6],'NewVariableNames','C');";
-pub(super) const ADD: BuiltinCatalogEntry = entry(
-    VariableEdit::Add,
+pub(super) const ADD: BuiltinCatalogEntry = TRANSFORM.entry(
+    VariableEdit::Add.name(),
     &BuiltinDescriptor {
         signatures: &[signature(
             "T2 = addvars(T,var1,rest)",
