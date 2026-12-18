@@ -108,8 +108,8 @@ fn registration(
                     is_static: attributes.is_static,
                     is_constant: attributes.is_constant,
                     is_dependent: attributes.is_dependent,
-                    get_access: attributes.get_access,
-                    set_access: attributes.set_access,
+                    get_access: attributes.get_access.clone(),
+                    set_access: attributes.set_access.clone(),
                     default_value,
                 },
             )
@@ -170,7 +170,7 @@ fn registration(
                     is_static: method.is_static,
                     is_abstract: method.attributes.is_abstract,
                     is_sealed: method.attributes.is_sealed,
-                    access: method.attributes.access,
+                    access: method.attributes.access.clone(),
                     function_name,
                     implicit_class_argument: None,
                     role: if class

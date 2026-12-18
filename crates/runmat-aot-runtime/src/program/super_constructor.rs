@@ -136,7 +136,7 @@ fn admitted_declaration(
                     name: method.name.clone(),
                     is_static: method.is_static,
                     is_abstract: method.attributes.is_abstract,
-                    access: method.attributes.access,
+                    access: method.attributes.access.clone(),
                 })
             },
         )
