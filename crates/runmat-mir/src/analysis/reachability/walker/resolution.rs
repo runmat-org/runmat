@@ -169,16 +169,20 @@ impl Walker<'_> {
         let Some(entry) = entry else {
             return;
         };
-        // The unary runtime dispatches through times for array negation
-        // and logical or character promotion. A closed native executable
-        // needs that binding for both syntax and direct builtin calls.
-        if matches!(entry.identity.name, "uminus" | "uplus") {
+        // These runtime calls also need bindings when a standalone program
+        // reaches the wrapper through syntax instead of a direct call.
+        let forwarded = match entry.identity.name {
+            "uminus" | "uplus" => Some(("times", "unary arithmetic scalar multiplication")),
+            "horzcat" | "vertcat" => Some(("cat", "dimension-specific concatenation")),
+            _ => None,
+        };
+        if let Some((callee, detail)) = forwarded {
             self.builtin_reference(
                 &id,
-                "times",
+                callee,
                 Certainty::FiniteDynamic,
                 Reason::BuiltinLinkContract,
-                Some("unary arithmetic scalar multiplication".into()),
+                Some(detail.into()),
             );
         }
         for dependency in entry.link.artifact_dependencies {
