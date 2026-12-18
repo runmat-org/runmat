@@ -488,14 +488,6 @@ impl Parser {
                     let span = self.span_from(info.position, info.end);
                     Ok(Expr::String(info.lexeme, span))
                 }
-                Token::True => {
-                    let span = self.span_from(info.position, info.end);
-                    Ok(Expr::Ident("true".into(), span))
-                }
-                Token::False => {
-                    let span = self.span_from(info.position, info.end);
-                    Ok(Expr::Ident("false".into(), span))
-                }
                 token if token.can_be_identifier() => {
                     let span = self.span_from(info.position, info.end);
                     if self.peek_token() == Some(&Token::At) {
@@ -704,8 +696,6 @@ impl Parser {
                                 | Token::Plus
                                 | Token::Minus
                                 | Token::Colon
-                                | Token::True
-                                | Token::False
                         ) =>
                 {
                     row.push(self.parse_matrix_expr()?);

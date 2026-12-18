@@ -554,21 +554,27 @@ fn unbound_builtin_identifier_lowers_to_zero_arg_builtin_call() {
 
 #[test]
 fn local_binding_shadows_bare_builtin_identifier() {
-    let assembly = lower_semantic("rand = 7; x = rand;");
-    let entry = assembly.modules[0].synthetic_entry_function.unwrap();
-    let entry_function = assembly
-        .functions
-        .iter()
-        .find(|function| function.id == entry)
-        .unwrap();
+    for source in [
+        "rand = 7; x = rand;",
+        "true = 1; x = true;",
+        "false = 0; x = false;",
+    ] {
+        let assembly = lower_semantic(source);
+        let entry = assembly.modules[0].synthetic_entry_function.unwrap();
+        let entry_function = assembly
+            .functions
+            .iter()
+            .find(|function| function.id == entry)
+            .unwrap();
 
-    let HirStmtKind::Assign(_, expr, _) = &entry_function.body.statements[1].kind else {
-        panic!("expected assignment");
-    };
-    assert!(
-        matches!(expr.kind, HirExprKind::Binding(_)),
-        "local binding must keep precedence over builtin fallback"
-    );
+        let HirStmtKind::Assign(_, expr, _) = &entry_function.body.statements[1].kind else {
+            panic!("expected assignment");
+        };
+        assert!(
+            matches!(expr.kind, HirExprKind::Binding(_)),
+            "local binding must keep precedence over builtin fallback for {source}"
+        );
+    }
 }
 
 #[test]
