@@ -1683,7 +1683,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn struct_cat_preserves_empty_column_geometry_and_skips_empty_operands_with_data() {
+    fn struct_cat_preserves_empty_column_geometry_with_and_without_data() {
         let empty = |cols| {
             Value::StructArray(StructArray::empty(vec!["payload".into()], vec![0, cols]).unwrap())
         };
@@ -1704,17 +1704,29 @@ pub(crate) mod tests {
         let array = StructArray::new(vec![test_structure(1.0), test_structure(2.0)], vec![2, 1])
             .expect("structure array");
         let unrelated_empty =
-            StructArray::empty(vec!["other".into()], vec![0, 4]).expect("empty structure array");
+            StructArray::empty(vec!["other".into()], vec![0, 0]).expect("empty structure array");
         let numeric_empty = Tensor::new(Vec::new(), vec![0, 0]).expect("numeric empty");
+        for inputs in [
+            vec![empty(4), Value::StructArray(array.clone())],
+            vec![
+                empty(4),
+                Value::Tensor(numeric_empty.clone()),
+                Value::StructArray(array.clone()),
+            ],
+        ] {
+            let err = cat_builtin(Value::Num(1.0), inputs).unwrap_err();
+            assert!(err.to_string().contains("dimensions do not agree"));
+        }
         let result = cat_builtin(
             Value::Num(1.0),
             vec![
+                empty(1),
                 Value::StructArray(unrelated_empty),
                 Value::Tensor(numeric_empty),
                 Value::StructArray(array),
             ],
         )
-        .expect("empty operands are neutral");
+        .expect("matching columns and unshaped empties are compatible");
         let Value::StructArray(result) = result else {
             panic!("expected structure array");
         };

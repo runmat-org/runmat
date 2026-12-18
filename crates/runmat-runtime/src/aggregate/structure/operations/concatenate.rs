@@ -18,25 +18,20 @@ pub fn concatenate(dimension: usize, inputs: &[Value]) -> Result<Value, RuntimeE
 pub(crate) fn concatenate_arguments(
     dimension: usize,
     inputs: &crate::call::BuiltinArguments,
-    omit_empty: bool,
+    has_data: bool,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> Result<Value, RuntimeError> {
-    // A zero-by-zero selection contributes no geometry when another
-    // empty structure supplies the dimensions (e.g. a directory column).
-    let has_shape = !omit_empty
-        && inputs
+    // Shaped structures contribute dimensions even when they contain no records.
+    // Keep a 0-by-0 structure only if it is the sole source of field metadata.
+    let has_shape = has_data
+        || inputs
             .iter()
             .any(|v| matches!(v, Value::StructArray(a) if a.shape() != [0, 0]));
     let selected = || {
-        inputs.iter().filter(move |value| {
-            if omit_empty {
-                !crate::builtins::common::validation::value_is_empty(value)
-            } else if matches!(value, Value::Tensor(t) if t.shape() == [0, 0]) {
-                // An empty cell2mat result has no fields or dimensions to contribute.
-                false
-            } else {
-                !has_shape || !matches!(value, Value::StructArray(a) if a.shape() == [0, 0])
-            }
+        inputs.iter().filter(move |value| match value {
+            Value::StructArray(a) => !has_shape || a.shape() != [0, 0],
+            Value::Tensor(t) if t.shape() == [0, 0] => false,
+            _ => !has_data || !crate::builtins::common::validation::value_is_empty(value),
         })
     };
     let count = selected().count();
