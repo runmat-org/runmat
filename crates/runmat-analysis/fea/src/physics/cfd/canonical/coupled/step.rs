@@ -340,6 +340,8 @@ pub(in super::super) fn solve_with_time(
             return Err(Error::Cancelled);
         }
         let step_clock = runmat_time::Instant::now();
+        // The outlet's inflow pressure is lagged on the flux this Newton step starts from.
+        p.outlet_inflow_pressure.bind(p, &q);
         let frozen = freeze(p, &u, &pressure_values, &q, time)?;
         let base_residual = residual(p, &frozen, &u, &pressure_values)?;
         let norm = base_residual.iter().map(|v| v * v).sum::<f64>().sqrt();

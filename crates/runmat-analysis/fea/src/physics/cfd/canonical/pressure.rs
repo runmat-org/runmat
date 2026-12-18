@@ -80,7 +80,9 @@ pub(super) fn corrected_flux_with(
         } else {
             match p.boundaries[i] {
                 FaceBoundary::Velocity { .. } | FaceBoundary::Symmetry { .. } => return Ok(qh[i]),
-                FaceBoundary::PressureOutlet { pressure: pb, .. } => {
+                FaceBoundary::PressureOutlet { .. } => {
+                    let pb = super::boundary::outlet::face_static_pressure(p, i)
+                        .ok_or(Error::Invalid("pressure outlet face law"))?;
                     alpha
                         * ((pb - p.pressure_reference_pa.canonical_values()[f.owner])
                             - pressure[f.owner])
@@ -146,7 +148,9 @@ pub(super) fn solve(
                     FaceBoundary::Velocity { .. } | FaceBoundary::Symmetry { .. } => {
                         b[f.owner] -= qh[i]
                     }
-                    FaceBoundary::PressureOutlet { pressure: pb, .. } => {
+                    FaceBoundary::PressureOutlet { .. } => {
+                        let pb = super::boundary::outlet::face_static_pressure(p, i)
+                            .ok_or(Error::Invalid("pressure outlet face law"))?;
                         a.add(f.owner, f.owner, d);
                         b[f.owner] += -qh[i]
                             + d * (pb - p.pressure_reference_pa.canonical_values()[f.owner])

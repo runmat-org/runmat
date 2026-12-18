@@ -421,7 +421,8 @@ pub(super) fn assemble(
             }
         }
         // Advection: the correction subtracts the linear-upwind remainder. Inflow through a
-        // pressure outlet carries a fixed state (BACKFLOW_INFLOW_VELOCITY) and adds nothing.
+        // pressure outlet carries the outlet's inflow velocity, a function of the face flux
+        // alone (`boundary::outlet`), so its remainder adds no velocity block.
         let transported = q[i] - time.map_or(0.0, |t| t.mesh_flux(i));
         let mass_flux = p.density * transported;
         let backflow =

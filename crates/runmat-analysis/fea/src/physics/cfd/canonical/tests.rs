@@ -12,6 +12,7 @@ use super::qualification::fixture;
 mod linear_correction;
 mod mass_flow;
 mod moving;
+mod outlet_backflow;
 mod plan_cache;
 mod porous;
 mod preconditioner_envelope;
@@ -61,43 +62,6 @@ fn exhausted_iteration_reports_every_physical_acceptance_residual() {
     let message = error.to_string();
     assert!(message.contains("global_momentum="));
     assert!(message.contains("maximum_cell_momentum="));
-}
-
-#[test]
-fn outlet_backflow_brings_in_mass_but_no_momentum() {
-    let f = case(2, ReferenceCase::Couette, false);
-    let p = CanonicalFluidProblem::prepare(f.input()).unwrap();
-    let u = vec![[0.1, 0.0, 0.0]; f.topology.cells.len()];
-    let pressure = vec![0.0; u.len()];
-    let mut q = pressure::h_flux(&p, &u, &vec![[0.0; 3]; u.len()]).unwrap();
-    let outlet = p
-        .boundaries
-        .iter()
-        .position(|b| matches!(b, boundary::FaceBoundary::PressureOutlet { .. }))
-        .unwrap();
-    // A face carrying no flux and the same face carrying inflow contribute the same
-    // momentum terms: the directional outlet's stabilized inflow state carries none.
-    q[outlet] = 0.0;
-    let still =
-        momentum::assemble(&p, &u, &pressure, &q, momentum::MomentumMode::Original).unwrap();
-    q[outlet] = -1e-5;
-    let reversed =
-        momentum::assemble(&p, &u, &pressure, &q, momentum::MomentumMode::Original).unwrap();
-    assert_eq!(still.matrix.values(), reversed.matrix.values());
-    assert_eq!(still.rhs, reversed.rhs);
-    assert_eq!(still.diagonal, reversed.diagonal);
-    // The physical recovery evaluates the reversed state instead of rejecting it, and the
-    // assembled Jacobian keeps the matrix-free action there.
-    assert!(recovery::evaluate(&p, &u, &pressure, &q).is_ok());
-    let change = (0..u.len())
-        .map(|c| [1e-3 * c as f64, -2e-3, 5e-4])
-        .collect::<Vec<_>>();
-    let (assembled, free) =
-        coupled::assembled_and_matrix_free_rows(&p, &u, &pressure, &q, &change).unwrap();
-    let scale = free.iter().fold(0.0f64, |m, v| m.max(v.abs()));
-    for (a, b) in assembled.iter().zip(&free) {
-        assert!((a - b).abs() <= 1e-10 * scale, "{a} vs {b}");
-    }
 }
 
 // witness: FEA-FLUID-EQUATIONS-001/flux @

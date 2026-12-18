@@ -76,6 +76,14 @@ impl<'a, I: Iterator<Item = &'a str> + Clone> Serialize for BoundaryProfiles<I> 
                     runmat_types::physical::kind::Force,
                     _,
                 >::new([0.0; 3]),
+                inflow: crate::physics::cfd::canonical::CanonicalFluidBoundaryInflow {
+                    pressure_outlet: false,
+                    face_count: 0,
+                    volume_flow_rate_m3_per_s: 0.0,
+                    inflow_fraction: 0.0,
+                    equivalent_diameter_m: 0.0,
+                    reynolds_number: 0.0,
+                },
             }
         }))
     }
@@ -591,6 +599,15 @@ mod tests {
                                 >::new(
                                     v
                                 ),
+                                inflow:
+                                    crate::physics::cfd::canonical::CanonicalFluidBoundaryInflow {
+                                        pressure_outlet: true,
+                                        face_count: u64::MAX,
+                                        volume_flow_rate_m3_per_s: f64::MAX,
+                                        inflow_fraction: -f64::MAX,
+                                        equivalent_diameter_m: f64::MIN_POSITIVE,
+                                        reynolds_number: f64::MAX,
+                                    },
                             };
                             faces
                         ],

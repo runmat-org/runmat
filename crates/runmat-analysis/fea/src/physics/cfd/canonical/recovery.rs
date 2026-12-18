@@ -148,6 +148,8 @@ pub(super) fn evaluate_with_time(
     {
         return Err(Error::Invalid("retained field shape/value"));
     }
+    // The outlet law is evaluated at the flux under test, as the solver evaluated it.
+    p.outlet_inflow_pressure.bind(p, q);
     let m = momentum::assemble_with_time(
         p,
         u,

@@ -52,6 +52,10 @@ use runmat_execution::Digest;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use boundary::outlet::{
+    suggested_extension_diameters, CanonicalFluidBoundaryInflow, FluidOutletRepair,
+    MINIMUM_OUTLET_EXTENSION_DIAMETERS,
+};
 pub use boundary_balances::CanonicalFluidBoundaryBalance;
 pub use flux_evidence::CanonicalFluidFaceForces;
 pub use recovery::CanonicalFluidResidual;
@@ -262,6 +266,8 @@ pub struct CanonicalFluidProblem<'a> {
     turbulence: Option<turbulence::Closure>,
     /// Linear-upwind blend γ of the convection trace: 1 outside a continuation stage.
     convection_blend: convection_scheme::ConvectionBlend,
+    /// Inflow dynamic pressure of the pressure-outlet faces at the bound face flux.
+    outlet_inflow_pressure: boundary::outlet::OutletInflowPressure,
 }
 
 impl std::ops::Deref for CanonicalFluidProblem<'_> {
@@ -356,6 +362,7 @@ impl<'a> CanonicalFluidProblem<'a> {
             let problem = Self {
                 source: input.source,
                 topology: input.topology,
+                outlet_inflow_pressure: boundary::outlet::OutletInflowPressure::derive(&boundaries),
                 boundaries,
                 numerical_input_identity: plan.numerical_input_identity,
                 plan,
@@ -609,6 +616,7 @@ impl<'a> CanonicalFluidProblem<'a> {
         Self {
             source,
             topology,
+            outlet_inflow_pressure: boundary::outlet::OutletInflowPressure::derive(&boundaries),
             boundaries,
             numerical_input_identity: plan.numerical_input_identity,
             plan,

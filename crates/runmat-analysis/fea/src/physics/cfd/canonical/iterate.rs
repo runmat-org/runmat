@@ -52,6 +52,8 @@ pub(super) fn solve_with_time(
         if crate::is_fea_cancelled() {
             return Err(Error::Cancelled);
         }
+        // The outlet's inflow pressure follows the flux this step starts from.
+        p.outlet_inflow_pressure.bind(p, &q);
         let m = momentum::assemble_with_time(
             p,
             &u,

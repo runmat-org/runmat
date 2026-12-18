@@ -130,8 +130,10 @@ pub(super) fn face_pressure_offset(
         w * pp + (1.0 - w) * pn
     } else {
         match p.boundaries[i] {
-            FaceBoundary::PressureOutlet { pressure, .. } => {
-                pressure - p.pressure_reference_pa.canonical_values()[f.owner]
+            FaceBoundary::PressureOutlet { .. } => {
+                super::boundary::outlet::face_static_pressure(p, i)
+                    .ok_or(Error::Invalid("pressure outlet face law"))?
+                    - p.pressure_reference_pa.canonical_values()[f.owner]
             }
             _ => {
                 pressure[f.owner]
@@ -281,19 +283,14 @@ pub(super) fn face_upwind_velocity(
     }
     match p.boundaries[i] {
         FaceBoundary::Velocity { value, .. } => Ok(value),
-        FaceBoundary::PressureOutlet { .. } => Ok(BACKFLOW_INFLOW_VELOCITY),
+        FaceBoundary::PressureOutlet { .. } => {
+            Ok(super::boundary::outlet::inflow_velocity(p, i, q))
+        }
         _ => Err(Error::Invalid(
             "inflow through a face without an inflow law",
         )),
     }
 }
-
-/// Velocity that fluid entering through a pressure outlet carries in: the outlet is a
-/// directional do-nothing boundary whose backflow stabilization (β = 1) cancels the
-/// convective inflow of momentum, so reversed flow brings in mass but no momentum. Outflow
-/// is unchanged (zero normal velocity gradient). The momentum operator, its Jacobian and the
-/// physical recovery all use this one law.
-pub(super) const BACKFLOW_INFLOW_VELOCITY: V = [0.0; 3];
 
 /// Conservative deferred linear-upwind correction; the implicit matrix retains
 /// its positive first-order upwind base. Assembly and recovery use this same law.
@@ -312,7 +309,9 @@ pub(super) fn advection_remainder(
     } else {
         match p.boundaries[i] {
             FaceBoundary::Velocity { value, .. } => value,
-            FaceBoundary::PressureOutlet { .. } => BACKFLOW_INFLOW_VELOCITY,
+            FaceBoundary::PressureOutlet { .. } => {
+                super::boundary::outlet::inflow_velocity(p, i, q)
+            }
             _ => {
                 return Err(Error::Invalid(
                     "inflow through a face without an inflow law",

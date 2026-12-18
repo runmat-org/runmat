@@ -162,8 +162,8 @@ fn parts(
         // Convection carries the flux relative to a moving mesh; continuity keeps q itself.
         let transported = q[i] - time.map_or(0.0, |t| t.mesh_flux(i));
         let mass_flux = p.density * transported;
-        // Inflow through a pressure outlet carries the stabilized inflow state
-        // (BACKFLOW_INFLOW_VELOCITY): no implicit term and a zero advected value.
+        // Inflow through a pressure outlet carries the outlet's inflow velocity
+        // (`boundary::outlet`): an explicit advected value and no implicit term.
         let backflow =
             matches!(p.boundaries[i], FaceBoundary::PressureOutlet { .. }) && transported < 0.0;
         let correction = sub(correction, advection_remainder(p, i, u, transported, &gc)?);
@@ -192,8 +192,8 @@ fn parts(
                 FaceBoundary::PressureOutlet { .. } => {
                     // Homogeneous normal velocity gradient; τ still includes transpose-gradient.
                     if backflow {
-                        rhs[f.owner] =
-                            add(rhs[f.owner], scale(BACKFLOW_INFLOW_VELOCITY, -mass_flux));
+                        let inflow = super::boundary::outlet::inflow_velocity(p, i, transported);
+                        rhs[f.owner] = add(rhs[f.owner], scale(inflow, -mass_flux));
                     } else {
                         entry(f.owner, f.owner, mass_flux);
                         diagonal[f.owner] += mass_flux;
