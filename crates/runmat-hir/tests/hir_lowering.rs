@@ -1901,9 +1901,14 @@ fn brace_index_expression_records_comma_list_read_context() {
         .iter()
         .find(|function| function.id == entry)
         .unwrap();
-    let HirStmtKind::Assign(_, expr, _) = &function.body.statements[1].kind else {
-        panic!("expected assignment");
+    let HirStmtKind::MultiAssign(targets, expr, _) = &function.body.statements[1].kind else {
+        panic!("expected a single output from the brace expression");
     };
+    assert_eq!(targets.requested_outputs, RequestedOutputCount::Exactly(1));
+    assert!(matches!(
+        targets.targets.as_slice(),
+        [OutputTarget::Place(HirPlace::Binding(_))]
+    ));
     let HirExprKind::Index(_, indexing) = &expr.kind else {
         panic!("expected brace index expression");
     };
@@ -2639,17 +2644,14 @@ fn indexed_dynamic_member_expression_lowers_to_indexcell_over_member_dynamic_exp
         .iter()
         .find(|function| function.id == entry)
         .unwrap();
-    let stmt = function
-        .body
-        .statements
-        .iter()
-        .rev()
-        .find(|stmt| matches!(stmt.kind, HirStmtKind::Assign(_, _, _)))
-        .expect("expected assignment statement");
-
-    let HirStmtKind::Assign(_, value, _) = &stmt.kind else {
-        panic!("expected assignment statement");
+    let HirStmtKind::MultiAssign(targets, value, _) = &function.body.statements[2].kind else {
+        panic!("expected a single output from the brace expression");
     };
+    assert_eq!(targets.requested_outputs, RequestedOutputCount::Exactly(1));
+    assert!(matches!(
+        targets.targets.as_slice(),
+        [OutputTarget::Place(HirPlace::Binding(_))]
+    ));
     let HirExprKind::SubscriptChain(chain) = &value.kind else {
         panic!("expected a typed subscript chain");
     };
