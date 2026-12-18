@@ -749,3 +749,59 @@ fn a_full_size_view_reads_full_size_in_inches_and_feet_and_inches() {
     assert_eq!(scale_lines("inch"), (true, false, false));
     assert_eq!(scale_lines("mm"), (false, false, true));
 }
+
+/// A basic dimension draws its value in a box; the same dimension without the flag has none.
+#[test]
+fn a_basic_dimension_draws_its_value_in_a_box() {
+    let boxes = |p: &[Prim]| -> Vec<(Vec<f64>, super::solver::BoxR)> {
+        let figure = p
+            .iter()
+            .filter(|q| q.id == "annotation:dim" && q.style == "dimtext")
+            .find_map(text_box)
+            .expect("the dimension's figure");
+        p.iter()
+            .filter(|q| q.id == "annotation:dim" && q.style == "dimink")
+            .filter_map(|q| match &q.shape {
+                Shape::Polyline { points, .. } if points.len() == 10 => Some(points.clone()),
+                _ => None,
+            })
+            .filter(|pts| {
+                let xs: Vec<f64> = pts.iter().step_by(2).copied().collect();
+                let ys: Vec<f64> = pts.iter().skip(1).step_by(2).copied().collect();
+                let (x0, x1) = (
+                    xs.iter().cloned().fold(f64::MAX, f64::min),
+                    xs.iter().cloned().fold(f64::MIN, f64::max),
+                );
+                let (y0, y1) = (
+                    ys.iter().cloned().fold(f64::MAX, f64::min),
+                    ys.iter().cloned().fold(f64::MIN, f64::max),
+                );
+                x0 < figure.x0 && x1 > figure.x1 && y0 < figure.y0 && y1 > figure.y1
+            })
+            .map(|pts| (pts, figure))
+            .collect()
+    };
+    assert!(boxes(&prims(&sheet(&compiled(), "s1"))).is_empty());
+    let basic = DRAWING.replace(
+        "annotation dim = dimension(\n        style = linear,",
+        "annotation dim = dimension(\n        style = linear,\n        basic = true,",
+    );
+    assert_ne!(basic, DRAWING);
+    let files: Files = [
+        ("/p/bracket.part".to_owned(), PART.to_owned()),
+        ("/p/bracket.drawing".to_owned(), basic.clone()),
+    ]
+    .into();
+    let files = crate::test_materials::with(files);
+    let out: Value = serde_json::from_str(&crate::drawing::compile_json(
+        "/p/bracket.drawing",
+        &basic,
+        &files,
+    ))
+    .unwrap();
+    assert_eq!(
+        boxes(&prims(&sheet(&out, "s1"))).len(),
+        1,
+        "one box round the figure"
+    );
+}
