@@ -41,7 +41,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Supported parser contract",
             paragraphs: &[
-                "inputParser supports case-sensitive named parameters with defaults. addParameter registers a parameter and rejects duplicates. parse accepts complete name-value pairs, rejects unknown names, uses the last supplied value for duplicates, and publishes Results only after validation. Use addParameter or addParamValue with a fourth argument to validate supplied values. Register required arguments in order with addRequired before parsing. Optional positional arguments and parser configuration options remain unsupported.",
+                "inputParser supports case-sensitive named parameters with defaults. addParameter registers a parameter and rejects duplicates. parse accepts complete name-value pairs, rejects unknown names, uses the last supplied value for duplicates, and publishes Results only after validation. Use addParameter or addParamValue with a fourth argument to validate supplied values. Register required arguments in order with addRequired before parsing. Use addOptional to register positional defaults after required arguments. Supply a validator for optional text so parse can distinguish it from a parameter name. Parser configuration options remain unsupported.",
             ],
         },
     ],

@@ -302,6 +302,7 @@ fn input_parser_parses_varargin_name_value_pair() {
             p = inputParser;
             p.addRequired('title', @ischar);
             addRequired(p, 'data', @iscell);
+            p.addOptional('width', 10, @isnumeric);
             p.addParamValue('scale', 2, @(x) isnumeric(x) && x > 0);
             p.addParameter('names', {}, @iscell);
             p.parse(varargin{:});
@@ -313,7 +314,18 @@ fn input_parser_parses_varargin_name_value_pair() {
             end
             assert(rejected && isempty(p.Results.names));
             assert(strcmp(p.Results.title,'label') && p.Results.data{1} == 42);
+            assert(p.Results.width == 10 && numel(p.UsingDefaults) == 2);
+            addOptional(p, 'suffix', 'x', @ischar);
+            parse(p, 'label', {42}, 7, 'end', 'scale', 4);
+            assert(p.Results.width == 7 && strcmp(p.Results.suffix, 'end'));
             assert(isequal(p.UsingDefaults, {'names'}));
+            rejected = false;
+            try
+                p.parse('label', {42}, {7});
+            catch ex
+                rejected = strcmp(ex.identifier,'RunMat:inputParser:ValidationFailed');
+            end
+            assert(rejected && p.Results.width == 7);
             missing = false;
             try
                 p.parse('label');
