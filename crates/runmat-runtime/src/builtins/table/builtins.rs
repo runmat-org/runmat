@@ -13,10 +13,13 @@ pub(crate) mod row_filter;
 mod selectors;
 pub(crate) mod tall;
 mod timetable;
+mod variables;
+#[cfg(test)]
+pub(super) use variables::edit_variables;
 
 pub(crate) use tall::{count_tall, extract_tall, gather_tall, unary_tall};
 #[allow(unused_imports)]
 pub(crate) use {
     analytics::*, categorical_indexing::*, constructors::*, conversions::*, dictionary_methods::*,
-    indexing::*, io::*, predicates::*, selectors::*, timetable::*,
+    indexing::*, io::*, predicates::*, selectors::*, timetable::*, variables::*,
 };

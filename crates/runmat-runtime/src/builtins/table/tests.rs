@@ -2068,6 +2068,71 @@ fn table_properties_variable_names_rename_columns() {
         table_variable_names_from_object(&nonlexical).unwrap(),
         vec!["First".to_string(), "Second".to_string()]
     );
+    use runmat_builtins::VariableEdit::*;
+    let edit = |source: &ObjectInstance, operation, arguments: &[Value]| {
+        super::builtins::edit_variables(
+            None,
+            operation,
+            Value::Object(source.clone()),
+            crate::call::FunctionArgumentView::from_slice(arguments),
+        )
+    };
+    let mut props = table_public_properties(&nonlexical).unwrap();
+    crate::builtins::common::test_support::replace_struct_field_unbounded(
+        &mut props,
+        VARIABLE_UNITS,
+        cellstr_value(&["kg", "m"], [1, 2]),
+    );
+    table_member_set(
+        None,
+        &mut nonlexical,
+        PROPERTIES_MEMBER,
+        Value::Struct(props),
+    )
+    .unwrap();
+    let moved = object(edit(&nonlexical, Move, &[Value::from("First")]).unwrap());
+    assert_eq!(
+        table_variable_names_from_object(&moved).unwrap(),
+        ["Second", "First"]
+    );
+    let props = table_public_properties(&moved).unwrap();
+    assert_eq!(
+        text_list_strings(props.fields.get(VARIABLE_UNITS).unwrap()).0,
+        ["m", "kg"]
+    );
+    let renamed = object(edit(&moved, Rename, &[Value::from("First"), Value::from("X")]).unwrap());
+    assert_eq!(
+        table_member_get(&renamed, &Value::from("X")).unwrap(),
+        Value::Tensor(renamed_first)
+    );
+    assert!(edit(
+        &moved,
+        Rename,
+        &[Value::from("First"), Value::from("Second")]
+    )
+    .is_err());
+    let empty = object(edit(&renamed, Remove, &[cellstr_value(&["X", "Second"], [1, 2])]).unwrap());
+    assert_eq!(
+        (table_height(&empty).unwrap(), table_width(&empty).unwrap()),
+        (1, 0)
+    );
+    let added = object(
+        edit(
+            &empty,
+            Add,
+            &[
+                Value::Num(8.),
+                Value::from("NewVariableNames"),
+                Value::from("A"),
+            ],
+        )
+        .unwrap(),
+    );
+    assert_eq!(table_variable_names_from_object(&added).unwrap(), ["A"]);
+    assert_eq!(
+        table_variable_names_from_object(&nonlexical).unwrap(),
+        ["First", "Second"]
+    );
 }
 
 #[test]
