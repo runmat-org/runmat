@@ -11017,11 +11017,21 @@ fn dynamic_workspace_evalc_captures_implicit_expression_display() {
 #[test]
 fn dynamic_workspace_evalc_rejects_more_outputs_than_source_produces() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let valid = execute_text_request(
+        &mut session,
+        "[text, a, b] = evalc('disp(2);size(ones(2,3))'); assert(a == 2 && b == 3 && ~isempty(text));",
+    ).unwrap();
+    assert!(!valid.has_errors());
+    assert_eq!(stdout_text(&valid), "");
+    // The callee now receives the requested output count and rejects it
+    // before evalc can package a result.
     let outcome = execute_text_request(&mut session, "[captured, a, b] = evalc('disp(1)');")
         .expect("exec returns diagnostics");
     assert!(outcome.diagnostics.iter().any(|diagnostic| {
-        diagnostic.code == "RunMat:EvalcTooManyOutputs"
-            && diagnostic.message.contains("requested 3 output arguments")
+        diagnostic.code == "RunMat:disp:TooManyOutputs"
+            && diagnostic
+                .message
+                .contains("does not return output arguments")
     }));
 }
 
