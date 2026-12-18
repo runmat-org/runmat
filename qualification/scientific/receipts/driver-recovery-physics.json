@@ -3,7 +3,7 @@
   "cohort": "driver-recovery-physics",
   "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
   "measured": {
-    "source_revision": "e7249b8618245ef94922b0283978204097f43139",
+    "source_revision": "a08dd194dbb84ed7393d0777615e9832a8f81e31",
     "target": "linux-x86_64",
     "hardware": "RHEL 9.8, n2-highmem-16, 16 vCPUs, 128 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,8 +27,8 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "981682c68742a494953ad78aa5e3a3437e695ac0e94e0f695c0b10e759496b5e",
-    "log_location": "runtime-rhel98-qual:~/m2/logs/qual1-driver-recovery-physics.log",
+    "log_sha256": "8c3b73898c6348f27c041abe44b44189cb895a607dc9dd468ed684cc9fbaf553",
+    "log_location": "runtime-rhel98-qual:~/m3/logs/science302-driver-recovery-physics.log",
     "passed": 18,
     "failed": 0,
     "ignored": 0,
@@ -56,21 +56,21 @@
     ],
     "selected_filter": "remote::driver_replacement_tests::",
     "inputs": {
-      "sha256": "80b8a7f4072239b5c63be4e71b108663dcb3028e54b598064b1a09f2fe5cc1a0",
-      "files": 27933,
+      "sha256": "275573aee49054ca6b7f066267e8a2883a6dd327e1d2161a748e95b70d40b963",
+      "files": 27944,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "e5d7cc08f843e4524e4a29d45a99b17936e307772ed646d6a95a2f833f056400",
-        "location": "runtime-rhel98-qual:~/m2/retained/qual1/runmat_execution_runner_native-80ef905aef9f6f2f"
+        "sha256": "93a61c38f190bf90d07dafd4c5dc42822140c4ae1d459767e155ca822e61b6c9",
+        "location": "runtime-rhel98-qual:~/m3/retained302/runmat_execution_runner_native-80ef905aef9f6f2f"
       }
     ],
-    "test_seconds": 1528.4,
+    "test_seconds": 1525.63,
     "source_verification": {
       "status": "verified",
-      "revision": "e7249b8618245ef94922b0283978204097f43139",
-      "files": 27933,
+      "revision": "a08dd194dbb84ed7393d0777615e9832a8f81e31",
+      "files": 27944,
       "before_and_after": true,
       "method": "Compared scientific input Git blob hashes and executable bits with the extracted archive, including a scan for unexpected files."
     }

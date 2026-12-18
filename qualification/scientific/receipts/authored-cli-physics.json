@@ -3,7 +3,7 @@
   "cohort": "authored-cli-physics",
   "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
   "measured": {
-    "source_revision": "e7249b8618245ef94922b0283978204097f43139",
+    "source_revision": "a08dd194dbb84ed7393d0777615e9832a8f81e31",
     "target": "linux-x86_64",
     "hardware": "RHEL 9.8, n2-highmem-16, 16 vCPUs, 128 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,8 +27,8 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "1846b65fd50efaa1904289de365d7afa636e64f38aa8e328edfade2bcc5f0561",
-    "log_location": "runtime-rhel98-qual:~/m2/logs/qual1-authored-cli-physics.log",
+    "log_sha256": "b4edf8fa9259dbdbbf5f757413a57c20030e05412da683beb999540987b6967a",
+    "log_location": "runtime-rhel98-qual:~/m3/logs/science302-authored-cli-physics.log",
     "passed": 12,
     "failed": 0,
     "ignored": 0,
@@ -50,25 +50,25 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "80b8a7f4072239b5c63be4e71b108663dcb3028e54b598064b1a09f2fe5cc1a0",
-      "files": 27933,
+      "sha256": "275573aee49054ca6b7f066267e8a2883a6dd327e1d2161a748e95b70d40b963",
+      "files": 27944,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "83a3490131f7a55900eb1642385c6572e80f920165fc9a909def4a42001e16d6",
-        "location": "runtime-rhel98-qual:~/m2/retained/qual1/typed_fea_geometry_cli-cd3a3adf1d29490f"
+        "sha256": "d7cc1973ce60db4a1dccf9245378b6718f41858fa5efbf9b523766412db67fdc",
+        "location": "runtime-rhel98-qual:~/m3/retained302/typed_fea_geometry_cli-cd3a3adf1d29490f"
       },
       {
-        "sha256": "a4ad258d803f63990ab3a0325da654e4c33298488de0b58ae0e02d0b666e534f",
-        "location": "runtime-rhel98-qual:~/m2/retained/qual1/runmat"
+        "sha256": "ea659914e8beff91c421ad05802bd99ea9c4588ffbdfe653b9e442b3c4ce73f8",
+        "location": "runtime-rhel98-qual:~/m3/retained302/runmat"
       }
     ],
-    "test_seconds": 1316.01,
+    "test_seconds": 1322.61,
     "source_verification": {
       "status": "verified",
-      "revision": "e7249b8618245ef94922b0283978204097f43139",
-      "files": 27933,
+      "revision": "a08dd194dbb84ed7393d0777615e9832a8f81e31",
+      "files": 27944,
       "before_and_after": true,
       "method": "Compared scientific input Git blob hashes and executable bits with the extracted archive, including a scan for unexpected files."
     }

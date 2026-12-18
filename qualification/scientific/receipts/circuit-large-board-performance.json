@@ -3,7 +3,7 @@
   "cohort": "circuit-large-board-performance",
   "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
   "measured": {
-    "source_revision": "e7249b8618245ef94922b0283978204097f43139",
+    "source_revision": "a08dd194dbb84ed7393d0777615e9832a8f81e31",
     "target": "macos-aarch64",
     "hardware": "Apple M4 Max, 14 cores, 36 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,8 +27,8 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "9c46a1bfbf29e072e3459c320af32b1a7d7243396d3d81fa73439b7fb0dbe6fb",
-    "log_location": "runmat-build-mac:~/runs/runtime-e7249b8618/logs/mac1-circuit-large-board-performance.log",
+    "log_sha256": "3ce8884d7e6cd564da43266dda34775c8d48b43dec42dc2efa07efce59d1ce4e",
+    "log_location": "runmat-build-mac:~/logs/runtime-r1-302-circuit.log",
     "passed": 1,
     "failed": 0,
     "ignored": 0,
@@ -39,23 +39,23 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "80b8a7f4072239b5c63be4e71b108663dcb3028e54b598064b1a09f2fe5cc1a0",
-      "files": 27933,
+      "sha256": "275573aee49054ca6b7f066267e8a2883a6dd327e1d2161a748e95b70d40b963",
+      "files": 27944,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "31248f4ebbfe06cd9871105ee5f27b183e3a0c4b74388ca9c63c18a1d12dce67",
-        "location": "runmat-build-mac:~/runs/runtime-e7249b8618/retained/mac1/runtime_scale-9bb0f4532f1e5eed"
+        "sha256": "e8eb919231f4de21c28b4a0cb1f0b228cd08ecda08ff3ef0cb83e18596abf6a7",
+        "location": "runmat-build-mac:~/targets/runtime-r1-302/release/deps/runtime_scale-9bb0f4532f1e5eed"
       }
     ],
-    "test_seconds": 68.18,
+    "test_seconds": 65.79,
     "source_verification": {
       "status": "verified",
-      "revision": "e7249b8618245ef94922b0283978204097f43139",
-      "files": 27933,
+      "revision": "a08dd194dbb84ed7393d0777615e9832a8f81e31",
+      "files": 27944,
       "before_and_after": true,
-      "method": "Compared scientific input Git blob hashes and executable bits with the extracted archive, including a scan for unexpected files."
+      "method": "Compared the source archive against Git blob hashes and executable bits before the build and after the test."
     }
   }
 }
