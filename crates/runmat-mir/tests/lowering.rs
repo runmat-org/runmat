@@ -1281,8 +1281,12 @@ fn indexed_assignment_does_not_infer_rhs_class_for_an_unknown_base() {
 
 #[test]
 fn subscript_chain_analysis_preserves_default_facts_and_defers_at_objects() {
+    assert!(runmat_parser::parse("a = [1, 2]; y = a(1)(1);").is_err());
     for (source, expected_kind) in [
-        ("function y = f(); a = [1, 2]; y = a(1)(1); end", "numeric"),
+        (
+            "function y = f(); a = [1, 2]; b = a(1); y = b(1); end",
+            "numeric",
+        ),
         (
             "function y = f(); s = struct{a = [1, 2]}; y = s.a(1); end",
             "numeric",
@@ -5180,10 +5184,17 @@ fn ordinary_dotted_indexing_lowers_as_one_ordered_mir_path() {
         .iter()
         .flat_map(|block| &block.statements)
         .find_map(|statement| match &statement.kind {
-            MirStmtKind::Assign {
+            MirStmtKind::MultiAssign {
+                targets,
                 value: MirRvalue::SubscriptChain(chain),
-                ..
-            } => Some(chain),
+            } => {
+                assert_eq!(targets.requested_outputs, RequestedOutputCount::Exactly(1));
+                assert!(matches!(
+                    targets.targets.as_slice(),
+                    [MirOutputTarget::Place(_)]
+                ));
+                Some(chain)
+            }
             _ => None,
         })
         .expect("typed MIR subscript chain");
