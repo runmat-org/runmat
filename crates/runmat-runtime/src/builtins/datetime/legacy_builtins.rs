@@ -183,15 +183,15 @@ pub(super) async fn datestr_builtin(
     value: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    if rest.len() > 1 {
+    if rest.len() > 2 {
         return Err(datetime_error(
-            "datestr: expected at most one format argument",
+            "datestr: expected a date, optional format and optional local flag",
         ));
     }
     preflight_legacy_inputs("datestr", [&value].into_iter(), true)?;
     if rest
-        .first()
-        .is_some_and(|option| matches!(option, Value::GpuTensor(_)))
+        .iter()
+        .any(|option| matches!(option, Value::GpuTensor(_)))
     {
         return Err(datetime_error(
             "datestr: format must be host text or a scalar double code",
@@ -201,7 +201,22 @@ pub(super) async fn datestr_builtin(
         .await
         .map_err(|err| datetime_error(format!("datestr: {}", err.message())))?;
     let rest = gather_retained_args(rest, runtime.as_ref()).await?;
-    let format = parse_datestr_format(rest.first())?;
+    let format = match rest.len() {
+        2 => {
+            if !scalar_text(&rest[1], "datestr locale")?.eq_ignore_ascii_case("local") {
+                return Err(datetime_error("datestr: expected 'local' after the format"));
+            }
+            parse_datestr_format(rest.first())?
+        }
+        1 if matches!(
+            &rest[0],
+            Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+        ) && scalar_text(&rest[0], "datestr format")?.eq_ignore_ascii_case("local") =>
+        {
+            parse_datestr_format(None)?
+        }
+        _ => parse_datestr_format(rest.first())?,
+    };
     let serials = match &value {
         Value::Tensor(_) => {
             if let Ok(datevec) = tensor_from_datevec_like(value.clone(), "datestr") {

@@ -1848,6 +1848,8 @@ fn legacy_date_conversion_and_query_helpers_work() {
         (vec![Value::from("QQ-YYYY")], "Q1-2027"),
         (vec![Value::Num(27.0)], "Q1-2027"),
         (Vec::new(), "04-Jan-2027"),
+        (vec![Value::from("local")], "04-Jan-2027"),
+        (vec![Value::Num(29.0), Value::from("local")], "2027-01-04"),
     ] {
         let rendered =
             futures::executor::block_on(datestr_builtin_source(Value::Num(january), format))

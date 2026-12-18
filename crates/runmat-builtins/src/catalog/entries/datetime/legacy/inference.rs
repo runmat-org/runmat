@@ -260,7 +260,7 @@ pub(super) fn datestr(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Cal
     check_arity(
         request,
         entry,
-        (1..=2).contains(&request.arguments.len()),
+        (1..=3).contains(&request.arguments.len()),
         &mut diagnostics,
     );
     check_date(request, 1, &mut diagnostics);
@@ -293,6 +293,25 @@ pub(super) fn datestr(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Cal
                 "RM-DATESTR-FORMAT",
                 "format must be host text or a real double scalar integer from -1 through 31",
                 1,
+            ));
+        }
+    }
+    if let Some(flag) = request.arguments.get(2) {
+        if !matches!(
+            flag.kind,
+            ValueKindFact::Character | ValueKindFact::String | ValueKindFact::Unknown
+        ) || matches!(
+            flag.residency,
+            ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
+        ) || request
+            .literals
+            .literal_string_at(2)
+            .is_some_and(|v| !v.eq_ignore_ascii_case("local"))
+        {
+            diagnostics.push(argument_error(
+                "RM-DATESTR-LOCAL",
+                "Expected the flag 'local'",
+                2,
             ));
         }
     }
