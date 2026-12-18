@@ -315,7 +315,9 @@ impl SelectedForeignHostCache {
             definition_owner: definition_owner.clone(),
             basis: basis.clone(),
         };
-        let bundle = receipt.read_bundle().map_err(|error| selected_error(error.to_string()))?;
+        let bundle = receipt
+            .read_bundle()
+            .map_err(|error| selected_error(error.to_string()))?;
         let materialized =
             Rc::new(SelectedForeignMaterialization::from_bundle(&bundle).map_err(selected_error)?);
         let host = ForeignUnitHost::new()?;

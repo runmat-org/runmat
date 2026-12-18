@@ -16,7 +16,7 @@ fn lower_mir(source: &str) -> crate::MirAssembly {
 fn reports_direct_functions_and_builtins_with_reasons() {
     let assembly = lower_mir(
         r#"
-result = helper(4);
+result = helper([4 5; 6 7]);
 result = abs(result);
 function out = helper(value)
   out = -value + uplus(value);
@@ -55,6 +55,16 @@ end
                 && edge.certainty == ReachabilityCertainty::FiniteDynamic
         }));
     }
+    for name in ["builtin:horzcat", "builtin:vertcat"] {
+        assert!(report.edges.iter().any(|edge| {
+            edge.to == name && edge.reason == ReachabilityReason::OperatorDispatch
+        }));
+    }
+    let cells = analyze_reachability(&lower_mir("c = {1 2; 3 4};"), &ReachabilityNames::default());
+    assert!(!cells
+        .edges
+        .iter()
+        .any(|edge| matches!(edge.to.as_str(), "builtin:horzcat" | "builtin:vertcat")));
     assert!(!report.has_unknown_edges);
 }
 

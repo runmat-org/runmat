@@ -140,7 +140,7 @@ impl Walker<'_> {
         );
     }
 
-    fn builtin_reference(
+    pub(super) fn builtin_reference(
         &mut self,
         from: &str,
         name: &str,
