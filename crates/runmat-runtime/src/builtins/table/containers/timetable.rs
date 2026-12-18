@@ -271,6 +271,7 @@ pub(in crate::builtins::table) fn array2timetable_row_times(
         return fixed_step_row_times(
             height,
             sample_rate_step_days(sample_rate)?,
+            None,
             options.start_time.as_ref(),
         );
     }
@@ -282,6 +283,7 @@ pub(in crate::builtins::table) fn array2timetable_row_times(
         return fixed_step_row_times(
             height,
             duration_step_days(time_step)?,
+            Some(time_step),
             options.start_time.as_ref(),
         );
     }
@@ -391,15 +393,16 @@ pub(in crate::builtins::table) async fn timetable_generated_row_times(
         |index| Ok(fixed_step_at(start_days, step_days, index)),
     )
     .await?;
+    let format_source = start.or(options.time_step.as_ref());
     if let Some((runtime, owner)) = runtime.zip(owner.as_ref()) {
         return crate::builtins::duration::duration_object_from_captured_days(
-            runtime, owner, tensor, start,
+            runtime,
+            owner,
+            tensor,
+            format_source,
         );
     }
-    let format = match start {
-        Some(start) => crate::builtins::duration::duration_format_from_value(start)?,
-        None => crate::builtins::duration::DEFAULT_DURATION_FORMAT.to_string(),
-    };
+    let format = generated_duration_format(format_source)?;
     let value = crate::builtins::duration::duration_object_from_days_tensor(None, tensor, format)?;
     crate::execution::RootedValue::in_optional_context(value, None)
 }
@@ -527,9 +530,17 @@ fn positive_integer_sample_rate(value: &runmat_value::IntValue) -> BuiltinResult
     Ok(exact as f64)
 }
 
+fn generated_duration_format(source: Option<&Value>) -> BuiltinResult<String> {
+    match source {
+        Some(v) => crate::builtins::duration::duration_format_from_value(v),
+        None => Ok("s".into()),
+    }
+}
+
 fn fixed_step_row_times(
     height: usize,
     step_days: f64,
+    step: Option<&Value>,
     start_time: Option<&Value>,
 ) -> BuiltinResult<Value> {
     enum TimeKind {
@@ -537,7 +548,7 @@ fn fixed_step_row_times(
         Datetime(String),
     }
     let (start_days, kind) = match start_time {
-        None => (0.0, TimeKind::Duration("hh:mm:ss".to_string())),
+        None => (0.0, TimeKind::Duration(generated_duration_format(step)?)),
         Some(value) if crate::builtins::duration::is_duration_object(value) => {
             let tensor = crate::builtins::duration::duration_tensor_from_duration_value(value)?;
             if tensor.len() != 1 {

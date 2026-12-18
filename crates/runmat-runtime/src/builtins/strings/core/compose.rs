@@ -166,6 +166,24 @@ fn format_spec_data_to_string_array(spec: FormatSpecData) -> BuiltinResult<Strin
     } else {
         spec.shape
     };
+    if spec
+        .specs
+        .iter()
+        .any(|s| s.as_str().is_some_and(|text| text.contains('\\')))
+    {
+        let mut decoded = Vec::with_capacity(spec.specs.len());
+        for element in spec.specs.iter() {
+            decoded.push(match element.as_str() {
+                Some(text) => {
+                    crate::builtins::common::format::decode_escape_sequences("compose", text)?
+                        .into()
+                }
+                None => runmat_value::StringElement::Missing,
+            });
+        }
+        return StringArray::from_elements_unbounded(decoded, shape)
+            .map_err(|_| compose_error(&COMPOSE_ERROR_INTERNAL));
+    }
     StringArray::from_shared_storage(spec.specs, runmat_value::SharedShape::new_unmanaged(shape))
         .map_err(|_| compose_error(&COMPOSE_ERROR_INTERNAL))
 }
@@ -223,15 +241,15 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn compose_zero_arguments_returns_spec() {
+    fn compose_without_values_decodes_escapes_and_preserves_shape() {
         let spec = Value::StringArray(
-            StringArray::new(vec!["alpha".into(), "beta".into()], vec![1, 2]).unwrap(),
+            StringArray::new(vec![r"a\tb".into(), "beta".into()], vec![1, 2]).unwrap(),
         );
         let result = compose_builtin(spec, Vec::new()).expect("compose");
         match result {
             Value::StringArray(sa) => {
                 assert_eq!(sa.shape, vec![1, 2]);
-                assert_eq!(sa.data(), vec!["alpha".to_string(), "beta".to_string()]);
+                assert_eq!(sa.data(), vec!["a\tb".to_string(), "beta".to_string()]);
             }
             other => panic!("expected string array, got {other:?}"),
         }

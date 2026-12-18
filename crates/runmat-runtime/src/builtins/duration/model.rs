@@ -371,7 +371,7 @@ pub(crate) fn duration_object_from_days_tensor(
 }
 
 /// Publish an already admitted day column and its scalar Format on the same
-/// original owner. The optional start is the source of the Format only.
+/// original owner. Preserve the start or step format. Sample rates generate seconds.
 pub(crate) fn duration_object_from_captured_days(
     runtime: &crate::context::RuntimeContext,
     captured: &crate::context::host_allocation::CapturedHostAllocation,
@@ -394,11 +394,7 @@ pub(crate) fn duration_object_from_captured_days(
         Some(Value::CharArray(array)) if array.rows == 1 => {
             crate::call::argument_text::copy_chars_captured(array.data(), runtime, captured)?
         }
-        _ => crate::call::argument_text::copy_parts_captured(
-            &[DEFAULT_DURATION_FORMAT],
-            runtime,
-            captured,
-        )?,
+        _ => crate::call::argument_text::copy_parts_captured(&["s"], runtime, captured)?,
     };
     let fields = [
         (DAYS_FIELD, Value::Tensor(days)),

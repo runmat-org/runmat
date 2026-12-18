@@ -3361,6 +3361,14 @@ fn array2timetable_accepts_every_integer_sample_rate_class() {
         ))
         .unwrap();
         assert_array2timetable_duration_row_times(&timetable, &[0.0, 0.5 / 86_400.0]);
+        let Value::Object(obj) = &timetable else {
+            panic!("expected timetable")
+        };
+        let times = timetable_row_times(obj).unwrap().unwrap();
+        assert_eq!(
+            crate::builtins::duration::duration_format_from_value(&times).unwrap(),
+            "s"
+        );
     }
 }
 
