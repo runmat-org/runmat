@@ -2,13 +2,15 @@ use runmat_lexer::{tokenize_detailed, Token};
 use runmat_parser::{parse, ClassMember, Expr, Stmt, UnOp};
 
 #[test]
-fn block_introducers_remain_identifiers_outside_block_position() {
+fn contextual_names_and_logical_builtins_can_be_identifiers() {
     for name in [
         "properties",
         "methods",
         "events",
         "enumeration",
         "arguments",
+        "true",
+        "false",
     ] {
         for source in [
             format!("{name}(obj);"),
@@ -60,7 +62,7 @@ fn class_block_dispatch_is_still_contextual() {
 
 #[test]
 fn non_contextual_keywords_remain_reserved() {
-    for source in ["true = 1;", "end = 1;", "global = 1;"] {
+    for source in ["for = 1;", "end = 1;", "global = 1;"] {
         assert!(parse(source).is_err(), "{source}");
     }
 }
