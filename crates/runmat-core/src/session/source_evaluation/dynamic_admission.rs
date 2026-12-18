@@ -133,7 +133,10 @@ struct PreparedDynamicProduct {
 }
 
 impl PreparedDynamicProduct {
-    fn publish_for_execution(self) -> Result<AdmittedDynamicEval, RuntimeError> {
+    fn publish_for_execution(
+        self,
+        _caller: &RuntimeContext,
+    ) -> Result<AdmittedDynamicEval, RuntimeError> {
         let Self {
             evaluator,
             selected_runtime,
@@ -150,6 +153,17 @@ impl PreparedDynamicProduct {
             script_sites,
             capture,
         } = self;
+        // Carry only the ordinary caller's pinned MEX session. The selected
+        // child binds its own source owner and still installs its own receipt.
+        #[cfg(not(target_arch = "wasm32"))]
+        let ordinary_mex = match _caller.native_resolution_scope() {
+            runmat_runtime::user_functions::NativeResolutionScope::SelectedOrdinary {
+                mex,
+                source_owner,
+                ..
+            } if source_owner.is_bound_in(_caller) => Some(Rc::clone(mex)),
+            _ => None,
+        };
         let publication =
             evaluator.publish_selected_dynamic_for_execution(active, canonical_v3, source_owner)?;
         let selected_sources = preselected
@@ -157,8 +171,13 @@ impl PreparedDynamicProduct {
             .map(|(binding, _)| binding.clone())
             .collect();
         #[cfg(not(target_arch = "wasm32"))]
-        let selected_runtime =
-            evaluator.bind_selected_foreign(selected_runtime, primary, None, receipt, None)?;
+        let selected_runtime = evaluator.bind_selected_foreign(
+            selected_runtime,
+            primary,
+            None,
+            receipt,
+            ordinary_mex,
+        )?;
         #[cfg(target_arch = "wasm32")]
         let selected_runtime = {
             let ports = selected_runtime.service_ports().clone().without_foreign();
@@ -831,7 +850,7 @@ impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
             product,
             inherited,
         )?
-        .publish_for_execution()
+        .publish_for_execution(runtime)
     }
 
     fn admit_pending_closure(

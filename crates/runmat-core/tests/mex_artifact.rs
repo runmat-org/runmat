@@ -151,6 +151,20 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
     };
     assert!(pinned_helper.error.is_none(), "{:?}", pinned_helper.error);
     assert_eq!(pinned_helper.value, Some(Value::Num(51.0)));
+    std::fs::write(
+        fixture.path().join("ordinary_script.m"),
+        "via_script = ordinary_add_one(10);",
+    )
+    .unwrap();
+    let nested = {
+        let _entered = runtime.enter();
+        runmat_core::execute_text_request_for_testing(
+            &mut session,
+            "run('ordinary_script.m'); eval('via_eval = ordinary_add_one(10);'); assert(via_script == 17 && via_eval == 18); answer = 42; answer",
+        ).unwrap()
+    };
+    assert!(nested.error.is_none(), "{:?}", nested.error);
+    assert_eq!(nested.value, Some(Value::Num(42.0)));
     let cleared = {
         let _entered = runtime.enter();
         runmat_core::execute_text_request_for_testing(&mut session, "clear ordinary_add_one;")
