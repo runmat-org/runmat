@@ -267,7 +267,10 @@ pub async fn assign_scalar_indices_constructing_in_context(
 }
 
 fn needs_default_object(error: &RuntimeError, base: &Value) -> bool {
-    error.identifier() == Some("RunMat:ObjectArrayDefaultConstructionRequired")
+    error
+        .identifier()
+        .and_then(|id| id.split_once(':'))
+        .is_some_and(|(_, suffix)| suffix == "ObjectArrayDefaultConstructionRequired")
         && !matches!(base, Value::ObjectArray(array) if array.builtin_family_for_projection().is_some())
 }
 

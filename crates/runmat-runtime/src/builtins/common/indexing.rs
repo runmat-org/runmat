@@ -640,6 +640,16 @@ pub async fn perform_indexing(base: &Value, indices: &[f64]) -> Result<Value, Ru
                 )))
             }
         }
+        Value::ClassRef(_) => {
+            if !indices.is_empty() && indices.iter().all(|&index| index == 1.0) {
+                Ok(base.clone())
+            } else {
+                Err(indexing_error_with_identifier(
+                    "Class metadata subscript out of bounds",
+                    "RunMat:IndexOutOfBounds",
+                ))
+            }
+        }
         Value::Struct(_) => {
             if matches!(indices, [1.0] | [1.0, 1.0]) {
                 Ok(base.clone())

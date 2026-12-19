@@ -13975,7 +13975,7 @@ end
             "m = mc.MethodList; mk = class(m);\n",
             "hasArea = any(strcmp({m.Name}, 'computeArea'));\n",
             "e = mc.EventList; ek = class(e); en = e(1).Name;\n",
-            "sup = mc.SuperclassList; sn = sup.Name;\n",
+            "sup = mc.SuperclassList; sn = sup.Name; assert(strcmp(mc.SuperclassList(1).Name,sn));\n",
             "em = mc.EnumerationMemberList; ee = isempty(em);\n",
         ),
     )

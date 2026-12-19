@@ -64,6 +64,17 @@ pub(crate) fn has_stored_member(
         Value::ClassRef(class) => Ok(
             if crate::class_registry::lookup_property(class, field).is_some()
                 || crate::class_registry::class_has_enumeration_member(class, &field.0)
+                || META_CLASS_SCALAR_PROPERTIES.contains(&field.0.as_str())
+                || matches!(
+                    field.0.as_str(),
+                    "PropertyList"
+                        | "MethodList"
+                        | "EventList"
+                        | "EnumerationMemberList"
+                        | "SuperclassList"
+                        | "InferiorClasses"
+                        | "ContainingPackage"
+                )
             {
                 MemberPresence::Present
             } else {
