@@ -2475,6 +2475,38 @@ fn business_day_helpers_use_weekends_and_holidays() {
     let new_year = serial_for_date(2024, 1, 1);
     let friday = serial_for_date(2024, 1, 5);
     let saturday = serial_for_date(2024, 1, 6);
+    let business = |date, args| {
+        futures::executor::block_on(super::business_day_builtins::busdate_builtin(
+            None,
+            date,
+            crate::builtins::common::test_support::builtin_arguments(args),
+        ))
+    };
+    assert_eq!(
+        business(Value::from("3-Jul-2001"), vec![]).unwrap(),
+        Value::Num(731037.)
+    );
+    assert_eq!(
+        business(Value::Num(friday), vec![Value::Num(-1.)]).unwrap(),
+        Value::Num(friday - 1.)
+    );
+    assert_eq!(
+        business(
+            Value::Num(serial_for_date(2024, 5, 31)),
+            vec![Value::from("modifiedfollow")]
+        )
+        .unwrap(),
+        Value::Num(serial_for_date(2024, 5, 30))
+    );
+    assert_eq!(
+        business(
+            Value::Num(friday),
+            vec![Value::Num(1.), Value::Num(friday + 3.)]
+        )
+        .unwrap(),
+        Value::Num(friday + 4.)
+    );
+    assert!(business(Value::Num(friday), vec![Value::Num(0.)]).is_err());
     let mask = futures::executor::block_on(isbusday_builtin_source(
         Value::Tensor(Tensor::new(vec![new_year, friday, saturday], vec![1, 3]).unwrap()),
         Vec::new(),

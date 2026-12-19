@@ -6522,17 +6522,7 @@ fn categorical_categories_and_dictionary_lookup_have_semantics() {
     assert_eq!(t.materialize_f64(), vec![1.0, 0.0, 1.0]);
     // {'a','b'} holds character vectors. A cell of string scalars fails
     // input validation before the ordinal adjacency check.
-    let pair = Value::Cell(
-        CellArray::new(
-            ["a", "b"]
-                .into_iter()
-                .map(|s| Value::CharArray(runmat_value::CharArray::new_row(s)))
-                .collect(),
-            1,
-            2,
-        )
-        .unwrap(),
-    );
+    let pair = cellstr_value(&["a", "b"], [1, 2]);
     assert!(block_on(mergecats_builtin(
         None,
         added.value().clone(),

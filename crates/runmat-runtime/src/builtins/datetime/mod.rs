@@ -34,7 +34,7 @@ mod timer_firing;
 use self::business_calendar::*;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::business_day_builtins::{
-    __runmat_wasm_register_builtin_busdays_builtin,
+    __runmat_wasm_register_builtin_busdate_builtin, __runmat_wasm_register_builtin_busdays_builtin,
     __runmat_wasm_register_builtin_days252bus_builtin,
     __runmat_wasm_register_builtin_daysdif_builtin,
     __runmat_wasm_register_builtin_fbusdate_builtin,

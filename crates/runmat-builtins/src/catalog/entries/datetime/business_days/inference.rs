@@ -315,3 +315,56 @@ pub(super) fn holidays(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Ca
         diagnostics,
     )
 }
+
+pub(super) fn busdate(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut errors = date_diagnostics(request, 1);
+    arity(request, 1, 4, "busdate", &mut errors);
+    let args = &request.arguments;
+    if request
+        .literals
+        .numeric_at(1)
+        .is_some_and(|n| super::BusinessDayDirection::numeric(n).is_none())
+        || request
+            .literals
+            .literal_string_at(1)
+            .is_some_and(|s| super::BusinessDayDirection::named(&s).is_none())
+    {
+        errors.push(argument_error(
+            "RM-BUSDATE-DIRECTION",
+            "expected 1, -1 or a business day convention",
+            1,
+        ));
+    }
+    if args.get(2).is_some_and(invalid_date) {
+        errors.push(argument_error(
+            "RM-BUSDATE-HOLIDAY",
+            "expected holiday dates",
+            2,
+        ))
+    }
+    if args
+        .get(3)
+        .and_then(|v| v.shape.element_count())
+        .is_some_and(|n| n != 0 && n != 7)
+    {
+        errors.push(argument_error(
+            "RM-BUSDATE-WEEKEND",
+            "expected seven weekend flags",
+            3,
+        ))
+    }
+    let shape = match args.get(1) {
+        None => shape_for_date(args.first()),
+        Some(v)
+            if matches!(v.kind, ValueKindFact::Character) || v.shape.element_count() == Some(0) =>
+        {
+            shape_for_date(args.first())
+        }
+        Some(v) => matching_or_scalar_shape(args.first(), Some(v)),
+    };
+    let dates = [args.first(), args.get(2)];
+    let output=if dates.iter().flatten().any(|v|matches!(&v.kind,ValueKindFact::Object(o) if o.runtime_class==Some(runmat_types::standard::DATETIME.owned()))){
+ ValueFact::proven(ValueKindFact::Object(runmat_types::ObjectFact{class:None,runtime_class:Some(runmat_types::standard::DATETIME.owned()),properties:Default::default(),properties_complete:false,handle_semantics:Some(false)}),shape,StorageFact::Opaque)
+ }else if dates.iter().flatten().any(|v|matches!(v.kind,ValueKindFact::Unknown|ValueKindFact::Object(_))){dynamic_host(shape)}else{double(shape)};
+    finish_fixed(entry, request, output, errors)
+}

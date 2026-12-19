@@ -829,3 +829,132 @@ pub(crate) async fn lbusdate_builtin_source(
     )
     .await
 }
+
+mod direction;
+use direction::business_directions;
+
+#[runmat_macros::runtime_builtin(
+    name = "busdate",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::datetime",
+    context = true
+)]
+pub(super) async fn busdate_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    date: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    if rest.len() > 3 || crate::output_count::current_output_count().unwrap_or(1) > 1 {
+        return Err(datetime_argument_error(
+            "busdate: expected one to four inputs and at most one output",
+        ));
+    }
+    let ctx = runtime.as_ref();
+    crate::context::host_allocation::require_unbounded_workspace(
+        ctx,
+        "busdate",
+        "business dates require host workspace",
+    )?;
+    ensure_business_day_input_policy(
+        "busdate",
+        &std::iter::once(&date)
+            .chain(rest.iter())
+            .collect::<Vec<_>>(),
+        &std::iter::once(&date)
+            .chain(rest.get(1))
+            .collect::<Vec<_>>(),
+        &std::iter::once(&date)
+            .chain(rest.first())
+            .collect::<Vec<_>>(),
+    )?;
+    let date = gather_in_runtime(ctx, &date)
+        .await
+        .map_err(|e| datetime_error(e.message().to_owned()))?;
+    let args = gather_retained_args(rest, ctx).await?;
+    let date_output = is_datetime_object(&date) || args.get(1).is_some_and(is_datetime_object);
+    let serials = numeric_or_datetime_serial_tensor(ctx, date.clone(), "busdate")?;
+    let (dirs, mut shape) = business_directions(args.first())?;
+    let input = tensor::tensor_values_f64_cow(&serials);
+    if dirs.len() == 1 {
+        shape = serials.shape().to_vec()
+    } else if input.len() != 1 && shape != serials.shape() {
+        return Err(datetime_argument_error(
+            "busdate: dates and directions must be scalar or have matching sizes",
+        ));
+    }
+    let weekend = weekend_mask(args.get(2).cloned(), "busdate")?;
+    let (lo, hi) = date_key_range(&[&serials])?;
+    // Include dates outside the input range so a search over New Year
+    // sees closures on the other side of the year boundary.
+    let holidays = holiday_set_from_optional_or_default(
+        ctx,
+        args.get(1).cloned(),
+        "busdate",
+        lo.saturating_sub(31),
+        hi.saturating_add(31),
+    )?;
+    let len = if dirs.len() == 1 {
+        input.len()
+    } else {
+        dirs.len()
+    };
+    let mut out = Vec::with_capacity(len);
+    for i in 0..len {
+        let direction = dirs[if dirs.len() == 1 { 0 } else { i }];
+        let key = serial_date_key(input[if input.len() == 1 { 0 } else { i }])?;
+        let original = date_from_key(key)?;
+        let seek = |step: i8| -> BuiltinResult<i64> {
+            let mut current = key;
+            loop {
+                current = current
+                    .checked_add(i64::from(step))
+                    .ok_or_else(|| datetime_error("busdate: date overflow"))?;
+                if is_business_day_with_weekend(current, &holidays, &weekend)? {
+                    return Ok(current);
+                }
+            }
+        };
+        let mut candidate = seek(direction.step)?;
+        if direction.modified && date_from_key(candidate)?.with_day(1) != original.with_day(1) {
+            candidate = seek(-direction.step)?
+        }
+        out.push(candidate as f64)
+    }
+    let result = Tensor::new(out, shape).map_err(datetime_error)?;
+    if !date_output {
+        return Ok(tensor::tensor_into_value(result));
+    }
+    if let Value::Object(o) = &date {
+        if let Some(z) =
+            runmat_value::zoned_datetime::ZonedArray::from_object(o).map_err(datetime_error)?
+        {
+            let calendar = crate::context::ZonedCivilCalendar::capture(z.time_zone(), ctx)?;
+            let instants = tensor::tensor_values_f64_cow(&result)
+                .iter()
+                .map(|&s| {
+                    calendar
+                        .date_boundary(date_from_key(serial_date_key(s)?)?)
+                        .map(Some)
+                        .ok_or_else(|| datetime_error("busdate: no local day boundary"))
+                })
+                .collect::<BuiltinResult<Vec<_>>>()?;
+            return datetime_object_from_zoned_instants_shaped(
+                ctx,
+                z.zone(),
+                result.shape(),
+                &datetime_format_from_value(&date)?,
+                &instants,
+            )
+            .await;
+        }
+    }
+    datetime_object_from_serial_tensor(
+        ctx,
+        result,
+        if is_datetime_object(&date) {
+            datetime_format_from_value(&date)?
+        } else {
+            DEFAULT_DATE_FORMAT.into()
+        },
+    )
+}

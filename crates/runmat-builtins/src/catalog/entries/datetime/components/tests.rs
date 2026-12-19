@@ -23,6 +23,21 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> runmat_types::Ca
 
 #[test]
 fn calendar_inference_uses_its_bound_kind_not_a_display_name() {
+    let mut weekend = ISWEEKEND_CATALOG_ENTRY;
+    weekend.identity.name = "posixtime";
+    let weekend_result = infer(
+        &request(
+            vec![ValueFact::unknown(
+                runmat_types::DynamicReason::RuntimeValue,
+            )],
+            vec![],
+        ),
+        &weekend,
+    );
+    assert!(matches!(
+        weekend_result.outputs[0].kind,
+        ValueKindFact::Logical
+    ));
     let mut entry = NOW_CATALOG_ENTRY;
     entry.identity.name = "month";
     let result = infer(&request(vec![], vec![]), &entry);
@@ -41,10 +56,28 @@ fn shape(rows: usize, cols: usize) -> ShapeFact {
 fn calendar_entries_keep_their_bindings_and_argument_dependent_clock_effects() {
     let mut registered = Vec::new();
     extend_entries(&mut registered);
-    assert_eq!(registered.len(), 12);
+    assert_eq!(registered.len(), 22);
     for entry in declarations::ENTRIES.iter().copied() {
         assert_eq!(entry.bindings, REQUIRED_DEFAULT_BINDING.as_slice());
-        assert!(entry.contract.effects.contains(&EffectKind::Clock));
+        let clock = matches!(
+            entry.identity.name,
+            "date"
+                | "clock"
+                | "now"
+                | "today"
+                | "year"
+                | "month"
+                | "day"
+                | "hour"
+                | "minute"
+                | "timezones"
+        );
+        assert_eq!(
+            entry.contract.effects.contains(&EffectKind::Clock),
+            clock,
+            "{}",
+            entry.identity.name
+        );
         assert_eq!(entry.placement.fusion, BuiltinFusionPolicy::Boundary);
         assert!(!entry.documentation.examples.is_empty());
     }

@@ -23,8 +23,7 @@ impl CalendarWeek {
         }
     }
 }
-fn infer(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
-    let name = e.identity.name;
+fn infer(name: &'static str, r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
     let sig = &e.descriptor.signatures[0];
     let mut errors = Vec::new();
     if (name != "timezones" && r.arguments.is_empty()) || r.arguments.len() > sig.inputs.len() {
@@ -151,6 +150,7 @@ const fn param(name: &'static str, description: &'static str) -> BuiltinParamDes
     }
 }
 const fn entry(
+    rule: fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
     name: &'static str,
     summary: &'static str,
     descriptor: &'static BuiltinDescriptor,
@@ -161,7 +161,7 @@ const fn entry(
     e.provenance = BuiltinCatalogProvenance::new(file!(), module_path!());
     e.descriptor = descriptor;
     e.integer_audit = None;
-    e.contract.inference_rule = BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer));
+    e.contract.inference_rule = BuiltinInferenceRule::Identity(IdentityInferenceRule::new(rule));
     e.contract.effects = &[EffectKind::MaySuspend, EffectKind::MayThrow];
     if matches!(name.as_bytes(), b"timezones") {
         e.contract.purity = BuiltinPurity::Impure;
@@ -202,6 +202,7 @@ const fn entry(
 macro_rules! calendar {
     ($id:ident,$name:literal,$summary:literal,$label:literal,$input:expr,$outputs:expr,$mode:ident,$code:literal,$check:literal) => {
         pub const $id: BuiltinCatalogEntry = entry(
+            |r, e| infer($name, r, e),
             $name,
             $summary,
             &BuiltinDescriptor {
