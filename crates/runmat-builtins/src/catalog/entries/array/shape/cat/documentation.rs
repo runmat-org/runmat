@@ -8,6 +8,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     keywords: &["cat", "concatenate", "array", "dimension", "gpu"],
     sections: &[
         BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
+            "For numeric and logical host matrices, a sparse operand produces sparse output along dimension 1 or 2. Complex sparse output requires floating-point data.",
             "`dim` is 1-based and must be a positive integer.",
             "With one input array, `cat(dim, A)` returns the array unchanged. A comma-separated list such as `cat(dim, C{:})` can therefore contain just one array.",
             "Valid unlike-class combinations follow concatenation precedence: string dominates real numeric, character, and logical data; character dominates real numeric data but cannot combine with logical; an integer operand makes the leftmost nonempty integer class dominate real floating and logical operands; otherwise single dominates double, and logical is preserved only when every input is logical.",

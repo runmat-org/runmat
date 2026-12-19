@@ -87,46 +87,109 @@ pub(in crate::builtins) async fn diagonal_geometry(
         ) {
             return Ok(None);
         }
-        let (rows, columns) = matrix_dims(shape)?;
-        let vector = rows == 1 || columns == 1;
-        validate_vector_mode(vector, &args)?;
-        let shift = args.offset.unsigned_abs();
-        let (start_row, start_column) = if args.offset >= 0 {
-            (0, shift)
-        } else {
-            (shift, 0)
-        };
-        let (output_rows, output_columns) = if args.vector_mode {
-            (vector_length(rows, columns), 1)
-        } else if vector {
-            vector_output_dims(vector_length(rows, columns), &args)?
-        } else {
-            if args.size_override.is_some() {
-                return Err(diag_error(
-                    MESSAGE_ID_INVALID_INPUT,
-                    "diag: size overrides require vector inputs",
-                ));
-            }
-            (
-                if start_row >= rows || start_column >= columns {
-                    0
-                } else {
-                    (rows - start_row).min(columns - start_column)
-                },
-                1,
-            )
-        };
-        Ok(Some(DiagonalGeometry {
-            input_rows: rows,
-            input_columns: columns,
-            output_rows,
-            output_columns,
-            start_row,
-            start_column,
-            vector,
-            passthrough: args.vector_mode,
-        }))
+        plan(shape, &args).map(Some)
     })
     .construct()
     .await
+}
+
+fn plan(shape: &[usize], args: &ParsedDiagArgs) -> BuiltinResult<DiagonalGeometry> {
+    let (rows, columns) = matrix_dims(shape)?;
+    let vector = rows == 1 || columns == 1;
+    validate_vector_mode(vector, args)?;
+    let shift = args.offset.unsigned_abs();
+    let (start_row, start_column) = if args.offset >= 0 {
+        (0, shift)
+    } else {
+        (shift, 0)
+    };
+    let (output_rows, output_columns) = if args.vector_mode {
+        (vector_length(rows, columns), 1)
+    } else if vector {
+        vector_output_dims(vector_length(rows, columns), args)?
+    } else {
+        if args.size_override.is_some() {
+            return Err(diag_error(
+                MESSAGE_ID_INVALID_INPUT,
+                "diag: size overrides require vector inputs",
+            ));
+        }
+        (
+            if start_row >= rows || start_column >= columns {
+                0
+            } else {
+                (rows - start_row).min(columns - start_column)
+            },
+            1,
+        )
+    };
+    Ok(DiagonalGeometry {
+        input_rows: rows,
+        input_columns: columns,
+        output_rows,
+        output_columns,
+        start_row,
+        start_column,
+        vector,
+        passthrough: args.vector_mode,
+    })
+}
+
+pub(super) fn sparse(
+    context: Option<&crate::context::RuntimeContext>,
+    source: &runmat_value::SparseTensor,
+    args: &ParsedDiagArgs,
+) -> BuiltinResult<Value> {
+    use crate::indexing::{plan::admission::Owner, read_slice::sparse_output};
+    if !matches!(args.template, OutputTemplate::Native) {
+        return Err(diag_error(
+            MESSAGE_ID_INVALID_INPUT,
+            "diag: sparse input requires native output storage",
+        ));
+    }
+    let geometry = plan(&[source.rows, source.cols], args)?;
+    let [rows, cols] = geometry.output_shape();
+    let overflow = || diag_error(MESSAGE_ID_INVALID_INPUT, "diag: sparse dimensions overflow");
+    rows.checked_mul(cols).ok_or_else(overflow)?;
+    source.rows.checked_mul(source.cols).ok_or_else(overflow)?;
+    let owner = Owner::new(context)?;
+    // Both vector placement and extraction preserve CSC order. Count first so
+    // even a very long diagonal needs no temporary array of source indices.
+    let visit = |mut output: Option<&mut sparse_output::Destination<'_>>| -> BuiltinResult<usize> {
+        let mut count = 0;
+        let mut pointer = 0;
+        let mut work = 0;
+        for col in 0..source.cols {
+            sparse_output::step(&owner, &mut work)?;
+            for at in source.col_ptrs[col]..source.col_ptrs[col + 1] {
+                sparse_output::step(&owner, &mut work)?;
+                let Some(index) = geometry.project(source.row_indices[at] + col * source.rows)
+                else {
+                    continue;
+                };
+                if let Some(dest) = output.as_deref_mut() {
+                    while pointer <= index / rows {
+                        sparse_output::step(&owner, &mut work)?;
+                        dest.pointer(pointer, count)?;
+                        pointer += 1;
+                    }
+                    dest.set(count, index % rows, sparse_output::element(source, at))?;
+                }
+                count += 1;
+            }
+        }
+        if let Some(dest) = output {
+            for col in pointer..=cols {
+                sparse_output::step(&owner, &mut work)?;
+                dest.pointer(col, count)?;
+            }
+        }
+        owner.check()?;
+        Ok(count)
+    };
+    let nnz = visit(None)?;
+    sparse_output::build(context, source, rows, cols, nnz, |dest| {
+        visit(Some(dest)).map(|_| ())
+    })
+    .map(Value::SparseTensor)
 }
