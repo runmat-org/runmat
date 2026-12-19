@@ -11,6 +11,24 @@ pub(in crate::builtins::table) use text_list::{
     variable_metadata_cell, TextList,
 };
 
+pub(in crate::builtins::table) fn is_variable_dimension(
+    object: &ObjectInstance,
+    name: &str,
+) -> BuiltinResult<bool> {
+    if name == PROPERTIES_MEMBER
+        || table_variables_ref(object)?.is_some_and(|vars| vars.fields.contains_key(name))
+    {
+        return Ok(false);
+    }
+    let Some(Value::Struct(props)) = stored_table_properties(object) else {
+        return Ok(name == DEFAULT_VARIABLE_DIM_NAME);
+    };
+    match props.fields.get(DIMENSION_NAMES).and_then(TextList::read) {
+        Some(names) if names.len() == 2 => Ok(names.text(1)? == name),
+        _ => Ok(false),
+    }
+}
+
 pub(in crate::builtins::table) fn timetable_row_dimension_name(
     object: &ObjectInstance,
 ) -> BuiltinResult<String> {
@@ -206,7 +224,7 @@ pub(in crate::builtins::table) fn apply_properties(
     object: &mut ObjectInstance,
     props: StructValue,
 ) -> BuiltinResult<()> {
-    custom::validate(object,&props)?;
+    custom::validate(object, &props)?;
     let (props, _list_roots) = normalized_text_lists(runtime, object, props)?;
     let renamed = if let Some(value) = props.fields.get(VARIABLE_NAMES) {
         let names = variable_name_list(value)?;

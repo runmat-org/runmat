@@ -28,6 +28,7 @@ pub(in crate::builtins::table) struct TimetableConstructorOptions {
     pub(in crate::builtins::table) sample_rate: Option<Value>,
     pub(in crate::builtins::table) time_step: Option<Value>,
     pub(in crate::builtins::table) start_time: Option<Value>,
+    pub(in crate::builtins::table) dimension_names: Option<Vec<String>>,
     /// Argument position of the first data variable.
     pub(in crate::builtins::table) first_variable_argument: usize,
 }
@@ -113,6 +114,11 @@ pub(in crate::builtins::table) async fn split_timetable_constructor_args(
     while idx < args.len() {
         if idx + 1 < args.len() {
             if let Ok(name) = scalar_text(&args[idx], "timetable option") {
+                if name.eq_ignore_ascii_case("DimensionNames") {
+                    options.dimension_names = Some(string_list(&args[idx + 1])?);
+                    idx += 2;
+                    continue;
+                }
                 if name.eq_ignore_ascii_case("RowTimes") {
                     row_times = Some(args[idx + 1].clone());
                     idx += 2;
@@ -192,6 +198,7 @@ pub(in crate::builtins::table) fn is_timetable_option_token(value: &Value) -> bo
     scalar_text(value, "timetable option")
         .map(|name| {
             name.eq_ignore_ascii_case("RowTimes")
+                || name.eq_ignore_ascii_case("DimensionNames")
                 || name.eq_ignore_ascii_case("VariableNames")
                 || name.eq_ignore_ascii_case("RowNames")
                 || name.eq_ignore_ascii_case("Size")

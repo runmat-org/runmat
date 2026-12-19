@@ -94,6 +94,9 @@ pub(crate) async fn timetable_builtin(
         (names, variables, options.table.row_names, height)
     };
 
+    if let Some(dimensions) = options.dimension_names.as_deref() {
+        validate_timetable_names("timetable", &names, Some(dimensions))?;
+    }
     let generated_row_times = if explicit_row_times.is_none()
         && (options.sample_rate.is_some() || options.time_step.is_some())
     {
@@ -155,6 +158,9 @@ pub(crate) async fn timetable_builtin(
             .then(|| input_argument_name(0, args.len()))
             .flatten();
         set_timetable_row_times(runtime.as_ref(), object, row_times.cloned(), row_dimension)?;
+        if let Some(dimensions) = options.dimension_names {
+            set_table_dimension_names(runtime.as_ref(), object, dimensions, "timetable")?;
+        }
     }
     Ok(value)
 }
@@ -190,7 +196,11 @@ pub(crate) async fn array2timetable_builtin(
         .variable_names
         .clone()
         .unwrap_or_else(|| generated_variable_names(columns.len()));
-    validate_array2timetable_names(&names, options.dimension_names.as_deref())?;
+    validate_timetable_names(
+        "array2timetable",
+        &names,
+        options.dimension_names.as_deref(),
+    )?;
     let row_times = array2timetable_row_times(&options, height)?;
     let mut out = table_from_retained_columns_with_class_and_height(
         runtime.as_ref(),

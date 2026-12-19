@@ -87,13 +87,14 @@ pub(super) fn validate_array2table_names(
     )
 }
 
-pub(super) fn validate_array2timetable_names(
+pub(super) fn validate_timetable_names(
+    context: &str,
     variable_names: &[String],
     dimension_names: Option<&[String]>,
 ) -> BuiltinResult<()> {
     let mut no_row_names = None;
     validate_tabular_conversion_names(
-        "array2timetable",
+        context,
         variable_names,
         &mut no_row_names,
         dimension_names,
