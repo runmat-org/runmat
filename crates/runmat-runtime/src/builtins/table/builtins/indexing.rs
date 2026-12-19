@@ -422,7 +422,18 @@ async fn table_read_step(
     let payload = step.selector_value()?;
     let object = into_table_object(obj, "table.subsref")?;
     let value = match step.kind() {
-        crate::object::indexing::ObjectIndexKind::Member => table_member_get(&object, &payload),
+        crate::object::indexing::ObjectIndexKind::Member => {
+            let name = scalar_text(&payload, "table member")?;
+            if crate::builtins::table::object::is_variable_dimension(&object, &name)? {
+                super::conversions::extractors::table2array_builtin(
+                    runtime.cloned(),
+                    Value::Object(object),
+                )
+                .await
+            } else {
+                table_member_get(&object, &payload)
+            }
+        }
         crate::object::indexing::ObjectIndexKind::Paren => {
             table_paren_get_in_context(runtime, &object, &payload)
         }

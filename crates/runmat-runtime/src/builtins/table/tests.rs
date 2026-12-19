@@ -6173,13 +6173,20 @@ fn table_selector_objects_filter_rows_and_variables() {
     )
     .unwrap();
     let tt = block_on(timetable_builtin(vec![
-        datetime_row_times,
+        datetime_row_times.clone(),
         Value::Tensor(Tensor::new(vec![10.0, 20.0, 30.0], vec![3, 1]).unwrap()),
+        Value::from("DimensionNames"),
+        cellstr_value(&["Date", "Measurements"], [1, 2]),
         Value::from("VariableNames"),
         Value::Cell(CellArray::new(vec![Value::from("X")], 1, 1).unwrap()),
     ]))
     .unwrap();
     let tt_obj = object(tt);
+    assert_eq!(timetable_row_dimension_name(&tt_obj).unwrap(), "Date");
+    assert_eq!(
+        table_member_get(&tt_obj, &Value::from("Date")).unwrap(),
+        datetime_row_times
+    );
     let selected = object(
         table_paren_get(
             &tt_obj,
